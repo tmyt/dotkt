@@ -18739,7 +18739,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         ulong seen = 0;
         OptionalField<int> field0 = default;
         OptionalField<BirCaptureDescriptor[]> field1 = default;
-        OptionalField<IBirExpression?[]> field2 = default;
+        OptionalField<IBirExpression[]> field2 = default;
         OptionalField<BirLambdaParameter[]> field3 = default;
         OptionalField<TypeNode> field4 = default;
         OptionalField<BirTypeParameter[]> field5 = default;
@@ -18767,7 +18767,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "capValues":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray<IBirExpression?>(ref reader, (ref MessagePackReader reader) => reader.TryReadNil() ? null : ReadBirExpression(ref reader)));
+                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
                     break;
                 case "params":
                     Seen(ref seen, 1UL << 3);
@@ -18880,11 +18880,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 writer.WriteArrayHeader(value.CapValues.Value.Length);
                 foreach (var item0 in value.CapValues.Value)
                 {
-                    if (item0 is null) writer.WriteNil();
-                    else
-                    {
-                        WriteBirExpression(ref writer, item0, depth + 1 + 1);
-                    }
+                    WriteBirExpression(ref writer, item0, depth + 1 + 1);
                 }
             }
         }
@@ -21278,34 +21274,29 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<IBirExpression> field0 = default;
-        OptionalField<string> field1 = default;
+        OptionalField<TypeNode> field1 = default;
         OptionalField<TypeNode> field2 = default;
-        OptionalField<TypeNode> field3 = default;
-        OptionalField<bool> field4 = default;
+        OptionalField<bool> field3 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "byrefLoad") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "byrefLoad") throw new FormatException(); break;
                 case "ptr":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
                     break;
-                case "local":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
                 case "elem":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "_erasedValueVariable":
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
-                case "_erasedValueVariable":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
-                    break;
                 case "volatile":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 default: throw new FormatException();
             }
@@ -21314,17 +21305,16 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         return new BirByRefLoad
         {
             Ptr = field0,
-            Local = field1,
-            Elem = field2,
-            _erasedValueVariable = field3,
-            Volatile = field4,
+            Elem = field1,
+            _erasedValueVariable = field2,
+            Volatile = field3,
         };
     }
 
     internal void WriteBirByRefLoad(ref MessagePackWriter writer, BirByRefLoad value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Local.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("byrefLoad");
         if (value.Ptr.IsPresent)
@@ -21334,15 +21324,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteBirExpression(ref writer, value.Ptr.Value, depth + 1);
-            }
-        }
-        if (value.Local.IsPresent)
-        {
-            writer.Write("local");
-            if (value.Local.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.Local.Value);
             }
         }
         if (value.Elem.IsPresent)
@@ -21379,34 +21360,29 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<IBirExpression> field0 = default;
-        OptionalField<string> field1 = default;
-        OptionalField<TypeNode> field2 = default;
-        OptionalField<IBirExpression> field3 = default;
-        OptionalField<bool> field4 = default;
+        OptionalField<TypeNode> field1 = default;
+        OptionalField<IBirExpression> field2 = default;
+        OptionalField<bool> field3 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "byrefStore") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "byrefStore") throw new FormatException(); break;
                 case "ptr":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
                     break;
-                case "local":
-                    Seen(ref seen, 1UL << 1);
-                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
                 case "elem":
-                    Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "value":
-                    Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
                     break;
                 case "volatile":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 default: throw new FormatException();
             }
@@ -21415,17 +21391,16 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         return new BirByRefStore
         {
             Ptr = field0,
-            Local = field1,
-            Elem = field2,
-            Value = field3,
-            Volatile = field4,
+            Elem = field1,
+            Value = field2,
+            Volatile = field3,
         };
     }
 
     internal void WriteBirByRefStore(ref MessagePackWriter writer, BirByRefStore value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Local.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Ptr.IsPresent ? 1 : 0) + (value.Elem.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0) + (value.Volatile.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("byrefStore");
         if (value.Ptr.IsPresent)
@@ -21435,15 +21410,6 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteBirExpression(ref writer, value.Ptr.Value, depth + 1);
-            }
-        }
-        if (value.Local.IsPresent)
-        {
-            writer.Write("local");
-            if (value.Local.IsNull) writer.WriteNil();
-            else
-            {
-                IrMessagePack.WriteString(ref writer, value.Local.Value);
             }
         }
         if (value.Elem.IsPresent)

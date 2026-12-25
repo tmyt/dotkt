@@ -5,84 +5,122 @@ using DotKt.Cir;
 sealed partial class InlineExpansion
 {
     internal BirGraphValue SpliceLambdaInvokes(BirGraphValue node,
-        Dictionary<string, BirInlineLambda> lambdas, BirInlineLambda host = null)
+        Dictionary<string, BirInlineLambda> lambdas)
     {
-        if (node == null || node is BirNewSuspendLambda) return node;
-        if (node is BirInlineLambda current) host = current;
-        node.VisitChildSlots(slot => slot.Replace(SpliceLambdaInvokes(slot.Value, lambdas, host)));
+        if (node == null) return null;
+        if (node is BirInlineLambda current)
+        {
+            var inner = EnterCarrier(current, lambdas);
+            RewriteInlineCarrier(current, slot => SpliceLambdaInvokes(slot, lambdas),
+                slot => SpliceLambdaInvokes(slot, inner));
+            PruneConsumedCarrierCaptures(current, inner);
+            return current;
+        }
+        if (node is BirNewSuspendLambda)
+        {
+            node.VisitCurrentFrameSlots(slot => slot.Replace(SpliceLambdaInvokes(slot.Value, lambdas)));
+            return node;
+        }
+        node.VisitChildSlots(slot => slot.Replace(SpliceLambdaInvokes(slot.Value, lambdas)));
         if (node is BirFunctionInvoke call
             && call.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
             && lambdas.TryGetValue(local.Name.Value, out var lambda))
-        {
-            var renames = host == null ? null : PropagateSplicedCaptures(lambda, host);
-            return BuildLambdaSplice(lambda, call.Args.OrEmpty(), renames, host == null);
-        }
+            return BuildLambdaSplice(lambda, call.Args.OrEmpty());
         return node;
     }
 
-    Dictionary<string, IBirExpression> PropagateSplicedCaptures(BirInlineLambda lambda, BirInlineLambda host)
+    Dictionary<string, BirInlineLambda> EnterCarrier(BirInlineLambda carrier, Dictionary<string, BirInlineLambda> enclosing)
     {
-        Dictionary<string, IBirExpression> renames = null;
-        HashSet<string> hostScope = null;
+        var inner = new Dictionary<string, BirInlineLambda>(StringComparer.Ordinal);
+        foreach (var capture in carrier.Captures.OrEmpty())
+        {
+            if (capture.Value.Value is not BirLocal { Name.HasValue: true } source ||
+                !enclosing.TryGetValue(source.Name.Value, out var lambda) ||
+                !CarrierStillReferences(carrier, capture.Name.Value)) continue;
+            var bindings = PropagateSplicedCaptures(lambda, carrier);
+            var forwarded = (BirInlineLambda)lambda.DeepClone();
+            var inputs = new List<BirInlineCapture>();
+            for (var index = 0; index < lambda.Captures.OrEmpty().Length; index++)
+                if (bindings.TryGetValue(lambda.Captures.Value[index], out var value))
+                {
+                    var input = forwarded.Captures.Value[index];
+                    input.Value = OptionalField<IBirExpression>.Of(value);
+                    inputs.Add(input);
+                }
+            forwarded.Captures = inputs.ToArray();
+            inner.Add(capture.Name.Value, forwarded);
+        }
+        return inner;
+    }
+
+    static void RewriteInlineCarrier(BirInlineLambda carrier, Func<BirGraphValue, BirGraphValue> caller, Func<BirGraphValue, BirGraphValue> body)
+    {
+        carrier.VisitCurrentFrameSlots(slot => slot.Replace(caller(slot.Value)));
+        if (carrier.Body.HasValue)
+            for (var index = 0; index < carrier.Body.Value.Length; index++)
+                carrier.Body.Value[index] = (IBirStatement)body((BirGraphValue)carrier.Body.Value[index]);
+        if (carrier.Result.HasValue)
+            carrier.Result = OptionalField<IBirExpression>.Of((IBirExpression)body((BirGraphValue)carrier.Result.Value));
+    }
+
+    Dictionary<BirInlineCapture, IBirExpression> PropagateSplicedCaptures(BirInlineLambda lambda, BirInlineLambda host)
+    {
+        var bindings = new Dictionary<BirInlineCapture, IBirExpression>(ReferenceEqualityComparer.Instance);
+        var hostScope = InlineLambdaParamNames(host);
+        CollectDeclaredLocals(BodyGraph(host.Body), hostScope);
+        CollectDeclaredLocals((BirGraphValue)host.Result.OrDefault(), hostScope);
+        bool SameOperand(IBirExpression first, IBirExpression second) => (first, second) switch {
+            (BirThis, BirThis) => true,
+            (BirLocal { Name.HasValue: true } a, BirLocal { Name.HasValue: true } b) => a.Name.Value == b.Name.Value,
+            _ => ReferenceEquals(first, second),
+        };
         foreach (var capture in lambda.Captures.OrEmpty())
         {
-            if (!capture.Name.HasValue || !capture.Type.HasValue) continue;
             var name = capture.Name.Value;
             var outer = capture.Outer.OrDefault();
             if (outer ? !(HasThisOutsideSynthClass(BodyGraph(lambda.Body))
                     || HasThisOutsideSynthClass((BirGraphValue)lambda.Result.OrDefault()))
                 : !CarrierStillReferences(lambda, name)) continue;
             var existing = host.Captures.OrEmpty().FirstOrDefault(value =>
-                outer ? value.Outer.OrDefault() : value.Name.OrDefault() == name);
-            if (existing != null)
+                (outer ? value.Outer.OrDefault() : value.Name.OrDefault() == name && !value.Outer.OrDefault())
+                && SameOperand(value.Value.Value, capture.Value.Value));
+            if (existing == null)
             {
-                if (!outer && !TypeNodeDataEquality.Equal(existing.Type.OrDefault(), capture.Type.Value))
-                    throw new NotSupportedException($"inline splice: spliced carrier capture '{name}' type-conflicts with the host carrier's same-named capture");
-                if (capture.SharedCellType.HasValue)
-                {
-                    if (existing.SharedCellType.HasValue
-                        && (!TypeNodeDataEquality.Equal(existing.SharedCellType.Value, capture.SharedCellType.Value)
-                            || !ReferenceEquals(existing.LocalFieldDefinition, capture.LocalFieldDefinition)
-                            || existing.SharedCellStorageId.OrDefault() != capture.SharedCellStorageId.OrDefault()
-                            || existing.SharedCellConstructorId.OrDefault() != capture.SharedCellConstructorId.OrDefault()))
-                        throw new InvalidOperationException($"inline capture '{name}' has conflicting shared locations");
-                    existing.SharedCellType = capture.SharedCellType;
-                    existing.SharedCellStorageId = capture.SharedCellStorageId;
-                    existing.SharedCellConstructorId = capture.SharedCellConstructorId;
-                    existing.LocalFieldDefinition = capture.LocalFieldDefinition;
-                    existing.SharedCellTypeParams = capture.SharedCellTypeParams.HasValue
-                        ? capture.SharedCellTypeParams.Value.Select(value => (BirTypeParameter)value.DeepClone()).ToArray()
-                        : capture.SharedCellTypeParams;
-                }
-                continue;
+                existing = (BirInlineCapture)capture.DeepClone();
+                if (outer && host.Captures.OrEmpty().Any(value => value.Outer.OrDefault()))
+                    existing.Outer = default;
+                if (hostScope.Contains(name) || host.Captures.OrEmpty().Any(value => value.Name.OrDefault() == name))
+                    existing.Name = "__inlhyg" + Pass.NextSpliceIdentity() + "$" + name;
+                host.Captures = host.Captures.OrEmpty().Append(existing).ToArray();
             }
-            if (!outer)
+            else if (!TypeNodeDataEquality.Equal(existing.Type.Value, capture.Type.Value))
+                throw new NotSupportedException($"inline splice: forwarded carrier capture '{name}' conflicts with the host's selected capture type");
+            if (capture.SharedCellType.HasValue)
             {
-                if (hostScope == null)
-                {
-                    hostScope = InlineLambdaParamNames(host);
-                    CollectDeclaredLocals(BodyGraph(host.Body), hostScope);
-                }
-                if (hostScope.Contains(name))
-                {
-                    if (HasSetLocalIn(BodyGraph(lambda.Body), name) || HasSetLocalIn((BirGraphValue)lambda.Result.OrDefault(), name))
-                        throw new NotSupportedException($"inline splice: a spliced carrier capture '{name}' that is WRITTEN name-collides with a host binding — alpha-converting a mutable capture is unsound because the ref-cell box keys the enclosing scope by name");
-                    var fresh = "__inlhyg" + Pass.NextSpliceIdentity() + "$" + name;
-                    var forwarded = (BirInlineCapture)capture.DeepClone();
-                    forwarded.Name = fresh;
-                    forwarded.Value = OptionalField<IBirExpression>.Of(Copy(capture.Value.OrDefault()) ?? new BirLocal { Name = name });
-                    host.Captures = host.Captures.OrEmpty().Append(forwarded).ToArray();
-                    (renames ??= new(StringComparer.Ordinal))[name] = new BirLocal { Name = fresh };
-                    continue;
-                }
+                if (existing.SharedCellType.HasValue
+                    && (!TypeNodeDataEquality.Equal(existing.SharedCellType.Value, capture.SharedCellType.Value)
+                        || !ReferenceEquals(existing.LocalFieldDefinition, capture.LocalFieldDefinition)
+                        || existing.SharedCellStorageId.OrDefault() != capture.SharedCellStorageId.OrDefault()
+                        || existing.SharedCellConstructorId.OrDefault() != capture.SharedCellConstructorId.OrDefault()))
+                    throw new InvalidOperationException($"inline capture '{name}' has conflicting shared locations");
+                existing.SharedCellType = capture.SharedCellType;
+                existing.SharedCellStorageId = capture.SharedCellStorageId;
+                existing.SharedCellConstructorId = capture.SharedCellConstructorId;
+                existing.LocalFieldDefinition = capture.LocalFieldDefinition;
+                existing.SharedCellTypeParams = capture.SharedCellTypeParams.HasValue
+                    ? capture.SharedCellTypeParams.Value.Select(value => (BirTypeParameter)value.DeepClone()).ToArray()
+                    : capture.SharedCellTypeParams;
             }
-            host.Captures = host.Captures.OrEmpty().Append((BirInlineCapture)capture.DeepClone()).ToArray();
+            // Select the host's inner binding now. A forwarded carrier cannot
+            // recover this edge later from its own descriptor or the host name.
+            bindings.Add(capture, existing.Outer.OrDefault()
+                ? new BirThis { Sty = existing.Type }
+                : new BirLocal { Name = existing.Name, Sty = existing.Type });
         }
-        return renames;
+        return bindings;
     }
 
-    internal BirValueBlock BuildLambdaSplice(BirInlineLambda lambda, IReadOnlyList<IBirExpression> arguments,
-        Dictionary<string, IBirExpression> hostRename = null, bool topLevelSplice = true)
+    internal BirValueBlock BuildLambdaSplice(BirInlineLambda lambda, IReadOnlyList<IBirExpression> arguments)
     {
         var prefix = "__inll" + Pass.NextSpliceIdentity() + "$";
         var work = new BirValueBlock {
@@ -90,7 +128,7 @@ sealed partial class InlineExpansion
             Result = lambda.Result.HasValue ? OptionalField<IBirExpression>.Of(Copy(lambda.Result.Value)) : default,
         };
         LexicalDeclarationIds.Freshen(work);
-        if (SuspendCaptureHazard(work, false) is string hazard)
+        if (SuspendCaptureHazard(work) is string hazard)
             throw new NotSupportedException($"inline splice: a carrier newSuspendLambda capture '{hazard}' collides with the SM's own inner scope");
         FreshenLabelsJoint(work);
         PrefixLocalsJoint(prefix, work);
@@ -115,14 +153,19 @@ sealed partial class InlineExpansion
             });
             substitutions[name] = new BirLocal { Name = temporary, Sty = parameter.Type };
         }
-        if (hostRename != null) foreach (var pair in hostRename) substitutions[pair.Key] = pair.Value;
-        work = (BirValueBlock)RewriteLocalRefs(work, substitutions);
-        if (topLevelSplice)
+        foreach (var capture in lambda.Captures.OrEmpty())
         {
-            var values = lambda.Captures.OrEmpty().Where(value => value.Name.HasValue && value.Value.HasValue)
-                .ToDictionary(value => value.Name.Value, value => value.Value.Value, StringComparer.Ordinal);
-            if (values.Count != 0) work = (BirValueBlock)RewriteLocalRefs(work, values);
+            var value = capture.Value.Value;
+            if (!capture.Outer.OrDefault()) substitutions.Add(capture.Name.Value, value);
+            else if (value is not BirThis)
+            {
+                var receiver = prefix + "capture$this";
+                while (!boundNames.Add(receiver)) receiver += "$";
+                statements.Insert(0, new BirVariable { Name = receiver, Type = capture.Type, Init = OptionalField<IBirExpression>.Of(Copy(value)) });
+                work = (BirValueBlock)RewriteThis(work, receiver, capture.Type.Value);
+            }
         }
+        work = (BirValueBlock)RewriteLocalRefs(work, substitutions);
         statements.AddRange(work.Stmts.OrEmpty());
         var result = work.Result.OrDefault();
         FlattenCarrierResult(statements, ref result);

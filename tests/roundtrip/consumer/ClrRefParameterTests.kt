@@ -5,6 +5,7 @@ import roundtrip.clrrefparameters.incrementReferenced
 import roundtrip.clrrefparameters.incrementReferencedInline
 import roundtrip.clrrefparameters.swapReferenced
 import roundtrip.clrrefparameters.updateReferencedInline
+import roundtrip.clrrefparameters.updateReferencedArraySlot
 import roundtrip.clrrefparameters.updateReferencedThroughSameModuleInline
 import roundtrip.clrrefparameters.ReferenceBox
 import roundtrip.clrrefparameters.ReferenceWriter
@@ -79,6 +80,15 @@ class ClrRefParameterTests {
 
     @TestAttribute
     fun genericOwnerReferencesPreserveLiveAliasesAndExceptionalWrites() {
+        val elements = arrayOf("before", "untouched")
+        var liveUpdates = 0
+        val updated = updateReferencedArraySlot(elements) { live ->
+            liveUpdates++
+            "$live:after"
+        }
+        check(updated == "before:after" && liveUpdates == 1)
+        check(elements[0] == updated && elements[1] == "untouched")
+
         check(sameModuleReferenceAlias())
         var value = ReferenceBox("before")
         var live by byref(GenericFrameApi.Reference(byref(value)))

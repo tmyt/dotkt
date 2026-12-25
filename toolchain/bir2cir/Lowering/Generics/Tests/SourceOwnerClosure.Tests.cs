@@ -24,7 +24,8 @@ static class SourceOwnerClosureTests
         var lambda = new BirNewSuspendLambda {
             Params = Array.Empty<BirLambdaParameter>(),
             TypeParams = new[] { new BirTypeParameter { Name = "S", Constraints = new TypeNode[] { Bound(text) } } },
-            CapValues = new IBirExpression[] { captureCall, null }, Body = new IBirStatement[] { Return(suspendedCall) },
+            Captures = new[] { new BirCaptureDescriptor { Name = "capture", Type = integer } },
+            CapValues = new IBirExpression[] { captureCall }, Body = new IBirStatement[] { Return(suspendedCall) },
         };
         var method = new BirFunctionDeclaration {
             Name = "source", TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { Bound(integer) } } },
@@ -82,7 +83,7 @@ static class SourceOwnerClosureTests
             throw new InvalidOperationException("Source closure lost declaration, result or captured/transitive frames");
         var rewrittenLambda = (BirNewSuspendLambda)((BirReturn)statements[3]).Value.Value;
         if (((BirCallInstance)rewrittenLambda.CapValues.Value[0]).OwnerType.Value != Bound(integer)
-            || rewrittenLambda.CapValues.Value[1] != null || !ReferenceEquals(rewrittenLambda.Body.Value, lambda.Body.Value)
+            || !ReferenceEquals(rewrittenLambda.Body.Value, lambda.Body.Value)
             || suspendedCall.OwnerType.Value != new TypeNode.Fqn("Owner"))
             throw new InvalidOperationException("Source closure crossed the suspend-lambda declaration frame");
 

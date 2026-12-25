@@ -86,7 +86,7 @@ static partial class TypedPhysicalValueCoercion
                 ?? throw new InvalidOperationException("The selected CLR core library has no RuntimeHelpers type");
             var box = ClrMemberResolution.BindGeneratedStatic(index.References, ReferenceMetadataIndex.ClrDefinitionType(runtime),
                 "Box", 0, parameters);
-            IBirExpression Location() => saved is BirByRefLoad load ? load.Ptr.OrDefault() ?? new BirLocal { Name = load.Local }
+            IBirExpression Location() => saved is BirByRefLoad load ? load.Ptr.Value
                 : Expression(Graph(saved).DeepClone());
             var boxed = new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(box), Method = box.Name, Ret = Object, MemberRef = box,
                 Args = new IBirExpression[] { index.ReferenceView(tv, byteType, Location()), PhysicalTypeKindTest.Read(tv,

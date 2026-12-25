@@ -5,7 +5,7 @@ using DotKt.Cir;
 sealed partial class InlineExpansion
 {
     sealed record InlineBoxRequest(string VarName, string RefName, TypeNode CellType, TypeNode Element,
-        LocalFieldDefinitions.SharedCellStorage Storage, HashSet<string> CaptureNames);
+        LocalFieldDefinitions.SharedCellStorage Storage, HashSet<FieldDefinitionIdentity> CaptureSlots);
     sealed record InlineBoxScope(BirGraphValue Declaration, BirGraphSlot Body, string LocalId);
     readonly Dictionary<string, string> refCellNames = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirRefTypeDeclaration> generatedRefCells = new(StringComparer.Ordinal);
@@ -25,12 +25,11 @@ sealed partial class InlineExpansion
         return name;
     }
 
-    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, string captureName, TypeNode cellType, TypeNode element)
+    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, IBirExpression operand,
+        BirCaptureDescriptor field, TypeNode cellType, TypeNode element)
     {
-        var source = capture == null ? captureName : capture.Name.OrDefault();
-        if (capture?.Value.OrDefault() is { } value)
-            source = value is BirLocal local ? local.Name.OrDefault()
-                : throw new InvalidOperationException("a mutable inline capture must retain its source local location");
+        var source = operand is BirLocal { Name.HasValue: true } local ? local.Name.Value
+            : throw new InvalidOperationException("a mutable inline capture must retain its source local location");
         var refName = cellType is TypeNode.Fqn cell ? cell.Name
             : throw new InvalidOperationException("inline capture sharedCellType must name its cell declaration");
         LocalFieldDefinitions.SharedCellStorage storage;
@@ -45,15 +44,18 @@ sealed partial class InlineExpansion
                 SharedSyntheticSynthesis.CellConstructorId(refName));
         }
         else storage = LocalFieldDefinitions.SharedCellStorage.Of(capture);
+        // This is a field of this materialization, not the shared cell's
+        // declaration or a capture name from the inline template.
+        var slot = LocalFieldDefinitions.IdentityOf(field);
         var existing = boxRequests.FirstOrDefault(request => request.VarName == source && TypeNodeDataEquality.Equal(request.CellType, cellType));
         if (existing != null)
         {
             if (existing.Storage != storage)
                 throw new InvalidOperationException("inline capture disagrees on its selected shared cell storage");
-            existing.CaptureNames.Add(captureName);
+            existing.CaptureSlots.Add(slot);
         }
         else boxRequests.Add(new InlineBoxRequest(source, refName, cellType, element, storage,
-            new HashSet<string>(StringComparer.Ordinal) { captureName }));
+            new HashSet<FieldDefinitionIdentity> { slot }));
         return storage;
     }
 
@@ -220,41 +222,32 @@ sealed partial class InlineExpansion
     // bodies, or a state machine's body. Their construction operands stay live.
     static void VisitCaptureOperands(BirGraphValue node, Action<BirGraphSlot> visit)
     {
-        if (node is BirNewSuspendLambda) node.VisitCurrentFrameSlots(visit);
+        if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(visit);
         else WithoutSyntheticDeclarationSlots(node, visit);
     }
 
     static IBirExpression[] CaptureValues(BirGraphValue node) => node switch {
         BirNewClosure closure => closure.Captures.OrDefault(),
         BirNewSam sam => sam.Captures.OrDefault(),
-        BirNewSuspendLambda suspend => suspend.CapValues.OrDefault(),
+        BirNewSuspendLambda suspend => suspend.CapValues.Value,
         _ => null,
     };
 
     static IEnumerable<string> MaterializedCaptureSources(BirGraphValue node, InlineBoxRequest request)
     {
         if (node == null || node is BirLocalFunction) yield break;
-        var fields = node switch {
-            BirNewClosure closure => closure.SynthClass.OrDefault()?.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-            BirNewSam sam => sam.SynthClass.OrDefault()?.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-            BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
+        IEnumerable<BirGraphValue> fields = node switch {
+            BirNewClosure closure => closure.SynthClass.OrDefault()?.Fields.OrEmpty(),
+            BirNewSam sam => sam.SynthClass.OrDefault()?.Fields.OrEmpty(),
+            BirNewSuspendLambda suspend => suspend.Captures.OrEmpty(),
             _ => null,
         };
         var values = CaptureValues(node);
-        if (fields != null)
-        {
-            var index = 0;
-            foreach (var (name, type) in fields)
-            {
-                if (name != null && request.CaptureNames.Contains(name) && type is TypeNode.Fqn cell && cell.Name == request.RefName)
-                {
-                    var value = values != null && index < values.Length ? values[index] : null;
-                    if (value is BirLocal { Name.HasValue: true } local) yield return local.Name.Value;
-                    else if (value == null && node is BirNewSuspendLambda) yield return name;
-                }
-                index++;
-            }
-        }
+        if (fields != null && values != null)
+            foreach (var (field, value) in fields.Zip(values))
+                if (field.LocalFieldDefinition is { } slot && request.CaptureSlots.Contains(slot)
+                    && value is BirLocal { Name.HasValue: true } local)
+                    yield return local.Name.Value;
         var children = new List<BirGraphValue>(); VisitCaptureOperands(node, slot => children.Add(slot.Value));
         foreach (var child in children) foreach (var source in MaterializedCaptureSources(child, request)) yield return source;
     }
@@ -271,16 +264,15 @@ sealed partial class InlineExpansion
                 if (!TypeNodeDataEquality.Equal(local.Type.OrDefault(), element))
                     reason = "a same-named local of a different type shadows it (type-ambiguous rewrite)";
             }
-            IEnumerable<(string Name, TypeNode Type)> descriptors = node switch {
-                BirInlineLambda lambda => lambda.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                BirClosureDefinition closure => closure.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                IBirTypeDeclaration type => type.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                _ => Array.Empty<(string, TypeNode)>(),
+            IEnumerable<(IBirExpression Operand, TypeNode Type)> inputs = node switch {
+                BirInlineLambda lambda => lambda.Captures.OrEmpty().Select(value => (value.Value.Value, value.Type.OrDefault())),
+                BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select((descriptor, index) =>
+                    (suspend.CapValues.Value[index], descriptor.Type.OrDefault())),
+                _ => Array.Empty<(IBirExpression, TypeNode)>(),
             };
-            foreach (var descriptor in descriptors)
-                if (descriptor.Name == name && descriptor.Type != null
-                    && !(descriptor.Type is TypeNode.Fqn cell && cell.Name == refName))
+            foreach (var (operand, type) in inputs)
+                if (operand is BirLocal { Name.HasValue: true } source && source.Name.Value == name && type != null
+                    && !(type is TypeNode.Fqn cell && cell.Name == refName))
                     reason = "a second closure/suspend-lambda captures it (would receive the ref-cell where the plain value is expected)";
             VisitCaptureOperands(node, slot => Walk(slot.Value));
         }
@@ -330,7 +322,7 @@ sealed partial class InlineExpansion
             // A callLocal has no other executable child channel.
             return call;
         }
-        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(BoxVarInBody(slot.Value, name, cell, element, storage)));
+        VisitCaptureOperands(node, slot => slot.Replace(BoxVarInBody(slot.Value, name, cell, element, storage)));
         return node;
     }
 

@@ -421,7 +421,7 @@ private fun BirEmitter.suspendLambda(
 	}
 	shadowCap.forEach { (d, prev) -> if (prev != null) captureSubst[d] = prev else captureSubst.remove(d) }
 	return BirNewSuspendLambda(arity = ownParams.size, captures = captureDescriptors,
-		capValues = capValueSlots.takeIf { it.isNotEmpty() }, params = parameters, suspendRet = resultType,
+		capValues = capValueSlots, params = parameters, suspendRet = resultType,
 		typeParams = typeParameters, typeArgs = typeArguments, body = body, funcType = functionType)
 }
 
@@ -1234,7 +1234,7 @@ private fun BirEmitter.suspendFunctionRef(
 	}
 	// Build (captures, capValues, bodyCall) by reference kind. The inner call MIRRORS the direct-call shape for this
 	// callee so bir2cir attributes it identically; `suspendCall:true` is the fact SuspendColdLowering's FunGen segments on.
-	val captures: List<BirCaptureDescriptor>; val capValues: List<BirExpression>?; val bodyCall: BirExpression
+	val captures: List<BirCaptureDescriptor>; val capValues: List<BirExpression>; val bodyCall: BirExpression
 	when {
 		local != null -> {
 			val ownParams = localFunctionOwnParams(fn)
@@ -1254,7 +1254,6 @@ private fun BirEmitter.suspendFunctionRef(
 			}
 			captures = capDescriptors + boundDescriptors
 			capValues = (local.captures.map { capValueExpr(it) } + bound.map { expr(it.second) })
-				.takeIf { it.isNotEmpty() }
 			val args = (capPairs.map { (_, fieldName) -> localArg(fieldName) } + ownParams.map { parameter ->
 				localArg(boundFields[parameter] ?: arguments.getValue(parameter))
 			})
@@ -1278,7 +1277,7 @@ private fun BirEmitter.suspendFunctionRef(
 			if (paramNames.isEmpty())
 				return unsupported(node, "a suspend extension-function reference",
 					"its inferred type carries no extension-receiver parameter")
-			captures = emptyList(); capValues = null
+			captures = emptyList(); capValues = emptyList()
 			val args = paramNames.map(::localArg)
 			bodyCall = extensionReferenceCall(node, fn, target, ret, args)
 		}
@@ -1295,7 +1294,7 @@ private fun BirEmitter.suspendFunctionRef(
 				return unsupported(node, "a suspend function reference",
 					"its inferred type carries no dispatch-receiver parameter")
 			val args = paramNames.drop(1).map(::localArg)
-			captures = emptyList(); capValues = null
+			captures = emptyList(); capValues = emptyList()
 			val receiver = ((node.type as IrSimpleType).arguments.first() as IrTypeProjection).type
 			bodyCall = memberCall(receiver, localArg(paramNames.first()), args)
 		}
@@ -1307,14 +1306,14 @@ private fun BirEmitter.suspendFunctionRef(
 			// degrade to an ownerless file-facade call (whose lazy declaration has no calleeOwner in this module).
 			val staticOwner = classifierHead(ownerClass)
 			val args = paramNames.map(::localArg)
-			captures = emptyList(); capValues = null
+			captures = emptyList(); capValues = emptyList()
 			bodyCall = staticCall(target, ownerType = staticOwner, method = member, sig = overloadSignature(fn),
 				typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args)
 		}
 		dispatchIdx < 0 -> {
 			// Top-level `::fn` — all lambda params are the target's regular args; an owner:null static call.
 			val args = paramNames.map(::localArg)
-			captures = emptyList(); capValues = null
+			captures = emptyList(); capValues = emptyList()
 			bodyCall = staticCall(target, owner = BirField.Null, method = member, sig = overloadSignature(fn),
 				typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, args = args, companionReceiver = companionReceiver)
 		}
@@ -1337,7 +1336,8 @@ private fun BirEmitter.suspendFunctionRef(
 	val typeArgs = liftedTypeArguments(freeTps)
 	val localCompanionCaptureOwner = semanticCompanionType
 		?: companionClass?.takeIf { externalCompanionOwner == null }?.let(::classifierHead)
-	return BirNewSuspendLambda(physicalParamTypes.size, captures, parameters, ret, typeParameters, listOf(body), fnType,
+	return BirNewSuspendLambda(arity = physicalParamTypes.size, captures = captures, params = parameters, suspendRet = ret,
+		typeParams = typeParameters, body = listOf(body), funcType = fnType,
 		capValues = capValues, typeArgs = typeArgs, externalCompanionOwner = externalCompanionOwner, companionCaptureOwner = localCompanionCaptureOwner)
 }
 

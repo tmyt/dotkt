@@ -21,7 +21,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var set = new BirPropertySet { Type = new TypeNode.Fqn("Node"), Recv = Receiver(), Value = Receiver("argument") };
         var capture = Call(Receiver()); var suspendedBody = Call(new BirLocal { Name = "inner" });
         var suspend = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
-            CapValues = new IBirExpression[] { capture, null },
+            Captures = new[] { new BirCaptureDescriptor { Name = "capture", Type = new TypeNode.Fqn("kotlin.Any") } },
+            CapValues = new IBirExpression[] { capture },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = suspendedBody } } };
         var retainedLocal = Receiver("erased"); retainedLocal.ErasedValueVariableFact = new TypeNode.Tv("method", 0);
         var retained = Call(retainedLocal);
@@ -67,7 +68,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             || concrete.OwnerType.Value is not TypeNode.Fqn { Args: null } || concrete._erasedConstraintDispatch.IsPresent
             || ambiguous.OwnerType.Value is not TypeNode.Fqn { Args: null }
             || capture.OwnerType.Value != ordinary || suspendedBody.OwnerType.Value is not TypeNode.Fqn { Args: null }
-            || !ReferenceEquals(suspend.CapValues.Value, capturedValues) || suspend.CapValues.Value[1] != null
+            || !ReferenceEquals(suspend.CapValues.Value, capturedValues)
             || !ReferenceEquals(suspend.Body.Value, innerBody)
             || typeReceiver.OwnerType.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 2 }, TypeNode.Star] }
             || !typeReceiver._erasedConstraintDispatch.Value || !ReferenceEquals(owner.KotlinSupertypesPre.Value, facts)

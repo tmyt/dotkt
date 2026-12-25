@@ -114,6 +114,7 @@ static partial class SourceGraphRewrite
         Dictionary<string, BirFunctionDeclaration> locals;
         readonly HashSet<BirVariable> declared = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<BirGraphValue> assigned = new(ReferenceEqualityComparer.Instance);
+        readonly HashSet<BirGraphValue> writtenThrough = new(ReferenceEqualityComparer.Instance);
         readonly Dictionary<string, BirFunctionDeclaration> borrowers = new(StringComparer.Ordinal);
         readonly Dictionary<BirGraphValue, List<BirGraphValue>> lenders = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
@@ -176,7 +177,7 @@ static partial class SourceGraphRewrite
             BirLocal { Name.HasValue: true } local => scope.GetValueOrDefault(local.Name.Value),
             BirBindingReference { Id.HasValue: true } binding => scope.GetValueOrDefault(BindingKey(binding.Id.Value)),
             BirByRefOf reference => Location(reference.Inner.OrDefault(), scope),
-            BirByRefLoad load => Location(load.Ptr.OrDefault(), scope),
+            BirByRefLoad load => Location(load.Ptr.Value, scope),
             _ => null,
         };
 
@@ -184,9 +185,15 @@ static partial class SourceGraphRewrite
         {
             var node = slot.Value;
             if (node is null or IBirExecutablePayload) return scope;
-            if (node is BirSetLocal { Name.HasValue: true } write) Assign(scope.GetValueOrDefault(write.Name.Value));
-            if (node is BirByRefStore store) { followed.Add(store.Ptr.OrDefault()); Assign(Location(store.Ptr.OrDefault(), scope)); }
-            if (node is BirByRefLoad read) followed.Add(read.Ptr.OrDefault());
+            if (node is BirSetLocal { Name.HasValue: true } write
+                && scope.GetValueOrDefault(write.Name.Value) is { } slotDeclaration)
+            {
+                if (slotDeclaration is BirParameter parameter && IsBorrowed(parameter) && !IsReference(parameter))
+                    WriteThrough(parameter);
+                else assigned.Add(slotDeclaration);
+            }
+            if (node is BirByRefStore store) { followed.Add(store.Ptr.Value); WriteThrough(Location(store.Ptr.Value, scope)); }
+            if (node is BirByRefLoad read) followed.Add(read.Ptr.Value);
             if (node is BirByRefOf address && followed.Contains(address)) followed.Add(address.Inner.OrDefault());
             // The readers of a bound address decide. Without a plan that tracks them, something can assign through it.
             if (node is BirCallBinding { Id.HasValue: true } binding)
@@ -209,7 +216,7 @@ static partial class SourceGraphRewrite
             }
             // Any use of an address that is not followed can keep it, so something else can assign through it.
             if (!followed.Contains(node) && (node is BirByRefOf or BirBindingReference
-                || node is BirLocal && IsReference(Location(node, scope)))) Assign(Location(node, scope));
+                || node is BirLocal && IsReference(Location(node, scope)))) WriteThrough(Location(node, scope));
             var incoming = scope;
             scope = VisitChildren(node, scope, Visit, Borrowed, argument: ArgumentVisitor(node));
             if (node is BirCallEvaluation plan)
@@ -243,7 +250,7 @@ static partial class SourceGraphRewrite
                 var parameter = parameters != null && index < parameters.Length ? parameters[index] : null;
                 if (parameter != null && IsBorrowed(parameter)) { followed.Add(child); Lend(Location(child, scope), parameter); }
                 else if (parameters == null && lexical || signature != null && index < signature.Length
-                    && SignatureValueTypes.Of(signature[index]) is TypeNode.ByRef) Assign(Location(child, scope));
+                    && SignatureValueTypes.Of(signature[index]) is TypeNode.ByRef) WriteThrough(Location(child, scope));
                 index++;
             };
         }
@@ -253,13 +260,20 @@ static partial class SourceGraphRewrite
             if (location == null) return;
             if (!lenders.TryGetValue(borrower, out var locations)) lenders[borrower] = locations = new();
             locations.Add(location);
-            if (assigned.Contains(borrower)) Assign(location);
+            if (writtenThrough.Contains(borrower)) WriteThrough(location);
         }
 
-        void Assign(BirGraphValue location)
+        void WriteThrough(BirGraphValue location)
         {
-            if (location == null || !assigned.Add(location)) return;
-            foreach (var lender in lenders.GetValueOrDefault(location) ?? []) Assign(lender);
+            if (location == null) return;
+            if (!(IsReference(location) || location is BirParameter parameter && IsBorrowed(parameter)))
+            {
+                assigned.Add(location);
+                return;
+            }
+            // A write through a borrowed value changes its pointee, not the slot holding the reference.
+            if (!writtenThrough.Add(location)) return;
+            foreach (var lender in lenders.GetValueOrDefault(location) ?? []) WriteThrough(lender);
         }
     }
 }
