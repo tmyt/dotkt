@@ -63,7 +63,11 @@ private open class ReadOnlyListStorage<E>(elements: System.Collections.Generic.I
 
 private class BuiltList<E>(private val elements: ArrayList<E>) :
     ReadOnlyListStorage<E>(elements as Any as NativeListStorage<E>),
-    DotKt.Runtime.CompilerServices.KotlinListClassifier, RandomAccess {
+    DotKt.Runtime.CompilerServices.KotlinListClassifier, DotKt.Runtime.CompilerServices.KotlinListGetSource, RandomAccess {
+    // This final wrapper has one backing list for both native list faces.
+    override fun dotktListUsesSourceGet(nativeFace: Any): Boolean = true
+    override fun dotktListGetValue(index: Int): Any? = elements[index]
+
     override fun equals(other: Any?): Boolean = elements == other
     override fun hashCode(): Int = elements.hashCode()
     override fun toString(): String = elements.toString()

@@ -4,6 +4,16 @@ using DotKt.Cir;
 
 static partial class ExactMutableViewDispatch
 {
+    // Use the same bounds contract as the erased path, only after choosing
+    // native dispatch. The receiver and index here are already evaluated.
+    static IBirExpression CheckedIndex(IBirExpression receiver, IBirExpression index, bool insertion = false)
+    {
+        var integer = new TypeNode.Fqn("System.Int32");
+        return ForeignStarProjectionBinding.SourceCall("checkedListIndex", [Any, integer, Bool], integer,
+            (IBirExpression)((BirGraphValue)receiver).DeepClone(), index,
+            new BirConstant { Type = Bool, Value = new BirLiteral.BooleanLiteral(insertion) });
+    }
+
     internal static bool TryFamilyOperation(BirCallStatic call, ReferenceMetadataIndex refs, ProjectedCollectionSlot operation,
         out IBirExpression rewritten)
     {
@@ -76,7 +86,7 @@ static partial class ExactMutableViewDispatch
         var block = Wrap(refs, arguments[0], view, family, result,
             local => {
                 var native = ClrMemberResolution.ExactInstanceCall(null, refs, method, declaration, local,
-                    index == null ? Array.Empty<IBirExpression>() : new IBirExpression[] { new BirLocal { Name = index } });
+                    index == null ? Array.Empty<IBirExpression>() : new IBirExpression[] { CheckedIndex(local, new BirLocal { Name = index }) });
                 return operation == ProjectedCollectionSlot.Empty
                     ? new BirBinaryOperation { Op = "==", Lhs = native,
                         Rhs = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } }
@@ -147,10 +157,12 @@ static partial class ExactMutableViewDispatch
                 Init = E(arguments[index]) });
             captured[index] = new BirLocal { Name = name };
         }
-        IBirExpression[] NativeArguments() => captured.Skip(2).Select(CloneRead).ToArray();
+        IBirExpression[] NativeArguments() => operation == ProjectedCollectionSlot.Insert
+            ? [CheckedIndex(captured[0], CloneRead(captured[2]), insertion: true), CloneRead(captured[3])]
+            : captured.Skip(2).Select(CloneRead).ToArray();
         IBirExpression Query(IBirExpression receiver) => ClrMemberResolution.ExactInstanceCall(null, refs, query,
             CloseDeclaring((TypeNode.Fqn)queryOwner, view.Args), receiver,
-            hasIndex ? new[] { CloneRead(captured[2]) } : Array.Empty<IBirExpression>());
+            hasIndex ? new[] { CheckedIndex(receiver, CloneRead(captured[2])) } : Array.Empty<IBirExpression>());
         var slotName = operation.AuthoredSlot;
         var helperResult = HelperSlot(SignatureValueTypes.Of(helperReturn));
         var resultType = SignatureValueTypes.IsVoid(helperResult)

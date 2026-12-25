@@ -91,8 +91,6 @@ static partial class StarProjectionLowering
                     if (kind is 0 or 1 or 2 or 5 && role == "size" && call.Prop.OrDefault() == "get"
                         && LowerCollectionCount(call, kind, context) is { } count)
                     { UsedRuntimeFallback = true; slot.Replace(count); Children(count, context); return; }
-                    if (kind is 3 or 4 && LowerListMember(call, role, kind, context, refs) is { } member)
-                    { UsedRuntimeFallback = true; slot.Replace(member); Children(member, context); return; }
                     if (call.Recv.OrDefault() is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var castKind, out _)
                         && !HasConcreteTypeArguments(cast.Type.OrDefault()) && LowerIdentityMember(call, role, cast, castKind, refs, context) is { } identity)
                     { UsedRuntimeFallback = true; slot.Replace(identity); Children(identity, context); return; }
@@ -182,18 +180,6 @@ static partial class StarProjectionLowering
         => call.Recv.HasValue && !HasConcreteTypeArguments(call.OwnerType.OrDefault())
             && !(call.Recv.Value is BirCast cast && HasConcreteTypeArguments(cast.Type.OrDefault()))
             && !(call.Recv.Value is BirLocal { Name.HasValue: true } local && context.ClosedView(local.Name.Value) != null);
-    static BirCallStatic LowerListMember(BirCallInstance call, string role, int kind, CollectionHelperBinding.CollectionSourceContext context,
-        ReferenceMetadataIndex refs)
-    {
-        var count = role == "size" && call.Prop.OrDefault() == "get";
-        if (!count && !(role == "get" && call.Args.OrEmpty().Length == 1) || !CanUseErasedReceiver(call, context)) return null;
-        var receiver = call.Recv.Value is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var receiverKind, out _)
-            ? (IBirExpression)LowerIdentityClassifier("cast", cast.E.Value, receiverKind, false, cast.Type.Value, refs) : CopyExpression(call.Recv.Value);
-        return count ? Call(kind == 4 ? "projectedMutableListCountErased" : "projectedListCountErased", new[] { Any }, Int, receiver)
-            : kind == 4 ? Call("mutableListGetErased", new[] { Any, Int, AnyN }, AnyN, receiver, CopyExpression(call.Args.Value[0]), Null())
-            : Call("projectedListGetErased", new[] { Any, Int }, AnyN, receiver, CopyExpression(call.Args.Value[0]));
-    }
-
     static BirCallStatic CollectionHelper(string method, TypeNode result, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, params IBirExpression[] arguments)
     {

@@ -85,7 +85,12 @@ sealed partial class InlineExpansion
                 Visit(slot, childFrame);
             });
             Frame = frame;
-            if (node is BirCallInline { Pc.IsPresent: true } call)
+            if (node is BirNewArrayInit array && array.Init.OrDefault() is BirInlineLambda literal)
+                occurrence.Replace(ExpandArray(array.Elem.Value, array.Size.Value, literal));
+            else if (node is BirNew creation && creation.Args.OrDefault() is [var size, BirInlineLambda initializer]
+                && ArrayConstructionLowering.ArrayElementOf(creation.Type.OrDefault()) is { } element)
+                occurrence.Replace(ExpandArray(element, size, initializer));
+            else if (node is BirCallInline { Pc.IsPresent: true } call)
             {
                 var replacement = ExpandInline(call);
                 occurrence.Replace((BirGraphValue)replacement);
@@ -93,6 +98,33 @@ sealed partial class InlineExpansion
             }
         }
         finally { Frame = previous; }
+    }
+
+    // Build a caller-owned loop before suspension and value representation
+    // lowering. Only the size is evaluated before allocation. Bind a fresh
+    // immutable index for each invocation, including closures that escape it.
+    BirValueBlock ExpandArray(TypeNode element, IBirExpression size, BirInlineLambda initializer)
+    {
+        var prefix = "__inla" + Pass.NextSpliceIdentity() + "$";
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var vector = new TypeNode.Array(element);
+        BirLocal ArrayValue() => new() { Name = prefix + "array", Sty = vector };
+        BirLocal Index() => new() { Name = prefix + "i", Sty = integer };
+        BirConstant Number(int n) => new() { Type = integer, Value = new BirLiteral.IntegerLiteral(n) };
+        var value = BuildLambdaSplice(initializer, [Index()]);
+        return new BirValueBlock { Type = vector, Result = ArrayValue(), Stmts = new IBirStatement[] {
+            new BirVariable { Name = prefix + "array", Type = vector, Init = new BirNewArraySized { Elem = element, Size = OptionalField<IBirExpression>.Of(size) } },
+            new BirVariable { Name = prefix + "i", Type = integer, Init = Number(0) },
+            new BirWhile {
+                Cond = new BirBinaryOperation { Op = "<", Lhs = Index(), Rhs = new BirArrayLength { Array = ArrayValue() } },
+                Body = new IBirStatement[] {
+                    new BirExpressionStatement { Expr = new BirArraySet {
+                        Array = ArrayValue(), Elem = element, Index = Index(), Value = value,
+                    } },
+                    new BirSetLocal { Name = prefix + "i", Value = new BirBinaryOperation { Op = "+", Lhs = Index(), Rhs = Number(1) } },
+                },
+            },
+        } };
     }
 
     static BirTypeParameter[] Parameters(BirGraphValue node) => node switch {

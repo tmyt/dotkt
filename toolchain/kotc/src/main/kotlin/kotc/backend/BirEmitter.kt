@@ -118,7 +118,6 @@ import java.security.MessageDigest
 private val CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS = setOf(
 	"kotlin.clr.byref",
 	"kotlin.clr.expr",
-	"kotlin.clr.stackBuffer",
 )
 
 internal val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
@@ -231,6 +230,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			?: (fn.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Function)?.fir
 		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
 	}
+
+	internal fun isStackBufferAllocation(fn: IrSimpleFunction): Boolean =
+		fn.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer" && isStdlibCallable(fn)
 
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
@@ -739,8 +741,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// "<no name provided>" (not a valid IL identifier), so map the IrClass identity -> its assigned name;
 	// every self-reference (ownerType / `@<no name>` type) is routed through `typeName`.
 	internal val anonNames = java.util.IdentityHashMap<IrClass, String>()
-	// Captured outer values inside a capturing object literal -> `this.<field>`. Keyed by value-declaration
-	// IDENTITY (not name): the anon's own `<this>` and a captured outer `<this>` share the name "<this>".
+	// Bindings installed when projecting a declaration in a different body or evaluation frame.
 	internal val captureSubst = java.util.IdentityHashMap<IrValueDeclaration, kotc.bir.BirExpression>()
 	// A declaration that is an immutable alias of the current lexical dispatch receiver remains the exact enclosing
 	// instance.  Declaration-site variance may change the physical representation of ordinary VALUE slots, but it must
@@ -749,20 +750,12 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// bir2cir; downstream must not infer it from a source spelling such as `__outer`.
 	internal val exactOuterValues = java.util.IdentityHashMap<IrValueDeclaration, Boolean>()
 	internal fun isExactOuterDeclaration(declaration: IrValueDeclaration): Boolean =
-		(declaration as? IrValueParameter)?.kind == IrParameterKind.DispatchReceiver ||
-			exactOuterValues.containsKey(declaration)
+		isDispatchReceiverDeclaration(declaration) || exactOuterValues.containsKey(declaration)
 	internal fun isExactOuterValue(expression: IrExpression?): Boolean {
 		val declaration = (expression as? IrGetValue)?.symbol?.owner ?: return false
 		return isExactOuterDeclaration(declaration)
 	}
-	// When captureSubst deliberately names a bare local slot, retain that slot as an identity fact. Consumers that emit
-	// movable carriers can reuse it without parsing JSON or guessing from a source name; field/other expression
-	// substitutions intentionally have no entry here.
-	internal val captureLocalName = java.util.IdentityHashMap<IrValueDeclaration, String>()
-	// An extension-function `__self` receiver -> the `__self` arg. Keyed by IDENTITY: in a MEMBER extension
-	// (`class C { fun T.f() }`) the extension receiver and the dispatch receiver BOTH have name "<this>", so a
-	// name-keyed map can't tell them apart (it would capture C's `this` too). The dispatch `<this>` then falls
-	// through to `{"k":"this"}` and the extension receiver resolves here.
+	// A materialized extension receiver binds to its own argument, independently of any dispatch receiver.
 	internal val selfSubst = java.util.IdentityHashMap<IrValueDeclaration, kotc.bir.BirExpression>()
 	private val extensionReceiverSlotNames = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrFunction, String>()
 	/** The physical leading slot for a declaration extension receiver. Keep the conventional spelling when it is free,
@@ -825,17 +818,13 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// Local accessors are projected at their call sites, including their lexical type dependencies.
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
 	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
-	internal val functionCapturesWithThis = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
+	internal val functionCaptures = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
 	// The `buf` parameter of an active `stackBuffer { buf -> … }` block -> its stack allocation (ptr local + length
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
 	internal class StackBufInfo(val ptrName: String, val lenName: String, val elemT: TypeNode)
 	internal val stackBufSubst = java.util.IdentityHashMap<IrValueDeclaration, StackBufInfo>()
-	// Active CFG loops: (loop, continueLabelId, breakLabelId). A break/continue is matched to its target by
-	// loop reference identity (so `break@outer` resolves), then emitted as `goto` the right label.
-	internal val cfgLoopStack = ArrayList<Triple<org.jetbrains.kotlin.ir.expressions.IrLoop, Int, Int>>()
-	// A structured loop remains a loop until bir2cir selects its implementation.
-	// Splicing may add an intervening loop even for a source-unlabelled jump.
-	internal val structuredTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, String>()
+	// A jump already identifies its loop, even across an inline lambda.
+	internal val loopTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, LoopTargets>()
 	/** Active `tailrec` self-tail-call rewrite for the function currently being emitted. `calls` = the set of
 	 *  self-calls the frontend validated as tail-recursive (identity-keyed); `startLabel` = the CFG label at the
 	 *  method's entry that a tail call jumps back to (see [tailrecJump]); `fn` = the function whose params are the
@@ -1134,8 +1123,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	}
 
 	internal fun isRefCell(d: IrValueDeclaration) = d in refCellVars
-	/** The Ref-typed base expression for a ref-cell var: its capture field inside a closure, else the local. */
-	internal fun refBase(d: IrValueDeclaration): kotc.bir.BirExpression = captureSubst[d] ?: kotc.bir.BirLocal(localSlotName(d))
 	/** A captured value's type as held in the closure: the Ref cell for a ref-cell var, else its plain type. */
 	internal fun captureFieldType(d: IrValueDeclaration): TypeNode = if (isRefCell(d)) refType(d) else birType(d.type)
 
@@ -1178,7 +1165,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				}
 				val caps: List<IrValueDeclaration>? = when (element) {
 					is IrClass -> capturedVarsForObject(element)
-					is IrSimpleFunction -> capturedVars(element)
+					is IrSimpleFunction -> scanFunctionCaptures(element)
 					else -> null
 				}
 				if (caps != null) {
@@ -1215,7 +1202,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		liftedMethods.clear(); liftedTypes.clear(); refTypes.clear()
 		refTypeParameterIds.clear()
 		localFunctionOwnerByVariable.clear(); localFunctionIds.clear(); localDelegates.clear()
-		functionCapturesWithThis.clear()
+		functionCaptures.clear()
 		propertyAssociations.clear(); propertyAssociationCounter = 0
 		indexLocalFunctionOwnership(file)
 		// FIR metadata can publish a callable implemented by a plugin in this file.
@@ -1233,6 +1220,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				it.ownsTopLevelImplementation() &&
 					!isExternalNetType(it) &&
 					it.fqNameWhenAvailable?.asString() !in CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS &&
+					!isStackBufferAllocation(it) &&
 					!(it.fqNameWhenAvailable?.asString() == "kotlin.clr.clrEvent" &&
 						it.parameters.none(::isValueParameter))
 			}
