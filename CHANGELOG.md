@@ -58,6 +58,11 @@ class and method type parameters across inline wrappers (#2742, #2668).
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
+
 Retain the generated invocation entry for captured type arguments on NativeAOT,
 including operations on a `MutableList<*>` backed by strings (#2774).
 

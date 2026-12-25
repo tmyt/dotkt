@@ -37,6 +37,7 @@
 #              end-to-end through nupkg resolution. build + RUN, assert stdout.
 #   template — install DotKt.Templates, scaffold the CLI template, then build + RUN it.
 #   mpp-template — scaffold the MPP template and verify both SDK pins before build + RUN.
+#   bundled-jre — Java selection, host RID and isolation from publish and pack outputs.
 #
 # Isolation (defeats the cache-masking landmine): every project the cases drive restores through a per-run
 # nuget.config with <clear/> + the local feed ONLY and an isolated <globalPackagesFolder> under the scratch
@@ -1572,6 +1573,11 @@ printf '%s\n' '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > "
 case_mpp
 case_template
 case_mpp_template
+if python3 -I "$ROOT/tests/packaged-sdk/bundled-jre.py" "$FEED" "$VER" "$WS/bundled-jre" >"$WS/bundled-jre.log" 2>&1; then
+	pass bundled-jre
+else
+	fail bundled-jre "optional compiler Java selection or package isolation failed" "$(tail -40 "$WS/bundled-jre.log")"
+fi
 
 echo "------------------------------------"
 if (( ${#FAILS[@]} == 0 )); then
