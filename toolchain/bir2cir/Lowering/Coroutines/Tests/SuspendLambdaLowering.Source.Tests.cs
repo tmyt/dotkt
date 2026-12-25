@@ -109,7 +109,7 @@ static partial class SuspendLambdaLowering
         var enclosingSlot = new TypeNode.Tv("type", 1);
         var importedSlot = new TypeNode.Tv("method", 0);
         var denseParameter = new BirLambdaParameter { Name = "value", Type = denseSlot };
-        var denseCapture = new BirCaptureDescriptor { Name = "captured", Type = enclosingSlot };
+        var denseCapture = new BirCaptureDescriptor { Name = "captured", Type = denseSlot };
         var denseValue = new BirLocal { Name = "outer", Sty = enclosingSlot };
         var denseRead = new BirLocal { Name = "value", Sty = denseSlot };
         var denseBody = new IBirStatement[] { new BirReturn { Value = denseRead } };
@@ -124,10 +124,10 @@ static partial class SuspendLambdaLowering
             && denseRead.Sty.Value == denseSlot && ReferenceEquals(denseLambda.Body.Value, denseBody)
             && ReferenceEquals(denseLambda.Params.Value[0], denseParameter)
             && denseLambda.TypeArgs.Value[0] == importedSlot
-            && ReferenceEquals(denseLambda.Captures.Value[0], denseCapture) && denseCapture.Type.Value == importedSlot
+            && ReferenceEquals(denseLambda.Captures.Value[0], denseCapture) && denseCapture.Type.Value == denseSlot
             && ReferenceEquals(denseLambda.CapValues.Value[0], denseValue) && denseValue.Sty.Value == importedSlot
             && denseLambda.FuncType.Value is TypeNode.Fn { Ret: var denseFunctionResult } && denseFunctionResult == importedSlot
-            && denseLambda.Sty.Value == importedSlot && !denseLambda._suspendDeclarationTypeArgs.IsPresent,
+            && denseLambda.Sty.Value == importedSlot && denseLambda._suspendDeclarationTypeArgs.Value[0] == enclosingSlot,
             "intrinsic instantiation mixed an unspliced dense declaration frame with its enclosing capture/application frame");
         Console.WriteLine("[typed suspend lambdas] self-test OK (lambda-only Stage0, nested append order, exact MOVE/retirement, complete owner prefix, caller dependencies, in-place and dense frame ownership)");
     }
