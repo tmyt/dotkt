@@ -1008,7 +1008,7 @@ static class ReferenceMetadataReader
                 ? extension with { Receiver = (TypeNode.Fqn)BindProducer(extension.Receiver) } : null,
         });
         var generated = members.Where(p => p.Value.Link?.Role is MethodRole.Continuation or MethodRole.ConstraintEntry
-                or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch)
+                or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch or MethodRole.ProjectedBase)
             .ToDictionary(p => (p.Value.Link.Row(), p.Value.Link.Role), p => p.Key);
         var kotlinTypes = definitions.Where(attributes.OwnsKotlinAbi).Select(h => MetadataTokens.GetToken(h)).ToHashSet();
         return new(slots, members, kotlinTypes, types,
@@ -1068,8 +1068,8 @@ static class ReferenceMetadataReader
         if (MemberFacts(declaration)?.InvocationPlan is not MemberInvocationPlan.Factory payload)
             throw new InvalidDataException($"Missing constructor plan on {factory}");
         var primary = payload.Primary;
-        var formals = factory.GetGenericArguments();
-        if (!factory.IsStatic || primary + payload.Facets.Length != formals.Length)
+        var formals = factory is ConstructorInfo ? factory.DeclaringType.GetGenericArguments() : factory.GetGenericArguments();
+        if (primary + payload.Facets.Length != formals.Length)
             throw new InvalidDataException($"Invalid constructor frame on {factory}");
         TypeNode SelectedConstraint(Type constraint, bool native) =>
             DeclarationTypeNode(constraint, nominalDelegates: native, references: references);
@@ -1407,7 +1407,7 @@ static class ReferenceMetadataReader
     internal static string ReadMethodDefinitionId(MethodBase declaration) =>
         DeclarationIdentityRecord(declaration)?.Id ?? (IsDotKtEmittedAssembly(declaration.Module.Assembly)
             ? $"{declaration.Module.ModuleVersionId:N}:{declaration.MetadataToken:X8}" : null);
-    internal static int GeneratedEntryToken(MethodInfo source, MethodRole role) =>
+    internal static int GeneratedEntryToken(MethodBase source, MethodRole role) =>
         ModuleFacts.GetValue(source.Module, ReadModuleFacts).GeneratedEntries.GetValueOrDefault((source.MetadataToken, role));
 
     internal static (string Identity, string Name)? ReadRuntimeInstanceRole(MethodInfo declaration, string getterProperty)

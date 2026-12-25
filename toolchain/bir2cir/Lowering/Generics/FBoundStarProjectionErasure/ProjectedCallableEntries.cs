@@ -1137,7 +1137,7 @@ sealed partial class ProjectedCallableEntries
         return !Satisfies(source) && Satisfies(storage) ? storage : source;
     }
 
-    TypeNode[] ForwardConstructor(ProjectedConstructorPlan plan, TypeNode[] actual, Scope owner, Scope method)
+    internal TypeNode[] ForwardConstructor(ProjectedConstructorPlan plan, TypeNode[] actual, Scope owner, Scope method)
     {
         if (!plan.Facets.Any(f => actual[f.Primary] is TypeNode.Tv tv &&
                 (tv.Scope == "method" ? method : owner).Slots?.Any(s => s.OwnerIndex == tv.I) == true)) return null;

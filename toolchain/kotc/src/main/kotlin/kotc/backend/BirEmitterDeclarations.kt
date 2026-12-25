@@ -2459,6 +2459,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	// likewise carried as a mod — the 2.4.0 frontend no longer surfaces its `@JvmInline` annotation, so this modifier
 	// is bir2cir's sole value-class signal for the erase-to-underlying lowering (see classModifiers).
 	val mods = classModifiers(
+		open = klass.modality == Modality.OPEN,
 		sealed = klass.modality == Modality.SEALED,
 		value = klass.isValue,
 		data = klass.isData,
@@ -2851,9 +2852,9 @@ internal fun BirEmitter.functionModifiers(fn: IrSimpleFunction, inline: Boolean 
  *  value-class erasure off it (it owns the single-vs-multi-field lowering decision). */
 internal fun BirEmitter.classModifiers(fnIface: Boolean = false, sealed: Boolean = false,
 	annotation: Boolean = false, value: Boolean = false, objectSingleton: Boolean = false, inner: Boolean = false,
-	data: Boolean = false): BirModifiers? {
-	if (!fnIface && !sealed && !annotation && !value && !objectSingleton && !inner && !data) return null
-	return BirModifiers(isAnnotation = true.takeIf { annotation }, isFun = true.takeIf { fnIface },
+	data: Boolean = false, open: Boolean = false): BirModifiers? {
+	if (!fnIface && !sealed && !annotation && !value && !objectSingleton && !inner && !data && !open) return null
+	return BirModifiers(isOpen = true.takeIf { open }, isAnnotation = true.takeIf { annotation }, isFun = true.takeIf { fnIface },
 		isSealed = true.takeIf { sealed }, isValue = true.takeIf { value },
 		isObject = true.takeIf { objectSingleton }, isInner = true.takeIf { inner }, isData = true.takeIf { data })
 }

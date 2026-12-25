@@ -14957,6 +14957,9 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
 
 internal sealed record BirConstructor : BirGraphValue
 {
+    internal System.Reflection.ConstructorInfo? SelectedBaseConstructor { get; set; }
+    internal string? ProjectedFrom { get; set; }
+    internal MemberInvocationPlan.Factory? ProjectedFrame { get; set; }
     public OptionalField<BirParameter[]> Params { get; set; }
     public OptionalField<IBirExpression[]> BaseArgs { get; set; }
     public OptionalField<TypeNode[]> DelegationSig { get; set; }

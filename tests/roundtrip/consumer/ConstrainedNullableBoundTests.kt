@@ -295,7 +295,8 @@ class ConstrainedNullableBoundTests {
         override fun Write(item: A) { this.item = item }
         fun readLater(): () -> A = { item }
     }
-    private class NativeTag<A> : IMarkedRecordTag<A> where A : MemoryStream, A : IProjectedMark
+    private open class NativeTag<A> : IMarkedRecordTag<A> where A : MemoryStream, A : IProjectedMark
+    private class DerivedTag<A> : NativeTag<A>() where A : MemoryStream, A : IProjectedMark
     private class NestedNativeRecord<A> : INestedMarkedRecord<A, NativeConstraintBox<A>>
         where A : MemoryStream, A : IProjectedMark {
         override fun Roundtrip(value: NativeConstraintBox<A>): NativeConstraintBox<A> = value
@@ -426,6 +427,12 @@ class ConstrainedNullableBoundTests {
     interface ChildMark : IMark<String>
     private class Child<T> : Base(), ChildMark, IMarker<String>
     private class MarkedChild<T> : RoundtripDependentNative.MarkedBase(), ChildMark
+    private open class IntermediateStore<T>(item: T) : roundtrip.constrainedbound.NativeStore<T>(item)
+        where T : Base, T : IMarker<String>
+    private class DerivedStore<T>(item: T) : IntermediateStore<T>(item)
+        where T : Base, T : IMarker<String> {
+        override fun Write(item: T) = super.Write(item)
+    }
     private class FixedChild<T> : RoundtripDependentNative.FixedJoint(), IMarker<String>
     private class FixedSlotRelay<A> where A : Base, A : IMark<String>, A : IMarker<String> {
         fun factory() = roundtrip.constrainedbound.FixedSlotFactory<A>()
@@ -620,6 +627,15 @@ class ConstrainedNullableBoundTests {
     @TestAttribute
     fun separateClassAndInterfaceBoundsAcceptHeterogeneousProjectedValues() {
         checkFixedVirtualDispatch()
+        // A common class satisfying both constraints must not replace the
+        // invariant interface argument chosen at the native call site.
+        val store = DerivedStore<MarkedChild<*>>(MarkedChild<Int>())
+        val nextItem = MarkedChild<String>()
+        check(RoundtripDependentNative.JoinedSlot.Exchange<MarkedChild<*>>(store, nextItem) === nextItem)
+        check(store.current === nextItem)
+        val split = DerivedStore<Child<*>>(Child<Int>())
+        val replacement = Child<String>()
+        check(RoundtripDependentNative.JoinedSlot.Exchange<Child<*>>(split, replacement) === replacement)
         val number = ClientItem(42L)
         val text = ClientItem("text")
         val nullableItems = ClrList<ClientItem<*>?>()
@@ -715,6 +731,8 @@ class ConstrainedNullableBoundTests {
         check(jointWitnessFactory.dispatch(jointPrimary, jointIndependent) === jointPrimary)
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(NativeTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(NativeTag<PartialStream<String,*>>()))
+        check(NativeBoxApi.HasRecordTag<PartialStream<String,*>>(DerivedTag<PartialStream<String,*>>()))
+        check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(DerivedTag<MarkedStream<Long>>()))
         check(NativeBoxApi.HasRecordTag<MarkedStream<Long>>(IndependentNativeTag<MarkedStream<Long>,MarkedStream<*>>()))
         val streams = StreamSlot<MarkedStream<*>, MarkedStream<*>>(first)
         check(streams.source(first) == "base")

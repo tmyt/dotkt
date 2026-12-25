@@ -1,6 +1,7 @@
 namespace RoundtripDependentNative;
 
 public interface IMarker<Tag> { }
+public interface IMarkedStore<T> where T : IMarker<string> { T Read(); void Write(T item); }
 public interface IKey<T> { }
 public sealed class StringKey : IKey<string> { }
 public static class Family { public interface IMark<Tag> { } }
@@ -39,6 +40,11 @@ public sealed class NativeProduct<T> : IJoinedValue<T> where T : ILeft, IRight
 }
 public static class JoinedSlot
 {
+    public static T Exchange<T>(IMarkedStore<T> store, T next) where T : IMarker<string>
+    {
+        store.Write(next);
+        return store.Read();
+    }
     public static bool HasActualArgument(object product, object value) =>
         product.GetType().GetGenericArguments()[0] == value.GetType();
     public static bool IsValue<T>(object value) where T : ILeft, IRight => value is IJoinedValue<T>;

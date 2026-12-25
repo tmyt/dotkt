@@ -29,7 +29,7 @@ sealed partial class ReferenceMetadataIndex
     }
 
     readonly Dictionary<(MethodInfo Declaration, bool NativeNames), ProjectedConstructorPlan> constructorPlans = new();
-    readonly Dictionary<System.Type, ProjectedConstructorPlan> ownerConstructorPlans = new();
+    readonly Dictionary<(System.Type Carrier, bool NativeNames), ProjectedConstructorPlan> ownerConstructorPlans = new();
     internal sealed record ProjectedConstructorFactory(MethodInfo Declaration, MethodInfo Physical);
     // Constraint-call entries can participate in the normal declaration index
     // even though their derived IDs are not source overloads. The selected
@@ -76,24 +76,35 @@ sealed partial class ReferenceMetadataIndex
         return plan;
     }
 
-    internal ProjectedConstructorPlan OwnerConstructorPlan(TypeNode.Fqn owner)
+    internal T ProjectedBaseMember<T>(T original) where T : MethodBase
+    {
+        var token = ReferenceMetadataReader.GeneratedEntryToken(original, MethodRole.ProjectedBase);
+        return token == 0 ? null : (T)ReadSelectedMember(original.Module, original.MemberType, token);
+    }
+
+    internal ProjectedConstructorPlan OwnerConstructorPlan(TypeNode.Fqn owner, bool nativeNames = false)
     {
         if (!TryReferenceExistentialCarrier(owner, out var carrier) || DefinitionOf(carrier) is not { } definition)
             return null;
-        if (ownerConstructorPlans.TryGetValue(definition, out var plan)) return plan;
+        if (ownerConstructorPlans.TryGetValue((definition, nativeNames), out var cached)) return cached;
+        ProjectedConstructorPlan plan = null;
 
-        // These entries belong to the selected carrier TypeDef. All constructor
-        // overloads share one storage frame; no constructor is being selected.
-        foreach (var method in definition.GetMethods(BindingFlags.Static | BindingFlags.Public
-            | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+        // Abstract owners publish their frame on the linked base constructors
+        // themselves. All overloads share one frame; this does not select one.
+        const BindingFlags declared = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
+        IEnumerable<MethodBase> entries = DefinitionOf(owner) is { IsAbstract: true, IsInterface: false } abstractBase
+            ? abstractBase.GetConstructors(declared | BindingFlags.Instance)
+                .Select(c => ProjectedBaseMember(c)).Where(c => c != null)
+            : definition.GetMethods(declared | BindingFlags.Static);
+        foreach (var method in entries)
         {
             if (!IsProjectedConstructorEntry(method)) continue;
-            var next = ReadConstructorPlan(method, ShippedMethod(method) ?? method, this, nativeNames: false);
+            var next = ReadConstructorPlan(method, method is MethodInfo info ? ShippedMethod(info) ?? info : method, this, nativeNames);
             if (plan != null && !SameFrame(plan, next))
                 throw new InvalidOperationException($"Projected constructor entries for '{owner.Name}' disagree on their owner frame");
             plan = next;
         }
-        return ownerConstructorPlans[definition] = plan;
+        return ownerConstructorPlans[(definition, nativeNames)] = plan;
 
         static bool SameFrame(ProjectedConstructorPlan left, ProjectedConstructorPlan right) =>
             left.Captured == right.Captured && left.PrimaryArity == right.PrimaryArity
