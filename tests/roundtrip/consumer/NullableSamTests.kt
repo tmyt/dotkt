@@ -9,6 +9,12 @@ private fun <T> importedSam(): Slot<T?> = Slot { it == null }
 private fun <T> importedSupplier(value: T?): Supplier<T?> = Supplier { value }
 private fun <T> importedPredicate(test: (T?) -> Boolean): Slot<T?> = Slot(test)
 
+private class SlotOwner<T : Any>(value: T?) {
+    val item = SlotValue<T?>(value)
+    fun <U> checker(): Slot<U> = Slot { it == null }
+    fun <U> nullableChecker(): Slot<U?> = Slot { it == null }
+}
+
 class NullableSamTests {
     @TestAttribute
     fun nullableSamSlotsPreserveDeclarationSubstitution() {
@@ -34,5 +40,8 @@ class NullableSamTests {
         val projected = inspecting<Int> { it == 42 }
         assertTrue(projected.inspect(SlotValue(42)))
         assertTrue(!projected.inspect(SlotValue(7)))
+        val owner = SlotOwner("owner")
+        assertTrue(owner.checker<String?>().inspect(null))
+        assertTrue(!owner.nullableChecker<Int>().inspect(42))
     }
 }
