@@ -52,11 +52,6 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-          java-package: jre
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -64,4 +59,11 @@ jobs:
         with:
           name: test-feeds
           path: build
+      - name: Create a test runtime from the runner's Java 21 installation
+        shell: bash
+        run: |
+          jdk="${JAVA_HOME_21_arm64:-$JAVA_HOME_21_X64}"
+          "$jdk/bin/jlink" --add-modules java.se,jdk.unsupported,jdk.zipfs,jdk.crypto.ec --output test-runtime
       - run: python tests/packaged-sdk/bundled-jre.py --check-linux-lock build/linux.lock.json
+        env:
+          JAVA_HOME: ${{ github.workspace }}/test-runtime
