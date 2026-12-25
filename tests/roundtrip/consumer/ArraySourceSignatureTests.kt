@@ -66,6 +66,8 @@ class ArraySourceSignatureTests {
 
     @TestAttribute
     fun importedArraySignaturesKeepSourceClassifiers() {
+        check(keyGroup("a", "b", value = "ok") == "strings:2:ok")
+        check(keyGroup(3, value = "ok") == "ints:1:ok")
         val edge: ArraySourceEdge<Array<Int>> = IntArraySourceEdge(arrayOf(59))
         check(edge.value()[0] == 59 && readArraySourceEdge(edge)[0] == 59)
         val generic = arrayOf(29, 31)
