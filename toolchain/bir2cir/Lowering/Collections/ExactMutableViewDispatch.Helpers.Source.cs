@@ -52,15 +52,10 @@ static partial class ExactMutableViewDispatch
         if (needsQuery && !refs.TrySelectAuthoredForeignViewMethod(view, queryName,
             hasIndex ? new[] { indexType } : Array.Empty<TypeNode>(),
             out queryOwner, out query)) return false;
-        // This optimization uses the established fallback's result, not another helper overload.
-        // Before the operand is linked, its declaration ID still identifies the source MethodDef.
-        var helperReturn = call.MemberRef.OrDefault()?.ReturnType.OrDefault();
-        if (helperReturn == null)
-        {
-            var helper = refs.SelectedReferenceMethod(call.DeclarationId.OrDefault());
-            if (helper == null) return false;
-            helperReturn = refs.LinkMethodSignature(refs.PhysicalTwinOf(helper) ?? helper, required: true).Return;
-        }
+        // This phase consumes a Kotlin target, before Bound replaces its ID.
+        var helper = refs.SelectedReferenceMethod(call.DeclarationId.Value);
+        if (helper == null) return false;
+        var helperReturn = refs.EmittedMethodSignature(helper).Return;
         var helperArguments = call.TypeArgs.Value;
         TypeNode HelperSlot(TypeNode type) => type switch {
             TypeNode.Tv { Scope: "method" } variable => helperArguments[variable.I],

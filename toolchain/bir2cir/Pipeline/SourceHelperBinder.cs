@@ -42,11 +42,12 @@ sealed class SourceHelperBinder
             };
     }
 
-    internal Selected Select(string owner, string name, int arity, TypeNode[] parameters)
+    internal Selected Select(string owner, string name, int arity, TypeNode[] parameters, bool required = true)
     {
         if (references != null && !references.OwnsStdlibRuntimeDeclaration(owner))
         {
-            var binding = references.AuthoredKotlinHelper(owner, name, arity, parameters);
+            var binding = references.AuthoredKotlinHelper(owner, name, arity, parameters, required: required);
+            if (binding == null) return null;
             return new(new TypeNode.Fqn(owner) { KotlinAssembly = binding.DeclaringReference.AssemblyName },
                 name, binding.DeclarationId, binding.DeclarationSemanticReturn);
         }
@@ -55,6 +56,7 @@ sealed class SourceHelperBinder
             && declared.Length == parameters.Length
             && declared.Select((parameter, index) =>
                 ReferenceMetadataIndex.SourceDeclarationDescribesCall(parameter, parameters[index])).All(match => match)).ToArray();
+        if (matches.Length == 0 && !required) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"Stdlib helper '{owner}.{name}' has {matches.Length} local declarations");
         return new(new TypeNode.Fqn(owner), name, matches[0].Identity
@@ -85,9 +87,7 @@ sealed class SourceHelperBinder
     {
         if (call.DeclarationId.OrDefault() is not { } id) return null;
         collectionSlots ??= BindCollectionSlots();
-        return collectionSlots.TryGetValue(id, out var slot)
-            && (!call.MemberRef.HasValue || references?.MatchesSelectedHelper(id, call.MemberRef.Value) == true)
-                ? slot : null;
+        return collectionSlots.GetValueOrDefault(id);
     }
 
     Dictionary<string, ProjectedCollectionSlot> BindCollectionSlots()
@@ -95,10 +95,8 @@ sealed class SourceHelperBinder
         var slots = new Dictionary<string, ProjectedCollectionSlot>(StringComparer.Ordinal);
         foreach (var slot in ProjectedCollectionSlot.All)
         {
-            if ((references == null || references.OwnsStdlibRuntimeDeclaration(slot.Owner))
-                && !declarations.Any(method => method.Owner == slot.Owner && method.Name == slot.Helper)) continue;
-            var selected = Select(slot.Owner, slot.Helper, slot.Arity, slot.Signature());
-            slots.Add(selected.Identity, slot);
+            if (Select(slot.Owner, slot.Helper, slot.Arity, slot.Signature(), required: false) is { } selected)
+                slots.Add(selected.Identity, slot);
         }
         return slots;
     }
