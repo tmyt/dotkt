@@ -5,7 +5,7 @@ namespace DotKt.Build;
 
 public static class HostedBackend
 {
-    public static string[] Run(BackendRequest request, Action<BackendDiagnostic> report, CancellationToken cancellation)
+    public static void Run(BackendRequest request, Action<BackendDiagnostic> report, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
@@ -25,13 +25,14 @@ public static class HostedBackend
         catch (BirLoweringException ex)
         {
             report(new(BackendDiagnosticKind.Error, ex.Message, ex.Code, ex.File, ex.Line, ex.Column));
-            return [];
+            return;
         }
 
         cancellation.ThrowIfCancellationRequested();
-        // The previous SDK passed a glob of CIR paths, ordered case-insensitively by basename.
-        // Keep this driver ordering for deterministic emission; the names never select declarations.
-        var files = cir.OrderBy(file => file.OutputName, StringComparer.OrdinalIgnoreCase).ToArray();
+        // Match the previous SDK's case-insensitive glob of default MessagePack files.
+        // Use that suffix even for JSON inspection: export must not change emitted bytes.
+        var files = cir.OrderBy(file => Path.ChangeExtension(file.OutputName, ".msgpack"),
+            StringComparer.OrdinalIgnoreCase).ToArray();
         IlEmit.Emit(files, new IlEmitOptions
         {
             OutputDirectory = request.OutputDirectory,
@@ -51,7 +52,7 @@ public static class HostedBackend
                 ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message)),
         });
         cancellation.ThrowIfCancellationRequested();
-        return request.CirFormat == null ? [] : Export(files, request, cancellation);
+        if (request.CirFormat != null) Export(files, request, cancellation);
 
         BirBuffer ReadInput(string path)
         {
@@ -60,7 +61,7 @@ public static class HostedBackend
         }
     }
 
-    static string[] Export((string OutputName, CirFileDeclaration Model)[] files, BackendRequest request,
+    static void Export((string OutputName, CirFileDeclaration Model)[] files, BackendRequest request,
         CancellationToken cancellation)
     {
         var format = request.CirFormat switch
@@ -76,10 +77,13 @@ public static class HostedBackend
         var paths = files.Select(file =>
         {
             var name = file.OutputName;
-            if (name != Path.GetFileName(name) || name.Contains('\r') || name.Contains('\n') ||
-                !name.EndsWith(".cir.json", StringComparison.Ordinal))
+            if (name != Path.GetFileName(name) || !name.EndsWith(".cir.json", StringComparison.Ordinal))
                 throw new InvalidDataException($"Invalid CIR export name '{name}'.");
-            return Path.Combine(directory, format == CirFileFormat.Json ? name : name[..^".json".Length] + ".msgpack");
+            var path = Path.Combine(directory, format == CirFileFormat.Json ? name : name[..^".json".Length] + ".msgpack");
+            // The receipt is line-delimited. It must never turn part of a path into a separate owned file.
+            if (path.Contains('\r') || path.Contains('\n'))
+                throw new InvalidDataException("CIR export paths cannot contain carriage returns or line feeds.");
+            return path;
         }).ToArray();
         if (paths.Distinct(StringComparer.OrdinalIgnoreCase).Count() != paths.Length)
             throw new InvalidDataException("Multiple outputs have the same CIR export name.");
@@ -97,6 +101,5 @@ public static class HostedBackend
             CirFileCodec.Write(paths[i], files[i].Model, format);
         }
         cancellation.ThrowIfCancellationRequested();
-        return paths;
     }
 }

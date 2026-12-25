@@ -64,7 +64,7 @@ reemit() {
         --compile-refs "$(paste -sd ';' "$obj/pdb-compile-refs.txt")" \
         --runtime-refs "$(paste -sd ';' "$obj/pdb-runtime-refs.txt")" \
         --target-framework-moniker '.NETCoreApp,Version=v10.0' \
-        --jit-debugging "$(jq -er '.jitDebugging | tostring' "$options")" \
+        --jit-debugging "$(jq -er '.jitDebugging | select(type == "boolean") | tostring' "$obj/dotkt-emit-options.txt")" \
         --assembly-options "$options" --reference-assembly "$output/ref/Probe.dll" \
         "${pdb_flags[@]}" "${cir[@]}" "$@"
 }

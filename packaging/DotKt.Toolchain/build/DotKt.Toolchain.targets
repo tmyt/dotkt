@@ -404,9 +404,10 @@
           Inputs="$(DotKtIntermediateBirPath)/.stamp;$(_DotKtBackendInputsManifest);$(_DotKtBackendPath);$(_DotKtBir2CirPath);$(_DotKtIlEmitPath);$(DotKtBuildTasks);@(_DotKtBackendToolDependency);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(_DotKtRidGraphPath);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(_DotKtCirExportReceipt);@(_DotKtPreviousCirOutput)"
           Outputs="$(_DotKtBackendStamp)">
     <Delete Files="$(_DotKtBackendStamp)" />
-    <!-- The receipt is the exact set of files owned by the preceding export,
-         even if the requested mode or export directory has now changed. -->
-    <Delete Files="@(_DotKtPreviousCirOutput);$(_DotKtCirOutputsManifest)" />
+    <!-- Keep the receipt if deletion fails, so the next attempt still owns
+         any surviving files even if the format or directory has changed. -->
+    <Delete Files="@(_DotKtPreviousCirOutput)" />
+    <Delete Files="$(_DotKtCirOutputsManifest)" />
     <Message Importance="high" Text="DotKt: lowering BIR and emitting CIL -> $(TargetName)$(TargetExt)" />
     <DotKt.Build.WriteNativeResources InputFile="$(DotKtEmitOptionsManifest)" OutputFile="$(_DotKtResolvedEmitOptions)"
                                      ResourceFile="$(_DotKtNativeResources)" />
@@ -428,7 +429,8 @@
     <ReadLinesFromFile File="$(_DotKtCirOutputsManifest)" Condition="Exists('$(_DotKtCirOutputsManifest)')">
       <Output TaskParameter="Lines" ItemName="_DotKtCleanCirOutput" />
     </ReadLinesFromFile>
-    <Delete Files="@(_DotKtCleanCirOutput);$(_DotKtCirOutputsManifest);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest)" />
+    <Delete Files="@(_DotKtCleanCirOutput)" />
+    <Delete Files="$(_DotKtCirOutputsManifest);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest)" />
     <RemoveDir Directories="$(DotKtIntermediateBirPath);$(DotKtReferenceKlibPath)" />
     <Delete Files="$(DotKtReferenceKlibResponseFile);$(DotKtCompilerResponseFile);$(IntermediateOutputPath)dotkt-plugins.rsp;$(DotKtCompileOptionsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
   </Target>

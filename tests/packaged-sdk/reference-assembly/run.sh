@@ -66,6 +66,14 @@ for consumer in kotlin csharp; do
 </Project>
 EOF
 done
+cat > "$ws/kotlin/RecordCompileReferences.targets" <<'EOF'
+<Project>
+  <Target Name="RecordCompileReferences" BeforeTargets="DotKtPrepareBackend" DependsOnTargets="DotKtResolveReferenceSets">
+    <WriteLinesToFile File="$(IntermediateOutputPath)backend-compile-refs.txt"
+                      Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
+  </Target>
+</Project>
+EOF
 cat > "$ws/kotlin/Program.kt" <<'EOF'
 import refprobe.Bound
 import refprobe.Box
@@ -217,15 +225,15 @@ impl="$lib/bin/Debug/net10.0/Producer.dll"
 ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
-build kotlin "$ws/kotlin/Consumer.ktproj" -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false
+build kotlin "$ws/kotlin/Consumer.ktproj" -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
+    "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets"
 cmp "$ref" "$refint"
 if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
-dotnet msbuild "$ws/kotlin/Consumer.ktproj" -nologo -t:DotKtResolveReferenceSets -getItem:_DotKtCompileReference \
-    | jq -er '.Items._DotKtCompileReference[].FullPath' | grep -Fx "$ref" >/dev/null
+grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 dotnet "$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.

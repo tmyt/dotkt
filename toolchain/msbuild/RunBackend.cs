@@ -28,7 +28,6 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
     public string? CirExportDirectory { get; set; }
     public string? CirFormat { get; set; }
     public string? CirOutputsManifest { get; set; }
-    [Output] public ITaskItem[] CirFiles { get; private set; } = [];
 
     readonly CancellationTokenSource cancellation = new();
     public void Cancel() => cancellation.Cancel();
@@ -50,10 +49,9 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
             {
                 var backend = context.ReadAssembly(BackendPath).GetType("DotKt.Build.HostedBackend", throwOnError: true)!;
                 var run = backend.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!
-                    .CreateDelegate<Func<BackendRequest, Action<BackendDiagnostic>, CancellationToken, string[]>>();
-                var files = run(request, Report, token);
+                    .CreateDelegate<Action<BackendRequest, Action<BackendDiagnostic>, CancellationToken>>();
+                run(request, Report, token);
                 token.ThrowIfCancellationRequested();
-                CirFiles = files.Select(file => (ITaskItem)new TaskItem(file)).ToArray();
                 return !Log.HasLoggedErrors;
             }
             finally { context.Unload(); }
