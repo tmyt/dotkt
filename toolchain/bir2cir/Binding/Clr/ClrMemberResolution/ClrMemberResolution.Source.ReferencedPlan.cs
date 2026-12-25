@@ -55,8 +55,8 @@ static partial class ClrMemberResolution
         var kotlin = (KotlinTarget)call.Target;
         var callOwner = refs.SelectedCallOwner(kotlin.Identity, owner) ?? ResolveOwnerType(owner, refs)
             ?? throw new InvalidOperationException($"bir2cir: selected call owner '{owner.Name}' does not resolve");
-        if (!refs.TryDeclarationIdentityMethod(localTypes, kotlin.Identity, call.MethodArity, isStatic, signature,
-            callOwner, owner.Args, out _, out var declaration, out _, out var failure))
+        if (!refs.TryDeclarationIdentityMethod(kotlin.Identity, call.MethodArity, isStatic, signature.Length,
+            callOwner, out var declaration, out var failure))
             throw new InvalidOperationException($"bir2cir: {context} [{call.Kind} {owner.Name}.{name}]: " +
                 $"frontend declaration identity '{kotlin.Identity}' {failure}");
         CheckNativeWitness(refs, declaration, kotlin.NativeWitness);

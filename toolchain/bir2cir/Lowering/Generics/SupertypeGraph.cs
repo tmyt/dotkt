@@ -84,16 +84,9 @@ static class SupertypeGraph
     {
         if (type.Interfaces.OrEmpty() is not [TypeNode.Fqn physical]) return;
         var facts = type.KotlinSupertypesPre.OrDefault();
-        var source = physical;
-        if (facts?.Interfaces is [TypeNode.Fqn original])
-        {
-            // The selected override now uses the materialized owner's indices.
-            // Rebase only its variables, not the source interface's argument list.
-            source = facts.NullableFrame is { } frame
-                ? (TypeNode.Fqn)TypedExecutableFrames.RewriteType(original, variable =>
-                    variable.Scope == "type" ? new TypeNode.Tv("type", frame.SourcePosition(variable.I)) : null)
-                : original;
-        }
+        // Both the selected override and the authored supertype use source
+        // indices. Only the reached interface has physical companion slots.
+        var source = facts?.Interfaces is [TypeNode.Fqn original] ? original : physical;
         var name = type.Name.Value;
         if (!hierarchy.TryAdd(name, new Def { Name = name, Kind = type.Kind.OrDefault(),
             Arity = type.TypeParams.OrEmpty().Length, Interfaces = [source] })) return;

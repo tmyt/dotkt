@@ -35,6 +35,14 @@ static partial class NullableRepresentationMaterialization
         var qualifiedReified = mapping.Witnesses?.QualifiedReifiedArguments(node, arguments);
         var synthetic = node switch { BirNewClosure value => (BirGraphValue)value.SynthClass.OrDefault(),
             BirNewSam value => value.SynthClass.OrDefault(), BirNewSuspendLambda value => value, _ => null };
+        // For an unbound SAM the selected owner still refers to lexical
+        // variables. Move those variables with the construction arguments
+        // without projecting the Kotlin contract itself (e.g. T? stays T?).
+        if (synthetic is BirClassDefinition unbound && !ClosureSynthesis.HasPreboundFrame(unbound))
+            foreach (var method in unbound.Methods.OrEmpty())
+                foreach (var selectedSlot in method.Overrides.OrEmpty())
+                    selectedSlot.RewriteTypeFieldsInPlace(type =>
+                        TypedExecutableFrames.RewriteType(type, variable => mapping.Argument(variable)));
         // Freeze the interface in the SAM's source capture frame, before owner
         // capture rebases it and before physical companion slots are appended.
         if (synthetic is BirClassDefinition sam && sam.Interfaces.OrEmpty() is [var contract]

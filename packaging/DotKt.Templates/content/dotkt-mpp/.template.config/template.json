@@ -10,6 +10,12 @@
   "sourceName": "DotKtApp",
   "preferNameDirectory": true,
   "symbols": {
+    "UseBundledJre": {
+      "type": "parameter",
+      "datatype": "bool",
+      "defaultValue": "false",
+      "description": "Restore a private Java runtime for the Kotlin compiler through NuGet."
+    },
     "Framework": {
       "type": "parameter",
       "description": "The target framework for the project.",

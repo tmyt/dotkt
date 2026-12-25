@@ -15,6 +15,18 @@ private suspend fun loaded(): Boolean = resultWithin { text.load() } == "abc"
 private suspend fun optional(): String = "n " + resultOrNull { ResultBox(7).get() }
 private suspend fun returned(): String = "n " + resultWithin { resultGuarded { 1 } }
 private suspend fun crossed(): Boolean = resultLength { text.get() } == 3
+private inline fun finish(slot: ResultSlot, crossinline ready: () -> Boolean) {
+    ready()
+    slot.value = Unit
+}
+private suspend inline fun poll(crossinline ready: () -> Boolean) {
+    while (ready()) withResultSlot { finish(it, ready) }
+}
+private suspend fun forwarded(): Int {
+    var n = 0
+    poll { n++ < 3 }
+    return n
+}
 private suspend fun <T> generic(box: ResultBox<T>): List<T?> = listOf(resultWithin { box.get() })
 
 class SuspendLambdaResultTests {
@@ -25,6 +37,7 @@ class SuspendLambdaResultTests {
         assertEquals("n 7", complete { optional() })
         assertEquals("n 1", complete { returned() })
         assertEquals(true, complete { crossed() })
+        assertEquals(5, complete { forwarded() })
         assertEquals("abc", complete { generic(text) }[0])
     }
 }
