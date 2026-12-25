@@ -29,7 +29,8 @@ import DotKt.Runtime.CompilerServices.KotlinMutableListSetSlot
 import DotKt.Runtime.CompilerServices.KotlinMutableListRemoveAtSlot
 import DotKt.Runtime.CompilerServices.KotlinCollectionDefaultSlots
 import DotKt.Runtime.CompilerServices.KotlinListDefaultSlots
-import DotKt.Runtime.CompilerServices.mutableCollectionRemoveErased
+import DotKt.Runtime.CompilerServices.projectedViewSelection
+import DotKt.Runtime.CompilerServices.mutableParent
 import DotKt.Runtime.CompilerServices.mutableCollectionReplaceErased
 import DotKt.Runtime.CompilerServices.mutableListGetErased
 import DotKt.Runtime.CompilerServices.mutableListSelection
@@ -683,6 +684,7 @@ private class ClrRawMutableListIterator<T>(private val list: ClrRawMutableList) 
 // without the exact last-returned occurrence.
 private class ClrErasedMutableCollectionIterator<T>(
     private val collection: Any,
+    private val parent: StarProjectionType?,
     private val snapshot: MutableList<Any?>,
 ) : MutableIterator<T>, KotlinIteratorValueSlot {
     private var index = 0
@@ -699,6 +701,7 @@ private class ClrErasedMutableCollectionIterator<T>(
     }
     override fun remove() {
         if (lastIndex < 0) throw IllegalStateException("next() has not been called")
+        val selected = parent ?: throw UnsupportedOperationException("MutableIterable has no mutable CLR collection surface")
         val value = snapshot[lastIndex]
         var earlierEqual = false
         var at = 0
@@ -712,35 +715,38 @@ private class ClrErasedMutableCollectionIterator<T>(
             val replacement = arrayOfNulls<Any?>(snapshot.size)
             at = 0
             while (at < snapshot.size) { replacement[at] = snapshot[at]; at++ }
-            mutableCollectionReplaceErased(collection, replacement)
+            mutableCollectionReplaceErased(collection, selected, replacement)
         } else {
-            mutableCollectionRemoveErased(collection, value)
+            removeFromView<Any?>(collection, selected, value, null)
         }
         lastIndex = -1
     }
 }
 
-public fun <T> clrMutableIterator(iterable: Any): MutableIterator<T> {
+public fun <T> clrMutableIterator(iterable: Any): MutableIterator<T> =
+    clrMutableViewIterator(iterable, null, 5)
+
+public fun clrMutableIteratorErased(iterable: Any): MutableIterator<Any?> =
+    clrMutableIterator<Any?>(iterable)
+
+public fun <T> clrMutableViewIterator(iterable: Any, preferred: Any?, family: Int): MutableIterator<T> {
     val slots = iterable as? KotlinMutableIteratorSlots
     if (slots != null) return ClrErasedMutableIteratorAdapter(slots.dotktIterator())
-    val list = iterable as? ClrRawMutableList
-    if (list != null) return ClrRawMutableListIterator(list)
+    val type = iterable.starProjectionRuntimeType()
+    if (type.isGenericType && type.getGenericTypeDefinition() == System.Collections.Generic.List::class as StarProjectionType)
+        return ClrRawMutableListIterator(iterable as ClrRawMutableList)
+    val selected = projectedViewSelection(iterable, preferred as StarProjectionType?, family)
+    val view = selected.view
+    if (view == null && iterable is ClrRawMutableList && !selected.rawListIsStorage(iterable))
+        return ClrRawMutableListIterator(iterable)
+    if (view != null) {
+        val list = indexedMutationView(iterable, selected)
+        if (list != null) return ClrProjectedMutableListIterator(iterable, list.view, 0)
+    }
     val snapshot = ArrayList<Any?>()
-    val source = iteratorOverRawEnumerable(iterable)
+    val source = selectedViewIterator(iterable, selected)
     while (source.hasNext()) snapshot.add(source.next())
-    return ClrErasedMutableCollectionIterator<T>(iterable, snapshot)
-}
-
-/** Star-projected twin: both capability tests and BCL fallbacks are independent of the erased element type. */
-public fun clrMutableIteratorErased(iterable: Any): MutableIterator<Any?> {
-    val slots = iterable as? KotlinMutableIteratorSlots
-    if (slots != null) return ClrErasedMutableIteratorAdapter<Any?>(slots.dotktIterator())
-    val list = iterable as? ClrRawMutableList
-    if (list != null) return ClrRawMutableListIterator(list)
-    val snapshot = ArrayList<Any?>()
-    val source = iteratorOverRawEnumerable(iterable)
-    while (source.hasNext()) snapshot.add(source.next())
-    return ClrErasedMutableCollectionIterator<Any?>(iterable, snapshot)
+    return ClrErasedMutableCollectionIterator<T>(iterable, view?.let { mutableParent(it) }, snapshot)
 }
 
 public fun <T> clrMutableListListIterator(list: MutableList<T>, index: Int): MutableListIterator<T> =

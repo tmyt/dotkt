@@ -991,31 +991,6 @@ internal fun arrayEnumComponentsAgree(actual: StarProjectionType, target: StarPr
     return from == to || !from.isValueType || !to.isValueType || (!from.isEnum && !to.isEnum)
 }
 
-// MutableIterable is covariant while its mutable BCL collection face is invariant. A widened or star-projected
-// receiver therefore cannot name ICollection<T> statically even though the runtime object has one exact closed view.
-// Resolve that physical view here and invoke only the fixed ICollection slots; source overload names are irrelevant.
-private fun erasedMutableCollectionView(receiver: Any): StarProjectionType {
-    var match: StarProjectionType? = null
-    for (candidate in receiver.starProjectionRuntimeType().getInterfaces()) {
-        if (!candidate.isGenericType
-            || candidate.getGenericTypeDefinition().fullName != "System.Collections.Generic.ICollection`1") continue
-        if (match != null && match != candidate)
-            throw IllegalStateException("Ambiguous mutable collection view")
-        match = candidate
-    }
-    return match ?: throw UnsupportedOperationException("MutableIterable has no mutable CLR collection surface")
-}
-
-private fun erasedMutableCollectionMethod(receiver: Any, name: String, parameterCount: Int): StarProjectionMethod {
-    var match: StarProjectionMethod? = null
-    for (candidate in erasedMutableCollectionView(receiver).getMethods()) {
-        if (candidate.name != name || candidate.getParameters().size != parameterCount) continue
-        if (match != null) throw IllegalStateException("Ambiguous ICollection member " + name)
-        match = candidate
-    }
-    return match ?: throw IllegalStateException("Missing ICollection member " + name)
-}
-
 // Inlining can erase a static collection view to System.Object. Only a view that
 // still carries its element argument can prefer one of the receiver's CLR faces.
 private fun preferredCollectionElement(view: StarProjectionType?): StarProjectionType? =
@@ -1560,17 +1535,12 @@ internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, el
     }
 }
 
-// The iterator obtained the value from this collection. Use the same
-// storage view for single deletion and for rebuilding after duplicates.
-internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean =
-    removeFromView<Any?>(receiver, erasedMutableCollectionView(receiver), element, null)
-
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Clear()", System.Collections.Generic.ICollection::class)
 @kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionReplaceErased(receiver: Any, elements: Array<Any?>) {
-    val clear = erasedMutableCollectionMethod(receiver, "Clear", 0)
-    val add = erasedMutableCollectionMethod(receiver, "Add", 1)
+internal fun mutableCollectionReplaceErased(receiver: Any, selected: StarProjectionType, elements: Array<Any?>) {
+    val clear = erasedProjectedMethod(selected, "Clear", 0)
+    val add = erasedProjectedMethod(selected, "Add", 1)
     try {
         clear.invoke(receiver, arrayOfNulls<Any?>(0))
         for (element in elements) add.invokeOperands(receiver, arrayOf(element))

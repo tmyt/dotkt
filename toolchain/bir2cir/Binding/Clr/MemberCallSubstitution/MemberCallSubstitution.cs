@@ -427,7 +427,7 @@ static partial class MemberCallSubstitution
             // runtime iterator while retaining T only in the return type.
             (_, "clrMutableIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrProjectedIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
-            (_, "clrProjectedViewListIterator") =>
+            (_, "clrProjectedViewListIterator" or "clrMutableViewIterator") =>
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int") },
             (_, "clrProjectedViewListIteratorAt") => new TypeNode[] {
                 new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
