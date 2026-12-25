@@ -128,6 +128,17 @@ internal fun <P, T> viewContainsAll(source: Any, preferredView: Any?, family: In
     return true
 }
 
+public fun <T> clrProjectedViewRemove(source: Any, preferredView: Any?, family: Int, element: Any?): Boolean =
+    viewRemove<Any?>(source, preferredView, family, element, null)
+
+@PublishedApi
+internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
+    val slots = source as? DotKt.Runtime.CompilerServices.KotlinMutableCollectionRemoveSlot
+    if (slots != null) return slots.dotktRemove(element)
+    return DotKt.Runtime.CompilerServices.removeFromView<P>(source, preferredView, family, element,
+        queryToken(source, preferredView, family, physical))
+}
+
 public fun <T> clrProjectedViewGet(source: Any, preferredView: Any?, family: Int, index: Int): T =
     projectedListViewGetErased(source, preferredView, index) as T
 

@@ -4,14 +4,14 @@ using DotKt.Cir;
 
 static partial class ExactMutableViewDispatch
 {
-    internal static bool TryRead(BirCallStatic call, ReferenceMetadataIndex refs, ProjectedCollectionSlot operation,
+    internal static bool TryFamilyOperation(BirCallStatic call, ReferenceMetadataIndex refs, ProjectedCollectionSlot operation,
         out IBirExpression rewritten)
     {
         rewritten = null;
         if (call.Args.OrDefault() is not [_, BirClassReference { Type.Value: TypeNode.Fqn view },
                 BirConstant { Value.Value: BirLiteral.IntegerLiteral literal } familyOperand, ..] arguments) return false;
         var family = (int)literal.Value;
-        if (operation.IsSearch)
+        if (operation.IsElementQuery)
         {
             if (view.Args is not [var physical] || HasProjection(physical)) return false;
             // Query dispatch belongs inside the helper: evaluate operands before

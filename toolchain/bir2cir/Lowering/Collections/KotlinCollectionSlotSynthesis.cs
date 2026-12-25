@@ -68,12 +68,13 @@ static partial class KotlinCollectionSlotSynthesis
     {
         Exact,
         ErasedValue,
+        CheckedInput, // The bridge checks a query; the target still implements a typed CLR slot.
         ErasedCollection,
         ErasedInput,
         MapRemapping,
     }
 
-    /// <summary>One Kotlin member with no BCL slot, and the compiler-owned interface slot that carries it.</summary>
+    /// <summary>One Kotlin contract not provided by the BCL slot alone and the compiler-owned slot that carries it.</summary>
     sealed class Slot
     {
         public string DeclaringInterface;   // the Kotlin interface that declares the member (override identity)
@@ -126,6 +127,10 @@ static partial class KotlinCollectionSlotSynthesis
         new() { DeclaringInterface = MutableCollection, Member = "add", Arity = 1,
                 SlotInterface = CollectionAddSlot, SlotMember = "dotktAdd", Bridge = "dotkt$slot$add",
                 Parameters = new[] { ParameterCarrier.ErasedInput } },
+        new() { DeclaringInterface = MutableCollection, Member = "remove", Arity = 1,
+                SlotInterface = "DotKt.Runtime.CompilerServices.KotlinMutableCollectionRemoveSlot",
+                SlotMember = "dotktRemove", Bridge = "dotkt$slot$remove",
+                Parameters = new[] { ParameterCarrier.CheckedInput } },
         new() { DeclaringInterface = MutableCollection, Member = "removeAll", Arity = 1,
                 SlotInterface = CollectionSlots, SlotMember = "dotktRemoveAll", Bridge = "dotkt$slot$removeAll",
                 Parameters = new[] { ParameterCarrier.ErasedCollection } },

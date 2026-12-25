@@ -1240,7 +1240,10 @@ private interface ExactSet<P> { fun Contains(value: P): Boolean }
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ISet")
 private interface ExactMutableSet<P>
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
-private interface MembershipParent<P> { fun Contains(value: P): Boolean }
+private interface MembershipParent<P> {
+    fun Contains(value: P): Boolean
+    fun Remove(value: P): Boolean
+}
 
 // Only a Set supplies native membership. In particular, an IList<T>.Contains
 // is not evidence that it implements Kotlin equality.
@@ -1285,13 +1288,7 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
     } else if (definition == "System.Collections.Generic.ISet`1") {
         // ISet inherits Contains from its own ICollection<T> parent, not an
         // unrelated collection or a same-named public method on the receiver.
-        for (parent in view.getInterfaces()) {
-            if (!parent.isGenericType
-                || parent.getGenericTypeDefinition().fullName != "System.Collections.Generic.ICollection`1"
-                || parent.getGenericArguments()[0] != parameter) continue
-            if (contains != null) throw IllegalStateException("Ambiguous collection membership slot")
-            contains = erasedProjectedMethod(parent, "Contains", 1)
-        }
+        contains = erasedProjectedMethod(mutableParent(view), "Contains", 1)
     }
     val selected = contains ?: return null
     val physical = kotlinFunctionSlot(element, parameter)
@@ -1517,13 +1514,42 @@ internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
     }
 }
 
-@PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean = try {
-    erasedMutableCollectionMethod(receiver, "Remove", 1).invokeOperands(receiver, arrayOf(element)) as Boolean
-} catch (failure: StarProjectionInvocationException) {
-    throw (failure.innerException ?: failure)
+// Follow the selected IList/ISet to its own ICollection, never a different
+// ICollection implemented by the same object.
+private fun mutableParent(view: StarProjectionType): StarProjectionType {
+    val definition = "System.Collections.Generic.ICollection`1"
+    if (view.getGenericTypeDefinition().fullName == definition) return view
+    val parameter = view.getGenericArguments()[0]
+    for (parent in view.getInterfaces()) {
+        if (parent.isGenericType && parent.getGenericTypeDefinition().fullName == definition
+            && parent.getGenericArguments()[0] == parameter) return parent
+    }
+    throw IllegalStateException("Missing mutable collection parent")
 }
+
+@Suppress("UNCHECKED_CAST")
+@kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
+internal fun <P> removeFromView(receiver: Any, sourceWitness: Any?, family: Int, element: Any?, exact: Any?): Boolean {
+    val selected = if (exact != null) null else {
+        val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
+        val view = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind).view
+            ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
+        mutableParent(view)
+    }
+    val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
+    val physical = kotlinFunctionSlot(element, parameter)
+    if (!membershipAccepts(parameter, physical)) return false
+    if (selected == null) return (receiver as MembershipParent<P>).Remove(physical as P)
+    return try {
+        erasedProjectedMethod(selected, "Remove", 1).invoke(receiver, arrayOf(physical)) as Boolean
+    } catch (failure: StarProjectionInvocationException) {
+        throw (failure.innerException ?: failure)
+    }
+}
+
+@PublishedApi
+internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean =
+    kotlin.collections.clrProjectedViewRemove<Any?>(receiver, null, 5, element)
 
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Clear()", System.Collections.Generic.ICollection::class)
@@ -1578,14 +1604,7 @@ internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: A
         return receiver.count != before
     }
     val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
-    var collection: StarProjectionType? = null
-    for (parent in list.getInterfaces()) {
-        if (parent.isGenericType && parent.getGenericTypeDefinition().fullName == "System.Collections.Generic.ICollection`1") {
-            if (collection != null && collection != parent) throw IllegalStateException("Ambiguous mutable List collection parent")
-            collection = parent
-        }
-    }
-    val selected = collection ?: throw IllegalStateException("Missing mutable List collection parent")
+    val selected = mutableParent(list)
     try {
         val count = erasedProjectedMethod(selected, "get_Count", 0)
         val add = erasedProjectedMethod(selected, "Add", 1)

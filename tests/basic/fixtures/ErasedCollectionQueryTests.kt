@@ -131,7 +131,41 @@ private fun <T> erasedCollectionQueryConsumer(values: Collection<T>, consume: (T
     return deferred()
 }
 
+private class ErasedCheckedRemoval : MutableCollection<String> by mutableListOf() {
+    var calls = 0
+    val failure = IllegalArgumentException("authored")
+    override fun remove(element: String): Boolean {
+        calls++
+        if (element == "throw") throw failure
+        return element == "accept"
+    }
+}
+
 class ErasedCollectionQueryTests {
+    @TestAttribute
+    fun removeRejectsIncompatibleQueriesBeforeInvokingTheSelectedSlot() {
+        val values = mutableListOf(0, 1, 2)
+        check(!values.remove("x" as Any?) && !values.remove(null as Any?))
+        check(!values.remove(1.toByte() as Any?) && values.remove(2 as Any?))
+        check(values == listOf(0, 1))
+        val nullable = mutableListOf<Int?>(null, 1)
+        check(nullable.remove(null as Any?) && nullable.single() == 1)
+        val map = mutableMapOf(1 to "one")
+        check(!map.keys.remove("1" as Any?) && !map.values.remove(1 as Any?))
+        check(!map.entries.remove(null as Any?) && !map.entries.remove("x" as Any?))
+        check(map.entries.remove(map.entries.first() as Any?) && map.isEmpty())
+        val custom = ErasedCheckedRemoval()
+        val surface: MutableCollection<String> = custom
+        check(!surface.remove(null as Any?) && !surface.remove(1 as Any?) && custom.calls == 0)
+        check(surface.remove("accept" as Any?) && custom.calls == 1)
+        try {
+            surface.remove("throw" as Any?)
+            error("expected failure")
+        } catch (actual: IllegalArgumentException) {
+            check(actual === custom.failure && custom.calls == 2)
+        }
+    }
+
     @TestAttribute
     fun genericQueryValuesRemainErasedUntilAnActualTypedConsumer() {
         val integers = ErasedCollectionQuerySet(listOf(1))

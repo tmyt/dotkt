@@ -204,6 +204,12 @@ internal interface KotlinMutableCollectionAddSlot {
     fun dotktAdd(element: Any?): Boolean
 }
 
+/** A Kotlin remove query can miss before the typed ICollection<E>.Remove argument cast. */
+@PublishedApi
+internal interface KotlinMutableCollectionRemoveSlot {
+    fun dotktRemove(element: Any?): Boolean
+}
+
 /** The Kotlin-only `MutableCollection` slots that `System.Collections.Generic.ICollection<E>` does not carry. */
 @PublishedApi
 internal interface KotlinMutableCollectionSlots {
