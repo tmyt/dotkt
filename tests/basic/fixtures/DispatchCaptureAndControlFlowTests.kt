@@ -44,7 +44,15 @@ fun dispatchCaptureFirstEven(): String {
 }
 
 // ---- il-inner : inner class captures the enclosing instance -----------------------------------------------------
+fun interface DispatchCaptureSum { fun read(): Int }
+
 class DispatchCaptureOuter(val base: Int) {
+    fun reader(step: Int): DispatchCaptureSum {
+        class Local(val delta: Int) {
+            fun bind() = DispatchCaptureSum { base + delta }
+        }
+        return Local(step).bind()
+    }
     private val tag = "T"
     inner class Counter(val step: Int) {
         var n = 0
@@ -288,6 +296,7 @@ class NestedAndLocalClassTests {
     @TestAttribute
     fun innerClassCapture() {
         val o = DispatchCaptureOuter(100)
+        assertEquals(110, o.reader(10).read())
         val c = o.newCounter(10)
         assertEquals(110, c.tick())        // 110
         assertEquals(120, c.tick())        // 120
