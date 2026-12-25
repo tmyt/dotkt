@@ -111,7 +111,7 @@ static partial class PropertyReferenceFunctionLowering
             adapters.Add(adapter);
 
             var captured = (BirGraphValue)((BirGraphValue)construction).DeepClone();
-            if (captured is BirNew original) original.PropertyFunction = default;
+            if (captured is BirNew original) ConsumePropertyFunction(original);
             var closure = new BirNewClosure {
                 ClosureType = plan.Actuals.Length == 0 ? self : new TypeNode.Fqn(name, plan.Actuals.Select(BirGraphValue.CopyType).ToArray()),
                 Captures = new[] { (IBirExpression)captured }, Method = "invoke", FuncType = BirGraphValue.CopyType(target),

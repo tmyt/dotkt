@@ -134,6 +134,19 @@ fun <T> referencePropertyPrefCheckGeneric(initial: T, updated: T) {
 class ReferencePropertyPrefPayload(val tag: String)
 class ReferencePropertyPrefHolder(var pay: ReferencePropertyPrefPayload)                       // vType is an app-declared TypeBuilder class
 
+open class ReferencePropertyBound
+interface ReferencePropertyFacet
+interface ReferencePropertySecondFacet
+class ReferencePropertyBoundValue : ReferencePropertyBound(), ReferencePropertyFacet, ReferencePropertySecondFacet
+class ReferencePropertyBoundBox<T>(val value: T) where T : ReferencePropertyBound, T : ReferencePropertyFacet {
+    fun getter(property: KProperty0<T>): () -> T = property
+    fun read(): T = getter(this::value)()
+}
+class ReferencePropertyFacetBox<T>(val value: T) where T : ReferencePropertyFacet, T : ReferencePropertySecondFacet {
+    fun getter(property: KProperty0<T>): () -> T = property
+    fun read(): T = getter(this::value)()
+}
+
 // ---- il-props : custom property accessors (get()/set() with `field`) + lateinit semantics -----------------------
 class ReferencePropertyPropsBox(v: Int) {
     var x: Int = v
@@ -385,6 +398,16 @@ class PropertyReferenceAndAccessorTests {
         hp.set(h, ReferencePropertyPrefPayload("t2"))
         assertEquals("t2", hp.get(h).tag)   // t2 — app-class vType, unbound mutable ref
         assertEquals("pay", hp.name)        // pay
+
+        val item = ReferencePropertyBoundValue()
+        val exact = ReferencePropertyBoundBox(item)
+        assertTrue(exact.read() === item)
+        val projected: ReferencePropertyBoundBox<*> = exact
+        assertTrue(projected.read() === item)
+        val exactFacets = ReferencePropertyFacetBox(item)
+        assertTrue(exactFacets.read() === item)
+        val projectedFacets: ReferencePropertyFacetBox<*> = exactFacets
+        assertTrue(projectedFacets.read() === item)
     }
 
     // il-props: custom get()/set() accessors with the `field` backing identifier + lateinit semantics.

@@ -50,6 +50,8 @@ property before its initializer is emitted (#2741).
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
 
+Fixed CLR verification of property references created inside projected generic classes (#2835).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
