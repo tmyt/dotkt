@@ -12,7 +12,7 @@ class InstanceTargetTest {
     fun kotlinSelectionRetainsTheWitnessAndLineageInBothWriters() {
         val target = instanceTarget(owner, "entry", "physical", listOf(edge), null)
         assertIs<BirInstanceTarget.Kotlin>(target)
-        val call = BirCallInstance(target, BirLocal("p"), "read", emptyList()).copy(virtual = true)
+        val call = BirCallInstance(target, BirLocal(BirLocalBinding()), "read", emptyList()).copy(virtual = true)
         val json = call.toJson()
         val bytes = MessagePack.newDefaultBufferPacker().use {
             BirMessagePack.write(call, it)
