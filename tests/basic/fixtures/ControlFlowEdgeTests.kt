@@ -41,7 +41,11 @@ class ControlFlowEdgeTests {
         var bodies = 0
         do {
             check(++bodies <= 2)
-        } while (if (++evaluations == 1) continue else if (evaluations == 3) break else true)
+        } while ((when (++evaluations) {
+            1 -> continue
+            2 -> true
+            else -> null
+        }) ?: break)
         assertEquals(2, bodies)
         assertEquals(3, evaluations)
         var hit = ""

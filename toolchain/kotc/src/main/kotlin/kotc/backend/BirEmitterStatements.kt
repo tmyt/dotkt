@@ -221,13 +221,10 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		else if (node.value is IrGetObjectValue) listOf(BirReturn())
 		else listOf(BirExpressionStatement(expr(node.value)), BirReturn())
 	}
-	// E-0.5: `while`/`do-while` lower to a CFG block (label/brIf/goto) — the natural IL substrate; break/continue
-	// inside become `goto` to the loop's break/continue label (incl. `break@outer`, matched by loop identity).
-	// `for`/range stays structured (birForLoop) until §5.4; its break/continue fall to the structured nodes.
+	// The selected loop supplies either a CFG jump or a structured
+	// transfer whose destination bir2cir keeps through specialization.
 	is IrWhileLoop -> listOf(cfgWhile(node))
 	is IrDoWhileLoop -> listOf(cfgDoWhile(node))
-	// A break/continue targeting a CFG loop (on the stack) -> `goto` its label; otherwise (a structured
-	// for-loop target) the structured node, which ilemit's loop stack resolves.
 	is IrBreak -> listOf(loopTargets.getValue(node.loop).onBreak)
 	is IrContinue -> listOf(loopTargets.getValue(node.loop).onContinue)
 	is IrWhen -> listOf(cfgWhen(node))
