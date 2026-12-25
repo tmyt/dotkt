@@ -392,10 +392,8 @@ private fun BirEmitter.suspendLambda(
 	// Force these spellings after capValues was computed so an enclosing carrier/closure substitution remains solely a
 	// CONSTRUCTION value and cannot leak a caller-frame token/local into the lambda body.
 	val shadowCap = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
-	val shadowCapLocalName = java.util.IdentityHashMap<IrValueDeclaration, String?>()
 	for ((d, name) in capturePairs) {
 		shadowCap[d] = captureSubst[d]
-		shadowCapLocalName[d] = captureLocalName[d]
 		val isOuterReceiver = d === outerCapture
 		captureSubst[d] = if (isOuterReceiver)
 			// The body spelling is owner-relative, but its exact static type is already known here. Carry that frontend
@@ -404,7 +402,6 @@ private fun BirEmitter.suspendLambda(
 			kotc.bir.BirThis(sty = birType(d.type))
 		else
 			BirLocal(name)
-		if (isOuterReceiver) captureLocalName.remove(d) else captureLocalName[d] = name
 	}
 	// A suspend extension lambda has two distinct `this` candidates: its own extension receiver and a captured
 	// enclosing dispatch receiver. Preserve that distinction in BIR instead of asking bir2cir to infer it from a bare
@@ -422,7 +419,6 @@ private fun BirEmitter.suspendLambda(
 		else selfSubst.remove(extensionReceiver)
 	}
 	shadowCap.forEach { (d, prev) -> if (prev != null) captureSubst[d] = prev else captureSubst.remove(d) }
-	shadowCapLocalName.forEach { (d, prev) -> if (prev != null) captureLocalName[d] = prev else captureLocalName.remove(d) }
 	return BirNewSuspendLambda(arity = ownParams.size, captures = captureDescriptors,
 		capValues = capValueSlots.takeIf { it.isNotEmpty() }, params = parameters, suspendRet = resultType,
 		typeParams = typeParameters, typeArgs = typeArguments, body = body, funcType = functionType)
@@ -2289,14 +2285,12 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 	// Removing the binding instead would leave the enclosing frame reading the bare local again, so the `bump()` call
 	// site after it (capValueExpr) emits a local that does not exist in that frame.
 	val savedCaptureSubst = capPairs.associate { (decl, _) -> decl to captureSubst[decl] }
-	val savedCaptureNames = capPairs.associate { (decl, _) -> decl to captureLocalName[decl] }
 	// Register cell identities before changing frames, but render their arguments in the receiving method's frame.
 	capPairs.forEach { (decl, _) -> if (isRefCell(decl) || (decl is IrVariable && decl.isVar)) refTypeName(decl) }
 	val savedTypeSubst = freeTps.associateWith { typeArgSubst[it] }
 	freeTps.forEachIndexed { index, parameter -> typeArgSubst[parameter] = TypeNode.Tv("method", index) }
 	capPairs.forEach { (decl, fname) ->
 		captureSubst[decl] = BirLocal(fname)
-		captureLocalName[decl] = fname
 	}
 	val capParams: List<BirParameter>
 	val ownParams: List<BirParameter>
@@ -2319,8 +2313,6 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 		capPairs.forEach { (decl, _) ->
 			val previous = savedCaptureSubst[decl]
 			if (previous != null) captureSubst[decl] = previous else captureSubst.remove(decl)
-			val previousName = savedCaptureNames[decl]
-			if (previousName != null) captureLocalName[decl] = previousName else captureLocalName.remove(decl)
 		}
 		freeTps.forEach { parameter ->
 			val previous = savedTypeSubst[parameter]

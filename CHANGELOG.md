@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Callable references to local functions now retain outer values used by
+the target and its omitted default arguments (#2737).
+
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 

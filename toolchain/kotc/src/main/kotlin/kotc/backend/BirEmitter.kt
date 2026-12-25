@@ -755,10 +755,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val declaration = (expression as? IrGetValue)?.symbol?.owner ?: return false
 		return isExactOuterDeclaration(declaration)
 	}
-	// When captureSubst deliberately names a bare local slot, retain that slot as an identity fact. Consumers that emit
-	// movable carriers can reuse it without parsing JSON or guessing from a source name; field/other expression
-	// substitutions intentionally have no entry here.
-	internal val captureLocalName = java.util.IdentityHashMap<IrValueDeclaration, String>()
+	// A slot belongs to the current substitution, not to the outer frame in
+	// which the same declaration may have been a local before it was captured.
+	internal fun captureLocalName(d: IrValueDeclaration): String? =
+		(captureSubst[d] as? kotc.bir.BirLocal)?.takeIf { it.outer != true && it.sty == null }?.name
 	// An extension-function `__self` receiver -> the `__self` arg. Keyed by IDENTITY: in a MEMBER extension
 	// (`class C { fun T.f() }`) the extension receiver and the dispatch receiver BOTH have name "<this>", so a
 	// name-keyed map can't tell them apart (it would capture C's `this` too). The dispatch `<this>` then falls
