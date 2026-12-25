@@ -584,7 +584,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// While splicing an inline fun / inlined-lambda body: the SPLICED target's own `return`s must NOT emit as raw
 	// method returns (the splice is a valueBlock INSIDE the caller). Maps the return target -> (result local or
 	// null-for-unit, end label id); stmt(IrReturn) rewrites to `res = v; goto end`. See spliceBodyWithReturns.
-	internal val inlineReturnSubst = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, Pair<String?, Int>>()
+	internal val inlineReturnSubst = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, Pair<BirLocalBinding?, Int>>()
 	// #6 non-null RETURN POSTCONDITIONS: while emitting a public/protected fn whose non-null reference return is
 	// contract-checked, its return-target symbol -> the plain NPE message text. stmt(IrReturn) wraps a genuine (non-spliced)
 	// return VALUE targeting a registered symbol in a bind-check-throw valueBlock. A nested lambda's return targets its
@@ -613,7 +613,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 
 	/**
 	 * The allocator for the `__recv` family — a LIFTED LAMBDA's receiver parameter, minted by both the lift
-	 * ([kotc.backend.lambdaRecvName]) and the inline splice carrier. It takes the FRAME rather than a bare prefix, so
+	 * ([kotc.backend.bindLambdaReceiver]) and the inline splice carrier. It takes the FRAME rather than a bare prefix, so
 	 * neither caller can mint a name without declaring the scope it must be fresh in.
 	 *
 	 * The scope argument is the point. A minted name lands in a FLAT per-frame namespace that ilemit indexes BY NAME,
@@ -752,7 +752,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// every self-reference (ownerType / `@<no name>` type) is routed through `typeName`.
 	internal val anonNames = java.util.IdentityHashMap<IrClass, String>()
 	// Bindings installed when projecting a declaration in a different body or evaluation frame.
-	internal val captureSubst = java.util.IdentityHashMap<IrValueDeclaration, kotc.bir.BirExpression>()
+	internal val captureSubst = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding>()
 	// A declaration that is an immutable alias of the current lexical dispatch receiver remains the exact enclosing
 	// instance.  Declaration-site variance may change the physical representation of ordinary VALUE slots, but it must
 	// never turn `this` (or `val owner = this`) into the declaration's existential carrier: inner construction and
@@ -765,8 +765,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val declaration = (expression as? IrGetValue)?.symbol?.owner ?: return false
 		return isExactOuterDeclaration(declaration)
 	}
-	// A materialized extension receiver binds to its own argument, independently of any dispatch receiver.
-	internal val selfSubst = java.util.IdentityHashMap<IrValueDeclaration, kotc.bir.BirExpression>()
 	private val extensionReceiverSlotNames = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrFunction, String>()
 	/** The physical leading slot for a declaration extension receiver. Keep the conventional spelling when it is free,
 	 *  but allocate a collision-free name when a valid value parameter is itself named `__self`. Receiver meaning rides
@@ -776,20 +774,36 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			if (fn.parameters.filter { isValueParameter(it) }.none { it.name.asString() == "__self" }) "__self"
 			else freshFrameName("__self", fn)
 		}
-	// A function frame is keyed by DECLARATION IDENTITY in Kotlin IR, not by the source spelling of a local. Give
-	// every IrVariable an unspellable, module-unique BIR slot name so no later phase has to reconstruct lexical
-	// bindings. Public parameters keep their metadata names; internal lambda slots, their reads and
-	// inline capture descriptors share this allocator.
-	private val localSlotNames = java.util.IdentityHashMap<IrValueDeclaration, String>()
+	private var localFrame = BirLocalFrame()
 	private var localSlotCounter = 0
-	// A suspend frame may be emitted directly, spliced from an inline carrier, or lifted
-	// as a SAM method. Keep its immutable parameters disjoint from mutable local captures.
-	internal fun bindSuspendParameters(parameters: List<IrValueParameter>) {
-		for (p in parameters) localSlotNames.getOrPut(p) { "dotkt\$arg${localSlotCounter++}" }
+
+	internal inline fun <T> withLocalBindingFrame(emit: () -> T): T {
+		val enclosing = localFrame
+		localFrame = BirLocalFrame(enclosing)
+		try { return emit() } finally { localFrame = enclosing }
 	}
-	internal fun localSlotName(d: IrValueDeclaration): String =
-		if (d is IrVariable) localSlotNames.getOrPut(d) { "dotkt\$local${localSlotCounter++}" }
-		else localSlotNames[d] ?: d.name.asString()
+
+	internal fun declareLocal(declaration: IrVariable): BirLocalBinding =
+		localFrame.declare(declaration, BirLocalBinding("dotkt\$local${localSlotCounter++}"))
+
+	internal fun bindLocalParameter(parameter: IrValueParameter, slotName: String = parameter.name.asString()): BirLocalBinding =
+		localFrame.formal(parameter) { BirLocalBinding(slotName) }
+
+	internal inline fun <T> withCallableBindings(fn: IrFunction, emit: (BirLocalBinding?) -> T): T =
+		withLocalBindingFrame {
+			fn.parameters.filter { isValueParameter(it) }.forEach { bindLocalParameter(it) }
+			emit(extensionReceiverParam(fn)?.let { bindLocalParameter(it, extensionReceiverSlotName(fn)) })
+		}
+
+	internal fun bindSuspendParameters(parameters: List<IrValueParameter>) {
+		for (parameter in parameters)
+			localFrame.formal(parameter) { BirLocalBinding("dotkt\$arg${localSlotCounter++}") }
+	}
+
+	internal fun selectedLocalBinding(declaration: IrValueDeclaration) = localFrame.select(declaration)
+
+	internal fun localBinding(declaration: IrValueDeclaration): BirLocalBinding =
+		checkNotNull(selectedLocalBinding(declaration)) { "Unbound value in BIR projection: ${declaration.name} (${declaration.parent})" }
 	// A Property row must identify its exact accessor declarations even when Kotlin overloads two properties by
 	// context/extension receiver. The token is file-local BIR identity only; it is neither a CLR name nor the general
 	// cross-module declaration identity deferred to #395.
@@ -831,7 +845,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val functionCaptures = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
 	// The `buf` parameter of an active `stackBuffer { buf -> … }` block -> its stack allocation (ptr local + length
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
-	internal class StackBufInfo(val ptrName: String, val lenName: String, val elemT: TypeNode)
+	internal class StackBufInfo(val pointer: BirLocalBinding, val length: BirLocalBinding, val elemT: TypeNode)
 	internal val stackBufSubst = java.util.IdentityHashMap<IrValueDeclaration, StackBufInfo>()
 	// A jump already identifies its loop, even across an inline lambda.
 	internal val loopTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, LoopTargets>()

@@ -226,7 +226,7 @@ class TypeNodeTest {
 
     @Test
     fun actualParameterGuardConstructsATypedGraph() {
-        val guard = parameterNullGuard("input", exceptionConstruction(
+        val guard = parameterNullGuard(kotc.backend.BirLocalBinding("input"), exceptionConstruction(
             TypeNode.Fqn("kotlin.NullPointerException", kotlinAssembly = "DotKt.Stdlib"), "message") { "selected-npe" })
         val branch = guard.branches.single() as BirConditionalBranch
         val condition = branch.cond as BirObjectEquals

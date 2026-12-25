@@ -115,12 +115,12 @@ internal fun exceptionConstruction(type: TypeNode.Fqn, message: String?, select:
 }
 
 /** `if (<ref> == null) throw NullPointerException(<msg>)` as a single `if`-branch BIR statement (no stack merge). */
-internal fun BirEmitter.parameterNullCheck(parameterName: String, message: String): BirIf =
-	parameterNullGuard(parameterName, newExc("kotlin.NullPointerException", message))
+internal fun BirEmitter.parameterNullCheck(parameter: BirLocalBinding, message: String): BirIf =
+	parameterNullGuard(parameter, newExc("kotlin.NullPointerException", message))
 
-internal fun parameterNullGuard(parameterName: String, exception: BirNew): BirIf {
+internal fun parameterNullGuard(parameter: BirLocalBinding, exception: BirNew): BirIf {
 	return BirIf(listOf(BirConditionalBranch(
-		cond = BirObjectEquals(BirLocal(parameterName),
+		cond = BirObjectEquals(parameter.read(),
 			BirConstant(TypeNode.Nullable(TypeNode.Fqn("kotlin.Nothing")), BirLiteral.NullLiteral)),
 		body = listOf(BirThrow(exception)),
 	)))
@@ -149,7 +149,7 @@ internal fun BirEmitter.preconditionChecks(fn: IrFunction): List<BirStatement> {
 		if (p.kind != IrParameterKind.Regular) continue             // receivers/context params -> skip (see kdoc)
 		if (!needsNonNullCheck(p.type)) continue
 		val msg = "Parameter specified as non-null is null: $ownerMethod, parameter ${p.name.asString()}"
-		out.add(parameterNullCheck(p.name.asString(), msg))
+		out.add(parameterNullCheck(localBinding(p), msg))
 	}
 	return out
 }
@@ -183,11 +183,11 @@ internal fun <T> BirEmitter.withReturnPostcondition(fn: IrSimpleFunction, emit: 
  * parameter; source locals already use their declaration-owned slots.
  */
 internal fun BirEmitter.wrapNonNullValue(value: kotc.bir.BirExpression, valueType: IrType, message: String): kotc.bir.BirValueBlock {
-	val nv = "dotkt\$nonNullValue${scopeCounter++}"
-	val nvLoc = BirLocal(nv)
+	val nv = BirLocalBinding("dotkt\$nonNullValue${scopeCounter++}")
+	val nvLoc = nv.read()
 	val throwNpe = BirThrowExpression(newExc("kotlin.NullPointerException", message))
 	return sourceValueBlock(
-		stmts = listOf(kotc.bir.BirVariable(name = nv, type = birType(valueType), init = kotc.bir.BirField.Value(value))),
+		stmts = listOf(nv.variable(birType(valueType), init = kotc.bir.BirField.Value(value))),
 		result = nonNullResult(nvLoc, throwNpe),
 	)
 }
