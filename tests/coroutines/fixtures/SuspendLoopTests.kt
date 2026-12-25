@@ -137,12 +137,17 @@ class SuspendLoopRecordingCollector<T> : SuspendLoopFlowCollector<T> {
     }
 }
 
+private inline fun suspendLoopArray(size: Int, init: (Int) -> Int) = IntArray(size, init)
+
 class SuspendLoopTests {
     @TestAttribute
     fun spliceLocalSpillAcrossResume() {
         val initialized = blockOn {
-            val boxed = Array(2) { suspendLoopAwaitDouble(it + 1) }
-            IntArray(boxed.size) { suspendLoopAwaitDouble(boxed[it]) }
+            val boxed = Array(2) { index ->
+                fun increment(index: Int) = index + 1
+                suspendLoopAwaitDouble(increment(0) + index)
+            }
+            suspendLoopArray(boxed.size) { suspendLoopAwaitDouble(boxed[it]) }
         }
         assertEquals(4, initialized[0])
         assertEquals(8, initialized[1])
