@@ -11,6 +11,12 @@ interface GenericReader {
 
 fun <T> echo(value: ArraySegment<T>?): ArraySegment<T>? = value
 
+enum class BoundLevel { Low, High }
+
+fun <T : Int?> echoBoundedInt(value: T): T = value
+fun <T : BoundLevel?> echoBoundedLevel(value: T): T = value
+class NullableIntBox<T : Int?>(val value: T)
+
 fun <T> choose(value: ArraySegment<T>?): Int = if (value == null) -1 else value.Count + 10
 fun <T> choose(value: ArraySegment<T>): Int = value.Count
 

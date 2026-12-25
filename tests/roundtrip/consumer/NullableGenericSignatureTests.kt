@@ -14,6 +14,21 @@ private class ReadValue<T>(val value: T) : ReadStrategy<T> {
 
 class NullableGenericSignatureTests {
     @TestAttribute
+    fun importedNullableValueBoundsAcceptBothRepresentations() {
+        check(echoBoundedInt(7) == 7)
+        check(echoBoundedInt<Int?>(9) == 9)
+        check(echoBoundedInt<Int?>(null) == null)
+        check(echoBoundedLevel(BoundLevel.High) == BoundLevel.High)
+        check(echoBoundedLevel<BoundLevel?>(BoundLevel.Low) == BoundLevel.Low)
+        check(echoBoundedLevel<BoundLevel?>(null) == null)
+        val withValue: NullableIntBox<*> = NullableIntBox(11)
+        val withoutValue: NullableIntBox<*> = NullableIntBox<Int?>(null)
+        val restoredBound: Int? = withValue.value
+        check(restoredBound == 11)
+        check(withoutValue.value == null)
+    }
+
+    @TestAttribute
     fun importedNullableOverloadsPreserveSelection() {
         val value = ArraySegment<Int>(arrayOf(7, 8))
         val nullable: ArraySegment<Int>? = value
