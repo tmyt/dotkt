@@ -47,6 +47,9 @@ internal abstract record BirGraphValue
     // keep it until final value coercion; it is not source or wire metadata.
     // Compiler-authored runtime operations are not source CLR publication sites.
     internal bool SourceClrBoundary { get; set; }
+    // A selected physical box transports a CLR slot unchanged, without
+    // converting a published delegate to its original Kotlin callable.
+    internal bool BoxPhysical { get; set; }
     // Final checked exports and actual object-ABI result flows attest their
     // physical representation to the crossing validator, not source metadata.
     internal TypeNode? ExportedCollectionView { get; set; }
