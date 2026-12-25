@@ -21,6 +21,8 @@ class FunctionValueThroughGenericTests {
         check(callAfter<String>(null, next.takeIf { on }) == "null 2")
         check(isSame(next.takeIf { on }, next) && isSame(next.keepIf(on), next))
         check(call(lookup(mapOf("a" to next), "a")) == 2 && call(listOf(next, skip).getOrNull(1)) == 3)
+        check(functionRoot<Int>(next) === next && boundedFunctionRoot(next) === next)
+        check(nullableFunctionRoot(null) == null && nullableFunctionRoot(next) === next)
     }
 
     @TestAttribute

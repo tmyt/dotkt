@@ -387,6 +387,7 @@ class TypeNodeTest {
             t to """{"t":"fqn","name":"T"}""",
             TypeNode.Fqn("G", listOf(t)) to """{"t":"fqn","name":"G","args":[{"t":"fqn","name":"T"}]}""",
             TypeNode.Tv("method", 3) to """{"t":"tv","scope":"method","i":3}""",
+            TypeNode.Tv("method", 3, definitelyNotNull = true) to """{"t":"tv","scope":"method","i":3,"definitelyNotNull":true}""",
             TypeNode.Star to """{"t":"star"}""",
             TypeNode.Projection("out", t) to """{"t":"projection","variance":"out","of":{"t":"fqn","name":"T"}}""",
             TypeNode.Fn(false, t, listOf(t)) to """{"t":"fn","suspend":false,"ret":{"t":"fqn","name":"T"},"params":[{"t":"fqn","name":"T"}]}""",

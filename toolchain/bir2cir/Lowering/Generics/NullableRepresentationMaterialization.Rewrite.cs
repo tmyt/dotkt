@@ -32,6 +32,7 @@ static partial class NullableRepresentationMaterialization
         NullableRepresentationFrame capturedFrame = null;
         Dictionary<int, TypeNode[]> storageBounds = null;
         var arguments = node.ApplicationTypeArguments.OrDefault();
+        var qualifiedReified = mapping.Witnesses?.QualifiedReifiedArguments(node, arguments);
         var synthetic = node switch { BirNewClosure value => (BirGraphValue)value.SynthClass.OrDefault(),
             BirNewSam value => value.SynthClass.OrDefault(), BirNewSuspendLambda value => value, _ => null };
         // For an unbound SAM the selected owner still refers to lexical
@@ -108,9 +109,12 @@ static partial class NullableRepresentationMaterialization
             && methods.TryGetValue(id, out var calledFrame) && calledFrame.RequiresMetadata)
         {
             if (arguments == null) throw new InvalidOperationException("Nullable-frame call has no source type arguments");
-            closedArguments = mapping.CloseMethod(calledFrame, arguments);
+            closedArguments = mapping.CloseMethod(calledFrame, arguments, qualifiedReified);
             if (node is BirCallInline inline) inline.Ga = calledFrame.PhysicalArity;
         }
+        else if (qualifiedReified != null)
+            closedArguments = arguments.Select((argument, index) => qualifiedReified.Contains(index)
+                ? mapping.NonNullArgument(argument) : mapping.Argument(argument)).ToArray();
         var snapshot = NullableRepresentationViews.ReturnFacts(node);
         var locations = NullableRepresentationDemand.IndexedLocations(node);
         if (node is BirArraySet set && NullableRepresentationDemand.UnstampedOpenElement(set) is { } inferred)

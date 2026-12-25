@@ -713,6 +713,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : null;
     public int[] ReflectedWitnessIndices(string id) =>
         id != null && TryReadSourceMethod(id, out var binding) ? binding.ReflectedWitnessIndices : null;
+    internal int[] ReifiedTypeParameterIndices(string id) =>
+        id != null && TryReadSourceMethod(id, out var binding) ? binding.SemanticReifiedTypeParameterIndices : null;
     public NullableRepresentationFrame NullableMethodFrame(string id) =>
         id != null && TryReadSourceMethod(id, out var binding) ? binding.NullableFrame : null;
 
@@ -1204,6 +1206,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && a.NullableStorageIndices.SequenceEqual(b.NullableStorageIndices)
             && a.ElementIndices.SequenceEqual(b.ElementIndices)
             && a.NullableElementIndices.SequenceEqual(b.NullableElementIndices)
+            && a.NonNullElementIndices.SequenceEqual(b.NonNullElementIndices)
+            && a.NonNullIndices.SequenceEqual(b.NonNullIndices)
             && a.PhysicalOrder.SequenceEqual(b.PhysicalOrder);
 
     static bool Same<T>(T[] a, T[] b) where T : IEquatable<T> =>

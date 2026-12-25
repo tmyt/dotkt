@@ -37,6 +37,8 @@
         "nullableStorage": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "element": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "nullableElement": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "nonNullElement": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "nonNull": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "order": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
       },
       "required": ["sourceArity", "nullable", "storage", "nullableStorage", "order"], "additionalProperties": false
@@ -1789,12 +1791,13 @@
     },
     "tTv": {
       "type": "object",
-      "x-dotkt-model": { "name": "Tv" },
+      "x-dotkt-model": { "name": "Tv", "csharpInit": ["definitelyNotNull"] },
       "description": "A type variable. `scope` is the CLR generic-param SPACE (distinct on the CLR); `i` the owner-local FLATTENED positional index. scope+i map straight to !i / !!i. Replaces gp:X (name-keyed).",
       "properties": {
         "t":     { "const": "tv" },
         "scope": { "enum": ["type", "method"], "description": "type → enclosing type's params (CLR !i); method → the method's own params (CLR !!i)" },
-        "i":     { "type": "integer", "minimum": 0 }
+        "i":     { "type": "integer", "minimum": 0 },
+        "definitelyNotNull": { "type": "boolean", "const": true, "description": "BIR only: the Kotlin use-site qualification `T & Any`. It applies to the substituted type's outer nullability, not to the generic parameter's identity or bounds." }
       },
       "required": ["t", "scope", "i"],
       "additionalProperties": false

@@ -8181,6 +8181,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
     internal override IReadOnlyDictionary<int, TypeNode>? MaterialMethodArguments { get; set; }
     internal bool TaskBridgeColdInvocation { get; set; }
     internal IReadOnlyDictionary<int, TypeNode[]>? SelectedOwnerUppers { get; set; }
+    internal RuntimeMethodDefinitions.ForwarderGuard? ForwarderGuard { get; set; }
     public override string Tag => "callInstance";
     internal BirInstanceTarget Target { get; set; } = BirInstanceTarget.Lowered();
     public OptionalField<TypeNode> OwnerType { get => Target.OwnerType; private set => Target = Target.WithOwnerType(value); }
@@ -28364,6 +28365,7 @@ internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttribu
 internal sealed record BirNew : BirGraphNode, IBirExpression, IBirAttributeValue
 {
     internal ReferenceMetadataIndex.ProjectedConstructorFactory? ReferencedProjectedFactory { get; set; }
+    internal bool LexicalConstruction { get; set; }
     public override string Tag => "new";
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode[]> ArgTypes { get; set; }

@@ -32,6 +32,13 @@ static partial class BirTypeLowering
             // The retained CLR obligations do not own Kotlin declarations.
             // Publish their MethodDef identities before projection consumes the selected edges.
             if (declaration?.Name.OrDefault() is string owner)
+            {
+                // Executable carriers can introduce fresh owned generic rows during
+                // materialization. Their enclosing source constraints stay intact;
+                // only the new physical declaration's constraints are projected here.
+                foreach (var parameter in declaration.TypeParams.OrEmpty())
+                    if (parameter.Constraints.HasValue)
+                        parameter.Constraints = NullableGenericErasure.PhysicalValueBounds(parameter.Constraints.Value, context.IsValue);
                 foreach (var slot in declaration.Methods.OrEmpty())
                     if (slot.FakeOverride.OrDefault() && slot.Abstract.OrDefault()
                         // Event handles publish their own getter and selected event association.
@@ -39,6 +46,7 @@ static partial class BirTypeLowering
                         && !slot.RoundtripDeclarationIdentity.HasValue
                         && RoundtripMetadata.SelectedOverrideIds(slot) is { Length: > 0 } selected)
                         RoundtripMetadata.PublishInheritedMethod(slot, owner, selected);
+            }
             if (node is BirNew construction)
             {
                 if (!construction.Args.HasValue || !construction.ArgTypes.HasValue)
@@ -146,11 +154,10 @@ static partial class BirTypeLowering
         for (int i = 0; i < types.Length; i++)
         {
             var row = -1;
-            if (types[i] is TypeNode.Fqn owner && context.InterfaceMarkers.TryGetValue(owner.Name, out var markers))
+            if (types[i] is TypeNode.Fqn owner && context.InterfaceMarkers?.Invoke(owner) is { Count: > 0 } markers)
                 foreach (var marker in markers)
                 {
-                    var applied = SupertypeGraph.SubstOwnerTvs(marker, owner.Args ?? []);
-                    var facet = Add(ProjectType(applied, BirPhysicalTypeRole.Owner, force, context));
+                    var facet = Add(ProjectType(marker, BirPhysicalTypeRole.Owner, force, context));
                     if (row < 0) row = facet;
                 }
             else row = Add(ProjectType(types[i], BirPhysicalTypeRole.Value, force, context));

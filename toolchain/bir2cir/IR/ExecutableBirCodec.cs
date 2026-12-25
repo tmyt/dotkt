@@ -126,7 +126,8 @@ static class ExecutableBirCodec
             Ret = frame, Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = valueParam.Binding, Sty = frame } } },
             Lifted = new[] { new BirFunctionDeclaration { Name = "lifted", Static = true, Generated = true,
                 NullableRepresentationFrame = new NullableRepresentationFrame(2, new[] { 1 },
-                    new[] { 3, 0, 2, 1, 4 }, new[] { 0 }, new[] { 1 }),
+                    new[] { 3, 0, 2, 1, 4, 5, 6 }, new[] { 0 }, new[] { 1 },
+                    nonNullElementIndices: new[] { 0 }, nonNullIndices: new[] { 1 }),
                 Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Double"),
                 Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
                     Type = new TypeNode.Fqn("kotlin.Double"), Value = new Float64Literal(unchecked((long)0xfff800000000002aUL)) } } } },
@@ -150,8 +151,10 @@ static class ExecutableBirCodec
             if (!JsonNode.DeepEquals(restored.ToDom(), source.ToDom()) || !SameInline(restored, source)
                 || restored.Ret.Value != frame || !restored.FileClass.IsNull)
                 throw new InvalidOperationException("Executable carrier lost frames, values or presence");
-            if (!restored.Lifted.Value[0].NullableRepresentationFrame.Value.PhysicalOrder
-                .SequenceEqual(new[] { 3, 0, 2, 1, 4 }))
+            var liftedFrame = restored.Lifted.Value[0].NullableRepresentationFrame.Value;
+            if (!liftedFrame.PhysicalOrder.SequenceEqual(new[] { 3, 0, 2, 1, 4, 5, 6 })
+                || !liftedFrame.NonNullElementIndices.SequenceEqual(new[] { 0 })
+                || !liftedFrame.NonNullIndices.SequenceEqual(new[] { 1 }))
                 throw new InvalidOperationException("Executable carrier lost its lifted method frame");
             if (!suspendShape.Equals(restored.Params.Value[2].SuspendFnTypePre.Value)
                 || !suspendShape.Equals(restored.Lifted.Value[1].RetSuspendFnTypePre.Value)

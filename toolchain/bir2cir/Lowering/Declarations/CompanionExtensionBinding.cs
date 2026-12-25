@@ -15,8 +15,8 @@ static partial class CompanionExtensionBinding
 
     static TypeNode RemapWrapperType(TypeNode type, int methodShift) => type switch
     {
-        TypeNode.Tv tv when tv.Scope == "type" => new TypeNode.Tv("method", tv.I),
-        TypeNode.Tv tv when tv.Scope == "method" => new TypeNode.Tv("method", tv.I + methodShift),
+        TypeNode.Tv { Scope: "type" } tv => tv with { Scope = "method" },
+        TypeNode.Tv { Scope: "method" } tv => tv with { I = tv.I + methodShift },
         TypeNode.Fqn f => f with { Args = f.Args?.Select(arg => RemapWrapperType(arg, methodShift)).ToArray() },
         TypeNode.Nullable nullable => new TypeNode.Nullable(RemapWrapperType(nullable.Of, methodShift)),
         TypeNode.Oblivious oblivious => new TypeNode.Oblivious(RemapWrapperType(oblivious.Of, methodShift)),

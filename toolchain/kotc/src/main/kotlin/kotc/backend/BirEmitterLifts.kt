@@ -682,7 +682,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			return unsupported(node, "this constructor reference",
 				"the caller's constructed owner or parameter frame could not be resolved")
 		val captures = if (external) emptyList() else localClassCaptures[klass].orEmpty()
-		val ownerCaptures = if (external) emptyList() else liftedTypeArgParams[klass].orEmpty().map { it.symbol.defaultType }
+		val ownerCaptures = if (external) emptyList() else liftedTypeParameters(klass).map { it.symbol.defaultType }
 		val openSignature = inMemberDeclarationFrame(ctor) {
 			listOfNotNull(ctor.parameters.getOrNull(outerIndex)?.let { birType(it.type) }) +
 				captures.map(::captureFieldType) + ps.map { birType(it.type) }
@@ -2304,7 +2304,7 @@ internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	// A local class that references an enclosing type parameter (in a capture field, its supertype/bounds, or a member
 	// signature/body operand) is lifted GENERICALLY over those params — reified CLR generics, exactly as the lifted
 	// object-literal path (blockExpr) does. `captureEnclosingGenerics` runs sourceClassDefinition's structural scan, which records
-	// `liftedTypeArgParams[klass]`; each `new L()` site (IrConstructorCall) instantiates the flattened class with the
+	// `liftedClassFrames[klass]`; each `new L()` site (IrConstructorCall) instantiates the flattened class with the
 	// enclosing args from that record. A non-generic local class captures nothing and lifts unchanged.
 	// Register BEFORE emitting the class: a member of this class may CONSTRUCT it (or a subclass may delegate to its
 	// ctor) while `sourceClassDefinition` is running, and that construction site reads this record to prepend the capture arguments.

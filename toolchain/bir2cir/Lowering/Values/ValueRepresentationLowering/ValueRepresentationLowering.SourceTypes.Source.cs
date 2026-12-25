@@ -6,7 +6,7 @@ sealed partial class ValueRepresentationLowering
 {
     internal void RecordSourceTypes(BirFileDeclaration root)
     {
-        if (referenceBuild || bindings.Count == 0) return;
+        if (referenceBuild || !sourcePolicy.HasBindings) return;
         OptionalField<TypeNode> Slot(OptionalField<TypeNode> physical, OptionalField<TypeNode> previous)
             => !previous.HasValue && physical.HasValue && !physical.Value.Equals(AliasFace(physical.Value))
                 ? BirGraphValue.CopyType(physical.Value) : previous;

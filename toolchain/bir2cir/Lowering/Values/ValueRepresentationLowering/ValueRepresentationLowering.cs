@@ -6,7 +6,8 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
 sealed record ValueRepresentationBinding(string Classifier, string ClassifierFactory, string ComponentClassifier,
-    string InterfaceMarker, string CaptureMarker = null, string MarkerAssembly = null, string SourceTypeDef = null);
+    string InterfaceMarker, string CaptureMarker = null, string MarkerAssembly = null, string SourceTypeDef = null,
+    string ReflectionToken = null);
 
 // Declaration-owned Kotlin classifiers can be narrower than their CLR alias face.
 // The trusted stdlib supplies all type/member/classifier choices. No source name selects a rule.
@@ -15,7 +16,6 @@ sealed partial class ValueRepresentationLowering
     internal const string TypeAttribute = "kotlin.clr.ClrValueRepresentation";
     internal const string CaptureAttribute = "kotlin.clr.ClrCaptureMarker";
     internal const string MemberAttribute = "kotlin.clr.ClrValueMember";
-    readonly IReadOnlyDictionary<string, ValueRepresentationBinding> bindings;
     readonly IReadOnlyDictionary<string, string> aliases;
     readonly ValueRepresentationSourcePolicy sourcePolicy;
     readonly Dictionary<string, IReadOnlyList<string>> localParameters = new(StringComparer.Ordinal);
@@ -23,7 +23,6 @@ sealed partial class ValueRepresentationLowering
     readonly Dictionary<string, (string Owner, LiveMethod Method, string Slot)> members = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Owner, LiveMethod Method)> locals = new(StringComparer.Ordinal);
     readonly IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy;
-    IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers;
     readonly ReferenceMetadataIndex refs;
     readonly bool referenceBuild;
 
@@ -37,7 +36,6 @@ sealed partial class ValueRepresentationLowering
         this.sourcePolicy = sourcePolicy;
         sourceHierarchy = sourcePolicy.Hierarchy;
         aliases = sourcePolicy.Aliases;
-        bindings = sourcePolicy.Bindings;
         foreach (var member in refs?.ValueMembers ?? Array.Empty<MemberBinding>())
         {
             members[member.DeclarationId] = (member.Owner, new LiveMethod(member, refBuild), member.ValueSlot);
@@ -54,10 +52,7 @@ sealed partial class ValueRepresentationLowering
 
     internal bool HasClassifier(TypeNode type) => Classifier(type).Binding != null;
 
-    int Arity(string name) => sourceHierarchy.TryGetValue(name, out var declaration) ? declaration.Arity : refs?.OwnerArity(name) ?? 0;
-
-    ValueRepresentationBinding Representation(TypeNode.Fqn named) => named.DeclarationAssembly == null
-        ? bindings.GetValueOrDefault(named.Name) : refs?.ScopedValueRepresentation(named);
+    ValueRepresentationBinding Representation(TypeNode.Fqn named) => sourcePolicy.Representation(named);
 
     internal TypeNode.Fqn CaptureConstruction(TypeNode type)
     {
@@ -69,34 +64,25 @@ sealed partial class ValueRepresentationLowering
             : refs.LinkCaptureMarker(marker, binding.MarkerAssembly, arguments);
     }
 
-    internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers
+    internal IReadOnlyList<TypeNode.Fqn> InterfaceMarkers(TypeNode.Fqn edge)
     {
-        get
+        if (Representation(edge) is not { } root
+            || string.IsNullOrEmpty(root.InterfaceMarker) && root.CaptureMarker == null) return [];
+
+        IEnumerable<TypeNode.Fqn> Markers(TypeNode.Fqn application)
         {
-            if (interfaceMarkers != null) return interfaceMarkers;
-            IEnumerable<TypeNode.Fqn> Markers(TypeNode.Fqn edge)
-            {
-                if (Representation(edge) is not { } binding) yield break;
-                if (!string.IsNullOrEmpty(binding.InterfaceMarker))
-                    yield return new TypeNode.Fqn(binding.InterfaceMarker) { Assembly = binding.MarkerAssembly };
-                if (CaptureConstruction(edge) is { } witness) yield return witness;
-            }
-            var result = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);
-            foreach (var (source, binding) in bindings)
-            {
-                if (string.IsNullOrEmpty(binding.InterfaceMarker) && binding.CaptureMarker == null) continue;
-                var arity = Arity(source);
-                var arguments = arity == 0 ? null : Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
-                // Seed the shared source-graph walk with the declaration itself. A logical interface edge owes
-                // every mapped ancestor facet, not a fresh copy of an ancestor's CLR method declarations.
-                var seed = new SupertypeGraph.Def { Name = source,
-                    Interfaces = new[] { new TypeNode.Fqn(source, arguments) } };
-                result[source] = SupertypeGraph.Reachable(seed, sourceHierarchy, refs)
-                    .SelectMany(edge => Markers(edge.spec))
-                    .DistinctBy(SupertypeGraph.TypeKey).ToArray();
-            }
-            return interfaceMarkers = result;
+            if (Representation(application) is not { } binding) yield break;
+            if (!string.IsNullOrEmpty(binding.InterfaceMarker))
+                yield return new TypeNode.Fqn(binding.InterfaceMarker) { Assembly = binding.MarkerAssembly };
+            if (CaptureConstruction(application) is { } witness) yield return witness;
         }
+
+        // Walk the selected application and its logical ancestors. A foreign
+        // interface with the same spelling cannot select a stdlib marker.
+        var seed = new SupertypeGraph.Def { Interfaces = [edge] };
+        return SupertypeGraph.Reachable(seed, sourceHierarchy, refs)
+            .SelectMany(ancestor => Markers(ancestor.spec))
+            .DistinctBy(SupertypeGraph.TypeKey).ToArray();
     }
 
     string SelectedAdapter(string declarationId, IEnumerable<string> overrides)
@@ -341,11 +327,11 @@ sealed partial class ValueRepresentationLowering
               {"name":"Implementation","kind":"class","interfaces":[{"t":"fqn","name":"Tag"},{"t":"fqn","name":"Slots.Tag"}],
                 "fields":[{"name":"value","type":{"t":"fqn","name":"Tag"}}]}]}
             """);
-        var markers = FixturePolicy(markerRoot, false).InterfaceMarkers;
+        var markerPolicy = FixturePolicy(markerRoot, false);
         var markerSource = BirGraphDom.ReadBirFileDeclaration(markerRoot);
         BirTypeLowering.Apply(markerSource, new BirTypeLowering.PhysicalTypeContext(null,
             aliases: new Dictionary<string, string> { ["Tag"] = "System.Object" },
-            interfaceMarkers: markers));
+            interfaceMarkers: markerPolicy.InterfaceMarkers));
         var projectedMarker = markerSource.ToDom();
         if (TypeJson.OwnerName(projectedMarker["types"][1]["interfaces"][0]) != "Slots.Tag"
             || projectedMarker["types"][1]["interfaces"].AsArray().Count != 1
@@ -356,8 +342,9 @@ sealed partial class ValueRepresentationLowering
         externalRoot["types"][0]["name"] = "Carrier.Tag";
         externalRoot["types"][0]["attrs"][1]["args"][4]["value"] = "Tag";
         var external = FixturePolicy(externalRoot, false);
-        if (!external.InterfaceMarkers["Tag"].Select(marker => marker.Name).SequenceEqual(new[] { "Slots.Tag" })
-            || external.InterfaceMarkers.ContainsKey("Carrier.Tag")
+        if (!external.InterfaceMarkers(new TypeNode.Fqn("Tag")).Select(marker => marker.Name).SequenceEqual(new[] { "Slots.Tag" })
+            || external.InterfaceMarkers(new TypeNode.Fqn("Carrier.Tag")).Count != 0
+            || external.InterfaceMarkers(new TypeNode.Fqn("Tag") { Assembly = "Foreign" }).Count != 0
             || external.AliasFace(new TypeNode.Fqn("Tag")) != new TypeNode.Fqn("System.Object"))
             throw new InvalidOperationException("CLR-only binding carrier lost its explicit common classifier target");
         var inheritedMarkerRoot = markerRoot.DeepClone();
@@ -366,8 +353,8 @@ sealed partial class ValueRepresentationLowering
         derivedMarker["interfaces"] = new JsonArray(TypeJson.Fqn("Tag"));
         derivedMarker["attrs"][1]["args"][3]["value"] = "Slots.DerivedTag";
         inheritedMarkerRoot["types"].AsArray().Add(derivedMarker);
-        var inheritedMarkers = FixturePolicy(inheritedMarkerRoot, false).InterfaceMarkers;
-        if (!inheritedMarkers["DerivedTag"].Select(marker => marker.Name).SequenceEqual(new[] { "Slots.DerivedTag", "Slots.Tag" }))
+        var inheritedMarkers = FixturePolicy(inheritedMarkerRoot, false).InterfaceMarkers(new TypeNode.Fqn("DerivedTag"));
+        if (!inheritedMarkers.Select(marker => marker.Name).SequenceEqual(new[] { "Slots.DerivedTag", "Slots.Tag" }))
             throw new InvalidOperationException("A mapped interface lost its source ancestor facets");
         var arguments = new TypeNode[] { new TypeNode.Fqn("kotlin.String") };
         var context = new BirTypeLowering.PhysicalTypeContext(null);

@@ -178,12 +178,12 @@ static partial class ReifiedNullabilityWitnessLowering
             if (node is BirClassReference literal && literal.ReifiedLiteral.OrDefault()
                 && KotlinTypeWitness.Variable(literal.Type.OrDefault()) is { } literalVariable)
             {
-                literal.ReifiedLiteral = default;
+                var witness = SourceWitnessFor(literalVariable, witnesses, values, refs);
                 var native = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType");
                 return helpers.Create(new("DotKt.Runtime.CompilerServices.ReflectionRuntimeKt", "reifiedKClass",
                     [native, new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))],
-                    [literal, KotlinRuntimeTypeWitness.ReflectedValue(
-                        SourceWitnessFor(literalVariable, witnesses, values, refs), refs)], native));
+                    [KotlinRuntimeTypeWitness.ClassifierValue(witness, refs),
+                        KotlinRuntimeTypeWitness.ReflectedValue(witness, refs)], native));
             }
             var tested = node switch {
                 BirCast cast when KotlinTypeWitness.NeedsWitness(cast.Tag, cast.ReifiedTypeOperand.OrDefault()) => cast.Type.OrDefault(),
@@ -267,13 +267,15 @@ static partial class ReifiedNullabilityWitnessLowering
         SourceHelperBinder helpers, IBirExpression[] projections = null) =>
         ReflectedKotlinType.Value(type, helpers, (tv, nullable) => witnesses?.Parameters?.IsDeclared(tv) == true
             ? witnesses.Parameters.Value(tv, nullable, helpers)
-            : ReflectedKotlinType.MarkNullable(KotlinRuntimeTypeWitness.ReflectedValue(
-                SourceWitnessFor(tv, witnesses, values, refs), refs), nullable, helpers), projections: projections);
+            : ReflectedKotlinType.MarkNullable(KotlinRuntimeTypeWitness.ReflectedValue(SourceWitnessFor(tv,
+                witnesses, values, refs, tv.DefinitelyNotNull == true ? helpers : null), refs), nullable, helpers), projections: projections);
 
     static IBirExpression SourceWitnessFor(TypeNode type, SourceWitnessFrame witnesses, ValueRepresentationLowering values,
         ReferenceMetadataIndex refs, SourceHelperBinder reflection = null) => type switch {
         TypeNode.Nullable nullable => KotlinRuntimeTypeWitness.NullableValue(SourceWitnessFor(nullable.Of, witnesses, values, refs, reflection), refs, reflection),
         TypeNode.Oblivious oblivious => SourceWitnessFor(oblivious.Of, witnesses, values, refs, reflection),
+        TypeNode.Tv { DefinitelyNotNull: true } tv => KotlinRuntimeTypeWitness.DefinitelyNotNullValue(
+            SourceWitnessFor(tv with { DefinitelyNotNull = null }, witnesses, values, refs, reflection), refs, reflection),
         TypeNode.Tv tv when reflection != null && witnesses?.Parameters?.IsDeclared(tv) == true =>
             SourceDeclaredWitness(tv, witnesses, values, refs, reflection),
         TypeNode.Tv { Scope: "method" } variable when witnesses?.Method != null && witnesses.Method.TryGetValue(variable.I, out var value) => SourceCopy(value),

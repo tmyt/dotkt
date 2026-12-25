@@ -205,6 +205,7 @@ public static class Bir2Cir
                 ProjectedCallableEntries.SelectedSlotRetirementSelfTest();
                 ClrMemberResolution.SelfTestTypedBaseConstructors();
                 ClrMemberResolution.TypedExactCallSelfTest();
+                RuntimeMethodDefinitions.ForwarderGuardSelfTest();
                 ClrMemberResolution.DeclarationBindingsSelfTest();
                 ClrMemberResolution.SourceDescriptorSelfTest();
                 ClrMemberResolution.SourceLocalDelegateTargetsSelfTest();
@@ -459,6 +460,7 @@ sealed class Pipeline
         foreach (var (path, source) in inputs)
             inputsWithSources.Add((path, source, null));
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
+        if (!appBuild) CanonicalDelegateSynthesis.MaterializeCarrierTables(inputsWithSources.Select(input => input.Source), refs);
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
         // Bind the live source before introducing physical carrier signatures.
@@ -529,7 +531,8 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
         FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
-        captured = FunctionValueRepresentation.PreserveSourceFacts(captured);
+        captured = FunctionValueRepresentation.PreserveSourceFacts(captured,
+            refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);
@@ -539,13 +542,15 @@ sealed class Pipeline
         SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
             ? sourceIndex.SelectedDeclaration(id)
             : refs.SelectedStdlibDeclaration(id);
+        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
+        for (var index = 0; index < captured.Length; index++)
+            captured[index] = NullableGenericErasure.EraseValueBounds(captured[index], sourceIsValue);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
         // Resolve alias constructor expressions while source bodies are still
         // owning values. Signatures and declaration membership were captured
         // above; these rewrites change uses/bodies, not that source inventory.
-        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
         var aliasConstructorDelegations = AliasConstructorDelegationExpansion.Collect(
             captured, refs, sourceIsValue, carryForReference: referenceBuild);
         if (!referenceBuild)
@@ -602,7 +607,7 @@ sealed class Pipeline
         var materializedSlotEdges = new SupertypeGraph.NullableEdgeProjections(new InnerApplicationOrder(captured, refs));
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames,
-            edgeProjections: materializedSlotEdges);
+            edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand);
         refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);
@@ -1571,6 +1576,7 @@ sealed class Pipeline
         // Interface obligations resolve against the complete final declaration
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
+        RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
         var delegateDeclarations = new PhysicalDelegateDeclarations();
         foreach (var (root, file) in physicalRoots)
         {

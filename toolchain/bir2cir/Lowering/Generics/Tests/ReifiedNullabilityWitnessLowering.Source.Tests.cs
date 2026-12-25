@@ -10,6 +10,7 @@ static partial class ReifiedNullabilityWitnessLowering
     {
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         SourceMethodWitnessSelfTest(refs);
+        SourceDefinitelyNotNullSelfTest(refs);
         SourceCallWitnessMaterializationSelfTest(refs);
         SourceGeneratedDelegateSelfTest(refs);
         SourceCaptureWitnessSelfTest(refs);
@@ -98,6 +99,20 @@ static partial class ReifiedNullabilityWitnessLowering
         var rejected = false;
         try { SourceRun(pendingFile, refs); } catch (InvalidOperationException error) when (error.Message.Contains("assigned nullable witnesses twice", StringComparison.Ordinal)) { rejected = true; }
         SourceCheck(rejected, "pending witness non-reentrance");
+    }
+
+    static void SourceDefinitelyNotNullSelfTest(ReferenceMetadataIndex refs)
+    {
+        var variable = new TypeNode.Tv("method", 0) { DefinitelyNotNull = true };
+        var test = SourceTest(variable);
+        var method = SourceMethod("test", "witness:non-null-use", new[] { SourceParameter("T") }, SourceReturn(test));
+        SourceRun(SourceFile(method), refs);
+        SourceCheck(test.KotlinTypeWitness.Value is BirBinaryOperation {
+                Op.Value: "&", Lhs.Value: BirFieldGet { Name.Value: "Item1" },
+                Rhs.Value: BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: -2 } },
+            } && test.KotlinRuntimeTypeWitness.Value is BirFieldGet { Name.Value: "Item2" }
+            && test.KotlinClassifierPredicate.Value is BirFieldGet { Name.Value: "Item3" },
+            "a qualified use clears only witness nullability, not its classifier or predicate");
     }
 
     static void SourceCallWitnessMaterializationSelfTest(ReferenceMetadataIndex refs)

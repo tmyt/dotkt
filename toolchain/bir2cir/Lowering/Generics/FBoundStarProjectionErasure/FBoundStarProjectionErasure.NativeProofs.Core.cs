@@ -198,7 +198,7 @@ static partial class FBoundStarProjectionErasure
             OwnerConstrainedMethodLowering.ProjectsBound(index, bound, Frame(declaration),
                 (declaration.Source as BirFunctionDeclaration)?._ownerConstraintOverrideBounds.OrDefault(), references);
 
-        static bool SourceGeneric(DeclarationBinding declaration) =>
-            declaration.Source is IBirTypeDeclaration type && IsSourceGeneric(type);
+        bool SourceGeneric(DeclarationBinding declaration) =>
+            declaration.Source is IBirTypeDeclaration type && IsSourceGeneric(type, references);
     }
 }

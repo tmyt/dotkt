@@ -21,6 +21,20 @@ static partial class TypedExecutableFrames
             || substituted.DeclarationId.Value != "selected"
             || ReferenceEquals(((TypeNode.Fqn)actual[1]).Args, application.Args))
             throw new InvalidOperationException("Executable substitution changed simultaneous application or foreign declaration frames");
+        var qualified = ((TypeNode.Tv)method) with { DefinitelyNotNull = true };
+        var qualifiedOwner = ((TypeNode.Tv)owner) with { DefinitelyNotNull = true };
+        var nullableOwner = new TypeNode.Nullable(owner);
+        var obliviousOwner = new TypeNode.Oblivious(owner);
+        var nestedNullable = new TypeNode.Fqn("probe.Box", [nullableOwner]);
+        var nullableApplication = new TypeNode.Nullable(nestedNullable);
+        var qualifiedSource = new TypeNode.Fqn("probe.Pair", [qualified, qualifiedOwner, method]);
+        if (SubstituteType(qualifiedSource, [method, nullableApplication], 2, [new TypeNode.Nullable(text)], typeScope: true)
+            != (qualifiedSource with { Args = [nestedNullable, text, nullableApplication] })
+            || SubstituteType(qualified, [method, nullableOwner], 2, [text], typeScope: true) != qualifiedOwner
+            || SubstituteType(qualified, [method, obliviousOwner], 2, [text], typeScope: true) != qualifiedOwner
+            || SubstituteType(method, [method, obliviousOwner], 2, [text], typeScope: true) != obliviousOwner
+            || InlineExpansion.RemapCallerType(qualified, new() { [("method", 1)] = 0 }, classFrame: true) != qualifiedOwner)
+            throw new InvalidOperationException("Definitely-not-null substitution lost qualification, crossed frames, or changed nested nullability");
         var producer = new TypeNode.Fqn("probe.GenericOwner`1", [method]) { Assembly = "FrameProducer" };
         var imported = call with {
             Target = call.Target.WithMemberRef(BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
