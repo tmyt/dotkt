@@ -8,20 +8,38 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 Callable references to private nested types now retain their enclosing
 class's access when adapted to functions (#2722).
 
+Bound and unbound property references now read `@ClrField` fields on
+star-projected receivers, including fields from another Kotlin assembly (#2771).
+
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
+
+Preserved captures and local bindings when a `crossinline` argument is
+forwarded, creates a suspended callback or binds a method reference (#2734).
 
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
+The standard library now reports its upstream Kotlin version and stamps both
+assemblies with the DotKt release version (#2791).
+
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
+
+Fixed DotKt SDK restore under NuGet Central Package Management. The SDK still
+selects matching toolchain and standard library versions (#2808).
 
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
+Fixed property references returned by suspend lambdas when a generic
+call supplies the result of a function returning a function type (#2667).
+
 Fixed captures of exception variables in suspending catch handlers (#2738).
+
+Fixed calls to overloaded generic functions with `vararg` arguments from a
+different assembly (#2718).
 
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
@@ -29,11 +47,17 @@ when the callback uses more than one `this` (#2831).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Fixed generic SAM implementations in inline calls such as `Flow.map` on a
+nullable element type inside a generic class (#2736).
+
+Safe calls to CLR value getters now return null when the receiver is null (#2730).
+
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 
 Kotlin list indexing and substring bounds failures now produce an
-`IndexOutOfBoundsException` even when inspected as a value (#2710).
+`IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
+that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
 
 Fixed runtime constraint failures for Kotlin generics bounded by nullable value
 types, while preserving the Kotlin bounds across assemblies (#2729).
@@ -41,7 +65,13 @@ types, while preserving the Kotlin bounds across assemblies (#2729).
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed covariant getters that narrow a property inherited from an interface
+through a base class in another assembly (#2739).
+
 Fixed indexed compound assignment on stack buffers (#2744).
+
+Multiplatform builds no longer require an `expect` subclass to implement
+abstract members that only exist on its CLR `actual` base (#2745).
 
 Fixed receiver binding for anonymous extension functions used to implement
 Kotlin fun interfaces (#2834).
@@ -52,8 +82,19 @@ the target and its omitted default arguments (#2737).
 Fixed nested suspend lambdas capturing a later generic argument or both
 class and method type parameters across inline wrappers (#2742, #2668).
 
+Allowed `@ClrName` on open and abstract Kotlin slot declarations, including
+interface methods and accessors, while preserving override dispatch (#2778).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
+
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
+
+Retain the generated invocation entry for captured type arguments on NativeAOT,
+including operations on a `MutableList<*>` backed by strings (#2774).
 
 ## 0.9.42 (2026-12-25)
 

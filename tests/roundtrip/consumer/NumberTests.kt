@@ -11,7 +11,6 @@ open class ConsumerMiddle : LibraryNumber(1)
 class ConsumerLeaf : ConsumerMiddle() { override fun toInt(): Int = 83 }
 class ConsumerCharacter : LibraryNumber(65) {
     var calls: Int = 0
-    @kotlin.clr.ClrName("CustomCharacter")
     override fun toChar(): Char {
         calls++
         return if (calls == 1) super.toChar() else '?'
