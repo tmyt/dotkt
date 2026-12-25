@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Fixed nullable generic overrides of renamed standard library members,
+including the indexer on `AbstractList<T?>` (#2720).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 

@@ -1022,7 +1022,7 @@ sealed class Pipeline
         // slots suppress duplicate suspend bridges using the same actual handles.
         KotlinOverrideSlotBridge.PrepareSuspendValueBridges(captured, isValueFqn, refs,
             inventory.EmittedTypeFqns, referenceBuild, genericRepresentations,
-            sourceCovariantSlots, pendingOverrideParameters.ReadSourceParameters(),
+            sourceCovariantSlots,
             valuePolicy.HasClassifier,
             (file, owner, method, descriptor) => {
                 if (method != null) AdmitBridgeMethods(owner, new[] { method });

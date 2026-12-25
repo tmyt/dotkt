@@ -130,6 +130,15 @@ Kotlin and CLR expose different protocols:
 
 Binding the identities directly would make `hasNext()` consume an element or require hidden buffering in every caller. DotKt therefore uses explicit adapters at the protocol boundary.
 
+### Authored Kotlin cursors behind erased collection slots
+
+An erased `iterator()` or `listIterator()` result still denotes the original Kotlin cursor.
+The stdlib adapter holds it through the selected Kotlin iterator interface. Movement,
+position and mutation call that interface's existing carrier slots. Reads use the logical
+value slot when present, since a native typed result need not be able to represent the
+Kotlin payload. No cursor is reopened or searched for methods by name. These adapters
+present the requested element view; they do not implement the CLR enumeration protocol.
+
 ### CLR enumeration consumed as Kotlin
 
 Kotlin iterators buffer advancement, not the value: repeated `hasNext()` calls do not advance again,

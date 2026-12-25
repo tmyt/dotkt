@@ -86,6 +86,11 @@ private interface ExactEnumerator<T> {
     @kotlin.clr.ClrProperty(kotlin.clr.READ, "Current") fun current(): T
 }
 
+// This is a CLR slot transfer, not a Kotlin T -> Any? conversion. The
+// consumer of the iterator owns the Kotlin function view, if one is needed.
+@kotlin.clr.ClrIntrinsic("dotkt.boxPhysical")
+private fun <P> boxPhysical(value: P): Any? = error("compiler intrinsic")
+
 private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val element: StarProjectionType,
     private val logicalValues: Boolean) :
     BufferedClrIterator<T>(cursor as ClrRawEnumerator) {
@@ -93,7 +98,7 @@ private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val el
     override fun current(): Any? {
         val cursor = e
         if (logicalValues && cursor is KotlinErasedEnumerator) return cursor.dotktCurrentValue()
-        return kotlinEnumBox((cursor as ExactEnumerator<P>).current(), element)
+        return kotlinEnumBox(boxPhysical((cursor as ExactEnumerator<P>).current()), element)
     }
 }
 
