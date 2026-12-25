@@ -60,7 +60,8 @@ assert forward["ownerType"] == {"t": "fqn", "name": owner["name"], "args": [owne
 assert forward["typeArgs"] == [method_arg(0), method_arg(1), method_arg(0),
                                {"t": "fqn", "name": "System.Object"}, method_arg(0), method_arg(0)]
 forwarded = [operand(cold["body"], forward, arg) for arg in forward["args"]]
-assert forwarded == [{"k": "local", "name": p["name"]} for p in cold["params"]]
+assert forwarded == [{"k": "local", "operand": {"kind": "argument", "index": i}}
+                     for i, _ in enumerate(cold["params"])]
 implementation, = [m for m in owner["methods"] if m["name"] == forward["method"]]
 resume, = [n for n in objects(implementation["body"])
            if n.get("k") == "callInstance" and n["method"] == "invokeSuspend"]

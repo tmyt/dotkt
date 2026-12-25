@@ -6,19 +6,23 @@ import subprocess
 import unittest
 
 class PatternTests(unittest.TestCase):
-    def matches(self, actual, pattern):
-        query = 'include "lowering-pattern"; ir_matches(' + json.dumps(pattern) + ')'
+    def evaluate(self, actual, expression):
+        query = 'include "lowering-pattern"; ' + expression
         result = subprocess.run(['jq', '-L', str(pathlib.Path(__file__).parent), '-e', query],
                                 input=json.dumps(actual), text=True, capture_output=True)
         self.assertIn(result.returncode, (0, 1), result.stderr)
         return result.returncode == 0
+
+    def matches(self, actual, pattern):
+        return self.evaluate(actual, 'ir_matches(' + json.dumps(pattern) + ')')
 
     def test_fields_share_an_object_but_not_an_order(self):
         self.assertTrue(self.matches({'value': 7, 'extra': 1, 'k': 'return'}, {'k': 'return', 'value': 7}))
         self.assertFalse(self.matches({'left': {'k': 'return'}, 'right': {'value': 7}}, {'k': 'return', 'value': 7}))
 
     def test_arrays_retain_order_and_complete_length(self):
-        self.assertTrue(self.matches([1, {'k': 'local', 'name': 'x'}], [1, {'name': 'x'}]))
+        operand = {'kind': 'argument', 'index': 0}
+        self.assertTrue(self.matches([1, {'k': 'local', 'operand': operand}], [1, {'operand': operand}]))
         for value in ([2, 1], [1, 2, 3], [1], None):
             self.assertFalse(self.matches(value, [1, 2]))
         self.assertFalse(self.matches([1], []))
@@ -30,6 +34,21 @@ class PatternTests(unittest.TestCase):
         self.assertTrue(self.matches({'x': None}, {'x': {'$any': True}}))
         self.assertFalse(self.matches({}, {'x': {'$any': True}}))
         self.assertFalse(self.matches({}, {'x': None}))
+
+    def test_staged_operand_uses_the_selected_local_not_an_argument(self):
+        local = {'kind': 'local', 'index': 0}
+        argument = {'kind': 'argument', 'index': 0}
+        init = {'k': 'const', 'value': {'a': 'i32', 'value': 42}}
+        receiver = {'k': 'local', 'operand': local}
+        arg = {'k': 'local', 'operand': argument}
+        block = {'k': 'valueBlock', 'stmts': [{'k': 'var', 'slot': 0, 'init': init}],
+                 'result': {'k': 'callInstance', 'recv': receiver, 'args': [arg]}}
+        expected = 'ir_call_operands | .recv == ' + json.dumps(init) + ' and .args == [ir_arg(0)]'
+        self.assertTrue(self.evaluate(block, expected))
+        block['stmts'].append({'k': 'setLocal', 'operand': argument, 'value': init})
+        self.assertTrue(self.evaluate(block, expected))
+        block['stmts'].append({'k': 'setLocal', 'operand': local, 'value': init})
+        self.assertTrue(self.evaluate(block, 'ir_call_operands | .recv == ir_local(0) and .args == [ir_arg(0)]'))
 
 if __name__ == '__main__':
     unittest.main()

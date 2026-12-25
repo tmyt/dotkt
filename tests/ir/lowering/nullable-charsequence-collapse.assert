@@ -1,6 +1,6 @@
 # Nullable CharSequence retains both nulls and the actual builder, without string conversion.
 ?any(.[] | .methods[]; ir_matches({"name":"literalNull","ret":{"name":"System.Object"},"body":[{"k":"return","value":{"k":"const","value":{"a":"null"}}}]}))
-?any(.[] | .methods[]; ir_matches({"name":"nullableSnapshot","ret":{"name":"System.Object"},"body":[{"k":"return","value":{"k":"local","name":"value"}}]}))
-?any(.[] | .. | objects; ir_matches({"k":"var","name":"localCs","type":{"name":"System.Object"},"init":{"k":"const","value":{"a":"null"}}}))
+?any(.[] | .methods[]; ir_matches({"name":"nullableSnapshot","ret":{"name":"System.Object"},"body":[{"k":"return","value":ir_arg(0)}]}))
+?any(.[] | .methods[] | select(.name=="nullableVar") | .body | .. | objects; ir_matches({"k":"var","type":{"name":"System.Object"},"init":{"k":"const","value":{"a":"null"}}}))
 ?any(.[] | .. | objects; ir_matches({"method":"nullableSink","sig":[{"name":"System.Object"}],"args":[{"k":"const","value":{"a":"null"}}]}))
 -"method":"toString"

@@ -105,7 +105,8 @@ else:
                 require(receiver["type"].get("name") == derived, f"Captured family receiver widened: {name}")
                 require(call.get("ownerType", {}).get("name") == selected_base, "Captured call changed selected declaring owner")
                 require(receiver["type"].get("args") == call["ownerType"].get("args"), "Captured receiver lost its complete constructed frame")
-                require(call.get("recv") == {"k": "local", "name": receiver["name"]}, "Captured call lost its actual receiver slot")
+                require(call.get("recv") == {"k": "local", "operand": {"kind": "argument", "index": 0}},
+                        "Captured call lost its actual receiver slot")
                 require(call.get("typeArgs") == [{"t": "tv", "scope": "method", "i": i}
                                                   for i in range(len(call.get("typeArgs", [])))],
                         "Captured call changed the selected method frame")

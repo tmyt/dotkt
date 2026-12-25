@@ -22,6 +22,6 @@ declarations = [node for node in nodes if node.get("k") == "var"]
 assignments = [node for node in nodes if node.get("k") == "setLocal"]
 assert len(declarations) == 1, declarations
 assert len(assignments) == 2, assignments
-assert all(node["name"] == declarations[0]["name"] for node in assignments), (declarations, assignments)
+assert all(node["binding"] == declarations[0]["binding"] for node in assignments), (declarations, assignments)
 assert declarations[0]["init"]["value"] == 0, declarations
 print("Ordinary local declarations retain their identity across branch assignments")

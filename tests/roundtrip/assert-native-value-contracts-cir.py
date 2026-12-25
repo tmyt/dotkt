@@ -39,10 +39,10 @@ addresses = call["args"][:2]
 def field_location(arg):
     if arg["k"] == "field":
         return arg
-    assert arg["k"] == "local", arg
+    assert arg["k"] == "local" and arg["operand"]["kind"] == "local", arg
     block, = (node for node in nodes(replace["body"])
               if node.get("k") == "valueBlock" and node.get("result") is call)
-    binding, = (s for s in block["stmts"] if s.get("k") == "var" and s["name"] == arg["name"])
+    binding, = (s for s in block["stmts"] if s.get("k") == "var" and s["slot"] == arg["operand"]["index"])
     assert binding["type"] == {"t": "byRef", "of": tv} and binding["init"]["k"] == "byrefOf", binding
     return binding["init"]["inner"]
 
@@ -56,7 +56,8 @@ assert address["memberRef"]["assembly"] == "RoundtripProducer"
 assert address["ownerType"] == {**address["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
 assert address["memberRef"]["kind"] == "field" and address["memberRef"]["returnType"] == field["type"]
 assert address["ret"] == tv
-assert address["recv"] == {"k": "cast", "type": address["ownerType"], "e": {"k": "local", "name": "cell"}}
+assert address["recv"] == {"k": "cast", "type": address["ownerType"],
+                           "e": {"k": "local", "operand": {"kind": "argument", "index": 0}}}
 ordinary = next(item for item in nodes(native)
                 if item.get("name") == "importedNativeFieldDoesNotUseItsPrivateStorageCompanion" and "body" in item)
 assert any(item.get("k") == "callInstance" and item.get("method") == getter["name"]
