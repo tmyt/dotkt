@@ -24,6 +24,7 @@
 #              into it. A package runtime dll is NOT copy-local for OutputType=Library, so under the old
 #              copy-local-glob targets that reference never reached ilemit -> the emit FAILED (#132-general).
 #              This is the case the gate exists to hold: build succeeds + the emitted dll carries the call.
+#   central-package-management — restore the SDK-owned versions alongside that centrally versioned library.
 #   csharp-consumer — a real C# Exe ProjectReferences a packaged-SDK Kotlin library and binds its emitted CLR
 #              signatures LITERALLY (no Kotlin re-import), so it is the only lane that measures what the ABI is
 #              rather than what the compiler can restore. Reports two verdicts: `nullable-generic-shape` (the
@@ -37,6 +38,7 @@
 #              end-to-end through nupkg resolution. build + RUN, assert stdout.
 #   template — install DotKt.Templates, scaffold the CLI template, then build + RUN it.
 #   mpp-template — scaffold the MPP template and verify both SDK pins before build + RUN.
+#   bundled-jre — Java selection, host RID and isolation from publish and pack outputs.
 #
 # Isolation (defeats the cache-masking landmine): every project the cases drive restores through a per-run
 # nuget.config with <clear/> + the local feed ONLY and an isolated <globalPackagesFolder> under the scratch
@@ -1015,6 +1017,58 @@ PY
 	pass library
 }
 
+# Case: central-package-management — reuse MyDotKtLib from the library case. Only the user dependency
+# belongs in Directory.Packages.props. The SDK selects its matching Toolchain and Stdlib versions.
+case_central_package_management() {
+	local d="$WS/central-package-management"; mkdir -p "$d"; cp "$NUGET_CONFIG" "$d/nuget.config"
+	cat > "$d/Directory.Packages.props" <<EOF
+<Project>
+  <PropertyGroup><ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally></PropertyGroup>
+  <ItemGroup><PackageVersion Include="MyDotKtLib" Version="$VER" /></ItemGroup>
+</Project>
+EOF
+	cat > "$d/CentralPackages.ktproj" <<EOF
+<Project Sdk="DotKt.Sdk/$VER">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup>
+  <ItemGroup><PackageReference Include="MyDotKtLib" /></ItemGroup>
+</Project>
+EOF
+	if ! (cd "$d" && dotnet restore -v q) >"$d/restore.log" 2>&1; then
+		fail central-package-management "restore failed" "$(tail -25 "$d/restore.log")"; return
+	fi
+	if ! python3 - "$d/obj/project.assets.json" "$VER" >"$d/assets.log" 2>&1 <<'PY'
+import json, pathlib, sys
+
+assets = json.loads(pathlib.Path(sys.argv[1]).read_text())
+if not assets["project"]["restore"].get("centralPackageVersionsManagementEnabled"):
+    sys.exit("Central Package Management was not enabled")
+target = assets["targets"]["net10.0"]
+version = sys.argv[2]
+for name in ("DotKt.Toolchain", "DotKt.Stdlib", "MyDotKtLib"):
+    if f"{name}/{version}" not in target:
+        sys.exit(f"Expected {name}/{version}; resolved {list(target)}")
+
+dependencies = assets["project"]["frameworks"]["net10.0"]["dependencies"]
+library = dependencies["MyDotKtLib"]
+if library.get("versionCentrallyManaged") is not True:
+    sys.exit(f"User dependency is not centrally versioned: {library}")
+for name in ("DotKt.Toolchain", "DotKt.Stdlib"):
+    if dependencies[name].get("autoReferenced") is not True:
+        sys.exit(f"{name} is not implicitly referenced by the SDK: {dependencies[name]}")
+toolchain = dependencies["DotKt.Toolchain"]
+if toolchain.get("include") != "Build" or toolchain.get("suppressParent") != "All":
+    sys.exit(f"Toolchain is not private and build-only: {toolchain}")
+stdlib = target[f"DotKt.Stdlib/{version}"]
+for kind in ("compile", "runtime"):
+    if "lib/net10.0/DotKt.Stdlib.dll" not in stdlib.get(kind, {}):
+        sys.exit(f"Stdlib missing {kind} asset: {stdlib}")
+PY
+	then
+		fail central-package-management "wrong restored packages or assets" "$(cat "$d/assets.log")"; return
+	fi
+	pass central-package-management
+}
+
 # ---------------------------------------------------------------------------------------------------------
 # Case: csharp-consumer + nullable-generic-shape (#86) — the C#-VISIBLE surface of the nullable-generic family.
 # Every other gate consumes an emitted DotKt library AS KOTLIN, so it re-imports whatever the compiler emitted and
@@ -1563,6 +1617,7 @@ fi
 case_portable_pdb
 case_multitarget_klib_references
 case_library
+case_central_package_management
 case_csharp_consumer
 case_coroutine_cross_module
 # MPP's project-level global.json supplies package pins, not a .NET CLI version. Select the
@@ -1572,6 +1627,11 @@ printf '%s\n' '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > "
 case_mpp
 case_template
 case_mpp_template
+if python3 -I "$ROOT/tests/packaged-sdk/bundled-jre.py" "$FEED" "$VER" "$WS/bundled-jre" >"$WS/bundled-jre.log" 2>&1; then
+	pass bundled-jre
+else
+	fail bundled-jre "optional compiler Java selection or package isolation failed" "$(tail -40 "$WS/bundled-jre.log")"
+fi
 
 echo "------------------------------------"
 if (( ${#FAILS[@]} == 0 )); then

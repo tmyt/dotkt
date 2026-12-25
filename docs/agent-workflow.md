@@ -220,6 +220,12 @@ waiting, within the bounded concurrency described in section 1.
 
 ## Requested releases
 
+Before tagging the first release with `--use-bundled-jre`, confirm that the
+[independent JRE release](https://github.com/tmyt/dotkt.build.jre) has a
+stable Temurin 21 package for each supported host on the DotKt feed.
+Include both templates with `--use-bundled-jre` in the public-feed smoke
+below, with system Java removed from the test environment.
+
 Release only when requested, using the existing
 [release workflow](../.github/workflows/release.yml), not a parallel publishing
 path. Preserve required PDBs, resources, references, and validation; do not save

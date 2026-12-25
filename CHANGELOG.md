@@ -21,10 +21,16 @@ including when a receiver exposes several element types (#2783).
 
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
+Fixed DotKt SDK restore under NuGet Central Package Management. The SDK still
+selects matching toolchain and standard library versions (#2808).
+
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
 Fixed captures of exception variables in suspending catch handlers (#2738).
+
+Fixed calls to overloaded generic functions with `vararg` arguments from a
+different assembly (#2718).
 
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
@@ -44,6 +50,9 @@ Kotlin list indexing and substring bounds failures now produce an
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed covariant getters that narrow a property inherited from an interface
+through a base class in another assembly (#2739).
+
 Fixed indexed compound assignment on stack buffers (#2744).
 
 Fixed receiver binding for anonymous extension functions used to implement
@@ -60,6 +69,11 @@ interface methods and accessors, while preserving override dispatch (#2778).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
+
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
 
 ## 0.9.42 (2026-12-25)
 
