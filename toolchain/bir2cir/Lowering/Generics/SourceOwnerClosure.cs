@@ -87,7 +87,7 @@ static class SourceOwnerClosure
                 return lambda with {
                     CapValues = lambda.CapValues.HasValue
                         ? OptionalField<IBirExpression[]>.Of(lambda.CapValues.Value.Select(value =>
-                            value == null ? null : (IBirExpression)Rewrite((BirGraphValue)value)).ToArray()) : lambda.CapValues,
+                            (IBirExpression)Rewrite((BirGraphValue)value)).ToArray()) : lambda.CapValues,
                 };
             node = node switch {
                 BirCallInstance call when Select(call.OwnerType.OrDefault(), call.Recv.OrDefault()) is { } selected

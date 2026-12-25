@@ -1394,7 +1394,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		return replacement(sourceValueBlock(
 			type = null,
 			stmts = listOf(BirVariable(name = nv, type = birType(arg.type), init = BirField.Value(expr(arg)))),
-			result = nonNullResult(nvLoc, throwNpe),
+			// The successful branch has the Kotlin result type of `!!`, not the operand's flexible
+			// type. This also gives bir2cir the target when the operand carries a nullable value.
+			result = nonNullResult(nvLoc, throwNpe).copy(type = birType(call.type)),
 		))
 	}
 
@@ -2522,10 +2524,10 @@ private fun BirEmitter.localDelegateAccess(call: IrCall, property: IrLocalDelega
 	val delegate = property.delegate!!
 	if (birType(delegate.type) is TypeNode.ByRef) {
 		val elem = birType(property.getter.returnType)
-		val slot = localSlotName(delegate)
+		val pointer = selectValueBinding(delegate).operand
 		return if (accessor === property.setter)
-			BirByRefStore(local = slot, elem = elem, value = expr(regularArgs(call).single()))
-		else BirByRefLoad(local = slot, elem = elem)
+			BirByRefStore(ptr = pointer, elem = elem, value = expr(regularArgs(call).single()))
+		else BirByRefLoad(ptr = pointer, elem = elem)
 	}
 	val pre = mutableListOf<BirStatement>()
 	val parameter = if (accessor === property.setter) regularParams(accessor).single() else null

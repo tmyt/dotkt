@@ -9,8 +9,10 @@ import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
 import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.compiler.plugin.*
+import org.jetbrains.kotlin.config.AnalysisFlags
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
+import org.jetbrains.kotlin.config.languageVersionSettings
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.fir.FirSession
@@ -36,6 +38,7 @@ import org.jetbrains.kotlin.name.*
 
 private const val PLUGIN = "dotkt.fixture"
 private val answer = CompilerConfigurationKey<List<String>>("fixture answer parts")
+private val optionCompilationMode = CompilerConfigurationKey<Boolean>("fixture option compilation mode")
 private val functionName = Name.identifier("generatedAnswer")
 private val owner = ClassId.topLevel(FqName("fixture.Receiver"))
 private val generatedBox = ClassId.topLevel(FqName("pluginprobe.api.CompositeBox"))
@@ -46,6 +49,7 @@ class Options : CommandLineProcessor {
     override val pluginId = PLUGIN
     override val pluginOptions = listOf(CliOption("answer", "text", "value returned by generated code", required = true, allowMultipleOccurrences = true))
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
+        configuration.put(optionCompilationMode, configuration.languageVersionSettings.getFlag(AnalysisFlags.metadataCompilation))
         configuration.appendList(answer, value)
     }
 }
@@ -72,6 +76,7 @@ class Registrar : CompilerPluginRegistrar() {
     override val pluginId = PLUGIN
     override val supportsK2 = true
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
+        check(configuration.getNotNull(optionCompilationMode) == configuration.languageVersionSettings.getFlag(AnalysisFlags.metadataCompilation))
         val text = configuration.getNotNull(answer).joinToString("|")
         FirExtensionRegistrar.registerExtension(object : FirExtensionRegistrar() {
             override fun ExtensionRegistrarContext.configurePlugin() { +::Declarations }

@@ -154,18 +154,13 @@ static partial class AliasHelperHoist
     static void RewriteThis(BirGraphValue node)
     {
         if (node is IBirExecutablePayload) return;
-        if (node is BirNewSuspendLambda suspend)
+        void Rewrite(BirGraphSlot slot)
         {
-            if (suspend.CapValues.HasValue)
-                for (var index = 0; index < suspend.CapValues.Value.Length; index++)
-                {
-                    if (suspend.CapValues.Value[index] is not BirGraphValue value) continue;
-                    if (value is BirThis) suspend.CapValues.Value[index] = new BirLocal { Name = "__self" };
-                    else RewriteThis(value);
-                }
-            return;
+            if (slot.Value is BirThis) slot.Replace(new BirLocal { Name = "__self" });
+            else RewriteThis(slot.Value);
         }
-        node.VisitChildSlots(slot => { if (slot.Value is BirThis) slot.Replace(new BirLocal { Name = "__self" }); else RewriteThis(slot.Value); });
+        if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(Rewrite);
+        else node.VisitChildSlots(Rewrite);
     }
 
     static void RehomeGeneratedMethods(BirFileDeclaration root, IBirTypeDeclaration[] types, ReferenceMetadataIndex refs)

@@ -9,6 +9,7 @@
         "k": "newSuspendLambda",
         "arity": 1,
         "captures": [{ "name": "same", "type": { "t": "fqn", "name": "Owner" }, "outer": true }],
+        "capValues": [{ "k": "this" }],
         "params": [{ "name": "same", "type": { "t": "fqn", "name": "kotlin.String" } }],
         "suspendRet": { "t": "fqn", "name": "kotlin.Int" },
         "typeParams": [],

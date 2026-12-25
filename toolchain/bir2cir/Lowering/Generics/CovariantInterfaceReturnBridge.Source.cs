@@ -418,6 +418,8 @@ static partial class CovariantInterfaceReturnBridge
         // the same body would duplicate the remaining call tree at every step.
         var choices = missing.ToArray();
         var arity = slotParameters?.Length ?? 0;
+        var directFrame = choices.Length == 0 && arity == arguments.Length
+            && arguments.Select((argument, index) => argument is TypeNode.Tv { Scope: "method" } variable && variable.I == index).All(direct => direct);
         IBirExpression Forward(int step)
         {
             if (step == choices.Length)
@@ -477,7 +479,9 @@ static partial class CovariantInterfaceReturnBridge
             Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters,
             Ret = BirGraphValue.CopyType(result), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(Forward(0)) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
-            OverrideAdapterGroup = new KotlinOverrideSlotBridge.OverrideAdapterOrigin(implementation.DeclarationId.OrDefault()),
+            OverrideAdapterGroup = new KotlinOverrideSlotBridge.OverrideAdapterOrigin(implementation.DeclarationId.OrDefault()) {
+                DirectCovariantTarget = directFrame ? call.LocalMethodDefinition : null,
+            },
             ClrInterfaceImpls = Array.Empty<BirMethodImpl>() };
         if (valueReturn) bridge.DotktValueReturn = true;
         if (owner.Kind == "interface") bridge.ClrInterfaceSlotBridge = true;

@@ -646,7 +646,7 @@ static partial class TypedPhysicalValueCoercion
                     var location = arguments[i] is BirByRefOf address ? address.Inner.OrDefault() : arguments[i];
                     // A pointee annotation can wrap the same location in *(&location).
                     // Allocate that declaration, not a temporary copy of its loaded value.
-                    while (location is BirByRefLoad load && load.Ptr.OrDefault() is BirByRefOf annotated)
+                    while (location is BirByRefLoad { Ptr.Value: BirByRefOf annotated })
                         location = annotated.Inner.OrDefault();
                     if (location is not BirLocal { Name.HasValue: true } local
                         || !declarations.TryGetValue(local.Name.Value, out var declaration)
@@ -899,8 +899,7 @@ static partial class TypedPhysicalValueCoercion
         }
         if (node is BirByRefLoad load)
         {
-            var pointer = load.Ptr.OrDefault() ?? (load.Local.HasValue ? new BirLocal { Name = load.Local.Value } : null);
-            if (ExprType(Graph(pointer), scope, index) is TypeNode.ByRef reference)
+            if (ExprType(Graph(load.Ptr.Value), scope, index) is TypeNode.ByRef reference)
             {
                 if (load.Elem.HasValue) CheckNullableLocation(reference.Of, load.Elem.Value);
                 load.Elem = reference.Of;
@@ -908,8 +907,7 @@ static partial class TypedPhysicalValueCoercion
         }
         if (node is BirByRefStore store)
         {
-            var pointer = store.Ptr.OrDefault() ?? (store.Local.HasValue ? new BirLocal { Name = store.Local.Value } : null);
-            if (ExprType(Graph(pointer), scope, index) is TypeNode.ByRef reference) store.Elem = reference.Of;
+            if (ExprType(Graph(store.Ptr.Value), scope, index) is TypeNode.ByRef reference) store.Elem = reference.Of;
         }
         if (node is BirConstrainedCall constrained && constrained.RecvType.OrDefault() is TypeNode.Tv)
         {
@@ -1118,7 +1116,7 @@ static partial class TypedPhysicalValueCoercion
             : new BirConditional { Type = Object, Cond = index.IsValueType(type),
                 Then = new BirConstant { Type = Object, Value = new BirLiteral.NullLiteral() },
                 Else = new BirByRefLoad { Elem = Object, Ptr = index.ReferenceView(type, Object,
-                    value is BirByRefLoad load ? load.Ptr.OrDefault() ?? new BirLocal { Name = load.Local } :
+                    value is BirByRefLoad load ? load.Ptr.Value :
                         Expression(value)) } };
         if (receiver != null)
         {
@@ -1138,11 +1136,11 @@ static partial class TypedPhysicalValueCoercion
                 statements.Add(new BirVariable { Name = snapshot, Type = receiverType });
                 var address = PhysicalTypeKindTest.ReceiverAddress(receiverType, index.IsValueType(receiverType),
                     new BirByRefOf { Inner = Field(receiver) }, Expression(Graph(receiver).DeepClone()), snapshot);
-                saved = new BirByRefLoad { Local = Retain(address, new TypeNode.ByRef(receiverType)).Name, Elem = receiverType };
+                saved = new BirByRefLoad { Ptr = Retain(address, new TypeNode.ByRef(receiverType)), Elem = receiverType };
             }
             else saved = receiver is BirThis || !publishesReceiver && DirectLoad(receiver, -1) ? receiver
                 : location && receiverType is TypeNode.Fqn named && index.IsValue(named)
-                ? new BirByRefLoad { Local = Address(receiver, new TypeNode.ByRef(receiverType)).Name, Elem = receiverType }
+                ? new BirByRefLoad { Ptr = Address(receiver, new TypeNode.ByRef(receiverType)), Elem = receiverType }
                 : Retain(receiver, receiverType);
             if (call is BirDelegateInvoke callback) callback.Recv = Field(saved);
             else SetReceiver(call, saved);
@@ -1171,7 +1169,7 @@ static partial class TypedPhysicalValueCoercion
                 if (publishArgument[i] && index.References?.IsOutputOnlyArgument(member, i) != true)
                 {
                     dynamicValue |= pointer.Of is not TypeNode.Array;
-                    var load = new BirByRefLoad { Local = address.Name, Elem = pointer.Of };
+                    var load = new BirByRefLoad { Ptr = (BirLocal)address.DeepClone(), Elem = pointer.Of };
                     exports.Add(ExposureCandidate(load, pointer.Of));
                 }
             }
@@ -1495,8 +1493,7 @@ static partial class TypedPhysicalValueCoercion
             case BirStackSet value: value.Value = C(value.Value, value.Elem.OrDefault()); break;
             case BirByRefStore value:
                 var pointee = value.Elem.OrDefault();
-                var location = value.Ptr.OrDefault() ?? (value.Local.HasValue ? new BirLocal { Name = value.Local } : null);
-                value.Value = Cross(value.Value, pointee, MayHoldArray(pointee, index) && ManagedAddress(location, scope, index) != null);
+                value.Value = Cross(value.Value, pointee, MayHoldArray(pointee, index) && ManagedAddress(value.Ptr.Value, scope, index) != null);
                 break;
             case BirNewArray value: CoerceArray(value.Elems.OrDefault(), value.Elem.OrDefault(), scope, index); break;
             case BirConditional value:
@@ -1912,7 +1909,7 @@ static partial class TypedPhysicalValueCoercion
         var delegateReceivers = new List<(BirGraphValue Delegate, BirLocal Original, TypeNode Target)>();
         var methods = new List<BirFunctionDeclaration> { view, read, native };
         var lateinit = new BirLateinitGet { Name = "late", Sty = text,
-            Value = new BirByRefLoad { Local = "storage", Elem = Object } };
+            Value = new BirByRefLoad { Ptr = new BirLocal { Name = "storage" }, Elem = Object } };
         var returnLateinit = new BirReturn { Value = lateinit };
         methods.Add(new BirFunctionDeclaration { Name = "readLateinit", Ret = text,
             Params = new[] { new BirParameter { Name = "storage", Type = new TypeNode.ByRef(Object) } },

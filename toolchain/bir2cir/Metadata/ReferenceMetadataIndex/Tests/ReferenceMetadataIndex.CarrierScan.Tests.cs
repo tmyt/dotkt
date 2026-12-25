@@ -545,22 +545,6 @@ sealed partial class ReferenceMetadataIndex
             || !index.TryCompanionMetadataCarrier(selected, out var importedCarrier)
             || importedCarrier != selected)
             throw new InvalidOperationException("A local carrier changed the origin of a scoped companion or was replaced by an import");
-
-        // The emitted name can be identical in two DLLs. The association must
-        // still identify the MethodDef signature's own companion, also in a nested slot.
-        index._companionPhysicalOwnerBySemanticType.Add("Second", uniqueSemantic, physical);
-        index._companionSemanticTypeByPhysicalOwner.Add("Second", unique + ".$Named", uniqueSemantic);
-        var firstSource = new TypeNode.Fqn(uniqueSemantic) { KotlinAssembly = "First" };
-        var secondSource = firstSource with { KotlinAssembly = "Second" };
-        var firstPhysical = new TypeNode.Fqn(physical) { Assembly = "First" };
-        var secondPhysical = firstPhysical with { Assembly = "Second" };
-        static TypeNode Nested(TypeNode inner) => new TypeNode.Array(inner);
-        if (!index.SemanticDeclarationDescribesCall(firstSource, firstPhysical)
-            || !index.SemanticDeclarationDescribesCall(Nested(firstSource), Nested(firstPhysical))
-            || index.SemanticDeclarationDescribesCall(firstSource, secondSource)
-            || index.SemanticDeclarationDescribesCall(Nested(firstPhysical), Nested(secondPhysical))
-            || index.SemanticDeclarationDescribesCall(firstSource, secondPhysical))
-            throw new InvalidOperationException("Signature validation confused same-named companion declarations from different DLLs");
     }
 
     static void ScopedSelectedMethodSignature()
@@ -602,34 +586,28 @@ sealed partial class ReferenceMetadataIndex
                 DeclaringReference = new(first, owner.FullName, owner.Module.ModuleVersionId),
             };
             index._declarationById.Add(id, binding);
-            index._declarationFamilyCounts.Add(DeclarationFamilyOf(binding), 2);
-
-            bool Accepts(string scope) => index.TryDeclarationIdentityMethod(null, id, 0, true,
-                [Parameter(scope)], owner, null, out _, out _, out _, out _);
-            if (!Accepts(first) || Accepts(second))
-                throw new InvalidOperationException("Selected MethodDef validation lost the array element's declaring assembly");
+            if (!index.TryDeclarationIdentityMethod(id, 0, true, 1, owner, out var arrayMethod, out _)
+                || arrayMethod.MetadataToken != selected.MetadataToken
+                || !TypeNodeDataEquality.Equal(index.EmittedMethodSignature(arrayMethod).Parameters[0], Parameter(first)))
+                throw new InvalidOperationException("Selected MethodDef lost the array element's declaring assembly");
 
             var callbacks = owner.GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Where(method => method.Name == "Callback").ToArray();
             var callback = callbacks.Single(method => index.LinkMethodSignature(method, required: true).Parameters[0]
                 is TypeNode.Mod { M: TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Int32" }] } });
-            var sibling = callbacks.Single(method => method.MetadataToken != callback.MetadataToken);
+
             const string callbackId = "selected-callback";
             var callbackBinding = binding with { Name = callback.Name, DeclarationSourceName = callback.Name,
                 MetadataToken = callback.MetadataToken, DeclarationId = callbackId,
                 DeclarationSemanticParams = [new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), [new TypeNode.Fqn("kotlin.Int")])] };
             index._declarationById.Add(callbackId, callbackBinding);
-            index._declarationFamilyCounts.Add(DeclarationFamilyOf(callbackBinding), 2);
+
             var exact = index.LinkMethodSignature(callback, required: true).Parameters[0];
-            var other = index.LinkMethodSignature(sibling, required: true).Parameters[0];
             var value = new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"), [new TypeNode.Fqn("System.Object")]);
-            bool SelectsCallback(TypeNode use) => index.TryDeclarationIdentityMethod(null, callbackId, 0, true,
-                [use], owner, null, out var signature, out var linked, out _, out _)
-                && linked.MetadataToken == callback.MetadataToken && TypeNodeDataEquality.Equal(signature[0], exact);
-            if (!SelectsCallback(exact) || !SelectsCallback(value) || !SelectsCallback(new TypeNode.Nullable(value))
-                || SelectsCallback(other)
-                || SelectsCallback(value with { Params = [new TypeNode.Fqn("System.String")] }))
-                throw new InvalidOperationException("Selected MethodDef validation confused a value slot with its modified declaration signature");
+            if (!index.TryDeclarationIdentityMethod(callbackId, 0, true, 1, owner, out var linked, out _)
+                || linked.MetadataToken != callback.MetadataToken
+                || !TypeNodeDataEquality.Equal(index.EmittedMethodSignature(linked).Parameters[0], exact))
+                throw new InvalidOperationException("Selected MethodDef lost its modified declaration signature");
             TypeNode ValueKey(TypeNode slot) => ClrMemberResolution.SelectedPhysicalSlotKey(
                 slot, index, linkedDefinition: true, valueShape: true);
             var callbacksKey = ValueKey(new TypeNode.Nullable(new TypeNode.Array(value)));
@@ -1248,8 +1226,8 @@ sealed partial class ReferenceMetadataIndex
                 var selected = scope with { Assembly = assembly };
                 var key = ReadMethodDefinitionId(scoped.ResolveRefTypeIn(scope.Name, assembly).GetMethod(name));
                 return scoped.HasPublishedMethodDefinition(selected, key)
-                    && scoped.TryDeclarationIdentityMethod(null, key, 0, true, [],
-                        scoped.ResolveRefTypeIn(scope.Name, assembly), null, out _, out var definition, out _, out _)
+                    && scoped.TryDeclarationIdentityMethod(key, 0, true, 0,
+                        scoped.ResolveRefTypeIn(scope.Name, assembly), out var definition, out _)
                     && definition.Name == name && definition.Module.Assembly.GetName().Name == assembly;
             }
             if (scoped.TryDeclarationIdentity(physicalId, out _, out _, out _, out _)

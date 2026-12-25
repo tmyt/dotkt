@@ -89,22 +89,24 @@ static partial class ExistentialCaptureAlignment
 
         var explicitValue = new BirCast { Type = carrier, E = new BirConstant { Type = logical } };
         var explicitCapture = new BirCaptureDescriptor { Name = "item", Type = logical };
-        var implicitCapture = new BirCaptureDescriptor { Name = "raw", Type = variable, KotlinType = OptionalField<TypeNode>.Null };
+        var rawCapture = new BirCaptureDescriptor { Name = "rawInner", Type = variable, KotlinType = OptionalField<TypeNode>.Null };
+        var outerRaw = new BirLocal { Name = "raw" };
+        var nestedValue = new BirLocal { Name = "parameter" };
         var nested = new BirNewSuspendLambda { Captures = new[] { new BirCaptureDescriptor { Name = "item", Type = logical } },
-            CapValues = OptionalField<IBirExpression[]>.Null, Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>() };
-        var suspend = new BirNewSuspendLambda { Captures = new[] { explicitCapture, implicitCapture },
-            CapValues = new IBirExpression[] { explicitValue, null },
-            Params = new[] { new BirLambdaParameter { Name = "item", Type = carrier } },
+            CapValues = new IBirExpression[] { nestedValue }, Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>() };
+        var suspend = new BirNewSuspendLambda { Captures = new[] { explicitCapture, rawCapture },
+            CapValues = new IBirExpression[] { explicitValue, outerRaw },
+            Params = new[] { new BirLambdaParameter { Name = "parameter", Type = carrier } },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = new IBirStatement[] { Statement(nested) } };
         var suspendFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "suspendOwner", Ret = unit,
             Params = new[] { new BirParameter { Name = "raw", Type = new TypeNode.Fqn("object") } },
             Body = new IBirStatement[] { Statement(suspend) } } } };
         ApplyAll(new[] { suspendFile }, owners, refs);
-        Require(explicitCapture.Type.Value == carrier && implicitCapture.Type.Value == new TypeNode.Fqn("object")
-            && implicitCapture.KotlinType.Value == variable && ReferenceEquals(suspend.CapValues.Value[0], explicitValue)
-            && suspend.CapValues.Value[1] == null && nested.CapValues.IsNull
+        Require(explicitCapture.Type.Value == carrier && rawCapture.Type.Value == new TypeNode.Fqn("object")
+            && rawCapture.KotlinType.Value == variable && ReferenceEquals(suspend.CapValues.Value[0], explicitValue)
+            && ReferenceEquals(suspend.CapValues.Value[1], outerRaw) && ReferenceEquals(nested.CapValues.Value[0], nestedValue)
             && nested.Captures.Value[0].Type.Value == carrier,
-            "explicit/implicit suspend capture values, null presence or independent nested lexical frame changed");
+            "explicit suspend capture selection, source facts or independent nested lexical frame changed");
         Console.WriteLine("[owning capture alignment] self-test OK (FIFO, current membership, shared index, physical wrappers, suspend frames and identity)");
     }
 }

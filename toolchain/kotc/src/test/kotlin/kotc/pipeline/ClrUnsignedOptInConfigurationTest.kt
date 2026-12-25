@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.platform.CommonPlatforms
 import org.jetbrains.kotlin.util.PerformanceManagerImpl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClrUnsignedOptInConfigurationTest {
@@ -65,12 +66,34 @@ class ClrUnsignedOptInConfigurationTest {
         assertEquals(original.getFlag(AnalysisFlags.optIn), configure(original).getFlag(AnalysisFlags.optIn))
     }
 
+    @Test
+    fun compilationIntentOverridesMetadataArgumentDefaults() {
+        fun configure(metadataCompilation: Boolean): LanguageVersionSettings {
+            val root = Disposer.newDisposable()
+            try {
+                val messages = GroupingMessageCollector(MessageCollector.NONE, false, false)
+                val metadata = K2MetadataCompilerArguments().apply {
+                    destination = "unused-test-output"
+                    disableDefaultScriptingPlugin = true
+                }
+                val arguments = ClrCompilerArguments(metadata, metadataCompilation)
+                val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
+                    PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "CLR compilation mode test"))
+                return ClrMetadataConfigurationPipelinePhase.executePhase(input).configuration.languageVersionSettings
+            } finally {
+                Disposer.dispose(root)
+            }
+        }
+        assertFalse(configure(metadataCompilation = false).getFlag(AnalysisFlags.metadataCompilation))
+        assertTrue(configure(metadataCompilation = true).getFlag(AnalysisFlags.metadataCompilation))
+    }
+
     private fun configure(settings: LanguageVersionSettings): LanguageVersionSettings {
         val root = Disposer.newDisposable()
         try {
             val messages = GroupingMessageCollector(MessageCollector.NONE, false, false)
             val arguments = K2MetadataCompilerArguments().apply { destination = "unused-test-output" }
-            val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
+            val input = ArgumentsPipelineArtifact(ClrCompilerArguments(arguments, metadataCompilation = false), Services.EMPTY, root, messages,
                 PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "CLR unsigned opt-in configuration test"))
             input.configuration.languageVersionSettings = settings
             ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)

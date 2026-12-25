@@ -124,16 +124,18 @@ static class IlEmit
             var assemblyOptions = assemblyOptionsPath == null ? null : SdkAssemblyOptions.Read(assemblyOptionsPath);
             var versions = assemblyOptions?.Versions();
             var library = string.Equals(assemblyOptions?.OutputType, "Library", StringComparison.OrdinalIgnoreCase);
-            var nativeResources = assemblyOptions == null ? null : SdkNativeResources.Create(assemblyOptions);
+            var nativeResources = assemblyOptions?.NativeResource == null ? null : SdkNativeResources.Create(assemblyOptions);
             new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                 nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
-                deterministic: assemblyOptions?.Deterministic ?? false, managedResources: assemblyOptions?.ManagedResources)
+                deterministic: assemblyOptions?.Deterministic ?? false, managedResources: assemblyOptions?.ManagedResources,
+                assemblyMetadata: assemblyOptions?.AssemblyMetadata)
                 .EmitAssembly(files, library);
             // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
             if (referenceAssemblyPath != null)
                 new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                     versions: versions, referenceAssemblyPath: referenceAssemblyPath,
-                    deterministic: assemblyOptions?.Deterministic ?? false).EmitAssembly(files.Select(file => file.ReferenceView()).ToList(), library);
+                    deterministic: assemblyOptions?.Deterministic ?? false, assemblyMetadata: assemblyOptions?.AssemblyMetadata)
+                    .EmitAssembly(files.Select(file => file.ReferenceView()).ToList(), library);
             return 0;
         }
         catch (Exception ex)
@@ -201,6 +203,7 @@ sealed partial class Emitter
     readonly string _supportedOsPlatform;
     readonly ResourceSectionBuilder _nativeResources;
     readonly IReadOnlyList<SdkAssemblyOptions.ManagedResource> _managedResources;
+    readonly IReadOnlyDictionary<string, string> _assemblyMetadata;
     readonly AssemblyVersions _versions;
     readonly bool? _jitDebugging;
     readonly string _referenceAssemblyPath;
@@ -278,7 +281,8 @@ sealed partial class Emitter
         string targetPlatform = null, string supportedOsPlatform = null, ResourceSectionBuilder nativeResources = null,
         AssemblyVersions versions = null, bool? jitDebugging = null, string referenceAssemblyPath = null,
         string portablePdbPath = null, bool deterministic = false,
-        IReadOnlyList<SdkAssemblyOptions.ManagedResource> managedResources = null)
+        IReadOnlyList<SdkAssemblyOptions.ManagedResource> managedResources = null,
+        IReadOnlyDictionary<string, string> assemblyMetadata = null)
     {
         _outDir = outDir; _asmName = asmName; _target = target;
         NativeSignatures = new(nominal: NativeSignatureLeaf);
@@ -287,6 +291,7 @@ sealed partial class Emitter
         _supportedOsPlatform = string.IsNullOrWhiteSpace(supportedOsPlatform) ? null : supportedOsPlatform;
         _nativeResources = nativeResources;
         _managedResources = managedResources;
+        _assemblyMetadata = assemblyMetadata;
         _versions = versions;
         _jitDebugging = jitDebugging;
         _referenceAssemblyPath = referenceAssemblyPath;

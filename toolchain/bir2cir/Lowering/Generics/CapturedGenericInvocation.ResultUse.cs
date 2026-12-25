@@ -180,16 +180,16 @@ static partial class CapturedGenericInvocation
     }
 
     static BirGraphValue BindLocalResultConsumer(Invocation site, HashSet<string> exactLocals, TypeNode exact,
-        Func<Invocation, BirFunctionDeclaration> local, ReferenceMetadataIndex refs)
+        (TypeNode.Fqn Owner, TypeNode[] Parameters, TypeNode Return) consumer, ReferenceMetadataIndex refs)
     {
-        if (site.Arguments.OrDefault() is not { } values || site.TypeArguments.OrDefault() is not { Length: > 0 } authored ||
-            ResultConsumer(site, local) is not { } consumer)
+        if (site.Arguments.OrDefault() is not { } values || site.TypeArguments.OrDefault() is not { Length: > 0 } authored)
             return site.Node;
         var owner = consumer.Owner;
         var formals = consumer.Parameters.Select(SignatureValueTypes.Of).ToArray();
         var args = new TypeNode[authored.Length];
         bool IsResult(int i) => exact is TypeNode.ByRef ?
-            formals[i] is TypeNode.ByRef && values[i] is BirByRefLoad { Ptr.HasValue: true } read &&
+            formals[i] is TypeNode.ByRef && values[i] is BirByRefLoad read &&
+                read.Elem.Value == ((TypeNode.ByRef)exact).Of &&
                 read.Ptr.Value is BirLocal ptr && exactLocals.Contains(ptr.Name.OrDefault()) :
             values[i] is BirLocal local && exactLocals.Contains(local.Name.OrDefault());
         var origins = Enumerable.Range(0, values.Length).Where(IsResult).ToArray();
