@@ -112,10 +112,16 @@ fun <A, B> localFunctionWithLocalClass(value: B): String {
 inline fun <T> invokeTwice(block: () -> T): Pair<T, T> = Pair(block(), block())
 
 fun defaultFromLiftedInlineLocal(seed: Int, block: () -> Int = run {
-    fun payload() = 47
-    val invoke: () -> Int = { payload() }
-    invoke
-}): Int = seed + block()
+    val capture = {
+        fun payload(): Int { return 47 }
+        val invoke: () -> Int = { payload() }
+        seed + invoke()
+    }
+    capture
+}): Int = block()
+
+inline fun throughLiftedDefault(seed: Int, finish: (Int) -> Int): Int =
+    finish(defaultFromLiftedInlineLocal(seed))
 
 inline fun inlineOwnedReader(crossinline block: () -> String): ValueReader = ValueReader { block() }
 

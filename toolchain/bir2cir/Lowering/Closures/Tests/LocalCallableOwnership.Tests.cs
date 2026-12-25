@@ -65,6 +65,19 @@ static class LocalCallableOwnershipTests
             || Selected(shared[0].Decl.Value, 0) != shared[1].Id.Value || Selected(shared[1].Decl.Value, 0) != shared[0].Id.Value
             || Selected(copiedLift, 0) != shared[2].Id.Value || use.Id.Value != "entry")
             throw new InvalidOperationException("Executable copy severed the shared callable group or changed its original");
-        Console.WriteLine("[lexical callable ownership] self-test OK (multiple literals, recursive group, retained order and imported lift selection)");
+
+        // Every dependency is encountered before the caller that demands its
+        // move. Keeping the last declaration must find the entire chain.
+        var chain = Enumerable.Range(0, 48).Select(index => Local($"chain{index}",
+            index == 0 ? Constant() : Call($"chain{index - 1}"))).ToArray();
+        var last = $"chain{chain.Length - 1}";
+        var chainLiteral = Literal(Call(last), chain);
+        var chainHost = new BirCallInline { Args = new IBirExpression[] { chainLiteral } };
+        var detached = new BirFunctionDeclaration { Body = new IBirStatement[] { new BirReturn { Value = Call(last) } } };
+        var preserved = (BirValueBlock)LocalCallableOwnership.AnchorShared(chainHost, [detached]);
+        if (!preserved.Stmts.Value.SequenceEqual(chain, ReferenceEqualityComparer.Instance)
+            || chainLiteral.Body.Value.Length != 0 || !ReferenceEquals(preserved.Result.Value, chainHost))
+            throw new InvalidOperationException("Local callable ownership did not close a chain of selected dependencies");
+        Console.WriteLine("[lexical callable ownership] self-test OK (multiple literals, recursive and chained dependencies, retained order and imported lift selection)");
     }
 }

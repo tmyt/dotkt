@@ -12,6 +12,7 @@ import roundtrip.ownership.nestedGenericLocalFunction
 import roundtrip.ownership.defaultLambdaWithLocalFunction
 import roundtrip.ownership.defaultCapturingLambdaWithLocalFunction
 import roundtrip.ownership.defaultFromLiftedInlineLocal
+import roundtrip.ownership.throughLiftedDefault
 import roundtrip.ownership.localFunctionWithLocalClass
 import roundtrip.ownership.GenericInnerLocalOwner
 import roundtrip.ownership.GenericMemberDefaultOwner
@@ -144,6 +145,11 @@ class NestedOwnershipRoundtripTests {
         check(first.read() == "changed" && selected() == "changed" && second.read() == "second")
         check(skippedLocalFunction() == 19)
         check(defaultFromLiftedInlineLocal(1) == 48 && defaultFromLiftedInlineLocal(2) == 49)
+        val bridged = invokeTwice { throughLiftedDefault(1) { it } }
+        check(bridged.first == 48 && bridged.second == 48)
+        check(skipInlineLiteral { throughLiftedDefault(1) { error("never executed") } } == 19)
+        val array = Array(2) { i -> throughLiftedDefault(i) { it } }
+        check(array[0] == 47 && array[1] == 48)
         ClassicAssert.AreEqual(17, OwnedRichEnum.FIRST.marker())
         val richContract: OwnedRichEnumContract = OwnedRichEnum.FIRST
         ClassicAssert.AreEqual(18, richContract.contractMarker())

@@ -23,44 +23,73 @@ static class LocalCallableOwnership
         internal BirLocalFunction Local { get; } = local;
         internal BirSourceRegion Region { get; } = region;
         internal Template Destination { get; set; }
+        internal List<Use> Uses { get; set; }
+        internal List<Declaration> Nested { get; set; }
         // Uses in the moved body now cross the original template's boundary
         // as well. Following this edge closes mutually recursive groups.
         internal override Path Parent => Destination != null ? Destination.Parent : enclosing;
     }
 
-    static bool IsInside(Path path, Template template)
+    sealed class Use(string id, Path path)
+    {
+        internal string Id { get; } = id;
+        internal Path Path { get; } = path;
+        internal bool Queued { get; set; }
+    }
+
+    static bool IsInside(Path path, Path region)
     {
         for (; path != null; path = path.Parent)
-            if (ReferenceEquals(path, template)) return true;
+            if (ReferenceEquals(path, region)) return true;
         return false;
     }
 
-    internal static BirGraphValue AnchorShared(BirGraphValue root, IReadOnlyList<BirFunctionDeclaration> lifts = null)
+    static Declaration EnclosingDeclaration(Path path)
+    {
+        for (; path != null; path = path.Parent)
+            if (path is Declaration declaration) return declaration;
+        return null;
+    }
+
+    internal static BirGraphValue AnchorShared(BirGraphValue root, IReadOnlyList<BirFunctionDeclaration> lifts = null,
+        int firstLift = 0)
     {
         var declarations = new Dictionary<string, Declaration>(StringComparer.Ordinal);
-        var uses = new List<(string Id, Path Path)>();
+        var uses = new Queue<Use>();
         var current = root;
         Walk(root, new BirGraphSlot(() => current, next => current = next), null, null);
-        foreach (var lift in lifts ?? [])
-            Walk(lift, null, null, null);
+        for (var index = firstLift; lifts != null && index < lifts.Count; index++)
+            Walk(lifts[index], null, null, null);
 
-        bool changed;
-        do
+        while (uses.TryDequeue(out var use))
         {
-            changed = false;
-            foreach (var (id, path) in uses)
-            {
-                if (!declarations.TryGetValue(id, out var declaration)) continue;
-                // Move outside the outermost copy that does not own this use.
-                // Retain any inner copies that only select their own declarations.
-                Template escaping = null;
-                for (var enclosing = declaration.Parent; enclosing != null; enclosing = enclosing.Parent)
-                    if (enclosing is Template template && !IsInside(path, template)) escaping = template;
-                if (escaping == null) continue;
-                declaration.Destination = escaping;
-                changed = true;
-            }
-        } while (changed);
+            use.Queued = false;
+            if (!declarations.TryGetValue(use.Id, out var declaration)) continue;
+            // Move outside the outermost copy that does not own this use.
+            // Retain any inner copies that only select their own declarations.
+            Template escaping = null;
+            for (var enclosing = declaration.Parent; enclosing != null; enclosing = enclosing.Parent)
+                if (enclosing is Template template && !IsInside(use.Path, template)) escaping = template;
+            if (escaping == null) continue;
+            declaration.Destination = escaping;
+            RecheckUsesIn(declaration);
+        }
+
+        void Enqueue(Use use)
+        {
+            if (use.Queued) return;
+            use.Queued = true;
+            uses.Enqueue(use);
+        }
+
+        void RecheckUsesIn(Declaration declaration)
+        {
+            // A move only removes templates from the destination's enclosing
+            // chain. The only new escaping edges are uses whose own chain moved.
+            foreach (var use in declaration.Uses ?? []) Enqueue(use);
+            foreach (var child in declaration.Nested ?? [])
+                if (IsInside(child.Parent, declaration)) RecheckUsesIn(child);
+        }
 
         Dictionary<BirSourceRegion, HashSet<BirLocalFunction>> regions = null;
         Dictionary<BirGraphSlot, List<IBirStatement>> anchors = null;
@@ -104,7 +133,12 @@ static class LocalCallableOwnership
                 BirLocalFunctionReference reference => reference.Id.OrDefault(),
                 _ => null,
             };
-            if (id != null) uses.Add((id, path));
+            if (id != null)
+            {
+                var use = new Use(id, path);
+                Enqueue(use);
+                if (EnclosingDeclaration(path) is { } caller) (caller.Uses ??= new()).Add(use);
+            }
             // A literal's construction operands belong to its caller; only
             // the statement/result region is eligible for duplication.
             node.VisitSourceChildren(child => Walk(child.Value, child, path, anchor), source => {
@@ -116,6 +150,7 @@ static class LocalCallableOwnership
                         var declaration = new Declaration(function, source, bodyPath);
                         if (!declarations.TryAdd(function.Id.Value, declaration))
                             throw new InvalidOperationException($"duplicate BIR local function declaration id '{function.Id.Value}'");
+                        if (EnclosingDeclaration(bodyPath) is { } parent) (parent.Nested ??= new()).Add(declaration);
                         statementPath = declaration;
                     }
                     Walk((BirGraphValue)statement, null, statementPath, anchor);
