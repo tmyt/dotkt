@@ -50,28 +50,6 @@ sealed class NullableRepresentationTypes
 
     public TypeNode Slot(TypeNode type) => Rewrite(type, NullableGenericErasure.Pos.Slot);
 
-    // Member selection uses the preserved Kotlin scalar declaration, not its
-    // implementation's storage companion. Only an explicitly recorded scalar
-    // correspondence licenses this conversion; nested/native-ref signatures
-    // remain exact physical facts.
-    internal static TypeNode BindingScalar(TypeNode physical, JsonNode sourceFact,
-        NullableRepresentationFrame owner, NullableRepresentationFrame method = null)
-    {
-        return BindingScalarFromSource(physical,
-            sourceFact is JsonValue value && value.TryGetValue<string>(out var encoded)
-                ? TypeJson.Read(JsonNode.Parse(encoded)) : null, owner, method);
-    }
-
-    internal static TypeNode BindingScalarFromSource(TypeNode physical, TypeNode sourceFact,
-        NullableRepresentationFrame owner, NullableRepresentationFrame method = null)
-    {
-        if (sourceFact is not TypeNode.Tv source) return physical;
-        var frame = source.Scope == "type" ? owner : source.Scope == "method" ? method : null;
-        return frame?.StorageIndices.Contains(source.I) == true
-            && physical == frame.Variable(source, NullableRepresentationFrame.Role.Storage)
-                ? frame.Variable(source, NullableRepresentationFrame.Role.Ordinary) : physical;
-    }
-
     internal static NullableRepresentationFrame DeclarationMethodFrame(JsonObject declaration) =>
         declaration[MethodFrameKey] is JsonValue value && value.TryGetValue<string>(out var encoded)
             ? NullableRepresentationFrame.Read(JsonNode.Parse(encoded)) : null;
@@ -296,17 +274,6 @@ sealed class NullableRepresentationTypes
             new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs));
         var ownerSource = new TypeNode.Tv("type", 0);
         var methodSource = new TypeNode.Tv("method", 0);
-        var ownerFact = JsonValue.Create(TypeNode.ToJson(ownerSource));
-        var methodFact = JsonValue.Create(TypeNode.ToJson(methodSource));
-        Equal(BindingScalar(new TypeNode.Tv("type", 2), ownerFact, roleFrame), ownerSource,
-            "source-owned scalar selection is independent of storage");
-        Equal(BindingScalar(new TypeNode.Tv("method", 2), methodFact, roleFrame, roleFrame), methodSource,
-            "method scalar selection retains its own source frame");
-        var nativeRef = new TypeNode.ByRef(new TypeNode.Tv("type", 2));
-        Equal(BindingScalar(nativeRef, ownerFact, roleFrame), nativeRef,
-            "scalar selection does not reinterpret an exact native location");
-        Equal(BindingScalar(new TypeNode.Tv("type", 2), null, roleFrame), new TypeNode.Tv("type", 2),
-            "no source fact means no scalar reconstruction");
         Equal(roles.StorageArgument(ownerSource), new TypeNode.Tv("type", 2), "scoped owner storage argument");
         Equal(roles.StorageArgument(methodSource), new TypeNode.Tv("method", 2), "scoped method storage argument");
         var arrayStorage = refs.ArrayStorageType;
