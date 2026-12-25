@@ -133,8 +133,6 @@ public fun <T> clrProjectedViewRemove(source: Any, preferredView: Any?, family: 
 
 @PublishedApi
 internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
-    val slots = source as? DotKt.Runtime.CompilerServices.KotlinMutableCollectionRemoveSlot
-    if (slots != null) return slots.dotktRemove(element)
     return DotKt.Runtime.CompilerServices.removeFromView<P>(source, preferredView, family, element,
         queryToken(source, preferredView, family, physical))
 }

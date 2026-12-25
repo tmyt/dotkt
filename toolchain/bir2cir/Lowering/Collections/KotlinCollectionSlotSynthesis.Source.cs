@@ -199,7 +199,7 @@ static partial class KotlinCollectionSlotSynthesis
             callSignature.Add(BirGraphValue.CopyType(physical));
             callArguments.Add(carrier switch {
                 ParameterCarrier.Exact => SourceLocal(name),
-                ParameterCarrier.ErasedValue or ParameterCarrier.CheckedInput or ParameterCarrier.ErasedInput or ParameterCarrier.MapRemapping
+                ParameterCarrier.ErasedValue or ParameterCarrier.ErasedInput or ParameterCarrier.MapRemapping
                     => new BirCast { Type = BirGraphValue.CopyType(physical), E = SourceLocal(name) },
                 ParameterCarrier.ErasedCollection => SourceCollectionArgument(slot, parameters[index], physical, name),
                 _ => throw new InvalidOperationException($"bir2cir: unknown collection slot carrier {carrier}"),
@@ -231,7 +231,7 @@ static partial class KotlinCollectionSlotSynthesis
         IBirExpression forwarded = slot.EraseReturn ? new BirCast { Type = BirGraphValue.CopyType(slotReturn), E = call } : call;
         // Query barriers must run before the argument cast; incompatible erased values return the member's miss value.
         for (var index = declared.Length - 1; index >= 0; index--)
-            if (slot.Parameters[index] is ParameterCarrier.ErasedValue or ParameterCarrier.CheckedInput)
+            if (slot.Parameters[index] == ParameterCarrier.ErasedValue)
                 forwarded = new BirConditional { Type = BirGraphValue.CopyType(slotReturn),
                     Cond = SourceErasedValueCompatible(QueryGuard(index), "p" + index, refs),
                     Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot)) };
@@ -266,7 +266,7 @@ static partial class KotlinCollectionSlotSynthesis
     };
 
     static IBirExpression SourceErasedQueryMiss(Slot slot) => slot.SlotMember switch {
-        "dotktContains" or "dotktRemove" or "dotktMapContainsKey" or "dotktMapContainsValue" or "dotktMapRemoveEntry" or "dotktMapReplaceEntry" => SourceBool(false),
+        "dotktContains" or "dotktMapContainsKey" or "dotktMapContainsValue" or "dotktMapRemoveEntry" or "dotktMapReplaceEntry" => SourceBool(false),
         "dotktMapGet" or "dotktMapRemove" or "dotktMapReplace" => SourceNull(),
         "dotktMapGetOrDefault" => SourceLocal("p1"),
         "dotktIndexOf" or "dotktLastIndexOf" => new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(-1) },

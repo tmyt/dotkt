@@ -101,9 +101,8 @@ and projected calls. It does not share the bulk-mutation capability: an unrelate
 implementation obligation. Only native void `Add` needs before/after Count emulation.
 
 `MutableCollection.remove` accepts a Kotlin query, not an arbitrary CLR
-argument conversion. Its authored slot checks the selected implementation's
-parameter before forwarding. The implementation still provides the typed
-`ICollection<T>.Remove` contract to native callers. A native query checks the
+argument conversion. The selected `ICollection<T>.Remove` already returns
+the Boolean result, including for CLR reimplementations. A query checks the
 closed Collection parent of the selected List or Set, including nullability
 of the physical value type. An incompatible value misses before any write;
 neither reflection's primitive widening nor its null-to-default conversion
