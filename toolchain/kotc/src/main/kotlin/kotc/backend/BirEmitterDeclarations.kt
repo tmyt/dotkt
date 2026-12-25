@@ -1416,7 +1416,7 @@ internal fun BirEmitter.innerEnclosingTypeParams(klass: IrClass): List<org.jetbr
 	val result = mutableListOf<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>()
 	var p = klass.parent as? IrClass
 	while (p != null) {
-		result.addAll(0, p.typeParameters + liftedClassFrames[p]?.parameters.orEmpty())
+		result.addAll(0, p.typeParameters + liftedTypeParameters(p))
 		p = if (p.isInner) p.parent as? IrClass else null
 	}
 	return result
@@ -1447,7 +1447,7 @@ internal fun BirEmitter.innerTypeArguments(klass: IrClass, arguments: List<TypeN
 	var child = klass
 	while (child.isInner) {
 		val parent = child.parent as? IrClass ?: break
-		for (parameter in parent.typeParameters + liftedClassFrames[parent]?.parameters.orEmpty())
+		for (parameter in parent.typeParameters + liftedTypeParameters(parent))
 			enclosing.add(selected[parameter] ?: typeArgSubst[parameter] ?: tvOf(parameter))
 		child = parent
 	}
@@ -2217,8 +2217,20 @@ internal fun BirEmitter.liftedTypeParameters(klass: IrClass): Set<IrTypeParamete
 	return declaredLiftedFrame(klass, capturedVarsForObject(klass)).parameters
 }
 
+private fun lexicalClassOwner(klass: IrClass): IrClass? {
+	var parent: Any? = klass.parent
+	while (parent is IrDeclaration) {
+		if (parent is IrClass) return parent
+		parent = parent.parent
+	}
+	return null
+}
+
 private fun BirEmitter.declaredLiftedFrame(klass: IrClass, captures: List<IrValueDeclaration>) =
 	liftedClassFrames.getOrPut(klass) {
+		// Only declaration discovery populates the cache. Recursive operand scans
+		// below are dependency queries and must not publish a partial child frame.
+		lexicalClassOwner(klass)?.let(::liftedTypeParameters)
 		withDefaultTypeFrame(DefaultTypeFrame()) { liftedClassFrame(klass, captures, ::bodyTypeOperands) }
 	}
 
@@ -2236,19 +2248,8 @@ internal fun BirEmitter.liftedClassFrame(
 	// bir2cir may choose CLR nesting, where a call moved back onto that owner still needs a valid constructed owner.
 	// The parameters remain after the implementation type's own parameters in BIR; outerTypeParamOffset below tells
 	// bir2cir where the semantic owner segment begins, without kotc choosing CLR generic-slot order.
-	fun lexicalClassOwner(): IrClass? {
-		var parent: Any? = klass.parent
-		while (parent != null) {
-			when (parent) {
-				is IrClass -> return parent
-				is IrDeclaration -> parent = parent.parent
-				else -> return null
-			}
-		}
-		return null
-	}
 	val staticSemanticOwner = staticSemanticTypeOwner(klass)
-	val lexicalOwner = lexicalClassOwner()
+	val lexicalOwner = lexicalClassOwner(klass)
 	val staticOwnerTps = if (staticSemanticOwner != null && lexicalOwner != null)
 		(innerEnclosingTypeParams(lexicalOwner) + lexicalOwner.typeParameters +
 			liftedClassFrames[lexicalOwner]?.parameters.orEmpty()).toSet()
