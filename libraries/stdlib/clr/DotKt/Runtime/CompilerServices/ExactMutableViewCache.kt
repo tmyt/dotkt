@@ -9,9 +9,6 @@ internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Bool
     if (sourceView == null) return false
     val preferred = sourceView as StarProjectionType
     val cell = projectedViewCell(receiver, preferred, storesTypes = false) ?: return false
-    // Iteration must select the same parent as the general path, including
-    // Kotlin Set identity and dictionary storage exclusions.
-    if (family in 0..2) return projectedViewSelection(receiver, preferred, family).view == preferred
     val bit = 1 shl family
     // Publish allowed before the release store to known; a hit's acquire read needs no monitor.
     if ((cell.known and bit) != 0) return (cell.allowed and bit) != 0
@@ -19,8 +16,14 @@ internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Bool
     try {
         if ((cell.known and bit) != 0) return (cell.allowed and bit) != 0
         val element = preferred.getGenericArguments()[0]
+        // A nominal Kotlin Set uses the Collection ABI, even when it also
+        // implements a foreign Set interface. Do not select that second face.
+        if (family == 1 && receiver is KotlinSetClassifier) return false
         val nativeFamily = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
         val definition = when (nativeFamily) {
+            0 -> "System.Collections.Generic.IReadOnlyCollection`1"
+            1 -> "System.Collections.Generic.IReadOnlySet`1"
+            2 -> "System.Collections.Generic.IEnumerable`1"
             3 -> "System.Collections.Generic.IReadOnlyList`1"
             4 -> "System.Collections.Generic.ISet`1"
             5 -> "System.Collections.Generic.ICollection`1"
@@ -28,9 +31,9 @@ internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Bool
             else -> return false
         }
         val selected = findErasedProjectedView(receiver, definition, definition,
-            excludeDictionaryStorage = nativeFamily == 5 || nativeFamily == 6,
+            excludeDictionaryStorage = nativeFamily == 0 || nativeFamily == 2 || nativeFamily == 5 || nativeFamily == 6,
             requiredElement = element, failOnAmbiguity = false)
-        val allowed = selected != null && (family != 3 || selected == preferred)
+        val allowed = selected != null && (family >= 4 || selected == preferred)
         if (allowed) cell.allowed = cell.allowed or bit
         cell.known = cell.known or bit
         return allowed

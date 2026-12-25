@@ -90,6 +90,11 @@ class SetMembershipTests {
     @TestAttribute fun nativeMembershipExceptionsRetainIdentityAndContainsAllShortCircuits() {
         val native = ThrowingReadonlyComparerSet()
         val source: Any = native
+        val closed = source as Set<String>
+        check(!closed.containsAll(listOf("absent", "boom")))
+        var direct: Any? = null
+        try { closed.contains("boom") } catch (failure: System.InvalidOperationException) { direct = failure }
+        check(direct === native.Failure)
         val wide = forward(source as Set<*>)
         var caught = false
         try { wide.contains("boom") } catch (failure: System.InvalidOperationException) {

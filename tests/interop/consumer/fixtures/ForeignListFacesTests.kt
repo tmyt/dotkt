@@ -94,6 +94,7 @@ class ForeignListFacesTests {
         checkForeignListAmbiguous { stringView.size }
         checkForeignListAmbiguous { stringView.isEmpty() }
         checkForeignListAmbiguous { stringView.contains("object-view") }
+        check(stringView.containsAll(emptyList()))
         checkForeignListAmbiguous { stringView.containsAll(listOf("object-view")) }
         checkForeignListAmbiguous { stringView.iterator().next() }
         checkForeignListAmbiguous { stringView.indexOf("object-view") }
