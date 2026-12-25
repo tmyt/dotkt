@@ -36,7 +36,21 @@ private fun <T : BclImportPlatformBoundSink<Int?>> bclImportUsePlatformBound(
 ): String = sink.accept(source.Value)
 
 private fun bclImportSafeThreadLocalValue(local: ThreadLocal<Int>?): Int? = local?.Value
-private fun bclImportSafeAsyncLocalValue(local: AsyncLocal<Int>?): Int? = local?.Value
+private fun bclImportPlatformValueLess(local: ThreadLocal<Int>?): Boolean = local?.Value!! < 5
+private fun bclImportPlatformValueEqual(local: ThreadLocal<Double>?): Boolean = local?.Value!! == 1.0
+
+private class BclImportAsyncLocalProvider {
+    var local: AsyncLocal<Int>? = null
+    var reads: Int = 0
+        private set
+
+    private fun getLocal(): AsyncLocal<Int>? {
+        reads += 1
+        return local
+    }
+
+    fun safeValue(): Int? = getLocal()?.Value
+}
 
 class BclImportTests {
     // il-alias: `import System.Text.StringBuilder as SB` must inject the type AND bind the alias `SB`.
@@ -94,12 +108,28 @@ class BclImportTests {
 
         // The getter remains a bare int32; it is the safe-call join that can also produce null.
         val ai = AsyncLocal<Int>()
+        val provider = BclImportAsyncLocalProvider()
         assertTrue(bclImportSafeThreadLocalValue(null) == null)
-        assertTrue(bclImportSafeAsyncLocalValue(null) == null)
+        assertTrue(provider.safeValue() == null)
+        assertEquals(1, provider.reads)
         assertEquals(0, bclImportSafeThreadLocalValue(ti))
-        assertEquals(0, bclImportSafeAsyncLocalValue(ai))
+        provider.local = ai
+        assertEquals(0, provider.safeValue())
+        assertEquals(2, provider.reads)
         ai.Value = 9
-        assertEquals(9, bclImportSafeAsyncLocalValue(ai))
+        assertEquals(9, provider.safeValue())
+        assertEquals(3, provider.reads)
+
+        // After `!!` numeric consumers see the bare value again, but a null receiver must still throw.
+        assertTrue(bclImportPlatformValueLess(ti))
+        ti.Value = 11
+        assertFalse(bclImportPlatformValueLess(ti))
+        val td = ThreadLocal<Double>()
+        assertFalse(bclImportPlatformValueEqual(td))
+        td.Value = 1.0
+        assertTrue(bclImportPlatformValueEqual(td))
+        val nullRejected = try { bclImportPlatformValueLess(null); false } catch (_: NullPointerException) { true }
+        assertTrue(nullRejected)
 
         val ts = ThreadLocal<String>()
         assertTrue(ts.Value == null)                   // True — reference oblivious, unset -> null
