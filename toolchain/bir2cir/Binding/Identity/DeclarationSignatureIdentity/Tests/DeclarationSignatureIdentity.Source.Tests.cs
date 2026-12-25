@@ -40,6 +40,29 @@ static partial class DeclarationSignatureIdentity
             return current.Methods.Value.Select(method => method.Params.Value[0].Type.Value).ToArray();
         }
         Require(BoundSignature(true).SequenceEqual(BoundSignature(false)), "bound signature identity differs across reference/runtime erasure");
+
+        // Preferred CLR names are already selected when the erased signatures are grouped.
+        {
+            var leftBound = Encode(new TypeNode.Fqn("Probe.LeftBound"));
+            var rightBound = Encode(new TypeNode.Fqn("Probe.RightBound"));
+            var first = Method("overload-left", obj) with { Name = "left", ExplicitClrName = "shared" };
+            var second = Method("overload-right", obj) with { Name = "right", ExplicitClrName = "shared" };
+            first.Params.Value[0].GenericParameterSignatureBounds = new TypeNode[] { leftBound };
+            second.Params.Value[0].GenericParameterSignatureBounds = new TypeNode[] { rightBound };
+            var helper = Method("helper", obj) with { Name = "shared", Generated = true, GeneratedNameCanMove = true };
+            var roots = new[] { new BirFileDeclaration { FileClass = "SharedOwner", Methods = new[] { first, helper, second } } };
+            var names = new DeclarationIdentityBinding.PhysicalNamePlan(roots, null);
+            var allocation = Plan(roots, null, names.PreferredNames);
+            Require(allocation.Parameters.Count == 2
+                && allocation.Parameters[first.DeclarationId.Value][0] == new TypeNode.Mod(false, leftBound, obj)
+                && allocation.Parameters[second.DeclarationId.Value][0] == new TypeNode.Mod(false, rightBound, obj),
+                "a movable generated name suppressed authored signature allocation");
+            ApplyPrivate(roots[0], allocation);
+            var finalNames = names.Complete(out _, null);
+            Require(finalNames[first.DeclarationId.Value] == "shared" && finalNames[second.DeclarationId.Value] == "shared"
+                && helper.Params.Value[0].Type.Value == obj, "signature allocation renamed an authored declaration or rewrote the helper");
+        }
+
         var methodVariable = new TypeNode.Tv("method", 0);
         var referencedMarker = new TypeNode.Fqn("Probe.ReferencedModifier", new TypeNode[] { methodVariable });
         var referencedKey = (false, referencedMarker.Name, 1);

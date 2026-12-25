@@ -612,11 +612,11 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 			val stmts = withReturnPostcondition(fn) { sourceBodyStatements(fn.body) }
 			preconditionChecks(fn) + stmts
 		} else emptyList()
-		activeSemanticOwner = savedSemanticOwner
-		activeSemanticOwnerDeclaration = savedSemanticDeclaration
 		val selfParam = extRecv?.let { receiver!!.parameter(birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 			attrs = sourceAttributes(it.annotations)) }
 		val params = listOfNotNull(selfParam) + sourceParameters(fn.parameters, ownerFn = fn)
+		activeSemanticOwner = savedSemanticOwner
+		activeSemanticOwnerDeclaration = savedSemanticDeclaration
 		// A generic interface method (`fun <E> get(...)`, `<R> fold(...)`) must carry its own type params, else
 		// `gp:E`/`gp:R` in its signature is unresolvable at emit (CoroutineContext / ContinuationInterceptor / …).
 		val memberAttrs = sourceAttributes(fn.annotations + prop?.let(::propertyBindingAnnotations).orEmpty())
