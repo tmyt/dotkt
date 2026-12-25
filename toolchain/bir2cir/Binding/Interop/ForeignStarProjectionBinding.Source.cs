@@ -217,7 +217,8 @@ static partial class ForeignStarProjectionBinding
         // The open declaration's slots belong to its selected declaring application,
         // not to the projected receiver or to the caller supplying the actuals.
         var resultOwnerArguments = selectedOwnerArguments ?? AliasVarianceRepresentation.ResultOwnerArguments(owner, refs);
-        var adapter = SubstituteProjectedOwnerSlots(semantic, owner.Args);
+        // The semantic result is already instantiated in the caller frame.
+        var adapter = semantic;
         var target = UnwrapFunction(adapter);
         var adapt = UnwrapFunction(declaration) is { } declaredFunction && (field || !declaredFunction.Suspend)
             && DependsOnProjectedOwnerSlot(declaration, resultOwnerArguments) && target != null;
