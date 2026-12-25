@@ -408,6 +408,21 @@ fun capturedVarRefCellLocalFunReferenceInsideClosure(): Int {
     return n
 }
 
+// The adapter captures both the local target's dependencies and those read only by the omitted default.
+fun capturedAdaptedReference(greeting: String): String {
+    var punctuation = "?"
+    fun greet(name: String, end: String = punctuation) = "$greeting $name$end"
+    val unbound: (String) -> String = ::greet
+    var evaluations = 0
+    fun receiver(): String { evaluations++; return "Ann" }
+    fun String.one(end: String = punctuation) = "$greeting $this$end"
+    val answer: () -> String = receiver()::one
+    check(answer() == unbound("Ann"))
+    punctuation = "!"
+    check(answer() == unbound("Ann"))
+    return unbound("Ann") + evaluations
+}
+
 // A local CLASS constructor reference has the source constructor's arity, while the lifted ctor also takes hidden
 // captures. The callable-reference adapter binds those captures without exposing them in `(Int) -> Bump`.
 fun capturedVarRefCellLocalClassConstructorReference(): Int {
@@ -598,6 +613,7 @@ class CapturedVarRefCellTests {
         assertEquals(42, capturedVarRefCellLocalFunReference())                // 42 — `::twice` targets the lifted static
         assertEquals(2, capturedVarRefCellLocalFunReferenceCapturing())        // 2 — the reference carries the captured cell
         assertEquals(2, capturedVarRefCellLocalFunReferenceInsideClosure())    // reference reachability propagates through lambda
+        assertEquals("hello Ann!1", capturedAdaptedReference("hello"))
         assertEquals(5, capturedVarRefCellLocalClassConstructorReference())    // hidden ctor captures stay bound in the closure
         assertEquals(2, capturedVarRefCellGenericLocalFunReference(1, 2))      // generic capturing local-fun reference
         assertEquals("b", capturedVarRefCellGenericLocalFunReference("a", "b"))

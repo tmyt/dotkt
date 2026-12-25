@@ -84,7 +84,11 @@ sealed partial class InlineExpansion
                 var capture = nestedCaptures[index];
                 if (!capture.Name.HasValue || !capture.Type.HasValue) return InlineMaterialization.Refused("MSC:nested-capture-no-name-type");
                 var name = capture.Name.Value;
-                var type = capture.Type.Value;
+                // A dense capture belongs to the nested declaration. Compare or promote
+                // only its application in the enclosing lambda's construction frame.
+                var type = nested.TypeFrame.OrDefault() == "dense"
+                    ? TypedExecutableFrames.RewriteType(capture.Type.Value, tv => nested.TypeArgs.Value[tv.I])
+                    : capture.Type.Value;
                 if (capture.Outer.OrDefault())
                 {
                     var existingOuter = captures.FirstOrDefault(value => value.Outer.OrDefault());
@@ -162,7 +166,11 @@ sealed partial class InlineExpansion
             TypeFrame = "dense", Arity = parameters.Length, Captures = captures.ToArray(), Params = invokeParameters,
             SuspendRet = returnType, TypeParams = typeParameters.ToArray(), Body = invoke.Stmts.OrEmpty(), FuncType = function,
         };
-        if (typeArguments.Count != 0) construction.TypeArgs = typeArguments.ToArray();
+        if (typeArguments.Count != 0)
+        {
+            construction.TypeArgs = typeArguments.ToArray();
+            construction._suspendDeclarationTypeArgs = typeArguments.Select(CopyType).ToArray();
+        }
         if (anyValue) construction.CapValues = values.ToArray();
         var temporary = "__inlmat" + identity;
         prefixStatements.Add(new BirVariable { Name = temporary, Type = function, Init = OptionalField<IBirExpression>.Of(construction) });

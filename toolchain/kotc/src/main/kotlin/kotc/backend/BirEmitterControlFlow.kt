@@ -54,6 +54,7 @@ import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+import org.jetbrains.kotlin.ir.expressions.IrLoop
 import org.jetbrains.kotlin.ir.expressions.IrWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrContinue
@@ -128,37 +129,47 @@ internal fun BirEmitter.tailrecJump(call: IrCall, ctx: BirEmitter.TailrecCtx): B
 	return sourceValueBlock(stmts = stmts, result = unreachableResult())
 }
 
-/** `while(c){B}` -> CFG block: `START: if(!c) goto END; B; goto START; END:`. continue->START, break->END. */
-internal fun BirEmitter.cfgWhile(node: IrWhileLoop): BirBlock {
-	val start = cfgFresh(); val end = cfgFresh()
-	cfgLoopStack.add(Triple(node, start, end))
-	val body = loopBody(node.body)
-	cfgLoopStack.removeAt(cfgLoopStack.size - 1)
-	val parts = ArrayList<BirStatement>()
-	parts.add(BirLabel(start))
-	sourcePoint(node.condition)?.let { parts.add(it) }
-	parts.add(BirBranchIf(end, false, expr(node.condition)))
-	parts.addAll(body)
-	parts.add(hiddenSourcePoint)
-	parts.add(BirGoto(start))
-	parts.add(BirLabel(end))
-	return BirBlock(parts)
+internal class LoopTargets(val onBreak: BirStatement, val onContinue: BirStatement)
+
+private inline fun <T> BirEmitter.withLoop(loop: IrLoop, targets: LoopTargets, emit: () -> T): T {
+	val previous = loopTargets.put(loop, targets)
+	try {
+		return emit()
+	} finally {
+		if (previous == null) loopTargets.remove(loop) else loopTargets[loop] = previous
+	}
 }
 
-/** `do{B}while(c)` -> CFG: `START: B; CONT: if(c) goto START; END:`. continue->CONT, break->END. */
+// Both body and condition may jump. Continue always evaluates the condition,
+// including a continue reached while evaluating the condition itself.
+internal fun BirEmitter.cfgWhile(node: IrWhileLoop): BirBlock {
+	val start = cfgFresh(); val end = cfgFresh()
+	return withLoop(node, LoopTargets(BirGoto(end), BirGoto(start))) {
+		val body = loopBody(node.body)
+		BirBlock(buildList {
+			add(BirLabel(start))
+			sourcePoint(node.condition)?.let { add(it) }
+			add(BirBranchIf(end, false, expr(node.condition)))
+			addAll(body)
+			add(hiddenSourcePoint)
+			add(BirGoto(start))
+			add(BirLabel(end))
+		})
+	}
+}
+
 internal fun BirEmitter.cfgDoWhile(node: IrDoWhileLoop): BirBlock {
 	val start = cfgFresh(); val cont = cfgFresh(); val end = cfgFresh()
-	cfgLoopStack.add(Triple(node, cont, end))
-	val body = loopBody(node.body)
-	cfgLoopStack.removeAt(cfgLoopStack.size - 1)
-	val parts = ArrayList<BirStatement>()
-	parts.add(BirLabel(start))
-	parts.addAll(body)
-	parts.add(BirLabel(cont))
-	sourcePoint(node.condition)?.let { parts.add(it) }
-	parts.add(BirBranchIf(start, true, expr(node.condition)))
-	parts.add(BirLabel(end))
-	return BirBlock(parts)
+	return withLoop(node, LoopTargets(BirGoto(end), BirGoto(cont))) {
+		BirBlock(buildList {
+			add(BirLabel(start))
+			addAll(loopBody(node.body))
+			add(BirLabel(cont))
+			sourcePoint(node.condition)?.let { add(it) }
+			add(BirBranchIf(start, true, expr(node.condition)))
+			add(BirLabel(end))
+		})
+	}
 }
 
 /** A Kotlin `for (x in a..b / array)` -> a BIR counter loop / indexed array loop, or null. */
@@ -168,23 +179,26 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 	val bodyBlock = whileLoop?.body as? IrBlock
 	val loopVar = bodyBlock?.statements?.getOrNull(0) as? IrVariable
 	if (iterVar == null || bodyBlock == null || loopVar == null) return null
-	val source = (iterVar.initializer as? IrCall)?.let { dispatchReceiver(it) ?: extensionReceiver(it) }
-	val body = sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } }
-	// `for (x in array)` -> an indexed loop (avoids the kotlin iterator types). No `elem`: bir2cir derives the
-	// loop-variable element type off the array operand's (now faithful) type.
-	if (source != null && isArrayType(source.type))
-		return BirForArray(whileLoop.label, localSlotName(loopVar), expr(source), body)
-	// Non-array loops carry the source candidate, its type, the loop body,
-	// and the frontend's resolved iterator protocol. bir2cir may replace the
-	// loop only when it can prove the counted range or native iterator path.
-	//
-	// The frontend resolved the result of next(). The source object's own
-	// generic arguments need not describe that result.
-	val elem = birType(loopVar.type)
-	if (source != null)
-		return BirForIn(whileLoop.label, elem, expr(source), birType(source.type), localSlotName(loopVar),
-			body, BirBlock(block.statements.flatMap { stmt(it) }))
-	return null
+	val source = (iterVar.initializer as? IrCall)?.let { dispatchReceiver(it) ?: extensionReceiver(it) } ?: return null
+	val next = loopVar.initializer ?: return null
+	val target = "dotkt\$loop\$${cfgFresh()}"
+	fun body() = withLoop(whileLoop, LoopTargets(BirBreak(target), BirContinue(target))) {
+		sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } } + hiddenSourcePoint
+	}
+	if (isArrayType(source.type))
+		return BirForArray(target, localSlotName(loopVar), expr(source), body())
+
+	// The selected iterator initializer owns the only occurrence of the source.
+	// Keep the resolved protocol, not a second CFG containing the same declarations.
+	// Rendering an anonymous receiver registers its captured type parameters.
+	val init = coerceValue(iterVar.initializer!!, iterVar.type)
+	val iterator = BirVariable(name = localSlotName(iterVar), type = birType(iterVar.type), init = BirField.Value(init))
+	val condition = expr(whileLoop.condition)
+	val hasNext = sourcePoint(whileLoop.condition)?.let {
+		sourceValueBlock(listOf(it), condition, type = birType(whileLoop.condition.type))
+	} ?: condition
+	return BirForIn(target, birType(source.type), iterator, hasNext,
+		coerceValue(next, loopVar.type), birType(loopVar.type), localSlotName(loopVar), body())
 }
 
 internal fun BirEmitter.tryStmt(node: IrTry): BirTry {

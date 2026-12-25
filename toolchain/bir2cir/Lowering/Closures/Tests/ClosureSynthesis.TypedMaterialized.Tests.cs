@@ -35,6 +35,13 @@ static partial class ClosureSynthesis
             new BirVariable { Name = first, Type = text },
             new BirVariable { Name = second, Type = text },
             new BirExpressionStatement { Expr = new BirLocal { Name = read } },
+            new BirForIn {
+                Label = "target:" + first,
+                Iterator = new BirVariable { Name = "cursor:" + first, Type = text, Init = new BirLocal { Name = first } },
+                HasNext = new BirLocal { Name = "cursor:" + first }, Next = new BirLocal { Name = "cursor:" + first },
+                Var = "item:" + second, Elem = text,
+                Body = new IBirStatement[] { new BirBreak { Label = "target:" + first } },
+            },
         ];
         inner.SynthClass.Value.Body = ReadSlot("a", "b", "a");
         var outer = Closure("TypedMaterialized.Outer");

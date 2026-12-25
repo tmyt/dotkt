@@ -97,21 +97,22 @@ static partial class TypedExecutableFrames
         or BirGenericFrameRole.LocalDeclaration or BirGenericFrameRole.FrozenSourceFact
         or BirGenericFrameRole.StorageSourceType);
 
+    static OptionalField<TypeNode[]> DeclarationArguments(BirNewSuspendLambda lambda) =>
+        !lambda._suspendDeclarationTypeArgs.HasValue && lambda.TypeArgs.HasValue
+            ? OptionalField<TypeNode[]>.Of(lambda.TypeArgs.Value.Select(CopyType).ToArray())
+            : lambda._suspendDeclarationTypeArgs;
+
     internal static BirGraphValue Substitute(BirGraphValue root, TypeNode[] methodArgs, int arity,
         TypeNode[] ownerArgs = null, bool typeScope = true)
     {
         if (root == null || root is IBirExecutablePayload) return root;
         methodArgs ??= Array.Empty<TypeNode>();
-        if (root is BirNewSuspendLambda suspend
-            && (suspend.TypeFrame.OrDefault() != "dense" || suspend._suspendDeclarationTypeArgs.HasValue))
+        if (root is BirNewSuspendLambda suspend)
         {
             // Its body/constraints/capture descriptors still name the authored
             // declaration. Only construction facts belong to the importing site.
-            var declaration = suspend._suspendDeclarationTypeArgs;
-            if (!declaration.HasValue && suspend.TypeArgs.HasValue)
-                declaration = suspend.TypeArgs.Value.Select(CopyType).ToArray();
             return suspend with {
-                _suspendDeclarationTypeArgs = declaration,
+                _suspendDeclarationTypeArgs = DeclarationArguments(suspend),
                 TypeArgs = suspend.TypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(suspend.TypeArgs.Value.Select(type =>
                     SubstituteType(type, methodArgs, arity, ownerArgs, typeScope)).ToArray()) : suspend.TypeArgs,
                 CapValues = suspend.CapValues.HasValue ? OptionalField<IBirExpression[]>.Of(suspend.CapValues.Value.Select(value =>
@@ -123,13 +124,11 @@ static partial class TypedExecutableFrames
                     SubstituteType(suspend.Sty.Value, methodArgs, arity, ownerArgs, typeScope)) : suspend.Sty,
             };
         }
-        // A dense suspend body owns its class frame, as does a synthClass edge.
-        // Method substitution still applies unless that edge is a declaration.
-        var descendTypeScope = typeScope && root is not BirNewSuspendLambda;
+        // Synthetic class declarations bind their own owner scope.
         return root.RewriteGenericFrame(
             (role, type) => Substitutes(role)
-                ? SubstituteType(type, methodArgs, arity, ownerArgs, descendTypeScope) : type,
+                ? SubstituteType(type, methodArgs, arity, ownerArgs, typeScope) : type,
             (role, child) => Substitutes(role) ? Substitute(child, methodArgs, arity, ownerArgs,
-                descendTypeScope && role != BirGenericFrameRole.SyntheticDeclaration) : child);
+                typeScope && role != BirGenericFrameRole.SyntheticDeclaration) : child);
     }
 }

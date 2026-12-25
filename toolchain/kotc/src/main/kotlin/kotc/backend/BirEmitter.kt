@@ -118,7 +118,6 @@ import java.security.MessageDigest
 private val CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS = setOf(
 	"kotlin.clr.byref",
 	"kotlin.clr.expr",
-	"kotlin.clr.stackBuffer",
 )
 
 internal val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
@@ -231,6 +230,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			?: (fn.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Function)?.fir
 		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
 	}
+
+	internal fun isStackBufferAllocation(fn: IrSimpleFunction): Boolean =
+		fn.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer" && isStdlibCallable(fn)
 
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
@@ -755,10 +757,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val declaration = (expression as? IrGetValue)?.symbol?.owner ?: return false
 		return isExactOuterDeclaration(declaration)
 	}
-	// When captureSubst deliberately names a bare local slot, retain that slot as an identity fact. Consumers that emit
-	// movable carriers can reuse it without parsing JSON or guessing from a source name; field/other expression
-	// substitutions intentionally have no entry here.
-	internal val captureLocalName = java.util.IdentityHashMap<IrValueDeclaration, String>()
+	// A slot belongs to the current substitution, not to the outer frame in
+	// which the same declaration may have been a local before it was captured.
+	internal fun captureLocalName(d: IrValueDeclaration): String? =
+		(captureSubst[d] as? kotc.bir.BirLocal)?.takeIf { it.outer != true && it.sty == null }?.name
 	// An extension-function `__self` receiver -> the `__self` arg. Keyed by IDENTITY: in a MEMBER extension
 	// (`class C { fun T.f() }`) the extension receiver and the dispatch receiver BOTH have name "<this>", so a
 	// name-keyed map can't tell them apart (it would capture C's `this` too). The dispatch `<this>` then falls
@@ -836,9 +838,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
 	internal class StackBufInfo(val ptrName: String, val lenName: String, val elemT: TypeNode)
 	internal val stackBufSubst = java.util.IdentityHashMap<IrValueDeclaration, StackBufInfo>()
-	// Active CFG loops: (loop, continueLabelId, breakLabelId). A break/continue is matched to its target by
-	// loop reference identity (so `break@outer` resolves), then emitted as `goto` the right label.
-	internal val cfgLoopStack = ArrayList<Triple<org.jetbrains.kotlin.ir.expressions.IrLoop, Int, Int>>()
+	// A jump already identifies its loop, even across an inline lambda.
+	internal val loopTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, LoopTargets>()
 	/** Active `tailrec` self-tail-call rewrite for the function currently being emitted. `calls` = the set of
 	 *  self-calls the frontend validated as tail-recursive (identity-keyed); `startLabel` = the CFG label at the
 	 *  method's entry that a tail call jumps back to (see [tailrecJump]); `fn` = the function whose params are the
@@ -1237,6 +1238,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				it.ownsTopLevelImplementation() &&
 					!isExternalNetType(it) &&
 					it.fqNameWhenAvailable?.asString() !in CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS &&
+					!isStackBufferAllocation(it) &&
 					!(it.fqNameWhenAvailable?.asString() == "kotlin.clr.clrEvent" &&
 						it.parameters.none(::isValueParameter))
 			}

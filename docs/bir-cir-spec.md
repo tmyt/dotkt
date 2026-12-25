@@ -595,6 +595,19 @@ or control-flow effects. When emitting Portable PDB symbols, ilemit maps it to
 the current IL offset, using a no-op anchor if two distinct authored points
 would otherwise share that offset. It never reconstructs source locations.
 
+### For-loop ownership
+
+A BIR `forIn` carries one iterator declaration, its selected `hasNext` and
+`next` expressions, the element binding and one body. The iterator initializer
+owns the source expression. `srcType` describes the original source, not the
+declaring type of an inherited iterator. The cursor is in scope for the
+protocol; the element is bound only after `next` and is in scope for the body.
+bir2cir may consume the direct receiver for a proven range or native loop.
+Otherwise it runs the selected protocol. There is no second executable copy
+of the source or body for an alternative lowering. Structured loop labels
+identify the selected IR loop even for unlabelled transfers. A splice freshens
+the targets it owns and leaves transfers to the caller's loops intact.
+
 ### Literal values
 
 BIR constants are constructed as typed semantic values before their JSON boundary.

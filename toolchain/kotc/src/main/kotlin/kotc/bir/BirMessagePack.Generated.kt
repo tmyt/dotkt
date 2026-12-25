@@ -4038,7 +4038,7 @@ internal object BirMessagePack {
 
     private fun writeBirForIn(value: BirForIn, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(8)
+        packer.packMapHeader(9)
         packer.packString("k")
         packer.packString("forIn")
         packer.packString("label")
@@ -4046,12 +4046,16 @@ internal object BirMessagePack {
         else {
             MessagePackText.write(packer, value.label)
         }
-        packer.packString("elem")
-        writeType(value.elem, packer, depth + 1)
-        packer.packString("src")
-        write(value.src, packer, depth + 1)
         packer.packString("srcType")
         writeType(value.srcType, packer, depth + 1)
+        packer.packString("iterator")
+        writeBirVariable(value.iterator, packer, depth + 1)
+        packer.packString("hasNext")
+        write(value.hasNext, packer, depth + 1)
+        packer.packString("next")
+        write(value.next, packer, depth + 1)
+        packer.packString("elem")
+        writeType(value.elem, packer, depth + 1)
         packer.packString("var")
         MessagePackText.write(packer, value.variable)
         packer.packString("body")
@@ -4060,8 +4064,6 @@ internal object BirMessagePack {
         for (item0 in value.body) {
             write(item0, packer, depth + 1 + 1)
         }
-        packer.packString("fallback")
-        writeBirBlock(value.fallback, packer, depth + 1)
     }
 
     private fun writeBirConditionalBranch(value: BirConditionalBranch, packer: MessagePacker, depth: Int) {

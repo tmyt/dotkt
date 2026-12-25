@@ -41,6 +41,7 @@ import org.jetbrains.kotlin.ir.expressions.IrVararg
 import org.jetbrains.kotlin.ir.expressions.IrSpreadElement
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.expressions.IrPropertyReference
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrGetClass
@@ -373,7 +374,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		val outer: Boolean = false,
 	)
 	val carrierCaptures = captured.map { d ->
-		val knownLocal = captureLocalName[d]
+		val knownLocal = captureLocalName(d)
 		val selfRef = selfSubst[d]
 		when {
 			knownLocal != null -> CarrierCapture(d, knownLocal)
@@ -635,6 +636,18 @@ internal fun BirEmitter.emitStackBuffer(call: IrCall): BirExpression {
 	stackBufSubst.remove(bufParam)
 	return sourceValueBlock(stmts = pre.toList(), result = result).copy(sourceScope = fn.body?.let { sourceLocalScopes.scope(it) })
 }
+
+// Follow only the frontend's immutable receiver bindings, by IR symbol.
+internal fun BirEmitter.stackBufferAlias(variable: IrVariable): BirEmitter.StackBufInfo? =
+	if (stackBufSubst.isNotEmpty() && !variable.isVar && variable.origin == IrDeclarationOrigin.IR_TEMPORARY_VARIABLE)
+		stackBufferBinding(variable.initializer)
+	else null
+
+internal fun BirEmitter.stackBufferBinding(receiver: IrExpression?): BirEmitter.StackBufInfo? =
+	when (val value = (receiver as? IrGetValue)?.symbol?.owner) {
+		is IrVariable -> stackBufferAlias(value)
+		else -> stackBufSubst[value]
+	}
 
 /** A `StackBuffer<T>` member access (`buf[i]` / `buf[i]=v` / `buf.size`) inside the spliced block -> a stack op. */
 internal fun BirEmitter.emitStackBufferOp(call: IrCall, callee: IrSimpleFunction, info: BirEmitter.StackBufInfo): BirExpression {

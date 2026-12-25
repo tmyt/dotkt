@@ -4692,23 +4692,25 @@ internal static class BirGraphDom
             {
                 case "k": if (field.Value?.GetValue<string>() != "forIn") throw new FormatException(); break;
                 case "label": break;
-                case "elem": break;
-                case "src": break;
                 case "srcType": break;
+                case "iterator": break;
+                case "hasNext": break;
+                case "next": break;
+                case "elem": break;
                 case "var": break;
                 case "body": break;
-                case "fallback": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirForIn at {source.GetPath()}");
             }
         return new BirForIn
         {
             Label = Field<string>(fields, "label", value => value!.GetValue<string>()),
-            Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
-            Src = Field<IBirExpression>(fields, "src", value => ReadBirExpression(value!)),
             SrcType = Field<TypeNode>(fields, "srcType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Iterator = Field<BirVariable>(fields, "iterator", value => ReadBirVariable(value!)),
+            HasNext = Field<IBirExpression>(fields, "hasNext", value => ReadBirExpression(value!)),
+            Next = Field<IBirExpression>(fields, "next", value => ReadBirExpression(value!)),
+            Elem = Field<TypeNode>(fields, "elem", value => TypeNode.Read(value) ?? throw new FormatException()),
             Var = Field<string>(fields, "var", value => value!.GetValue<string>()),
             Body = Field<IBirStatement[]>(fields, "body", value => ((JsonArray)value!).Select(item0 => ReadBirStatement(item0!)).ToArray()),
-            Fallback = Field<BirBlock>(fields, "fallback", value => ReadBirBlock(value!)),
         };
     }
 
