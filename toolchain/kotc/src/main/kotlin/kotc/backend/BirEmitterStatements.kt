@@ -147,11 +147,16 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	})
 	// Only the delegate has local storage; call sites project the accessor bodies.
 	is IrLocalDelegatedProperty -> stmt(node.delegate!!)
-	// A ref-cell var write `x = e` -> `x.v = e` (through the shared heap cell, via the capture field inside a closure).
-	is IrSetValue -> listOf(if (isRefCell(node.symbol.owner))
-		BirSetField(refType(node.symbol.owner), refBase(node.symbol.owner), "v", expr(node.value),
-			sourceFieldId = refStorageId(node.symbol.owner))
-	else BirSetLocal(captureLocalName(node.symbol.owner) ?: localSlotName(node.symbol.owner), expr(node.value)))
+	is IrSetValue -> {
+		val owner = node.symbol.owner
+		val storage = selectValueBinding(owner).operand
+		listOf(when {
+			isRefCell(owner) -> BirSetField(refType(owner), storage, "v", expr(node.value),
+				sourceFieldId = refStorageId(owner))
+			storage is BirLocal -> BirSetLocal(storage.name, expr(node.value))
+			else -> BirExpressionStatement(invariantBroken(node, "an assignment has no writable local or shared cell"))
+		})
+	}
 	is IrSetField -> {
 		val ownerClass = node.symbol.owner.parent as? IrClass
 		val projectedOwner = ownerClass?.let(::importedTypeHead)
