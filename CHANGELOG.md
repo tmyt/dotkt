@@ -56,7 +56,8 @@ Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 
 Kotlin list indexing and substring bounds failures now produce an
-`IndexOutOfBoundsException` even when inspected as a value (#2710).
+`IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
+that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).

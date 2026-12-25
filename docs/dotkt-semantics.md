@@ -607,8 +607,11 @@ on the CLR — `CancellationExceptionClr.kt`), while .NET signals it with `Syste
 Kotlin `String.substring` and indexed operations on Kotlin's BCL-backed
 `ArrayList` report invalid indices as `IndexOutOfBoundsException`, including
 through `List` and `MutableList` views. This is the type of the thrown object,
-so `is` and ordered catches agree. A foreign implementation's own indexer
-keeps its exceptions; DotKt does not call its `Count` to predict its behavior.
+so `is` and ordered catches agree. Explicit CLR calls keep their native
+exceptions: `catch (e: IndexOutOfBoundsException)` matches the CLR alias
+`System.IndexOutOfRangeException`, not `System.ArgumentOutOfRangeException`.
+A foreign implementation's own indexer keeps its exceptions; DotKt does not
+call its `Count` to predict its behavior.
 
 `Throwable` retains its native CLR exception identity. `addSuppressed` stores ordered,
 duplicate-preserving entries by reference identity; self-suppression is ignored.
