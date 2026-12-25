@@ -10,7 +10,8 @@ using DotKt.Cir;
 // KProperty value that fills a function-typed SLOT needs a forwarding closure. That representation decision belongs
 // here, never in kotc.
 //
-// The rule is structural over slots, not syntax sites. A slot is a field/local initializer or write, a return, a
+// Suspend lambdas return through an erased continuation; the typed use selects a reversible function view.
+// A physical slot is a field/local initializer or write, a typed return, a
 // call/constructor/delegate argument, an array initializer/write (including vararg packs), or either arm of a value
 // join. Transparent valueBlock/cond/cast/array containers propagate the same target to their values. The forwarding
 // class captures the KProperty through its declared interface and invokes that interface, so no generated-name,

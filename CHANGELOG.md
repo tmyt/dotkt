@@ -33,6 +33,9 @@ selects matching toolchain and standard library versions (#2808).
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
+Fixed property references returned by suspend lambdas when a generic
+call supplies the result of a function returning a function type (#2667).
+
 Fixed captures of exception variables in suspending catch handlers (#2738).
 
 Fixed calls to overloaded generic functions with `vararg` arguments from a
