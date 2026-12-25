@@ -44,73 +44,41 @@ static partial class DeclarationSelectionCustody
         return false;
     }
 
-    // Independently expanded copies allocate fresh locals. Compare their binding
-    // slots on detached graphs; captures, free names and declaration keys stay exact.
+    // Independently expanded copies have fresh owned locals. Normalize their
+    // binders on detached graphs; free inputs and declaration keys stay exact.
     static bool Equivalent(BirGraphValue left, BirGraphValue right)
     {
-        if (left.StructurallyEquals(right)) return true;
-        if (left is not BirClassDefinition a || right is not BirClassDefinition b) return false;
-        return Normalized(a).StructurallyEquals(Normalized(b));
+        return ExecutableLocalBindings.AlphaEquivalent(left, right, NormalizeDisplayAndLoops);
 
-        static BirClassDefinition Normalized(BirClassDefinition definition)
+        static void NormalizeDisplayAndLoops(BirGraphValue graph)
         {
-            var copy = (BirClassDefinition)definition.DeepClone();
-            var empty = System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
             var targets = new Dictionary<string, string>(StringComparer.Ordinal);
-            int next = 0;
-            foreach (var method in copy.Methods.OrEmpty()) Visit(method, empty);
-            return copy;
+            var next = 0;
+            Walk(graph);
 
-            void Visit(BirGraphValue node, System.Collections.Immutable.ImmutableDictionary<string, string> scope)
+            void Walk(BirGraphValue node)
             {
                 if (node == null || node is IBirExecutablePayload) return;
-                if (node is IBirTypeDeclaration or BirClosureDefinition) scope = empty;
-                string Read(string name) => scope.GetValueOrDefault(name) ?? "free:" + name;
                 string Target(string label) => targets[label] = "loop:" + next++;
                 switch (node)
                 {
-                    case BirForIn { Label.HasValue: true } loop: loop.Label = Target(loop.Label.Value); break;
-                    case BirForArray { Label.HasValue: true } loop: loop.Label = Target(loop.Label.Value); break;
+                    case BirForIn loop:
+                        loop.Var = default;
+                        if (loop.Label.HasValue) loop.Label = Target(loop.Label.Value);
+                        break;
+                    case BirForArray loop:
+                        loop.Var = default;
+                        if (loop.Label.HasValue) loop.Label = Target(loop.Label.Value);
+                        break;
+                    case BirFor loop: loop.Var = default; break;
+                    case BirForRange loop: loop.Var = default; break;
+                    case BirCatch handler: handler.Var = default; break;
+                    case BirVariable local: local.Name = default; break;
+                    case BirInlineCapture capture: capture.Name = default; break;
                     case BirBreak { Label.HasValue: true } jump when targets.TryGetValue(jump.Label.Value, out var id): jump.Label = id; break;
                     case BirContinue { Label.HasValue: true } jump when targets.TryGetValue(jump.Label.Value, out var id): jump.Label = id; break;
-                    case BirLocal { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
-                    case BirSetLocal { Name.HasValue: true } n: n.Name = Read(n.Name.Value); break;
-                    case BirInlineCapture { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
-                    case BirCaptureDescriptor { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                 }
-
-                // The cursor is in scope after its initializer, including in
-                // hasNext and next. Only the body binds the element.
-                node.VisitSourceChildren(child => {
-                    Visit(child.Value, scope);
-                    if (node is BirForIn && child.Value is BirVariable cursor)
-                    {
-                        var slot = "slot:" + next++;
-                        scope = scope.SetItem(cursor.Name.Value, slot);
-                        cursor.Name = slot;
-                    }
-                }, region => {
-                    var current = scope;
-                    string Bind(string name)
-                    {
-                        var slot = "slot:" + next++;
-                        current = current.SetItem(name, slot);
-                        return slot;
-                    }
-                    node.VisitSourceParameters((name, _) => current = current.Remove(name));
-                    switch (node)
-                    {
-                        case BirForArray { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
-                        case BirForIn { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
-                        case BirCatch { Var.HasValue: true } n: n.Var = Bind(n.Var.Value); break;
-                    }
-                    foreach (var statement in region.Statements)
-                    {
-                        Visit((BirGraphValue)statement, current);
-                        if (statement is BirVariable { Name.HasValue: true } local) local.Name = Bind(local.Name.Value);
-                    }
-                    if (region.Result is { } result) Visit(result.Value, current);
-                });
+                node.VisitChildren(Walk);
             }
         }
     }

@@ -14,6 +14,11 @@ static partial class SuspendColdLowering
             BirLambdaParameter parameter => parameter.Name.OrDefault(),
             _ => throw new InvalidOperationException("Not a suspend parameter"),
         };
+        internal BirLocalBinding Binding => declaration switch {
+            BirParameter parameter => parameter.Binding.Value,
+            BirLambdaParameter parameter => parameter.Binding.Value,
+            _ => throw new InvalidOperationException("Not a suspend parameter"),
+        };
         internal TypeNode DeclarationType => declaration switch {
             BirParameter parameter => parameter.Type.OrDefault(),
             BirLambdaParameter parameter => parameter.Type.OrDefault(),
@@ -58,8 +63,9 @@ static partial class SuspendColdLowering
         readonly bool _memberAbstract, _memberOverride, _memberVirtual;
         readonly bool _isLambda, _restrictedBase;
         readonly int _arity;
-        readonly List<(string name, TypeNode type)> _captures;
-        readonly string _capturedOuterName, _smType, _coldName;
+        readonly List<(BirLocalBinding binding, string name, TypeNode type)> _captures;
+        readonly BirLocalBinding _capturedOuter;
+        readonly string _smType, _coldName;
         readonly bool _resultNullable;
         readonly TypeNode _resultNullableGeneric;
         readonly SourceParameter[] _params;
@@ -70,11 +76,14 @@ static partial class SuspendColdLowering
         readonly OptionalField<TypeNode> _companionReceiver;
         readonly OptionalField<string> _companionSourceName, _companionMemberKind;
         readonly string _declarationId, _declarationSourceName, _explicitClrName;
-        // Keys are lexical spill slots, not physical field candidates. The
-        // owning lowering allocates the declaration when a slot becomes storage.
-        readonly Dictionary<string, BirFieldDeclaration> _fields = new(StringComparer.Ordinal);
+        // Source bindings select their exact spill declaration. Machinery fields
+        // are used by their declaration object, not a second name-based map.
+        readonly Dictionary<BirLocalBinding, BirFieldDeclaration> _spills = new(ReferenceEqualityComparer.Instance);
+        readonly HashSet<string> _allocatedFieldNames = new(StringComparer.Ordinal);
         readonly List<BirFieldDeclaration> _fieldDecls = new();
-        readonly Dictionary<string, TypeNode> _localTypes = new(StringComparer.Ordinal);
+        readonly Dictionary<BirLocalBinding, TypeNode> _localTypes = new(ReferenceEqualityComparer.Instance);
+        readonly BirLocalBinding _resumeState = new(), _resumeResult = new(), _suspending = new(), _coldCompletion = new();
+        BirFieldDeclaration _stateField, _receiverField;
         readonly List<BirFunctionDeclaration> _awaitResumeMethods = new();
         readonly List<SourceMethodProjection> _methodProjections = new();
         // Authored SM-self occurrences are distinct from source `this`. Provenance
@@ -147,8 +156,8 @@ static partial class SuspendColdLowering
                 var captures = _lambda.Captures.OrEmpty();
                 var outer = captures.Where(capture => capture.Outer.OrDefault()).ToArray();
                 if (outer.Length > 1) throw new NotSupportedException($"suspend lambda '{_smType}' has multiple enclosing-receiver captures");
-                _capturedOuterName = outer.FirstOrDefault()?.Name.OrDefault();
-                _captures = captures.Select(capture => (capture.Name.OrDefault(), capture.Type.OrDefault())).ToList();
+                _capturedOuter = outer.FirstOrDefault()?.Binding.OrDefault();
+                _captures = captures.Select(capture => (capture.Binding.Value, capture.Name.OrDefault(), capture.Type.OrDefault())).ToList();
                 _params = _lambda.Params.OrEmpty().Select(parameter => new SourceParameter(parameter)).ToArray();
                 _resultNullable = _lambda.SuspendRet.OrDefault() is TypeNode.Nullable;
                 _resultType = ResultStorageTypeSource(_lambda.SuspendRet.OrDefault()) ?? VoidTn;
@@ -168,7 +177,6 @@ static partial class SuspendColdLowering
         TypeNode ResultStorageTypeSource(TypeNode type) => type is TypeNode.Nullable nullable
             && !(nullable.Of is TypeNode.Fqn value && _isValueFqn(value)) ? nullable.Of : type;
         int NextLabel() => ++_label;
-        bool IsExactOuterStorage(string name) => _isMember && name == ThisField || _isLambda && name == _capturedOuterName;
         bool IsEntryPoint => !_isLambda && _m.EntryPoint.OrDefault();
         // A private body entry is only called from the suspend forwarding chain.
         // It is not a second Kotlin declaration with a public Task surface.

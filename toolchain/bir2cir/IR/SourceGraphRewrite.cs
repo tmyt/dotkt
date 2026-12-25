@@ -10,56 +10,44 @@ using DotKt.Cir;
 static partial class SourceGraphRewrite
 {
     internal static BirGraphValue Rewrite(BirGraphValue root,
-        Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, BirGraphValue> rewrite)
+        Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, BirGraphValue> rewrite)
     {
         ArgumentNullException.ThrowIfNull(rewrite);
-        return Walk(root, ImmutableDictionary.Create<string, TypeNode>(StringComparer.Ordinal));
+        var result = root;
+        Walk(new BirGraphSlot(() => result, next => result = next), ImmutableDictionary<BirLocalBinding, TypeNode>.Empty);
+        return result;
 
-        BirGraphValue Walk(BirGraphValue node, ImmutableDictionary<string, TypeNode> scope)
+        ImmutableDictionary<BirLocalBinding, TypeNode> Walk(BirGraphSlot slot, ImmutableDictionary<BirLocalBinding, TypeNode> scope)
         {
-            if (node == null || node is IBirExecutablePayload) return node;
-            var childScope = scope;
-            node.VisitSourceParameters((name, type) => childScope = childScope.SetItem(name, type));
-            node.VisitSourceChildren(slot => {
-                slot.Replace(Walk(slot.Value, childScope));
-                if (node is BirForIn && slot.Value is BirVariable cursor)
-                    childScope = childScope.SetItem(cursor.Name.Value, cursor.Type.Value);
-            }, region => {
-                var current = childScope;
-                if (node is BirForIn { Var.HasValue: true, Elem.HasValue: true } loop)
-                    current = current.SetItem(loop.Var.Value, loop.Elem.Value);
-                var statements = region.Statements;
-                for (var index = 0; index < statements.Length; index++)
-                {
-                    statements[index] = (IBirStatement)Walk((BirGraphValue)statements[index], current);
-                    if (statements[index] is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                        current = current.SetItem(variable.Name.Value, variable.Type.Value);
-                }
-                if (region.Result is { } result) result.Replace(Walk(result.Value, current));
-            });
-            return rewrite(node, scope);
+            var node = slot.Value;
+            if (node == null || node is IBirExecutablePayload) return scope;
+            var outgoing = VisitChildren(node, scope, Walk, parameterFact: type => type);
+            var rewritten = rewrite(node, scope);
+            slot.Replace(rewritten);
+            return rewritten is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable
+                ? outgoing.SetItem(variable.Binding.Value, variable.Type.Value)
+                : outgoing;
         }
     }
 
     // The same environment for an in-place walk that keeps its own fact per
     // declaration. The visitor returns the environment of the next statement. `enter` adds the facts of the
     // parameters that `node` declares. A typed visitor can bind them directly via parameterFact.
-    internal static ImmutableDictionary<string, T> VisitChildren<T>(BirGraphValue node, ImmutableDictionary<string, T> scope,
-        Func<BirGraphSlot, ImmutableDictionary<string, T>, ImmutableDictionary<string, T>> visit,
-        Func<BirGraphValue, ImmutableDictionary<string, T>, ImmutableDictionary<string, T>> enter = null,
+    internal static ImmutableDictionary<BirLocalBinding, T> VisitChildren<T>(BirGraphValue node, ImmutableDictionary<BirLocalBinding, T> scope,
+        Func<BirGraphSlot, ImmutableDictionary<BirLocalBinding, T>, ImmutableDictionary<BirLocalBinding, T>> visit,
+        Func<BirGraphValue, ImmutableDictionary<BirLocalBinding, T>, ImmutableDictionary<BirLocalBinding, T>> enter = null,
         Func<TypeNode, T> parameterFact = null,
-        Action<BirGraphValue, ImmutableDictionary<string, T>> argument = null)
+        Action<BirGraphValue, ImmutableDictionary<BirLocalBinding, T>> argument = null)
     {
         var outer = scope;
-        ImmutableDictionary<string, T> Bind(ImmutableDictionary<string, T> current, string name, TypeNode type)
-            => name == null ? current : parameterFact == null || type == null
-                ? current.Remove(name) : current.SetItem(name, parameterFact(type));
+        ImmutableDictionary<BirLocalBinding, T> Bind(ImmutableDictionary<BirLocalBinding, T> current, BirLocalBinding binding, TypeNode type)
+            => binding == null || parameterFact == null || type == null ? current : current.SetItem(binding, parameterFact(type));
 
         // Lambda construction operands belong to the caller. Only the body sees the parameters.
         var lambda = node is BirInlineLambda or BirNewSuspendLambda;
-        ImmutableDictionary<string, T> Parameters(ImmutableDictionary<string, T> current)
+        ImmutableDictionary<BirLocalBinding, T> Parameters(ImmutableDictionary<BirLocalBinding, T> current)
         {
-            node.VisitSourceParameters((name, type) => current = Bind(current, name, type));
+            node.VisitSourceParameterBindings((binding, type) => current = Bind(current, binding, type));
             return enter == null ? current : enter(node, current);
         }
         if (!lambda) scope = Parameters(scope);
@@ -72,13 +60,20 @@ static partial class SourceGraphRewrite
         }, region => {
             if (prologue != null && ReferenceEquals(region.Statements, prologue)) return;
             var body = node switch {
-                BirForIn loop => Bind(scope, loop.Var.OrDefault(), loop.Elem.OrDefault()),
-                BirForArray loop => Bind(scope, loop.Var.OrDefault(), loop.Elem.OrDefault()),
-                BirFor loop => Bind(scope, loop.Var.OrDefault(), null),
-                BirForRange loop => Bind(scope, loop.Var.OrDefault(), null),
-                BirCatch handler => Bind(scope, handler.Var.OrDefault(), handler.ExcType.OrDefault()),
+                BirForIn loop => Bind(scope, loop.Binding.OrDefault(), loop.Elem.OrDefault()),
+                BirForArray loop => Bind(scope, loop.Binding.OrDefault(), loop.Elem.OrDefault()),
+                BirCatch handler => Bind(scope, handler.Binding.OrDefault(), handler.ExcType.OrDefault()),
                 _ => lambda ? Parameters(scope) : scope,
             };
+            // Only a materialized body owns capture formals. Free captures
+            // still address the original declaration in the enclosing map.
+            if (node is BirInlineLambda inline)
+                foreach (var capture in inline.Captures.OrEmpty())
+                    if (capture.Mode.OrDefault() == "binding")
+                        body = Bind(body, capture.Binding.OrDefault(), capture.Type.OrDefault());
+            if (node is BirNewSuspendLambda suspend)
+                foreach (var capture in suspend.Captures.OrEmpty())
+                    body = Bind(body, capture.Binding.OrDefault(), capture.Type.OrDefault());
             var current = Statements(region.Statements, body);
             if (region.Result is { } result) current = visit(result, current);
             // A Kotlin composite is an ordered expression sequence, not a scope.
@@ -87,7 +82,7 @@ static partial class SourceGraphRewrite
         return node is BirConstructor or BirFunctionDeclaration or BirInheritedClassMethod or BirClosureDefinition or BirForIn
             ? outer : scope;
 
-        ImmutableDictionary<string, T> Statements(IBirStatement[] statements, ImmutableDictionary<string, T> current)
+        ImmutableDictionary<BirLocalBinding, T> Statements(IBirStatement[] statements, ImmutableDictionary<BirLocalBinding, T> current)
         {
             for (var index = 0; index < statements.Length; index++)
             {
@@ -103,7 +98,7 @@ static partial class SourceGraphRewrite
     // declaration that was not there belongs to code the pass has copied or created since, so its `owner`, the node
     // that holds it, is read then. The original of a copy never answers for the copy.
     //
-    // A local function borrows the variables it captures as parameters with names of their own. An assignment to such
+    // A local function borrows the variables it captures as parameters with bindings of their own. An assignment to such
     // a parameter assigns the location that each call passes for it, through any number of functions. Once it is
     // lowered, the parameter is an ordinary one by reference.
     internal sealed class LocalWrites(IReadOnlyList<BirGraphValue> roots)
@@ -118,6 +113,9 @@ static partial class SourceGraphRewrite
         readonly Dictionary<string, BirFunctionDeclaration> borrowers = new(StringComparer.Ordinal);
         readonly Dictionary<BirGraphValue, List<BirGraphValue>> lenders = new(ReferenceEqualityComparer.Instance);
         readonly HashSet<object> followed = new(ReferenceEqualityComparer.Instance);
+        // Evaluation-plan IDs select operands, not local binders. Keep this
+        // transient scope separate, including when its address aliases a local.
+        readonly Dictionary<string, BirGraphValue> planLocations = new(StringComparer.Ordinal);
 
         internal bool Assigns(BirVariable declaration, BirGraphValue owner)
         {
@@ -148,8 +146,10 @@ static partial class SourceGraphRewrite
         void Read(BirGraphValue node, Dictionary<string, BirFunctionDeclaration> lexical)
         {
             locals = lexical;
-            VisitChildren(node, ImmutableDictionary.Create<string, BirGraphValue>(
-                StringComparer.Ordinal, ReferenceEqualityComparer.Instance), Visit, Borrowed);
+            planLocations.Clear();
+            Visit(new BirGraphSlot(() => node, replacement => node = replacement),
+                ImmutableDictionary.Create<BirLocalBinding, BirGraphValue>(
+                    ReferenceEqualityComparer.Instance, ReferenceEqualityComparer.Instance));
         }
 
         static bool IsReference(BirGraphValue declaration) => declaration switch {
@@ -160,33 +160,31 @@ static partial class SourceGraphRewrite
 
         static bool IsBorrowed(BirParameter parameter) => IsReference(parameter) || LocalFunctionLowering.IsBorrowedCapture(parameter);
 
-        // A call plan binds an address ahead of the call, which then reads the binding by its ID. The address is that
-        // of a local, or a reference that is passed on.
-        static string BindingKey(string id) => "\0" + id;
-
-        static ImmutableDictionary<string, BirGraphValue> Borrowed(BirGraphValue node, ImmutableDictionary<string, BirGraphValue> scope)
+        static ImmutableDictionary<BirLocalBinding, BirGraphValue> Borrowed(BirGraphValue node,
+            ImmutableDictionary<BirLocalBinding, BirGraphValue> scope)
         {
             if (node is BirFunctionDeclaration method)
                 foreach (var parameter in method.Params.OrEmpty())
-                    if (parameter.Name.HasValue && IsBorrowed(parameter))
-                        scope = scope.SetItem(parameter.Name.Value, parameter);
+                    if (parameter.Binding.HasValue && IsBorrowed(parameter))
+                        scope = scope.SetItem(parameter.Binding.Value, parameter);
             return scope;
         }
 
-        static BirGraphValue Location(object expression, ImmutableDictionary<string, BirGraphValue> scope) => expression switch {
-            BirLocal { Name.HasValue: true } local => scope.GetValueOrDefault(local.Name.Value),
-            BirBindingReference { Id.HasValue: true } binding => scope.GetValueOrDefault(BindingKey(binding.Id.Value)),
+        BirGraphValue Location(object expression, ImmutableDictionary<BirLocalBinding, BirGraphValue> scope) => expression switch {
+            BirLocal { Binding.HasValue: true } local => scope.GetValueOrDefault(local.Binding.Value),
+            BirBindingReference { Id.HasValue: true } binding => planLocations.GetValueOrDefault(binding.Id.Value),
             BirByRefOf reference => Location(reference.Inner.OrDefault(), scope),
             BirByRefLoad load => Location(load.Ptr.Value, scope),
             _ => null,
         };
 
-        ImmutableDictionary<string, BirGraphValue> Visit(BirGraphSlot slot, ImmutableDictionary<string, BirGraphValue> scope)
+        ImmutableDictionary<BirLocalBinding, BirGraphValue> Visit(BirGraphSlot slot,
+            ImmutableDictionary<BirLocalBinding, BirGraphValue> scope)
         {
             var node = slot.Value;
             if (node is null or IBirExecutablePayload) return scope;
-            if (node is BirSetLocal { Name.HasValue: true } write
-                && scope.GetValueOrDefault(write.Name.Value) is { } slotDeclaration)
+            if (node is BirSetLocal { Binding.HasValue: true } write
+                && scope.GetValueOrDefault(write.Binding.Value) is { } slotDeclaration)
             {
                 if (slotDeclaration is BirParameter parameter && IsBorrowed(parameter) && !IsReference(parameter))
                     WriteThrough(parameter);
@@ -196,17 +194,18 @@ static partial class SourceGraphRewrite
             if (node is BirByRefLoad read) followed.Add(read.Ptr.Value);
             if (node is BirByRefOf address && followed.Contains(address)) followed.Add(address.Inner.OrDefault());
             // The readers of a bound address decide. Without a plan that tracks them, something can assign through it.
-            if (node is BirCallBinding { Id.HasValue: true } binding)
+            var binding = node as BirCallBinding;
+            var bindingId = binding?.Id.OrDefault();
+            BirGraphValue addressLocation = null;
+            if (bindingId != null)
             {
-                var key = BindingKey(binding.Id.Value);
                 var value = binding.Expr.OrDefault();
                 if (Location(value, scope) is { } location && (binding.Kind.OrDefault() == "address"
                     || value is BirBindingReference || value is BirLocal && IsReference(location)))
                 {
-                    scope = scope.SetItem(key, location);
+                    addressLocation = location;
                     followed.Add(value);
                 }
-                else scope = scope.Remove(key);
             }
             // A local that holds a reference stands for the location like a borrowed parameter.
             if (node is BirVariable { Init.HasValue: true } holder && IsReference(holder))
@@ -217,23 +216,31 @@ static partial class SourceGraphRewrite
             // Any use of an address that is not followed can keep it, so something else can assign through it.
             if (!followed.Contains(node) && (node is BirByRefOf or BirBindingReference
                 || node is BirLocal && IsReference(Location(node, scope)))) WriteThrough(Location(node, scope));
-            var incoming = scope;
+            var ownedPlan = node switch {
+                BirCallEvaluation plan => plan.Bindings.OrDefault(),
+                BirConstructor constructor => constructor.DelegationBindings.OrDefault(),
+                _ => null,
+            };
+            var priorPlan = ownedPlan?.Where(item => item.Id.HasValue)
+                .Select(item => (Id: item.Id.Value, Previous: planLocations.GetValueOrDefault(item.Id.Value))).ToArray();
             scope = VisitChildren(node, scope, Visit, Borrowed, argument: ArgumentVisitor(node));
-            if (node is BirCallEvaluation plan)
-                foreach (var item in plan.Bindings.OrEmpty())
-                    if (item.Id.HasValue)
-                    {
-                        var key = BindingKey(item.Id.Value);
-                        scope = incoming.TryGetValue(key, out var prior) ? scope.SetItem(key, prior) : scope.Remove(key);
-                    }
-            if (node is not BirVariable { Name.HasValue: true } variable) return scope;
+            if (priorPlan != null)
+                foreach (var (id, previous) in priorPlan) SetPlanLocation(id, previous);
+            if (bindingId != null) SetPlanLocation(bindingId, addressLocation);
+            if (node is not BirVariable { Binding.HasValue: true } variable) return scope;
             declared.Add(variable);
-            return scope.SetItem(variable.Name.Value, variable);
+            return scope.SetItem(variable.Binding.Value, variable);
+        }
+
+        void SetPlanLocation(string id, BirGraphValue location)
+        {
+            if (location == null) planLocations.Remove(id);
+            else planLocations[id] = location;
         }
 
         // Resolve each argument at its evaluation point: a preceding composite may introduce the location.
         // A callee can assign a local that it receives by reference. Use its body when the module defines it.
-        Action<BirGraphValue, ImmutableDictionary<string, BirGraphValue>> ArgumentVisitor(BirGraphValue node)
+        Action<BirGraphValue, ImmutableDictionary<BirLocalBinding, BirGraphValue>> ArgumentVisitor(BirGraphValue node)
         {
             var lexical = node is BirCallLocal;
             var id = node switch {

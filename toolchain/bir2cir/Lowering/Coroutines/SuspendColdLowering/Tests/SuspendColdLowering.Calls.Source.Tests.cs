@@ -153,7 +153,7 @@ static partial class SuspendColdLowering
             Slot(configureAwait), configuredChain);
         var awaitMarker = new BirCallInstance { Target = BirInstanceTarget.Await(task, protocol.Encode(), new TypeNode.Tv("type", 0)), Method = "await", SuspendCall = true,
             Sty = integer, Ret = integer,
-            Recv = new BirLocal { Name = "task", Sty = task }, Args = new IBirExpression[] {
+            Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = task }, Args = new IBirExpression[] {
                 new BirCallStatic { Method = "captureContext", Target = BirStaticTarget.Kotlin("capture-context"), SuspendCall = true,
                     Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },
             } };

@@ -8,9 +8,9 @@ sealed partial class InlineExpansion
         List<IBirStatement> prefixStatements, string semanticOwner)
     {
         if (functionType is not TypeNode.Fn function) return InlineMaterialization.Refused("MC:funcType-not-fn");
+        carrier = ExecutableLocalBindings.Instantiate(carrier);
         var work = new BirValueBlock {
-            Stmts = carrier.Body.OrEmpty().Select(value => (IBirStatement)((BirGraphValue)value).DeepClone()).ToArray(),
-            Result = carrier.Result.HasValue ? OptionalField<IBirExpression>.Of(Copy(carrier.Result.Value)) : default,
+            Stmts = carrier.Body.OrEmpty(), Result = carrier.Result,
         };
         LexicalDeclarationIds.Freshen(work);
         if (HasNodeNonClosure(work, "return") || HasNodeNonClosure(work, "returnExpr"))
@@ -23,56 +23,57 @@ sealed partial class InlineExpansion
         if (HasUnmaterializableNested(invoke)) return InlineMaterialization.Refused("MC:unmaterializable-nested");
         var fields = new List<BirCaptureDescriptor>();
         var values = new List<IBirExpression>();
-        var captureNames = new HashSet<string>(StringComparer.Ordinal);
+        var captureBindings = new HashSet<BirLocalBinding>();
+        var fieldNames = new HashSet<string>(StringComparer.Ordinal);
         BirCaptureDescriptor outer = null;
         foreach (var capture in carrier.Captures.OrEmpty())
         {
-            if (!capture.Name.HasValue || !capture.Type.HasValue) return InlineMaterialization.Refused("MC:capture-no-name-type");
-            var name = capture.Name.Value;
-            var field = new BirCaptureDescriptor { Name = name, Type = capture.Type };
+            if (!capture.Type.HasValue) return InlineMaterialization.Refused("MC:capture-no-type");
+            var field = new BirCaptureDescriptor {
+                Name = CaptureFieldName(fieldNames, capture.Name.OrDefault() ?? (DispatchCapture(capture) ? "__outer" : "capture")),
+                Type = capture.Type,
+            };
             fields.Add(field);
-            if (capture.Outer.OrDefault())
+            if (DispatchCapture(capture))
                 outer = field;
             else
-                captureNames.Add(name);
+                captureBindings.Add(capture.Binding.Value);
             values.Add(Copy(capture.Value.Value));
         }
         if (outer == null && HasThisOutsideSynthClass(invoke)) return InlineMaterialization.Refused("MC:this-outside-synthclass");
-        var boxed = new HashSet<string>(StringComparer.Ordinal);
-        CollectWrittenCaptures(invoke, captureNames, boxed);
-        var declaredCells = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        var declaredCaptures = new Dictionary<string, BirInlineCapture>(StringComparer.Ordinal);
+        var boxed = new HashSet<BirLocalBinding>();
+        CollectWrittenCaptures(invoke, captureBindings, boxed);
+        var declaredCells = new Dictionary<BirLocalBinding, BirInlineCapture>();
         foreach (var capture in carrier.Captures.OrEmpty())
-            if (capture.Name.HasValue && captureNames.Contains(capture.Name.Value) && capture.SharedCellType.HasValue)
+            if (!DispatchCapture(capture) && capture.SharedCellType.HasValue)
             {
-                declaredCells.Add(capture.Name.Value, capture.SharedCellType.Value);
-                declaredCaptures.Add(capture.Name.Value, capture);
-                boxed.Add(capture.Name.Value);
+                declaredCells.Add(capture.Binding.Value, capture);
+                boxed.Add(capture.Binding.Value);
             }
-        foreach (var field in fields)
-            if (boxed.Contains(field.Name.Value) && !declaredCells.ContainsKey(field.Name.Value) && CaptureTypeHasTv(field.Type.Value))
-                return InlineMaterialization.Refused("MC:boxed-cap-has-tv");
-        var plain = fields.Where(field => !ReferenceEquals(field, outer) && !boxed.Contains(field.Name.Value))
-            .ToDictionary(field => field.Name.Value, StringComparer.Ordinal);
-        invoke = (BirValueBlock)RewriteCapturesToFields(invoke, plain, outer, className);
-        if (boxed.Count != 0)
+        var plain = new Dictionary<BirLocalBinding, BirCaptureDescriptor>();
+        var storage = new Dictionary<BirLocalBinding, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, LocalFieldDefinitions.SharedCellStorage Value)>();
+        for (var index = 0; index < fields.Count; index++)
         {
-            var storage = new Dictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, LocalFieldDefinitions.SharedCellStorage Value)>(StringComparer.Ordinal);
-            for (var index = 0; index < fields.Count; index++)
+            var field = fields[index];
+            var capture = carrier.Captures.Value[index];
+            if (DispatchCapture(capture)) continue;
+            var binding = capture.Binding.Value;
+            if (!boxed.Contains(binding))
             {
-                var field = fields[index];
-                var name = field.Name.Value;
-                if (!boxed.Contains(name)) continue;
-                var element = field.Type.Value;
-                var supplied = declaredCells.TryGetValue(name, out var declaredCell);
-                var cell = supplied ? declaredCell : new TypeNode.Fqn(RefCellNameFor(element));
-                field.Type = cell;
-                storage[name] = (field, cell, element, RequestBox(supplied ? declaredCaptures[name] : null,
-                    values[index], field, cell, element));
+                plain.Add(binding, field);
+                continue;
             }
-            invoke = (BirValueBlock)RewriteBoxedCaptureInCarrier(invoke, storage, className);
+            var element = field.Type.Value;
+            var declared = declaredCells.GetValueOrDefault(binding);
+            if (declared == null && CaptureTypeHasTv(element)) return InlineMaterialization.Refused("MC:boxed-cap-has-tv");
+            var cell = declared?.SharedCellType.OrDefault() ?? new TypeNode.Fqn(RefCellNameFor(element));
+            field.Type = cell;
+            storage.Add(binding, (field, cell, element, RequestBox(declared, values[index], field, cell, element)));
         }
-        var allowed = InlineLambdaParamNames(carrier);
+        invoke = (BirValueBlock)RewriteCapturesToFields(invoke, plain, outer, className);
+        if (storage.Count != 0)
+            invoke = (BirValueBlock)RewriteBoxedCaptureInCarrier(invoke, storage, className);
+        var allowed = InlineLambdaParameters(carrier);
         CollectDeclaredLocals(invoke, allowed);
         if (HasStrayLocal(invoke, allowed)) return InlineMaterialization.Refused("MC:stray-local");
 
@@ -118,9 +119,17 @@ sealed partial class InlineExpansion
             FuncType = function, SynthClass = synthetic,
         };
         if (typeArguments.Count != 0) closure.TypeArgs = typeArguments.ToArray();
-        var temporary = "__inlmat" + identity;
-        prefixStatements.Add(new BirVariable { Name = temporary, Type = function, Init = OptionalField<IBirExpression>.Of(closure) });
-        return InlineMaterialization.Success(temporary);
+        var temporary = Spliced(new BirVariable { Name = "__inlmat" + identity, Type = function,
+            Init = OptionalField<IBirExpression>.Of(closure) });
+        prefixStatements.Add(temporary);
+        return InlineMaterialization.Success(temporary.Binding.Value);
+    }
+
+    static string CaptureFieldName(HashSet<string> emitted, string stem)
+    {
+        var candidate = stem;
+        for (var suffix = 1; !emitted.Add(candidate); suffix++) candidate = stem + "$" + suffix;
+        return candidate;
     }
 
     static BirValueBlock CarrierInvokeBody(BirValueBlock work, TypeNode returnType)
@@ -144,9 +153,9 @@ sealed partial class InlineExpansion
         }, field);
 
     static BirGraphValue RewriteCapturesToFields(BirGraphValue node,
-        IReadOnlyDictionary<string, BirCaptureDescriptor> captures, BirCaptureDescriptor outer, string owner)
+        IReadOnlyDictionary<BirLocalBinding, BirCaptureDescriptor> captures, BirCaptureDescriptor outer, string owner)
     {
-        if (node is BirLocal local && local.Name.HasValue && captures.TryGetValue(local.Name.Value, out var field))
+        if (node is BirLocal { Binding.HasValue: true } local && captures.TryGetValue(local.Binding.Value, out var field))
             return ReadCapture(field, owner);
         if (outer != null && node is BirThis) return ReadCapture(outer, owner);
         VisitCaptureOperands(node, slot => slot.Replace(RewriteCapturesToFields(slot.Value, captures, outer, owner)));

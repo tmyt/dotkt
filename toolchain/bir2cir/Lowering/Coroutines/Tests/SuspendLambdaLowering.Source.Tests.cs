@@ -21,16 +21,20 @@ static partial class SuspendLambdaLowering
         var function = new TypeNode.Fn(true, b, Array.Empty<TypeNode>());
         void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Typed suspend lambdas: " + message); }
-        BirNewSuspendLambda Lambda(string capture, IBirExpression value, params IBirStatement[] body) => new() {
-            Arity = 0, Captures = new[] { new BirCaptureDescriptor { Name = capture, Type = b } },
+        BirNewSuspendLambda Lambda(string capture, BirLocalBinding binding, IBirExpression value, params IBirStatement[] body) => new() {
+            Arity = 0, Captures = new[] { new BirCaptureDescriptor { Name = capture, Binding = binding, Type = b } },
             CapValues = new[] { value }, Params = Array.Empty<BirLambdaParameter>(), SuspendRet = b, FuncType = function,
             TypeParams = new[] { new BirTypeParameter { Name = "B" } }, TypeArgs = new TypeNode[] { b }, Body = body,
         };
-        var nested = Lambda("nested", new BirLocal { Name = "cap", Sty = b }, new BirReturn { Value = new BirLocal { Name = "nested" } });
-        var outer = Lambda("cap", new BirLocal { Name = "value", Sty = b }, new BirExpressionStatement { Expr = nested },
-            new BirReturn { Value = new BirLocal { Name = "cap" } });
+        var sourceParameter = new BirParameter { Name = "value", Type = b };
+        var outerBinding = new BirLocalBinding();
+        var nestedBinding = new BirLocalBinding();
+        var nested = Lambda("nested", nestedBinding, new BirLocal { Binding = outerBinding, Sty = b },
+            new BirReturn { Value = new BirLocal { Binding = nestedBinding } });
+        var outer = Lambda("cap", outerBinding, new BirLocal { Binding = sourceParameter.Binding, Sty = b },
+            new BirExpressionStatement { Expr = nested }, new BirReturn { Value = new BirLocal { Binding = outerBinding } });
         var source = new BirFunctionDeclaration { Name = "make", Static = false, Ret = function,
-            Params = new[] { new BirParameter { Name = "value", Type = b } }, Body = new IBirStatement[] { new BirReturn { Value = outer } } };
+            Params = new[] { sourceParameter }, Body = new IBirStatement[] { new BirReturn { Value = outer } } };
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class", TypeParams = new[] {
             new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" },
         }, Methods = new[] { source } };
@@ -50,7 +54,8 @@ static partial class SuspendLambdaLowering
             && applied.Args[0] is TypeNode.Tv { Scope: "type", I: 0 } && applied.Args[1] is TypeNode.Tv { Scope: "type", I: 1 }
             && construction.LocalCtorIndex is { HasValue: true, Value: 0 }
             && file.Types.Value[2].Name.Value == applied.Name && file.Types.Value[2].Ctors.OrEmpty().Length == 1
-            && construction.Args.Value.Length == 2 && construction.Args.Value[0] is BirLocal { Name.Value: "value" }
+            && construction.Args.Value.Length == 2 && construction.Args.Value[0] is BirLocal readParameter
+            && readParameter.Binding.Value == sourceParameter.Binding.Value
             && construction.ArgTypes.Value[0] == b,
             "complete owner prefix or exact construction values/signature changed");
         Require(outer.Body.Value.Length == 0 && nested.Body.Value.Length == 0
@@ -63,12 +68,13 @@ static partial class SuspendLambdaLowering
         // bounds still mention M. Complete that dependency before remapping the
         // declaration; caller-owned construction facts must not be rebound twice.
         var parameter = new BirLambdaParameter { Name = "p", Type = new TypeNode.Tv("method", 0) };
-        var captureValue = new BirLocal { Name = "callerValue", Sty = new TypeNode.Tv("method", 1) };
+        var captureValue = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("method", 1) };
         var donor = new BirNewSuspendLambda { Arity = 1, TypeFrame = "dense",
             _suspendDeclarationTypeArgs = new TypeNode[] { new TypeNode.Tv("method", 7) },
             TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
             TypeParams = new[] { new BirTypeParameter { Name = "DonorN" } },
-            Params = new[] { parameter }, Captures = new[] { new BirCaptureDescriptor { Name = "captured", Type = new TypeNode.Tv("method", 0) } },
+            Params = new[] { parameter }, Captures = new[] { new BirCaptureDescriptor {
+                Name = "captured", Binding = new BirLocalBinding(), Type = new TypeNode.Tv("method", 0) } },
             CapValues = new IBirExpression[] { captureValue }, SuspendRet = new TypeNode.Tv("method", 0),
             FuncType = new TypeNode.Fn(true, new TypeNode.Tv("method", 1), new TypeNode[] { new TypeNode.Tv("method", 1) }),
             Sty = new TypeNode.Fqn("caller.Stamp"), Body = Array.Empty<IBirStatement>() };
@@ -91,11 +97,12 @@ static partial class SuspendLambdaLowering
         var nestedParameter = new BirLambdaParameter { Name = "own", Type = new TypeNode.Tv("type", 0) };
         var nestedDeclaration = new BirNewSuspendLambda { Arity = 1, TypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0) },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Params = new[] { nestedParameter }, CapValues = new IBirExpression[] { new BirLocal { Name = "v", Sty = new TypeNode.Tv("type", 0) } },
-            Captures = new[] { new BirCaptureDescriptor { Name = "v", Type = new TypeNode.Tv("type", 0) } },
+            Params = new[] { nestedParameter }, CapValues = new IBirExpression[] {
+                new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("type", 0) } },
+            Captures = new[] { new BirCaptureDescriptor { Name = "v", Binding = new BirLocalBinding(), Type = new TypeNode.Tv("type", 0) } },
             SuspendRet = new TypeNode.Tv("type", 0),
             FuncType = new TypeNode.Fn(true, new TypeNode.Tv("type", 0), new TypeNode[] { new TypeNode.Tv("type", 0) }),
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "own" } } } };
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = nestedParameter.Binding } } } };
         var read = new BirCallStatic { Ret = new TypeNode.Tv("type", 0),
             Sig = new TypeNode[] { new TypeNode.Tv("type", 0) }, Args = new IBirExpression[] { nestedDeclaration } };
         TypedExecutableFrames.SubstituteInPlace(read, Array.Empty<TypeNode>(), 0, new TypeNode[] { integer });
@@ -109,9 +116,9 @@ static partial class SuspendLambdaLowering
         var enclosingSlot = new TypeNode.Tv("type", 1);
         var importedSlot = new TypeNode.Tv("method", 0);
         var denseParameter = new BirLambdaParameter { Name = "value", Type = denseSlot };
-        var denseCapture = new BirCaptureDescriptor { Name = "captured", Type = denseSlot };
-        var denseValue = new BirLocal { Name = "outer", Sty = enclosingSlot };
-        var denseRead = new BirLocal { Name = "value", Sty = denseSlot };
+        var denseCapture = new BirCaptureDescriptor { Name = "captured", Binding = new BirLocalBinding(), Type = denseSlot };
+        var denseValue = new BirLocal { Binding = new BirLocalBinding(), Sty = enclosingSlot };
+        var denseRead = new BirLocal { Binding = denseParameter.Binding, Sty = denseSlot };
         var denseBody = new IBirStatement[] { new BirReturn { Value = denseRead } };
         var denseLambda = new BirNewSuspendLambda { Arity = 1, TypeFrame = "dense",
             TypeParams = new[] { new BirTypeParameter { Name = "D" } }, TypeArgs = new TypeNode[] { enclosingSlot },

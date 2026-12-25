@@ -23,18 +23,16 @@ sealed partial class InlineExpansion
             return (body, UnitConst());
         }
         var end = Pass.NextLabel();
-        var resultName = unit ? null : prefix + "ret";
-        var routed = RouteStatementVector(body, resultName, end).ToList();
-        if (!unit)
-        {
-            var type = BirGraphValue.CopyType(returnType ?? new TypeNode.Fqn("kotlin.Unit"));
-            routed.Insert(0, new BirVariable {
-                Name = resultName, Type = type,
-                Init = OptionalField<IBirExpression>.Of(new BirDefaultValue { Type = BirGraphValue.CopyType(type) }),
-            });
-        }
+        var resultType = returnType ?? new TypeNode.Fqn("kotlin.Unit");
+        var resultSlot = unit ? null : Spliced(new BirVariable {
+            Name = prefix + "ret", Type = CopyType(resultType),
+            Init = OptionalField<IBirExpression>.Of(new BirDefaultValue { Type = CopyType(resultType) }),
+        });
+        var binding = resultSlot?.Binding.OrDefault();
+        var routed = RouteStatementVector(body, binding, end).ToList();
+        if (resultSlot != null) routed.Insert(0, resultSlot);
         routed.Add(new BirLabel { Id = end });
-        return (routed.ToArray(), unit ? UnitConst() : new BirLocal { Name = resultName });
+        return (routed.ToArray(), unit ? UnitConst() : new BirLocal { Binding = binding });
     }
 
     static IBirExpression TerminalNothing() => new BirThrowExpression {
@@ -68,7 +66,7 @@ sealed partial class InlineExpansion
         return false;
     }
 
-    IBirStatement[] RouteStatementVector(IBirStatement[] statements, string resultName, int end)
+    IBirStatement[] RouteStatementVector(IBirStatement[] statements, BirLocalBinding resultBinding, int end)
     {
         var result = new List<IBirStatement>();
         var resized = false;
@@ -77,34 +75,34 @@ sealed partial class InlineExpansion
             if (statement is BirReturn returned)
             {
                 resized = true;
-                var value = returned.Value.HasValue ? RouteReturnValue(returned.Value.Value, resultName, end) : null;
-                AppendTransfer(result, value, resultName, end);
+                var value = returned.Value.HasValue ? RouteReturnValue(returned.Value.Value, resultBinding, end) : null;
+                AppendTransfer(result, value, resultBinding, end);
             }
             else
             {
-                RouteReturnsInNode((BirGraphValue)statement, resultName, end);
+                RouteReturnsInNode((BirGraphValue)statement, resultBinding, end);
                 result.Add(statement);
             }
         }
         return resized ? result.ToArray() : statements;
     }
 
-    static void AppendTransfer(List<IBirStatement> statements, IBirExpression value, string resultName, int end)
+    static void AppendTransfer(List<IBirStatement> statements, IBirExpression value, BirLocalBinding resultBinding, int end)
     {
-        if (value != null && resultName != null)
-            statements.Add(new BirSetLocal { Name = resultName, Value = OptionalField<IBirExpression>.Of(HygieneClone(value)) });
+        if (value != null && resultBinding != null)
+            statements.Add(new BirSetLocal { Binding = resultBinding, Value = OptionalField<IBirExpression>.Of(HygieneClone(value)) });
         else if (value != null && value is not BirConstant)
             statements.Add(new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(HygieneClone(value)) });
         statements.Add(new BirGoto { Id = end });
     }
 
-    IBirExpression RouteReturnValue(IBirExpression value, string resultName, int end)
+    IBirExpression RouteReturnValue(IBirExpression value, BirLocalBinding resultBinding, int end)
     {
         if (value is BirReturnExpression returned)
         {
-            var nested = returned.Value.HasValue ? RouteReturnValue(returned.Value.Value, resultName, end) : null;
+            var nested = returned.Value.HasValue ? RouteReturnValue(returned.Value.Value, resultBinding, end) : null;
             var statements = new List<IBirStatement>();
-            AppendTransfer(statements, nested, resultName, end);
+            AppendTransfer(statements, nested, resultBinding, end);
             return new BirValueBlock {
                 Stmts = statements.ToArray(),
                 Result = OptionalField<IBirExpression>.Of(new BirThrowExpression {
@@ -112,22 +110,22 @@ sealed partial class InlineExpansion
                 }),
             };
         }
-        RouteReturnsInNode((BirGraphValue)value, resultName, end);
+        RouteReturnsInNode((BirGraphValue)value, resultBinding, end);
         return value;
     }
 
-    void RouteReturnsInNode(BirGraphValue node, string resultName, int end)
+    void RouteReturnsInNode(BirGraphValue node, BirLocalBinding resultBinding, int end)
     {
         if (node == null || IsReturnBoundary(node) || node is IBirExecutablePayload) return;
         node.VisitSourceChildren(slot => {
             if (slot.Value is IBirExpression expression)
-                slot.Replace((BirGraphValue)RouteReturnValue(expression, resultName, end));
-            else RouteReturnsInNode(slot.Value, resultName, end);
+                slot.Replace((BirGraphValue)RouteReturnValue(expression, resultBinding, end));
+            else RouteReturnsInNode(slot.Value, resultBinding, end);
         }, region => {
-            var rewritten = RouteStatementVector(region.Statements, resultName, end);
+            var rewritten = RouteStatementVector(region.Statements, resultBinding, end);
             if (!ReferenceEquals(rewritten, region.Statements)) region.ReplaceStatements!(rewritten);
             if (region.Result is { } result)
-                result.Replace((BirGraphValue)RouteReturnValue((IBirExpression)result.Value, resultName, end));
+                result.Replace((BirGraphValue)RouteReturnValue((IBirExpression)result.Value, resultBinding, end));
         });
     }
 }

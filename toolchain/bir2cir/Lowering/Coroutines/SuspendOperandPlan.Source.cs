@@ -158,10 +158,10 @@ static partial class SuspendColdLowering
     // Use the operand's selected type and the current lexical-local scope.
     internal sealed class SourceExprTyper(ReferenceMetadataIndex references = null)
     {
-        internal TypeNode Of(IBirExpression expression, IReadOnlyDictionary<string, LocalDecl> locals)
+        internal TypeNode Of(IBirExpression expression, IReadOnlyDictionary<BirLocalBinding, LocalDecl> locals)
         {
             if (expression is not BirGraphNode node) return null;
-            if (node is BirLocal local && local.Name.HasValue && locals.TryGetValue(local.Name.Value, out var declaration))
+            if (node is BirLocal { Binding.HasValue: true } local && locals.TryGetValue(local.Binding.Value, out var declaration))
                 return declaration.Type;
             return BirNodeType.Of(node, child => Of((IBirExpression)child, locals),
                 BirTypeLowering.PrimitiveArrayElement, references);
@@ -176,10 +176,10 @@ static partial class SuspendColdLowering
     {
         ArgumentNullException.ThrowIfNull(checkBody);
         ArgumentNullException.ThrowIfNull(retireDiscardedSubtree);
-        var materialized = new HashSet<string>(StringComparer.Ordinal);
+        var materialized = new HashSet<BirLocalBinding>();
         foreach (var file in roots)
             PlanSourceNode(file, typer, isValue, materialized,
-                new Dictionary<string, LocalDecl>(StringComparer.Ordinal), file.FileClass.OrDefault() ?? "?", retireDiscardedSubtree);
+                new Dictionary<BirLocalBinding, LocalDecl>(), file.FileClass.OrDefault() ?? "?", retireDiscardedSubtree);
         AssertSourceOperandsPlanned(roots, materialized, isValue, checkBody);
     }
 
@@ -187,12 +187,12 @@ static partial class SuspendColdLowering
         or BirClosureDefinition or BirInlineLambda || IsSourceOtherFrame(node);
 
     static BirGraphValue PlanSourceNode(BirGraphValue node, SourceExprTyper typer, ValueTypeOracle isValue,
-        HashSet<string> materialized, Dictionary<string, LocalDecl> locals, string where,
+        HashSet<BirLocalBinding> materialized, Dictionary<BirLocalBinding, LocalDecl> locals, string where,
         Action<BirGraphValue> retireDiscardedSubtree)
     {
         if (node == null || node is IBirExecutablePayload) return node;
         // Construction operands run in the caller's frame. In particular a
-        // capValue may read a same-named caller local, not the lambda parameter.
+        // capValue belongs to the caller even if the donor has a different binder.
         HashSet<BirGraphValue> callerOperands = null;
         if (IsSourceOtherFrame(node))
         {
@@ -204,15 +204,14 @@ static partial class SuspendColdLowering
         }
         var scope = SourceOperandFrame(node)
             ? node is BirFunctionDeclaration or BirConstructor or BirClosureDefinition
-                ? new Dictionary<string, LocalDecl>(StringComparer.Ordinal)
-                : new Dictionary<string, LocalDecl>(locals, StringComparer.Ordinal)
+                ? new Dictionary<BirLocalBinding, LocalDecl>()
+                : new Dictionary<BirLocalBinding, LocalDecl>(locals)
             : locals;
         if (node is BirNewSuspendLambda lambda)
             foreach (var capture in lambda.Captures.OrEmpty())
-                if (capture.Name.HasValue)
-                    scope[capture.Name.Value] = new(capture.Type.OrDefault() ?? throw new NotSupportedException(
-                        $"bir2cir: suspend-lambda lowering: the capture `{capture.Name.Value}` carries no type — an earlier lowering dropped it."), null);
-        node.VisitSourceParameters((name, type) => scope[name] = new(type, null));
+                scope[capture.Binding.Value] = new(capture.Type.OrDefault() ?? throw new NotSupportedException(
+                    $"bir2cir: suspend-lambda lowering: the capture `{capture.Name.OrDefault()}` carries no type — an earlier lowering dropped it."), null);
+        node.VisitSourceParameterBindings((binding, type) => scope[binding] = new(type, null));
         var site = node is BirFunctionDeclaration method ? method.Name.OrDefault() ?? where : where;
         DeclareSourceOperandLocals(node, scope);
         node.VisitSourceChildren((_, role, slot) => {
@@ -231,18 +230,19 @@ static partial class SuspendColdLowering
         or BirGenericFrameRole.ResolvedDeclaration or BirGenericFrameRole.OverrideDeclaration
         or BirGenericFrameRole.FrozenSourceFact or BirGenericFrameRole.StorageSourceType;
 
-    static void DeclareSourceOperandLocals(BirGraphValue node, Dictionary<string, LocalDecl> scope)
+    static void DeclareSourceOperandLocals(BirGraphValue node, Dictionary<BirLocalBinding, LocalDecl> scope)
     {
-        void Add(string name, TypeNode type, string role = null)
-        { if (name != null && type != null) scope[name] = new(type, role); }
+        void Add(BirLocalBinding binding, TypeNode type, string role = null)
+        { if (binding != null && type != null) scope[binding] = new(type, role); }
         switch (node)
         {
-            case BirVariable variable: Add(variable.Name.OrDefault(), variable.Type.OrDefault(), variable.Role.OrDefault()); break;
+            case BirVariable variable: Add(variable.Binding.OrDefault(), variable.Type.OrDefault(), variable.Role.OrDefault()); break;
             case BirTry statement:
-                foreach (var clause in statement.Catches.OrEmpty()) Add(clause.Var.OrDefault(), clause.ExcType.OrDefault());
+                foreach (var clause in statement.Catches.OrEmpty()) Add(clause.Binding.OrDefault(), clause.ExcType.OrDefault());
                 break;
-            case BirForArray loop: Add(loop.Var.OrDefault(), loop.Elem.OrDefault()); break;
-            case BirForIn loop: Add(loop.Var.OrDefault(), loop.Elem.OrDefault()); break;
+            case BirForArray loop: Add(loop.Binding.OrDefault(), loop.Elem.OrDefault()); break;
+            case BirForIn loop: Add(loop.Binding.OrDefault(), loop.Elem.OrDefault()); break;
+            case BirFor loop: Add(loop.Binding.OrDefault(), IntTn); break;
         }
     }
 
@@ -269,7 +269,7 @@ static partial class SuspendColdLowering
         expression is BirEnumValue { Underlying.HasValue: true, PhysicalValue.HasValue: true });
 
     static BirGraphValue PlanSourceOperandsOf(BirGraphValue node, SourceExprTyper typer, ValueTypeOracle isValue,
-        HashSet<string> materialized, Dictionary<string, LocalDecl> locals, string where,
+        HashSet<BirLocalBinding> materialized, Dictionary<BirLocalBinding, LocalDecl> locals, string where,
         Action<BirGraphValue> retireDiscardedSubtree)
     {
         if (SourceEvalOrderOf(node, isValue) is not { } order) return node;
@@ -309,7 +309,7 @@ static partial class SuspendColdLowering
                 throw new NotSupportedException($"bir2cir: suspend-lowering: in `{where}`, the `{(operand as BirGraphNode)?.Tag ?? "?"}` "
                     + $"{(order.HasReceiver && index == 0 ? "receiver" : "argument " + index)} of an expression is evaluated "
                     + "before a suspending operand and carries no static type, so its suspension-spanning local would be untyped.");
-            var inherited = operand is BirLocal local && local.Name.HasValue && locals.TryGetValue(local.Name.Value, out var declaration)
+            var inherited = operand is BirLocal { Binding.HasValue: true } local && locals.TryGetValue(local.Binding.Value, out var declaration)
                 ? declaration.Role : null;
             var binding = new BirCallBinding {
                 Id = id, Phase = order.HasReceiver && index == 0 ? "recv" : "arg",
@@ -326,7 +326,11 @@ static partial class SuspendColdLowering
             new[] { reader }, role, force, isValue, value => typer.Of(value, locals));
         var lowered = TypedCallEvalLowering.SubstituteOwned(reader, replacements);
         foreach (var statement in statements)
-            if (statement is BirVariable { Name.HasValue: true } variable) materialized.Add(variable.Name.Value);
+            if (statement is BirVariable { Binding.HasValue: true } variable)
+            {
+                materialized.Add(variable.Binding.Value);
+                DeclareSourceOperandLocals(variable, locals);
+            }
         if (terminal < 0 && statements.Length == 0) return lowered;
         if (node is BirSetField)
         {
@@ -356,7 +360,7 @@ static partial class SuspendColdLowering
         BirConstrainedCall value => value.Method.OrDefault(), BirObjectMethod value => value.Method.OrDefault(), _ => null,
     };
 
-    static void AssertSourceOperandsPlanned(IReadOnlyList<BirFileDeclaration> roots, HashSet<string> materialized,
+    static void AssertSourceOperandsPlanned(IReadOnlyList<BirFileDeclaration> roots, HashSet<BirLocalBinding> materialized,
         ValueTypeOracle isValue, Func<BirFunctionDeclaration, bool, bool> checkBody)
     {
         foreach (var file in roots)
@@ -401,6 +405,6 @@ static partial class SuspendColdLowering
             });
         }
         bool Settled(IBirExpression expression) => SourceOperandStable(expression)
-            || expression is BirLocal { Name.HasValue: true } local && materialized.Contains(local.Name.Value);
+            || expression is BirLocal { Binding.HasValue: true } local && materialized.Contains(local.Binding.Value);
     }
 }

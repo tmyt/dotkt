@@ -879,12 +879,6 @@ def outputs(root, definitions):
                             if field == "params" and base(value).get("type") == "array"
                             and refkey(base(value)["items"]) in {"birParameter", "birLambdaParameter"}]
         if parameter_fields:
-            model += ["    public override void VisitSourceParameters(Action<string, TypeNode> visit)", "    {"]
-            for field, _ in parameter_fields:
-                prop = member(field)
-                model += [f"        if ({prop}.HasValue) foreach (var parameter in {prop}.Value)",
-                          "            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);"]
-            model += ["    }"]
             model += ["    public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)", "    {"]
             for field, _ in parameter_fields:
                 prop = member(field)

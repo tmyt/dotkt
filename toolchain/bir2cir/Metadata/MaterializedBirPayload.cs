@@ -21,15 +21,18 @@ static partial class MaterializedBirPayload
 
     public static void SelfTest()
     {
+        var value = new BirParameter { Name = "value" };
+        var other = new BirParameter { Name = "other" };
         BirReturn AnyCall(string name, bool superCall = false) => new() {
             Value = new BirCallInstance {
                 Method = name, Target = BirInstanceTarget.ObjectSlot(default), Super = superCall,
-                Recv = new BirLocal { Name = "value" },
-                Args = name == "equals" ? new IBirExpression[] { new BirLocal { Name = "other" } }
+                Recv = new BirLocal { Binding = value.Binding },
+                Args = name == "equals" ? new IBirExpression[] { new BirLocal { Binding = other.Binding } }
                     : Array.Empty<IBirExpression>(),
             },
         };
         var payload = new BirInlinePayload {
+            Params = new[] { value, other },
             Body = new IBirStatement[] {
                 AnyCall("toString"), AnyCall("equals"), AnyCall("hashCode"), AnyCall("equals", superCall: true),
             },

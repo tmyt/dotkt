@@ -19,14 +19,15 @@ static partial class ContinuationErasure
             IBirExpression This() => new BirThis { Sty = exact };
             BirExpressionStatement Expr(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
             BirConstant Zero() => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) };
+            var peer = new BirParameter { Name = "peer", Type = exact };
             var method = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("kotlin.Unit"),
-                Params = new[] { new BirParameter { Name = "peer", Type = exact } }, Body = new IBirStatement[] {
+                Params = new[] { peer }, Body = new IBirStatement[] {
                     Expr(new BirCallInstance { Target = BirInstanceTarget.Lowered(exact), Recv = OptionalField<IBirExpression>.Of(This()) }),
                     Expr(new BirFieldGet { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()) }),
                     new BirSetField { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()), Value = Zero() },
                     Expr(new BirFieldSetExpression { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()), Value = Zero() }),
                     Expr(new BirLateinitGet { OwnerType = exact, Recv = OptionalField<IBirExpression>.Of(This()) }),
-                    Expr(new BirCallInstance { Target = BirInstanceTarget.Lowered(exact), Recv = new BirLocal { Name = "peer", Sty = exact } }),
+                    Expr(new BirCallInstance { Target = BirInstanceTarget.Lowered(exact), Recv = new BirLocal { Binding = peer.Binding, Sty = exact } }),
                     Expr(new BirStaticFieldGet { OwnerType = exact }),
                     Expr(new BirNew { Type = exact, Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() }),
                 } };
@@ -127,16 +128,15 @@ static partial class ContinuationErasure
         var read = new BirFieldGet { Name = "$outer", Ret = integer, _nativeFieldAddress = true };
         var writeExpression = new BirFieldSetExpression { Name = "$outer", Value = Zero() };
         var write = new BirSetField { Name = "$outer", Value = Zero() };
-        var local = new BirLocal { Name = "$outer", Sty = integer };
-        var self = new BirThis { Sty = integer };
         var variable = new BirVariable { Name = "$outer", Type = integer, Init = Zero() };
+        var local = new BirLocal { Binding = variable.Binding, Sty = integer };
+        var self = new BirThis { Sty = integer };
         var field = new BirFieldDeclaration { Name = "$outer", Type = integer, _nativeLocation = true };
         var parameter = new BirParameter { Name = "$outer", Type = integer };
         var lambdaParameter = new BirLambdaParameter { Name = "$outer", Type = integer };
         var capture = new BirCaptureDescriptor { Name = "$outer", Type = integer };
-        var inlineCapture = new BirInlineCapture { Name = "$outer", Type = integer, Value = Zero() };
         BirGraphValue[] roles = { read, writeExpression, write, local, self, variable, field, parameter,
-            lambdaParameter, capture, inlineCapture };
+            lambdaParameter, capture };
         // Reflection is test-only: a new modeled carrier must extend both the
         // actual role reader and the consumer, not silently default through them.
         const System.Reflection.BindingFlags flags = System.Reflection.BindingFlags.Public
@@ -144,11 +144,12 @@ static partial class ContinuationErasure
         var modeled = typeof(BirGraphValue).Assembly.GetTypes()
             .Where(type => !type.IsAbstract && typeof(BirGraphValue).IsAssignableFrom(type)
                 && type.GetProperty("Outer", flags) is not null).ToHashSet();
-        Need(modeled.SetEquals(roles.Select(role => role.GetType())) && roles.Length == 11,
+        Need(modeled.SetEquals(roles.Select(role => role.GetType())) && roles.Length == 10,
             "the generated Outer-bearing records and explicit coverage differ");
         var properties = roles.Select(role => role.GetType().GetProperty("Outer", flags)!).ToArray();
         Need(properties.All(property => property.PropertyType == typeof(OptionalField<bool>)), "Outer fact type changed");
 
+        var inlineCapture = new BirInlineCapture { Mode = "dispatch", Type = integer, Value = Zero() };
         var inline = new BirInlineLambda { Params = new[] { lambdaParameter }, Captures = new[] { inlineCapture },
             Body = Array.Empty<IBirStatement>(), Result = Zero() };
         var suspend = new BirNewSuspendLambda { Arity = 0, Params = Array.Empty<BirLambdaParameter>(),
@@ -179,6 +180,7 @@ static partial class ContinuationErasure
                     && !SourceExactOuter(roles[index]), "consumer missed " + roles[index].GetType().Name);
             Need(ReferenceEquals(method.Body.Value, body) && ReferenceEquals(file.Fields.Value[0], field)
                 && ReferenceEquals(inline.Params.Value[0], lambdaParameter) && ReferenceEquals(inline.Captures.Value[0], inlineCapture)
+                && inlineCapture.Mode.Value == "dispatch"
                 && ReferenceEquals(suspend.Captures.Value[0], capture) && field._nativeLocation.Value && read._nativeFieldAddress.Value,
                 "consumption replaced actual records/vectors or erased a physical-location proof");
             Need(ReferenceEquals(method.InlineBir.Value, frozen) && frozen.AsSpan().SequenceEqual(frozenBytes)

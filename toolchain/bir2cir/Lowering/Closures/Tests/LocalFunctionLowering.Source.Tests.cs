@@ -19,12 +19,12 @@ static partial class LocalFunctionLowering
         };
 
         var parameter = new BirParameter { Name = "state", Type = integer, SharedCellType = new TypeNode.Fqn("Cell") };
-        var borrowed = Function("borrowed", new BirSetLocal { Name = "state", Value = OptionalField<IBirExpression>.Of(Number(3)) },
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "state", Sty = integer }) });
+        var borrowed = Function("borrowed", new BirSetLocal { Binding = parameter.Binding, Value = Number(3) },
+            new BirReturn { Value = new BirLocal { Binding = parameter.Binding, Sty = integer } });
         borrowed.Params = new[] { parameter };
         var recursive = Function("recursive", Expr(Call("recursive")), new BirReturn { Value = OptionalField<IBirExpression>.Of(Number(0)) });
         var callerVariable = new BirVariable { Name = "caller", Type = integer, Init = OptionalField<IBirExpression>.Of(Number(1)) };
-        var direct = Call("borrowed", new BirLocal { Name = "caller", Sty = integer });
+        var direct = Call("borrowed", new BirLocal { Binding = callerVariable.Binding, Sty = integer });
         var reference = new BirLocalFunctionReference { Id = "recursive", FuncType = new TypeNode.Fn(false, integer, Array.Empty<TypeNode>()) };
         var caller = Function("caller", callerVariable,
             new BirLocalFunction { Id = "borrowed", Decl = borrowed }, new BirLocalFunction { Id = "recursive", Decl = recursive }, Expr(direct), Expr(reference));
@@ -46,9 +46,12 @@ static partial class LocalFunctionLowering
             || borrowed.Name.Value != "dotkt$local0_borrowed" || recursive.Name.Value != "dotkt$local1_recursive"
             || borrowed.SourceName.IsPresent || borrowed.DeclarationSourceName.Value != "borrowed"
             || parameter.Type.Value is not TypeNode.ByRef { Of: TypeNode.Fqn { Name: "kotlin.Int" } }
-            || ((BirExpressionStatement)borrowed.Body.Value[0]).Expr.Value is not BirByRefStore
-            || ((BirReturn)borrowed.Body.Value[1]).Value.Value is not BirByRefLoad
-            || lowered.Sig.Value[0] is not TypeNode.ByRef || lowered.Args.Value[0] is not BirLocal { Name.Value: "caller" }
+            || ((BirExpressionStatement)borrowed.Body.Value[0]).Expr.Value is not BirByRefStore { Ptr.Value: BirLocal store }
+            || store.Binding.Value != parameter.Binding.Value
+            || ((BirReturn)borrowed.Body.Value[1]).Value.Value is not BirByRefLoad { Ptr.Value: BirLocal load }
+            || load.Binding.Value != parameter.Binding.Value
+            || lowered.Sig.Value[0] is not TypeNode.ByRef || lowered.Args.Value[0] is not BirLocal actual
+            || actual.Binding.Value != callerVariable.Binding.Value
             || lowered.DeclarationId.Value != borrowed.DeclarationId.Value || recursiveUse.DeclarationId.Value != recursive.DeclarationId.Value
             || delegateValue.DeclarationId.Value != recursive.DeclarationId.Value
             || lowered.CalleeOwner.Value != new TypeNode.Fqn("LocalFile"))
@@ -66,13 +69,14 @@ static partial class LocalFunctionLowering
         nested._syntheticTypeArgs = new TypeNode[] { new TypeNode.Tv("method", 0) };
         nested.Ret = new TypeNode.Tv("method", 0);
         nested.Params = new[] { new BirParameter { Name = "item", Type = new TypeNode.Tv("method", 0) } };
-        nested.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "item" }) } };
+        nested.Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = nested.Params.Value[0].Binding } } };
         var descriptor = new BirFieldGet { Name = "field", MemberType = new TypeNode.Tv("method", 0),
             Sig = new TypeNode[] { new TypeNode.Tv("method", 0) } };
+        var ownerValue = new BirParameter { Name = "ownerValue", Type = new TypeNode.Tv("method", 0) };
         var local = Function("generic", new BirLocalFunction { Id = "nested", Decl = nested }, Expr(descriptor),
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "ownerValue" }) });
+            new BirReturn { Value = new BirLocal { Binding = ownerValue.Binding } });
         local.Mods = new BirModifiers { Suspend = true };
-        local.Params = new[] { valueParameter, new BirParameter { Name = "ownerValue", Type = new TypeNode.Tv("method", 0) } };
+        local.Params = new[] { valueParameter, ownerValue };
         local.TypeParams = new[] { new BirTypeParameter { Name = "O" },
             new BirTypeParameter { Name = "M", Constraints = new TypeNode[] { new TypeNode.Tv("method", 0) } }, new BirTypeParameter { Name = "StorageO" } };
         local._syntheticTypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0), new TypeNode.Tv("method", 7), new TypeNode.Tv("type", 1) };
@@ -80,12 +84,13 @@ static partial class LocalFunctionLowering
         local.Ret = new TypeNode.Tv("method", 0);
         local.NullableGenericRet = new TypeNode.Tv("method", 0);
         local.RetKotlinType = new TypeNode.Tv("method", 0);
+        var owned = new BirParameter { Name = "owned", Type = new TypeNode.Tv("type", 0) };
         var use = Call("generic", new BirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = new BirLiteral.TextLiteral("argument") },
-            new BirLocal { Name = "owned", Sty = new TypeNode.Tv("type", 0) });
+            new BirLocal { Binding = owned.Binding, Sty = owned.Type });
         use.TypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0), new TypeNode.Fqn("kotlin.String"), new TypeNode.Tv("type", 1) };
         var ownerMethod = Function("owner", new BirLocalFunction { Id = "generic", Decl = local }, Expr(use));
         ownerMethod.Name = "owner";
-        ownerMethod.Params = new[] { new BirParameter { Name = "owned", Type = new TypeNode.Tv("type", 0) } };
+        ownerMethod.Params = new[] { owned };
         ownerMethod.Ret = unit;
         var owner = new BirClassDefinition { Name = "Owner", Kind = "class", TypeParams = new[] {
                 new BirTypeParameter { Name = "O" }, new BirTypeParameter { Name = "StorageO" } },
@@ -146,26 +151,28 @@ static partial class LocalFunctionLowering
             SharedCellType = new TypeNode.Fqn("Cell", new TypeNode[] { variable }) };
         var native = new BirParameter { Name = "native", Type = new TypeNode.ByRef(variable) };
         var concrete = new BirParameter { Name = "count", Type = integer, SharedCellType = new TypeNode.Fqn("IntCell") };
+        var next = new BirParameter { Name = "next", Type = variable };
         var local = new BirFunctionDeclaration { SourceName = "update", Static = true, Ret = unit,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             _syntheticTypeArgs = new TypeNode[] { variable },
-            Params = new[] { capture, new BirParameter { Name = "next", Type = variable }, native, concrete },
+            Params = new[] { capture, next, native, concrete },
             Body = new IBirStatement[] {
-                new BirSetLocal { Name = "state", Value = new BirLocal { Name = "next", Sty = variable } },
-                new BirExpressionStatement { Expr = new BirLocal { Name = "state", Sty = variable } },
+                new BirSetLocal { Binding = capture.Binding, Value = new BirLocal { Binding = next.Binding, Sty = variable } },
+                new BirExpressionStatement { Expr = new BirLocal { Binding = capture.Binding, Sty = variable } },
             },
         };
         var storage = new BirVariable { Name = "opaque", Type = opaque,
             Init = new BirConstant { Type = opaque, Value = new BirLiteral.NullLiteral() } };
-        var nativeStorage = new BirVariable { Name = "nativeStorage", Type = opaque };
+        var nativeStorage = new BirVariable { Name = "opaque", Type = opaque }; // Same display name, distinct location.
+        var countStorage = new BirVariable { Name = "count", Type = integer };
         var direct = new BirCallLocal { Id = "update", Ret = unit, TypeArgs = new TypeNode[] { variable },
             Sig = new TypeNode[] { variable, variable, new TypeNode.ByRef(variable), integer },
-            Args = new IBirExpression[] { new BirLocal { Name = "opaque" }, new BirLocal { Name = "opaque" },
-                new BirLocal { Name = "nativeStorage" }, new BirLocal { Name = "count" } },
+            Args = new IBirExpression[] { new BirLocal { Binding = storage.Binding }, new BirLocal { Binding = storage.Binding },
+                new BirLocal { Binding = nativeStorage.Binding }, new BirLocal { Binding = countStorage.Binding } },
         };
         var caller = new BirFunctionDeclaration { Name = "caller", Ret = unit, Params = Array.Empty<BirParameter>(),
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Body = new IBirStatement[] { storage, nativeStorage, new BirVariable { Name = "count", Type = integer },
+            Body = new IBirStatement[] { storage, nativeStorage, countStorage,
                 new BirLocalFunction { Id = "update", Decl = local }, new BirExpressionStatement { Expr = direct } },
         };
         var file = new BirFileDeclaration { FileClass = "OpaqueCapture", Methods = new[] { caller } };

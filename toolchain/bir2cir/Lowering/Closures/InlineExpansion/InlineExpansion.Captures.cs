@@ -15,45 +15,18 @@ sealed partial class InlineExpansion
         node.VisitChildSlots(slot => { if (!ReferenceEquals(slot.Value, synthetic)) visit(slot); });
     }
 
-    internal static HashSet<string> InlineLambdaParamNames(BirInlineLambda lambda) =>
-        lambda.Params.OrEmpty().Where(value => value.Name.HasValue).Select(value => value.Name.Value).ToHashSet(StringComparer.Ordinal);
+    static bool DispatchCapture(BirInlineCapture capture) => capture.Mode.OrDefault() == "dispatch";
 
-    internal static void CollectDeclaredLocals(BirGraphValue node, HashSet<string> names)
-    {
-        if (node == null || node is BirLocalFunction or BirInlineLambda) return;
-        var name = node switch {
-            BirVariable value => value.Name.OrDefault(), BirForArray value => value.Var.OrDefault(),
-            BirForIn value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
-            BirForRange value => value.Var.OrDefault(),
-            BirCatch value => value.Var.OrDefault(), _ => null,
-        };
-        if (name != null) names.Add(name);
-        VisitCaptureOperands(node, slot => CollectDeclaredLocals(slot.Value, names));
-    }
+    static HashSet<BirLocalBinding> InlineLambdaParameters(BirInlineLambda lambda) =>
+        lambda.Params.OrEmpty().Select(value => value.Binding.Value).ToHashSet();
 
-    internal static HashSet<string> SuspendLambdaInnerScope(BirNewSuspendLambda lambda)
+    internal static void CollectDeclaredLocals(BirGraphValue node, HashSet<BirLocalBinding> bindings)
     {
-        var names = lambda.Params.OrEmpty().Where(value => value.Name.HasValue)
-            .Select(value => value.Name.Value).ToHashSet(StringComparer.Ordinal);
-        CollectDeclaredLocals(BodyGraph(lambda.Body), names);
-        var captures = lambda.Captures.OrEmpty();
-        if (captures.Any(value => value.Outer.OrDefault()) && !captures.Any(value => value.Name.OrDefault() == "__self")) names.Add("__self");
-        return names;
-    }
-
-    internal static string SuspendCaptureHazard(BirGraphValue node)
-    {
-        if (node == null) return null;
-        if (node is BirNewSuspendLambda lambda)
-        {
-            var inner = SuspendLambdaInnerScope(lambda);
-            foreach (var capture in lambda.Captures.OrEmpty())
-                if (capture.Name.HasValue && inner.Contains(capture.Name.Value))
-                    return capture.Name.Value;
-        }
-        string result = null;
-        WithoutSyntheticDeclarationSlots(node, slot => result ??= SuspendCaptureHazard(slot.Value));
-        return result;
+        if (node == null || node is IBirExecutablePayload or BirLocalFunction or BirInlineLambda) return;
+        node.VisitLocalBindings((role, binding) => {
+            if (role == BirLocalBindingRole.Binder) bindings.Add(binding);
+        });
+        VisitCaptureOperands(node, slot => CollectDeclaredLocals(slot.Value, bindings));
     }
 
     internal static bool HasThisOutsideSynthClass(BirGraphValue node)
@@ -64,10 +37,10 @@ sealed partial class InlineExpansion
         return result;
     }
 
-    static bool HasStrayLocal(BirGraphValue node, HashSet<string> allowed)
+    static bool HasStrayLocal(BirGraphValue node, HashSet<BirLocalBinding> allowed)
     {
-        if (node is BirLocal local) return local.Name.HasValue && !allowed.Contains(local.Name.Value);
         var result = false;
+        node?.VisitLocalBindings((role, binding) => result |= role == BirLocalBindingRole.Use && !allowed.Contains(binding));
         VisitCaptureOperands(node, slot => result |= HasStrayLocal(slot.Value, allowed));
         return result;
     }
@@ -89,34 +62,30 @@ sealed partial class InlineExpansion
         return result;
     }
 
-    static void CollectWrittenCaptures(BirGraphValue node, HashSet<string> captures, HashSet<string> written)
+    static void CollectWrittenCaptures(BirGraphValue node, HashSet<BirLocalBinding> captures, HashSet<BirLocalBinding> written)
     {
-        if (node is BirSetLocal { Name.HasValue: true } write && captures.Contains(write.Name.Value)) written.Add(write.Name.Value);
+        if (node is BirSetLocal { Binding.HasValue: true } write && captures.Contains(write.Binding.Value)) written.Add(write.Binding.Value);
         VisitCaptureOperands(node, slot => CollectWrittenCaptures(slot.Value, captures, written));
     }
 
-    static bool CarrierStillReferences(BirInlineLambda lambda, string name)
+    static bool CarrierStillReferences(BirInlineLambda lambda, BirLocalBinding selected)
     {
         bool Uses(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return false;
-            if (node switch {
-                BirLocal read => read.Name.OrDefault() == name,
-                BirSetLocal write => write.Name.OrDefault() == name,
-                _ => false,
-            }) return true;
             var uses = false;
-            VisitCaptureOperands(node, slot => uses |= Uses(slot.Value));
+            node.VisitLocalBindings((role, binding) => uses |= role == BirLocalBindingRole.Use && binding == selected);
+            if (!uses) VisitCaptureOperands(node, slot => uses |= Uses(slot.Value));
             return uses;
         }
         return Uses(BodyGraph(lambda.Body)) || Uses((BirGraphValue)lambda.Result.OrDefault());
     }
 
-    static void PruneConsumedCarrierCaptures(BirInlineLambda carrier, Dictionary<string, BirInlineLambda> lambdas)
+    static void PruneConsumedCarrierCaptures(BirInlineLambda carrier, Dictionary<BirLocalBinding, BirInlineLambda> lambdas)
     {
         if (lambdas.Count != 0)
-            carrier.Captures = carrier.Captures.Value.Where(capture => !lambdas.ContainsKey(capture.Name.Value)
-                || capture.Outer.OrDefault() || CarrierStillReferences(carrier, capture.Name.Value)).ToArray();
+            carrier.Captures = carrier.Captures.Value.Where(capture => !capture.Binding.HasValue
+                || !lambdas.ContainsKey(capture.Binding.Value) || CarrierStillReferences(carrier, capture.Binding.Value)).ToArray();
     }
 
     static IEnumerable<BirNewSuspendLambda> FirstLevelNestedSuspendLambdas(BirGraphValue node)

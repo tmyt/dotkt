@@ -23,12 +23,13 @@ static partial class SuspendColdLowering
             var args = new List<IBirExpression>();
             var parameters = new List<TypeNode>();
             if (_isMember) { args.Add(new BirThis { Outer = true }); parameters.Add(_selfType); }
-            foreach (var parameter in _params) { args.Add(Local(parameter.Name)); parameters.Add(parameter.ValueType); }
-            args.Add(Local(CompletionParameter)); parameters.Add(ContAny());
+            foreach (var parameter in _params) { args.Add(Local(parameter.Binding)); parameters.Add(parameter.ValueType); }
+            args.Add(Local(_coldCompletion)); parameters.Add(ContAny());
+            var state = Var(StateMachineLocal, sm,
+                AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()));
             var entry = ColdMethod(new IBirStatement[] {
-                new BirVariable { Name = StateMachineLocal, Type = sm,
-                    Init = AllocateMachine(sm, parameters.Select(BirGraphValue.CopyType).ToArray(), args.ToArray()) },
-                Ret(ClrMemberResolution.SelectedPhysicalInstanceCall(sm, invoke, Local(StateMachineLocal),
+                state,
+                Ret(ClrMemberResolution.SelectedPhysicalInstanceCall(sm, invoke, Local(state),
                     [NullConst(AnyTn)], [AnyTn], AnyTn)),
             });
             entry.ColdEntryMachine = (_smType, _ownerTypeParams.Count);
@@ -50,9 +51,11 @@ static partial class SuspendColdLowering
                 Name = _coldName, Static = !_isMember, Override = _memberOverride, Virtual = _memberVirtual,
                 Abstract = false,
                 Vis = _physicalSlotBridge || PrivateBodyEntry ? _physicalSlotVisibility ?? "private" : "public",
-                Params = CloneNamedParameters().Append(new BirParameter { Name = CompletionParameter, Type = ContAny() }).ToArray(),
+                Params = CloneNamedParameters().Append(new BirParameter {
+                    Name = CompletionParameter, Type = ContAny(), Binding = _coldCompletion }).ToArray(),
                 Ret = AnyTn, Body = body, Attrs = Array.Empty<BirAttribute>(), Generated = true,
             };
+            ExecutableLocalBindings.Freshen(method);
             FinishColdDeclaration(method);
             return method;
         }

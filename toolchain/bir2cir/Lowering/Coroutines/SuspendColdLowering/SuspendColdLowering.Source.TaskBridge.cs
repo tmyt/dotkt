@@ -29,24 +29,26 @@ static partial class SuspendColdLowering
                 var tcs = CoreTaskCompletionSourceType(_refs, resultSlot);
                 UsesGenericTaskRoot = true;
                 var root = new TypeNode.Fqn(RootContinuationFqn, new[] { resultSlot });
-                var body = BridgePrelude(tcs, root);
-                body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = Suspended() });
+                var (sink, continuation) = BridgePrelude(tcs, root);
+                var resultValue = Var(BridgeResultLocal, AnyTn, Suspended());
+                var exception = new BirLocalBinding();
+                var body = new List<IBirStatement> { sink, continuation, resultValue };
                 body.Add(new BirTry {
                     Type = VoidTn,
-                    Body = new IBirStatement[] { new BirSetLocal { Name = BridgeResultLocal, Value = OptionalField<IBirExpression>.Of(BridgeColdCall(cold, view != null)) } },
-                    Catches = new[] { new BirCatch { ExcType = new TypeNode.Fqn("kotlin.Throwable"), Var = BridgeExceptionLocal,
+                    Body = new IBirStatement[] { SetLocal(resultValue, BridgeColdCall(cold, method.Params.Value, continuation, view != null)) },
+                    Catches = new[] { new BirCatch { ExcType = new TypeNode.Fqn("kotlin.Throwable"), Var = BridgeExceptionLocal, Binding = exception,
                         Body = new IBirStatement[] {
-                            new BirExpressionStatement { Expr = RootResumeFailure() },
-                            new BirSetLocal { Name = BridgeResultLocal, Value = Suspended() },
+                            new BirExpressionStatement { Expr = RootResumeFailure(continuation, exception) },
+                            SetLocal(resultValue, Suspended()),
                         } } },
                 });
                 var skip = NextLabel();
-                body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, true, skip));
-                IBirExpression value = ProjectColdResult(Local(BridgeResultLocal), resultSlot, _refs);
-                body.Add(new BirExpressionStatement { Expr = TcsCall(tcs, "TrySetResult", resultSlot, value) });
+                body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(resultValue), Rhs = Suspended() }, true, skip));
+                IBirExpression value = ProjectColdResult(Local(resultValue), resultSlot, _refs);
+                body.Add(new BirExpressionStatement { Expr = TcsCall(sink, tcs, "TrySetResult", resultSlot, value) });
                 body.Add(Label(skip));
                 IBirExpression task = ClrMemberResolution.Authored(_refs, new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
-                    Recv = Local(TaskCompletionSourceLocal), Ret = taskType });
+                    Recv = Local(sink), Ret = taskType });
                 if (isUnit) task = new BirCast { Type = taskReturn, E = OptionalField<IBirExpression>.Of(task) };
                 body.Add(Ret(task));
                 method.Body = body.ToArray();
@@ -61,6 +63,7 @@ static partial class SuspendColdLowering
                     method.TypeParams = method.TypeParams.Value.Append(new BirTypeParameter { Name = "TCompletion" }).ToArray();
                 method.Name = viewName;
             }
+            ExecutableLocalBindings.Freshen(method);
             return method;
         }
 
@@ -86,14 +89,16 @@ static partial class SuspendColdLowering
             }
         }
 
-        List<IBirStatement> BridgePrelude(TypeNode tcs, TypeNode.Fqn root) => new() {
-            new BirVariable { Name = TaskCompletionSourceLocal, Type = tcs,
-                Init = ClrMemberResolution.Authored(_refs, new BirNewClr { Type = tcs, ArgTypes = Array.Empty<TypeNode>(),
-                    Args = Array.Empty<IBirExpression>() }) },
-            new BirVariable { Name = RootContinuationLocal, Type = root,
-                Init = new BirNew { Type = root, ConstructorDeclarationId = RootConstructorIdentity(root),
-                    ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(TaskCompletionSourceLocal) } } },
-        };
+        (BirVariable Sink, BirVariable Continuation) BridgePrelude(TypeNode tcs, TypeNode.Fqn root)
+        {
+            var sink = Var(TaskCompletionSourceLocal, tcs, ClrMemberResolution.Authored(_refs,
+                new BirNewClr { Type = tcs, ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }));
+            var continuation = Var(RootContinuationLocal, root, new BirNew {
+                Type = root, ConstructorDeclarationId = RootConstructorIdentity(root),
+                ArgTypes = new[] { tcs }, Args = new IBirExpression[] { Local(sink) },
+            });
+            return (sink, continuation);
+        }
 
         // Source-facing entries retain the named inputs, not a direct CLR
         // return. The cold implementation instead owns a continuation input.
@@ -148,10 +153,10 @@ static partial class SuspendColdLowering
                     new BirTypeLowering.PhysicalTypeContext(_refs, isValue: _isValueFqn, localTypes: _localTypeFqns)));
         }
 
-        IBirExpression BridgeColdCall(BirFunctionDeclaration cold, bool taskView = false)
+        IBirExpression BridgeColdCall(BirFunctionDeclaration cold, BirParameter[] parameters, BirVariable continuation, bool taskView = false)
         {
-            var args = _params.Select(parameter => (IBirExpression)Local(parameter.Name))
-                .Append(new BirCast { Type = ContAny(), E = Local(RootContinuationLocal) }).ToArray();
+            var args = parameters.Select(parameter => (IBirExpression)Local(parameter))
+                .Append(new BirCast { Type = ContAny(), E = Local(continuation) }).ToArray();
             var signature = _params.Select(parameter => BirGraphValue.CopyType(parameter.DeclarationType)).Append(ContAny()).ToArray();
             var typeArguments = _typeParams.Count > 0
                 ? OptionalField<TypeNode[]>.Of(Enumerable.Range(0, _typeParams.Count).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray())
@@ -170,15 +175,15 @@ static partial class SuspendColdLowering
             };
         }
 
-        BirCallInstance RootResumeFailure() => ResumeContinuation(
-            new BirCast { Type = ContAny(), E = Local(RootContinuationLocal) },
+        BirCallInstance RootResumeFailure(BirVariable continuation, BirLocalBinding exception) => ResumeContinuation(
+            new BirCast { Type = ContAny(), E = Local(continuation) },
             CompanionFactoryCall("kotlin.Result", "failure", new TypeNode[] { AnyTn },
-                new TypeNode[] { new TypeNode.Fqn("kotlin.Throwable") }, new IBirExpression[] { Local(BridgeExceptionLocal) },
+                new TypeNode[] { new TypeNode.Fqn("kotlin.Throwable") }, new IBirExpression[] { Local(exception) },
                 ResumeResult()));
 
-        BirNativeInstance TcsCall(TypeNode owner, string method, TypeNode argumentType, IBirExpression argument) =>
+        BirNativeInstance TcsCall(BirVariable sink, TypeNode owner, string method, TypeNode argumentType, IBirExpression argument) =>
             ClrMemberResolution.Authored(_refs, new BirNativeInstance {
-                Type = owner, Method = method, Recv = Local(TaskCompletionSourceLocal),
+                Type = owner, Method = method, Recv = Local(sink),
                 ArgTypes = new[] { argumentType }, Args = new[] { argument }, Ret = BoolTn,
             });
 
@@ -188,12 +193,14 @@ static partial class SuspendColdLowering
             var tcs = CoreTaskCompletionSourceType(_refs, unit);
             var task = CoreTaskType(_refs, unit);
             var root = new TypeNode.Fqn(RootContinuationFqn, new[] { unit });
-            var body = BridgePrelude(tcs, root);
-            body.Add(new BirVariable { Name = BridgeResultLocal, Type = AnyTn, Init = OptionalField<IBirExpression>.Of(BridgeColdCall(cold)) });
+            var (sink, continuation) = BridgePrelude(tcs, root);
+            var parameters = CloneNamedParameters();
+            var result = Var(BridgeResultLocal, AnyTn, BridgeColdCall(cold, parameters, continuation));
+            var body = new List<IBirStatement> { sink, continuation, result };
             var skip = NextLabel();
-            body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(BridgeResultLocal), Rhs = Suspended() }, false, skip));
+            body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(result), Rhs = Suspended() }, false, skip));
             var taskValue = ClrMemberResolution.Authored(_refs, new BirPropertyGet { Type = tcs, Name = "Task", Static = false,
-                Recv = Local(TaskCompletionSourceLocal), Ret = task });
+                Recv = Local(sink), Ret = task });
             var getAwaiter = ClrMemberResolution.BindDeclaredParameterlessInstance(_refs, task, "GetAwaiter", taskValue);
             if (getAwaiter.Ret.Value is not TypeNode.Fqn awaiter)
                 throw new InvalidOperationException("The selected Task.GetAwaiter does not return a nominal awaiter type");
@@ -203,9 +210,10 @@ static partial class SuspendColdLowering
             body.Add(Label(skip));
             var drain = new BirFunctionDeclaration { Name = _name, EntryPoint = true, Static = true, Override = false, Virtual = false,
                 DeclarationId = _m.DeclarationId, DeclarationSourceName = _m.DeclarationSourceName, ExplicitClrName = _m.ExplicitClrName,
-                Abstract = false, Vis = "public", Params = CloneNamedParameters(),
+                Abstract = false, Vis = "public", Params = parameters,
                 Ret = UnitTn, Body = body.ToArray(),
                 Attrs = EntryPointApartment.ForDrain(_m, _refs) };
+            ExecutableLocalBindings.Freshen(drain);
             CarrySourceSlots(drain);
             return drain;
         }

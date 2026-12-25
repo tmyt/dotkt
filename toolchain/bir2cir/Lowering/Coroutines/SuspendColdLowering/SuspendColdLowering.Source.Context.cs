@@ -121,7 +121,11 @@ static partial class SuspendColdLowering
             {
                 var body = named.Method.Body.OrEmpty();
                 if (ContinuationBaseIsLocal)
-                    return body.Select(statement => (IBirStatement)Transitions.CloneIndependent((BirGraphValue)statement)).ToArray();
+                {
+                    var detached = body.Select(statement => Transitions.CloneIndependent((BirGraphValue)statement)).ToArray();
+                    ExecutableLocalBindings.Freshen(detached);
+                    return detached.Cast<IBirStatement>().ToArray();
+                }
                 named.Method.Body = Array.Empty<IBirStatement>();
                 return body;
             }

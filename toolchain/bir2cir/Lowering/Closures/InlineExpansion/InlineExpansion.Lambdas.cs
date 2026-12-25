@@ -5,7 +5,7 @@ using DotKt.Cir;
 sealed partial class InlineExpansion
 {
     internal BirGraphValue SpliceLambdaInvokes(BirGraphValue node,
-        Dictionary<string, BirInlineLambda> lambdas)
+        Dictionary<BirLocalBinding, BirInlineLambda> lambdas)
     {
         if (node == null) return null;
         if (node is BirInlineLambda current)
@@ -23,20 +23,21 @@ sealed partial class InlineExpansion
         }
         node.VisitChildSlots(slot => slot.Replace(SpliceLambdaInvokes(slot.Value, lambdas)));
         if (node is BirFunctionInvoke call
-            && call.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
-            && lambdas.TryGetValue(local.Name.Value, out var lambda))
+            && call.Recv.OrDefault() is BirLocal { Binding.HasValue: true } local
+            && lambdas.TryGetValue(local.Binding.Value, out var lambda))
             return BuildLambdaSplice(lambda, call.Args.OrEmpty());
         return node;
     }
 
-    Dictionary<string, BirInlineLambda> EnterCarrier(BirInlineLambda carrier, Dictionary<string, BirInlineLambda> enclosing)
+    Dictionary<BirLocalBinding, BirInlineLambda> EnterCarrier(BirInlineLambda carrier,
+        Dictionary<BirLocalBinding, BirInlineLambda> enclosing)
     {
-        var inner = new Dictionary<string, BirInlineLambda>(StringComparer.Ordinal);
+        var inner = new Dictionary<BirLocalBinding, BirInlineLambda>();
         foreach (var capture in carrier.Captures.OrEmpty())
         {
-            if (capture.Value.Value is not BirLocal { Name.HasValue: true } source ||
-                !enclosing.TryGetValue(source.Name.Value, out var lambda) ||
-                !CarrierStillReferences(carrier, capture.Name.Value)) continue;
+            if (!capture.Binding.HasValue || capture.Value.Value is not BirLocal { Binding.HasValue: true } source ||
+                !enclosing.TryGetValue(source.Binding.Value, out var lambda) ||
+                !CarrierStillReferences(carrier, capture.Binding.Value)) continue;
             var bindings = PropagateSplicedCaptures(lambda, carrier);
             var forwarded = (BirInlineLambda)lambda.DeepClone();
             var inputs = new List<BirInlineCapture>();
@@ -48,7 +49,7 @@ sealed partial class InlineExpansion
                     inputs.Add(input);
                 }
             forwarded.Captures = inputs.ToArray();
-            inner.Add(capture.Name.Value, forwarded);
+            inner.Add(capture.Binding.Value, forwarded);
         }
         return inner;
     }
@@ -66,31 +67,33 @@ sealed partial class InlineExpansion
     Dictionary<BirInlineCapture, IBirExpression> PropagateSplicedCaptures(BirInlineLambda lambda, BirInlineLambda host)
     {
         var bindings = new Dictionary<BirInlineCapture, IBirExpression>(ReferenceEqualityComparer.Instance);
-        var hostScope = InlineLambdaParamNames(host);
-        CollectDeclaredLocals(BodyGraph(host.Body), hostScope);
-        CollectDeclaredLocals((BirGraphValue)host.Result.OrDefault(), hostScope);
         bool SameOperand(IBirExpression first, IBirExpression second) => (first, second) switch {
             (BirThis, BirThis) => true,
-            (BirLocal { Name.HasValue: true } a, BirLocal { Name.HasValue: true } b) => a.Name.Value == b.Name.Value,
+            (BirLocal { Binding.HasValue: true } a, BirLocal { Binding.HasValue: true } b) => a.Binding == b.Binding,
             _ => ReferenceEquals(first, second),
         };
         foreach (var capture in lambda.Captures.OrEmpty())
         {
-            var name = capture.Name.Value;
-            var outer = capture.Outer.OrDefault();
+            var name = capture.Name.OrDefault() ?? "capture";
+            var outer = DispatchCapture(capture);
             if (outer ? !(HasThisOutsideSynthClass(BodyGraph(lambda.Body))
                     || HasThisOutsideSynthClass((BirGraphValue)lambda.Result.OrDefault()))
-                : !CarrierStillReferences(lambda, name)) continue;
+                : !CarrierStillReferences(lambda, capture.Binding.Value)) continue;
             var existing = host.Captures.OrEmpty().FirstOrDefault(value =>
-                (outer ? value.Outer.OrDefault() : value.Name.OrDefault() == name && !value.Outer.OrDefault())
+                value.Mode == capture.Mode && value.Binding == capture.Binding
                 && SameOperand(value.Value.Value, capture.Value.Value));
             if (existing == null)
             {
                 existing = (BirInlineCapture)capture.DeepClone();
-                if (outer && host.Captures.OrEmpty().Any(value => value.Outer.OrDefault()))
-                    existing.Outer = default;
-                if (hostScope.Contains(name) || host.Captures.OrEmpty().Any(value => value.Name.OrDefault() == name))
-                    existing.Name = "__inlhyg" + Pass.NextSpliceIdentity() + "$" + name;
+                // The receiving carrier owns an independent input when it
+                // cannot reuse this exact free binding or dispatch receiver.
+                if (outer && host.Captures.OrEmpty().Any(DispatchCapture)
+                    || !outer && (capture.Mode.OrDefault() == "binding"
+                        || host.Captures.OrEmpty().Any(value => value.Binding == capture.Binding)))
+                {
+                    existing.Mode = "binding";
+                    existing.Binding = new BirLocalBinding();
+                }
                 host.Captures = host.Captures.OrEmpty().Append(existing).ToArray();
             }
             else if (!TypeNodeDataEquality.Equal(existing.Type.Value, capture.Type.Value))
@@ -113,9 +116,9 @@ sealed partial class InlineExpansion
             }
             // Select the host's inner binding now. A forwarded carrier cannot
             // recover this edge later from its own descriptor or the host name.
-            bindings.Add(capture, existing.Outer.OrDefault()
+            bindings.Add(capture, DispatchCapture(existing)
                 ? new BirThis { Sty = existing.Type }
-                : new BirLocal { Name = existing.Name, Sty = existing.Type });
+                : new BirLocal { Binding = existing.Binding, Sty = existing.Type });
         }
         return bindings;
     }
@@ -123,46 +126,38 @@ sealed partial class InlineExpansion
     internal BirValueBlock BuildLambdaSplice(BirInlineLambda lambda, IReadOnlyList<IBirExpression> arguments)
     {
         var prefix = "__inll" + Pass.NextSpliceIdentity() + "$";
+        lambda = ExecutableLocalBindings.Instantiate(lambda);
         var work = new BirValueBlock {
-            Stmts = lambda.Body.OrEmpty().Select(value => (IBirStatement)((BirGraphValue)value).DeepClone()).ToArray(),
-            Result = lambda.Result.HasValue ? OptionalField<IBirExpression>.Of(Copy(lambda.Result.Value)) : default,
+            Stmts = lambda.Body.OrEmpty(), Result = lambda.Result,
         };
         LexicalDeclarationIds.Freshen(work);
-        if (SuspendCaptureHazard(work) is string hazard)
-            throw new NotSupportedException($"inline splice: a carrier newSuspendLambda capture '{hazard}' collides with the SM's own inner scope");
         FreshenLabelsJoint(work);
-        PrefixLocalsJoint(prefix, work);
+        CallEvalLowering.FreshenPlanIds(work);
+        CollectDeclaredLocals(work, Pass.SplicedBindings);
         var statements = new List<IBirStatement>();
-        var substitutions = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-        var boundNames = new HashSet<string>(StringComparer.Ordinal);
+        var substitutions = new Dictionary<BirLocalBinding, IBirExpression>();
         var parameters = lambda.Params.OrEmpty();
         for (var index = 0; index < parameters.Length; index++)
         {
             var parameter = parameters[index];
-            var name = parameter.Name.OrDefault();
-            var temporary = prefix + name;
-            if (!boundNames.Add(temporary))
-            {
-                temporary += "$" + (index + 1);
-                while (!boundNames.Add(temporary)) temporary += "$";
-            }
-            statements.Add(new BirVariable {
-                Name = temporary, Type = parameter.Type, _callEvalTemporary = true,
+            var temporary = Spliced(new BirVariable {
+                Name = prefix + parameter.Name.OrDefault(), Type = parameter.Type, _callEvalTemporary = true,
                 Init = OptionalField<IBirExpression>.Of(index < arguments.Count
                     ? Copy(arguments[index]) ?? UnitConst() : UnitConst()),
             });
-            substitutions[name] = new BirLocal { Name = temporary, Sty = parameter.Type };
+            statements.Add(temporary);
+            substitutions[parameter.Binding.Value] = new BirLocal { Binding = temporary.Binding, Sty = parameter.Type };
         }
         foreach (var capture in lambda.Captures.OrEmpty())
         {
             var value = capture.Value.Value;
-            if (!capture.Outer.OrDefault()) substitutions.Add(capture.Name.Value, value);
+            if (!DispatchCapture(capture)) substitutions.Add(capture.Binding.Value, value);
             else if (value is not BirThis)
             {
-                var receiver = prefix + "capture$this";
-                while (!boundNames.Add(receiver)) receiver += "$";
-                statements.Insert(0, new BirVariable { Name = receiver, Type = capture.Type, Init = OptionalField<IBirExpression>.Of(Copy(value)) });
-                work = (BirValueBlock)RewriteThis(work, receiver, capture.Type.Value);
+                var receiver = Spliced(new BirVariable { Name = prefix + "capture$this", Type = capture.Type,
+                    Init = OptionalField<IBirExpression>.Of(Copy(value)) });
+                statements.Insert(0, receiver);
+                work = (BirValueBlock)RewriteThis(work, receiver.Binding.Value, capture.Type.Value);
             }
         }
         work = (BirValueBlock)RewriteLocalRefs(work, substitutions);

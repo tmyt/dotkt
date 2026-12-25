@@ -91,13 +91,13 @@ static class BirNodeType
     static TypeNode Block(BirValueBlock block, Func<BirGraphNode, TypeNode> recurse, Func<TypeNode.Fqn, string> primitiveArrayElement,
         ReferenceMetadataIndex references)
     {
-        Dictionary<string, TypeNode> variables = null;
+        Dictionary<BirLocalBinding, TypeNode> variables = null;
         foreach (var statement in block.Stmts.OrEmpty())
-            if (statement is BirVariable variable && variable.Name.HasValue && variable.Type.HasValue)
-                (variables ??= new(StringComparer.Ordinal))[variable.Name.Value] = variable.Type.Value;
+            if (statement is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable)
+                (variables ??= new())[variable.Binding.Value] = variable.Type.Value;
         if (variables == null) return recurse(block.Result.OrDefault() as BirGraphNode);
-        TypeNode InBlock(BirGraphNode node) => node is BirLocal local && local.Name.HasValue
-            && variables.TryGetValue(local.Name.Value, out var type) ? type
+        TypeNode InBlock(BirGraphNode node) => node is BirLocal { Binding.HasValue: true } local
+            && variables.TryGetValue(local.Binding.Value, out var type) ? type
             : Of(node, InBlock, primitiveArrayElement, references) ?? recurse(node);
         return InBlock(block.Result.OrDefault() as BirGraphNode);
     }
@@ -110,19 +110,20 @@ static class BirNodeType
             "GetFieldFromHandle", 0, fieldInfo, MemberRefNode.Static,
             [new TypeNode.Fqn("System.RuntimeFieldHandle"), new TypeNode.Fqn("System.RuntimeTypeHandle")]);
         var leaf = new BirCast { Type = frame };
+        var selected = new BirVariable { Name = "captured", Type = frame };
         var block = new BirValueBlock { Stmts = new IBirStatement[] {
-            new BirVariable { Name = "captured", Type = frame },
-        }, Result = new BirLocal { Name = "captured" } };
+            selected, new BirVariable { Name = "captured", Type = Integer },
+        }, Result = new BirLocal { Binding = selected.Binding } };
         var samples = new (BirGraphNode Node, TypeNode Expected)[] {
             (new BirCallInstance { Sty = frame, Ret = Integer, DynRet = Text }, frame),
             (new BirCallStatic { Ret = frame, DynRet = Text }, frame),
             (leaf, frame), (new BirConditional { Then = new BirThrowExpression(), Else = leaf }, frame),
             (new BirConditional { Then = leaf, Else = new BirThrowExpression() }, frame),
             (block, frame), (new BirCallEvaluation { Expr = block }, frame),
-            (block with { Result = new BirValueBlock { Result = new BirLocal { Name = "captured" } } }, frame),
+            (block with { Result = new BirValueBlock { Result = new BirLocal { Binding = selected.Binding } } }, frame),
             (new BirArrayGet { Array = new BirNewArray { Elem = frame } }, frame),
             (new BirArrayGet { Elem = frame }, frame),
-            (new BirBinaryOperation { Op = "+", Lhs = new BirLocal { Name = "unknown" }, Rhs = leaf }, frame),
+            (new BirBinaryOperation { Op = "+", Lhs = new BirLocal { Binding = new BirLocalBinding() }, Rhs = leaf }, frame),
             (new BirBinaryOperation { Op = "==", Lhs = leaf, Rhs = leaf }, Boolean),
             (new BirUnaryOperation { Op = "-", E = leaf }, frame),
             (new BirUnaryOperation { Op = "!", E = leaf }, Boolean),
@@ -136,9 +137,9 @@ static class BirNodeType
             (new BirConstructedMethodInfo { Ret = frame }, frame),
             (new BirFieldInfo { FromHandleRef = fieldHandle }, fieldInfo),
             (new BirByRefOf { Inner = leaf }, new TypeNode.ByRef(frame)),
-            (new BirByRefOf { Inner = new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = frame } }, new TypeNode.ByRef(frame)),
-            (new BirByRefOf { Inner = new BirLocal { Sty = new TypeNode.ByRef(frame) } }, new TypeNode.ByRef(frame)),
-            (new BirByRefOf { Inner = new BirLocal { Sty = new TypeNode.Mod(false, Text, new TypeNode.ByRef(frame)) } },
+            (new BirByRefOf { Inner = new BirByRefLoad { Ptr = new BirLocal { Binding = new BirLocalBinding() }, Elem = frame } }, new TypeNode.ByRef(frame)),
+            (new BirByRefOf { Inner = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.ByRef(frame) } }, new TypeNode.ByRef(frame)),
+            (new BirByRefOf { Inner = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Mod(false, Text, new TypeNode.ByRef(frame)) } },
                 new TypeNode.Mod(false, Text, new TypeNode.ByRef(frame))),
             (new BirStackAsSpan { Elem = frame }, new TypeNode.Fqn("System.Span", new[] { frame })),
             (new BirNewClosure { ClosureType = frame }, new TypeNode.Fqn("sample.Box")),

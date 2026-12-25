@@ -12413,11 +12413,6 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; visit("body", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (Lifted.HasValue) { for (var index0 = 0; index0 < Lifted.Value.Length; index0++) { var at0 = index0; var child0 = Lifted.Value[at0]; visit("lifted", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Lifted.Value[at0]!, replacement => Lifted.Value[at0] = (BirFunctionDeclaration)replacement)); } }
     }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
-    }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {
         if (Params.HasValue) foreach (var parameter in Params.Value)
@@ -14294,11 +14289,6 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (Pinvoke.HasValue) { visit("pinvoke", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pinvoke.Value!, replacement => Pinvoke = OptionalField<BirPInvoke>.Of((BirPInvoke)replacement))); }
         if (EntryPointAttrs.HasValue) { for (var index0 = 0; index0 < EntryPointAttrs.Value.Length; index0++) { var at0 = index0; var child0 = EntryPointAttrs.Value[at0]; visit("entryPointAttrs", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)EntryPointAttrs.Value[at0]!, replacement => EntryPointAttrs.Value[at0] = (BirAttribute)replacement)); } }
     }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
-    }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {
         if (Params.HasValue) foreach (var parameter in Params.Value)
@@ -15113,11 +15103,6 @@ internal sealed record BirConstructor : BirGraphValue
         if (RoundtripDeclarationIdentity.HasValue) { visit("roundtripDeclarationIdentity", BirGenericFrameRole.FrozenSourceFact, new BirGraphSlot(() => (BirGraphValue)RoundtripDeclarationIdentity.Value!, replacement => RoundtripDeclarationIdentity = OptionalField<BirRoundtripDeclarationIdentity>.Of((BirRoundtripDeclarationIdentity)replacement))); }
         if (BaseCtorRef.HasValue) { visit("baseCtorRef", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)BaseCtorRef.Value!, replacement => BaseCtorRef = OptionalField<BirMemberReference>.Of((BirMemberReference)replacement))); }
         if (Pos.HasValue) { visit("pos", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Pos.Value!, replacement => Pos = OptionalField<BirDeclarationPosition>.Of((BirDeclarationPosition)replacement))); }
-    }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
     }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {
@@ -19110,11 +19095,6 @@ internal sealed record BirInheritedClassMethod : BirGraphValue
         if (Overrides.HasValue) { for (var index0 = 0; index0 < Overrides.Value.Length; index0++) { var at0 = index0; var child0 = Overrides.Value[at0]; visit("overrides", BirGenericFrameRole.OverrideDeclaration, new BirGraphSlot(() => (BirGraphValue)Overrides.Value[at0]!, replacement => Overrides.Value[at0] = (BirOverride)replacement)); } }
         if (InheritedImplementation.HasValue) { visit("inheritedImplementation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)InheritedImplementation.Value!, replacement => InheritedImplementation = OptionalField<BirInheritedImplementation>.Of((BirInheritedImplementation)replacement))); }
     }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
-    }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {
         if (Params.HasValue) foreach (var parameter in Params.Value)
@@ -20407,11 +20387,6 @@ internal sealed record BirClosureDefinition : BirGraphValue
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; visit("body", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (TypeParams.HasValue) { for (var index0 = 0; index0 < TypeParams.Value.Length; index0++) { var at0 = index0; var child0 = TypeParams.Value[at0]; visit("typeParams", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)TypeParams.Value[at0]!, replacement => TypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
     }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
-    }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {
         if (Params.HasValue) foreach (var parameter in Params.Value)
@@ -21321,11 +21296,6 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (Params.HasValue) { for (var index0 = 0; index0 < Params.Value.Length; index0++) { var at0 = index0; var child0 = Params.Value[at0]; visit("params", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Params.Value[at0]!, replacement => Params.Value[at0] = (BirLambdaParameter)replacement)); } }
         if (TypeParams.HasValue) { for (var index0 = 0; index0 < TypeParams.Value.Length; index0++) { var at0 = index0; var child0 = TypeParams.Value[at0]; visit("typeParams", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)TypeParams.Value[at0]!, replacement => TypeParams.Value[at0] = (BirTypeParameter)replacement)); } }
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; visit("body", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
-    }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
     }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {
@@ -22770,11 +22740,6 @@ internal sealed record BirInlineLambda : BirGraphNode, IBirExpression, IBirAttri
         if (Captures.HasValue) { for (var index0 = 0; index0 < Captures.Value.Length; index0++) { var at0 = index0; var child0 = Captures.Value[at0]; visit("captures", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Captures.Value[at0]!, replacement => Captures.Value[at0] = (BirInlineCapture)replacement)); } }
         if (Body.HasValue) { for (var index0 = 0; index0 < Body.Value.Length; index0++) { var at0 = index0; var child0 = Body.Value[at0]; visit("body", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Body.Value[at0]!, replacement => Body.Value[at0] = (IBirStatement)replacement)); } }
         if (Result.HasValue) { visit("result", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Result.Value!, replacement => Result = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
-    }
-    public override void VisitSourceParameters(Action<string, TypeNode> visit)
-    {
-        if (Params.HasValue) foreach (var parameter in Params.Value)
-            if (parameter.Name.HasValue && parameter.Type.HasValue) visit(parameter.Name.Value, parameter.Type.Value);
     }
     public override void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit)
     {

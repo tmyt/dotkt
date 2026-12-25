@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Linq;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
@@ -124,27 +125,43 @@ static partial class CallEvalLowering
 {
     internal static void FreshenPlanIds(BirGraphValue root)
     {
-        void Walk(BirGraphValue node)
+        Walk(root, ImmutableDictionary<string, string>.Empty);
+
+        static ImmutableDictionary<string, string> Bind(BirCallBinding[] bindings,
+            ImmutableDictionary<string, string> scope)
         {
-            var bindings = node switch {
-                BirCallEvaluation plan => plan.Bindings.OrEmpty(), BirConstructor constructor => constructor.DelegationBindings.OrEmpty(),
-                _ => Array.Empty<BirCallBinding>(),
-            };
-            var names = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (var binding in bindings)
-                if (binding.Id.HasValue)
-                {
-                    var old = binding.Id.Value;
-                    var fresh = FreshBindingId();
-                    names[old] = fresh;
-                    binding.Id = fresh;
-                }
-            if (names.Count != 0)
-                node.Visit(child => {
-                    if (child is BirBindingReference { Id.HasValue: true } read && names.TryGetValue(read.Id.Value, out var fresh)) read.Id = fresh;
-                });
-            node.VisitChildren(Walk);
+            {
+                // A default can read an earlier operand. The expression of
+                // this binding still sees the enclosing resolution.
+                Walk(binding, scope);
+                if (!binding.Id.HasValue) continue;
+                var fresh = FreshBindingId();
+                scope = scope.SetItem(binding.Id.Value, fresh);
+                binding.Id = fresh;
+            }
+            return scope;
         }
-        Walk(root);
+
+        static void Walk(BirGraphValue node, ImmutableDictionary<string, string> scope)
+        {
+            if (node is null or IBirExecutablePayload or BirDefaultCarrier or BirDefaultBody) return;
+            if (node is BirBindingReference { Id.HasValue: true } read && scope.TryGetValue(read.Id.Value, out var fresh))
+                read.Id = fresh;
+            if (node is BirCallEvaluation plan)
+            {
+                Walk(plan.Expr.OrDefault() as BirGraphValue, Bind(plan.Bindings.OrEmpty(), scope));
+                return;
+            }
+            if (node is BirConstructor constructor && constructor.DelegationBindings.HasValue)
+            {
+                var delegation = Bind(constructor.DelegationBindings.Value, scope);
+                constructor.VisitOwnChildSlots((field, _, slot) => {
+                    if (field != "delegationBindings") Walk(slot.Value, field is "baseArgs" or "thisArgs" ? delegation : scope);
+                });
+                return;
+            }
+            node.VisitChildren(child => Walk(child, scope));
+        }
     }
 }

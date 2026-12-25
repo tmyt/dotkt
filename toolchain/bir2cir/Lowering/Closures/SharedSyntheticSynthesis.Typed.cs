@@ -207,6 +207,7 @@ static partial class SharedSyntheticSynthesis
             Name = "v", Type = spec.ElementInFrame(), _nativeLocation = spec.NativeLocation,
             LocalFieldDefinition = spec.Declaration.LocalFieldDefinition,
         };
+        var initialValue = new BirParameter { Name = "v", Type = spec.ElementInFrame() };
         return new BirClassDefinition {
             Name = spec.Name, Kind = "class", Generated = true, Abstract = false, Vis = "public",
             TypeParams = parameters, Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
@@ -214,10 +215,10 @@ static partial class SharedSyntheticSynthesis
             Fields = new[] { storageField },
             Ctors = new[] { new BirConstructor {
                 DeclarationId = CellConstructorId(spec.Name),
-                Params = new[] { new BirParameter { Name = "v", Type = spec.ElementInFrame() } },
+                Params = new[] { initialValue },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "public",
                 Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = self, Recv = new BirThis(), Name = "v", Value = new BirLocal { Name = "v" },
+                    OwnerType = self, Recv = new BirThis(), Name = "v", Value = new BirLocal { Binding = initialValue.Binding },
                 }, storageField) },
             } },
             Methods = Array.Empty<BirFunctionDeclaration>(),

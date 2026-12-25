@@ -7,7 +7,7 @@ using DotKt.Cir;
 
 sealed partial class InlineExpansion
 {
-    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas)
+    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<BirLocalBinding, BirInlineLambda> lambdas)
     {
         if (node == null) return null;
         if (node is BirInlineLambda current)
@@ -23,10 +23,10 @@ sealed partial class InlineExpansion
             return node;
         }
         // kotc identifies inline forwards at the source call. A plain call is
-        // not permission to search for and splice a same-name declaration.
+        // not permission to choose another declaration.
         IBirExpression Forward(IBirExpression value)
         {
-            if (value is not BirLocal { Name.HasValue: true } local || !lambdas.TryGetValue(local.Name.Value, out var lambda))
+            if (value is not BirLocal { Binding.HasValue: true } local || !lambdas.TryGetValue(local.Binding.Value, out var lambda))
                 return value;
             return (BirInlineLambda)lambda.DeepClone();
         }
@@ -47,7 +47,7 @@ sealed partial class InlineExpansion
         TypedExecutableFrames.SubstituteType(type, methodArguments, arity, ownerArguments, true);
     internal static IBirExpression Copy(IBirExpression value) => value == null ? null : (IBirExpression)((BirGraphValue)value).DeepClone();
     internal static T CopyGraph<T>(T value) where T : BirGraphValue => value == null ? null : (T)value.DeepClone();
-    static readonly IReadOnlyDictionary<string, TypeNode> EmptyTypes = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+    static readonly IReadOnlyDictionary<BirLocalBinding, TypeNode> EmptyTypes = new Dictionary<BirLocalBinding, TypeNode>();
 
     internal static bool IsUnit(TypeNode type) => type == null || SignatureValueTypes.IsUnitOrVoid(type);
     internal static BirConstant UnitConst() => new() { Type = new TypeNode.Fqn("kotlin.Unit"), Value = new BirLiteral.NullLiteral() };
@@ -71,15 +71,15 @@ sealed partial class InlineExpansion
         source.VisitChildren(child => { if (!found && HasNodeNonClosure(child, kind)) found = true; });
         return found;
     }
-    internal static bool HasLocalIn(BirGraphValue source, IEnumerable<string> names)
+    internal static bool HasLocalIn(BirGraphValue source, IEnumerable<BirLocalBinding> bindings)
     {
         if (source == null) return false;
-        var lookup = names as HashSet<string> ?? new HashSet<string>(names, StringComparer.Ordinal);
+        var lookup = bindings as HashSet<BirLocalBinding> ?? new HashSet<BirLocalBinding>(bindings);
         var found = false;
         void Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload || found) return;
-            if (node is BirLocal { Name.HasValue: true } local && lookup.Contains(local.Name.Value)) found = true;
+            if (node is BirLocal { Binding.HasValue: true } local && lookup.Contains(local.Binding.Value)) found = true;
             else VisitCaptureOperands(node, slot => Walk(slot.Value));
         }
         Walk(source);

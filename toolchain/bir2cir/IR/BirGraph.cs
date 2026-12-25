@@ -161,7 +161,6 @@ internal abstract record BirGraphValue
     public virtual void ClearSyntheticFrameFacts() { }
     // Source recognition extends declaration parameters and walks each schema
     // statement vector in its own preceding-declaration environment.
-    public virtual void VisitSourceParameters(Action<string, TypeNode> visit) { }
     public virtual void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit) { }
     public virtual void VisitLocalBindings(Action<BirLocalBindingRole, BirLocalBinding> visit) { }
     public virtual void RewriteLocalBindingsInPlace(Func<BirLocalBindingRole, BirLocalBinding, BirLocalBinding> rewrite) { }

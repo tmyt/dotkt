@@ -3,6 +3,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 static partial class SuspendLiveness
 {
@@ -34,20 +36,22 @@ static partial class SuspendLiveness
     readonly struct Ev
     {
         public readonly EvKind Kind;
-        public readonly string Name;     // Use/Def: the variable; Susp: the callee description
+        public readonly BirLocalBinding Binding;
+        public readonly string Callee;
         public readonly int Label;       // Label/Goto/BrIf: the target id
-        public Ev(EvKind kind, string name, int label) { Kind = kind; Name = name; Label = label; }
+        public Ev(EvKind kind, BirLocalBinding binding, string callee, int label)
+        { Kind = kind; Binding = binding; Callee = callee; Label = label; }
     }
 
     // Typed event emission supplies the one backward CFG solve.
-    static Dictionary<string, string> SolveEvents(IReadOnlyList<Ev> events,
-        IReadOnlyDictionary<int, List<int>> extraSuccessors, IReadOnlyDictionary<string, int> ids, bool bailOut)
+    static Dictionary<BirLocalBinding, string> SolveEvents(IReadOnlyList<Ev> events,
+        IReadOnlyDictionary<int, List<int>> extraSuccessors, IReadOnlyDictionary<BirLocalBinding, int> ids, bool bailOut)
     {
-        var across = new Dictionary<string, string>(StringComparer.Ordinal);
+        var across = new Dictionary<BirLocalBinding, string>(ReferenceEqualityComparer.Instance);
         if (ids.Count == 0 || events.Count == 0) return across;
         if (bailOut)
         {
-            foreach (var name in ids.Keys) across.TryAdd(name, "a suspending call");
+            foreach (var binding in ids.Keys) across.TryAdd(binding, "a suspending call");
             return across;
         }
 
@@ -108,8 +112,8 @@ static partial class SuspendLiveness
                 var e = events[i];
                 var next = new HashSet<int>();
                 foreach (var s in succ[i]) next.UnionWith(live[s]);
-                if (e.Kind == EvKind.Def && ids.TryGetValue(e.Name, out var dId)) next.Remove(dId);
-                if (e.Kind == EvKind.Use && ids.TryGetValue(e.Name, out var uId)) next.Add(uId);
+                if (e.Kind == EvKind.Def && ids.TryGetValue(e.Binding, out var dId)) next.Remove(dId);
+                if (e.Kind == EvKind.Use && ids.TryGetValue(e.Binding, out var uId)) next.Add(uId);
                 foreach (var h in hsucc[i]) next.UnionWith(live[h]);   // never killed by this event's def
                 if (next.Count != live[i].Count || !next.SetEquals(live[i])) { live[i] = next; changed = true; }
             }
@@ -117,12 +121,12 @@ static partial class SuspendLiveness
 
         // A variable needs an SM field iff it is LIVE-OUT at some suspension point (a suspension neither reads
         // nor writes a local, so live-out equals this event's own live set).
-        var byId = new string[ids.Count];
+        var byId = new BirLocalBinding[ids.Count];
         foreach (var kv in ids) byId[kv.Value] = kv.Key;
         for (var i = 0; i < n; i++)
         {
             if (events[i].Kind != EvKind.Susp) continue;
-            foreach (var id in live[i]) across.TryAdd(byId[id], events[i].Name);
+            foreach (var id in live[i]) across.TryAdd(byId[id], events[i].Callee);
         }
         return across;
     }

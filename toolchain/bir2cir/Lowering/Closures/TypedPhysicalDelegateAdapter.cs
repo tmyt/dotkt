@@ -84,8 +84,8 @@ sealed class TypedPhysicalDelegateAdapter
         TypeNode target, TypeNode.Fqn slot, ClrMemberResolution.DelegateAdapterPlan plan, TypeNode.Fn view, TypeNode.Fqn compatible = null,
         bool nativeExport = false)
     {
-        var temporary = declarations.FreshValueTemporary();
-        BirLocal Read() => new BirLocal { Name = temporary };
+        var temporary = new BirVariable { Type = source, Init = OptionalField<IBirExpression>.Of(expression) };
+        BirLocal Read() => new() { Binding = temporary.Binding };
         var adapter = AdapterClass(document, plan);
         var adapted = new BirNewClosure {
             ClosureType = new TypeNode.Fqn(adapter.Name.Value), Method = "invoke",
@@ -100,25 +100,24 @@ sealed class TypedPhysicalDelegateAdapter
         {
             if (!nativeExport || assignable && !plan.PublishReturn)
                 return assignable ? new BirCast { Type = slot, E = Read() } : adapted;
-            var cached = declarations.FreshValueTemporary();
             var lookup = TypedGenericArrayStorageLowering.Runtime(assignable ? "existingNativeResultView" : "cachedNativeDelegateView",
                 obj, [obj, references.PlatformTypeNode("System.Type")],
                 Read(), new BirClassReference { Type = slot });
             var publish = TypedGenericArrayStorageLowering.Runtime("publishNativeResultView", obj, [obj, obj],
                 Read(), (BirNewClosure)adapted.DeepClone());
-            return new BirValueBlock { Type = slot, Stmts = new IBirStatement[] { new BirVariable { Name = cached, Type = obj, Init = lookup } },
+            var cached = new BirVariable { Type = obj, Init = lookup };
+            return new BirValueBlock { Type = slot, Stmts = new IBirStatement[] { cached },
                 Result = new BirConditional { Type = slot,
-                    Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Name = cached }, Rhs = Null() },
-                    Then = new BirCast { Type = slot, E = publish }, Else = new BirCast { Type = slot, E = new BirLocal { Name = cached } } } };
+                    Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Binding = cached.Binding }, Rhs = Null() },
+                    Then = new BirCast { Type = slot, E = publish },
+                    Else = new BirCast { Type = slot, E = new BirLocal { Binding = cached.Binding } } } };
         }
 
         // The source is transferred to exactly one initializer. Testing and
         // capturing separate temporary reads preserves effects and nullable values.
         return new BirValueBlock {
             Type = target,
-            Stmts = new IBirStatement[] { new BirVariable {
-                Name = temporary, Type = source, Init = OptionalField<IBirExpression>.Of(expression),
-            } },
+            Stmts = new IBirStatement[] { temporary },
             Result = new BirConditional {
                 Type = target,
                 Cond = new BirBinaryOperation {
@@ -169,7 +168,7 @@ sealed class TypedPhysicalDelegateAdapter
         var target = new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"),
             new TypeNode[] { new TypeNode.Fqn("System.Object") }, Clr: "System.Func");
         var root = new BirFileDeclaration { FileClass = "Probe.Owner", Types = Array.Empty<IBirTypeDeclaration>() };
-        var original = new BirLocal { Name = "effectfulDelegate" };
+        var original = new BirLocal { Binding = new BirLocalBinding() };
         var adapter = new TypedPhysicalDelegateAdapter(null, references,
             () => new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.Unit"), Name = "INSTANCE" },
             new PhysicalDelegateDeclarations());
@@ -180,7 +179,8 @@ sealed class TypedPhysicalDelegateAdapter
         var nullTest = (BirBinaryOperation)conditional.Cond.Value;
         if (!ReferenceEquals(variable.Init.Value, original)
             || construction.Captures.Value.Single() is not BirLocal captured
-            || captured.Name.Value != variable.Name.Value || nullTest.Lhs.Value is not BirLocal tested || tested.Name.Value != variable.Name.Value
+            || captured.Binding.Value != variable.Binding.Value
+            || nullTest.Lhs.Value is not BirLocal tested || tested.Binding.Value != variable.Binding.Value
             || ReferenceEquals(captured, tested)
             || conditional.Then.Value is not BirConstant { Value.Value: BirLiteral.NullLiteral }
             || nullTest.Op.OrDefault() != "==" || nullTest.Rhs.Value is not BirConstant { Value.Value: BirLiteral.NullLiteral })
@@ -200,12 +200,12 @@ sealed class TypedPhysicalDelegateAdapter
             || invocation.InvokeRef.Value.DeclaringType.Value is not TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
             || invoke.Body.Value[1] is not BirReturn { Value.Value: BirStaticFieldGet { Name.Value: "INSTANCE" } })
             throw new InvalidOperationException("Typed Unit delegate adapter lost its exact parameter representation or binding frame");
-        var reused = (BirValueBlock)adapter.AdaptUnitDelegateValue(null, root, new BirLocal { Name = "other" }, source, target);
+        var reused = (BirValueBlock)adapter.AdaptUnitDelegateValue(null, root, new BirLocal { Binding = new BirLocalBinding() }, source, target);
         if (root.Types.Value.Length != 1 || ((BirConditional)reused.Result.Value).Else.Value is not BirNewClosure second
             || !ReferenceEquals(second.LocalMethodDefinition, selected))
             throw new InvalidOperationException("Typed Unit delegate adapters did not share a shape within their document");
         var other = new BirFileDeclaration { FileClass = "Other.Owner", Types = Array.Empty<IBirTypeDeclaration>() };
-        _ = adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Name = "other" }, source, target);
+        _ = adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Binding = new BirLocalBinding() }, source, target);
         if (other.Types.Value.Length != 1 || ReferenceEquals(other.Types.Value[0], declaration))
             throw new InvalidOperationException("Typed Unit delegate adapter declarations leaked between documents");
         LocalFieldDefinitions.BindSlots([root, other], 0);
@@ -215,7 +215,7 @@ sealed class TypedPhysicalDelegateAdapter
             || invocation.Recv.Value is not BirFieldGet read || read.LocalFieldDefinitionSlot != storage.LocalFieldDefinitionSlot
             || other.Types.Value[0].Fields.Value.Single().LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot)
             throw new InvalidOperationException("Typed Unit delegate adapters did not use their own selected capture storage");
-        if (adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Name = "unchanged" }, target, target) != null)
+        if (adapter.AdaptUnitDelegateValue(null, other, new BirLocal { Binding = new BirLocalBinding() }, target, target) != null)
             throw new InvalidOperationException("Typed Unit delegate adapter changed a non-void function value");
         Console.WriteLine("[typed Unit delegate values] self-test OK (single evaluation, nulls, exact generic slot frames and document ownership)");
     });

@@ -196,11 +196,12 @@ static partial class ClosureSynthesis
 
     internal static BirCaptureDescriptor ToCapture(BirParameter value) => new() {
         Name = value.Name, Type = value.Type, Outer = value.Outer, SuspendFnTypePre = value.SuspendFnTypePre,
+        Binding = value.Outer.OrDefault() ? default : value.Binding,
         KotlinType = value.KotlinType, NullableGeneric = value.NullableGeneric, NullableFlags = value.NullableFlags,
     };
 
     internal static BirLambdaParameter ToLambdaParameter(BirParameter value) => new() {
-        Name = value.Name, Type = value.Type, SuspendFnTypePre = value.SuspendFnTypePre,
+        Binding = value.Binding, Name = value.Name, Type = value.Type, SuspendFnTypePre = value.SuspendFnTypePre,
         Outer = value.Outer, Mods = value.Mods, Default = value.Default, DefaultBir = value.DefaultBir,
         CtxFnType = value.CtxFnType, SharedCellType = value.SharedCellType, Attrs = value.Attrs,
         FunctionSignatureType = value.FunctionSignatureType, KotlinType = value.KotlinType,
@@ -211,11 +212,12 @@ static partial class ClosureSynthesis
 
     internal static BirParameter ToParameter(BirCaptureDescriptor value) => new() {
         Name = value.Name, Type = value.Type, Outer = value.Outer, SuspendFnTypePre = value.SuspendFnTypePre,
+        Binding = value.Binding.OrDefault() ?? new BirLocalBinding(),
         KotlinType = value.KotlinType, NullableGeneric = value.NullableGeneric, NullableFlags = value.NullableFlags,
     };
 
     internal static BirParameter ToParameter(BirLambdaParameter value) => new() {
-        Name = value.Name, Type = value.Type, SuspendFnTypePre = value.SuspendFnTypePre,
+        Binding = value.Binding, Name = value.Name, Type = value.Type, SuspendFnTypePre = value.SuspendFnTypePre,
         Outer = value.Outer, Mods = value.Mods, Default = value.Default, DefaultBir = value.DefaultBir,
         CtxFnType = value.CtxFnType, SharedCellType = value.SharedCellType, Attrs = value.Attrs,
         FunctionSignatureType = value.FunctionSignatureType, KotlinType = value.KotlinType,
@@ -237,6 +239,7 @@ static partial class ClosureSynthesis
             Name = field.Name, Type = field.Type, Outer = field.Outer, SuspendFnTypePre = field.SuspendFnTypePre,
             KotlinType = field.KotlinType, NullableGeneric = field.NullableGeneric, NullableFlags = field.NullableFlags,
         }).ToArray();
+        var ctorParams = fields.Select(field => ToParameter(field) with { Binding = new BirLocalBinding() }).ToArray();
         var invoke = new BirFunctionDeclaration {
             Name = "invoke", Static = false, Override = false, Virtual = false,
             Params = source.Params.OrEmpty().Select(parameter => ToParameter((BirLambdaParameter)parameter.DeepClone())).ToArray(),
@@ -250,15 +253,15 @@ static partial class ClosureSynthesis
             Base = selectedBase.Owner, Interfaces = Array.Empty<TypeNode>(),
             Fields = storage,
             Ctors = new[] { new BirConstructor {
-                Params = fields.Select(field => ToParameter((BirCaptureDescriptor)field.DeepClone())).ToArray(),
+                Params = ctorParams,
                 BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(),
                 DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
-                Body = storage.Where(field => field.Name.HasValue).Select(field => (IBirStatement)LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = self, Recv = new BirThis(), Name = field.Name,
-                    Value = new BirLocal { Name = field.Name,
-                        Outer = field.Outer.OrDefault() ? OptionalField<bool>.Of(true) : default },
-                    Outer = field.Outer.OrDefault() ? OptionalField<bool>.Of(true) : default,
-                }, field)).ToArray(),
+                Body = storage.Zip(ctorParams).Where(pair => pair.First.Name.HasValue)
+                    .Select(pair => (IBirStatement)LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = self, Recv = new BirThis(), Name = pair.First.Name,
+                    Value = new BirLocal { Binding = pair.Second.Binding, Outer = pair.First.Outer },
+                    Outer = pair.First.Outer,
+                }, pair.First)).ToArray(),
             } },
             Methods = new[] { invoke },
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),

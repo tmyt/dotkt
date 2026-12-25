@@ -18,9 +18,12 @@ static partial class GenericDelegateInstantiation
             Target = BirInstanceTarget.Lowered(owner ?? new TypeNode.Fqn("D")), Method = name, Recv = OptionalField<IBirExpression>.Of(recv),
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
         };
-        BirLocal Local(string name) => new() { Name = name };
+        BirLocal Local(BirParameter parameter) => new() { Binding = parameter.Binding };
         var ownerApplication = new TypeNode.Fqn("Container", new[] { Text() });
-        var fieldReceiver = Local("container");
+        var container = new BirParameter { Name = "container", Type = ownerApplication };
+        var parameter = new BirParameter { Name = "parameter", Type = Delegate(Text()) };
+        var earlier = new BirParameter { Name = "localDelegate", Type = Delegate(Text()) };
+        var fieldReceiver = Local(container);
         var field = new BirFieldGet { OwnerType = new TypeNode.Fqn("Container"), Name = "delegate", Recv = fieldReceiver };
         var member = Call(field);
         var topField = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("DelegateFile"), Name = "topDelegate" };
@@ -31,33 +34,31 @@ static partial class GenericDelegateInstantiation
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = Number() };
         top.Args = new IBirExpression[] { effect };
         var topArguments = top.Args.Value;
-        var beforeLocal = Call(Local("localDelegate"));
-        var initializer = Call(Local("localDelegate"));
+        var beforeLocal = Call(Local(earlier));
+        var initializer = Call(Local(earlier));
         initializer.Ret = Text();
-        var afterLocal = Call(Local("localDelegate"));
-        var fromParameter = Call(Local("parameter"), "provideDelegate");
-        var inside = Call(Local("parameter"));
-        var result = Call(Local("parameter"));
+        var localDelegate = new BirVariable { Name = "localDelegate", Type = Delegate(Number()), Init = new BirNew {
+            Type = Delegate(Number()), Args = new IBirExpression[] { initializer }, ArgTypes = new[] { Text() },
+        } };
+        var afterLocal = Call(new BirLocal { Binding = localDelegate.Binding });
+        var fromParameter = Call(Local(parameter), "provideDelegate");
+        var nested = new BirVariable { Name = "parameter", Type = Delegate(Number()), Init = new BirNew {
+            Type = Delegate(Number()), Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
+        } };
+        var inside = Call(new BirLocal { Binding = nested.Binding });
+        var result = Call(new BirLocal { Binding = nested.Binding });
         var block = new BirValueBlock { Type = Text(), Stmts = new IBirStatement[] {
-            new BirVariable { Name = "parameter", Type = Delegate(Number()), Init = new BirNew {
-                Type = Delegate(Number()), Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
-            } }, Expr(inside),
+            nested, Expr(inside),
         }, Result = result };
-        var sibling = Call(Local("parameter"));
-        var unrelated = Call(new BirLocal { Name = "unrelated", Sty = new TypeNode.Fqn("Other", new[] { Text() }) });
-        var ordinary = Call(new BirLocal { Name = "parameter" }, "ordinaryMember");
+        var sibling = Call(Local(parameter));
+        var unrelated = Call(new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("Other", new[] { Text() }) });
+        var ordinary = Call(Local(parameter), "ordinaryMember");
         var constructedOwner = Delegate(Number());
-        var constructed = Call(Local("parameter"), owner: constructedOwner);
+        var constructed = Call(Local(parameter), owner: constructedOwner);
         var unstampedField = Call(new BirFieldGet { OwnerType = new TypeNode.Fqn("Container"), Name = "delegate", Recv = new BirThis() });
-        var method = new BirFunctionDeclaration { Name = "use", Params = new[] {
-            new BirParameter { Name = "container", Type = ownerApplication },
-            new BirParameter { Name = "parameter", Type = Delegate(Text()) },
-            new BirParameter { Name = "localDelegate", Type = Delegate(Text()) },
-        }, Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] {
-            Expr(member), Expr(top), Expr(beforeLocal),
-            new BirVariable { Name = "localDelegate", Type = Delegate(Number()), Init = new BirNew {
-                Type = Delegate(Number()), Args = new IBirExpression[] { initializer }, ArgTypes = new[] { Text() },
-            } },
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { container, parameter, earlier },
+            Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] {
+            Expr(member), Expr(top), Expr(beforeLocal), localDelegate,
             Expr(afterLocal), Expr(fromParameter), Expr(block), Expr(sibling), Expr(unrelated), Expr(ordinary), Expr(constructed),
         } };
         var sourceFieldType = Delegate(new TypeNode.Tv("type", 0));
@@ -81,8 +82,8 @@ static partial class GenericDelegateInstantiation
             "direct receiver owner, declared instance/static field type or parameter instantiation changed");
         Require(beforeLocal.OwnerType.Value.Equals(Delegate(Text())) && initializer.OwnerType.Value.Equals(Delegate(Text()))
             && afterLocal.OwnerType.Value.Equals(Delegate(Number())) && inside.OwnerType.Value.Equals(Delegate(Number()))
-            && result.OwnerType.Value.Equals(Delegate(Text())) && sibling.OwnerType.Value.Equals(Delegate(Text())),
-            "preorder/preceding-local, incoming result scope or sibling isolation changed");
+            && result.OwnerType.Value.Equals(Delegate(Number())) && sibling.OwnerType.Value.Equals(Delegate(Text())),
+            "preorder/preceding-local, selected result binding or sibling isolation changed");
         Require(unstampedField.OwnerType.Value.Equals(sourceFieldType)
             && unrelated.OwnerType.Value.Equals(new TypeNode.Fqn("D")) && ordinary.OwnerType.Value.Equals(new TypeNode.Fqn("D"))
             && ReferenceEquals(constructed.OwnerType.Value, constructedOwner)
@@ -95,14 +96,14 @@ static partial class GenericDelegateInstantiation
             && sourceFieldType.Equals(Delegate(new TypeNode.Tv("type", 0))), "constructed owner mutated or borrowed declared field arguments");
 
         var scoped = new TypeNode.Fqn("D") { Assembly = "Other" };
-        var foreign = Call(Local("parameter"), owner: scoped);
+        var foreign = Call(Local(parameter), owner: scoped);
         var imported = new TypeNode.Fqn("D") { KotlinAssembly = "Published" };
         var closed = imported with { Args = [Text()] };
-        var witnessed = Call(new BirLocal { Name = "published", Sty = closed }, owner: imported);
+        var witnessed = Call(new BirLocal { Binding = new BirLocalBinding(), Sty = closed }, owner: imported);
         method.Body = new IBirStatement[] { Expr(foreign), Expr(witnessed) };
         ApplyAll([file]);
         Require(witnessed.OwnerType.Value == closed, "a matching imported delegate lost its constructed owner");
-        Require(foreign.OwnerType.Value == scoped, "a local name supplied arguments for a foreign delegate");
+        Require(foreign.OwnerType.Value == scoped, "a local binding supplied arguments for a foreign delegate");
         method.Body = body;
         var exact = member.OwnerType.Value;
         ApplyAll(new[] { file });

@@ -39,32 +39,31 @@ static partial class SuspendColdLowering
             var state = ++_state;
             var resume = NextLabel();
             RegisterResume(state, resume);
-            var field = "__aw$" + state;
-            FieldStorage(field, resultType, RoleAwaited, lives: true, across: method);
-            output.Add(SetField(StateLabelField, IntConst(state)));
-            output.Add(new BirSetLocal { Name = ResumeResultParameter, Value = SourceOperandField(ColdCall(callNode, output)) });
+            var field = AllocateField("__aw$" + state, resultType, RoleAwaited, method);
+            output.Add(SetField(_stateField, IntConst(state)));
+            output.Add(new BirSetLocal { Binding = _resumeResult, Value = SourceOperandField(ColdCall(callNode, output)) });
             EmitSuspensionMerge(output, resume);
             output.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
-            output.Add(SetField(field, ProjectColdResult(Local(ResumeResultParameter), resultType, _refs)));
+            output.Add(SetField(field, ProjectColdResult(Local(_resumeResult), resultType, _refs)));
             return FieldOf(field, resultType);
         }
 
         void EmitSuspensionMerge(List<IBirStatement> output, int resume)
         {
-            output.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(ResumeResultParameter), Rhs = Suspended() }, false, resume));
-            if (_needSuspendGuard) output.Add(SetLocal(SuspendingLocal, BoolConst(true)));
+            output.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(_resumeResult), Rhs = Suspended() }, false, resume));
+            if (_needSuspendGuard) output.Add(SetLocal(_suspending, BoolConst(true)));
             output.Add(Ret(Suspended()));
             EmitResumeLabel(output, resume);
         }
 
-        static void EmitResumeLabel(List<IBirStatement> output, int resume)
+        void EmitResumeLabel(List<IBirStatement> output, int resume)
         {
             output.Add(Label(resume));
-            output.Add(SetLocal(ResumeStateLocal, IntConst(0)));
+            output.Add(SetLocal(_resumeState, IntConst(0)));
         }
 
-        static IBirStatement ResumeBranch((int state, int label) route) =>
-            BrIf(BinEq(Local(ResumeStateLocal), IntConst(route.state)), true, route.label);
+        IBirStatement ResumeBranch((int state, int label) route) =>
+            BrIf(BinEq(Local(_resumeState), IntConst(route.state)), true, route.label);
 
         void RegisterResume(int state, int resume)
         {
@@ -216,7 +215,7 @@ static partial class SuspendColdLowering
         IBirExpression SuspendValueColdCall(BirFunctionInvoke call, List<IBirStatement> output)
         {
             if (!IsSuspendFunctionType(TypedCallEvalLowering.StaticTypeOf((BirGraphValue)call.Recv.Value))
-                && !(call.Recv.Value is BirLocal { Name.HasValue: true } local && IsSuspendFunctionType(FieldType(local.Name.Value))))
+                && !(call.Recv.Value is BirLocal { Binding.HasValue: true } local && IsSuspendFunctionType(SlotType(local.Binding.Value))))
                 throw new InvalidOperationException("bir2cir: suspend invocation has no suspend function storage");
             var order = EvalOrderOf(call, _isValueFqn).Value;
             var values = order.Operands.Select(operand => operand == null ? null : Rewrite(operand, output)).ToArray();
