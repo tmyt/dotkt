@@ -3075,6 +3075,10 @@ What this is observable as, beyond the boxing already listed above:
   only instantiation whose `T[]` parameter the receiver inhabits, and for the collection because that is what
   `List<Int?>` is. The two agree by construction, which is what lets an `Array<T>` extension over an `Array<Int?>`
   hand its `List<object>` result to a declared `List<Int?>` slot.
+- **A definitely-not-null element is distinct from the original nullable element.** When an inline
+  call selects `T & Any` from a nullable value argument, array allocation, reified class literals,
+  and reified checks use the selected non-null element representation. Other uses of the same
+  argument can still use the nullable representation.
 - **Open Kotlin arrays keep their allocation's runtime component.** An open `Array<T>` or `Array<T?>`,
   `Array<*>`, or use-site-projected array value slot uses `System.Array`; it does not force the existing allocation
   to have the caller's concrete `T[]` shape. This includes `Array<out Any?>`, the readable approximation of an

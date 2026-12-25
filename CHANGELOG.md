@@ -47,6 +47,12 @@ Fixed captures of exception variables in suspending catch handlers (#2738).
 Fixed calls to overloaded generic functions with `vararg` arguments from a
 different assembly (#2718).
 
+Reified class literals now use the Kotlin classifier, and definitely-not-null
+arguments keep their qualification across inline calls and assembly boundaries (#2712).
+
+Array allocation and reified array checks now use the same non-null element
+representation when a type argument is definitely not null (#2712).
+
 Fixed the type of a generic anonymous object stored in an inferred
 property before its initializer is emitted (#2741).
 

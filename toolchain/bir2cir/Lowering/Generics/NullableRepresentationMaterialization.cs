@@ -25,7 +25,8 @@ static partial class NullableRepresentationMaterialization
         return new NullableRepresentationFrame(captures.Length, Indices(NullableRepresentationFrame.Role.Nullable),
             storageIndices: Indices(NullableRepresentationFrame.Role.Storage),
             nullableStorageIndices: Indices(NullableRepresentationFrame.Role.NullableStorage),
-            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement));
+            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement),
+            nonNullElementIndices: Indices(NullableRepresentationFrame.Role.NonNullElement), nonNullIndices: Indices(NullableRepresentationFrame.Role.NonNull));
     }
 
 }

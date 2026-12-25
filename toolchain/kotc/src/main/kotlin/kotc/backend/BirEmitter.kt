@@ -591,9 +591,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// OWN (unregistered) symbol; a non-local return targeting a registered caller is (correctly) checked. See
 	// BirEmitterNullContracts.kt (returnCheckMessage) and BirEmitterStatements.kt (the IrReturn case).
 	internal val postconditionReturns = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, String>()
-	// While splicing an `inline fun` body: its type PARAM (the IrTypeParameter itself, NOT its name — a name-keyed
-	// map cross-captured an OUTER function's same-named param: let<T,R:=Unit> spliced inside mapNotNullTo<T,R>
-	// rewrote the OUTER `R` to kotlin.Unit) -> the call's substituted type-argument BIR (see birType).
+	// Rebase or substitute a type parameter by declaration identity, never by its spelling.
 	internal val typeArgSubst = HashMap<IrTypeParameter, TypeNode>()
 	// FIR can copy a type-parameter symbol without changing the declaration that owns its slot.
 	internal val liftedTypeArgSubst = HashMap<Pair<org.jetbrains.kotlin.ir.declarations.IrDeclarationParent, Int>, TypeNode>()

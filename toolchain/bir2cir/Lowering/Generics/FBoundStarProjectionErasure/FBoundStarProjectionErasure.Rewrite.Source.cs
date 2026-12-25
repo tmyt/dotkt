@@ -280,7 +280,7 @@ static partial class FBoundStarProjectionErasure
             SourceArrayElement(node) is TypeNode.Tv variable &&
             (variable.Scope == "method" ? childScope.MethodFrame : childScope.OwnerFrame)?.Frame is { } frame &&
             variable.I < frame.PhysicalArity && frame.PhysicalSlot(variable.I) is { } componentSlot &&
-            componentSlot.Representation is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement)
+            NullableRepresentationFrame.IsElement(componentSlot.Representation))
         {
             // An open factory must allocate for the caller's actual component,
             // but read/write values with the Kotlin element representation.
@@ -328,13 +328,13 @@ static partial class FBoundStarProjectionErasure
         if (frame != null && frame.PhysicalArity != call.ApplicationTypeArguments.Value.Length)
             throw new InvalidOperationException("Selected method arguments disagree with the declaration's representation frame");
         var role = frame?.PhysicalSlot(index).Representation;
-        var elementWitness = role is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement;
+        var elementWitness = NullableRepresentationFrame.IsElement(role);
         // Inlining can introduce a projection after the element argument
         // was selected. Finish that argument before treating it as a CLR shape.
         if (elementWitness)
             argument = NullableRepresentationTypes.FinalizeElementStorage(argument, () => state.References.ArrayStorageType);
         var witness = frame == null || role
-            is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
+            is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
         var factory = call switch { BirCallInstance value => value._innerFactoryArguments.OrDefault(),
             BirCallStatic value => value._innerFactoryArguments.OrDefault(), _ => false };
         // Nothing has no runtime instances. Its ordinary object representation

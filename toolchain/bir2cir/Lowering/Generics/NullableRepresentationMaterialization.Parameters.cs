@@ -110,7 +110,14 @@ static partial class NullableRepresentationMaterialization
         return Enumerable.Range(0, frame.PhysicalArity).Select(index => {
             var slot = frame.PhysicalSlot(index);
             if (slot.Representation != NullableRepresentationFrame.Role.Ordinary)
-                return new BirTypeParameter { Name = "$" + slot.Representation.ToString().ToLowerInvariant() + slot.SourceIndex };
+            {
+                var companion = new BirTypeParameter { Name = "$" + slot.Representation.ToString().ToLowerInvariant() + slot.SourceIndex };
+                // Removing outer nullability from an ordinary argument does not
+                // discard the declaration's existing nominal constraint proof.
+                if (slot.Representation == NullableRepresentationFrame.Role.NonNull && source[slot.SourceIndex].Constraints.HasValue)
+                    companion.Constraints = source[slot.SourceIndex].Constraints.Value.Select(BirGraphValue.CopyType).ToArray();
+                return companion;
+            }
             var parameter = (BirTypeParameter)source[slot.SourceIndex].DeepClone();
             // This is the continuation of the same ordinary source row. A
             // representation companion above deliberately gets no origin.

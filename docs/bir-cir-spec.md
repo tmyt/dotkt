@@ -332,7 +332,7 @@ A `Type` is ALWAYS a JSON object with a `t` discriminator. **There is no bare-st
 | `t` | fields | Kotlin meaning | replaces (old string token) |
 |-----|--------|----------------|-----------------------------|
 | `fqn` | `name:string`, `args?:[T…]`, `classifier?:{packageName,ownerPath,name}` | a named type, optionally carrying the Kotlin source classifier path | plain FQN, `clr:`, `clrg:Name[..]`, `@Name`/`@Name[..]`, primitive shorthand (`int`/`string`/`void`/`object`/…) |
-| `tv` | `scope:"type"\|"method"`, `i:int` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
+| `tv` | `scope:"type"\|"method"`, `i:int`, optional BIR `definitelyNotNull:true` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
 | `star` | — | a Kotlin `*` projection; preserved in BIR so bir2cir can choose a provenance-backed CLR existential representation | no CIR form |
 | `projection` | `variance:"in"\|"out"`, `of:T` | a Kotlin use-site `in T` / `out T` projection; preserved in BIR so bir2cir can choose a CLR-safe representation | no CIR form |
 | `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. | `func:ret:args`, `sfunc:ret:args` |
@@ -372,6 +372,11 @@ Notes:
   the flattened type-index, as it already does). The two spaces are DISTINCT on the CLR; a single flat index
   conflating type+method is a Reflection.Emit bug (Codex-confirmed), so `scope` is MANDATORY. bir2cir/ilemit
   map `scope`+`i` straight to `!i` / `!!i`.
+  In BIR `definitelyNotNull:true` qualifies a use of that variable (`T & Any`), not the declaration
+  or its bound. A substitution retains the qualification on another variable, or removes the
+  replacement type's outer nullability without changing its nested type arguments. The qualification
+  is distinct from an unqualified use and from the `nullable` and `oblivious` annotations. It does
+  not change the CLR parameter identity.
 - `fn` subsumes both plain and suspend function types; the H2 position metadata is just an `fn` with
   `suspend:true` in a param/return/field slot — no separate `sfunc:` token, no `BirTokenToMeta`.
   kotc BIR contains only that Kotlin function shape and MUST omit `clr`. During type lowering bir2cir

@@ -33,6 +33,12 @@ static partial class NullableRepresentationDemand
             "physical companion restores nullable source owner variable");
         Check(restored.SemanticVariable(new TypeNode.Tv("type", 0)) == new TypeNode.Tv("type", 0),
             "ordinary source variable identity is retained");
+        var nonNull = new TypeNode.Tv("method", 1) { DefinitelyNotNull = true };
+        var outerNullable = restored.NullableVariable(nonNull);
+        Check(outerNullable == new TypeNode.Tv("method", 2)
+            && restored.SemanticVariable(outerNullable) == new TypeNode.Nullable(new TypeNode.Tv("method", 1))
+            && restored.SemanticVariable(outerNullable with { DefinitelyNotNull = true }) == nonNull,
+            "outer nullable application and a later definitely-not-null use have opposite precedence");
         var stringType = new TypeNode.Fqn("kotlin.String");
         var nullableString = new TypeNode.Nullable(stringType);
         var closed = frame.Close(new TypeNode[] { stringType, nullableString },

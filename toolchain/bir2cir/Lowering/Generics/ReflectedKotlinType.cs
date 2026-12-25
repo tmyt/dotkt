@@ -169,6 +169,13 @@ static class ReflectedKotlinType
             with { Sty = result };
     }
 
+    internal static IBirExpression MarkDefinitelyNotNull(IBirExpression reflected, SourceHelperBinder helpers)
+    {
+        var result = helpers.StdlibClassifier(KTypeName);
+        return helpers.Create(new(RuntimeOwner, "reflectedNonNullWitnessType", [new TypeNode.Fqn("kotlin.Any")],
+            [reflected], result)) with { Sty = result };
+    }
+
     // The owner is the declaring classifier as its operand names it: an imported inline body's owner keeps the
     // producer scope it was bound to, so the class literal selects that declaration rather than a namesake.
     internal static IBirExpression Parameter(TypeNode.Fqn owner, string id, int index, BirTypeParameter parameter,

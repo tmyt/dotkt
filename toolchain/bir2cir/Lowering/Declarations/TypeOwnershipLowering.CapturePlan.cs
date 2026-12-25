@@ -51,9 +51,11 @@ static partial class TypeOwnershipLowering
         var storage = Indices(NullableRepresentationFrame.Role.Storage);
         var nullableStorage = Indices(NullableRepresentationFrame.Role.NullableStorage);
         var canonical = new NullableRepresentationFrame(sourceArity, nullable, storageIndices: storage, nullableStorageIndices: nullableStorage,
-            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement));
+            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement),
+            nonNullElementIndices: Indices(NullableRepresentationFrame.Role.NonNullElement), nonNullIndices: Indices(NullableRepresentationFrame.Role.NonNull));
         var order = slots.Select(slot => canonical.Variable(new TypeNode.Tv("type", slot.SourceIndex), slot.Representation).I).ToArray();
-        return new(remaining, oldToNew, sourceMap, new NullableRepresentationFrame(sourceArity, nullable, order, storage, nullableStorage, canonical.ElementIndices, canonical.NullableElementIndices));
+        return new(remaining, oldToNew, sourceMap, new NullableRepresentationFrame(sourceArity, nullable, order, storage, nullableStorage,
+            canonical.ElementIndices, canonical.NullableElementIndices, canonical.NonNullElementIndices, canonical.NonNullIndices));
     }
 
     static int[] Inverse(int[] newToOld)
@@ -67,7 +69,7 @@ static partial class TypeOwnershipLowering
     // physical-signature type mapper. In particular, foreign CLR leaves remain
     // outside the source frame permutation.
     static TypeNode RemapOwnerSlots(TypeNode type, int[] oldToNew) => type switch {
-        TypeNode.Tv { Scope: "type" } variable when variable.I >= 0 && variable.I < oldToNew.Length => new TypeNode.Tv("type", oldToNew[variable.I]),
+        TypeNode.Tv { Scope: "type" } variable when variable.I >= 0 && variable.I < oldToNew.Length => variable with { I = oldToNew[variable.I] },
         TypeNode.Fqn value => value with { Args = value.Args?.Select(item => RemapOwnerSlots(item, oldToNew)).ToArray() },
         TypeNode.Nullable value => new TypeNode.Nullable(RemapOwnerSlots(value.Of, oldToNew)),
         TypeNode.Oblivious value => new TypeNode.Oblivious(RemapOwnerSlots(value.Of, oldToNew)),

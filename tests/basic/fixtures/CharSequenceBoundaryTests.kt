@@ -33,6 +33,7 @@ private fun <T : CharSequence> boundaryStore(dst: Array<CharSequence>, read: Sys
 private fun <T : CharSequence> textView(value: Any): Array<T> = value as Array<T>
 
 private inline fun <reified T> boundaryMatches(value: Any?) = value is T
+private inline fun <reified T> boundaryForwardedArray(value: () -> Any) = boundaryMatches<Array<T>>(value())
 
 class CharSequenceBoundaryTests {
     @TestAttribute
@@ -61,6 +62,8 @@ class CharSequenceBoundaryTests {
         check(boundaryMatches<CharSequence>(builder) && boundaryMatches<CharSequence>(text))
         check(boundaryMatches<Appendable>(builder) && !boundaryMatches<Appendable>(text))
         check(boundaryMatches<Array<CharSequence>>(dst) && !boundaryMatches<Array<CharSequence>>(arrayOf<Any>(custom)))
+        check(boundaryForwardedArray<CharSequence> { dst } && !boundaryForwardedArray<CharSequence> { arrayOf<Any>(Any()) })
+        check(boundaryForwardedArray<Any> { dst })
         check(CharSequence::class.isInstance(text) && Appendable::class.isInstance(builder))
         check(textView<CharSequence>(dst) === dst)
         check(boundaryMatches<Array<Array<CharSequence>>>(arrayOf(dst)))

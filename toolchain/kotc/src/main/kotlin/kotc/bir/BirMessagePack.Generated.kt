@@ -4305,13 +4305,17 @@ internal object BirMessagePack {
 
     private fun writeTypeTv(value: TypeNode.Tv, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3)
+        packer.packMapHeader(3 + (if (value.definitelyNotNull == null) 0 else 1))
         packer.packString("t")
         packer.packString("tv")
         packer.packString("scope")
         MessagePackText.write(packer, value.scope)
         packer.packString("i")
         packer.packInt(value.i)
+        value.definitelyNotNull?.let { child ->
+            packer.packString("definitelyNotNull")
+            packer.packBoolean(child)
+        }
     }
 
     private fun writeTypeStar(value: TypeNode.Star, packer: MessagePacker, depth: Int) {
