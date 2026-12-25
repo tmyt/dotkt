@@ -247,7 +247,7 @@ static class ComparableRepresentationLowering
             (new BirClosureDefinition { TypeParams = parameters }, "methodTypeParameterBoundsPre"),
             (new BirRefTypeDeclaration { TypeParams = parameters }, "methodTypeParameterBoundsPre"),
             (new BirInheritedClassMethod { TypeParams = parameters }, "methodTypeParameterBoundsPre"),
-            (new BirInheritedImplementation { Kind = "method", TypeParams = parameters }, "kotlinSupertypesPre"),
+            (new BirInheritedImplementation { Kind = "method", TypeParams = parameters }, "methodTypeParameterBoundsPre"),
             (new BirMethodImpl { TypeParams = parameters }, "methodTypeParameterBoundsPre"),
         })
         {

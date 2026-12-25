@@ -20,7 +20,7 @@ import kotlin.clr.expr
 import NUnit.Framework.Legacy.ClassicAssert.IsFalse as assertFalse
 import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 
-private class ForeignProjectedCallableHolder<T> {
+private class ForeignProjectedCallableHolder<Unused, T> {
     fun read(box: Box<out T>): T = box.Read()
     fun call(factory: CallableFactory<out T>): T = factory.Make().invoke()
     fun callGeneric(factory: CallableFactory<out T>): T = factory.MakeGeneric<Int>().invoke(7)
@@ -158,7 +158,7 @@ class ForeignStarProjectionTests {
 
         val callableFactory: CallableFactory<out String> = Factory.StringCallableFactory()
         assertEquals("callable-result", callableFactory.Make().invoke())
-        val holder = ForeignProjectedCallableHolder<String>()
+        val holder = ForeignProjectedCallableHolder<Int, String>()
         val exactBox = Factory.StringBoxAsObject() as Box<String>
         assertEquals("foreign", holder.read(exactBox))
         assertEquals("callable-result", holder.call(callableFactory))
@@ -175,10 +175,10 @@ class ForeignStarProjectionTests {
         val storedField = boxedValueFactory.CallableField
         assertTrue(storedField === boxedValueFactory.CallableField)
         assertEquals(41, storedField.invoke())
-        assertEquals(41, ForeignProjectedCallableHolder<Any?>().call(boxedValueFactory))
+        assertEquals(41, ForeignProjectedCallableHolder<String, Any?>().call(boxedValueFactory))
         assertEquals(41, boxedValueFactory.CallableField.invoke())
         val boxedValueStruct: CallableStruct<out Any?> = Factory.IntCallableStruct()
         assertEquals(43, boxedValueStruct.Make().invoke())
-        assertEquals(43, ForeignProjectedCallableHolder<Any?>().callStruct(boxedValueStruct))
+        assertEquals(43, ForeignProjectedCallableHolder<String, Any?>().callStruct(boxedValueStruct))
     }
 }

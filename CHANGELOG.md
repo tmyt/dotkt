@@ -17,6 +17,9 @@ bound to their original targets across inline expansion (#2747).
 Preserved captures and local bindings when a `crossinline` argument is
 forwarded, creates a suspended callback or binds a method reference (#2734).
 
+Fixed `crossinline` callbacks reading an imported generic member, such as
+`cell.value` on a `Cell<String>` from another assembly (#2735).
+
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
@@ -47,11 +50,20 @@ arguments keep their qualification across inline calls and assembly boundaries (
 Array allocation and reified array checks now use the same non-null element
 representation when a type argument is definitely not null (#2712).
 
+Fixed the type of a generic anonymous object stored in an inferred
+property before its initializer is emitted (#2741).
+
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
 
+Fixed CLR verification of property references created inside projected generic classes (#2835).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
+
+List indexing and insertion can skip the delegate comparison when the exact
+receiver type directly implements the selected closed interface and owns its
+forwarder (#2781).
 
 Fixed generic SAM implementations in inline calls such as `Flow.map` on a
 nullable element type inside a generic class (#2736).
@@ -64,6 +76,9 @@ casting them to a specific generic instantiation unless a CLR address requires i
 Kotlin list indexing and substring bounds failures now produce an
 `IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
 that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
+
+Fixed runtime constraint failures for Kotlin generics bounded by nullable value
+types, while preserving the Kotlin bounds across assemblies (#2729).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).

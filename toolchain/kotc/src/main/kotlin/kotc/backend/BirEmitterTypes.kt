@@ -307,7 +307,7 @@ private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 		// A LIFTED local class made generic over enclosing type params (liftLocalClass) is DENOTABLE — a `val l: L`
 		// slot / member access `l.x` must name the CONSTRUCTED `L<T>`. Append the captured params (flattened LAST).
 		// Empty for a non-generic local class and every other type. See liftedCaptureArgs.
-		val liftedCaps = liftedCaptureArgs(klass)
+		val liftedCaps = liftedCaptureArgs(klass, t)
 		if (klass.isInner) {
 			val arguments = (t as? IrSimpleType)?.arguments?.let { args ->
 				if (t.hasRawType()) args.map { TypeNode.Star } else args.map(::birTypeProjection)
@@ -583,13 +583,19 @@ internal fun BirEmitter.sourceVisOf(d: IrDeclarationWithVisibility): String = wh
  * the type's own parameters) -> bare name, so members resolve against the open FieldBuilder/MethodBuilder
  * directly (the correct `!0`-typed reference), not a self-instantiation.
  */
-/** For a LIFTED local/object class made generic over enclosing type params (liftLocalClass/blockExpr), the captured
- *  type args to append to its constructed identity, rendered just like explicit type arguments in the current
- *  default, inline or enclosing frame. Empty for every other class (`liftedTypeArgParams` is populated ONLY for those lifts, and
- *  is an EMPTY list for a non-generic lift). Centralizes the "a local class
- *  is DENOTABLE" append so the var-slot birType, member-access ownerSpec, and the `new` site all name the SAME `L<T>`. */
-internal fun BirEmitter.liftedCaptureArgs(klass: IrClass): List<TypeNode> =
-	liftedTypeArgParams[klass]?.map(::implicitTypeArgument).orEmpty()
+/** Append the selected enclosing arguments in declaration order at every lifted class use. */
+internal fun BirEmitter.liftedCaptureArgs(klass: IrClass, application: IrType? = null): List<TypeNode> {
+	val parameters = liftedTypeParameters(klass)
+	if (parameters.isEmpty()) return emptyList()
+	// IR can carry a selected enclosing application even on a classifier
+	// with no declared parameters. Its order is not the order of the lift.
+	val actuals = (application as? IrSimpleType)?.arguments.orEmpty()
+	val formals = if (actuals.isEmpty()) emptyList() else klass.defaultType.arguments
+	return parameters.map { parameter ->
+		val index = formals.indexOfFirst { (it as? IrTypeProjection)?.type?.classifierOrNull == parameter.symbol }
+		actuals.getOrNull(index)?.let(::birTypeProjection) ?: implicitTypeArgument(parameter)
+	}
+}
 
 internal fun BirEmitter.implicitTypeArgument(parameter: IrTypeParameter): TypeNode =
 	withDefaultTypeFrame(defaultTypeFrame.implicitArguments ?: defaultTypeFrame) { birTypeArgument(parameter.symbol.defaultType) }
@@ -597,7 +603,6 @@ internal fun BirEmitter.implicitTypeArgument(parameter: IrTypeParameter): TypeNo
 internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode {
 	klass ?: return TypeNode.Fqn("?")
 	// A lifted generic-capturing local/object class: its captured enclosing params come LAST (the flattened order).
-	val liftedCaps = liftedCaptureArgs(klass)
 	fun projectedArgs(type: IrType?): List<TypeNode>? {
 		val simple = type as? IrSimpleType ?: return null
 		if (simple.hasRawType()) return simple.arguments.map { TypeNode.Star }
@@ -617,6 +622,7 @@ internal fun BirEmitter.ownerSpec(klass: IrClass?, recvType: IrType?): TypeNode 
 	val selectedRecvType = recvType?.takeIf { it.classifierOrNull?.owner === klass }
 		?: recvType?.let { correspondingSupertypeInstantiation(it, klass, allowCapturedArguments = true) }
 	val recvArgs = projectedArgs(selectedRecvType)
+	val liftedCaps = liftedCaptureArgs(klass, selectedRecvType)
 	if (klass.isInner) {
 		val all = innerTypeArguments(klass, recvArgs.orEmpty()) + liftedCaps
 		return classifierApplication(klass, all.takeIf { it.isNotEmpty() })
