@@ -32,6 +32,9 @@ including the indexer on `AbstractList<T?>` (#2720).
 
 Fixed indexed compound assignment on stack buffers (#2744).
 
+Fixed receiver binding for anonymous extension functions used to implement
+Kotlin fun interfaces (#2834).
+
 Callable references to local functions now retain outer values used by
 the target and its omitted default arguments (#2737).
 
