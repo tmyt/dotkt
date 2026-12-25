@@ -282,9 +282,13 @@ static partial class DeclarationSelectionCustody
                             && !target.NativeKey.IsPresent && !target.Owner.IsPresent,
                         "functionInvoke" => targetOwner is TypeNode.Fn { Clr: null }
                             && !target.DeclarationId.IsPresent && !target.NativeKey.IsPresent && !target.TypeArgs.IsPresent,
+                        "flagsOperation" => targetOwner is TypeNode.Fqn { Assembly: not null }
+                            && !target.DeclarationId.IsPresent && !target.NativeKey.IsPresent && !target.TypeArgs.IsPresent
+                            && ClrFlagsOperationLowering.OperationIndex(target.FlagsRole.OrDefault()) != null,
                         _ => false,
                     };
                     if (!selected || reference.FuncType.OrDefault() is not TypeNode.Fn || !reference.Invocation.HasValue
+                        || target.Kind.Value != "flagsOperation" && target.FlagsRole.IsPresent
                         || !reference.SourceName.HasValue || !reference.Bound.HasValue
                         || reference.Bound.Value.Any(bound => !bound.Position.HasValue || bound.Position.Value < 0 || !bound.Value.HasValue)
                         || reference.Bound.Value.Select(bound => bound.Position.Value).Distinct().Count() != reference.Bound.Value.Length)

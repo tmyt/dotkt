@@ -231,6 +231,7 @@ STR_OK = {
     "memberOwnerTypeParams",                    # #225 BIR-only target-owner generic declaration facts.
     "memberMethodTypeParams",                   # #225 BIR-only target-method generic declaration facts.
     "sourceName",                              # #225 BIR-only lexical localFun source name.
+    "flagsRole",                               # BIR selected flags callable protocol role, not an enum Type.
     "typeFrame",                               # bir2cir-internal generic-frame vocabulary (currently "dense").
     "declaringLocalFunctionId",                # #225 optional lexical owner of a synthetic captured-var ref cell.
     "nestedIn",                                 # CIR enclosing-type name (owner-FQN island — §2.2.1). (The applied-attribute

@@ -23,19 +23,24 @@ static class CallableReferenceLowering
             if (node is not BirCallableReference reference) return node;
             var invocation = reference.Invocation.Value;
             var shape = (TypeNode.Fn)reference.FuncType.Value;
-            var token = reference.HasLexicalCaptures.OrDefault() ? Null() : reference.Target.Value.Kind.Value switch {
-                "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(reference.Target.Value, refs, localIntrinsics),
-                "kotlinConstructor" or "nativeConstructor" => ConstructorToken(reference.Target.Value, refs),
-                "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)reference.Target.Value.Owner.Value),
+            var target = reference.Target.Value;
+            var token = reference.HasLexicalCaptures.OrDefault() ? Null() : target.Kind.Value switch {
+                "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(target, refs, localIntrinsics),
+                "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
+                "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
+                "flagsOperation" => FlagsProtocolToken(target.FlagsRole.Value),
                 _ => throw new InvalidOperationException("An executable callable reference has no selected target"),
             };
             var bindingInputs = reference.Bound.Value;
-            IEnumerable<TypeNode> ownerArguments = reference.Target.Value.Owner.OrDefault() switch {
+            IEnumerable<TypeNode> ownerArguments = target.Owner.OrDefault() switch {
+                TypeNode.Fqn enumOwner when target.Kind.Value == "flagsOperation" =>
+                    [refs.ResolveFlagsEnum(enumOwner)?.EnumType
+                        ?? throw new InvalidOperationException("Callable flags operation has no selected CLR enum")],
                 TypeNode.Fqn owner => owner.Args ?? [],
                 TypeNode.Fn function => function.DelegateParams.Append(function.Ret),
                 _ => [],
             };
-            var application = ownerArguments.Concat(reference.Target.Value.TypeArgs.OrEmpty())
+            var application = ownerArguments.Concat(target.TypeArgs.OrEmpty())
                 .Concat(shape.DelegateParams).Append(shape.Ret);
             var helper = new TypeNode.Fn(false, Object, [Object, Text, Integer, Boolean, Object,
                 new TypeNode.Array(reflectionType), new TypeNode.Array(Integer), new TypeNode.Array(Object)]);
@@ -61,11 +66,14 @@ static class CallableReferenceLowering
 
     static BirConstant Null() => new() { Type = Object, Value = new BirLiteral.NullLiteral() };
     static BirConstant Number(int value) => new() { Type = Integer, Value = new BirLiteral.IntegerLiteral(value) };
-    // Canonical built-in function invocation has no MethodDef. Its selected
-    // protocol family plus the application vector identifies the operation.
-    // Nonpositive keys cannot collide with a private stdlib MethodDef token.
+    // These selected protocols have no MethodDef. Their disjoint nonpositive
+    // keys and exact applications cannot equal a private stdlib row token or
+    // a MethodBase. Function invocation uses 0..-3, flags start at -4.
     static BirConstant FunctionProtocolToken(TypeNode.Fn owner) =>
         Number((owner.Suspend ? -2 : 0) + (owner.Reflective == true ? -1 : 0));
+    static BirConstant FlagsProtocolToken(string role) =>
+        Number(-4 - (ClrFlagsOperationLowering.OperationIndex(role)
+            ?? throw new InvalidOperationException($"Unknown callable flags operation '{role}'")));
     static BirNewArray Vector(TypeNode element, IEnumerable<IBirExpression> values) =>
         new() { Elem = element, Elems = values.ToArray() };
 

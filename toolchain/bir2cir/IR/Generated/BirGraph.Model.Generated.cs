@@ -28251,6 +28251,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> NativeKey { get; set; }
+    public OptionalField<string> FlagsRole { get; set; }
     public OptionalField<TypeNode> Owner { get; set; }
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
     public OptionalField<SourceDeclarationType> DeclarationOwner { get; set; }
@@ -28287,6 +28288,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         if (Kind.HasValue) { visit((string)Kind.Value); }
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
         if (NativeKey.HasValue) { visit((string)NativeKey.Value); }
+        if (FlagsRole.HasValue) { visit((string)FlagsRole.Value); }
         if (Owner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Owner.Value, visit); }
         if (TypeArgs.HasValue) { foreach (var item0 in TypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
     }
@@ -28373,6 +28375,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
             && EqualField(Kind, value.Kind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeKey, value.NativeKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(FlagsRole, value.FlagsRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Owner, value.Owner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(DeclarationOwner, value.DeclarationOwner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right));
@@ -28382,6 +28385,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         WriteOptional(writer, "kind", Kind, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeKey", NativeKey, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "flagsRole", FlagsRole, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "owner", Owner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationOwner", DeclarationOwner, (writer, value) => { SourceDeclarationType.Write(writer, value); });
@@ -28393,6 +28397,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         if (Kind.IsPresent) result["kind"] = Kind.IsNull ? null : JsonValue.Create(Kind.Value);
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (NativeKey.IsPresent) result["nativeKey"] = NativeKey.IsNull ? null : JsonValue.Create(NativeKey.Value);
+        if (FlagsRole.IsPresent) result["flagsRole"] = FlagsRole.IsNull ? null : JsonValue.Create(FlagsRole.Value);
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : TypeNode.Write(Owner.Value);
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (DeclarationOwner.IsPresent) result["declarationOwner"] = DeclarationOwner.IsNull ? null : SourceDeclarationType.ToDom(DeclarationOwner.Value);

@@ -717,8 +717,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			BirCallableReferenceBinding(index, callPlan(node).bindValue(input, if (receiver) "recv" else "arg", "callable reference binding"))
 		}
 		val invoke = invocation()
+		val flags = clrFlagsOperation(declaration)
 		val target = when {
 			protocol != null -> BirCallableReferenceTarget("functionInvoke", owner = protocol)
+			flags != null -> BirCallableReferenceTarget("flagsOperation", owner = requireNotNull(application), flagsRole = flags)
 			local != null -> BirCallableReferenceTarget("local", local.id, typeArgs = typeArgs)
 			nativeKey != null && source is IrConstructor ->
 				BirCallableReferenceTarget("nativeConstructor", nativeKey = nativeKey, owner = requireNotNull(application), typeArgs = typeArgs)

@@ -4825,6 +4825,7 @@ data class BirCallableReferenceTarget(
     val kind: String,
     val declarationId: String? = null,
     val nativeKey: String? = null,
+    val flagsRole: String? = null,
     val owner: TypeNode? = null,
     val typeArgs: List<TypeNode>? = null
 ) : BirValue {
@@ -4839,6 +4840,10 @@ data class BirCallableReferenceTarget(
         }
         nativeKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"nativeKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        flagsRole?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"flagsRole\":")
             TypeNodeJson.writeString(value, output)
         }
         owner?.let { value ->

@@ -12,6 +12,10 @@ static partial class ClrFlagsOperationLowering
 {
     static int _binding;
 
+    internal static int? OperationIndex(string role) => role switch {
+        "or" => 0, "and" => 1, "xor" => 2, "inv" => 3, "contains" => 4, _ => null,
+    };
+
     public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs)
     {
         _binding = 0;
@@ -27,7 +31,7 @@ static partial class ClrFlagsOperationLowering
     static BirCallEvaluation Lower(BirFlagsOperation call, ReferenceMetadataIndex refs)
     {
         var role = call.Op.Value;
-        if (role is not ("or" or "and" or "xor" or "inv" or "contains"))
+        if (OperationIndex(role) == null)
             throw new InvalidOperationException($"bir2cir: unknown ClrFlagsOperation role '{role}'");
         var owner = call.OwnerType.OrDefault()
             ?? throw new InvalidOperationException("bir2cir: ClrFlagsOperation call carries no owner type");

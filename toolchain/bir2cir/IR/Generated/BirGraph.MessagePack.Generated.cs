@@ -23182,9 +23182,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<string> field0 = default;
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
-        OptionalField<TypeNode> field3 = default;
-        OptionalField<TypeNode[]> field4 = default;
-        OptionalField<SourceDeclarationType> field5 = default;
+        OptionalField<string> field3 = default;
+        OptionalField<TypeNode> field4 = default;
+        OptionalField<TypeNode[]> field5 = default;
+        OptionalField<SourceDeclarationType> field6 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -23201,17 +23202,21 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "owner":
+                case "flagsRole":
                     Seen(ref seen, 1UL << 3);
-                    field3 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "owner":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "typeArgs":
-                    Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "declarationOwner":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 default: throw new FormatException();
             }
@@ -23222,16 +23227,17 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             Kind = field0,
             DeclarationId = field1,
             NativeKey = field2,
-            Owner = field3,
-            TypeArgs = field4,
-            DeclarationOwner = field5,
+            FlagsRole = field3,
+            Owner = field4,
+            TypeArgs = field5,
+            DeclarationOwner = field6,
         };
     }
 
     internal void WriteBirCallableReferenceTarget(ref MessagePackWriter writer, BirCallableReferenceTarget value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeKey.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DeclarationOwner.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeKey.IsPresent ? 1 : 0) + (value.FlagsRole.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DeclarationOwner.IsPresent ? 1 : 0));
         if (value.Kind.IsPresent)
         {
             writer.Write("kind");
@@ -23257,6 +23263,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 IrMessagePack.WriteString(ref writer, value.NativeKey.Value);
+            }
+        }
+        if (value.FlagsRole.IsPresent)
+        {
+            writer.Write("flagsRole");
+            if (value.FlagsRole.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.FlagsRole.Value);
             }
         }
         if (value.Owner.IsPresent)

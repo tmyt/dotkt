@@ -4394,6 +4394,7 @@ internal static class BirGraphDom
                 case "kind": break;
                 case "declarationId": break;
                 case "nativeKey": break;
+                case "flagsRole": break;
                 case "owner": break;
                 case "typeArgs": break;
                 case "declarationOwner": break;
@@ -4404,6 +4405,7 @@ internal static class BirGraphDom
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             NativeKey = Field<string>(fields, "nativeKey", value => value!.GetValue<string>()),
+            FlagsRole = Field<string>(fields, "flagsRole", value => value!.GetValue<string>()),
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DeclarationOwner = Field<SourceDeclarationType>(fields, "declarationOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),

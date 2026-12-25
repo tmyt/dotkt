@@ -3766,7 +3766,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallableReferenceTarget(value: BirCallableReferenceTarget, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.flagsRole == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
         packer.packString("kind")
         MessagePackText.write(packer, value.kind)
         value.declarationId?.let { child ->
@@ -3775,6 +3775,10 @@ internal object BirMessagePack {
         }
         value.nativeKey?.let { child ->
             packer.packString("nativeKey")
+            MessagePackText.write(packer, child)
+        }
+        value.flagsRole?.let { child ->
+            packer.packString("flagsRole")
             MessagePackText.write(packer, child)
         }
         value.owner?.let { child ->

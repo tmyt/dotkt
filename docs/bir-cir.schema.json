@@ -1545,20 +1545,22 @@
         "declarationOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType",
           "x-dotkt-json-content": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" } } },
       "properties": {
-        "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod", "kotlinConstructor", "nativeMethod", "nativeConstructor", "local", "functionInvoke"] },
+        "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod", "kotlinConstructor", "nativeMethod", "nativeConstructor", "local", "functionInvoke", "flagsOperation"] },
         "declarationId": { "type": "string", "minLength": 1 },
         "nativeKey": { "type": "string", "minLength": 1 },
+        "flagsRole": { "type": "string", "enum": ["or", "and", "xor", "inv", "contains"] },
         "owner": { "$ref": "#/$defs/type" },
         "typeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-representation-role": "TypeArguments" }
       },
       "required": ["kind"], "additionalProperties": false,
       "oneOf": [
-        { "properties": { "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod"] }, "nativeKey": false }, "required": ["declarationId"] },
-        { "properties": { "kind": { "const": "kotlinConstructor" }, "nativeKey": false }, "required": ["declarationId", "owner"] },
-        { "properties": { "kind": { "const": "nativeMethod" }, "declarationId": false }, "required": ["nativeKey", "owner"] },
-        { "properties": { "kind": { "const": "nativeConstructor" }, "declarationId": false }, "required": ["nativeKey", "owner"] },
-        { "properties": { "kind": { "const": "functionInvoke" }, "declarationId": false, "nativeKey": false, "typeArgs": false }, "required": ["owner"] },
-        { "properties": { "kind": { "const": "local" }, "nativeKey": false, "owner": false }, "required": ["declarationId"] }
+        { "properties": { "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod"] }, "nativeKey": false, "flagsRole": false }, "required": ["declarationId"] },
+        { "properties": { "kind": { "const": "kotlinConstructor" }, "nativeKey": false, "flagsRole": false }, "required": ["declarationId", "owner"] },
+        { "properties": { "kind": { "const": "nativeMethod" }, "declarationId": false, "flagsRole": false }, "required": ["nativeKey", "owner"] },
+        { "properties": { "kind": { "const": "nativeConstructor" }, "declarationId": false, "flagsRole": false }, "required": ["nativeKey", "owner"] },
+        { "properties": { "kind": { "const": "functionInvoke" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "flagsRole": false }, "required": ["owner"] },
+        { "properties": { "kind": { "const": "flagsOperation" }, "declarationId": false, "nativeKey": false, "typeArgs": false }, "required": ["owner", "flagsRole"] },
+        { "properties": { "kind": { "const": "local" }, "nativeKey": false, "owner": false, "flagsRole": false }, "required": ["declarationId"] }
       ]
     },
     "birCallableReferenceBinding": {
