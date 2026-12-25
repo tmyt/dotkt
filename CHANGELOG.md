@@ -66,6 +66,9 @@ Kotlin list indexing and substring bounds failures now produce an
 `IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
 that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
 
+Fixed runtime constraint failures for Kotlin generics bounded by nullable value
+types, while preserving the Kotlin bounds across assemblies (#2729).
+
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 

@@ -539,13 +539,15 @@ sealed class Pipeline
         SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
             ? sourceIndex.SelectedDeclaration(id)
             : refs.SelectedStdlibDeclaration(id);
+        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
+        for (var index = 0; index < captured.Length; index++)
+            captured[index] = NullableGenericErasure.EraseValueBounds(captured[index], sourceIsValue);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
         // Resolve alias constructor expressions while source bodies are still
         // owning values. Signatures and declaration membership were captured
         // above; these rewrites change uses/bodies, not that source inventory.
-        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
         var aliasConstructorDelegations = AliasConstructorDelegationExpansion.Collect(
             captured, refs, sourceIsValue, carryForReference: referenceBuild);
         if (!referenceBuild)
