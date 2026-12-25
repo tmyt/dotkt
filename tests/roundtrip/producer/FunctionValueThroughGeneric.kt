@@ -4,6 +4,9 @@ package roundtrip.functiongeneric
 fun <T> T.keepIf(on: Boolean): T? = if (on) this else null
 inline fun <T> T.keepIfInline(test: (T) -> Boolean): T? = if (test(this)) this else null
 fun <K, V> lookup(map: Map<K, V>, key: K): V? = map[key]
+fun <R> functionRoot(value: Function<R>): Function<R> = value
+fun <F : Function<*>> boundedFunctionRoot(value: F): F = value
+fun nullableFunctionRoot(value: Function<*>?): Function<*>? = value
 fun call(f: ((Int) -> Int)?): Int? = f?.invoke(1)
 fun callNullable(f: ((Int?) -> Int?)?): String = "${f?.invoke(null)} ${f?.invoke(3)}"
 fun callFive(f: ((Int, Int?, String, Long, Char) -> String)?): String? = f?.invoke(1, null, "c", 4L, 'e')

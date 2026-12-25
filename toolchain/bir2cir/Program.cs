@@ -460,6 +460,7 @@ sealed class Pipeline
         foreach (var (path, source) in inputs)
             inputsWithSources.Add((path, source, null));
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
+        if (!appBuild) CanonicalDelegateSynthesis.MaterializeCarrierTables(inputsWithSources.Select(input => input.Source), refs);
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
         // Bind the live source before introducing physical carrier signatures.
@@ -530,7 +531,8 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
         FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
-        captured = FunctionValueRepresentation.PreserveSourceFacts(captured);
+        captured = FunctionValueRepresentation.PreserveSourceFacts(captured,
+            refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);

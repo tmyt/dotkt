@@ -132,15 +132,19 @@ static partial class FBoundStarProjectionErasure
     // A named function-local class can be projected inside its declaring function,
     // even though its lifted TypeDef is compiler-generated. Synthetic closure and
     // anonymous-object frames are not source generic declarations.
-    internal static bool IsSourceGeneric(IBirTypeDeclaration type) =>
-        IsSourceGeneric(AliasDeclarationTransitions.ReadLogicalHeaderFacts(type));
+    internal static bool IsSourceGeneric(IBirTypeDeclaration type, ReferenceMetadataIndex refs) =>
+        IsSourceGeneric(AliasDeclarationTransitions.ReadLogicalHeaderFacts(type), refs);
 
-    static bool IsSourceGeneric(AliasDeclarationTransitions.LogicalHeaderFacts type) =>
+    static bool IsSourceGeneric(AliasDeclarationTransitions.LogicalHeaderFacts type, ReferenceMetadataIndex refs) =>
         type.TypeParams.OrEmpty().Length > 0
         && !type.ClrClassAbi
         && (!type.Generated.OrDefault() || type.NamedLocal)
         && !BirTypeLowering.ErasesGenericApplicationToNonGenericClassifier(type.Name.OrDefault())
-        && !type.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" });
+        && !type.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" })
+        // A separate value-binding carrier can select this declaration's
+        // alias too. The reference twin must not publish a phantom carrier.
+        && !(type.Name.HasValue && refs?.TryGetLocalTypeAlias(new TypeNode.Fqn(type.Name.Value),
+            out var alias, out _) == true && alias != null);
 
 
     static bool ContainsUseSiteProjection(TypeNode type) => type switch
@@ -258,14 +262,14 @@ static partial class FBoundStarProjectionErasure
 
     static void MarkNeededType(TypeNode type, IReadOnlyDictionary<string, Owner> owners, bool runtimeClassifier)
     {
+        // The demand plan contains only owners admitted by declaration preparation.
         Owner LocalOwner(TypeNode.Fqn application) => owners.TryGetLocalOwner(application, out var local) ? local : null;
         switch (type)
         {
             case TypeNode.Fqn { Args: { } args } f:
                 if (LocalOwner(f) is { } owner
                     && (runtimeClassifier || args.Any(IsExistentialArgument)
-                        || owner.Kind is "class" or "interface"
-                            && !owner.NamedLocal && (owner.SourceGeneric || owner.Inner && owner.OuterCount > 0)))
+                        || owner.Kind is "class" or "interface" && !owner.NamedLocal))
                     owner.Needed = true;
                 foreach (var a in args) MarkNeededType(a, owners, false);
                 break;

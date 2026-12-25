@@ -18,7 +18,8 @@ static partial class BirTypeLowering
             ["LogicalAttribute"] = "PhysicalAttribute",
             ["kotlin.collections.List"] = "System.Collections.Generic.IReadOnlyList",
         };
-        var markers = new Dictionary<string, IReadOnlyList<TypeNode.Fqn>> { ["Marker"] = new[] { Named("First"), Named("Second") } };
+        Func<TypeNode.Fqn, IReadOnlyList<TypeNode.Fqn>> markers =
+            owner => owner.Name == "Marker" ? [Named("First"), Named("Second")] : [];
         var app = new PhysicalTypeContext(null, aliases: aliases, interfaceMarkers: markers);
         // An annotation's CLR base constructor is selected from the reference universe.
         using var core = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });

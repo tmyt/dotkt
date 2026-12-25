@@ -40,7 +40,7 @@ private interface NativeReflectionType {
 // Only a declared identity applies. A non-generic Kotlin or native subclass must not inherit
 // the classifier of its generic base. The token also retains CLR IsInstanceOfType semantics.
 internal class KotlinClassifierIdentity(val classifier: StarProjectionType, val declaration: StarProjectionType,
-    val sourceName: String?, val local: Boolean, val collection: CollectionLiteralDescriptor? = null)
+    val sourceName: String?, val local: Boolean, val logical: LogicalClassifierLiteral? = null)
 
 private class ClassifierCell public constructor() {
     @kotlin.concurrent.Volatile var identity: KotlinClassifierIdentity? = null
@@ -53,9 +53,9 @@ private fun classifierIdentity(type: StarProjectionType): KotlinClassifierIdenti
     cell.identity?.let { return it }
     // The metadata of a loaded type is immutable. A racing first read may compute the
     // same answer twice; all later lookups, including native misses, avoid reflection.
-    val collection = collectionLiteral(type)
-    val identity = if (collection == null) readClassifierIdentity(type) ?: KotlinClassifierIdentity(type, type, null, false)
-        else KotlinClassifierIdentity(type, type, collection.sourceName, false, collection)
+    val literal = logicalClassifierLiteral(type)
+    val identity = if (literal == null) readClassifierIdentity(type) ?: KotlinClassifierIdentity(type, type, null, false)
+        else KotlinClassifierIdentity(type, type, literal.sourceName, false, literal)
     cell.identity = identity
     return identity
 }
@@ -69,12 +69,12 @@ internal fun runtimeKClass(type: StarProjectionType): StarProjectionType {
 @PublishedApi
 internal fun reifiedKClass(type: StarProjectionType, shape: Any?): StarProjectionType {
     val source = if (shape is kotlin.reflect.KType) shape.classifier else shape
-    return if (source is StarProjectionType && collectionLiteral(source) != null) source
+    return if (source is StarProjectionType && logicalClassifierLiteral(source) != null) source
         else if (type.isGenericType) classifierIdentity(type).classifier else type
 }
 
 internal fun representedClassStorage(type: StarProjectionType): StarProjectionType =
-    if (classifierIdentity(type).collection == null) type else Any::class as StarProjectionType
+    if (classifierIdentity(type).logical == null) type else Any::class as StarProjectionType
 
 private fun declarationIdentity(value: Any): KotlinClassifierIdentity {
     if (value !is NativeReflectionType)
@@ -88,8 +88,8 @@ internal fun kClassDeclarationType(value: Any): StarProjectionType = declaration
 
 internal fun kClassIsInterface(value: Any): Boolean {
     val identity = declarationIdentity(value)
-    val collection = identity.collection
-    if (collection != null) return collection.isInterface
+    val literal = identity.logical
+    if (literal != null) return literal.isInterface
     return (identity.declaration as NativeReflectionType).isInterface
 }
 
@@ -106,12 +106,14 @@ internal fun arrayBoundComponent(type: StarProjectionType): StarProjectionType {
 }
 
 @kotlin.clr.ClrTypeAlias("System.Array")
-private interface ReflectionArrayStorage
+internal interface ReflectionArrayStorage
 
 private enum class ReflectionKind { CLASS, CLASSIFIER, ANNOTATED, CONTAINER }
 
 private fun reflectionMatches(value: Any?, shape: String, kind: ReflectionKind): Boolean {
-    if (shape.length != 0) return value != null && reflectionArrayMatches(value.starProjectionRuntimeType(), shape, 0, kind)
+    if (shape.isNotEmpty()) return value != null && objectCarrierArrayMatches(value.starProjectionRuntimeType(), shape) {
+        reflectionComponentMatches(it, kind)
+    }
     if (value is NativeReflectionType) return true
     return when (kind) {
         ReflectionKind.CLASS -> value is KClassSlots
@@ -121,14 +123,20 @@ private fun reflectionMatches(value: Any?, shape: String, kind: ReflectionKind):
     }
 }
 
-private fun reflectionArrayMatches(type: StarProjectionType, shape: String, index: Int, kind: ReflectionKind): Boolean {
-    if (!type.isSzArray) return false
-    val component = type.getElementType()!!
-    if (index + 1 < shape.length) {
+internal inline fun objectCarrierArrayMatches(
+    type: StarProjectionType,
+    shape: String,
+    componentMatches: (StarProjectionType) -> Boolean,
+): Boolean {
+    var vector = type
+    for (index in shape.indices) {
+        if (!vector.isSzArray) return false
+        val component = vector.getElementType()!!
+        if (index == shape.lastIndex) return component == (Any::class as StarProjectionType) || componentMatches(component)
         if (shape[index + 1] == 'o' && component == (ReflectionArrayStorage::class as StarProjectionType)) return true
-        return reflectionArrayMatches(component, shape, index + 1, kind)
+        vector = component
     }
-    return component == (Any::class as StarProjectionType) || reflectionComponentMatches(component, kind)
+    return false
 }
 
 private fun reflectionComponentMatches(component: StarProjectionType, kind: ReflectionKind): Boolean {
@@ -187,7 +195,7 @@ internal fun kClassQualifiedName(value: Any): String? {
 internal fun kClassIsInstance(value: Any, instance: Any?): Boolean {
     if (value !is NativeReflectionType) return (value as KClassSlots).dotktIsInstance(instance)
     val token = value as StarProjectionType
-    classifierIdentity(token).collection?.let { return it.accepts(instance) }
+    classifierIdentity(token).logical?.let { return it.accepts(instance) }
     if (instance != null && token.isGenericTypeDefinition && classifierIdentity(token).local)
         return starProjectionHasView(instance.starProjectionRuntimeType(), token)
     return value.isInstance(instance) || (instance != null && matchesLogicalText(instance, token))

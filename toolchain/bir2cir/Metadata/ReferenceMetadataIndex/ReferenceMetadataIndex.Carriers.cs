@@ -94,6 +94,7 @@ sealed partial class ReferenceMetadataIndex
     HashSet<string> _compilerRuntimeSourceTypes;
     sealed record SourceAlias(ClrAliasBinding Target, string Kind, int Arity, bool TypeAlias, NullableRepresentationFrame Frame = null);
     Dictionary<string, SourceAlias> _compilerSourceAliases;
+    Dictionary<string, ValueRepresentationBinding> _compilerSourceRepresentations;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
     readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters, bool Getter);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
@@ -140,6 +141,7 @@ sealed partial class ReferenceMetadataIndex
         var byName = types.ToDictionary(owner => owner.Name.Value, StringComparer.Ordinal);
         _compilerRuntimeSourceTypes = byName.Keys.ToHashSet(StringComparer.Ordinal);
         _compilerSourceAliases = new(StringComparer.Ordinal);
+        _compilerSourceRepresentations = new(StringComparer.Ordinal);
         foreach (var owner in types)
         {
             var attribute = owner.Attrs.OrEmpty().FirstOrDefault(value => value.Attr.OrDefault() is TypeNode.Fqn {
@@ -151,6 +153,8 @@ sealed partial class ReferenceMetadataIndex
             var representation = owner.Attrs.OrEmpty().SingleOrDefault(value =>
                 value.Attr.OrDefault() is TypeNode.Fqn { Name: ValueRepresentationLowering.TypeAttribute });
             var source = ValueRepresentationSourcePolicy.SourceClassifier(owner.Name.Value, representation);
+            if (representation != null)
+                _compilerSourceRepresentations.Add(source, ValueRepresentationSourcePolicy.ReadBinding(representation, owner.Attrs.OrEmpty()));
             if (source != owner.Name.Value)
             {
                 if (!byName.TryGetValue(source, out var classifier))

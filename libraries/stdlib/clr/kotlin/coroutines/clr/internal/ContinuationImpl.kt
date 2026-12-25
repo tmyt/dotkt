@@ -177,7 +177,7 @@ public abstract class ContinuationImpl(
 public abstract class SuspendLambda(
     public val arity: Int,
     completion: Continuation<Any?>?
-) : ContinuationImpl(completion) {
+) : ContinuationImpl(completion), Function<Any?> {
     public constructor(arity: Int) : this(arity, null)
 }
 
@@ -185,7 +185,7 @@ public abstract class SuspendLambda(
 public abstract class RestrictedSuspendLambda(
     public val arity: Int,
     completion: Continuation<Any?>?
-) : RestrictedContinuationImpl(completion) {
+) : RestrictedContinuationImpl(completion), Function<Any?> {
     public constructor(arity: Int) : this(arity, null)
 }
 

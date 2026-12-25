@@ -15,8 +15,6 @@ static partial class BirTypeLowering
     {
         static readonly IReadOnlyDictionary<string, string> EmptyNames = new Dictionary<string, string>(StringComparer.Ordinal);
         static readonly IReadOnlySet<string> EmptyLocals = new HashSet<string>(StringComparer.Ordinal);
-        static readonly IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> EmptyMarkers =
-            new Dictionary<string, IReadOnlyList<TypeNode.Fqn>>(StringComparer.Ordinal);
 
         internal bool RefBuild { get; }
         internal ReferenceMetadataIndex References { get; }
@@ -27,7 +25,7 @@ static partial class BirTypeLowering
         internal IReadOnlySet<string> LocalNames { get; }
         internal IReadOnlyDictionary<string, NullableRepresentationFrame> NullableFrames { get; }
         bool SourceApplications { get; init; }
-        internal IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
+        internal Func<TypeNode.Fqn, IReadOnlyList<TypeNode.Fqn>> InterfaceMarkers { get; }
         internal string File { get; }
 
         internal PhysicalTypeContext(ReferenceMetadataIndex references, bool refBuild = false,
@@ -35,7 +33,7 @@ static partial class BirTypeLowering
             ValueTypeOracle isValue = null, IReadOnlyDictionary<string, string> physicalNames = null,
             IReadOnlySet<string> localTypes = null,
             IReadOnlyDictionary<string, NullableRepresentationFrame> nullableFrames = null,
-            IReadOnlyDictionary<string, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null,
+            Func<TypeNode.Fqn, IReadOnlyList<TypeNode.Fqn>> interfaceMarkers = null, string file = null,
             bool includeFrames = true)
         {
             RefBuild = refBuild;
@@ -45,7 +43,7 @@ static partial class BirTypeLowering
             this.physicalNames = physicalNames;
             LocalNames = localTypes ?? EmptyLocals;
             NullableFrames = nullableFrames ?? (includeFrames ? references?.Vocabulary.NullableFrames : null);
-            InterfaceMarkers = interfaceMarkers ?? EmptyMarkers;
+            InterfaceMarkers = interfaceMarkers;
             File = string.IsNullOrEmpty(file) ? "<unknown>" : file;
         }
 
