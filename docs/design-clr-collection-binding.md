@@ -245,7 +245,7 @@ After function adaptation, test each operand against the selected physical
 slot using the actual instance, as for collection elements. A runtime type
 alone cannot describe instance-dependent CLR interfaces. This check does
 not participate in dictionary selection or decide how a map treats null keys.
-In particular, a dictionary subclass needs no registration to accept a Kotlin function object as a delegate.
+A dictionary subclass needs no registration to accept a Kotlin function object as a delegate.
 
 Existential `MutableList` Count, indexed reads, and the default `isEmpty` use the eligible `IList<T>` family
 and its actual `ICollection<T>` parent. An unrelated readonly List is not a candidate for these mutable-view
