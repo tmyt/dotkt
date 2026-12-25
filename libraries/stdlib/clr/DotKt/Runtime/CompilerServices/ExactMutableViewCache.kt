@@ -18,7 +18,10 @@ internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Bool
         val element = preferred.getGenericArguments()[0]
         // A nominal Kotlin Set uses the Collection ABI, even when it also
         // implements a foreign Set interface. Do not select that second face.
-        if (family == 1 && receiver is KotlinSetClassifier) return false
+        if (family == 1 && receiver is KotlinSetClassifier) {
+            cell.known = cell.known or bit
+            return false
+        }
         val nativeFamily = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
         val definition = when (nativeFamily) {
             0 -> "System.Collections.Generic.IReadOnlyCollection`1"
