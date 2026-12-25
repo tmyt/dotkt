@@ -39,6 +39,14 @@ class InheritedAbstractCollectionTests {
         check(MutationHost<Int>().pop()(42, rows) == "inserted")
         rows.add("generic")
         check(MutationHost<String>().remove(rows) == "generic")
+        val view: MutableList<String> = rows
+        val cursor = view.listIterator()
+        cursor.add("one")
+        check(cursor.hasPrevious() && cursor.previousIndex() == 0 && cursor.previous() == "one")
+        cursor.set("two")
+        check(cursor.hasNext() && cursor.hasNext() && cursor.nextIndex() == 0 && cursor.next() == "two")
+        cursor.remove()
+        check(rows.isEmpty())
     }
 
     @TestAttribute
