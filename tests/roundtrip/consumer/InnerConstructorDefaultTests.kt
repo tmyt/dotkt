@@ -43,5 +43,10 @@ class InnerConstructorDefaultTests {
         val projectedLeaf = projected.Leaf()
         check(projectedLeaf.value == "star" && projectedLeaf.own == 7)
         check(projected.Callback().read() == "star")
+
+        val family: InnerFamilyDefaultOuter<*> = InnerFamilyDefaultOuter(42)
+        check(family.Entry("omitted").value == 42)
+        check(family.Entry("delegated", true).value == 42)
+        check(family.Entry("explicit", 17).value == 17)
     }
 }
