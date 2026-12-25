@@ -87,33 +87,33 @@ static partial class PropertyReferenceFunctionLowering
 
         void ProcessType(IBirTypeDeclaration type)
         {
-            foreach (var field in type.Fields.OrEmpty()) ProcessField(field);
-            foreach (var ctor in type.Ctors.OrEmpty()) ProcessConstructor(ctor);
-            foreach (var method in type.Methods.OrEmpty()) ProcessMethod(method);
+            foreach (var field in type.Fields.OrEmpty()) ProcessField(field, type.Name);
+            foreach (var ctor in type.Ctors.OrEmpty()) ProcessConstructor(ctor, type.Name);
+            foreach (var method in type.Methods.OrEmpty()) ProcessMethod(method, type.Name);
         }
 
-        void ProcessField(BirFieldDeclaration field)
+        void ProcessField(BirFieldDeclaration field, OptionalField<string> owner = default)
         {
             if (field.Type.HasValue && field.Init.HasValue)
-                field.Init = Of(RewriteValue(field.Init.Value, field.Type.Value, new Context()));
+                field.Init = Of(RewriteValue(field.Init.Value, field.Type.Value, new Context(owner)));
         }
 
-        void ProcessMethod(BirFunctionDeclaration method)
+        void ProcessMethod(BirFunctionDeclaration method, OptionalField<string> owner = default)
             => ProcessBody(method.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
-                method.Ret.OrDefault(), method.Body.OrDefault());
+                method.Ret.OrDefault(), method.Body.OrDefault(), method.SemanticOwner.HasValue ? method.SemanticOwner : owner);
 
-        void ProcessConstructor(BirConstructor ctor)
+        void ProcessConstructor(BirConstructor ctor, OptionalField<string> owner)
         {
             var context = ProcessBody(ctor.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
-                null, ctor.Body.OrDefault());
+                null, ctor.Body.OrDefault(), owner);
             var parameters = ctor.DelegationSig.OrDefault();
             RewriteArguments(ctor.BaseArgs.OrDefault(), parameters, null, null, context);
             RewriteArguments(ctor.ThisArgs.OrDefault(), parameters, null, null, context);
         }
 
-        Context ProcessBody(IEnumerable<(string Name, TypeNode Type)> parameters, TypeNode ret, IBirStatement[] body)
+        Context ProcessBody(IEnumerable<(string Name, TypeNode Type)> parameters, TypeNode ret, IBirStatement[] body, OptionalField<string> owner)
         {
-            var context = new Context { Ret = ret };
+            var context = new Context(owner) { Ret = ret };
             foreach (var (name, type) in parameters)
                 if (name != null && type != null) context.Locals[name] = type;
             if (body == null) return context;
@@ -128,7 +128,9 @@ static partial class PropertyReferenceFunctionLowering
                 return;
             if (node is BirVariable variable && variable.Name.HasValue && variable.Type.HasValue)
                 into[variable.Name.Value] = variable.Type.Value;
-            node.VisitChildren(child => CollectLocals(child, into));
+            if (node is BirNewSuspendLambda)
+                node.VisitCurrentFrameSlots(slot => CollectLocals(slot.Value, into));
+            else node.VisitChildren(child => CollectLocals(child, into));
         }
 
         BirGraphValue ProcessNode(BirGraphValue node, Context context)
@@ -137,14 +139,24 @@ static partial class PropertyReferenceFunctionLowering
             switch (node)
             {
                 case BirLocalFunction local:
-                    if (local.Decl.HasValue) ProcessMethod(local.Decl.Value);
+                    if (local.Decl.HasValue) ProcessMethod(local.Decl.Value, context.Owner);
                     return local;
-                case BirFunctionDeclaration method: ProcessMethod(method); return method;
-                case BirConstructor ctor: ProcessConstructor(ctor); return ctor;
+                case BirFunctionDeclaration method: ProcessMethod(method, context.Owner); return method;
+                case BirConstructor ctor: ProcessConstructor(ctor, context.Owner); return ctor;
                 case IBirTypeDeclaration type: ProcessType(type); return node;
+                case BirNewSuspendLambda suspend:
+                    // Construction operands execute here. Returns, parameters and
+                    // captured local reads belong to the suspend body itself.
+                    // The continuation transports an object, not a delegate slot:
+                    // keep property identity and null until an actual function use.
+                    suspend.VisitCurrentFrameSlots(slot => slot.Replace(ProcessNode(slot.Value, context)));
+                    ProcessBody(suspend.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault()))
+                            .Concat(suspend.Captures.OrEmpty().Select(c => (c.Name.OrDefault(), c.Type.OrDefault()))),
+                        null, suspend.Body.OrDefault(), context.Owner);
+                    return suspend;
                 case BirClosureDefinition closure:
                     ProcessBody(closure.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
-                        closure.Ret.OrDefault(), closure.Body.OrDefault());
+                        closure.Ret.OrDefault(), closure.Body.OrDefault(), closure.SemanticOwner.HasValue ? closure.SemanticOwner : context.Owner);
                     return closure;
             }
             if (node is BirCallInstance call && FunctionSlotInvoke(call, context) is { } invoke) node = invoke;
@@ -239,7 +251,7 @@ static partial class PropertyReferenceFunctionLowering
             if (target == null) return (IBirExpression)ProcessNode((BirGraphValue)expression, context);
             var function = FunctionTarget(target);
             if (function is { Suspend: false } && PropertyInterface(expression, context) is { } iface)
-                return (IBirExpression)ProcessNode(Adapt(expression, iface, function), context);
+                return (IBirExpression)ProcessNode(Adapt(expression, iface, function, context.Owner), context);
             switch (expression)
             {
                 case BirValueBlock block:
@@ -328,8 +340,17 @@ static partial class PropertyReferenceFunctionLowering
         static void StripMarkers(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
-            if (node is BirNew construction) construction.PropertyFunction = default;
+            if (node is BirNew construction) ConsumePropertyFunction(construction);
             node.VisitChildren(StripMarkers);
+        }
+
+        static void ConsumePropertyFunction(BirNew construction)
+        {
+            if (!construction.PropertyFunction.HasValue) return;
+            // Function adaptation consumes the property protocol, but the
+            // selected constructor still applies a lifted lexical frame.
+            construction.LexicalConstruction = true;
+            construction.PropertyFunction = default;
         }
     }
 

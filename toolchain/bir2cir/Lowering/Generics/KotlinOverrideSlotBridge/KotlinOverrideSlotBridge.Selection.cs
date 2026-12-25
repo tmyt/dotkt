@@ -177,10 +177,9 @@ static partial class KotlinOverrideSlotBridge
                 // interface. Its Kotlin accessor keeps the dedicated property name, while the MethodImpl descriptor
                 // must name the exact external Property/MethodSemantics accessor (Collection.size -> get_Count).
                 // Resolve that allocation from metadata here; never infer it from either accessor spelling.
-                // Explicit naming of a concrete default-interface declaration is allocated later, after physical
-                // type lowering. Its identity makes that MethodDef independently allocatable, while this exact
-                // descriptor lets an overriding declaration keep its own Kotlin/CLR name. Consume the stated target
-                // here; recovering it after allocation from the rewritten MethodDef spelling would be too late.
+                // The introducing declaration's explicit name can identify this physical slot before
+                // final allocation. The descriptor still carries the selected declaration identity so any
+                // name inherited through an intermediate override can be applied by the allocator.
                 // Suspend cold entries already carry their final role-suffixed name and no explicitClrName field.
                 var explicitDescriptorMember = slot.ExplicitClrName;
                 var descriptorMember = explicitDescriptorMember ?? name;

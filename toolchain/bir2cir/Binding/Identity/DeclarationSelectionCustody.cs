@@ -75,8 +75,6 @@ static partial class DeclarationSelectionCustody
                     case BirContinue { Label.HasValue: true } jump when targets.TryGetValue(jump.Label.Value, out var id): jump.Label = id; break;
                     case BirLocal { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                     case BirSetLocal { Name.HasValue: true } n: n.Name = Read(n.Name.Value); break;
-                    case BirByRefLoad { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
-                    case BirByRefStore { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
                     case BirInlineCapture { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                     case BirCaptureDescriptor { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                 }

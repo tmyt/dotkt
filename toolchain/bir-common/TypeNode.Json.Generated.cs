@@ -98,6 +98,11 @@ public abstract partial record TypeNode
                 if (node.I < 0) throw new ArgumentException();
                 writer.WritePropertyName("i");
                 writer.WriteNumberValue(node.I);
+                if ((node.DefinitelyNotNull) is { } value_definitelyNotNull)
+                {
+                    writer.WritePropertyName("definitelyNotNull");
+                    writer.WriteBooleanValue(value_definitelyNotNull);
+                }
                 writer.WriteEndObject();
                 break;
             }
@@ -331,6 +336,7 @@ public abstract partial record TypeNode
         RequireToken(reader, JsonTokenType.StartObject);
         string? value_scope = null;
         int? value_i = null;
+        bool? value_definitelyNotNull = null;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             RequireToken(reader, JsonTokenType.PropertyName);
@@ -346,11 +352,14 @@ public abstract partial record TypeNode
                     value_i = reader.GetInt32();
                     if (value_i < 0) throw new FormatException();
                     break;
+                case "definitelyNotNull":
+                    value_definitelyNotNull = reader.GetBoolean();
+                    break;
                 default: reader.Skip(); break;
             }
         }
         RequireToken(reader, JsonTokenType.EndObject);
-        return new Tv(value_scope ?? throw new FormatException(), value_i ?? throw new FormatException());
+        return new Tv(value_scope ?? throw new FormatException(), value_i ?? throw new FormatException()) { DefinitelyNotNull = value_definitelyNotNull };
     }
 
     private static Star ReadStarJson(ref Utf8JsonReader reader)

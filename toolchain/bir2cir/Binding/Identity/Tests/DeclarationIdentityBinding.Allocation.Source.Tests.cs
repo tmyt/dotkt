@@ -35,12 +35,26 @@ static partial class DeclarationIdentityBinding
         var family = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
         Require(AllocatePhysicalNames(new[] { family }, out _)["virtual"] == "echo", "open physical family was renamed");
         virtualMethod.ExplicitClrName = "renamed";
-        Refused(() => AllocatePhysicalNames(new[] { family }, out _), "independent physical-name allocation");
-        family.Types = new IBirTypeDeclaration[] { new BirInterfaceDefinition {
-            Name = "VirtualOwner", Kind = "interface", Methods = new[] { virtualMethod } } };
-        Require(AllocatePhysicalNames(new[] { family }, out _)["virtual"] == "renamed", "concrete interface independent name was refused");
-        virtualMethod.Abstract = true;
-        Refused(() => AllocatePhysicalNames(new[] { family }, out _), "independent physical-name allocation");
+        var defaultInterface = Method("default", "echo") with { Virtual = true, ExplicitClrName = "fromDefault" };
+        var abstractInterface = Method("interface", "echo") with { Virtual = true, Abstract = true, ExplicitClrName = "fromInterface" };
+        var implementation = Method("implementation", "echo") with { Virtual = true,
+            SignatureOverrideDeclarations = new[] { "interface", "default" } };
+        var derived = Method("derived", "echo") with { Virtual = true, Override = true,
+            SignatureOverrideDeclarations = new[] { "interface", "virtual", "default" } };
+        family.Types = new IBirTypeDeclaration[] {
+            new BirClassDefinition { Name = "DerivedOwner", Kind = "class", Methods = new[] { derived } },
+            new BirClassDefinition { Name = "ImplOwner", Kind = "class", Methods = new[] { implementation } },
+            new BirInterfaceDefinition { Name = "DefaultSlot", Kind = "interface", Methods = new[] { defaultInterface } },
+            owner,
+            new BirInterfaceDefinition { Name = "AbstractSlot", Kind = "interface", Methods = new[] { abstractInterface } },
+        };
+        var slotFamily = AllocatePhysicalNames(new[] { family }, out _);
+        Require(slotFamily["virtual"] == "renamed" && slotFamily["derived"] == "renamed",
+            "the selected open class slot did not supply the override's name");
+        Require(slotFamily["interface"] == "fromInterface" && slotFamily["default"] == "fromDefault"
+            && slotFamily["implementation"] == "echo", "distinct interface names chose an arbitrary body spelling");
+        implementation.ExplicitClrName = "fromInterface";
+        Refused(() => AllocatePhysicalNames(new[] { family }, out _), "only the declaration introducing the slot");
 
         var first = Method("first", parameter: Named("System.String"));
         var second = Method("second", parameter: Named("System.Int32"));

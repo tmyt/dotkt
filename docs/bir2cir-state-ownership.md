@@ -182,7 +182,9 @@ declaration-mutation capability.
   call's token. Suspend lowering receives this operation as a callback, not the
   catalog, other CLR binding services, or arbitrary graph mutation rights.
 - `Read` lends the frozen vector read-only to the graph reader. The referenced-call planner
-  receives that source vector as data and no longer reads a global table.
+  uses its presence and argument count, not the projected types, for a Kotlin
+  call. The selected module and MethodDef provide the exact signature;
+  introducing another overload cannot change how that selection is linked.
   The graph reader/writer receives only read and marker-release callbacks, not
   capture, cold projection or module disposal authority. Calls created without
   a snapshot still use their explicit current descriptor.
@@ -222,7 +224,7 @@ cache invalidation. Grouping fields does not permit later writers.
 | Type identity / representation | `ownerAlias`, `ownerAliasKind`, `ownerKind`, `ownerKindByPhysicalOwner`, `byRefLikeOwners`, `byRefLikePhysicalOwners`, `dotKtOwners`, `richEnums`, `conflictingRichEnums`, `basicEnums`, `conflictingBasicEnums`, `existentialPhysicalBySemanticOwner`, `existentialPhysicalOwners`, `existentialSemanticByPhysicalOwner`, `managedReferenceContracts` |
 | Companion / static declaration hosts | `companionStaticByPhysicalOwner`, `singletonCompanionCarrierBySemanticOwner`, `semanticOwnerByCompanionCarrier`, `companionCarrierByPhysicalOwner`, `companionSourceNameByPhysicalOwner`, `companionExtensionMembers`, `companionPhysicalOwnerBySemanticType`, `genericStaticCarrierBySemanticOwner`, `genericStaticCarriers`, `companionSemanticTypeByPhysicalOwner` |
 | Declaration frames / constraints | `ownerArity`, `ownerTypeParams`, `ownerTypeParamDeclarations`, `ownerNullableFrames`, `kotlinConstructorOwnerFrames`, `publicParameterlessConstructibleOwners`, `publicParameterlessConstructiblePhysicalOwners`, `ownerCtorParams`, `ownerTypeParamConstraints`, `ownerTypeParamBounds`, `innerCapturedCount`, `innerSemanticOwner` |
-| Member / constructor / hierarchy identity | `membersByOwner`, `membersByPhysicalOwner`, `methodImplsByBody`, `declarationById`, `declarationFamilyCounts`, `ctorsByOwner`, `aliasConstructorAdaptersByOwner`, `referenceTypeShapes`, `referenceTypeShapesByPhysicalOwner`, `exactPhysicalTypeByDottedName`, `physicalTypeBySemanticName` |
+| Member / constructor / hierarchy identity | `membersByOwner`, `membersByPhysicalOwner`, `methodImplsByBody`, `declarationById`, `ctorsByOwner`, `aliasConstructorAdaptersByOwner`, `referenceTypeShapes`, `referenceTypeShapesByPhysicalOwner`, `exactPhysicalTypeByDottedName`, `physicalTypeBySemanticName` |
 | Compiler binding facts | `helperTypes`, `restrictsSuspension`, `inlineBacking`, `collectionFactories`; top-level intrinsic and byref bindings belong to the selected declaration |
 | Default / inline payload authority | Index `executablePayloads` delegates to `ReferenceExecutablePayloads` for declaration-identified default and inline bodies. Other defaults are read from the selected MethodDef. Construction is the only catalog writer; every query returns an independent graph |
 

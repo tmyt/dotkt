@@ -2,10 +2,43 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert
 import System.TimeSpan
 import System.InvalidCastException
+import System.Threading.ThreadLocal
 
 private inline fun <reified T> nullableClassifierMatches(value: Any?): Boolean = value is T
 private inline fun <reified T> nullableClassifierForward(value: Any?): Boolean = nullableClassifierMatches<T>(value)
 private inline fun <reified T> nullableClassifierAddNull(value: Any?): Boolean = nullableClassifierMatches<T?>(value)
+private inline fun <reified T : Any> nullableClassifierKind(value: T?): String = when (T::class) {
+    Int::class -> "Int"
+    String::class -> "String"
+    else -> "other"
+}
+private inline fun <reified T> nullableClassifierInferredNonNull(value: T): String = nullableClassifierKind(value)
+private inline fun <reified T> nullableClassifierForwardNonNull(witness: T & Any): String =
+    nullableClassifierInferredNonNull(witness)
+private inline fun <reified T : Any> nullableClassifierSpliced(witness: T?, next: () -> Any?): Boolean =
+    nullableClassifierMatches<T?>(next())
+private inline fun <reified T> nullableClassifierRestoreNull(witness: T, next: () -> Any?): Boolean =
+    nullableClassifierSpliced(witness, next)
+private inline fun <reified T : Any> nullableClassifierNonNull(witness: T?, value: Any?): Boolean =
+    nullableClassifierMatches<T>(value)
+private inline fun <reified T> nullableClassifierSplicedNonNull(witness: T, next: () -> Any?): Boolean =
+    nullableClassifierNonNull(witness, next())
+private inline fun <reified T> nullableClassifierPlatform(local: ThreadLocal<T>): Boolean =
+    nullableClassifierSplicedNonNull(local.Value) { null }
+private inline fun <reified T> nullableClassifierLiteral() = T::class
+private inline fun <reified T : Any> nullableClassifierArray(witness: T?, expected: Any, nullable: Any): Boolean {
+    val allocated = arrayOf(witness!!)
+    return allocated::class == expected::class && nullableClassifierLiteral<Array<T>>() == expected::class &&
+        nullableClassifierMatches<Array<T>>(allocated) && nullableClassifierMatches<Array<T>>(expected) &&
+        !nullableClassifierMatches<Array<T>>(nullable) &&
+        nullableClassifierSpliced(allocated) { expected } && !nullableClassifierSpliced(allocated) { nullable }
+}
+private inline fun <reified T> nullableClassifierArrayRoles(witness: T, expected: Any): Boolean {
+    val ordinary = arrayOf(witness)
+    val nullable = arrayOf<T?>(witness, null)
+    return nullableClassifierMatches<Array<T>>(ordinary) && nullableClassifierMatches<Array<T?>>(nullable) &&
+        nullableClassifierArray(witness, expected, nullable)
+}
 private inline fun <reified T> nullableClassifierSafeCast(value: Any?): T? = value as? T
 private inline fun <reified T> nullableClassifierCast(value: Any?): T = value as T
 private inline fun <reified T> nullableClassifierNullableCast(value: Any?): T? = value as T?
@@ -88,6 +121,14 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.IsTrue(nullableClassifierAddNull<Int>(null))
         ClassicAssert.IsTrue(nullableClassifierAddNull<Int>(42))
         ClassicAssert.IsFalse(nullableClassifierAddNull<Int>("wrong"))
+        ClassicAssert.AreEqual("Int", nullableClassifierInferredNonNull<Int?>(42))
+        ClassicAssert.AreEqual("String", nullableClassifierInferredNonNull<String?>("text"))
+        ClassicAssert.AreEqual("Int", nullableClassifierForwardNonNull<Int?>(42))
+        ClassicAssert.IsTrue(nullableClassifierRestoreNull<Int?>(42) { null })
+        ClassicAssert.IsFalse(nullableClassifierRestoreNull<Int?>(42) { "wrong" })
+        val platform = ThreadLocal<String?>()
+        platform.Value = "text"
+        ClassicAssert.IsFalse(nullableClassifierPlatform(platform))
         val check = nullableClassifierDelegate<Int?>()
         ClassicAssert.IsTrue(check(null))
         ClassicAssert.IsTrue(check(42))
@@ -101,6 +142,13 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.IsTrue(permuted(null)()())
         ClassicAssert.IsFalse(permuted("wrong")()())
         ClassicAssert.AreEqual(37, nestedDefaultSwap<Int, String>(true))
+    }
+
+    @TestAttribute
+    fun qualifiedArraysUseTheirNonNullElementRepresentation() {
+        val expected = arrayOf(42)
+        ClassicAssert.IsTrue(nullableClassifierArrayRoles<Int?>(42, expected))
+        ClassicAssert.IsTrue(nullableClassifierArrayRoles<Int>(42, expected))
     }
 
     @TestAttribute

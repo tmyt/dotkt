@@ -697,10 +697,7 @@ sealed partial class Emitter
             }
             case CirByRefLoad e:
             {
-                // Read through either a named byref local (ClrRef) or an explicit managed-pointer expression such as
-                // a caller-side UnsafeAccessor field declaration.
-                if (e.Ptr.IsPresent) EmitExpr(e.Ptr.Value);
-                else _il.Emit(OpCodes.Ldloc, _locals[e.Local.Value]);
+                EmitExpr(e.Ptr);
                 var elem = MapType(e.Elem);
                 MaybeVolatile(null, e.Volatile.OrDefault());
                 _il.Emit(OpCodes.Ldobj, elem);
@@ -708,9 +705,7 @@ sealed partial class Emitter
             }
             case CirByRefStore e:
             {
-                // Write through either a named byref local or an explicit managed-pointer expression.
-                if (e.Ptr.IsPresent) EmitExpr(e.Ptr.Value);
-                else _il.Emit(OpCodes.Ldloc, _locals[e.Local.Value]);
+                EmitExpr(e.Ptr);
                 var elem = MapType(e.Elem);
                 EmitArg(e.Value, elem);
                 MaybeVolatile(null, e.Volatile.OrDefault());

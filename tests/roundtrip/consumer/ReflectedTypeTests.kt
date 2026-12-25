@@ -10,6 +10,9 @@ import kotlin.reflect.KFunction1
 import kotlin.reflect.KVariance
 import kotlin.reflect.typeOf
 import roundtrip.reflectedtypes.reflected
+import roundtrip.reflectedtypes.reflectedDefinitelyNonNull
+import roundtrip.reflectedtypes.reflectedArrayAfter
+import roundtrip.reflectedtypes.reflectedLiteralAndType
 import roundtrip.reflectedtypes.reflectedList
 import roundtrip.reflectedtypes.reflectedInLambda
 import roundtrip.reflectedtypes.LibraryBox
@@ -86,6 +89,8 @@ class ReflectedTypeTests {
         val keys = mapOf(List::class to "list", Set::class to "set", Map::class to "map", Any::class to "any")
         check(keys.size == 4 && keys[reflectedLiteral<Map<String, Int>>()] == "map")
         check(reflectedLiteral<List<suspend () -> Unit>>() == List::class)
+        check(reflectedLiteral<Array<String>>() == arrayOf("element")::class)
+        check(reflectedLiteral<IntArray>() == intArrayOf(42)::class)
         check(classifierAfter<Int> {} == "Int" && defaultCollectionKey() == Map::class)
         check(defaultReifiedKey<Map<String, Int>>() == Map::class)
         check(reflectedLiteral<HashSet<Int>>() == HashSet::class && HashSet::class != Set::class)
@@ -108,6 +113,17 @@ class ReflectedTypeTests {
     }
 
     @TestAttribute fun useSiteProjectionsAndOuterNullabilitySurvive() {
+        check(reflectedDefinitelyNonNull<Int?>(42) == (Int::class to typeOf<Int>()))
+        check(reflectedLiteralAndType<Int?>() == (Int::class to typeOf<Int?>()))
+        check(reflected<Int?>() == typeOf<Int?>())
+        val (classifier, qualified) = reflectedDefinitelyNonNull<List<Int?>?>(listOf(1, null))
+        check(classifier == List::class)
+        check(qualified == typeOf<List<Int?>>())
+        check(!qualified.isMarkedNullable && qualified.arguments.single().type == typeOf<Int?>())
+        var visits = 0
+        val (nullableArray, qualifiedArray) = reflectedArrayAfter<Int?>(42) { visits++ }
+        check(visits == 1 && nullableArray == typeOf<Array<Int?>>() && qualifiedArray == typeOf<Array<Int>>())
+
         val star = reflected<Box<*>?>()
         check(star.isMarkedNullable && star.classifier == Box::class)
         check(star.arguments.single() == KTypeProjection.STAR)

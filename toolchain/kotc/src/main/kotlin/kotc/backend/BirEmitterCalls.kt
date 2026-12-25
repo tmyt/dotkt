@@ -368,10 +368,10 @@ private fun BirEmitter.fillOmitted(
 				// Save and RESTORE — a callee parameter can already be a captureSubst key (a closure that captured it,
 				// re-entered through a recursive call in its own body); dropping that binding would emit a bare local
 				// the closure has no slot for.
-				val saved = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
+				val saved = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding?>()
 				subst.forEach { (d, js) ->
 					if (!saved.containsKey(d)) saved[d] = captureSubst[d]
-					captureSubst[d] = js
+					captureSubst[d] = SelectedValueBinding.CaptureOrReceiver(js)
 				}
 				// ...and the TYPE-level half of the same scope: this default is the CALLEE's IR, so every type it
 				// mentions — its own parameter type, the owner of a member it reads off the receiver, a type argument
@@ -1296,7 +1296,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 				val fieldName = staticProperty.name.asString()
 				val id = sourceFieldId(staticProperty.backingField)
 				return replacement(if (isSetter)
-					BirStaticFieldSet(fieldOwner, fieldName, expr(accessorArgs.first()), sourceFieldId = id)
+					BirStaticFieldSet(fieldOwner, fieldName, args.single(), sourceFieldId = id)
 				else BirStaticFieldGet(ownerType = fieldOwner, name = fieldName, sourceFieldId = id))
 			}
 			return replacement(staticCall(declaration, ownerType = selectedOwner, method = staticProperty.name.asString(), prop = propKind,
@@ -1377,13 +1377,13 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (name == "CHECK_NOT_NULL") {
 		val arg = call.arguments.filterNotNull().first()
 		val velem = nullableElem(arg.type)
-		val nv = "__nn${scopeCounter++}"
-		val nvLoc = kotc.bir.BirLocal(nv)
+		val nv = BirLocalBinding("__nn${scopeCounter++}")
+		val nvLoc = nv.read()
 		val throwNpe = kotc.bir.BirThrowExpression(newExc("kotlin.NullPointerException", null))
 		if (velem != null) {
 			return replacement(sourceValueBlock(
 				type = null,
-				stmts = listOf(BirVariable(name = nv, type = TypeNode.Nullable(velem), init = BirField.Value(expr(arg)))),
+				stmts = listOf(nv.variable(TypeNode.Nullable(velem), init = BirField.Value(expr(arg)))),
 				result = nonNullResult(nvLoc, throwNpe, velem),
 			))
 		}
@@ -1395,8 +1395,10 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// a bare pass-through would leave a `Nullable<uint>` STRUCT at the use site, the #56 struct-consumer issue.)
 		return replacement(sourceValueBlock(
 			type = null,
-			stmts = listOf(BirVariable(name = nv, type = birType(arg.type), init = BirField.Value(expr(arg)))),
-			result = nonNullResult(nvLoc, throwNpe),
+			stmts = listOf(nv.variable(birType(arg.type), init = BirField.Value(expr(arg)))),
+			// The successful branch has the Kotlin result type of `!!`, not the operand's flexible
+			// type. This also gives bir2cir the target when the operand carries a nullable value.
+			result = nonNullResult(nvLoc, throwNpe).copy(type = birType(call.type)),
 		))
 	}
 
@@ -1656,7 +1658,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 						sig = signature, argTypes = signature, ret = TypeNode.Fqn("kotlin.Unit"),
 						recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 				else CallRendering.Instance(virtual = clrCallVirtual, ownerType = memberType, method = pn, prop = "get",
-					sig = signature, argTypes = signature, ret = birType(callee.returnType),
+					sig = signature, argTypes = signature, ret = birType(call.type),
 					recv = receiver!!, args = accArgs, superCall = true.takeIf { call.superQualifierSymbol != null }, companionCall = companionCall)
 			}
 			// Reading a projected event uses its native identity even when it also fills an ordinary getter slot. bir2cir
@@ -1676,7 +1678,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			val plainAccArgs = plainAccArgIrs.map { expr(it) }
 			val propKind = if (callee === prop.setter) "set" else "get"
 			val signature = overloadSignature(callee)
-			val resultType = if (callee === prop.setter) null else birType(callee.returnType)
+			val resultType = if (callee === prop.setter) null else birType(call.type)
 			return if (isStatic)
 				replacement(staticCall(declaration, ownerType = memberType, method = pn, prop = propKind, sig = signature,
 					argTypes = signature, ret = resultType, args = plainAccArgs, companionCall = companionCall))
@@ -1690,9 +1692,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		}
 		val member = name
 		val anySlot = true.takeIf { isAnySlotMethod(callee) }
-		// kotc emits the PLAIN Kotlin return type; a `suspend` callee is marked by `sourceCallSuspension` only (the Task/await
-		// lowering is a deferred downstream layer). No coroutine ABI (Task<T>) is baked here.
-		val ret = inMemberDeclarationFrame(callee) { birType(callee.returnType) }
+		// ret, like the result stamp, belongs to the call site. An open member
+		// return can contain unrelated variables from the declaring class.
+		val ret = birType(call.type)
 		val suspension = sourceCallSuspension(callee)
 		// A projected CLR operator keeps its Kotlin receiver and operands. The selected declaration key
 		// attached by call() lets bir2cir project the actual CLR calling convention without using its Kotlin name.
@@ -2524,10 +2526,10 @@ private fun BirEmitter.localDelegateAccess(call: IrCall, property: IrLocalDelega
 	val delegate = property.delegate!!
 	if (birType(delegate.type) is TypeNode.ByRef) {
 		val elem = birType(property.getter.returnType)
-		val slot = localSlotName(delegate)
+		val pointer = selectValueBinding(delegate).operand
 		return if (accessor === property.setter)
-			BirByRefStore(local = slot, elem = elem, value = expr(regularArgs(call).single()))
-		else BirByRefLoad(local = slot, elem = elem)
+			BirByRefStore(ptr = pointer, elem = elem, value = expr(regularArgs(call).single()))
+		else BirByRefLoad(ptr = pointer, elem = elem)
 	}
 	val pre = mutableListOf<BirStatement>()
 	val parameter = if (accessor === property.setter) regularParams(accessor).single() else null
@@ -2535,7 +2537,9 @@ private fun BirEmitter.localDelegateAccess(call: IrCall, property: IrLocalDelega
 		valSubst.put(it, callPlan(call).bindValue(regularArgs(call).single(), "arg", "assigned value"))
 	}
 	try {
-		val result = withoutSourcePoints { spliceBodyWithReturns(accessor, accessor === property.setter, pre) }
+		val result = withLocalBindingFrame {
+			withoutSourcePoints { spliceBodyWithReturns(accessor, accessor === property.setter, pre) }
+		}
 		return if (pre.isEmpty()) result else sourceValueBlock(stmts = pre, result = result)
 	} finally {
 		if (parameter != null) {

@@ -1344,8 +1344,7 @@ sealed partial class TypedCirProjection
         return new CirByRefLoad
         {
             Elem = Require(value.Elem),
-            Ptr = ProjectOptional(value.Ptr, item => ProjectExpression(item), allowNull: false),
-            Local = ProjectOptional(value.Local, item => item, allowNull: false),
+            Ptr = ProjectExpression(Require(value.Ptr)),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
         };
     }
@@ -1363,8 +1362,7 @@ sealed partial class TypedCirProjection
         return new CirByRefStore
         {
             Elem = Require(value.Elem),
-            Ptr = ProjectOptional(value.Ptr, item => ProjectExpression(item), allowNull: false),
-            Local = ProjectOptional(value.Local, item => item, allowNull: false),
+            Ptr = ProjectExpression(Require(value.Ptr)),
             Value = ProjectExpression(Require(value.Value)),
             Volatile = ProjectOptional(value.Volatile, item => item, allowNull: false),
         };

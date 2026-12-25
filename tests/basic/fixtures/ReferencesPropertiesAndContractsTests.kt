@@ -134,6 +134,19 @@ fun <T> referencePropertyPrefCheckGeneric(initial: T, updated: T) {
 class ReferencePropertyPrefPayload(val tag: String)
 class ReferencePropertyPrefHolder(var pay: ReferencePropertyPrefPayload)                       // vType is an app-declared TypeBuilder class
 
+open class ReferencePropertyBound
+interface ReferencePropertyFacet
+interface ReferencePropertySecondFacet
+class ReferencePropertyBoundValue : ReferencePropertyBound(), ReferencePropertyFacet, ReferencePropertySecondFacet
+class ReferencePropertyBoundBox<T>(val value: T) where T : ReferencePropertyBound, T : ReferencePropertyFacet {
+    fun getter(property: KProperty0<T>): () -> T = property
+    fun read(): T = getter(this::value)()
+}
+class ReferencePropertyFacetBox<T>(val value: T) where T : ReferencePropertyFacet, T : ReferencePropertySecondFacet {
+    fun getter(property: KProperty0<T>): () -> T = property
+    fun read(): T = getter(this::value)()
+}
+
 // ---- il-props : custom property accessors (get()/set() with `field`) + lateinit semantics -----------------------
 class ReferencePropertyPropsBox(v: Int) {
     var x: Int = v
@@ -181,7 +194,26 @@ class ReferencePropertyRwpTrace(var v: Int) : ReadWriteProperty<Any?, Int> {
 }
 class ReferencePropertyRwpBox { var n: Int by ReferencePropertyRwpTrace(0) }
 
+private class ReferenceAccessOwner<T> {
+    inner class Inner<E : T> {
+        fun adapt(property: KProperty0<String>): () -> String = property
+    }
+}
+
 class PrivateCallableReferenceTests {
+    private class Entry(val text: String) {
+        fun read(): String = text
+    }
+
+    @TestAttribute
+    fun referencesKeepPrivateNestedAccess() {
+        val rows = listOf("a", "b").map(::Entry)
+        assertEquals(listOf("a", "b"), rows.map(Entry::text))
+        assertEquals(listOf("a", "b"), rows.map(Entry::read))
+        val inner = ReferenceAccessOwner<Any>().Inner<String>()
+        assertEquals("a", inner.adapt(rows.first()::text)())
+    }
+
     // il-mrefpriv (#155): a bound ref to a PRIVATE method captured in a lifted closure over `this`.
     @TestAttribute
     fun privateBoundRefInClosure() {
@@ -366,6 +398,16 @@ class PropertyReferenceAndAccessorTests {
         hp.set(h, ReferencePropertyPrefPayload("t2"))
         assertEquals("t2", hp.get(h).tag)   // t2 — app-class vType, unbound mutable ref
         assertEquals("pay", hp.name)        // pay
+
+        val item = ReferencePropertyBoundValue()
+        val exact = ReferencePropertyBoundBox(item)
+        assertTrue(exact.read() === item)
+        val projected: ReferencePropertyBoundBox<*> = exact
+        assertTrue(projected.read() === item)
+        val exactFacets = ReferencePropertyFacetBox(item)
+        assertTrue(exactFacets.read() === item)
+        val projectedFacets: ReferencePropertyFacetBox<*> = exactFacets
+        assertTrue(projectedFacets.read() === item)
     }
 
     // il-props: custom get()/set() accessors with the `field` backing identifier + lateinit semantics.

@@ -117,7 +117,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		// IR argument reordering can store the marker in a temporary. It still designates the
 		// same location as a direct argument; in particular, a smart cast does not create storage.
 		val init = node.initializer?.let { BirByRefOf(inner = markerAddress(it) ?: byrefBackingField(it) ?: expr(it)) }
-		BirVariable(name = localSlotName(node), type = birType(node.type),
+		declareLocal(node).variable(type = birType(node.type),
 			init = init?.let { BirField.Value(it) } ?: BirField.Null)
 	}
 	// A captured `var x = init` allocates its registered heap cell. The cell's `v` field —
@@ -130,7 +130,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		val rt = refType(node)
 		val elem = birType(node.type)
 		val init = node.initializer?.let { expr(it) } ?: kotc.bir.BirDefaultValue(type = elem)
-		BirVariable(name = localSlotName(node), type = rt,
+		declareLocal(node).variable(type = rt,
 			init = BirField.Value(BirNew(rt, listOf(init), argTypes = listOf(elem))))
 	} else {
 		// Evaluate the initializer FIRST so an object-expr init registers its synthetic name before the var's
@@ -145,18 +145,19 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		// A `T?` (nullable type-parameter) LOCAL now carries its nullability on the `type` node itself
 		// (`{t:nullable,of:tv}` from the uniform birType) — the decl-level `nullable` flag is RETIRED. bir2cir derives
 		// the nullable-generic-local erasure (`type` -> object) from the type node.
-		BirVariable(name = localSlotName(node), type = birType(node.type),
+		declareLocal(node).variable(type = birType(node.type),
 			init = init?.let { BirField.Value(it) } ?: BirField.Null, outer = true.takeIf { exactOuter }, sourceLocal = sourceLocal(node))
 	})
 	// Only the delegate has local storage; call sites project the accessor bodies.
 	is IrLocalDelegatedProperty -> stmt(node.delegate!!)
 	is IrSetValue -> {
 		val owner = node.symbol.owner
-		val storage = selectValueBinding(owner).operand
+		val target = selectValueBinding(owner)
 		listOf(when {
-			isRefCell(owner) -> BirSetField(refType(owner), storage, "v", expr(node.value),
+			isRefCell(owner) -> BirSetField(refType(owner), target.operand, "v", expr(node.value),
 				sourceFieldId = refStorageId(owner))
-			storage is BirLocal -> BirSetLocal(storage.name, expr(node.value))
+			target is SelectedValueBinding.DeclaredLocal -> target.binding.write(expr(node.value))
+			target is SelectedValueBinding.CapturedLocal -> target.binding.write(expr(node.value))
 			else -> BirExpressionStatement(invariantBroken(node, "an assignment has no writable local or shared cell"))
 		})
 	}
@@ -205,7 +206,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 			// which Fir2Ir materializes as a narrowed IrGetValue / IMPLICIT_CAST — already `nullableValue`-unwrapped by
 			// expr()'s leaf arms — and a splice target is always a LAMBDA literal (never a postcondition-registered fn).
 			// Verified a pure no-op across the value-nullable/smart-cast/generic battery (cases/il-inlineretcoerce).
-			if (res != null) listOf(BirSetLocal(res, expr(node.value)), goto)
+			if (res != null) listOf(res.write(expr(node.value)), goto)
 			// Unit splice: evaluate a side-effecting return value, then jump; a plain `return` just jumps.
 			else if (node.value is IrGetObjectValue) listOf(goto)
 			else listOf(BirExpressionStatement(expr(node.value)), goto)

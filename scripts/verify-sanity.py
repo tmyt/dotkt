@@ -243,10 +243,6 @@ class Sanity:
                 n = o.get("name")
                 if isinstance(n, str) and n not in declared:
                     self.err(_f, _dl, f"'{k}' references undeclared local '{n}' (no matching var/param in scope)")
-            elif k in ("byrefLoad", "byrefStore"):
-                n = o.get("local")
-                if isinstance(n, str) and n not in declared:
-                    self.err(_f, _dl, f"'{k}' references undeclared local '{n}' (no matching var/param in scope)")
             elif k in ("goto", "brIf"):
                 i = o.get("id")
                 if isinstance(i, int) and i not in labels:

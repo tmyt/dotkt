@@ -210,7 +210,7 @@ internal fun <T> BirEmitter.inMemberDeclarationFrame(
 		val owner = target.parent as? org.jetbrains.kotlin.ir.declarations.IrClass
 		if (owner != null) {
 			val parameters = (innerEnclosingTypeParams(owner) + owner.typeParameters +
-				liftedTypeArgParams[owner].orEmpty()).distinct()
+				liftedTypeParameters(owner)).distinct()
 			parameters.forEachIndexed { index, parameter -> typeArgSubst[parameter] = TypeNode.Tv("type", index) }
 		}
 		(target as? org.jetbrains.kotlin.ir.declarations.IrFunction)?.typeParameters?.forEachIndexed { index, parameter ->
@@ -235,7 +235,7 @@ private fun BirEmitter.memberOwnerTypeParameters(
 	target: org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility,
 ): List<TypeParameterDeclaration>? {
 	val owner = target.parent as? org.jetbrains.kotlin.ir.declarations.IrClass ?: return null
-	val params = (innerEnclosingTypeParams(owner) + owner.typeParameters + liftedTypeArgParams[owner].orEmpty()).distinct()
+	val params = (innerEnclosingTypeParams(owner) + owner.typeParameters + liftedTypeParameters(owner)).distinct()
 	return params.takeIf { it.isNotEmpty() }?.let(::typeParameterDeclarations)
 }
 
@@ -387,7 +387,12 @@ internal fun BirEmitter.anySlotSourceReceiver(receiver: IrExpression): IrExpress
 internal sealed interface SelectedValueBinding {
 	val operand: BirExpression
 
-	class DeclaredLocal(override val operand: BirLocal) : SelectedValueBinding
+	class DeclaredLocal(val binding: BirLocalBinding) : SelectedValueBinding {
+		override val operand get() = binding.read()
+	}
+	class CapturedLocal(val binding: BirLocalBinding, val outer: Boolean? = null) : SelectedValueBinding {
+		override val operand get() = binding.read(outer = outer)
+	}
 	data object DispatchReceiver : SelectedValueBinding { override val operand = BirThis() }
 	class CaptureOrReceiver(override val operand: BirExpression) : SelectedValueBinding
 	class StagedValue(override val operand: BirExpression) : SelectedValueBinding
@@ -397,11 +402,15 @@ internal fun isDispatchReceiverDeclaration(d: IrValueDeclaration): Boolean =
 	d is IrValueParameter && d.kind == IrParameterKind.DispatchReceiver
 
 internal fun BirEmitter.selectValueBinding(d: IrValueDeclaration): SelectedValueBinding {
-	captureSubst[d]?.let { return SelectedValueBinding.CaptureOrReceiver(it) }
-	selfSubst[d]?.let { return SelectedValueBinding.CaptureOrReceiver(it) }
+	captureSubst[d]?.let { return it }
 	valSubst[d]?.let { return SelectedValueBinding.StagedValue(it) }
-	return if (isDispatchReceiverDeclaration(d)) SelectedValueBinding.DispatchReceiver
-	else SelectedValueBinding.DeclaredLocal(BirLocal(localSlotName(d)))
+	if (isDispatchReceiverDeclaration(d)) {
+		// A lifted helper can bind a dispatch input as an ordinary formal; a
+		// genuine instance body instead has the implicit receiver operand.
+		return selectedLocalBinding(d)?.let { SelectedValueBinding.DeclaredLocal(it) }
+			?: SelectedValueBinding.DispatchReceiver
+	}
+	return SelectedValueBinding.DeclaredLocal(localBinding(d))
 }
 
 internal fun BirEmitter.readRefCellStorage(
@@ -615,7 +624,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 				listOfNotNull(declaredOuterSlot) + declaredCaptureTypes + regularMemberTypes
 			}
 			// `ownerSpec` names a lifted generic-capturing LOCAL CLASS as its CONSTRUCTED `L<T>` (own args from
-			// `node.type` + the enclosing captured params it recorded in `liftedTypeArgParams`), so a
+			// `node.type` + the enclosing captured params it recorded in `liftedClassFrames`), so a
 			// `fun <T> f(){ class L{ val x:T=t }; L() }` instantiates `L<T>` at each `new` site. A non-generic local
 			// class / any other type keeps the plain identity.
 			val identity = declarationIdForPhysicalAllocation(node.symbol.owner)
@@ -693,7 +702,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 			// — both already `nullableValue`-unwrapped by expr()'s leaf arms — so node.value is already the bare `Int`;
 			// and a splice target is always a LAMBDA literal, never a postcondition-registered public fn. Verified a
 			// pure no-op across the value-nullable/smart-cast/generic battery (cases/il-inlineretcoerce).
-			val xfer = if (res != null) listOf(BirSetLocal(res, expr(node.value)), goto)
+			val xfer = if (res != null) listOf(res.write(expr(node.value)), goto)
 				else if (node.value is IrGetObjectValue) listOf(goto)
 				// Unit splice: evaluate a side-effecting return value for its effect, then jump.
 				else listOf(BirExpressionStatement(expr(node.value)), goto)

@@ -9,40 +9,100 @@ Function references expose their Kotlin declaration name through `KCallable.name
 Recreating a reference to the same target and receiver can remove it from a
 listener list or unsubscribe it from a CLR event (#2711, #2727).
 
+Callable references to private nested types now retain their enclosing
+class's access when adapted to functions (#2722).
+
 Function values now keep their identity when passed or cast to Kotlin's
 arity-independent `Function<R>` type (#2731).
 
+Bound and unbound property references now read `@ClrField` fields on
+star-projected receivers, including fields from another Kotlin assembly (#2771).
+
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
+
+Kept local functions selected by lifted callables across nested inline
+expansion, including calls into another assembly (#2834).
+
+Preserved captures and local bindings when a `crossinline` argument is
+forwarded, creates a suspended callback or binds a method reference (#2734).
+
+Fixed `crossinline` callbacks reading an imported generic member, such as
+`cell.value` on a `Cell<String>` from another assembly (#2735).
 
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
+The standard library now reports its upstream Kotlin version and stamps both
+assemblies with the DotKt release version (#2791).
+
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
+
+Open Kotlin arrays now retain the shape required by the selected CLR generic
+signature or constraint without changing ordinary Kotlin array storage (#2847).
+
+Fixed DotKt SDK restore under NuGet Central Package Management. The SDK still
+selects matching toolchain and standard library versions (#2808).
 
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
+Fixed property references returned by suspend lambdas when a generic
+call supplies the result of a function returning a function type (#2667).
+
 Fixed captures of exception variables in suspending catch handlers (#2738).
+
+Fixed calls to overloaded generic functions with `vararg` arguments from a
+different assembly (#2718).
+
+Reified class literals now use the Kotlin classifier, and definitely-not-null
+arguments keep their qualification across inline calls and assembly boundaries (#2712).
+
+Array allocation and reified array checks now use the same non-null element
+representation when a type argument is definitely not null (#2712).
+
+Fixed the type of a generic anonymous object stored in an inferred
+property before its initializer is emitted (#2741).
 
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
 
+Fixed CLR verification of property references created inside projected generic classes (#2835).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
+
+List indexing and insertion can skip the delegate comparison when the exact
+receiver type directly implements the selected closed interface and owns its
+forwarder (#2781).
+
+Fixed generic SAM implementations in inline calls such as `Flow.map` on a
+nullable element type inside a generic class (#2736).
+
+Safe calls to CLR value getters now return null when the receiver is null (#2730).
 
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 
 Kotlin list indexing and substring bounds failures now produce an
-`IndexOutOfBoundsException` even when inspected as a value (#2710).
+`IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
+that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
+
+Fixed runtime constraint failures for Kotlin generics bounded by nullable value
+types, while preserving the Kotlin bounds across assemblies (#2729).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed covariant getters that narrow a property inherited from an interface
+through a base class in another assembly (#2739).
+
 Fixed indexed compound assignment on stack buffers (#2744).
+
+Multiplatform builds no longer require an `expect` subclass to implement
+abstract members that only exist on its CLR `actual` base (#2745).
 
 Fixed receiver binding for anonymous extension functions used to implement
 Kotlin fun interfaces (#2834).
@@ -53,8 +113,19 @@ the target and its omitted default arguments (#2737).
 Fixed nested suspend lambdas capturing a later generic argument or both
 class and method type parameters across inline wrappers (#2742, #2668).
 
+Allowed `@ClrName` on open and abstract Kotlin slot declarations, including
+interface methods and accessors, while preserving override dispatch (#2778).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
+
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
+
+Retain the generated invocation entry for captured type arguments on NativeAOT,
+including operations on a `MutableList<*>` backed by strings (#2774).
 
 ## 0.9.42 (2026-12-25)
 

@@ -16,6 +16,10 @@ open class SourceInsertList : ErasedMutableEntries() {
 fun erasedInsertEntry(): Any = TextEntry
 
 @Suppress("UNCHECKED_CAST")
+fun seedForwardedList(list: KeyEntries): Any =
+    TextEntry.also { list.add(0, it as CursorEntry<Any?>) }
+
+@Suppress("UNCHECKED_CAST")
 fun listInsert(value: Any, index: Int, element: Any) {
     (value as MutableList<CursorEntry<Any?>?>).add(index, element as CursorEntry<Any?>)
 }

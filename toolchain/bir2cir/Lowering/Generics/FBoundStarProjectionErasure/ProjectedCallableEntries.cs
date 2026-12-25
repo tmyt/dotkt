@@ -385,8 +385,10 @@ sealed partial class ProjectedCallableEntries
         return bridge;
     }
 
-    ProjectedClassStorageFrame Frame(BirTypeParameter[] parameters, bool locations = false) => ProjectedClassStorageFrame.Plan(parameters,
-        (_, bound) => (bound, BoundKind(bound)), locations)?.WithDeclaredProofs(values, references.PhysicalConstraintType);
+    ProjectedClassStorageFrame Frame(BirTypeParameter[] parameters, bool locations = false,
+        Func<int, bool> splitInterfaceConjunction = null) => ProjectedClassStorageFrame.Plan(parameters,
+        (_, bound) => (bound, BoundKind(bound)), locations, splitInterfaceConjunction)
+        ?.WithDeclaredProofs(values, references.PhysicalConstraintType);
 
     string BoundKind(TypeNode.Fqn bound)
     {
@@ -935,13 +937,19 @@ sealed partial class ProjectedCallableEntries
             if (node is BirNew construction)
             {
                 if (ReferencedConstruction(construction, ownerScope, methodScope) is { } factory) return factory;
-                // Cloning the local class preserves the selected constructor's index.
-                // Close its declaring type in the same lexical frame as an imported factory.
                 if (construction.LocalCtorIndex.HasValue &&
-                    construction.Type.OrDefault() is TypeNode.Fqn { Args: { } arguments } selected &&
-                    storageOwners.TryGetValue(selected.Name, out var destination) &&
-                    ForwardConstructor(destination.Entry, arguments, ownerScope, methodScope) is { } closed)
-                    construction.Type = new TypeNode.Fqn(destination.Implementation, closed);
+                    construction.Type.OrDefault() is TypeNode.Fqn { DeclarationAssembly: null, Args: { } arguments } selected)
+                {
+                    // The selected constructor retains its ordinal in either ordered clone.
+                    if (construction.LexicalConstruction)
+                    {
+                        if (ProjectLexicalType(selected, arguments, ownerScope, methodScope, allocate, generated) is { } projected)
+                            construction.Type = projected.Application;
+                    }
+                    else if (storageOwners.TryGetValue(selected.Name, out var destination) &&
+                        ForwardConstructor(destination.Entry, arguments, ownerScope, methodScope) is { } closed)
+                        construction.Type = new TypeNode.Fqn(destination.Implementation, closed);
+                }
             }
             if (node is BirNewClosure or BirNewSam)
                 ProjectClosureCreation(node, ownerScope, methodScope, allocate, generated);
@@ -1223,9 +1231,9 @@ sealed partial class ProjectedCallableEntries
         if (Definition(named.Name) is not { } original) return null;
         var parameters = TypeParameterFrame.Declarations(original).ToArray();
         if (parameters.Length != args.Length) return null;
-        // Capture placement has re-bound the lexical frame to this closure's
-        // TypeDef. Re-bind each split edge too, using the creation's actual
-        // arguments; the exact closure keeps its original constraints.
+        // Capture placement has re-bound the lexical frame to this TypeDef.
+        // Re-bind each split edge using the creation's actual arguments;
+        // the exact definition keeps its original constraints.
         Dictionary<int,TypeNode.Tv> lost = null;
         for (int i = 0; i < args.Length; i++)
             if (Scope.SplitNullable(args[i], owner, method) is { } companion)
@@ -1234,8 +1242,16 @@ sealed partial class ProjectedCallableEntries
                         (lost ??= new())[i] = upper;
         var material = args.Select((arg, i) => (index: i, witness: Scope.MaterialFact(arg, owner, method)))
             .Where(r => r.witness != null).ToArray();
-        if (Frame(parameters, lost != null || material.Length != 0) is not { } frame) return null;
         var prefix = original.CapturedTypeParams.OrEmpty().Length;
+        var layout = original.RoundtripSupertypesPre.OrDefault()?.NullableFrame;
+        // Only a selected caller facet can justify splitting an interface-only
+        // conjunction. A captured prefix or a representation companion is not
+        // a new ordinary binder; keep its existing physical bounds.
+        bool SplitInterfaceConjunction(int index) => index >= prefix &&
+            (layout == null || index < layout.PhysicalArity && layout.PhysicalSlot(index).Representation == NullableRepresentationFrame.Role.Ordinary) &&
+            Scope.For(args[index], owner, method).Any() &&
+            parameters[index].Constraints.OrEmpty().All(b => b is TypeNode.Fqn f && BoundKind(f) == "interface");
+        if (Frame(parameters, lost != null || material.Length != 0, SplitInterfaceConjunction) is not { } frame) return null;
         var split = frame.Interfaces.Where(s => s.OwnerIndex >= prefix && Proof(args[s.OwnerIndex],
             SupertypeGraph.SubstOwnerTvs(s.Bound, args), owner, method) != null).ToArray();
         if (split.Length == 0 && lost == null && material.Length == 0) return null;
@@ -1288,6 +1304,10 @@ sealed partial class ProjectedCallableEntries
             classes.Add(closure.Name.Value, closure);
             var helpers = new List<BirFunctionDeclaration>();
             RewriteBody(closure, closure, full[..parameters.Length], split, allocate, generated, helpers, lost, captured, storage);
+            // After body binding, retire publication of the original declaration IDs.
+            // The exact definition keeps those IDs; the copy has its own local slots.
+            foreach (var body in closure.Methods.OrEmpty()) body.RoundtripDeclarationIdentity = default;
+            foreach (var constructor in closure.Ctors.OrEmpty()) constructor.RoundtripDeclarationIdentity = default;
             if (helpers.Count != 0) closure.Methods = closure.Methods.OrEmpty().Concat(helpers).ToArray();
             generated.Add(closure);
         }

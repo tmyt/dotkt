@@ -593,7 +593,7 @@ static partial class FBoundStarProjectionErasure
 
     internal static TypeNode SubstituteMethodTypeArguments(TypeNode type, IReadOnlyList<TypeNode> args) => type switch
     {
-        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => args[tv.I],
+        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => TypedExecutableFrames.ApplyVariableUse(tv, args[tv.I]),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteMethodTypeArguments(projection.Of, args)),
         TypeNode.Fqn { Args: { } nested } f => f with {
@@ -617,9 +617,9 @@ static partial class FBoundStarProjectionErasure
         IReadOnlyList<TypeNode> ownerArguments, IReadOnlyList<TypeNode> methodArguments) => type switch
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < ownerArguments.Count
-            => ownerArguments[tv.I],
+            => TypedExecutableFrames.ApplyVariableUse(tv, ownerArguments[tv.I]),
         TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < methodArguments.Count
-            => methodArguments[tv.I],
+            => TypedExecutableFrames.ApplyVariableUse(tv, methodArguments[tv.I]),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteDeclarationTypeArguments(projection.Of, ownerArguments, methodArguments)),
         TypeNode.Fqn { Args: { } nested } f => f with {
@@ -693,10 +693,7 @@ static partial class FBoundStarProjectionErasure
         var localClrAliases = context.LocalClrAliases;
         TypeNode[] Arguments(TypeNode.Fqn application)
         {
-            var nativeOwner = context.UsesNativeOwner(application);
-            // Imported native arguments are exact CLR witnesses. A trusted Kotlin binding alias instead
-            // owns its storage projection, even when its physical head is a native generic definition.
-            var nativeArguments = nativeOwner && !context.IsBindingAlias(application);
+            var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(context.NativeArgumentOwner(application));
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,
@@ -704,8 +701,8 @@ static partial class FBoundStarProjectionErasure
             var physical = application.Args.Select((argument, index) =>
             {
                 var role = frame?.PhysicalSlot(index).Representation;
-                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
-                var element = role is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement;
+                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
+                var element = NullableRepresentationFrame.IsElement(role);
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value

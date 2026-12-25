@@ -71,17 +71,18 @@ static partial class ErasedElementValues
         ledger.Release();
 
         var suspendRead = new BirLocal { Name = "captured", Sty = variable };
+        var captureValue = new BirLocal { Name = "source" };
         var suspendVariable = new BirVariable { Name = "copy", Type = variable, Init = suspendRead };
         var suspendGuard = new BirCast { Type = variable, ReifiedTypeOperand = false, E = new BirLocal { Name = "copy", Sty = variable } };
         var lambda = new BirNewSuspendLambda { Captures = new[] { new BirCaptureDescriptor { Name = "captured", Type = ObjectType, KotlinType = variable } },
             Params = new[] { new BirLambdaParameter { Name = "captured", Type = variable } },
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("SuspendBound") } } },
-            Body = new IBirStatement[] { suspendVariable, Statement(suspendGuard) }, CapValues = OptionalField<IBirExpression[]>.Null };
+            Body = new IBirStatement[] { suspendVariable, Statement(suspendGuard) }, CapValues = new IBirExpression[] { captureValue } };
         var captures = lambda.Captures.Value;
         var lambdaBody = lambda.Body.Value;
         ApplySuspendBody(lambda, refs, definitions, frames, _ => false, null);
         Require(ReferenceEquals(lambda.Captures.Value, captures) && ReferenceEquals(lambda.Body.Value, lambdaBody)
-            && lambda.Body.Value.Length == 2 && lambda.CapValues.IsNull && suspendVariable.Type.Value == ObjectType
+            && lambda.Body.Value.Length == 2 && ReferenceEquals(lambda.CapValues.Value[0], captureValue) && suspendVariable.Type.Value == ObjectType
             && suspendRead.Sty.Value == ObjectType && suspendGuard.Type.Value == new TypeNode.Nullable(new TypeNode.Fqn("SuspendBound")),
             "suspend body repair lost its actual own body, capture precedence, declared bounds or optional vectors");
         Console.WriteLine("[owning late erased captures] self-test OK (storage-only mode, explicit body views, selected constraints, operand and frontier identity)");

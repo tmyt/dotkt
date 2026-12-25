@@ -61,13 +61,18 @@ static partial class TypedExecutableFrames
             throw new InvalidOperationException(
                 $"generic synthetic class `{name}` has {arity} type params but {arguments?.Length ?? 0} construction type args");
         var bind = CaptureBinding(arguments);
-        return Walk(clone);
-        BirGraphValue Walk(BirGraphValue node)
+        // A SAM's selected overrides describe the source declaration. They
+        // never index the physical companion slots used by the executable.
+        var bindOverride = source is BirClassDefinition sam && sam.KotlinSupertypesPre.OrDefault()?.NullableFrame is { } frame
+            ? CaptureBinding(frame.OrdinaryArguments(arguments)) : bind;
+        return Walk(clone, bind);
+        BirGraphValue Walk(BirGraphValue node, Func<TypeNode, TypeNode> binding)
         {
             if (node is IBirExecutablePayload) return node;
             return node.RewriteGenericFrame(
-                (role, type) => Rebinds(role) ? bind(type) : type,
-                (role, child) => Rebinds(role) ? Walk(child) : child);
+                (role, type) => Rebinds(role) ? binding(type) : type,
+                (role, child) => Rebinds(role)
+                    ? Walk(child, role == BirGenericFrameRole.OverrideDeclaration ? bindOverride : binding) : child);
         }
     }
 
@@ -111,7 +116,7 @@ static partial class TypedExecutableFrames
                 TypeArgs = suspend.TypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(suspend.TypeArgs.Value.Select(type =>
                     SubstituteType(type, methodArgs, arity, ownerArgs, typeScope)).ToArray()) : suspend.TypeArgs,
                 CapValues = suspend.CapValues.HasValue ? OptionalField<IBirExpression[]>.Of(suspend.CapValues.Value.Select(value =>
-                    value == null ? null : (IBirExpression)Substitute((BirGraphValue)value, methodArgs, arity, ownerArgs, typeScope)).ToArray())
+                    (IBirExpression)Substitute((BirGraphValue)value, methodArgs, arity, ownerArgs, typeScope)).ToArray())
                     : suspend.CapValues,
                 FuncType = suspend.FuncType.HasValue ? OptionalField<TypeNode>.Of(
                     SubstituteType(suspend.FuncType.Value, methodArgs, arity, ownerArgs, typeScope)) : suspend.FuncType,

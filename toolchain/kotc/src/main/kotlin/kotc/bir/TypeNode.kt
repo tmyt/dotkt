@@ -5,7 +5,7 @@ package kotc.bir
 sealed class TypeNode : BirValue {
     data class Fqn(val name: String, val args: List<TypeNode>? = null, val classifier: SourceClassifier? = null, val assembly: String? = null, val kotlinAssembly: String? = null) : TypeNode()
 
-    data class Tv(val scope: String, val i: Int) : TypeNode()
+    data class Tv(val scope: String, val i: Int, val definitelyNotNull: Boolean? = null) : TypeNode()
 
     data object Star : TypeNode()
 

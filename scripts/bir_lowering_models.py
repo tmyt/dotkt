@@ -541,11 +541,13 @@ def outputs(root, definitions):
             model += ["    internal TypeNode? DelegateRestorationType { get; set; }"]
         if name == "BirCallInstance":
             model += ["    internal bool TaskBridgeColdInvocation { get; set; }",
-                      "    internal IReadOnlyDictionary<int, TypeNode[]>? SelectedOwnerUppers { get; set; }"]
+                      "    internal IReadOnlyDictionary<int, TypeNode[]>? SelectedOwnerUppers { get; set; }",
+                      "    internal RuntimeMethodDefinitions.ForwarderGuard? ForwarderGuard { get; set; }"]
         if name == "BirIsInstance":
             model += ["    internal bool ExactDispatchOwner { get; set; }"]
         if name == "BirNew":
-            model += ["    internal ReferenceMetadataIndex.ProjectedConstructorFactory? ReferencedProjectedFactory { get; set; }"]
+            model += ["    internal ReferenceMetadataIndex.ProjectedConstructorFactory? ReferencedProjectedFactory { get; set; }",
+                      "    internal bool LexicalConstruction { get; set; }"]
         if name == "BirConstructor":
             model += ["    internal System.Reflection.ConstructorInfo? SelectedBaseConstructor { get; set; }",
                       "    internal string? ProjectedFrom { get; set; }",

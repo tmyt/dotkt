@@ -1059,8 +1059,7 @@ sealed partial class CirTypeReferences
     void Visit_cirByRefLoadNode(CirByRefLoad value)
     {
         VisitType(value.Elem);
-        if (value.Ptr.HasValue)
-            Visit_cirExecutable((CirNode)value.Ptr.Value);
+        Visit_cirExecutable((CirNode)value.Ptr);
     }
 
     void Visit_cirByRefOfNode(CirByRefOf value)
@@ -1071,8 +1070,7 @@ sealed partial class CirTypeReferences
     void Visit_cirByRefStoreNode(CirByRefStore value)
     {
         VisitType(value.Elem);
-        if (value.Ptr.HasValue)
-            Visit_cirExecutable((CirNode)value.Ptr.Value);
+        Visit_cirExecutable((CirNode)value.Ptr);
         Visit_cirExecutable((CirNode)value.Value);
     }
 
