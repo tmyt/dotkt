@@ -50,6 +50,11 @@ private class ArrCustomIndex {
 
 private operator fun CharArray.get(index: String): Char = this[index.length]
 
+@OptIn(ExperimentalUnsignedTypes::class)
+private fun <A : UByteArray?> arrReadBound(array: A): UByte = array!![0]
+
+private fun <A : IntArray?> arrBindRead(array: A): (Int) -> Int = array!!::get
+
 private interface ArrBoundedNode
 private class ArrBoundedItem : ArrBoundedNode
 private class ArrGenericBounded<T>(val item: T) : ArrBoundedNode
@@ -415,6 +420,8 @@ class ArrayTests {
         assertEquals(200, byteRead(bytes, 0).toInt())
         byteWrite(0, 250u)
         assertEquals(250, bytes[0].toInt())
+        assertEquals(250, arrReadBound(bytes).toInt())
+        assertEquals(73, arrBindRead(intArrayOf(73))(0))
 
         val custom: (ArrCustomIndex, Int) -> Int = ArrCustomIndex::get
         val extension: (CharArray, String) -> Char = CharArray::get

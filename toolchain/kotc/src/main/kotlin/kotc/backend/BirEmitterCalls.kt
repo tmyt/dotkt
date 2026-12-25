@@ -1463,7 +1463,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	selectedArrayOperator(declaration)?.let { operation ->
 		val recv = dispatchReceiver(call)
 			?: return replacement(invariantBroken(call, "a selected array operator has no receiver"))
-		return replacement(operation.project(expr(recv), regularArgs(call).map(::expr)))
+		return replacement(operation.project(recv.type, expr(recv), regularArgs(call).map(::expr), use.paths))
 	}
 	if (callee.isOperator && (name == "get" || name == "set")) {
 		val recv = dispatchReceiver(call)

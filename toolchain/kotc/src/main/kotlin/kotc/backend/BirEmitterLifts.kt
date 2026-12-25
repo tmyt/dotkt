@@ -1048,9 +1048,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				sig = signature, typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes,
 				ret = resultType, sty = resultType, args = arguments)
 		}
-		val call = arrayOperator?.project(recv, arguments) ?: selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
-			BirFunctionInvoke(it, recv, arguments, sty = resultType)
-		} ?: primitiveOperation(declaration, recv, arguments)?.copy(sty = resultType)
+		val call = arrayOperator?.project(sourceReceiver.type, recv, arguments, selectedApplication)
+			?: selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
+				BirFunctionInvoke(it, recv, arguments, sty = resultType)
+			} ?: primitiveOperation(declaration, recv, arguments)?.copy(sty = resultType)
 			?: memberVisibilityStamped(if (externalDeclaration) declaration else fn, adapterCall())
 		val body = if (resolvedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 		val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams,
@@ -1091,9 +1092,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val overrideFacts = if (projectedMethodKey != null) null
 				else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
 			val receiver = ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
-			val callE = arrayOperator?.project(self.read(), arguments) ?: selectedFunctionApplication(fn, target, receiver)?.let {
-				BirFunctionInvoke(it, self.read(), arguments, sty = resultType)
-			} ?: primitiveOperation(target, self.read(), arguments)?.copy(sty = resultType)
+			val callE = arrayOperator?.project(requireNotNull(receiver), self.read(), arguments, selectedApplication)
+				?: selectedFunctionApplication(fn, target, receiver)?.let {
+					BirFunctionInvoke(it, self.read(), arguments, sty = resultType)
+				} ?: primitiveOperation(target, self.read(), arguments)?.copy(sty = resultType)
 				?: BirCallInstance(instanceTarget(selectedOwner, effectiveIdentity, projectedMethodKey, overrideFacts,
 					externalMember, true.takeIf { isAnySlotMethod(fn) }),
 					virtual = virtual, recv = self.read(),
