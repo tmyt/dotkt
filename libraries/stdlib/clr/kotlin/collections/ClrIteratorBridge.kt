@@ -31,23 +31,19 @@ public interface ClrEnumerable<out T> {
 
 /** All CLR cursors share movement. Only the selected protocol determines
  *  which Current slot owns the value. Buffer advancement, never Current. */
-internal abstract class BufferedClrIterator<out T>(protected val e: ClrRawEnumerator) : Iterator<T>, DotKt.Runtime.CompilerServices.KotlinIteratorValueSlot {
+internal abstract class BufferedClrIterator<out T>(protected val e: ClrRawEnumerator, kotlinView: Boolean = false) : Iterator<T>, DotKt.Runtime.CompilerServices.KotlinIteratorValueSlot {
+    private val translateInvalidation = kotlinView && isListEnumerator(e)
     private var state: Int = 0   // 0 = unknown, 1 = has current buffered, 2 = done
     final override fun hasNext(): Boolean {
         if (state == 1) return true
         if (state == 2) return false
-        val advanced = try { e.MoveNext() } catch (failure: IllegalStateException) {
-            // Only the BCL List cursor promises this failure means invalidation.
-            // Never relabel an arbitrary CLR user's MoveNext failure.
-            val type = (e as Any).starProjectionRuntimeType()
-            if (kotlinView && type.isGenericType &&
-                type.getGenericTypeDefinition() == System.Collections.Generic.List.Enumerator::class as StarProjectionType)
-                throw ConcurrentModificationException(failure.message, failure)
-            throw failure
+        val advanced = if (!translateInvalidation) e.MoveNext() else try {
+            e.MoveNext()
+        } catch (failure: IllegalStateException) {
+            throw ConcurrentModificationException(failure.message, failure)
         }
         return if (advanced) { state = 1; true } else { state = 2; false }
     }
-    protected open val kotlinView: Boolean get() = false
     @Suppress("UNCHECKED_CAST")
     final override fun next(): T = dotktNextValue() as T
 
@@ -76,13 +72,19 @@ public fun <T> iteratorOverEnumerable(self: ClrEnumerable<T>): Iterator<T> =
 public fun <T> iteratorOverEnumerator(enumerator: ClrEnumerator<T>): Iterator<T> =
     KotlinIteratorOverEnumerator(enumerator)
 
+private fun isListEnumerator(cursor: Any): Boolean {
+    val type = cursor.starProjectionRuntimeType()
+    return type.isGenericType &&
+        type.getGenericTypeDefinition() == System.Collections.Generic.List.Enumerator::class as StarProjectionType
+}
+
 /** Unknown constructions retain the selected generic Current when present.
  *  A purely raw CLR enumerable has only IEnumerator.Current. */
 internal class KotlinIteratorOverRawEnumerator(
     e: ClrRawEnumerator,
-    private val selected: DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent? = null
-) : BufferedClrIterator<Any?>(e) {
-    override val kotlinView: Boolean get() = selected != null
+    private val selected: DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent? = null,
+    kotlinView: Boolean = true
+) : BufferedClrIterator<Any?>(e, kotlinView) {
     override fun current(): Any? = if (selected == null) e.current() else selected.current()
 }
 
@@ -101,12 +103,11 @@ private interface ExactEnumerator<T> {
 // This is a CLR slot transfer, not a Kotlin T -> Any? conversion. The
 // consumer of the iterator owns the Kotlin function view, if one is needed.
 @kotlin.clr.ClrIntrinsic("dotkt.boxPhysical")
-private fun <P> boxPhysical(value: P): Any? = error("compiler intrinsic")
+internal fun <P> boxPhysical(value: P): Any? = error("compiler intrinsic")
 
 private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val element: StarProjectionType,
     private val logicalValues: Boolean) :
-    BufferedClrIterator<T>(cursor as ClrRawEnumerator) {
-    override val kotlinView: Boolean get() = logicalValues
+    BufferedClrIterator<T>(cursor as ClrRawEnumerator, logicalValues) {
     @Suppress("UNCHECKED_CAST")
     override fun current(): Any? {
         val cursor = e
@@ -118,6 +119,7 @@ private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val el
 @PublishedApi
 @Suppress("UNCHECKED_CAST")
 internal fun <P, T> iteratorOverExactView(source: Any, element: Any, family: Int): Iterator<T> {
+    arrayListReadCursor<T>(source)?.let { return it }
     val cursor = (source as ExactEnumerable<P>).GetEnumerator()
         ?: DotKt.Runtime.CompilerServices.missingProjectedEnumerator(family)
     return ExactViewIterator<P, T>(cursor, element as StarProjectionType, logicalValues = true)
@@ -139,4 +141,4 @@ public fun iteratorOverRawEnumerable(self: Any): Iterator<Any?> =
 
 /** Adapt a previously selected enumerator without dispatching GetEnumerator a second time. */
 public fun iteratorOverRawEnumerator(enumerator: Any): Iterator<Any?> =
-    KotlinIteratorOverRawEnumerator(enumerator as ClrRawEnumerator)
+    KotlinIteratorOverRawEnumerator(enumerator as ClrRawEnumerator, kotlinView = false)

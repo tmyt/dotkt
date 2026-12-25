@@ -1230,6 +1230,12 @@ removal (no guarantee). DotKt binds them to insertion-ordered containers instead
   slots + the reverse `GetEnumerator` bridge, so it flows through `Set`/`MutableSet` slots like any BCL set.
 - **Plain `HashMap`/`HashSet` stay UNORDERED** — Kotlin contracts no order for them.
 
+Kotlin iteration over the standard `ArrayList` (including its `List` and `Iterable` views) and
+indexed mutable list cursors detect external size changes on movement and throw
+`ConcurrentModificationException`. Replacements stay visible, and edits through the cursor
+update its expected size. Balanced edits between checks need not be detected. An explicitly
+selected CLR enumeration retains its own invalidation rules and exceptions.
+
 Kotlin-owned map entry, key and value iterators are live and fail fast after structural mutation with
 `ConcurrentModificationException`; iterator-owned removal remains supported. Native dictionary enumerators and
 native key/value enumerators over those Kotlin-owned views translate that failure to CLR `InvalidOperationException`.

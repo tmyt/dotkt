@@ -121,10 +121,11 @@ contract, even for a dictionary's pair surface. This does not turn storage
 interfaces into Kotlin collection classifiers or candidates for a List or Set.
 
 For `addAll`, `removeAll` and `retainAll`, dispatch the Kotlin bulk slot first.
-Otherwise use one closed receiver view for the entire operation, including
-the enumeration of the receiver in `retainAll`. A List's or Set's Collection
-parent owns the writes, not any other Collection implemented by the same
-object. Snapshot the inputs before writing so that an operand can alias the
+Otherwise use one closed receiver view for the entire operation. List filtering
+reads by index and removes by index: native value equality and even enumeration
+order can differ. A Collection can use positions only through an IList with
+that very same Collection parent. For other views the selected Collection
+slot owns the write. Snapshot the inputs before writing so that an operand can alias the
 receiver. Empty additions and removals require no native receiver selection.
 
 Projected native mutable List append uses the same selected `IList<T>` family as indexed insertion. Its native `Add` and
@@ -261,13 +262,16 @@ The count and all inserts of an indexed bulk operation share that selection. Ada
 function operands to the chosen slot and check each native write against the closed
 element type before invoking it. Reflection must not supply a default value for
 null or widen numbers. This is a per-write check, not an atomic bulk transaction.
+A live slice and its ancestors reflect each successful insert, even if the next fails.
 
 For-loops over opaque collection values consume the authored iterator operation and its static family selection.
 For an indexed mutable cursor backed by a native list, compare the live count
 with the expected count on movement and edits. Only a successful edit through
 that cursor adjusts its expectation. This detects growth and shrinkage, not
 balanced external edits between checks: CLR lists expose no structural version.
-The Kotlin read-only view translates invalidation of the BCL List enumerator to
+Kotlin views of the exact BCL List use indexed movement to keep replacements
+live; subclasses retain their own enumeration. When a Kotlin view receives
+a BCL List enumerator, it translates invalidation to
 `ConcurrentModificationException`; an explicitly selected CLR enumeration
 and failures from arbitrary user enumerators retain their own exceptions.
 Exact BCL enumerable sources can use the CLR enumeration protocol directly. Kotlin iterator consumers receive
