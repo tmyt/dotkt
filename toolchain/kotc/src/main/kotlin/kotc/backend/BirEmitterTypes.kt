@@ -58,6 +58,7 @@ import org.jetbrains.kotlin.ir.visitors.acceptVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.ir.types.IrSimpleType
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
+import org.jetbrains.kotlin.ir.types.SimpleTypeNullability
 import org.jetbrains.kotlin.ir.expressions.IrWhileLoop
 import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrContinue
@@ -170,6 +171,8 @@ internal fun BirEmitter.birType(t0: IrType): TypeNode {
 }
 
 private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
+	val parameter = (t.classifierOrNull as? IrTypeParameterSymbol)
+		?.let { currentTypeParameter(it.owner) }
 	// UNIFORM nullability: any `T?` -> `{t:nullable,of:<non-null core>}`, for VALUE, REFERENCE, and type-variable
 	// types alike (spec §1). kotc stays CLR-free — it does NOT distinguish struct from ref; nullability rides the
 	// type node only, and the decl-level `nullable`/`retNullable` flags are RETIRED. bir2cir DERIVES the CLR form
@@ -182,14 +185,17 @@ private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 		// lowers a VALUE inner to the BARE `int32` (a dll2klib-projected `[MaybeNull]` `ThreadLocal<Int>.Value` reads
 		// `0` when unset, NOT `Nullable<int32>` — #8) and a REFERENCE inner to an NRT-oblivious ref. A genuine user
 		// `T?` has no marker and stays `{t:nullable}` (→ `Nullable<int32>` / a `?`-marked reference).
-		if (t.hasFlexibleNullability()) return TypeNode.Oblivious(birType(t.makeNotNull()))
-		return TypeNode.Nullable(birType(t.makeNotNull()))
+		// makeNotNull() manufactures a definitely-not-null use of a variable. For these
+		// wrappers the core is just the selected variable, with no added use-site qualifier.
+		val core = parameter ?: birType(t.makeNotNull())
+		if (t.hasFlexibleNullability()) return TypeNode.Oblivious(core)
+		return TypeNode.Nullable(core)
 	}
-	// A type parameter `T` -> a positional `tv` (resolved in IL context). On the CLR generics are reified, so
-	// even `reified T` rides on this (no inlining) — see [[clr-not-jvm-discard-jvmisms]].
-	(t.classifierOrNull as? org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol)?.let { tp ->
-		// While splicing an `inline fun`'s body, its OWN type params are substituted with the call's type arguments.
-		return currentTypeParameter(tp.owner)
+	if (parameter != null) {
+		// Keep Kotlin's T & Any use distinct from plain T even after rebasing to a lift.
+		return if ((t as? IrSimpleType)?.nullability == SimpleTypeNullability.DEFINITELY_NOT_NULL)
+			parameter.copy(definitelyNotNull = true)
+		else parameter
 	}
 	// The intrinsic `kotlin.clr.ClrRef<T>` -> `byRef T` (a managed reference).
 	if (t.classFqName?.asString() == "kotlin.clr.ClrRef")
@@ -411,7 +417,7 @@ internal fun BirEmitter.tvOf(param: IrTypeParameter): TypeNode.Tv {
 
 internal fun IrTypeParameter.declaringSlot() = parent to index
 
-internal fun BirEmitter.currentTypeParameter(param: IrTypeParameter): TypeNode =
+internal fun BirEmitter.currentTypeParameter(param: IrTypeParameter): TypeNode.Tv =
 	typeArgSubst[param] ?: liftedTypeArgSubst[param.declaringSlot()] ?: tvOf(param)
 
 /** True if a structured type contains a type variable (`tv`) anywhere — replaces the `.contains("gp:")` scan.

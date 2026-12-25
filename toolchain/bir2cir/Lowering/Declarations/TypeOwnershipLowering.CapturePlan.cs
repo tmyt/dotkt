@@ -67,7 +67,7 @@ static partial class TypeOwnershipLowering
     // physical-signature type mapper. In particular, foreign CLR leaves remain
     // outside the source frame permutation.
     static TypeNode RemapOwnerSlots(TypeNode type, int[] oldToNew) => type switch {
-        TypeNode.Tv { Scope: "type" } variable when variable.I >= 0 && variable.I < oldToNew.Length => new TypeNode.Tv("type", oldToNew[variable.I]),
+        TypeNode.Tv { Scope: "type" } variable when variable.I >= 0 && variable.I < oldToNew.Length => variable with { I = oldToNew[variable.I] },
         TypeNode.Fqn value => value with { Args = value.Args?.Select(item => RemapOwnerSlots(item, oldToNew)).ToArray() },
         TypeNode.Nullable value => new TypeNode.Nullable(RemapOwnerSlots(value.Of, oldToNew)),
         TypeNode.Oblivious value => new TypeNode.Oblivious(RemapOwnerSlots(value.Of, oldToNew)),

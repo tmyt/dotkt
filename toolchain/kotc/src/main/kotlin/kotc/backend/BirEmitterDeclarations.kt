@@ -2317,7 +2317,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	val capturedTpParams = frame?.parameters.orEmpty()
 	val staticSemanticOwner = frame?.staticOwner
 	// Install the enclosing→own-generic-space remap for the captured params BEFORE any member is rendered.
-	val savedCaptureSubst = HashMap<org.jetbrains.kotlin.ir.declarations.IrTypeParameter, TypeNode?>()
+	val savedCaptureSubst = HashMap<org.jetbrains.kotlin.ir.declarations.IrTypeParameter, TypeNode.Tv?>()
 	capturedTpParams.forEachIndexed { i, tp ->
 		savedCaptureSubst[tp] = typeArgSubst[tp]
 		typeArgSubst[tp] = TypeNode.Tv("type", ownTps.size + i)

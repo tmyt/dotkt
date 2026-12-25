@@ -15,10 +15,20 @@ static partial class TypedExecutableFrames
 
     static TypeNode CopyType(TypeNode type) => RewriteType(type, _ => null);
 
+    internal static TypeNode ApplyVariableUse(TypeNode.Tv use, TypeNode replacement)
+    {
+        if (use.DefinitelyNotNull != true) return replacement;
+        // This is a qualification of the selected application, not another
+        // substitution. Its nested arguments retain their original nullability.
+        while (replacement is TypeNode.Nullable nullable) replacement = nullable.Of;
+        return replacement is TypeNode.Tv variable ? variable with { DefinitelyNotNull = true } : replacement;
+    }
+
     internal static TypeNode RewriteType(TypeNode type, Func<TypeNode.Tv, TypeNode> variable)
     {
         if (type == null) return null;
-        if (type is TypeNode.Tv tv) return variable(tv) is { } replacement ? CopyType(replacement) : tv;
+        if (type is TypeNode.Tv tv) return variable(tv) is { } replacement
+            ? CopyType(ApplyVariableUse(tv, replacement)) : tv;
         return type switch {
             TypeNode.Fqn value => value with {
                 Args = value.Args?.Select(item => RewriteType(item, variable)).ToArray(),

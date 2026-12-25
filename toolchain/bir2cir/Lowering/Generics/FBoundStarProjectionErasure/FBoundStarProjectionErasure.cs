@@ -589,7 +589,7 @@ static partial class FBoundStarProjectionErasure
 
     internal static TypeNode SubstituteMethodTypeArguments(TypeNode type, IReadOnlyList<TypeNode> args) => type switch
     {
-        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => args[tv.I],
+        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => TypedExecutableFrames.ApplyVariableUse(tv, args[tv.I]),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteMethodTypeArguments(projection.Of, args)),
         TypeNode.Fqn { Args: { } nested } f => f with {
@@ -613,9 +613,9 @@ static partial class FBoundStarProjectionErasure
         IReadOnlyList<TypeNode> ownerArguments, IReadOnlyList<TypeNode> methodArguments) => type switch
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < ownerArguments.Count
-            => ownerArguments[tv.I],
+            => TypedExecutableFrames.ApplyVariableUse(tv, ownerArguments[tv.I]),
         TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < methodArguments.Count
-            => methodArguments[tv.I],
+            => TypedExecutableFrames.ApplyVariableUse(tv, methodArguments[tv.I]),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteDeclarationTypeArguments(projection.Of, ownerArguments, methodArguments)),
         TypeNode.Fqn { Args: { } nested } f => f with {

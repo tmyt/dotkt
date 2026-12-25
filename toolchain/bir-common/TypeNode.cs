@@ -152,7 +152,10 @@ public abstract partial record TypeNode
             case "tv":
                 return new Tv(
                     e.GetProperty("scope").GetString() ?? throw new FormatException("tv missing scope"),
-                    e.GetProperty("i").GetInt32());
+                    e.GetProperty("i").GetInt32())
+                {
+                    DefinitelyNotNull = e.TryGetProperty("definitelyNotNull", out var dnn) ? dnn.GetBoolean() : null,
+                };
             case "star":
                 return new Star();
             case "projection":
@@ -235,7 +238,10 @@ public abstract partial record TypeNode
                 };
             case "tv":
                 return new Tv(ReadString(Required(e, "scope")) ?? throw new FormatException("tv missing scope"),
-                    ReadInt32(Required(e, "i")));
+                    ReadInt32(Required(e, "i")))
+                {
+                    DefinitelyNotNull = TryProperty(e, "definitelyNotNull", out var dnn) ? ReadBoolean(dnn) : null,
+                };
             case "star":
                 return new Star();
             case "projection":
@@ -398,7 +404,11 @@ public abstract partial record TypeNode
                 return o;
             }
             case Tv v:
-                return new JsonObject { ["t"] = "tv", ["scope"] = v.Scope, ["i"] = v.I };
+            {
+                var o = new JsonObject { ["t"] = "tv", ["scope"] = v.Scope, ["i"] = v.I };
+                if (v.DefinitelyNotNull is bool dnn) o["definitelyNotNull"] = dnn;
+                return o;
+            }
             case Star:
                 return new JsonObject { ["t"] = "star" };
             case Projection p:
@@ -561,6 +571,8 @@ public static class TypeNodeSelfTest
         {
             (new TypeNode.Fqn("kotlin.Int"),
                 "{\"t\":\"fqn\",\"name\":\"kotlin.Int\"}"),
+            (new TypeNode.Tv("method", 3) { DefinitelyNotNull = true },
+                """{"t":"tv","scope":"method","i":3,"definitelyNotNull":true}"""),
             (new TypeNode.Fqn("example.Imported") { KotlinAssembly = "Library" },
                 """{"t":"fqn","name":"example.Imported","kotlinAssembly":"Library"}"""),
             (new TypeNode.Fqn("example.ProducerOwned") { ProducerRelative = true },

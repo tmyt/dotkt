@@ -103,7 +103,7 @@ sealed class SourceTypeFacts
     internal SourceTypeFacts RebaseCapturedFrame(NullableRepresentationFrame frame, int[] sourceMap, SourceTypeFacts owner)
     {
         TypeNode Remap(TypeNode type) => type switch {
-            TypeNode.Tv { Scope: "type" } variable => new TypeNode.Tv("type", sourceMap[variable.I]),
+            TypeNode.Tv { Scope: "type" } variable => variable with { I = sourceMap[variable.I] },
             TypeNode.Fqn value => value with { Args = value.Args?.Select(Remap).ToArray() },
             TypeNode.Nullable value => value with { Of = Remap(value.Of) },
             TypeNode.Oblivious value => value with { Of = Remap(value.Of) },

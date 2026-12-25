@@ -588,6 +588,11 @@ class V:
                 self.err(f, path, "fqn.classifier must state a Kotlin package, enclosing classes and class name")
             if declaration_signature or in_member_ref(path):
                 self.err(f, path, "fqn.classifier has no place in a physical member signature")
+        if "definitelyNotNull" in o:
+            if t != "tv" or o["definitelyNotNull"] is not True:
+                self.err(f, path, "definitelyNotNull must qualify a tv and be true")
+            if declaration_signature or in_member_ref(path):
+                self.err(f, path, "definitelyNotNull has no place in a physical member signature")
         if t == "tv":
             if o.get("scope") not in ("type", "method"):
                 self.err(f, path, f"tv.scope={o.get('scope')!r} not in ['type','method']")

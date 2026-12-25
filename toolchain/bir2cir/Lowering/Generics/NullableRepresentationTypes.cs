@@ -149,9 +149,9 @@ sealed class NullableRepresentationTypes
         // NullableGenericErasure runs after reified nullability witnesses have consumed the source argument.
         return type switch {
             TypeNode.Tv { Scope: "type" } ownerVariable when _owner != null =>
-                new TypeNode.Tv("type", _owner.SourcePosition(ownerVariable.I)),
+                ownerVariable with { I = _owner.SourcePosition(ownerVariable.I) },
             TypeNode.Tv { Scope: "method" } methodVariable when _method != null =>
-                new TypeNode.Tv("method", _method.SourcePosition(methodVariable.I)),
+                methodVariable with { I = _method.SourcePosition(methodVariable.I) },
             TypeNode.Nullable nullable => new TypeNode.Nullable(Rewrite(nullable.Of, position, storage)),
             TypeNode.Oblivious oblivious => new TypeNode.Oblivious(Rewrite(oblivious.Of, position, storage)),
             TypeNode.Projection projection => new TypeNode.Projection(projection.Variance, Rewrite(projection.Of, position, storage)),

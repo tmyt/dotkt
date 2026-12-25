@@ -13,6 +13,15 @@ public inline fun <reified T> unusedReified(): String = "unused"
 
 public inline fun <reified T> forwarded(value: Any?): Boolean = matches<T>(value)
 
+@PublishedApi
+internal inline fun <reified T : Any> classifyWithWitness(witness: T?, value: Any?): Pair<Boolean, Boolean> =
+    (T::class == Int::class) to forwarded<T>(value)
+
+public inline fun <reified T> definitelyNonNullForwarded(witness: T, value: Any?): Pair<Boolean, Boolean> {
+    val key: T & Any = witness ?: return false to false
+    return classifyWithWitness(key, value)
+}
+
 public inline fun <reified T> delayed(value: Any?): Boolean = ({ value is T })()
 
 public inline fun <reified T> objectDelayed(value: Any?): Boolean = object {

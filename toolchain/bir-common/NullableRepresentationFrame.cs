@@ -89,7 +89,7 @@ internal sealed class NullableRepresentationFrame
         var index = Array.IndexOf(_canonical, new Slot(source.I, representation));
         if (index < 0) throw new InvalidOperationException(
             $"Representation {representation} of {source.Scope}[{source.I}] was not demanded by frame of source arity {SourceArity}");
-        return new TypeNode.Tv(source.Scope, _canonicalToPhysical[index]);
+        return source with { I = _canonicalToPhysical[index] };
     }
 
     // All mappings receive the SOURCE argument. Applying a companion mapping to an already-erased argument
@@ -192,7 +192,7 @@ internal sealed class NullableRepresentationFrame
         if (physical.Scope is not ("type" or "method") || physical.I < 0 || physical.I >= PhysicalArity)
             throw new ArgumentException("Physical generic variable does not match nullable representation frame");
         var slot = PhysicalSlot(physical.I);
-        var source = new TypeNode.Tv(physical.Scope, slot.SourceIndex);
+        var source = physical with { I = slot.SourceIndex };
         return slot.Representation is Role.Nullable or Role.NullableStorage or Role.NullableElement ? new TypeNode.Nullable(source) : source;
     }
 

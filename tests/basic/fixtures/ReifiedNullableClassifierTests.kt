@@ -6,6 +6,18 @@ import System.InvalidCastException
 private inline fun <reified T> nullableClassifierMatches(value: Any?): Boolean = value is T
 private inline fun <reified T> nullableClassifierForward(value: Any?): Boolean = nullableClassifierMatches<T>(value)
 private inline fun <reified T> nullableClassifierAddNull(value: Any?): Boolean = nullableClassifierMatches<T?>(value)
+private inline fun <reified T : Any> nullableClassifierKind(value: T?): String = when (T::class) {
+    Int::class -> "Int"
+    String::class -> "String"
+    else -> "other"
+}
+private inline fun <reified T> nullableClassifierInferredNonNull(value: T): String = nullableClassifierKind(value)
+private inline fun <reified T> nullableClassifierForwardNonNull(witness: T & Any): String =
+    nullableClassifierInferredNonNull(witness)
+private inline fun <reified T : Any> nullableClassifierMatchArrayWithWitness(witness: T?, value: Any?): Boolean =
+    nullableClassifierMatches<Array<T>?>(value)
+private inline fun <reified T> nullableClassifierNestedNonNull(witness: T & Any, value: Any?): Boolean =
+    nullableClassifierMatchArrayWithWitness(witness, value)
 private inline fun <reified T> nullableClassifierSafeCast(value: Any?): T? = value as? T
 private inline fun <reified T> nullableClassifierCast(value: Any?): T = value as T
 private inline fun <reified T> nullableClassifierNullableCast(value: Any?): T? = value as T?
@@ -88,6 +100,11 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.IsTrue(nullableClassifierAddNull<Int>(null))
         ClassicAssert.IsTrue(nullableClassifierAddNull<Int>(42))
         ClassicAssert.IsFalse(nullableClassifierAddNull<Int>("wrong"))
+        ClassicAssert.AreEqual("Int", nullableClassifierInferredNonNull<Int?>(42))
+        ClassicAssert.AreEqual("String", nullableClassifierInferredNonNull<String?>("text"))
+        ClassicAssert.AreEqual("Int", nullableClassifierForwardNonNull<Int?>(42))
+        ClassicAssert.IsTrue(nullableClassifierNestedNonNull<Int?>(42, arrayOf(42)))
+        ClassicAssert.IsTrue(nullableClassifierNestedNonNull<Int?>(42, null))
         val check = nullableClassifierDelegate<Int?>()
         ClassicAssert.IsTrue(check(null))
         ClassicAssert.IsTrue(check(42))

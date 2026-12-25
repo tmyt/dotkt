@@ -39,6 +39,10 @@ internal object TypeNodeJson {
                 writeString(scope, sb)
                 sb.append(",\"i\":")
                 sb.append(i)
+                if (definitelyNotNull != null) {
+                    sb.append(",\"definitelyNotNull\":")
+                    sb.append(definitelyNotNull)
+                }
                 sb.append('}')
             }
             TypeNode.Star -> with(value) {
