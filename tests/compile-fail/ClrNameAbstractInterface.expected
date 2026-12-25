@@ -1,3 +1,4 @@
 @ClrName/@JvmName on overriding declaration '<get-member>'
 @ClrName/@JvmName on overriding declaration '<set-member>'
+@ClrName/@JvmName on overriding declaration 'toString'
 only the declaration introducing the slot may name it

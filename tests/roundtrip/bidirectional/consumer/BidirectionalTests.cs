@@ -44,6 +44,17 @@ public class BidirectionalTests
         Assert.That(first.TargetMethods.Single(), Is.EqualTo(second.TargetMethods.Single()));
     }
 
+    [Test]
+    public void ExplicitSetterDoesNotRenameItsProperty()
+    {
+        var facade = typeof(inheritedclrnames.NamedSlotBase).Assembly.GetType("inheritedclrnames.InheritedClrNamesKt")!;
+        const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        var mutableTag = facade.GetProperty("mapTag", flags)!;
+        Assert.That(mutableTag.GetMethod!.Name, Is.EqualTo("get_mapTag"));
+        Assert.That(mutableTag.SetMethod!.Name, Is.EqualTo("WriteMutableMapTag"));
+        Assert.That(facade.GetProperty("ReadOnlyMapTag", flags)!.GetMethod!.Name, Is.EqualTo("ReadOnlyMapTag"));
+    }
+
     private sealed class IndependentHelper : PrivateHelperContract
     {
         public int toString(int value) => 99;

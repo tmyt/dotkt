@@ -440,7 +440,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 }
 
 	internal fun explicitClrNameValue(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
-		if (fn is IrSimpleFunction && isInheritedSynthetic(fn)) return null
+		// IR copies the selected member's annotations onto a delegation body.
+		// That body's CLR name follows the slot; the copy is not a new annotation.
+		if (fn is IrSimpleFunction && (isInheritedSynthetic(fn) || fn.origin == IrDeclarationOrigin.DELEGATED_MEMBER)) return null
 		fun values(annotationFqn: String): List<String?> = fn.annotations
 			.filter { it.type.classFqName?.asString() == annotationFqn }
 			.map { annotation ->

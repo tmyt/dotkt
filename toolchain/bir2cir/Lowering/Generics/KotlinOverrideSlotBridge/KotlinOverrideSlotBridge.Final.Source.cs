@@ -33,6 +33,13 @@ static partial class KotlinOverrideSlotBridge
         internal readonly Dictionary<BirFunctionDeclaration, string> ExactSources = new(ReferenceEqualityComparer.Instance);
         internal readonly Dictionary<string, ReverseEnumeratorBridgeSynthesis.SlotReservation> IterationSlots = new(StringComparer.Ordinal);
         internal readonly Dictionary<IBirTypeDeclaration, List<SourceInsertBinding>> SourceInserts = new(ReferenceEqualityComparer.Instance);
+        internal IReadOnlyDictionary<string, string> PreferredNames;
+
+        internal string PreferredName(string id, string name) =>
+            id == null ? name : PreferredNames.GetValueOrDefault(id, name);
+
+        internal string PreferredName(BirFunctionDeclaration method) =>
+            PreferredName(method.DeclarationId.OrDefault(), method.Name.OrDefault());
 
         internal FinalSourceContext(IReadOnlyList<BirFileDeclaration> roots, ValueTypeOracle isValue,
             ReferenceMetadataIndex references, IReadOnlySet<string> localNames, bool referenceBuild,
@@ -153,6 +160,9 @@ static partial class KotlinOverrideSlotBridge
         foreach (var definition in context.Index.Definitions.Values.Where(value => value.Kind is "class" or "interface").ToArray())
             ApplyFinalSourceOwner(definition, context);
         // Allocation on every interface must finish before any class consumes an exact DIM relation.
+        // Consult the same selected slot-name rule as final allocation, before any
+        // name-dependent collision repair. No MethodDef or overload is allocated here.
+        context.PreferredNames = new DeclarationIdentityBinding.PhysicalNamePlan(roots, refs).PreferredNames;
         foreach (var definition in context.Index.Definitions.Values.Where(value => value.Kind == "class").ToArray())
             RepairFinalSourceDefaults(definition, context);
         if (completeSourceInsert != null) completeSourceInsert(PublishSourceInserts(context));

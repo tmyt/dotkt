@@ -85,3 +85,35 @@ class ProducedNamedSlots : NamedSlotBase(), NamedSlotFirst, NamedSlotSecond, Nam
 class ProducedInterfaceSlots : NamedSlotFirst, NamedSlotSecond {
     override fun label(): String = "both"
 }
+
+interface NamedSlotRedeclaration : NamedSlotFirst {
+    override fun label(): String
+}
+
+class DelegatedNamedSlot(delegate: NamedSlotFirst) : NamedSlotFirst by delegate
+
+interface NamedDefaultOverride : NamedSlotDefault {
+    override fun defaultLabel(): String = "overridden default"
+}
+
+abstract class NamedSuspendBase {
+    @kotlin.clr.ClrName("FetchSlot")
+    open suspend fun fetch(): Int = 1
+    @kotlin.clr.ClrName("ReadSuspendSlot")
+    abstract suspend fun read(): Int
+}
+
+suspend fun throughNamedSuspendBase(value: NamedSuspendBase): Int = value.fetch() * 10 + value.read()
+
+private var readOnlyTag = 0
+private var mutableTag = 0
+
+@get:kotlin.clr.ClrName("ReadOnlyMapTag")
+private var Map<Int, Int>.mapTag: Int
+    get() = readOnlyTag
+    set(value) { readOnlyTag = value }
+
+@set:kotlin.clr.ClrName("WriteMutableMapTag")
+private var MutableMap<Int, Int>.mapTag: Int
+    get() = mutableTag
+    set(value) { mutableTag = value }

@@ -10,7 +10,7 @@ static partial class DeclarationIdentityBinding
         string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentAlias,
         int MethodArity, int ParamCount, bool IsStatic, string Property, string Accessor,
         bool HasBaseSlot, bool NativeBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
-        bool FixedGeneratedName, bool GeneratedPropertySurface);
+        bool FixedGeneratedName, bool GeneratedPropertySurface, bool ContinuationSlot);
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
@@ -66,6 +66,9 @@ static partial class DeclarationIdentityBinding
                 {
                     var nativeBase = method.ObjectOverride.OrDefault() || method.PendingOverrideNativeKey.HasValue
                         || method.RequiresClrOverride.OrDefault() || DeclarationSignatureIdentity.HasSelectedClassSlot(method);
+                    var continuationSlot = method.SourceCallableVirtual && !method.PhysicalSlotBridge.OrDefault()
+                        && method.ExistentialCallable != ExistentialCallableRole.Forwarder
+                        && method.LocalMethodDefinition?.GeneratedFrom is { Role: MethodRole.Continuation };
                     rows.Add(new(method, owner, package, method.DeclarationId.OrDefault(), name,
                         method.DeclarationSourceName.OrDefault() ?? name, null,
                         method.ExplicitClrName.OrDefault(), generatedOwner || method.Generated.OrDefault(),
@@ -78,8 +81,8 @@ static partial class DeclarationIdentityBinding
                         method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
                         ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
                         method.Generated.OrDefault() && !method.ExtensionWrapper.OrDefault() && !method.IndependentAliasSlot.OrDefault()
-                            && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()),
-                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault())));
+                            && !continuationSlot && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()),
+                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault()), continuationSlot));
                 }
         }
         foreach (var root in physicalProjectionRoots)
@@ -110,12 +113,13 @@ static partial class DeclarationIdentityBinding
                 foreach (var ancestor in byId[id].Where(a => a.Owner != row.Owner))
                 {
                     var name = nameOf(ancestor);
-                    slots.Add((name, ancestor.InterfaceOwner, ancestor.Name == row.Name && name != ancestor.Name));
+                    slots.Add((name, ancestor.InterfaceOwner,
+                        row.ContinuationSlot ? name != row.Name : ancestor.Name == row.Name && name != ancestor.Name));
                 }
             }
             else if (!row.NativeBaseSlot && referencedSlot(id) is {} slot)
                 slots.Add((slot.Name, slot.IsInterface,
-                    (row.Accessor != null || row.Name == row.SourceName) && slot.Name != row.Name));
+                    (row.ContinuationSlot || row.Accessor != null || row.Name == row.SourceName) && slot.Name != row.Name));
         }
         var classSlot = slots.Any(slot => !slot.InterfaceOwner);
         if (row.NativeBaseSlot || row.ExplicitName != null) return (null, classSlot);

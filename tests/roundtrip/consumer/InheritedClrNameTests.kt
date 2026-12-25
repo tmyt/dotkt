@@ -21,6 +21,18 @@ private class ConsumedNamedSlots : NamedSlotBase(), NamedSlotFirst, NamedSlotSec
 private class ConsumedInterfaceSlots : NamedSlotFirst, NamedSlotSecond {
     override fun label(): String = "both imported"
 }
+private class ConsumedRedeclaredSlot : NamedSlotRedeclaration {
+    override fun label(): String = "redeclared"
+}
+private open class DefaultCollisionBase {
+    @kotlin.clr.ClrName("ReadDefaultSlot")
+    open fun unrelated(): String = "unrelated"
+}
+private class ConsumedDefaultCollision : DefaultCollisionBase(), NamedSlotDefault
+private class ConsumedNamedSuspendSlots : NamedSuspendBase() {
+    override suspend fun fetch(): Int = 2
+    override suspend fun read(): Int = 3
+}
 
 class InheritedClrNameRoundtripTests {
     @TestAttribute
@@ -108,5 +120,26 @@ class InheritedClrNameRoundtripTests {
     fun importedEmptyUnitBodySuppliesRealUnit() {
         val source: ValueSlot<Unit> = ConsumedNamedUnit()
         assertSame(Unit, source.read())
+    }
+
+    @TestAttribute
+    fun renamedInterfaceSlotsRetainTheirBodiesAndRelations() {
+        val redeclared: NamedSlotRedeclaration = ConsumedRedeclaredSlot()
+        val original: NamedSlotFirst = redeclared
+        assertEquals("redeclared", redeclared.label())
+        assertEquals("redeclared", original.label())
+        assertEquals("redeclared", DelegatedNamedSlot(original).label())
+        val overrideDefault: NamedSlotDefault = object : NamedDefaultOverride {}
+        assertEquals("overridden default", overrideDefault.defaultLabel())
+        val colliding = ConsumedDefaultCollision()
+        assertEquals("default", (colliding as NamedSlotDefault).defaultLabel())
+        assertEquals("unrelated", colliding.unrelated())
+    }
+
+    @TestAttribute
+    fun importedNamedSuspendSlotsDispatchThroughTheProducer() {
+        val derived = ConsumedNamedSuspendSlots()
+        assertEquals(23, runCrossModuleSuspend { throughNamedSuspendBase(derived) })
+        assertEquals(23, runCrossModuleSuspend { derived.fetch() * 10 + derived.read() })
     }
 }

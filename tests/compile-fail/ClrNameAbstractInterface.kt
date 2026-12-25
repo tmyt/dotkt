@@ -9,3 +9,8 @@ class ClrNameAbstractInterfaceImpl : ClrNameAbstractInterface {
     @set:kotlin.clr.ClrName("WriteMember")
     override var member: Int = 1
 }
+
+interface AnnotatedAnySlot {
+    @kotlin.clr.ClrName("Describe")
+    override fun toString(): String
+}
