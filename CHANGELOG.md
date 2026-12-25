@@ -5,8 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-Fixed runtime constraint failures for Kotlin generics bounded by nullable value
-types, while preserving the Kotlin bounds across assemblies (#2729).
+Callable references to private nested types now retain their enclosing
+class's access when adapted to functions (#2722).
 
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
@@ -34,6 +34,9 @@ casting them to a specific generic instantiation unless a CLR address requires i
 
 Kotlin list indexing and substring bounds failures now produce an
 `IndexOutOfBoundsException` even when inspected as a value (#2710).
+
+Fixed runtime constraint failures for Kotlin generics bounded by nullable value
+types, while preserving the Kotlin bounds across assemblies (#2729).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).

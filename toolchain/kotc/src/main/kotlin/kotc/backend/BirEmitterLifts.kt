@@ -88,16 +88,18 @@ import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import java.io.File
 
+// A lifted callable and its delegate belong to the lexical use site, even
+// when no receiver is captured. Its body may access a private nested type.
 private fun BirEmitter.liftedFunction(
 	lift: BirEmitter.LiftedCallable, typeParameters: List<IrTypeParameter>, params: List<BirParameter>,
-	ret: TypeNode, body: List<BirStatement>, semanticOwner: String? = null,
+	ret: TypeNode, body: List<BirStatement>, semanticOwner: String = activeSemanticOwner ?: fileClass,
 ): BirFunctionDeclaration = BirFunctionDeclaration(name = lift.name, declarationId = lift.declarationId,
 	generated = true, payloadLift = true, isStatic = true, isOverride = false, isVirtual = false,
 	typeParams = typeParameterDeclarations(typeParameters).takeIf { typeParameters.isNotEmpty() },
 	params = params, ret = ret, body = body, semanticOwner = semanticOwner)
 
 private fun BirEmitter.liftedDelegate(
-	lift: BirEmitter.LiftedCallable, functionType: TypeNode, typeArguments: List<TypeNode>?, owner: TypeNode = TypeNode.Fqn(fileClass),
+	lift: BirEmitter.LiftedCallable, functionType: TypeNode, typeArguments: List<TypeNode>?, owner: TypeNode = semanticUseSiteOwnerSpec(),
 ): BirNewDelegate = BirNewDelegate(lift.name, functionType, typeArgs = typeArguments,
 	calleeOwner = owner, declarationId = lift.declarationId)
 
