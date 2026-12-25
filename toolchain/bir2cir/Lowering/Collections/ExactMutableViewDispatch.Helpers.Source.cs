@@ -9,8 +9,28 @@ static partial class ExactMutableViewDispatch
     {
         rewritten = null;
         if (call.Args.OrDefault() is not [_, BirClassReference { Type.Value: TypeNode.Fqn view },
-                BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }, ..] arguments) return false;
+                BirConstant { Value.Value: BirLiteral.IntegerLiteral literal } familyOperand, ..] arguments) return false;
         var family = (int)literal.Value;
+        if (operation == ProjectedCollectionSlot.Iterator)
+        {
+            if (family is < 0 or > 3 || view.Args is not [var item] || HasProjection(item)) return false;
+            // The CLR enumerator closes over the physical view argument, not
+            // the logical result of next() or the caller's iterator argument.
+            var carrier = new TypeNode.Fqn("kotlin.collections.Iterator$star") { ProducerRelative = true };
+            var obj = new TypeNode.Fqn("System.Object");
+            var resultType = call.Ret.Value;
+            rewritten = Wrap(refs, arguments[0], view, family, resultType,
+                local => LocalRuntimeStaticCalls.KotlinGenericCall("kotlin.collections.ClrIteratorBridgeKt",
+                    "iteratorOverExactView", new TypeNode.Fn(false, carrier, [Any, Any, new TypeNode.Fqn("kotlin.Int")]),
+                    new TypeNode.Fn(false, carrier, [obj, obj, new TypeNode.Fqn("System.Int32")]),
+                    [item, call.TypeArgs.Value.Single()], resultType, local, new BirClassReference { Type = BirGraphValue.CopyType(item) },
+                    (BirConstant)familyOperand.DeepClone()),
+                local => {
+                    call.Args = new IBirExpression[] { local, arguments[1], arguments[2] };
+                    return call;
+                });
+            return true;
+        }
         if (family == 3)
         {
             if (view.Args is not [var element] || HasProjection(element)) return false;

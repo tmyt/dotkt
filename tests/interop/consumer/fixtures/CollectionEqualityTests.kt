@@ -66,6 +66,16 @@ class CollectionEqualityTests {
         try { opaqueSet.hashCode() } catch (_: SelectedCurrentFailure) { failed = true }
         check(failed && selectedSet.Cursor.Opens == selectedSet.Cursor.Disposes)
 
+        // Kotlin iteration buffers advancement, not the selected generic Current.
+        val opens = selectedSet.Cursor.Opens
+        val reads = selectedSet.Cursor.Reads
+        val cursor = (opaqueSet as Iterable<Int>).iterator()
+        check(cursor.hasNext() && cursor.hasNext())
+        check(selectedSet.Cursor.Opens == opens + 1 && selectedSet.Cursor.Reads == reads)
+        failed = false
+        try { cursor.next() } catch (_: SelectedCurrentFailure) { failed = true }
+        check(failed && selectedSet.Cursor.Reads == reads + 1 && selectedSet.Cursor.RawReads == 0)
+
         val selectedMap = SplitCurrentMap()
         selectedMap.Add(7, 11)
         val opaqueMap: Any = selectedMap

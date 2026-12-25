@@ -10,6 +10,10 @@
 
 package kotlin.collections
 
+import DotKt.Runtime.CompilerServices.KotlinErasedEnumerator
+import DotKt.Runtime.CompilerServices.StarProjectionType
+import DotKt.Runtime.CompilerServices.kotlinEnumBox
+
 /** The BCL `IEnumerator<T>` surface, for the adapter below. (@ClrTypeAlias -> not emitted; resolves to the real BCL type.) */
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IEnumerator")
 public interface ClrEnumerator<out T> {
@@ -24,20 +28,32 @@ public interface ClrEnumerable<out T> {
     fun GetEnumerator(): ClrEnumerator<T>
 }
 
-/** Kotlin `Iterator<T>` (hasNext/next) over a BCL `IEnumerator<T>` (MoveNext/Current). `hasNext()` buffers by calling
- *  `MoveNext()` at most once per element; `next()` consumes the buffered state and returns `Current`. */
-internal class KotlinIteratorOverEnumerator<out T>(private val e: ClrEnumerator<T>) : Iterator<T> {
+/** All CLR cursors share movement. Only the selected protocol determines
+ *  which Current slot owns the value. Buffer advancement, never Current. */
+internal abstract class BufferedClrIterator<out T>(protected val e: ClrRawEnumerator) : Iterator<T>, DotKt.Runtime.CompilerServices.KotlinIteratorValueSlot {
     private var state: Int = 0   // 0 = unknown, 1 = has current buffered, 2 = done
-    override fun hasNext(): Boolean {
+    final override fun hasNext(): Boolean {
         if (state == 1) return true
         if (state == 2) return false
         return if (e.MoveNext()) { state = 1; true } else { state = 2; false }
     }
-    override fun next(): T {
+    @Suppress("UNCHECKED_CAST")
+    final override fun next(): T = dotktNextValue() as T
+
+    final override fun dotktNextValue(): Any? {
         if (!hasNext()) throw NoSuchElementException()
         state = 0
-        return e.current()
+        return current()
     }
+    protected abstract fun current(): Any?
+}
+
+// A covariant alias can be widened over a value-type element, so there
+// is no proof here that the cursor implements the requested CLR closure.
+internal class KotlinIteratorOverEnumerator<out T>(e: ClrEnumerator<T>) :
+    BufferedClrIterator<T>(e as ClrRawEnumerator) {
+    @Suppress("UNCHECKED_CAST")
+    override fun current(): Any? = (e as ClrEnumerator<T>).current()
 }
 
 /** Wrap a BCL enumerable as a Kotlin `Iterator<T>`. `Iterable<T>.iterator()` (CLR-bound to IEnumerable) delegates here;
@@ -49,27 +65,50 @@ public fun <T> iteratorOverEnumerable(self: ClrEnumerable<T>): Iterator<T> =
 public fun <T> iteratorOverEnumerator(enumerator: ClrEnumerator<T>): Iterator<T> =
     KotlinIteratorOverEnumerator(enumerator)
 
-/** The RAW (non-generic `System.Collections.IEnumerator`) twin of [KotlinIteratorOverEnumerator] — #74b(ii): a
- *  star-projected/erased collection (`Collection<*>`/`Map<*,*>`) only implements the NON-generic BCL enumerable
- *  facade (`ClrRawEnumerable`/`ClrRawEnumerator`, ClrNestedToString.kt), never a reified `IEnumerable<object>` —
- *  so StarProjectionLowering's `.iterator()` binding must wrap THIS enumerator, not the generic one above, while
- *  still producing a genuine `Iterator<Any?>` (so the ordinary hasNext/next consumer dispatch — which re-points
- *  at the REAL referenced `kotlin.collections.Iterator<E>` — resolves against an object that actually implements it). */
+/** Unknown constructions retain the selected generic Current when present.
+ *  A purely raw CLR enumerable has only IEnumerator.Current. */
 internal class KotlinIteratorOverRawEnumerator(
-    private val e: ClrRawEnumerator,
+    e: ClrRawEnumerator,
     private val selected: DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent? = null
-) : Iterator<Any?> {
-    private var state: Int = 0   // 0 = unknown, 1 = has current buffered, 2 = done
-    override fun hasNext(): Boolean {
-        if (state == 1) return true
-        if (state == 2) return false
-        return if (e.MoveNext()) { state = 1; true } else { state = 2; false }
+) : BufferedClrIterator<Any?>(e) {
+    override fun current(): Any? = if (selected == null) e.current() else selected.current()
+}
+
+// Invariant aliases are used only after proving the actual constructed
+// interface. The ordinary covariant aliases must still allow widening.
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IEnumerable")
+private interface ExactEnumerable<T> {
+    fun GetEnumerator(): ExactEnumerator<T>?
+}
+
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IEnumerator")
+private interface ExactEnumerator<T> {
+    @kotlin.clr.ClrProperty(kotlin.clr.READ, "Current") fun current(): T
+}
+
+private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val element: StarProjectionType,
+    private val logicalValues: Boolean) :
+    BufferedClrIterator<T>(cursor as ClrRawEnumerator) {
+    @Suppress("UNCHECKED_CAST")
+    override fun current(): Any? {
+        val cursor = e
+        if (logicalValues && cursor is KotlinErasedEnumerator) return cursor.dotktCurrentValue()
+        return kotlinEnumBox((cursor as ExactEnumerator<P>).current(), element)
     }
-    override fun next(): Any? {
-        if (!hasNext()) throw NoSuchElementException()
-        state = 0
-        return if (selected == null) e.current() else selected.current()
-    }
+}
+
+@PublishedApi
+@Suppress("UNCHECKED_CAST")
+internal fun <P, T> iteratorOverExactView(source: Any, element: Any, family: Int): Iterator<T> {
+    val cursor = (source as ExactEnumerable<P>).GetEnumerator()
+        ?: DotKt.Runtime.CompilerServices.missingProjectedEnumerator(family)
+    return ExactViewIterator<P, T>(cursor, element as StarProjectionType, logicalValues = true)
+}
+
+@PublishedApi
+@Suppress("UNCHECKED_CAST")
+internal fun <T> iteratorOverSelectedEnumerator(cursor: Any, element: Any): Iterator<T> {
+    return ExactViewIterator<T, T>(cursor as ExactEnumerator<T>, element as StarProjectionType, logicalValues = false)
 }
 
 /** Wrap a RAW (non-generic) BCL enumerable as a Kotlin `Iterator<Any?>` — the star-projected/erased-collection

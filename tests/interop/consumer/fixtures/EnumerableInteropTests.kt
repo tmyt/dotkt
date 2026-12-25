@@ -113,6 +113,11 @@ class EnumerableInteropTests {
         assertEquals(3, ints.Currents)
         // Kotlin's iterator protocol does not promise automatic IDisposable.Dispose, including on break.
         assertEquals(0, ints.Disposals)
+        val manual = EnumerationProbe<Int>(arrayOf(7))
+        val cursor = manual.Source().iterator()
+        check(cursor.hasNext() && cursor.hasNext() && manual.Moves == 1 && manual.Currents == 0)
+        check(cursor.next() == 7 && !cursor.hasNext() && !cursor.hasNext())
+        check(manual.Sources == 1 && manual.Enumerators == 1 && manual.Moves == 2 && manual.Currents == 1)
         val words = EnumerationProbe<String>(arrayOf("a", "bb", "ccc"))
         var joined = ""
         for (word in words.Source()) joined += word

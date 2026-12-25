@@ -201,6 +201,15 @@ static class ProjectedNativeIterator
         if (typedCore)
         {
             var element = SourceHelperBinder.SourceArgument(cursor.Args![0]);
+            if (!FBoundStarProjectionErasure.ContainsExistentialProjection(cursor))
+            {
+                // The selected native factory already returns IEnumerator<T>.
+                // Don't ask the receiver for another view or treat a CLR
+                // Current as the logical payload of a projected Kotlin read.
+                var any = new TypeNode.Fqn("kotlin.Any");
+                return new(HelperOwner, "iteratorOverSelectedEnumerator", [any, any],
+                    [factory, new BirClassReference { Type = BirGraphValue.CopyType(element) }], null, [element]);
+            }
             return new(HelperOwner, "iteratorOverEnumerator",
                 MemberCallSubstitution.CollectionOperationTypes(new(HelperOwner, "iteratorOverEnumerator", element)),
                 [factory], null, [element]);
