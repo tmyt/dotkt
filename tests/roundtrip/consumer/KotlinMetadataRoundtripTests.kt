@@ -858,6 +858,9 @@ class PackageAndInlineRoundtripTests {
             override fun label(text: String): String = "interface:$text"
         }
         ClassicAssert.AreEqual("interface:internal", defaultInterface.label())
+        val recursiveDefault: roundtrip.nc.RecursiveDefaultOwner<*> = roundtrip.nc.RecursiveDefaultValue("star")
+        ClassicAssert.AreEqual("star:top-level-private-default", roundtrip.nc.recursiveDefaultWithinProducer(recursiveDefault))
+        ClassicAssert.AreEqual("star:top-level-private-default", recursiveDefault.reveal())
         ClassicAssert.AreEqual("private-callable-default", NonConstantPrivateCallableDefaultOwner().reveal())
         ClassicAssert.AreEqual("generic-private-callable-default",
             NonConstantGenericPrivateCallableDefaultOwner(

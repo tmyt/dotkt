@@ -54,7 +54,7 @@ static class DefaultEvaluatorPublishing
             if (!parameters.Any(parameter => parameter.DefaultBir.OrDefault()?.DeclarationOwned.OrDefault() == true)) return;
 
             var evaluatorOwner = owner;
-            var receiver = dispatch && owner is BirClassDefinition ? "dispatch" : null;
+            var receiver = dispatch && owner is (BirClassDefinition or BirInterfaceDefinition) ? "dispatch" : null;
             var ownerArity = owner == null || kotlinStatic ? 0 : TypeParameterFrame.Count(owner);
             var ownerType = new TypeNode.Fqn(owner?.Name.Value ?? facade,
                 ownerArity == 0 ? null : Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
@@ -101,6 +101,9 @@ static class DefaultEvaluatorPublishing
             if (evaluatorOwner != null && !additions.TryGetValue(evaluatorOwner, out output))
                 additions.Add(evaluatorOwner, output = new());
             var instance = receiver != null;
+            // Interface evaluators need their own dispatch slot, including on
+            // the projected carrier, so this is the actual closed receiver.
+            var interfaceSlot = instance && evaluatorOwner is BirInterfaceDefinition;
             foreach (var parameter in parameters)
             {
                 if (parameter.DefaultBir.OrDefault() is not { DeclarationOwned.HasValue: true, DeclarationOwned.Value: true } source) continue;
@@ -164,6 +167,11 @@ static class DefaultEvaluatorPublishing
                         ? new IBirStatement[] { new BirExpressionStatement { Expr = value }, new BirReturn() }
                         : new IBirStatement[] { new BirReturn { Value = value } },
                 };
+                if (interfaceSlot)
+                {
+                    evaluator.Virtual = true;
+                    evaluator.Abstract = false;
+                }
                 if (kotlinStatic) evaluator.KotlinStatic = true;
                 RoundtripMetadata.PublishPhysicalDeclaration(evaluator, evaluatorId);
                 if (typeParameters.Length != 0) evaluator.TypeParams = typeParameters.Select(type => (BirTypeParameter)type.DeepClone()).ToArray();
@@ -176,7 +184,7 @@ static class DefaultEvaluatorPublishing
                 if (instance)
                 {
                     var use = new BirCallInstance {
-                        Target = BirInstanceTarget.Kotlin(ownerType, evaluatorId), Method = name, Virtual = false,
+                        Target = BirInstanceTarget.Kotlin(ownerType, evaluatorId), Method = name, Virtual = interfaceSlot,
                         Sig = signature, Ret = result, Sty = result, Args = arguments,
                         Recv = new BirDefaultReceiver { Kind = receiver },
                     };

@@ -95,6 +95,17 @@ interface HiddenDefaultInterface {
     fun label(text: String = InternalDefaultText.text): String
 }
 
+interface RecursiveDefaultOwner<T : RecursiveDefaultOwner<T>> {
+    val value: String
+    fun reveal(text: String = "$value:${privateTopLevelDefaultValue()}"): String
+}
+
+class RecursiveDefaultValue(override val value: String) : RecursiveDefaultOwner<RecursiveDefaultValue> {
+    override fun reveal(text: String): String = text
+}
+
+fun recursiveDefaultWithinProducer(owner: RecursiveDefaultOwner<*>): String = owner.reveal()
+
 @PublishedApi internal fun publishedHiddenDefault(text: String = InternalDefaultText.text): String = text
 inline fun hiddenDefaultInsideInline(block: () -> String): String = publishedHiddenDefault() + ":" + block()
 
