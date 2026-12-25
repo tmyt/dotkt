@@ -27,10 +27,7 @@ sealed partial class InlineExpansion
         if (node is BirNewSuspendLambda suspend
             && (suspend._suspendDeclarationTypeArgs.HasValue || suspend.TypeFrame.OrDefault() == "dense"))
         {
-            // Donor declaration fields are not caller facts. A dense SM's
-            // capture descriptors still are, but its body/parameters are not.
-            if (!suspend._suspendDeclarationTypeArgs.HasValue)
-                foreach (var capture in suspend.Captures.OrEmpty()) VisitCallerFrame(capture, type);
+            // Capture descriptors belong to the declaration, not to this application.
             foreach (var argument in suspend.TypeArgs.OrEmpty()) type(argument);
             foreach (var value in suspend.CapValues.OrEmpty()) if (value != null) VisitCallerFrame((BirGraphValue)value, type);
             if (suspend.FuncType.HasValue) type(suspend.FuncType.Value);
@@ -54,8 +51,6 @@ sealed partial class InlineExpansion
         if (node is BirNewSuspendLambda suspend
             && (suspend._suspendDeclarationTypeArgs.HasValue || suspend.TypeFrame.OrDefault() == "dense"))
         {
-            if (!suspend._suspendDeclarationTypeArgs.HasValue)
-                foreach (var capture in suspend.Captures.OrEmpty()) RewriteCallerFrame(capture, type);
             if (suspend.TypeArgs.HasValue) suspend.TypeArgs = suspend.TypeArgs.Value.Select(type).ToArray();
             foreach (var value in suspend.CapValues.OrEmpty()) if (value != null) RewriteCallerFrame((BirGraphValue)value, type);
             if (suspend.FuncType.HasValue) suspend.FuncType = type(suspend.FuncType.Value);

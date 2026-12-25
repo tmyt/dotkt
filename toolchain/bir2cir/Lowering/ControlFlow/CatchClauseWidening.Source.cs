@@ -18,10 +18,13 @@ static partial class CatchClauseWidening
                     && ReferenceMetadataIndex.BareOwnerFqn(exception.Name) == "kotlin.IndexOutOfBoundsException")
                 {
                     changed = true;
-                    foreach (var target in IndexOobNet)
+                    for (var index = 0; index < IndexOobNet.Length; index++)
                     {
                         var copy = (BirCatch)clause.DeepClone();
-                        copy.ExcType = refs.PlatformTypeNode(target);
+                        // A copied handler owns distinct bindings. Both alternatives
+                        // can become live in the same state-machine frame.
+                        InlineExpansion.PrefixLocalsJoint($"__catch{index}$", copy);
+                        copy.ExcType = refs.PlatformTypeNode(IndexOobNet[index]);
                         widened.Add(copy);
                     }
                 }

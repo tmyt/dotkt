@@ -32,7 +32,7 @@ static partial class LocalFunctionLowering
         caller.Ret = unit;
         var file = new BirFileDeclaration { FileClass = "LocalFile", Methods = new[] { caller } };
         var projected = new List<BirFunctionDeclaration>();
-        Apply(file, refs, (method, frame) => {
+        Apply(file, refs, GenericRepresentationPolicy.CreateSource([file], new Dictionary<string, string>(), refs), (method, frame) => {
             if (frame != null) throw new InvalidOperationException("Facade local acquired a type-owner frame");
             projected.Add(method);
         });
@@ -94,7 +94,7 @@ static partial class LocalFunctionLowering
         var policy = GenericRepresentationPolicy.CreateSource(new[] { genericFile }, new Dictionary<string, string>(), refs);
         var projection = new KotlinGenericScalarSlots.Projection(new(), new(StringComparer.Ordinal), policy, new(StringComparer.Ordinal), refs);
         var seenFrames = new List<NullableRepresentationFrame>();
-        Apply(genericFile, refs, (method, frame) => { seenFrames.Add(frame); projection.ProjectMethod(method, frame); });
+        Apply(genericFile, refs, policy, (method, frame) => { seenFrames.Add(frame); projection.ProjectMethod(method, frame); });
         var genericUse = (BirCallStatic)((BirExpressionStatement)ownerMethod.Body.Value[0]).Expr.Value;
         if (!ReferenceEquals(owner.Methods.Value[0], ownerMethod) || !ReferenceEquals(owner.Methods.Value[1], nested)
             || !ReferenceEquals(owner.Methods.Value[2], local) || !ReferenceEquals(local.Params.Value[0], valueParameter)
@@ -127,7 +127,7 @@ static partial class LocalFunctionLowering
         leafMethod.Ret = unit;
         leaf.Methods = new[] { leafMethod };
         var nestedFile = new BirFileDeclaration { FileClass = "NestedFile", Types = new IBirTypeDeclaration[] { outer, middle, leaf } };
-        Apply(nestedFile, refs);
+        Apply(nestedFile, refs, policy, projection.ProjectMethod);
         var selected = (BirCallStatic)((BirExpressionStatement)leafMethod.Body.Value[0]).Expr.Value;
         if (selected.CalleeOwner.Value != new TypeNode.Fqn("Leaf", new TypeNode[] { new TypeNode.Fqn("C"), new TypeNode.Fqn("B"), new TypeNode.Fqn("A") })
             || selected.TypeArgs.IsPresent || member.TypeParams.IsPresent || !ReferenceEquals(leaf.Methods.Value[1], member))
@@ -172,7 +172,7 @@ static partial class LocalFunctionLowering
         var roots = new[] { file };
         var policy = GenericRepresentationPolicy.CreateSource(roots, new Dictionary<string, string>(), refs);
         var projection = KotlinGenericScalarSlots.ApplyAll(roots, policy, refs);
-        Apply(file, refs, projection.ProjectMethod);
+        Apply(file, refs, policy, projection.ProjectMethod);
         var selected = (BirCallStatic)((BirExpressionStatement)caller.Body.Value[^1]).Expr.Value;
         if (capture.Type.Value != new TypeNode.ByRef(opaque) || capture.KotlinType.Value != variable
             || local.Params.Value[1].Type.Value != opaque || native.Type.Value != new TypeNode.ByRef(variable)
