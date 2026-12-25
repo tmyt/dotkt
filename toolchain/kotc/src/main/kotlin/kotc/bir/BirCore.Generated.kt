@@ -1990,7 +1990,8 @@ data class BirModifiers(
 
 data class BirDefaultBody(
     val index: Int,
-    val body: BirExpression
+    val body: BirExpression,
+    val declarationOwned: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) {
         output.append("{")
@@ -1999,6 +2000,10 @@ data class BirDefaultBody(
         output.append(index)
         if (hasField) output.append(','); hasField = true; output.append("\"body\":")
         body.writeJson(output)
+        declarationOwned?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationOwned\":")
+            output.append(value)
+        }
         output.append('}')
     }
 }

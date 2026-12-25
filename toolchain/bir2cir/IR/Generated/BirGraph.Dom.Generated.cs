@@ -1862,12 +1862,14 @@ internal static class BirGraphDom
             {
                 case "index": break;
                 case "body": break;
+                case "declarationOwned": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirDefaultBody at {source.GetPath()}");
             }
         return new BirDefaultBody
         {
             Index = Field<int>(fields, "index", value => value!.GetValue<int>()),
             Body = Field<IBirExpression>(fields, "body", value => ReadBirExpression(value!)),
+            DeclarationOwned = Field<bool>(fields, "declarationOwned", value => value!.GetValue<bool>()),
         };
     }
 

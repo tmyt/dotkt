@@ -7,6 +7,44 @@ using DotKt.Cir;
 
 static partial class DefaultArgSplice
 {
+    internal sealed class LocalDefaults
+    {
+        readonly Dictionary<string, Dictionary<int, IBirExpression>> declarations = new(StringComparer.Ordinal);
+        readonly InnerApplicationOrder order;
+
+        internal LocalDefaults(IReadOnlyList<BirFileDeclaration> roots)
+        {
+            order = new InnerApplicationOrder(roots, null);
+            foreach (var root in roots)
+            {
+                foreach (var method in root.Methods.OrEmpty()) Add(method.DeclarationId.OrDefault(), method.Params.OrEmpty());
+                foreach (var owner in root.Types.OrEmpty())
+                {
+                    foreach (var method in owner.Methods.OrEmpty()) Add(method.DeclarationId.OrDefault(), method.Params.OrEmpty());
+                    foreach (var constructor in owner.Ctors.OrEmpty()) Add(constructor.DeclarationId.OrDefault(), constructor.Params.OrEmpty());
+                }
+            }
+        }
+
+        void Add(string identity, BirParameter[] parameters)
+        {
+            if (identity != null && DefaultBirCarrier.ForDeclaration(parameters) is { Count: > 0 } values)
+                declarations.Add(identity, values);
+        }
+
+        internal Dictionary<int, IBirExpression> Read(string identity) =>
+            identity == null ? null : declarations.GetValueOrDefault(identity);
+
+        internal TypeNode[] DeclarationArguments(TypeNode owner) => order.DeclarationArguments(owner as TypeNode.Fqn);
+
+        internal TypeNode.Fqn OpenApplication(IBirTypeDeclaration owner)
+        {
+            var declaration = new TypeNode.Fqn(owner.Name.Value, Enumerable.Range(0, TypeParameterFrame.Count(owner))
+                .Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
+            return declaration with { Args = order.SemanticArguments(declaration) };
+        }
+    }
+
     static IBirExpression Clone(IBirExpression value) => value == null ? null : (IBirExpression)((BirGraphValue)value).DeepClone();
 
     static IBirExpression ParameterDefault(BirParameter parameter) => DefaultBirCarrier.OfParameter(parameter);

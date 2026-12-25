@@ -771,7 +771,7 @@
     },
     "birDefaultBody": {
       "type": "object", "x-dotkt-model": { "name": "BirDefaultBody", "domain": "birCoreValues" },
-      "properties": { "index": { "type": "integer" }, "body": { "$ref": "#/$defs/birExpressionNode" } },
+      "properties": { "index": { "type": "integer" }, "body": { "$ref": "#/$defs/birExpressionNode" }, "declarationOwned": { "const": true } },
       "required": ["index", "body"], "additionalProperties": false
     },
     "birConstructorAdapterPayload": {
@@ -2983,7 +2983,7 @@
         "defaultBir": {
           "type": "object",
           "description": "BIR-only source default for cross-module use. bir2cir freezes it into the versioned byte-array metadata carrier before ordinary lowering.",
-          "properties": { "index": { "type": "integer", "minimum": 0 }, "body": { "$ref": "#/$defs/node" } },
+          "properties": { "index": { "type": "integer", "minimum": 0 }, "body": { "$ref": "#/$defs/node" }, "declarationOwned": { "const": true } },
           "required": ["index", "body"], "additionalProperties": false
         },
         "ctxFnType": { "type": "integer", "minimum": 1, "description": "How many of the slot function type's LEADING physical arguments (recv first, then params) are Kotlin CONTEXT parameters: `context(A) B.(D) -> E` is `@ExtensionFunctionType Function3<A,B,D,E>`, so 1 — contexts precede the receiver. Absent = an ordinary function type. fir2ir ERASES the fact (it makes `context(A) B.(D) -> E` the SAME IrType as `B.(A,D) -> E`), so kotc recovers it from FIR and carries it here; bir2cir records it as a residual slot context count if absent from the selected type node. Without it a consuming module restores the context AS the extension receiver and a lambda's `this` silently binds to the wrong value." }

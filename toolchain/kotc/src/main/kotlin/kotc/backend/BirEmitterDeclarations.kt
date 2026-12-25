@@ -1,5 +1,6 @@
 package kotc.backend
 
+import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import kotc.bir.*
 import org.jetbrains.kotlin.backend.common.collectTailRecursionCalls
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -3070,6 +3071,21 @@ internal fun BirEmitter.isMetadataRepresentableDefault(p: org.jetbrains.kotlin.i
 internal fun BirEmitter.carriesKotlinDefault(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 	fn.parameters.any { it.kind == IrParameterKind.Regular && it.defaultValue != null }
 
+/** Executable defaults on callable declarations own their implementation just like ordinary callable bodies.
+ * Inline defaults still need their call-site bindings; attribute defaults are typed declaration constants. */
+internal fun BirEmitter.declarationOwnedDefault(parameter: IrValueParameter): Boolean {
+	val expression = parameter.defaultValue?.expression ?: return false
+	if (expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || isMetadataRepresentableDefault(parameter)) return false
+	val function = parameter.parent as IrFunction
+	if (function.isInline || (function.visibility != DescriptorVisibilities.PUBLIC && function.visibility != DescriptorVisibilities.PROTECTED)
+		&& function.annotations.none { it.type.classFqName?.asString() == "kotlin.PublishedApi" }) return false
+	val owner = function.parent
+	if (owner is IrClass && (owner.kind == ClassKind.ANNOTATION_CLASS || function is IrConstructor && owner.kind == ClassKind.ENUM_CLASS)) return false
+	var lexical = owner
+	while (lexical is IrClass) lexical = lexical.parent
+	return lexical is IrFile
+}
+
 /** The SYNTHETIC `copy` of a data class — the one whose source defaults are `this.<field>` by construction.
  *  Name + `isData` parent is NOT enough: only the generated SIGNATURE is reserved, so a data class may also declare a
  *  differently-signed `copy` OVERLOAD of its own (`data class D(val x: Int) { fun copy(tag: String, z: Int = x * 2) }`
@@ -3210,7 +3226,7 @@ internal fun BirEmitter.sourceParameters(params: List<IrValueParameter>, ownerFn
 			val defaultBir = if (emitKotlinDefault) it.defaultValue?.expression?.let { def ->
 				// BIR of the default (real IR — the callee's own build), CLOSED for cross-module splice.
 				val bir = defaultCarrierBir(def, ownerFn is IrSimpleFunction && isDataClassCopy(ownerFn))
-				BirDefaultBody(valueIdx + extOffset, bir)
+				BirDefaultBody(valueIdx + extOffset, bir, declarationOwned = true.takeIf { _ -> declarationOwnedDefault(it) })
 			} else null
 			val ctxFn = ctxFnCountFor(it).takeIf { count -> count > 0 }
 			BirParameter(it.name.asString(), birValueParameterType(it), mods = modifiers, defaultValue = default,

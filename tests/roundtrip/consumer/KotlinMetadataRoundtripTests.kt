@@ -851,6 +851,9 @@ class PackageAndInlineRoundtripTests {
         }
         ClassicAssert.AreEqual("override:internal:owner:7", defaultHost.label(7))
         ClassicAssert.AreEqual("internal:owner:8", defaultHost.Entry(8).text)
+        ClassicAssert.AreEqual("detail", defaultHost.nestedDefault())
+        ClassicAssert.AreEqual("internal", roundtrip.nc.HiddenDefaultHost.classDefault())
+        ClassicAssert.AreEqual("internal:inline", roundtrip.nc.hiddenDefaultInsideInline { "inline" })
         val defaultInterface = object : roundtrip.nc.HiddenDefaultInterface {
             override fun label(text: String): String = "interface:$text"
         }

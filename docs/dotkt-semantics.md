@@ -1865,7 +1865,8 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   `{"k":"defaultArgReceiver","kind":"dispatch|extension|enclosing"}`. The consumer binds each kind to the matching
   call-plan value: an instance-call receiver, an extension argument, or an inner constructor's hidden enclosing
   argument. Ordinary `{"k":"this"}` inside a carried closure/SAM/suspend-lambda remains that synthesized object's own
-  receiver and is never rebound. For a SAME-MODULE call kotc has the real default IR and inlines it directly. A
+  receiver and is never rebound. For a SAME-MODULE call kotc has the real default IR. For a declaration-owned
+  default it emits the same omitted slot; inline and local-only defaults can still expand directly. A
   **C#** consumer sees a required parameter and passes it explicitly. A function with ≥1 Tier-2 parameter carries
   `@KotlinDefault` on ALL its defaulted parameters, so a run of omitted params that interleaves Tier-1 and Tier-2 fills
   contiguously from one source. Example — `Iterable.joinToString`: `limit: Int = -1` is Tier 1;
@@ -1970,11 +1971,12 @@ cross-module half of the rule kotc applies to same-module and external defaults.
 `fun <T> f(xs: MutableList<T> = mutableListOf())` omitted
 from a consumer as `f<String>()` builds a `MutableList<String>`, not a `MutableList<Any>` holding the right values.
 
-An imported non-inline default that names a non-public CLR type evaluates in its producing assembly. Its
-carrier selects a compiler-generated evaluator and passes only the receivers and earlier arguments the
-expression reads. No hidden CLR type is needed in the caller's accessors. Other executable defaults remain
-spliced; a selected restricted member in a visible type can use the existing access lowering without widening
-the source declaration.
+Nonconstant defaults on exported ordinary Kotlin declarations evaluate in the declaring scope. Their carrier
+selects a compiler-generated evaluator and passes only the receivers and earlier arguments the expression reads.
+Local omissions, including those inside exported inline bodies, select the same evaluator. The original default's
+lambda or callable-reference body stays in that lexical scope; the helper is not a Kotlin source declaration.
+Inline defaults still expand where they can see the inlined arguments. Annotation declaration defaults remain
+metadata values, including exact class tokens.
 
 ## 7a. A call value NOTHING reads is still evaluated — unless evaluating it is genuinely unobservable
 

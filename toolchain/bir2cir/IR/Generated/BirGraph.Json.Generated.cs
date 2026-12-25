@@ -4275,6 +4275,7 @@ internal static partial class BirGraphJson
         ulong seen = 0;
         OptionalField<int> field0 = default;
         OptionalField<IBirExpression> field1 = default;
+        OptionalField<bool> field2 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -4290,6 +4291,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
                     break;
+                case "declarationOwned":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -4298,6 +4303,7 @@ internal static partial class BirGraphJson
         {
             Index = field0,
             Body = field1,
+            DeclarationOwned = field2,
         };
     }
 

@@ -28,12 +28,13 @@ static partial class DefaultArgSplice
         return refs.DefaultValuesForNativeMethod(call.Owner as TypeNode.Fqn, call.Method, call.Arity, call.Static, call.NativeKey, out names);
     }
 
-    internal static BirFileDeclaration CreateDemandView(BirFileDeclaration source, ReferenceMetadataIndex refs, TypedInlineBirIndex declarations)
+    internal static BirFileDeclaration CreateDemandView(BirFileDeclaration source, ReferenceMetadataIndex refs, TypedInlineBirIndex declarations,
+        LocalDefaults defaults = null)
     {
         var root = (BirFileDeclaration)source.DeepClone();
         var hoist = new List<BirFunctionDeclaration>();
         var owner = root.FileClass.OrDefault();
-        var expansion = new TypedDefaultExpansion(refs, hoist, owner, "nullable-witness demand");
+        var expansion = new TypedDefaultExpansion(refs, hoist, owner, "nullable-witness demand", defaults);
         void Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;

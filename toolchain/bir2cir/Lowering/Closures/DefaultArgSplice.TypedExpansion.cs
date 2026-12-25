@@ -16,21 +16,22 @@ static partial class DefaultArgSplice
         readonly List<BirFunctionDeclaration> hoist;
         readonly string owner;
         readonly string diagnosticContext;
-        internal TypedDefaultExpansion(ReferenceMetadataIndex refs, List<BirFunctionDeclaration> hoist, string owner, string diagnosticContext)
+        readonly LocalDefaults locals;
+        internal TypedDefaultExpansion(ReferenceMetadataIndex refs, List<BirFunctionDeclaration> hoist, string owner,
+            string diagnosticContext, LocalDefaults locals = null)
         {
             this.refs = refs; this.hoist = hoist; this.owner = owner; this.diagnosticContext = diagnosticContext;
+            this.locals = locals;
         }
         internal void ExpandNode(BirGraphValue node)
         {
             if (node is BirCallEvaluation evaluation && evaluation.Expr.HasValue)
                 ExpandPlan((BirGraphValue)evaluation.Expr.Value, evaluation.Bindings.OrEmpty(), evaluation.SemanticOwner.OrDefault());
-            var (constructors, baseType, name) = ConstructorOwner(node);
-            foreach (var constructor in constructors)
+            if (node is IBirTypeDeclaration declaration)
+            foreach (var constructor in declaration.Ctors.OrEmpty())
             {
-                Delegation(constructor.BaseArgs.OrDefault(), (baseType as TypeNode.Fqn)?.Name,
-                    refs.SourceDeclarationArguments(baseType), constructor, name, baseType as TypeNode.Fqn);
-                Delegation(constructor.ThisArgs.OrDefault(), name,
-                    refs.SourceDeclarationArguments(baseType), constructor, name);
+                Delegation(constructor.BaseArgs.OrDefault(), declaration.Base.OrDefault() as TypeNode.Fqn, constructor, declaration.Name.OrDefault());
+                Delegation(constructor.ThisArgs.OrDefault(), locals?.OpenApplication(declaration), constructor, declaration.Name.OrDefault());
             }
             ExpandTrailing(node);
         }
@@ -97,6 +98,9 @@ static partial class DefaultArgSplice
             // Resolve only its own carrier and close it in its provider's owner frame.
             (Dictionary<int, IBirExpression>, TypeNode[]) Provider(BirDefaultArgument omitted)
             {
+                var identity = omitted?.DeclarationId.OrDefault() ?? constructor?.ConstructorDeclarationId.OrDefault() ?? facts.Identity;
+                var application = omitted?.OwnerType.OrDefault() ?? calledOwner;
+                if (locals?.Read(identity) is { } local) return (local, locals.DeclarationArguments(application));
                 if (omitted?.OwnerType.OrDefault() is TypeNode.Fqn provider)
                 {
                     var inherited = omitted.DeclarationId.HasValue
@@ -123,18 +127,18 @@ static partial class DefaultArgSplice
                 case BirCallInstance value: value.Args = values.ToArray(); break;
             }
         }
-        void Delegation(IBirExpression[] arguments, string calledOwner, TypeNode[] application, BirConstructor constructor,
-            string semantic, TypeNode.Fqn baseOwner = null)
+        void Delegation(IBirExpression[] arguments, TypeNode.Fqn calledOwner, BirConstructor constructor, string semantic)
         {
             var bindings = constructor.DelegationBindings.OrDefault();
             if (arguments == null || calledOwner == null || bindings == null || !arguments.OfType<BirBindingReference>().Any(read =>
                 bindings.FirstOrDefault(binding => binding.Id.OrDefault() == read.Id.OrDefault())?.Expr.OrDefault() is BirDefaultArgument)) return;
-            var defaults = refs.DefaultValuesForSelectedConstructor(baseOwner,
-                constructor.DelegationDeclarationId.OrDefault(), constructor.DelegationNativeKey.OrDefault());
+            var identity = constructor.DelegationDeclarationId.OrDefault();
+            var local = locals?.Read(identity);
+            var defaults = local ?? refs.DefaultValuesForSelectedConstructor(calledOwner, identity, constructor.DelegationNativeKey.OrDefault());
             if (defaults == null) return;
+            var application = local == null ? refs.SourceDeclarationArguments(calledOwner) : locals.DeclarationArguments(calledOwner);
             Fill(arguments.ToList(), bindings, arguments.Length, _ => (defaults, application), null, null,
-                arguments.FirstOrDefault(), semantic, null,
-                calledOwner + " constructor");
+                arguments.FirstOrDefault(), semantic, null, calledOwner.Name + " constructor");
         }
         void ExpandTrailing(BirGraphValue node)
         {
@@ -162,10 +166,4 @@ static partial class DefaultArgSplice
         }
     }
 
-    static (BirConstructor[] Constructors, TypeNode Base, string Name) ConstructorOwner(BirGraphValue node) => node switch {
-        BirClassDefinition owner => (owner.Ctors.OrEmpty(), owner.Base.OrDefault(), owner.Name.OrDefault()),
-        BirInterfaceDefinition owner => (owner.Ctors.OrEmpty(), owner.Base.OrDefault(), owner.Name.OrDefault()),
-        BirEnumDefinition owner => (owner.Ctors.OrEmpty(), owner.Base.OrDefault(), owner.Name.OrDefault()),
-        _ => (Array.Empty<BirConstructor>(), null, null),
-    };
 }

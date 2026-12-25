@@ -49,6 +49,10 @@ static class DefaultBirCarrier
         .Where(IsDefault)
         .Select(Decode).SingleOrDefault();
 
+    internal static Dictionary<int, IBirExpression> ForDeclaration(IEnumerable<BirParameter> parameters) =>
+        parameters.SelectMany(parameter => parameter.Attrs.OrEmpty()).Where(IsDefault).ToDictionary(
+            attribute => (int)((BirLiteral.IntegerLiteral)((BirConstant)attribute.Args.Value[0]).Value.Value).Value, Decode);
+
     internal static void Rewrite(BirAttribute attribute, Func<IBirExpression, IBirExpression> rewrite, Guid? module = null)
     {
         var arguments = attribute.Args.Value;

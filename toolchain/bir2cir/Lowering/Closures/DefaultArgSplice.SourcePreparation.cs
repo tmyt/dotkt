@@ -9,7 +9,7 @@ using static ClosureSynthesis;
 static partial class DefaultArgSplice
 {
     internal static Action PrepareInlineDefaults(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        Func<BirGraphValue, BirGraphValue> prepareSource = null, Action<BirGraphValue> bindLocalDefault = null)
+        Func<BirGraphValue, BirGraphValue> prepareSource = null, Action<BirGraphValue> bindLocalDefault = null, LocalDefaults defaults = null)
     {
         var restore = new List<Action>();
         var declarations = new TypedInlineBirIndex(roots);
@@ -18,7 +18,7 @@ static partial class DefaultArgSplice
             var hoist = new List<BirFunctionDeclaration>();
             var materialized = new List<MaterializedOccurrence>();
             var owner = file.FileClass.OrDefault();
-            var expansion = new TypedDefaultExpansion(refs, hoist, owner, "source default preparation");
+            var expansion = new TypedDefaultExpansion(refs, hoist, owner, "source default preparation", defaults);
             var position = file.Pos.OrDefault();
             var fileContext = new CaptureContext("<file>", position?.F.OrDefault(), position?.L.HasValue == true ? position.L.Value : null);
             void Walk(BirGraphValue node, CaptureContext context)
@@ -115,7 +115,7 @@ static partial class DefaultArgSplice
                 case BirCallInstance call: Arguments(() => call.Args.OrDefault()); break;
             }
         }
-        foreach (var constructor in ConstructorOwner(node).Constructors)
+        foreach (var constructor in (node as IBirTypeDeclaration)?.Ctors.OrEmpty() ?? [])
         {
             Bindings(constructor.DelegationBindings.OrEmpty());
             Arguments(() => constructor.BaseArgs.OrDefault());

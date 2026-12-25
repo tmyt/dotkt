@@ -84,12 +84,21 @@ fun defaultsWithinProducer(): String =
 
 open class HiddenDefaultHost<T>(private val value: T) {
     open fun <U> label(extra: U, text: String = "${InternalDefaultText.text}:$value:$extra"): String = text
-    inner class Entry(extra: Int, val text: String = "${InternalDefaultText.text}:$value:$extra")
+    inner class Entry<U>(extra: U, val text: String = "${InternalDefaultText.text}:$value:$extra")
+    private class Detail(val text: String = "detail")
+    fun nestedDefault(action: () -> String = { Detail().text }): String = action()
+
+    companion {
+        fun classDefault(text: String = InternalDefaultText.text): String = text
+    }
 }
 
 interface HiddenDefaultInterface {
     fun label(text: String = InternalDefaultText.text): String
 }
+
+@PublishedApi internal fun publishedHiddenDefault(text: String = InternalDefaultText.text): String = text
+inline fun hiddenDefaultInsideInline(block: () -> String): String = publishedHiddenDefault() + ":" + block()
 
 class PrivateCallableDefaultOwner {
     private fun secret(): String = "private-callable-default"

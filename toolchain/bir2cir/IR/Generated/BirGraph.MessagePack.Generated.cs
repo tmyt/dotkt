@@ -9435,6 +9435,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         ulong seen = 0;
         OptionalField<int> field0 = default;
         OptionalField<IBirExpression> field1 = default;
+        OptionalField<bool> field2 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -9447,6 +9448,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
                     break;
+                case "declarationOwned":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -9455,13 +9460,14 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         {
             Index = field0,
             Body = field1,
+            DeclarationOwned = field2,
         };
     }
 
     internal void WriteBirDefaultBody(ref MessagePackWriter writer, BirDefaultBody value, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Index.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Index.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.DeclarationOwned.IsPresent ? 1 : 0));
         if (value.Index.IsPresent)
         {
             writer.Write("index");
@@ -9478,6 +9484,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteBirExpression(ref writer, value.Body.Value, depth + 1);
+            }
+        }
+        if (value.DeclarationOwned.IsPresent)
+        {
+            writer.Write("declarationOwned");
+            if (value.DeclarationOwned.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.DeclarationOwned.Value);
             }
         }
     }
