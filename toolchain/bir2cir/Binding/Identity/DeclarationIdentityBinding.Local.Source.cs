@@ -99,6 +99,15 @@ static partial class DeclarationIdentityBinding
         {
             if (node is IBirExecutablePayload) return;
             node.VisitChildSlots(slot => Rewrite(slot.Value));
+            if (node is BirMethodDefinition { PendingCallableTarget.HasValue: true } token
+                && token.PendingCallableTarget.Value.DeclarationId.OrDefault() is { } callableId
+                && CallableReferenceLowering.DeclaringOwner(token.PendingCallableTarget.Value)?.DeclarationAssembly == null
+                && declarationsById.TryGetValue(token.PendingCallableTarget.Value.Kind.Value == "erasedMethod"
+                    ? AliasHelperHoist.DeclarationIdentity(callableId) : callableId, out var callableMethod))
+            {
+                token.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callableMethod);
+                token.PendingCallableTarget = default;
+            }
             if (node is BirConstrainedCall { LocalMethodDefinition: { } definition } linked
                 && idsByDefinition.TryGetValue(definition, out var selectedId))
             {

@@ -246,6 +246,7 @@ STR_OK = {
     "memberOwnerTypeParams",                    # #225 BIR-only target-owner generic declaration facts.
     "memberMethodTypeParams",                   # #225 BIR-only target-method generic declaration facts.
     "sourceName",                              # #225 BIR-only lexical localFun source name.
+    "operationRole",                           # selected BIR callable operation role, not a Type.
     "typeFrame",                               # bir2cir-internal generic-frame vocabulary (currently "dense").
     "declaringLocalFunctionId",                # #225 optional lexical owner of a synthetic captured-var ref cell.
     "nestedIn",                                 # CIR enclosing-type name (owner-FQN island — §2.2.1). (The applied-attribute
@@ -286,7 +287,7 @@ STR_OK = {
     "propertyName", "propertyAccessor", "propertyAssociation", # #397: BIR-only Kotlin property identity,
                                                  # explicit get/set role, and file-local Property/accessor association.
                                                  # bir2cir consumes these after every semantic property pass has run.
-    "nativeMethodKey", "nativeFieldKey",  # opaque imported declaration identities
+    "nativeMethodKey", "nativeFieldKey", "nativeKey",  # opaque imported declaration identities
     "iteratorProtocol",                          # opaque imported iteration-view identity on an override fact
     "constructorDeclarationId", "constructorNativeKey", "delegationDeclarationId", "delegationNativeKey",  # BIR selected constructor identities, not type slots.
     "declarationId", "declarationSourceName",    # #395: frontend declaration fingerprint + original Kotlin callable name;
@@ -346,7 +347,7 @@ VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
-    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "irOperation", "primitiveOperation", "flagsOperation", "delegateInvoke",
+    "callInstance", "callStatic", "callLocal", "localFunRef", "callableReference", "objMethod", "functionInvoke", "irOperation", "primitiveOperation", "flagsOperation", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",
@@ -1552,7 +1553,8 @@ class V:
                     continue
                 if key == "defaultBir":
                     if (not f.endswith(".bir.json") or not isinstance(val, dict)
-                            or set(val) != {"index", "body"}
+                            or not {"index", "body"} <= set(val) <= {"index", "body", "declarationOwned"}
+                            or ("declarationOwned" in val and val["declarationOwned"] is not True)
                             or type(val.get("index")) is not int or val["index"] < 0
                             or not isinstance(val.get("body"), dict)):
                         self.err(f, p, "defaultBir must be a source default with an argument index and body")
@@ -1598,7 +1600,7 @@ class V:
                 if (o.get("k") == "expressionQuote" and key == "tree") or (
                         role == "quote" and key in ("call", "binary", "upcast", "left", "right", "receiver", "arguments")):
                     child_role = "quote"
-                elif key == "target" and o.get("k") in ("callInstance", "callStatic") and f.endswith(".bir.json"):
+                elif key == "target" and o.get("k") in ("callInstance", "callStatic", "callableReference") and f.endswith(".bir.json"):
                     child_role = "call-target"
                 elif key == "ctors" and (path == "" or is_type_decl):
                     child_role = "constructor"

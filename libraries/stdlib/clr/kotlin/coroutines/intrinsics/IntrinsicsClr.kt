@@ -14,9 +14,8 @@
 package kotlin.coroutines.intrinsics
 
 import kotlin.coroutines.*
-import kotlin.coroutines.clr.internal.BaseContinuationImpl
 import kotlin.coroutines.clr.internal.ContinuationImpl
-import kotlin.coroutines.clr.internal.notAStateMachine
+import kotlin.coroutines.clr.internal.coldStateMachine
 import kotlin.coroutines.clr.internal.startSuspendUninterceptedOrReturn
 import kotlin.coroutines.clr.internal.startSuspendUninterceptedOrReturnN
 import kotlin.internal.InlineOnly
@@ -45,7 +44,7 @@ internal actual inline fun <R, P, T> (suspend R.(P) -> T).startCoroutineUninterc
 public actual fun <T> (suspend () -> T).createCoroutineUnintercepted(
     completion: Continuation<T>
 ): Continuation<Unit> {
-    val sm = this as? BaseContinuationImpl ?: notAStateMachine("createCoroutineUnintercepted")
+    val sm = coldStateMachine(this, "createCoroutineUnintercepted")
     return sm.create(completion)
 }
 
@@ -54,7 +53,7 @@ public actual fun <R, T> (suspend R.() -> T).createCoroutineUnintercepted(
     receiver: R,
     completion: Continuation<T>
 ): Continuation<Unit> {
-    val sm = this as? BaseContinuationImpl ?: notAStateMachine("createCoroutineUnintercepted")
+    val sm = coldStateMachine(this, "createCoroutineUnintercepted")
     return sm.create(receiver, completion)
 }
 

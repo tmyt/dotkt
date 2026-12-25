@@ -1,5 +1,8 @@
 package kotc.backend
 
+import kotc.bir.BirArrayGet
+import kotc.bir.BirArraySet
+import kotc.bir.BirCast
 import kotc.bir.TypeNode
 import kotc.bir.BirExpression
 import kotc.bir.BirPrimitiveOperation
@@ -137,6 +140,36 @@ private val primitiveOperations = setOf(
 class BirEmitter(internal val messageCollector: MessageCollector? = null, internal val irBuiltIns: IrBuiltIns? = null,
 	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
 	private val declarationModule: String? = null, private val compilerStdlibSource: Boolean = false) {
+
+	private val arrayOwners by lazy { irBuiltIns?.arrays.orEmpty().toSet() }
+
+	internal inner class ArrayOperator(private val owner: IrClass, private val write: Boolean) {
+		fun project(receiverType: IrType, receiver: BirExpression, args: List<BirExpression>,
+			paths: List<kotc.frontend.SelectedCallDeclarations.SelectedOwner>): BirExpression {
+			// A type-variable receiver can select an array member through its bound. Retain the selected
+			// Kotlin receiver application on the operand; the array node itself has no member signature.
+			val array = if (receiverType.classifierOrNull == owner.symbol) receiver
+				else BirCast(selectedMemberOwner(owner, receiverType, paths), receiver)
+			return if (write) BirArraySet(array, args[0], args[1]) else BirArrayGet(array, args.single())
+		}
+	}
+
+	// Classify the declaration already selected by FIR/IR, not the receiver's type.
+	// The IR built-in owner identities include the generic, primitive and unsigned arrays.
+	internal fun selectedArrayOperator(fn: IrSimpleFunction): ArrayOperator? {
+		if (!fn.isOperator || fn.isFakeOverride) return null
+		val owner = fn.parent as? IrClass ?: return null
+		if (owner.symbol !in arrayOwners) return null
+		val params = fn.parameters
+		if (params.firstOrNull()?.kind != IrParameterKind.DispatchReceiver ||
+			params.getOrNull(1)?.type?.classifierOrNull != irBuiltIns?.intClass ||
+			params.drop(1).any { it.kind != IrParameterKind.Regular }) return null
+		return when (fn.name.asString()) {
+			"get" -> if (params.size == 2) ArrayOperator(owner, write = false) else null
+			"set" -> if (params.size == 3 && fn.returnType.isUnit()) ArrayOperator(owner, write = true) else null
+			else -> null
+		}
+	}
 
 	internal val irOperations by lazy {
 		buildMap {
@@ -305,17 +338,19 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		return declarationId(fn)
 	}
 
-	internal fun primitiveOperation(fn: IrSimpleFunction, recv: BirExpression,
-		args: List<BirExpression>): BirPrimitiveOperation? {
+	internal fun selectPrimitiveOperation(fn: IrSimpleFunction): SelectedPrimitiveOperation? {
 		val owner = fn.parent as? IrClass ?: return null
 		// A metadata-only KLIB has no bodies. Use the same built-in operation
 		// contract for its selected primitive members and for the stdlib source.
 		if (!owner.defaultType.isPrimitiveType() || fn.isFakeOverride || fn.isExternal ||
 			fn.modality == Modality.ABSTRACT || fn.name.asString() !in primitiveOperations ||
 			!isStdlibCallable(fn)) return null
-		return BirPrimitiveOperation(fn.name.asString(), birType(owner.defaultType), recv, args,
-			overloadSignature(fn), birType(fn.returnType))
+		return SelectedPrimitiveOperation(fn.name.asString(), TypeNode.Fn(
+			false, birType(fn.returnType), overloadSignature(fn), recv = birType(owner.defaultType)))
 	}
+
+	internal fun primitiveOperation(fn: IrSimpleFunction, recv: BirExpression, args: List<BirExpression>): BirPrimitiveOperation? =
+		selectPrimitiveOperation(fn)?.invoke(recv, args)
 
 	private fun computeDeclarationId(
 		fn: org.jetbrains.kotlin.ir.declarations.IrFunction,

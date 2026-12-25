@@ -1,5 +1,6 @@
 package kotc.backend
 
+import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import kotc.bir.*
 import org.jetbrains.kotlin.backend.common.collectTailRecursionCalls
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -40,6 +41,7 @@ import org.jetbrains.kotlin.ir.declarations.IrEnumEntry
 import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
 import org.jetbrains.kotlin.ir.expressions.IrGetField
 import org.jetbrains.kotlin.ir.expressions.IrGetObjectValue
+import org.jetbrains.kotlin.ir.expressions.IrGetValue
 import org.jetbrains.kotlin.ir.expressions.IrInstanceInitializerCall
 import org.jetbrains.kotlin.ir.expressions.IrSetField
 import org.jetbrains.kotlin.ir.expressions.IrSetValue
@@ -3083,6 +3085,69 @@ internal fun BirEmitter.isMetadataRepresentableDefault(p: org.jetbrains.kotlin.i
 internal fun BirEmitter.carriesKotlinDefault(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 	fn.parameters.any { it.kind == IrParameterKind.Regular && it.defaultValue != null }
 
+private fun readsDefaultInput(read: IrGetValue, function: IrFunction, parameter: IrValueParameter): Boolean =
+	function.parameters.takeWhile { it !== parameter }.any { it.symbol == read.symbol }
+		|| (function.parent as? IrClass)?.thisReceiver?.symbol == read.symbol
+
+/** A closed composition of public calls can use the caller's ordinary operand plan. In particular, the
+ *  application selected by an earlier argument is not erased by giving it a separate evaluator signature. */
+private fun BirEmitter.publicDefaultComposition(
+	expression: IrExpression, function: IrFunction, parameter: IrValueParameter,
+): Boolean {
+	val visitingBounds = mutableSetOf<IrTypeParameter>()
+	fun publicType(type: IrType): Boolean {
+		val simple = type as? IrSimpleType ?: return false
+		val accessible = when (val classifier = simple.classifier.owner) {
+			is IrClass -> publiclyAccessible(classifier)
+			is IrTypeParameter -> if (!visitingBounds.add(classifier)) true else {
+				try { classifier.superTypes.all(::publicType) } finally { visitingBounds.remove(classifier) }
+			}
+			else -> false
+		}
+		return accessible && simple.arguments.all { it !is IrTypeProjection || publicType(it.type) }
+	}
+	fun publicExpression(value: IrExpression): Boolean {
+		if (!publicType(value.type)) return false
+		val target = when (value) {
+			is IrConst -> return true
+			is IrGetValue -> return readsDefaultInput(value, function, parameter)
+			is IrTypeOperatorCall -> return (value.operator == IrTypeOperator.IMPLICIT_CAST || value.operator == IrTypeOperator.IMPLICIT_NOTNULL)
+				&& publicType(value.typeOperand) && publicExpression(value.argument)
+			is IrCall -> {
+				if (value.superQualifierSymbol != null) return false
+				callableDeclaration(selectedCallTarget(value).declaration)
+			}
+			is IrConstructorCall -> value.symbol.owner
+			else -> return false
+		}
+		val call = value as IrFunctionAccessExpression
+		return publiclyAccessible(target) && !target.isInline && (target as? IrSimpleFunction)?.isSuspend != true
+			&& (!target.origin.isSynthetic || clrExternalOwnerType(target) != null)
+			&& publicType(target.returnType) && target.parameters.all { publicType(it.type) }
+			&& call.typeArguments.all { it != null && publicType(it) }
+			&& call.arguments.all { it != null && publicExpression(it) }
+	}
+	return publicExpression(expression)
+}
+
+/** Executable defaults on callable declarations own their implementation just like ordinary callable bodies.
+ * Inline defaults still need their call-site bindings; attribute defaults are typed declaration constants. */
+internal fun BirEmitter.declarationOwnedDefault(parameter: IrValueParameter): Boolean {
+	val expression = parameter.defaultValue?.expression ?: return false
+	if (expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || isMetadataRepresentableDefault(parameter)) return false
+	val function = parameter.parent as IrFunction
+	if (function.isInline || !isPublicSurface(function)) return false
+	val owner = function.parent
+	if (owner is IrClass && (owner.kind == ClassKind.ANNOTATION_CLASS || function is IrConstructor && owner.kind == ClassKind.ENUM_CLASS)) return false
+	if (expression is IrGetValue && readsDefaultInput(expression, function, parameter)) return false
+	var lexical = owner
+	while (lexical is IrClass) {
+		if (!isPublicSurface(lexical)) return false
+		lexical = lexical.parent
+	}
+	return lexical is IrFile && !publicDefaultComposition(expression, function, parameter)
+}
+
 /** The SYNTHETIC `copy` of a data class — the one whose source defaults are `this.<field>` by construction.
  *  Name + `isData` parent is NOT enough: only the generated SIGNATURE is reserved, so a data class may also declare a
  *  differently-signed `copy` OVERLOAD of its own (`data class D(val x: Int) { fun copy(tag: String, z: Int = x * 2) }`
@@ -3224,7 +3289,7 @@ internal fun BirEmitter.sourceParameters(params: List<IrValueParameter>, ownerFn
 			val defaultBir = if (emitKotlinDefault) it.defaultValue?.expression?.let { def ->
 				// BIR of the default (real IR — the callee's own build), CLOSED for cross-module splice.
 				val bir = defaultCarrierBir(def, ownerFn is IrSimpleFunction && isDataClassCopy(ownerFn))
-				BirDefaultBody(valueIdx + extOffset, bir)
+				BirDefaultBody(valueIdx + extOffset, bir, declarationOwned = true.takeIf { _ -> declarationOwnedDefault(it) })
 			} else null
 			val ctxFn = ctxFnCountFor(it).takeIf { count -> count > 0 }
 			localBinding(it).parameter(birValueParameterType(it), mods = modifiers, defaultValue = default,

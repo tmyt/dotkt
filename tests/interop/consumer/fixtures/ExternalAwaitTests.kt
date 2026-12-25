@@ -91,6 +91,8 @@ class ExternalAwaitTests {
         assertEquals("resumed!", completeExternalAwait({ text.Complete("resumed") }) { text.await() + "!" })
         val pending = Operation<Int>(0, false)
         val bound: suspend () -> Int = pending::await
+        check(bound is kotlin.reflect.KFunction<*> && bound.name == "await")
+        check(mutableListOf(bound).remove(pending::await))
         assertEquals(41, completeExternalAwait({ pending.Complete(41) }, bound))
         val other = Operation<String>("unused", false)
         val unbound: suspend (Operation<String>) -> String = Operation<String>::await

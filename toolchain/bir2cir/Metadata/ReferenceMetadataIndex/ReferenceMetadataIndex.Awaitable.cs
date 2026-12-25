@@ -145,6 +145,16 @@ partial class ReferenceMetadataIndex
     MethodInfo SelectedAwaitMethod(AwaitSlot slot) =>
         ClrDeclarationMatching.DeclaredForNativeKey(this, ResolveSelectedType(slot.Owner), slot.MethodKey);
 
+    internal IEnumerable<MethodInfo> AwaitReferenceMethods(AwaitProtocol selection)
+    {
+        var plan = BindAwaitProtocol(selection);
+        IEnumerable<MethodInfo> Chain(AwaitPlan.Chain chain) =>
+            new[] { chain.GetAwaiter, chain.IsCompleted, chain.OnCompleted, chain.GetResult }.Select(SelectedAwaitMethod);
+        return plan.ConfigureAwait is { } configure
+            ? Chain(plan.Direct).Append(SelectedAwaitMethod(configure)).Concat(Chain(plan.Configured))
+            : Chain(plan.Direct);
+    }
+
     static Type ExtensionReceiverDefinition(MethodInfo extension)
     {
         var parameters = extension.GetParameters();

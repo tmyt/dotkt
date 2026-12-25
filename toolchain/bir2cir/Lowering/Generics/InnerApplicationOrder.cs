@@ -93,4 +93,17 @@ sealed class InnerApplicationOrder
         var enclosing = DeclarationArguments(owner with { Args = arguments.Skip(ownCount).ToArray() });
         return enclosing.Concat(arguments.Take(ownCount)).ToArray();
     }
+
+    // An open source use is authored from the declaration's binder order.
+    // Invert the same nesting permutation used by all source applications.
+    internal TypeNode[] SemanticArguments(TypeNode.Fqn declaration)
+    {
+        if (declaration.Args is not { Length: > 0 } arguments) return declaration.Args;
+        var positions = Enumerable.Range(0, arguments.Length).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+        var ordered = DeclarationArguments(declaration with { Args = positions });
+        if (ReferenceEquals(positions, ordered)) return arguments;
+        var source = new TypeNode[arguments.Length];
+        for (var index = 0; index < ordered.Length; index++) source[((TypeNode.Tv)ordered[index]).I] = arguments[index];
+        return source;
+    }
 }

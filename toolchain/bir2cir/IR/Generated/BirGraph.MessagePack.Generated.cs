@@ -9560,6 +9560,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         ulong seen = 0;
         OptionalField<int> field0 = default;
         OptionalField<IBirExpression> field1 = default;
+        OptionalField<bool> field2 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -9572,6 +9573,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader, bindings));
                     break;
+                case "declarationOwned":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -9580,6 +9585,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         {
             Index = field0,
             Body = field1,
+            DeclarationOwned = field2,
         };
     }
 
@@ -9587,7 +9593,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirDefaultBody(ref MessagePackWriter writer, BirDefaultBody value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Index.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Index.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.DeclarationOwned.IsPresent ? 1 : 0));
         if (value.Index.IsPresent)
         {
             writer.Write("index");
@@ -9604,6 +9610,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteBirExpression(ref writer, value.Body.Value, depth + 1, bindings);
+            }
+        }
+        if (value.DeclarationOwned.IsPresent)
+        {
+            writer.Write("declarationOwned");
+            if (value.DeclarationOwned.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.DeclarationOwned.Value);
             }
         }
     }
@@ -23396,6 +23411,349 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         }
     }
 
+    internal BirCallableReference ReadBirCallableReference(ref MessagePackReader reader) => ReadBirCallableReference(ref reader, new BirLocalBindings.Reader());
+    BirCallableReference ReadBirCallableReference(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<string> field1 = default;
+        OptionalField<BirCallableReferenceTarget> field2 = default;
+        OptionalField<BirCallableReferenceBinding[]> field3 = default;
+        OptionalField<bool> field4 = default;
+        OptionalField<IBirExpression> field5 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "k": Seen(ref seen, 1UL << 6); if (IrMessagePack.ReadString(ref reader) != "callableReference") throw new FormatException(); break;
+                case "funcType":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "sourceName":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "target":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<BirCallableReferenceTarget>.Null : OptionalField<BirCallableReferenceTarget>.Of(ReadBirCallableReferenceTarget(ref reader, bindings));
+                    break;
+                case "bound":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<BirCallableReferenceBinding[]>.Null : OptionalField<BirCallableReferenceBinding[]>.Of(ReadArray<BirCallableReferenceBinding>(ref reader, (ref MessagePackReader reader) => ReadBirCallableReferenceBinding(ref reader, bindings)));
+                    break;
+                case "hasLexicalCaptures":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "invocation":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader, bindings));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirCallableReference
+        {
+            FuncType = field0,
+            SourceName = field1,
+            Target = field2,
+            Bound = field3,
+            HasLexicalCaptures = field4,
+            Invocation = field5,
+        };
+    }
+
+    internal void WriteBirCallableReference(ref MessagePackWriter writer, BirCallableReference value, int depth) => WriteBirCallableReference(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirCallableReference(ref MessagePackWriter writer, BirCallableReference value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Target.IsPresent ? 1 : 0) + (value.Bound.IsPresent ? 1 : 0) + (value.HasLexicalCaptures.IsPresent ? 1 : 0) + (value.Invocation.IsPresent ? 1 : 0));
+        writer.Write("k");
+        writer.Write("callableReference");
+        if (value.FuncType.IsPresent)
+        {
+            writer.Write("funcType");
+            if (value.FuncType.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.FuncType.Value, depth + 1);
+            }
+        }
+        if (value.SourceName.IsPresent)
+        {
+            writer.Write("sourceName");
+            if (value.SourceName.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.SourceName.Value);
+            }
+        }
+        if (value.Target.IsPresent)
+        {
+            writer.Write("target");
+            if (value.Target.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirCallableReferenceTarget(ref writer, value.Target.Value, depth + 1, bindings);
+            }
+        }
+        if (value.Bound.IsPresent)
+        {
+            writer.Write("bound");
+            if (value.Bound.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Bound.Value.Length);
+                foreach (var item0 in value.Bound.Value)
+                {
+                    WriteBirCallableReferenceBinding(ref writer, item0, depth + 1 + 1, bindings);
+                }
+            }
+        }
+        if (value.HasLexicalCaptures.IsPresent)
+        {
+            writer.Write("hasLexicalCaptures");
+            if (value.HasLexicalCaptures.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.HasLexicalCaptures.Value);
+            }
+        }
+        if (value.Invocation.IsPresent)
+        {
+            writer.Write("invocation");
+            if (value.Invocation.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirExpression(ref writer, value.Invocation.Value, depth + 1, bindings);
+            }
+        }
+    }
+
+    internal BirCallableReferenceTarget ReadBirCallableReferenceTarget(ref MessagePackReader reader) => ReadBirCallableReferenceTarget(ref reader, new BirLocalBindings.Reader());
+    BirCallableReferenceTarget ReadBirCallableReferenceTarget(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<string> field1 = default;
+        OptionalField<string> field2 = default;
+        OptionalField<string> field3 = default;
+        OptionalField<BirExternalMemberBinding> field4 = default;
+        OptionalField<string> field5 = default;
+        OptionalField<TypeNode> field6 = default;
+        OptionalField<TypeNode[]> field7 = default;
+        OptionalField<SourceDeclarationType> field8 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "kind":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "declarationId":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
+                    break;
+                case "nativeKey":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "operationRole":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "externalMember":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<BirExternalMemberBinding>.Null : OptionalField<BirExternalMemberBinding>.Of(ReadBirExternalMemberBinding(ref reader, bindings));
+                    break;
+                case "awaitProtocol":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "owner":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "typeArgs":
+                    Seen(ref seen, 1UL << 7);
+                    field7 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    break;
+                case "declarationOwner":
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirCallableReferenceTarget
+        {
+            Kind = field0,
+            DeclarationId = field1,
+            NativeKey = field2,
+            OperationRole = field3,
+            ExternalMember = field4,
+            AwaitProtocol = field5,
+            Owner = field6,
+            TypeArgs = field7,
+            DeclarationOwner = field8,
+        };
+    }
+
+    internal void WriteBirCallableReferenceTarget(ref MessagePackWriter writer, BirCallableReferenceTarget value, int depth) => WriteBirCallableReferenceTarget(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirCallableReferenceTarget(ref MessagePackWriter writer, BirCallableReferenceTarget value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeKey.IsPresent ? 1 : 0) + (value.OperationRole.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DeclarationOwner.IsPresent ? 1 : 0));
+        if (value.Kind.IsPresent)
+        {
+            writer.Write("kind");
+            if (value.Kind.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.Kind.Value);
+            }
+        }
+        if (value.DeclarationId.IsPresent)
+        {
+            writer.Write("declarationId");
+            if (value.DeclarationId.IsNull) writer.WriteNil();
+            else
+            {
+                WriteDefinition(ref writer, value.DeclarationId.Value);
+            }
+        }
+        if (value.NativeKey.IsPresent)
+        {
+            writer.Write("nativeKey");
+            if (value.NativeKey.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.NativeKey.Value);
+            }
+        }
+        if (value.OperationRole.IsPresent)
+        {
+            writer.Write("operationRole");
+            if (value.OperationRole.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.OperationRole.Value);
+            }
+        }
+        if (value.ExternalMember.IsPresent)
+        {
+            writer.Write("externalMember");
+            if (value.ExternalMember.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirExternalMemberBinding(ref writer, value.ExternalMember.Value, depth + 1, bindings);
+            }
+        }
+        if (value.AwaitProtocol.IsPresent)
+        {
+            writer.Write("awaitProtocol");
+            if (value.AwaitProtocol.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.AwaitProtocol.Value);
+            }
+        }
+        if (value.Owner.IsPresent)
+        {
+            writer.Write("owner");
+            if (value.Owner.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.Owner.Value, depth + 1);
+            }
+        }
+        if (value.TypeArgs.IsPresent)
+        {
+            writer.Write("typeArgs");
+            if (value.TypeArgs.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.TypeArgs.Value.Length);
+                foreach (var item0 in value.TypeArgs.Value)
+                {
+                    CirMessagePack.WriteType(ref writer, item0, depth + 1 + 1);
+                }
+            }
+        }
+        if (value.DeclarationOwner.IsPresent)
+        {
+            writer.Write("declarationOwner");
+            if (value.DeclarationOwner.IsNull) writer.WriteNil();
+            else
+            {
+                TLayout.WriteRecord(ref writer, value.DeclarationOwner.Value.FrozenText, depth + 1);
+            }
+        }
+    }
+
+    internal BirCallableReferenceBinding ReadBirCallableReferenceBinding(ref MessagePackReader reader) => ReadBirCallableReferenceBinding(ref reader, new BirLocalBindings.Reader());
+    BirCallableReferenceBinding ReadBirCallableReferenceBinding(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<int> field0 = default;
+        OptionalField<IBirExpression> field1 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "position":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "value":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader, bindings));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirCallableReferenceBinding
+        {
+            Position = field0,
+            Value = field1,
+        };
+    }
+
+    internal void WriteBirCallableReferenceBinding(ref MessagePackWriter writer, BirCallableReferenceBinding value, int depth) => WriteBirCallableReferenceBinding(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirCallableReferenceBinding(ref MessagePackWriter writer, BirCallableReferenceBinding value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Position.IsPresent ? 1 : 0) + (value.Value.IsPresent ? 1 : 0));
+        if (value.Position.IsPresent)
+        {
+            writer.Write("position");
+            if (value.Position.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.Position.Value);
+            }
+        }
+        if (value.Value.IsPresent)
+        {
+            writer.Write("value");
+            if (value.Value.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirExpression(ref writer, value.Value.Value, depth + 1, bindings);
+            }
+        }
+    }
+
     internal BirValueBlock ReadBirValueBlock(ref MessagePackReader reader) => ReadBirValueBlock(ref reader, new BirLocalBindings.Reader());
     BirValueBlock ReadBirValueBlock(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
     {
@@ -26787,11 +27145,12 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<MemberRefNode> field1 = default;
         OptionalField<TypeNode> field2 = default;
         OptionalField<int> field3 = default;
+        OptionalField<BirCallableReferenceTarget> field4 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 4); if (IrMessagePack.ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 5); if (IrMessagePack.ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.ReadMessagePack(ref reader));
@@ -26808,6 +27167,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
+                case "pendingCallableTarget":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TryReadNil() ? OptionalField<BirCallableReferenceTarget>.Null : OptionalField<BirCallableReferenceTarget>.Of(ReadBirCallableReferenceTarget(ref reader, bindings));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -26818,6 +27181,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             FromHandleRef = field1,
             Ret = field2,
             LocalMethodDefinitionSlot = field3,
+            PendingCallableTarget = field4,
         };
     }
 
@@ -26825,7 +27189,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirMethodDefinition(ref MessagePackWriter writer, BirMethodDefinition value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.PendingCallableTarget.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("methodDefinition");
         if (value.MemberRef.IsPresent)
@@ -26862,6 +27226,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 writer.Write(value.LocalMethodDefinitionSlot.Value);
+            }
+        }
+        if (value.PendingCallableTarget.IsPresent)
+        {
+            writer.Write("pendingCallableTarget");
+            if (value.PendingCallableTarget.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirCallableReferenceTarget(ref writer, value.PendingCallableTarget.Value, depth + 1, bindings);
             }
         }
     }
@@ -32050,11 +32423,12 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<MemberRefNode> field3 = default;
         OptionalField<TypeNode> field4 = default;
         OptionalField<string> field5 = default;
+        OptionalField<BirCallableReferenceTarget> field6 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 6); if (IrMessagePack.ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 7); if (IrMessagePack.ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
                 case "owner":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
@@ -32079,6 +32453,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
+                case "pendingCallableTarget":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<BirCallableReferenceTarget>.Null : OptionalField<BirCallableReferenceTarget>.Of(ReadBirCallableReferenceTarget(ref reader, bindings));
+                    break;
                 default: throw new FormatException();
             }
         }
@@ -32091,6 +32469,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             FromHandleRef = field3,
             Ret = field4,
             ConstructorDeclarationId = field5,
+            PendingCallableTarget = field6,
         };
     }
 
@@ -32098,7 +32477,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirConstructorDefinition(ref MessagePackWriter writer, BirConstructorDefinition value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Owner.IsPresent ? 1 : 0) + (value.LocalCtorIndex.IsPresent ? 1 : 0) + (value.MemberRef.IsPresent ? 1 : 0) + (value.FromHandleRef.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.ConstructorDeclarationId.IsPresent ? 1 : 0) + (value.PendingCallableTarget.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("constructorDefinition");
         if (value.Owner.IsPresent)
@@ -32153,6 +32532,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteDefinition(ref writer, value.ConstructorDeclarationId.Value);
+            }
+        }
+        if (value.PendingCallableTarget.IsPresent)
+        {
+            writer.Write("pendingCallableTarget");
+            if (value.PendingCallableTarget.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirCallableReferenceTarget(ref writer, value.PendingCallableTarget.Value, depth + 1, bindings);
             }
         }
     }
@@ -33093,6 +33481,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         "defaultArgReceiver" => ReadBirDefaultReceiver(ref reader, bindings),
         "bindRef" => ReadBirBindingReference(ref reader, bindings),
         "localFunRef" => ReadBirLocalFunctionReference(ref reader, bindings),
+        "callableReference" => ReadBirCallableReference(ref reader, bindings),
         "valueBlock" => ReadBirValueBlock(ref reader, bindings),
         "new" => ReadBirNew(ref reader, bindings),
         "throw" => ReadBirThrow(ref reader, bindings),
@@ -33223,6 +33612,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             case BirDefaultReceiver node: WriteBirDefaultReceiver(ref writer, node, depth, bindings); break;
             case BirBindingReference node: WriteBirBindingReference(ref writer, node, depth, bindings); break;
             case BirLocalFunctionReference node: WriteBirLocalFunctionReference(ref writer, node, depth, bindings); break;
+            case BirCallableReference node: WriteBirCallableReference(ref writer, node, depth, bindings); break;
             case BirValueBlock node: WriteBirValueBlock(ref writer, node, depth, bindings); break;
             case BirNew node: WriteBirNew(ref writer, node, depth, bindings); break;
             case BirThrow node: WriteBirThrow(ref writer, node, depth, bindings); break;

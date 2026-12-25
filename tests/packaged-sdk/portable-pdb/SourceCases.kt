@@ -49,4 +49,4 @@ private fun readNumber() = 21
 private fun makePair() = Pair(20, 2)
 private fun nullableString(): String? = "value"
 
-fun supplied(value: Int = run { val declared = readNumber(); if (declared > 0) 42 else 0 }): Int = value
+inline fun supplied(value: Int = run { val declared = "21".toInt(); if (declared > 0) 42 else 0 }): Int = value

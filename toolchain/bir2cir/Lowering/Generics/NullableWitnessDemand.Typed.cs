@@ -8,11 +8,11 @@ using DotKt.Cir;
 sealed partial class NullableWitnessDemand
 {
     internal static NullableWitnessDemand Collect(IReadOnlyList<BirFileDeclaration> sources, ReferenceMetadataIndex references,
-        ReflectedDeclarationParameters declarationsOfParameters = null)
+        ReflectedDeclarationParameters declarationsOfParameters = null, DefaultArgSplice.LocalDefaults defaults = null)
     {
         var declarations = new TypedInlineBirIndex(sources);
         var roots = references == null ? sources.ToArray()
-            : sources.Select(source => DefaultArgSplice.CreateDemandView(source, references, declarations)).ToArray();
+            : sources.Select(source => DefaultArgSplice.CreateDemandView(source, references, declarations, defaults)).ToArray();
         var methods = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(TypedOwners))
             foreach (var method in TypedMethods(owner))

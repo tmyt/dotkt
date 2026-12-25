@@ -153,6 +153,15 @@ static partial class ClrMemberResolution
                 token.LocalCtorIndex = SelectedLocalConstructorIndex(definition, token.ConstructorDeclarationId.Value, token.LocalCtorIndex).Value;
                 token.ConstructorDeclarationId = default;
             }
+            if (node is BirConstructorDefinition { PendingCallableTarget.HasValue: true } constructorToken
+                && constructorToken.PendingCallableTarget.Value is { Kind.Value: "kotlinConstructor" } target
+                && CallableReferenceLowering.DeclaringOwner(target) is TypeNode.Fqn { DeclarationAssembly: null } declarationOwner
+                && definitions.TryGetValue(declarationOwner.Name, out var selected))
+            {
+                constructorToken.Owner = new TypeNode.Fqn(selected.Name.Value);
+                constructorToken.LocalCtorIndex = SelectedLocalConstructorIndex(selected, target.DeclarationId.Value);
+                constructorToken.PendingCallableTarget = default;
+            }
         }
         foreach (var root in roots) Walk(root);
     }

@@ -468,7 +468,7 @@ internal fun BirEmitter.argElemNullable(at: IrType): TypeNode = birType(at)
 internal fun BirEmitter.constant(c: IrConst): kotc.bir.BirConstant =
 	kotc.bir.BirConstant(birType(c.type), kotc.bir.BirLiteral.fromValue(c.value))
 
-/** True if `t` is an array kotc emits array intrinsics (arrayGet/arraySet/arrayLen/forArray) for: a reference
+/** True if `t` is an array kotc emits array initialization, length or iteration intrinsics for: a reference
  *  `Array<T>`, a signed primitive array, or an unsigned specialized array (`UByteArray`/…, #76 — native like
  *  signed, in ALL builds). Array-ness is read from the IR type system
  *  (`isBoxedArray`/`isPrimitiveArray`/`isUnsignedArray`), NOT a kotlin.* FQN table. */

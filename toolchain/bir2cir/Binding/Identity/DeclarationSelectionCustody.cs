@@ -236,6 +236,28 @@ static partial class DeclarationSelectionCustody
                     Require("function reference", reference.CalleeOwner.OrDefault(), reference.Method.OrDefault(),
                         reference.DeclarationId.HasValue || reference.MemberRef.HasValue || LocalCarrier(node));
                     break;
+                case BirCallableReference reference:
+                    var target = reference.Target.OrDefault();
+                    var targetOwner = target?.Owner.OrDefault();
+                    var selected = target?.Kind.OrDefault() switch {
+                        "kotlinMethod" or "kotlinStaticMethod" or "local" => target.DeclarationId.OrDefault() is { Length: > 0 },
+                        "kotlinConstructor" => target.DeclarationId.OrDefault() is { Length: > 0 }
+                            && targetOwner is TypeNode.Fqn,
+                        "nativeMethod" or "nativeConstructor" => target.NativeKey.OrDefault() is { Length: > 0 }
+                            && targetOwner is TypeNode.Fqn { Assembly: not null },
+                        "functionInvoke" => targetOwner is TypeNode.Fn,
+                        "flagsOperation" => targetOwner is TypeNode.Fqn { Assembly: not null }
+                            && target.OperationRole.OrDefault() is { Length: > 0 },
+                        "enumOperation" => targetOwner is TypeNode.Fqn && target.OperationRole.OrDefault() is { Length: > 0 },
+                        "primitiveOperation" => targetOwner is TypeNode.Fn { Recv: not null }
+                            && target.OperationRole.OrDefault() is { Length: > 0 },
+                        "iterator" => targetOwner is TypeNode.Fqn { Assembly: not null }
+                            && target.ExternalMember.OrDefault()?.IteratorProtocol.OrDefault() is { Length: > 0 },
+                        "await" => target.AwaitProtocol.OrDefault() is { Length: > 0 },
+                        _ => false,
+                    };
+                    if (!selected) throw new InvalidOperationException($"bir2cir: {path}: callable reference has no selected target");
+                    break;
                 case BirNewBoundDelegate reference:
                     RequireCall("bound function reference", reference.CalleeOwner.OrDefault() ?? reference.OwnerType.OrDefault(),
                         reference.Method.OrDefault(), 0,

@@ -23,6 +23,33 @@ class FunctionValueThroughGenericTests {
         check(call(lookup(mapOf("a" to next), "a")) == 2 && call(listOf(next, skip).getOrNull(1)) == 3)
         check(functionRoot<Int>(next) === next && boundedFunctionRoot(next) === next)
         check(nullableFunctionRoot(null) == null && nullableFunctionRoot(next) === next)
+        checkCallableReferencesAcrossAssemblies()
+    }
+
+    private fun checkCallableReferencesAcrossAssemblies() {
+        val receiver = ReferenceReceiver(3)
+        val imported = receiver.referenceFromProducer()
+        val inline = receiver.inlineReferenceFromProducer()
+        val local: () -> Unit = receiver::update
+        val other: () -> Unit = ReferenceReceiver(5)::update
+        val callbacks = mutableListOf(imported, inline)
+        check(!callbacks.remove(other) && callbacks.remove(local) && callbacks.remove(local))
+        val reflected: Any = imported
+        check(reflected is kotlin.reflect.KFunction<*> && reflected.name == "update")
+        check(imported == local && imported.hashCode() == local.hashCode())
+        imported()
+        inline()
+        check(receiver.count == 6)
+
+        val items: Iterable<String> = listOf("one")
+        val importedIterator = items.iteratorFromProducer()
+        check(importedIterator().next() == "one")
+        check(mutableListOf(importedIterator).remove(items::iterator))
+
+        val first = List<String>::indexOf
+        val last = List<String>::lastIndexOf
+        check(!mutableListOf(first).remove(last))
+        check(first(listOf("x", "x"), "x") == 0 && last(listOf("x", "x"), "x") == 1)
     }
 
     @TestAttribute
