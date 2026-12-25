@@ -5,11 +5,13 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-Allowed `@ClrName` on open and abstract Kotlin slot declarations, including
-interface methods and accessors, while preserving override dispatch (#2778).
+Callable references to private nested types now retain their enclosing
+class's access when adapted to functions (#2722).
 
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
+
+Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
@@ -20,6 +22,9 @@ Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
 Fixed captures of exception variables in suspending catch handlers (#2738).
+
+SAM conversions in local classes now preserve distinct enclosing receivers
+when the callback uses more than one `this` (#2831).
 
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
@@ -35,11 +40,17 @@ including the indexer on `AbstractList<T?>` (#2720).
 
 Fixed indexed compound assignment on stack buffers (#2744).
 
+Fixed receiver binding for anonymous extension functions used to implement
+Kotlin fun interfaces (#2834).
+
 Callable references to local functions now retain outer values used by
 the target and its omitted default arguments (#2737).
 
 Fixed nested suspend lambdas capturing a later generic argument or both
 class and method type parameters across inline wrappers (#2742, #2668).
+
+Allowed `@ClrName` on open and abstract Kotlin slot declarations, including
+interface methods and accessors, while preserving override dispatch (#2778).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
