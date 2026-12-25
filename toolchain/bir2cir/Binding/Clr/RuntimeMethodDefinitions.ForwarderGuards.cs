@@ -20,7 +20,7 @@ static partial class RuntimeMethodDefinitions
             var self = new TypeNode.Fqn(owner.Name.Value) { LocalDefinition = true };
             foreach (var method in owner.Methods.OrEmpty())
                 if (method.Generated.OrDefault() && !method.Static.OrDefault() &&
-                    method.ClrInterfaceImpls.OrEmpty().Any(slot => slot.MemberRef.HasValue))
+                    method.ClrInterfaceImpls.OrEmpty().Any(HasSelectedDeclaration))
                     foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement);
 
             void Walk(BirGraphValue node) => node.VisitChildSlots(child =>
@@ -53,6 +53,9 @@ static partial class RuntimeMethodDefinitions
             });
         }
     }
+
+    static bool HasSelectedDeclaration(BirMethodImpl slot) =>
+        slot.MemberRef.HasValue || slot.LocalMethodDefinition != null;
 
     static bool ProvesDirectForwarder(BirClassDefinition owner, ForwarderGuard proof, ReferenceMetadataIndex refs)
     {

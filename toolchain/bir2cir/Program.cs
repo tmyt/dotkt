@@ -205,6 +205,7 @@ public static class Bir2Cir
                 ProjectedCallableEntries.SelectedSlotRetirementSelfTest();
                 ClrMemberResolution.SelfTestTypedBaseConstructors();
                 ClrMemberResolution.TypedExactCallSelfTest();
+                RuntimeMethodDefinitions.ForwarderGuardSelfTest();
                 ClrMemberResolution.DeclarationBindingsSelfTest();
                 ClrMemberResolution.SourceDescriptorSelfTest();
                 ClrMemberResolution.SourceLocalDelegateTargetsSelfTest();

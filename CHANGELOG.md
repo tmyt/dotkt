@@ -17,7 +17,8 @@ Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
 List indexing and insertion can skip the delegate comparison when the exact
-receiver type owns the selected CLR interface forwarder (#2781).
+receiver type directly implements the selected closed interface and owns its
+forwarder (#2781).
 
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
