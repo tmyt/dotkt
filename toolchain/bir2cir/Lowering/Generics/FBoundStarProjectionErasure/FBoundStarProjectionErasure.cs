@@ -689,7 +689,7 @@ static partial class FBoundStarProjectionErasure
         var localClrAliases = context.LocalClrAliases;
         TypeNode[] Arguments(TypeNode.Fqn application)
         {
-            var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(application);
+            var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(context.NativeArgumentOwner(application));
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,

@@ -114,6 +114,13 @@ static partial class FBoundStarProjectionErasure
             Values.IsBindingAlias(owner) || owner.DeclarationAssembly == null
                 && (aliases ?? LocalClrAliases)?.ContainsKey(owner.Name) == true;
 
+        // A compiler intrinsic can have the platform argument layout without
+        // participating in foreign declaration or star-projection admission.
+        internal TypeNode.Fqn NativeArgumentOwner(TypeNode.Fqn owner) =>
+            owner != null && BirTypeLowering.ClrGenericIntrinsicMetadataName(owner) is { } intrinsic
+                && References.PlatformTypeOrNull(intrinsic) is { } selected
+                ? References.ScopedTypeNode(selected, owner.Args) : owner;
+
         // Imported native owners consume exact CLR arguments. An alias to
         // such an owner keeps array shape but owns its Kotlin element storage.
         internal (bool NativeOwner, bool ExactArguments) NativeArgumentLayout(TypeNode.Fqn owner)

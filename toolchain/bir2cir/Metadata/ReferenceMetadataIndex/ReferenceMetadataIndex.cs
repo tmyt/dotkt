@@ -1608,8 +1608,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal Type PhysicalOwnerDefinition(TypeNode.Fqn owner)
     {
         if (owner == null) return null;
-        if (BirTypeLowering.ClrGenericIntrinsicMetadataName(owner) is { } intrinsic)
-            return PlatformTypeOrNull(intrinsic);
         if (DeclaredClrAlias(owner, out var arity) is { } binding)
             return AliasApplicationDefinition(owner.Name, binding, arity, AliasTargetArguments(owner).Length);
         // A local declaration is its own physical head, also while the stdlib compiles against its reference twin.
@@ -1743,8 +1741,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (source.KotlinAssembly != null) return null;
         if (source.Assembly != null) return ResolveSelectedType(source);
-        var definition = BirTypeLowering.ClrGenericIntrinsicMetadataName(source) is { } intrinsic
-            ? PlatformTypeOrNull(intrinsic) : DefinitionOf(source);
+        var definition = DefinitionOf(source);
         return definition != null && IsPlatformAssembly(definition.Assembly.GetName().Name) ? definition : null;
     }
 

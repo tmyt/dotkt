@@ -491,10 +491,11 @@ static partial class FBoundStarProjectionErasure
                         layout == ArrayWitnessDemand.Value ? ArrayWitnessDemand.Shape : layout);
                     break;
                 case TypeNode.Fqn { Args.Length: > 0 } head:
-                    var logicalHead = semantic as TypeNode.Fqn;
-                    var sameOwner = logicalHead != null && (head == logicalHead ||
-                        refs.PhysicalOwnerDefinition(logicalHead) is { } definition && refs.PhysicalOwnerDefinition(head) == definition);
-                    var (native, exact) = projection.NativeArgumentLayout(sameOwner ? logicalHead : head);
+                    var physicalHead = projection.NativeArgumentOwner(head);
+                    var logicalHead = projection.NativeArgumentOwner(semantic as TypeNode.Fqn);
+                    var sameOwner = logicalHead != null && (physicalHead == logicalHead ||
+                        refs.PhysicalOwnerDefinition(logicalHead) is { } definition && refs.PhysicalOwnerDefinition(physicalHead) == definition);
+                    var (native, exact) = projection.NativeArgumentLayout(sameOwner ? logicalHead : physicalHead);
                     var logicalArgs = !sameOwner ? null : native && !exact
                         ? refs.AliasTargetArguments(logicalHead) : logicalHead.Args;
                     var logicalFrame = sameOwner && !native ? projection.ClassApplicationLayout(logicalHead) : null;
@@ -502,7 +503,7 @@ static partial class FBoundStarProjectionErasure
                         : layout == ArrayWitnessDemand.Value ? ArrayWitnessDemand.Value : ArrayWitnessDemand.Shape;
                     for (var i = 0; i < head.Args.Length; i++)
                     {
-                        var sign = native ? refs.PhysicalOwnerTypeParameterVariance(head, head.Args.Length, i) switch {
+                        var sign = native ? refs.PhysicalOwnerTypeParameterVariance(physicalHead, head.Args.Length, i) switch {
                             "out" => direction, "in" => -direction, _ => 0
                         } : layout == ArrayWitnessDemand.Value ? direction : 0;
                         var sourceIndex = logicalFrame?.PhysicalArity == head.Args.Length && logicalFrame.SourceArity == logicalArgs?.Length
