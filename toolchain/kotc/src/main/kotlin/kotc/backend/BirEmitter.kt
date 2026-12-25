@@ -579,10 +579,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// OWN (unregistered) symbol; a non-local return targeting a registered caller is (correctly) checked. See
 	// BirEmitterNullContracts.kt (returnCheckMessage) and BirEmitterStatements.kt (the IrReturn case).
 	internal val postconditionReturns = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, String>()
-	// Rebase a type parameter by declaration identity when emitting a relocated definition.
-	internal val typeArgSubst = HashMap<IrTypeParameter, TypeNode.Tv>()
+	// Rebase or substitute a type parameter by declaration identity, never by its spelling.
+	internal val typeArgSubst = HashMap<IrTypeParameter, TypeNode>()
 	// FIR can copy a type-parameter symbol without changing the declaration that owns its slot.
-	internal val liftedTypeArgSubst = HashMap<Pair<org.jetbrains.kotlin.ir.declarations.IrDeclarationParent, Int>, TypeNode.Tv>()
+	internal val liftedTypeArgSubst = HashMap<Pair<org.jetbrains.kotlin.ir.declarations.IrDeclarationParent, Int>, TypeNode>()
 
 	// Lambda lifting: non-capturing lambdas become named static methods appended to the file class;
 	// capturing lambdas become synthesized closure classes appended to the file's types.

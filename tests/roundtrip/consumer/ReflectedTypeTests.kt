@@ -11,6 +11,7 @@ import kotlin.reflect.KVariance
 import kotlin.reflect.typeOf
 import roundtrip.reflectedtypes.reflected
 import roundtrip.reflectedtypes.reflectedDefinitelyNonNull
+import roundtrip.reflectedtypes.reflectedLiteralAndType
 import roundtrip.reflectedtypes.reflectedList
 import roundtrip.reflectedtypes.reflectedInLambda
 import roundtrip.reflectedtypes.LibraryBox
@@ -111,9 +112,11 @@ class ReflectedTypeTests {
     }
 
     @TestAttribute fun useSiteProjectionsAndOuterNullabilitySurvive() {
-        check(reflectedDefinitelyNonNull<Int?>(42) == typeOf<Int>())
+        check(reflectedDefinitelyNonNull<Int?>(42) == (Int::class to typeOf<Int>()))
+        check(reflectedLiteralAndType<Int?>() == (Int::class to typeOf<Int?>()))
         check(reflected<Int?>() == typeOf<Int?>())
-        val qualified = reflectedDefinitelyNonNull<List<Int?>?>(listOf(1, null))
+        val (classifier, qualified) = reflectedDefinitelyNonNull<List<Int?>?>(listOf(1, null))
+        check(classifier == List::class)
         check(qualified == typeOf<List<Int?>>())
         check(!qualified.isMarkedNullable && qualified.arguments.single().type == typeOf<Int?>())
 

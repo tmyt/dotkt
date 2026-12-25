@@ -22,6 +22,13 @@ public inline fun <reified T> definitelyNonNullForwarded(witness: T, value: Any?
     return classifyWithWitness(key, value)
 }
 
+@PublishedApi
+internal inline fun <reified T : Any> splicedNullableWitness(witness: T?, next: () -> Any?): Boolean =
+    matches<T?>(next())
+
+public inline fun <reified T> restoreNullableForwarded(witness: T, next: () -> Any?): Boolean =
+    splicedNullableWitness(witness, next)
+
 public inline fun <reified T> delayed(value: Any?): Boolean = ({ value is T })()
 
 public inline fun <reified T> objectDelayed(value: Any?): Boolean = object {

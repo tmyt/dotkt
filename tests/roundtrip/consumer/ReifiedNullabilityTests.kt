@@ -7,6 +7,7 @@ import InheritedGenericOwners.IntBridge as ForeignClassifierDerived
 import roundtrip.reifiednullability.delayed
 import roundtrip.reifiednullability.forwarded
 import roundtrip.reifiednullability.definitelyNonNullForwarded
+import roundtrip.reifiednullability.restoreNullableForwarded
 import roundtrip.reifiednullability.matches
 import roundtrip.reifiednullability.safeCast
 import roundtrip.reifiednullability.checkedCast
@@ -134,6 +135,8 @@ class ReifiedNullabilityTests {
         ClassicAssert.AreEqual(true to false, definitelyNonNullForwarded<Int?>(42, value))
         ClassicAssert.AreEqual(true to true, definitelyNonNullForwarded<Int?>(42, 42))
         ClassicAssert.AreEqual(false to true, definitelyNonNullForwarded<String?>("text", "text"))
+        ClassicAssert.IsTrue(restoreNullableForwarded<Int?>(42) { null })
+        ClassicAssert.IsFalse(restoreNullableForwarded<Int?>(42) { "wrong" })
         ClassicAssert.IsTrue(delayed<Any?>(value))
         ClassicAssert.IsFalse(matches<String>(value))
         ClassicAssert.IsTrue(objectDelayed<String?>(value))

@@ -2,6 +2,7 @@ import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert
 import System.TimeSpan
 import System.InvalidCastException
+import System.Threading.ThreadLocal
 
 private inline fun <reified T> nullableClassifierMatches(value: Any?): Boolean = value is T
 private inline fun <reified T> nullableClassifierForward(value: Any?): Boolean = nullableClassifierMatches<T>(value)
@@ -14,10 +15,16 @@ private inline fun <reified T : Any> nullableClassifierKind(value: T?): String =
 private inline fun <reified T> nullableClassifierInferredNonNull(value: T): String = nullableClassifierKind(value)
 private inline fun <reified T> nullableClassifierForwardNonNull(witness: T & Any): String =
     nullableClassifierInferredNonNull(witness)
-private inline fun <reified T : Any> nullableClassifierMatchArrayWithWitness(witness: T?, value: Any?): Boolean =
-    nullableClassifierMatches<Array<T>?>(value)
-private inline fun <reified T> nullableClassifierNestedNonNull(witness: T & Any, value: Any?): Boolean =
-    nullableClassifierMatchArrayWithWitness(witness, value)
+private inline fun <reified T : Any> nullableClassifierSpliced(witness: T?, next: () -> Any?): Boolean =
+    nullableClassifierMatches<T?>(next())
+private inline fun <reified T> nullableClassifierRestoreNull(witness: T, next: () -> Any?): Boolean =
+    nullableClassifierSpliced(witness, next)
+private inline fun <reified T : Any> nullableClassifierNonNull(witness: T?, value: Any?): Boolean =
+    nullableClassifierMatches<T>(value)
+private inline fun <reified T> nullableClassifierSplicedNonNull(witness: T, next: () -> Any?): Boolean =
+    nullableClassifierNonNull(witness, next())
+private inline fun <reified T> nullableClassifierPlatform(local: ThreadLocal<T>): Boolean =
+    nullableClassifierSplicedNonNull(local.Value) { null }
 private inline fun <reified T> nullableClassifierSafeCast(value: Any?): T? = value as? T
 private inline fun <reified T> nullableClassifierCast(value: Any?): T = value as T
 private inline fun <reified T> nullableClassifierNullableCast(value: Any?): T? = value as T?
@@ -103,8 +110,11 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.AreEqual("Int", nullableClassifierInferredNonNull<Int?>(42))
         ClassicAssert.AreEqual("String", nullableClassifierInferredNonNull<String?>("text"))
         ClassicAssert.AreEqual("Int", nullableClassifierForwardNonNull<Int?>(42))
-        ClassicAssert.IsTrue(nullableClassifierNestedNonNull<Int?>(42, arrayOf(42)))
-        ClassicAssert.IsTrue(nullableClassifierNestedNonNull<Int?>(42, null))
+        ClassicAssert.IsTrue(nullableClassifierRestoreNull<Int?>(42) { null })
+        ClassicAssert.IsFalse(nullableClassifierRestoreNull<Int?>(42) { "wrong" })
+        val platform = ThreadLocal<String?>()
+        platform.Value = "text"
+        ClassicAssert.IsFalse(nullableClassifierPlatform(platform))
         val check = nullableClassifierDelegate<Int?>()
         ClassicAssert.IsTrue(check(null))
         ClassicAssert.IsTrue(check(42))

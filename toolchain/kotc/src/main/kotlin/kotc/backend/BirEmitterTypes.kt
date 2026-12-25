@@ -192,9 +192,9 @@ private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 		return TypeNode.Nullable(core)
 	}
 	if (parameter != null) {
-		// Keep Kotlin's T & Any use distinct from plain T even after rebasing to a lift.
+		// Qualify the selected application, not the binder or its declared bound.
 		return if ((t as? IrSimpleType)?.nullability == SimpleTypeNullability.DEFINITELY_NOT_NULL)
-			parameter.copy(definitelyNotNull = true)
+			definitelyNotNullUse(parameter)
 		else parameter
 	}
 	// The intrinsic `kotlin.clr.ClrRef<T>` -> `byRef T` (a managed reference).
@@ -417,8 +417,15 @@ internal fun BirEmitter.tvOf(param: IrTypeParameter): TypeNode.Tv {
 
 internal fun IrTypeParameter.declaringSlot() = parent to index
 
-internal fun BirEmitter.currentTypeParameter(param: IrTypeParameter): TypeNode.Tv =
+internal fun BirEmitter.currentTypeParameter(param: IrTypeParameter): TypeNode =
 	typeArgSubst[param] ?: liftedTypeArgSubst[param.declaringSlot()] ?: tvOf(param)
+
+private tailrec fun definitelyNotNullUse(type: TypeNode): TypeNode = when (type) {
+	is TypeNode.Nullable -> definitelyNotNullUse(type.of)
+	is TypeNode.Oblivious -> definitelyNotNullUse(type.of)
+	is TypeNode.Tv -> type.copy(definitelyNotNull = true)
+	else -> type
+}
 
 /** True if a structured type contains a type variable (`tv`) anywhere — replaces the `.contains("gp:")` scan.
  *  A non-generic synthetic (`dotkt_KProperty`) can't bake a `tv`, so this gates the fall-through. */

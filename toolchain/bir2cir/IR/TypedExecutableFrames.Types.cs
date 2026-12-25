@@ -20,7 +20,8 @@ static partial class TypedExecutableFrames
         if (use.DefinitelyNotNull != true) return replacement;
         // This is a qualification of the selected application, not another
         // substitution. Its nested arguments retain their original nullability.
-        while (replacement is TypeNode.Nullable nullable) replacement = nullable.Of;
+        while (replacement is TypeNode.Nullable or TypeNode.Oblivious)
+            replacement = replacement is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)replacement).Of;
         return replacement is TypeNode.Tv variable ? variable with { DefinitelyNotNull = true } : replacement;
     }
 

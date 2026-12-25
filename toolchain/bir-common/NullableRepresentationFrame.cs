@@ -89,8 +89,14 @@ internal sealed class NullableRepresentationFrame
         var index = Array.IndexOf(_canonical, new Slot(source.I, representation));
         if (index < 0) throw new InvalidOperationException(
             $"Representation {representation} of {source.Scope}[{source.I}] was not demanded by frame of source arity {SourceArity}");
-        return source with { I = _canonicalToPhysical[index] };
+        // Applying an outer nullable role to a qualified argument is still nullable.
+        return source with {
+            I = _canonicalToPhysical[index],
+            DefinitelyNotNull = IsNullable(representation) ? null : source.DefinitelyNotNull,
+        };
     }
+
+    static bool IsNullable(Role role) => role is Role.Nullable or Role.NullableStorage or Role.NullableElement;
 
     // All mappings receive the SOURCE argument. Applying a companion mapping to an already-erased argument
     // would lose precisely the distinction this frame exists to preserve.
@@ -193,7 +199,7 @@ internal sealed class NullableRepresentationFrame
             throw new ArgumentException("Physical generic variable does not match nullable representation frame");
         var slot = PhysicalSlot(physical.I);
         var source = physical with { I = slot.SourceIndex };
-        return slot.Representation is Role.Nullable or Role.NullableStorage or Role.NullableElement ? new TypeNode.Nullable(source) : source;
+        return IsNullable(slot.Representation) && physical.DefinitelyNotNull != true ? new TypeNode.Nullable(source) : source;
     }
 
     // Drops only the frame's added arguments. The retained physical arguments still require the ordinary

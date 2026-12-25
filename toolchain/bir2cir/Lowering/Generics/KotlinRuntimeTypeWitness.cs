@@ -54,11 +54,18 @@ static partial class KotlinRuntimeTypeWitness
     }
 
     internal static IBirExpression KnownValue(TypeNode type, ValueRepresentationLowering values, ReferenceMetadataIndex refs,
-        IBirExpression reflected = null) => CreateValue(refs,
-        KotlinTypeWitness.ConstantValue(KotlinTypeWitness.Flags(type)),
-        new BirClassReference { Type = BirGraphValue.CopyType(values?.ClassifierType(type) ?? type), KotlinClassifierRef = true },
-        values?.PredicateValue(type) ?? new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() },
-        reflected ?? (ReflectedKotlinType.CollectionLiteral(type, refs) is { } token ? new BirClassReference { Type = token } : null));
+        IBirExpression reflected = null)
+    {
+        // A nullable value slot can use Nullable<V>, but its shared Kotlin
+        // classifier (for both literals and tests) is still the classifier of V.
+        var core = type;
+        while (core is TypeNode.Nullable or TypeNode.Oblivious)
+            core = core is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)core).Of;
+        return CreateValue(refs, KotlinTypeWitness.ConstantValue(KotlinTypeWitness.Flags(type)),
+            new BirClassReference { Type = BirGraphValue.CopyType(values?.ClassifierType(core) ?? core), KotlinClassifierRef = true },
+            values?.PredicateValue(core) ?? new BirConstant { Type = PredicateType, Value = new BirLiteral.NullLiteral() },
+            reflected ?? (ReflectedKotlinType.CollectionLiteral(core, refs) is { } token ? new BirClassReference { Type = token } : null));
+    }
 
     internal static IBirExpression NullableValue(IBirExpression witness, ReferenceMetadataIndex refs, SourceHelperBinder reflected = null) =>
         WithNullability(witness, refs, reflected, nullable: true);
