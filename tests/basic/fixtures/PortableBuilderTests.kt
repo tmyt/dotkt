@@ -13,9 +13,8 @@ private class BuilderRangeSequence : CharSequence {
 
 private fun builderRangeFailure(expected: Int, block: () -> Unit) {
     val actual = try { block(); 0 }
-    // Catch native ArgumentOutOfRangeException before the widened Kotlin bounds catch.
-    catch (_: IllegalArgumentException) { 2 }
     catch (_: IndexOutOfBoundsException) { 1 }
+    catch (_: IllegalArgumentException) { 2 }
     check(actual == expected) { "bounds kind expected=$expected actual=$actual" }
 }
 
@@ -124,6 +123,30 @@ class PortableBuilderTests {
         builderRangeFailure(1) { builder.insertRange(-1, source, 0, 0) }
         builderRangeFailure(1) { builder.insertRange(3, source, 0, 0) }
         check(builder.toString() == "[]")
+
+        fun kotlinBounds(block: () -> Unit) {
+            val failure = runCatching(block).exceptionOrNull()
+            check(failure is IndexOutOfBoundsException)
+            builderRangeFailure(1) { throw failure }
+            check(builder.toString() == "[]")
+        }
+        for (index in intArrayOf(Int.MIN_VALUE, -1, builder.length + 1, Int.MAX_VALUE)) {
+            kotlinBounds { builder.insert(index, '[') }
+            kotlinBounds { builder.insert(index, source) }
+            kotlinBounds { builder.insert(index, null as String?) }
+            kotlinBounds { builder.insert(index, 42) }
+        }
+        for (index in intArrayOf(-1, builder.length, Int.MAX_VALUE)) {
+            kotlinBounds { builder[index] = '[' }
+        }
+        val native = builder as System.Text.StringBuilder
+        val nativeFailure = runCatching { native.Insert(-1, "x") }.exceptionOrNull()
+        check(nativeFailure !is IndexOutOfBoundsException)
+        check(nativeFailure is System.ArgumentOutOfRangeException)
+        check(builder.insert(builder.length, 'x') === builder)
+        check(builder.insert(builder.length, charArrayOf('y')) === builder)
+        builder[builder.length - 1] = 'z'
+        check(builder.toString() == "[]xz")
     }
 
     @TestAttribute fun characterCopiesValidateBothRangesAndKeepDestinationEdges() {

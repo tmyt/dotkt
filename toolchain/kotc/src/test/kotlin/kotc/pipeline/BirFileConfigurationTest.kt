@@ -54,7 +54,7 @@ class BirFileConfigurationTest {
                 destination = "unused-test-output"
                 pluginOptions = options.toTypedArray()
             }
-            val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
+            val input = ArgumentsPipelineArtifact(ClrCompilerArguments(arguments, metadataCompilation = false), Services.EMPTY, root, messages,
                 PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "BIR format configuration test"))
             input.configuration.languageVersionSettings = LanguageVersionSettingsImpl.DEFAULT
             ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)

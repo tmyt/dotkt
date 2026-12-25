@@ -8190,8 +8190,7 @@ public static class CirMessagePack
         var count = ReadMap(ref reader);
         ulong seen = 0;
         TypeNode field_elem = default!;
-        OptionalField<ICirExpression> field_ptr = default!;
-        OptionalField<string> field_local = default!;
+        ICirExpression field_ptr = default!;
         OptionalField<bool> field_volatile = default!;
         for (var i = 0; i < count; i++)
         {
@@ -8207,43 +8206,31 @@ public static class CirMessagePack
                     break;
                 case "ptr":
                     Seen(ref seen, 4UL);
-                    field_ptr = OptionalField<ICirExpression>.Of(Read_cirExpressionNode(ref reader));
-                    break;
-                case "local":
-                    Seen(ref seen, 8UL);
-                    field_local = OptionalField<string>.Of(Read_value1(ref reader));
+                    field_ptr = Read_cirExpressionNode(ref reader);
                     break;
                 case "volatile":
-                    Seen(ref seen, 16UL);
+                    Seen(ref seen, 8UL);
                     field_volatile = OptionalField<bool>.Of(Read_value21(ref reader));
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 3UL) != 3UL) throw new FormatException();
+        if ((seen & 7UL) != 7UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirByRefLoad { Elem = field_elem, Ptr = field_ptr, Local = field_local, Volatile = field_volatile };
+        var value = new CirByRefLoad { Elem = field_elem, Ptr = field_ptr, Volatile = field_volatile };
         return value;
     }
 
     private static void Write_cirByRefLoadNode(ref MessagePackWriter writer, CirByRefLoad node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(2 + (node.Ptr.IsPresent ? 1 : 0) + (node.Local.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(3 + (node.Volatile.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("byrefLoad");
         writer.Write("elem");
         Write_type(ref writer, node.Elem, depth + 1);
-        if (node.Ptr.IsPresent)
-        {
-            writer.Write("ptr");
-            Write_cirExpressionNode(ref writer, node.Ptr.Value, depth + 1);
-        }
-        if (node.Local.IsPresent)
-        {
-            writer.Write("local");
-            Write_value1(ref writer, node.Local.Value, depth + 1);
-        }
+        writer.Write("ptr");
+        Write_cirExpressionNode(ref writer, node.Ptr, depth + 1);
         if (node.Volatile.IsPresent)
         {
             writer.Write("volatile");
@@ -8292,8 +8279,7 @@ public static class CirMessagePack
         var count = ReadMap(ref reader);
         ulong seen = 0;
         TypeNode field_elem = default!;
-        OptionalField<ICirExpression> field_ptr = default!;
-        OptionalField<string> field_local = default!;
+        ICirExpression field_ptr = default!;
         ICirExpression field_value = default!;
         OptionalField<bool> field_volatile = default!;
         for (var i = 0; i < count; i++)
@@ -8310,47 +8296,35 @@ public static class CirMessagePack
                     break;
                 case "ptr":
                     Seen(ref seen, 4UL);
-                    field_ptr = OptionalField<ICirExpression>.Of(Read_cirExpressionNode(ref reader));
-                    break;
-                case "local":
-                    Seen(ref seen, 8UL);
-                    field_local = OptionalField<string>.Of(Read_value1(ref reader));
+                    field_ptr = Read_cirExpressionNode(ref reader);
                     break;
                 case "value":
-                    Seen(ref seen, 16UL);
+                    Seen(ref seen, 8UL);
                     field_value = Read_cirExpressionNode(ref reader);
                     break;
                 case "volatile":
-                    Seen(ref seen, 32UL);
+                    Seen(ref seen, 16UL);
                     field_volatile = OptionalField<bool>.Of(Read_value21(ref reader));
                     break;
                 default: throw new FormatException();
             }
         }
-        if ((seen & 19UL) != 19UL) throw new FormatException();
+        if ((seen & 15UL) != 15UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirByRefStore { Elem = field_elem, Ptr = field_ptr, Local = field_local, Value = field_value, Volatile = field_volatile };
+        var value = new CirByRefStore { Elem = field_elem, Ptr = field_ptr, Value = field_value, Volatile = field_volatile };
         return value;
     }
 
     private static void Write_cirByRefStoreNode(ref MessagePackWriter writer, CirByRefStore node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(3 + (node.Ptr.IsPresent ? 1 : 0) + (node.Local.IsPresent ? 1 : 0) + (node.Volatile.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(4 + (node.Volatile.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("byrefStore");
         writer.Write("elem");
         Write_type(ref writer, node.Elem, depth + 1);
-        if (node.Ptr.IsPresent)
-        {
-            writer.Write("ptr");
-            Write_cirExpressionNode(ref writer, node.Ptr.Value, depth + 1);
-        }
-        if (node.Local.IsPresent)
-        {
-            writer.Write("local");
-            Write_value1(ref writer, node.Local.Value, depth + 1);
-        }
+        writer.Write("ptr");
+        Write_cirExpressionNode(ref writer, node.Ptr, depth + 1);
         writer.Write("value");
         Write_cirExpressionNode(ref writer, node.Value, depth + 1);
         if (node.Volatile.IsPresent)

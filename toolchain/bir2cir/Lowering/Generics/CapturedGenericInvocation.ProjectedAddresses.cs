@@ -182,7 +182,7 @@ static partial class CapturedGenericInvocation
             case BirCallInstance i: i.TypeArgs = concreteArgs; i.Args = actualArgs; i.Recv = OptionalField<IBirExpression>.Of(forwarded[0]); break;
             case BirGenericInstance i: i.TypeArgs = concreteArgs; i.Args = actualArgs;
                 i.Recv = OptionalField<IBirExpression>.Of(selected.ValueOwner ?
-                    new BirByRefLoad { Local = "p0", Elem = adapterOwner } : forwarded[0]); break;
+                    new BirByRefLoad { Ptr = new BirLocal { Name = "p0" }, Elem = adapterOwner } : forwarded[0]); break;
         }
         BirFunctionDeclaration Method(List<TypeNode> parameters, TypeNode ret, bool abstractMethod, IBirStatement[] body) => new() {
             Name = "Invoke", Static = false, Vis = "public", Abstract = abstractMethod, Virtual = true, Override = false,

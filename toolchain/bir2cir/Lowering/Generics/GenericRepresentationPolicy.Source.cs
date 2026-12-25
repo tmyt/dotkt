@@ -30,7 +30,7 @@ sealed partial class GenericRepresentationPolicy
                         if (accessor.PropertyAccessor.HasValue) accessor.SpecialName = true;
                     }
                 }
-                else if (FBoundStarProjectionErasure.IsSourceGeneric(declaration))
+                else if (policy.CanOwnExistentialCarrier(declaration))
                     policy._existentialOwners.Add(name);
             }
             foreach (var cell in root.RefTypes.OrEmpty())
@@ -40,6 +40,9 @@ sealed partial class GenericRepresentationPolicy
         policy.RecordSourceNativeFields(roots);
         return policy;
     }
+
+    internal bool CanOwnExistentialCarrier(IBirTypeDeclaration declaration) =>
+        FBoundStarProjectionErasure.IsSourceGeneric(declaration, _references);
 
     void RecordSourceNativeFields(IReadOnlyList<BirFileDeclaration> roots)
     {

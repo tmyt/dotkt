@@ -43,6 +43,15 @@ static partial class SuspendLiveness
         var deferred = Analyze(new IBirStatement[] { Declare("operand"),
             Eval(new BirBinaryOperation { Op = "+", Lhs = Read("operand"), Rhs = Suspend("rhs") }) });
         Check(deferred.FirstSuspensionAcross("operand") == "rhs", "the residual post-resume expression lost its local read");
+        var indirect = Analyze(new IBirStatement[] { Declare("loadTarget"),
+            Eval(Suspend("beforeLoad")), Eval(new BirByRefLoad {
+                Ptr = new BirByRefOf { Inner = Read("loadTarget") }, Elem = new TypeNode.Fqn("kotlin.Int"),
+            }), Declare("storeTarget"), Eval(new BirByRefStore {
+                Ptr = new BirByRefOf { Inner = Read("storeTarget") }, Elem = new TypeNode.Fqn("kotlin.Int"), Value = Suspend("storeValue"),
+            }),
+        });
+        Check(indirect.FirstSuspensionAcross("loadTarget") == "beforeLoad"
+            && indirect.FirstSuspensionAcross("storeTarget") == "storeValue", "an indirect load or store lost the reads in its pointer expression");
         var nested = Analyze(new IBirStatement[] { Declare("argument"), Eval(new BirCallStatic {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Tests.Suspend")),
             Method = "outer", Ret = new TypeNode.Fqn("kotlin.Int"), SuspendCall = true,
@@ -80,9 +89,9 @@ static partial class SuspendLiveness
 
         var lambda = new BirNewSuspendLambda { Arity = 0,
             Captures = new[] { new BirCaptureDescriptor { Name = "overridden", Type = new TypeNode.Fqn("kotlin.Int") },
-                new BirCaptureDescriptor { Name = "captured", Type = new TypeNode.Fqn("kotlin.Int") } },
+                new BirCaptureDescriptor { Name = "inner", Type = new TypeNode.Fqn("kotlin.Int") } },
             CapValues = new IBirExpression[] { new BirValueBlock { Stmts = new IBirStatement[] { Declare("captureLocal") },
-                Result = Suspend("capture") }, null },
+                Result = Suspend("capture") }, Read("captured") },
             Params = Array.Empty<BirLambdaParameter>(), SuspendRet = new TypeNode.Fqn("kotlin.Int"),
             Body = new IBirStatement[] { Declare("foreignLocal"), Eval(Suspend("foreign")), Eval(Read("overridden")) } };
         var captured = Analyze(new IBirStatement[] { Declare("overridden"), Declare("captured"), Eval(lambda) });

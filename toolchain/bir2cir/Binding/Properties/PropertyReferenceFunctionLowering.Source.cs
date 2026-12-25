@@ -128,7 +128,9 @@ static partial class PropertyReferenceFunctionLowering
                 return;
             if (node is BirVariable variable && variable.Name.HasValue && variable.Type.HasValue)
                 into[variable.Name.Value] = variable.Type.Value;
-            node.VisitChildren(child => CollectLocals(child, into));
+            if (node is BirNewSuspendLambda)
+                node.VisitCurrentFrameSlots(slot => CollectLocals(slot.Value, into));
+            else node.VisitChildren(child => CollectLocals(child, into));
         }
 
         BirGraphValue ProcessNode(BirGraphValue node, Context context)
@@ -142,6 +144,16 @@ static partial class PropertyReferenceFunctionLowering
                 case BirFunctionDeclaration method: ProcessMethod(method, context.Owner); return method;
                 case BirConstructor ctor: ProcessConstructor(ctor, context.Owner); return ctor;
                 case IBirTypeDeclaration type: ProcessType(type); return node;
+                case BirNewSuspendLambda suspend:
+                    // Construction operands execute here. Returns, parameters and
+                    // captured local reads belong to the suspend body itself.
+                    // The continuation transports an object, not a delegate slot:
+                    // keep property identity and null until an actual function use.
+                    suspend.VisitCurrentFrameSlots(slot => slot.Replace(ProcessNode(slot.Value, context)));
+                    ProcessBody(suspend.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault()))
+                            .Concat(suspend.Captures.OrEmpty().Select(c => (c.Name.OrDefault(), c.Type.OrDefault()))),
+                        null, suspend.Body.OrDefault(), context.Owner);
+                    return suspend;
                 case BirClosureDefinition closure:
                     ProcessBody(closure.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
                         closure.Ret.OrDefault(), closure.Body.OrDefault(), closure.SemanticOwner.HasValue ? closure.SemanticOwner : context.Owner);
@@ -328,8 +340,17 @@ static partial class PropertyReferenceFunctionLowering
         static void StripMarkers(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
-            if (node is BirNew construction) construction.PropertyFunction = default;
+            if (node is BirNew construction) ConsumePropertyFunction(construction);
             node.VisitChildren(StripMarkers);
+        }
+
+        static void ConsumePropertyFunction(BirNew construction)
+        {
+            if (!construction.PropertyFunction.HasValue) return;
+            // Function adaptation consumes the property protocol, but the
+            // selected constructor still applies a lifted lexical frame.
+            construction.LexicalConstruction = true;
+            construction.PropertyFunction = default;
         }
     }
 

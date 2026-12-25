@@ -46,8 +46,8 @@ static partial class FBoundStarProjectionErasure
             ProjectionDeclaration Read(string name)
             {
                 if (preparation.Bindings.SourceDefinitions.TryGetValue(name, out var current))
-                    return ReadSource(LogicalHeader((IBirTypeDeclaration)current.Source, aliases));
-                return aliases != null && aliases.TryRetiredLogicalHeader(name, out var retired) ? ReadSource(retired) : null;
+                    return ReadSource(LogicalHeader((IBirTypeDeclaration)current.Source, aliases), references);
+                return aliases != null && aliases.TryRetiredLogicalHeader(name, out var retired) ? ReadSource(retired, references) : null;
             }
             return new(preparation, demand.Owners, references, demand.Values, demand.NativeProofs,
                 preparation.LocalClrAliases, Read, referenceBounds: demand.ReferenceBounds);
@@ -82,7 +82,7 @@ static partial class FBoundStarProjectionErasure
         {
             var original = ForSource(realization.Demand, realization.References, aliases);
             return name => current.Definitions.TryGetValue(name, out var actual)
-                ? ReadSource(LogicalHeader(actual, aliases))
+                ? ReadSource(LogicalHeader(actual, aliases), realization.References)
                 : original.LocalDeclaration(name);
         }
 
@@ -90,8 +90,9 @@ static partial class FBoundStarProjectionErasure
             AliasDeclarationTransitions aliases) => aliases?.ReadSelectedLogicalHeader(occurrence)
                 ?? AliasDeclarationTransitions.ReadLogicalHeaderFacts(occurrence);
 
-        static ProjectionDeclaration ReadSource(AliasDeclarationTransitions.LogicalHeaderFacts header) => new(
-            header.Kind.OrDefault(), IsSourceGeneric(header), header.NamedLocal,
+        static ProjectionDeclaration ReadSource(AliasDeclarationTransitions.LogicalHeaderFacts header,
+            ReferenceMetadataIndex references) => new(
+            header.Kind.OrDefault(), IsSourceGeneric(header, references), header.NamedLocal,
             header.TypeParams.HasValue ? header.TypeParams.Value.Select(parameter => parameter.Variance.OrDefault()).ToArray() : null,
             header.KotlinSupertypesPre.OrDefault()?.NullableFrame);
 

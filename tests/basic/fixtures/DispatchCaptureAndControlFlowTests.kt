@@ -381,9 +381,20 @@ class LanguageFeatureTests {
 
 }
 
+private class DispatchCaptureInlinePropertyOwner {
+    private val leaf = object {
+        val child = run {
+            fun payload() = 42
+            object { fun value() = payload() }
+        }
+    }.child
+    fun value() = leaf.value()
+}
+
 class LocalClassTests {
     @TestAttribute
     fun localClassLifting() {
+        assertEquals(42, DispatchCaptureInlinePropertyOwner().value())
         class L(val n: Int) { fun d() = n * 2 }
         assertEquals(10, L(5).d())                 // 10
         assertEquals(42, L(21).d())                // 42

@@ -32,24 +32,10 @@ sealed partial class InlineExpansion
             var field = new BirCaptureDescriptor { Name = name, Type = capture.Type };
             fields.Add(field);
             if (capture.Outer.OrDefault())
-            {
                 outer = field;
-                values.Add(new BirThis());
-            }
             else
-            {
                 captureNames.Add(name);
-                values.Add(Copy(capture.Value.OrDefault()) ?? new BirLocal { Name = name });
-            }
-        }
-        // A nested state machine can read a capture implicitly in the caller.
-        // Make that operand explicit before this frame turns locals into fields.
-        foreach (var nested in CurrentFrameNestedSuspendLambdas(invoke))
-        {
-            var captures = nested.Captures.OrEmpty();
-            if (!nested.CapValues.HasValue) nested.CapValues = new IBirExpression[captures.Length];
-            for (var i = 0; i < captures.Length; i++)
-                nested.CapValues.Value[i] ??= captures[i].Outer.OrDefault() ? new BirThis() : new BirLocal { Name = captures[i].Name };
+            values.Add(Copy(capture.Value.Value));
         }
         if (outer == null && HasThisOutsideSynthClass(invoke)) return InlineMaterialization.Refused("MC:this-outside-synthclass");
         var boxed = new HashSet<string>(StringComparer.Ordinal);
@@ -72,15 +58,17 @@ sealed partial class InlineExpansion
         if (boxed.Count != 0)
         {
             var storage = new Dictionary<string, (BirCaptureDescriptor Field, TypeNode Cell, TypeNode Element, LocalFieldDefinitions.SharedCellStorage Value)>(StringComparer.Ordinal);
-            foreach (var field in fields)
+            for (var index = 0; index < fields.Count; index++)
             {
+                var field = fields[index];
                 var name = field.Name.Value;
                 if (!boxed.Contains(name)) continue;
                 var element = field.Type.Value;
                 var supplied = declaredCells.TryGetValue(name, out var declaredCell);
                 var cell = supplied ? declaredCell : new TypeNode.Fqn(RefCellNameFor(element));
                 field.Type = cell;
-                storage[name] = (field, cell, element, RequestBox(supplied ? declaredCaptures[name] : null, name, cell, element));
+                storage[name] = (field, cell, element, RequestBox(supplied ? declaredCaptures[name] : null,
+                    values[index], field, cell, element));
             }
             invoke = (BirValueBlock)RewriteBoxedCaptureInCarrier(invoke, storage, className);
         }
@@ -221,10 +209,12 @@ sealed partial class InlineExpansion
             .Select(slot => slot.SourceIndex).Distinct().OrderBy(index => index).ToArray();
         var canonical = new NullableRepresentationFrame(sources.Count, Indices(NullableRepresentationFrame.Role.Nullable),
             storageIndices: Indices(NullableRepresentationFrame.Role.Storage), nullableStorageIndices: Indices(NullableRepresentationFrame.Role.NullableStorage),
-            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement));
+            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement),
+            nonNullElementIndices: Indices(NullableRepresentationFrame.Role.NonNullElement), nonNullIndices: Indices(NullableRepresentationFrame.Role.NonNull));
         return new NullableRepresentationFrame(sources.Count, canonical.NullableIndices,
             slots.Select(slot => canonical.Variable(new TypeNode.Tv("type", slot.SourceIndex), slot.Representation).I),
-            canonical.StorageIndices, canonical.NullableStorageIndices, canonical.ElementIndices, canonical.NullableElementIndices);
+            canonical.StorageIndices, canonical.NullableStorageIndices, canonical.ElementIndices, canonical.NullableElementIndices,
+            canonical.NonNullElementIndices, canonical.NonNullIndices);
     }
 
     static Dictionary<(string scope, int i), List<TypeNode>> SharedCaptureConstraints(BirInlineLambda carrier)

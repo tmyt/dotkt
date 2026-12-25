@@ -132,15 +132,19 @@ static partial class FBoundStarProjectionErasure
     // A named function-local class can be projected inside its declaring function,
     // even though its lifted TypeDef is compiler-generated. Synthetic closure and
     // anonymous-object frames are not source generic declarations.
-    internal static bool IsSourceGeneric(IBirTypeDeclaration type) =>
-        IsSourceGeneric(AliasDeclarationTransitions.ReadLogicalHeaderFacts(type));
+    internal static bool IsSourceGeneric(IBirTypeDeclaration type, ReferenceMetadataIndex refs) =>
+        IsSourceGeneric(AliasDeclarationTransitions.ReadLogicalHeaderFacts(type), refs);
 
-    static bool IsSourceGeneric(AliasDeclarationTransitions.LogicalHeaderFacts type) =>
+    static bool IsSourceGeneric(AliasDeclarationTransitions.LogicalHeaderFacts type, ReferenceMetadataIndex refs) =>
         type.TypeParams.OrEmpty().Length > 0
         && !type.ClrClassAbi
         && (!type.Generated.OrDefault() || type.NamedLocal)
         && !BirTypeLowering.ErasesGenericApplicationToNonGenericClassifier(type.Name.OrDefault())
-        && !type.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" });
+        && !type.Attrs.OrEmpty().Any(a => a.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrTypeAlias" })
+        // A separate value-binding carrier can select this declaration's
+        // alias too. The reference twin must not publish a phantom carrier.
+        && !(type.Name.HasValue && refs?.TryGetLocalTypeAlias(new TypeNode.Fqn(type.Name.Value),
+            out var alias, out _) == true && alias != null);
 
 
     static bool ContainsUseSiteProjection(TypeNode type) => type switch
@@ -258,14 +262,14 @@ static partial class FBoundStarProjectionErasure
 
     static void MarkNeededType(TypeNode type, IReadOnlyDictionary<string, Owner> owners, bool runtimeClassifier)
     {
+        // The demand plan contains only owners admitted by declaration preparation.
         Owner LocalOwner(TypeNode.Fqn application) => owners.TryGetLocalOwner(application, out var local) ? local : null;
         switch (type)
         {
             case TypeNode.Fqn { Args: { } args } f:
                 if (LocalOwner(f) is { } owner
                     && (runtimeClassifier || args.Any(IsExistentialArgument)
-                        || owner.Kind is "class" or "interface"
-                            && !owner.NamedLocal && (owner.SourceGeneric || owner.Inner && owner.OuterCount > 0)))
+                        || owner.Kind is "class" or "interface" && !owner.NamedLocal))
                     owner.Needed = true;
                 foreach (var a in args) MarkNeededType(a, owners, false);
                 break;
@@ -589,7 +593,7 @@ static partial class FBoundStarProjectionErasure
 
     internal static TypeNode SubstituteMethodTypeArguments(TypeNode type, IReadOnlyList<TypeNode> args) => type switch
     {
-        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => args[tv.I],
+        TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < args.Count => TypedExecutableFrames.ApplyVariableUse(tv, args[tv.I]),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteMethodTypeArguments(projection.Of, args)),
         TypeNode.Fqn { Args: { } nested } f => f with {
@@ -613,9 +617,9 @@ static partial class FBoundStarProjectionErasure
         IReadOnlyList<TypeNode> ownerArguments, IReadOnlyList<TypeNode> methodArguments) => type switch
     {
         TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < ownerArguments.Count
-            => ownerArguments[tv.I],
+            => TypedExecutableFrames.ApplyVariableUse(tv, ownerArguments[tv.I]),
         TypeNode.Tv { Scope: "method" } tv when tv.I >= 0 && tv.I < methodArguments.Count
-            => methodArguments[tv.I],
+            => TypedExecutableFrames.ApplyVariableUse(tv, methodArguments[tv.I]),
         TypeNode.Projection projection => new TypeNode.Projection(projection.Variance,
             SubstituteDeclarationTypeArguments(projection.Of, ownerArguments, methodArguments)),
         TypeNode.Fqn { Args: { } nested } f => f with {
@@ -697,8 +701,8 @@ static partial class FBoundStarProjectionErasure
             var physical = application.Args.Select((argument, index) =>
             {
                 var role = frame?.PhysicalSlot(index).Representation;
-                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
-                var element = role is NullableRepresentationFrame.Role.Element or NullableRepresentationFrame.Role.NullableElement;
+                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
+                var element = NullableRepresentationFrame.IsElement(role);
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value

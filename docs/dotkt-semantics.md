@@ -273,6 +273,12 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   `DOTKTSTAR001`, because the
   referenced generic type/member metadata must be preserved; known BCL families with a faithful non-generic surface
   continue to use that surface directly.
+- **Captured generic calls under NativeAOT.** A generated invocation helper keeps its own
+  reflective entry point. This covers shared reference-type instantiations, such as
+  `MutableList<*>` backed by strings in a non-generic caller. The full helper frame
+  includes the enclosing type and method parameters too. Preserving the definition
+  does not generate native code for arbitrary value-type instantiations of any of these slots.
+  The actual captured type still determines dispatch; it is not replaced by `object`.
 - **The same semantic-boundary rule applies to projected `@ClrTypeAlias` types.** A projection must not be lowered
   mechanically as an invariant construction of its CLR alias. For example, `MutableList<out T>` is carried as Kotlin
   declaration metadata over an opaque CLR slot, and member access binds to the exact closed interface implemented by
@@ -601,8 +607,11 @@ on the CLR — `CancellationExceptionClr.kt`), while .NET signals it with `Syste
 Kotlin `String.substring` and indexed operations on Kotlin's BCL-backed
 `ArrayList` report invalid indices as `IndexOutOfBoundsException`, including
 through `List` and `MutableList` views. This is the type of the thrown object,
-so `is` and ordered catches agree. A foreign implementation's own indexer
-keeps its exceptions; DotKt does not call its `Count` to predict its behavior.
+so `is` and ordered catches agree. Explicit CLR calls keep their native
+exceptions: `catch (e: IndexOutOfBoundsException)` matches the CLR alias
+`System.IndexOutOfRangeException`, not `System.ArgumentOutOfRangeException`.
+A foreign implementation's own indexer keeps its exceptions; DotKt does not
+call its `Count` to predict its behavior.
 
 `Throwable` retains its native CLR exception identity. `addSuppressed` stores ordered,
 duplicate-preserving entries by reference identity; self-suppression is ignored.
@@ -1780,14 +1789,19 @@ Deep dive: `docs/design-kotlin-metadata-attributes.md`.
 ### Frontend-selected overloads remain authoritative after CLR erasure
 
 Kotlin may distinguish two callable declarations that the CLR cannot distinguish by signature. This includes
-top-level extensions and independent final, non-overriding members. For example, distinct `Map<K,V>` value
+top-level extensions and independently introduced member slots. For example, distinct `Map<K,V>` value
 applications project to `object`, while `String` and `String?` both project to `System.String`.
 FIR nevertheless selects one exact Kotlin declaration at every call,
 property access, and callable reference.
 
 `kotc` writes that selected declaration identity into BIR. `bir2cir` lowers an isolated signature projection to find
-the declarations that actually collide. An explicit function/accessor `@ClrName` is authoritative, whether or not
-a collision occurs; function/accessor `@JvmName` has the same physical effect. Freely named MethodDefs retain their
+the declarations that actually collide. An explicit function/accessor `@ClrName` on the declaration introducing a
+slot is authoritative, whether or not a collision occurs; function/accessor `@JvmName` has the same physical effect.
+Open and abstract declarations may introduce a name. Overrides, including implementations of interface members,
+cannot repeat or replace it. Accessors follow their property's override relationship. Kotlin callers still use the
+original Kotlin name. A class override inherits its selected class slot's CLR name, and an implementation of several
+differently named interface slots preserves each interface mapping.
+Freely named MethodDefs retain their
 preferred name unless the final signatures collide. A disambiguated method is selected by declaration identity;
 irreconcilable fixed slots or explicit names are not silently renamed.
 Declarations and uses follow the same authoritative identity map, never a fresh search of the erased overload set.
@@ -2564,6 +2578,11 @@ boundary its delegate calls the selected `invoke` implementation. Converting the
 again preserves identity, including when it is viewed as `Any`. Writing `instance::invoke`
 instead creates an ordinary bound reference, distinct from the instance.
 
+`Function<R>` does not specify an arity. Its CLR storage is `object`; the Kotlin classifier recognizes
+nominal Function implementations (including suspend function objects) and the exact ordinary
+delegate carriers above. An arbitrary CLR delegate with a different family or signature is not
+thereby a Kotlin Function. Widening to this root preserves the callable's identity.
+
 `System.Func`/`Action` stop at 16 value parameters, so 17..22 is the band that needs a DotKt type — and 22 is where
 it stops, because each arity is one more pre-baked type in the stdlib (see the refusal below). Those six pairs are
 emitted **unconditionally into both stdlib twins** (`DotKt.Private.Stdlib.dll` and `DotKt.Stdlib.dll`, with
@@ -3061,6 +3080,10 @@ What this is observable as, beyond the boxing already listed above:
   only instantiation whose `T[]` parameter the receiver inhabits, and for the collection because that is what
   `List<Int?>` is. The two agree by construction, which is what lets an `Array<T>` extension over an `Array<Int?>`
   hand its `List<object>` result to a declared `List<Int?>` slot.
+- **A definitely-not-null element is distinct from the original nullable element.** When an inline
+  call selects `T & Any` from a nullable value argument, array allocation, reified class literals,
+  and reified checks use the selected non-null element representation. Other uses of the same
+  argument can still use the nullable representation.
 - **Open Kotlin arrays keep their allocation's runtime component.** An open `Array<T>` or `Array<T?>`,
   `Array<*>`, or use-site-projected array value slot uses `System.Array`; it does not force the existing allocation
   to have the caller's concrete `T[]` shape. This includes `Array<out Any?>`, the readable approximation of an

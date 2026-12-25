@@ -432,14 +432,17 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		return "dotkt-lifted-v1:" + MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).toHexString()
 	}
 
-	/** Explicit source-authored CLR MethodDef name. This is only a Kotlin annotation fact; bir2cir decides whether the
-	 * declaration can be allocated independently, applies the name after CLR lowering, and validates collisions. */
+	/** Explicit source-authored CLR MethodDef name. kotc supplies annotation and override facts;
+	 * bir2cir allocates the physical name and validates CLR signature collisions. */
 internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean {
 	val fqns = setOf("kotlin.clr.ClrName", "kotlin.jvm.JvmName")
 	return fn.annotations.any { it.type.classFqName?.asString() in fqns }
 }
 
 	internal fun explicitClrNameValue(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
+		// IR copies the selected member's annotations onto a delegation body.
+		// That body's CLR name follows the slot; the copy is not a new annotation.
+		if (fn is IrSimpleFunction && (isInheritedSynthetic(fn) || fn.origin == IrDeclarationOrigin.DELEGATED_MEMBER)) return null
 		fun values(annotationFqn: String): List<String?> = fn.annotations
 			.filter { it.type.classFqName?.asString() == annotationFqn }
 			.map { annotation ->
@@ -455,6 +458,15 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			return null
 		}
 		val distinct = (clrValues + jvmValues).filterNotNull().distinct()
+		if (distinct.isNotEmpty() && fn is IrSimpleFunction &&
+			(fn.overriddenSymbols.isNotEmpty() || !constructedOverrides?.forMethod(fn).isNullOrEmpty() ||
+				fn.correspondingPropertySymbol?.owner?.overriddenSymbols?.isNotEmpty() == true)) {
+			hadError = true
+			messageCollector?.report(CompilerMessageSeverity.ERROR,
+				"@ClrName/@JvmName on overriding declaration '${fn.name}': only the declaration introducing the slot may name it",
+				locationOf(fn))
+			return null
+		}
 		if (distinct.size > 1) {
 			hadError = true
 			messageCollector?.report(CompilerMessageSeverity.ERROR,
@@ -579,9 +591,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// OWN (unregistered) symbol; a non-local return targeting a registered caller is (correctly) checked. See
 	// BirEmitterNullContracts.kt (returnCheckMessage) and BirEmitterStatements.kt (the IrReturn case).
 	internal val postconditionReturns = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, String>()
-	// While splicing an `inline fun` body: its type PARAM (the IrTypeParameter itself, NOT its name — a name-keyed
-	// map cross-captured an OUTER function's same-named param: let<T,R:=Unit> spliced inside mapNotNullTo<T,R>
-	// rewrote the OUTER `R` to kotlin.Unit) -> the call's substituted type-argument BIR (see birType).
+	// Rebase or substitute a type parameter by declaration identity, never by its spelling.
 	internal val typeArgSubst = HashMap<IrTypeParameter, TypeNode>()
 	// FIR can copy a type-parameter symbol without changing the declaration that owns its slot.
 	internal val liftedTypeArgSubst = HashMap<Pair<org.jetbrains.kotlin.ir.declarations.IrDeclarationParent, Int>, TypeNode>()
@@ -813,14 +823,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// Function-local classes lifted to top-level synthetic types: the outer locals they capture (prepended to the
 	// ctor at construction sites). Keyed by the IrClass.
 	internal val localClassCaptures = java.util.IdentityHashMap<IrClass, List<IrValueDeclaration>>()
-	// A lifted anon-object / local class that captures ENCLOSING generic type parameters: the `gp:`-token names it was
-	// made generic over (detected by sourceClassDefinition from its own rendered members). The construction site brackets these onto
-	// the constructed type (`dotkt$objN[gp:T]`) so ilemit instantiates it with the enclosing args. Keyed by the IrClass.
-	internal val liftedTypeArgNames = java.util.IdentityHashMap<IrClass, List<String>>()
-	// The captured enclosing type-PARAMETERS (the actual IrTypeParameter symbols, in declaration order) that a lifted
-	// anonymous-object class is made generic over. Parallel to liftedTypeArgNames; the construction site (blockExpr)
-	// renders each through birType so the enclosing-scope `tv` (method/type) is emitted structurally.
-	internal val liftedTypeArgParams = java.util.IdentityHashMap<IrClass, List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>>()
+	// A declaration's lexical frame may be needed before its initializer is rendered.
+	internal val liftedClassFrames = java.util.IdentityHashMap<IrClass, LiftedClassFrame>()
 	// Local accessors are projected at their call sites, including their lexical type dependencies.
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
 	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
@@ -911,7 +915,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 * choose the non-generic physical carrier when one is required, without kotc naming or inferring a CLR owner.
 	 */
 	internal fun staticSemanticTypeOwner(k: IrClass): String? {
-		if (!anonNames.containsKey(k)) return null
 		var parent: Any? = k.parent
 		while (parent != null) {
 			when (parent) {

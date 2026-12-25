@@ -10,6 +10,7 @@ static partial class ReifiedNullabilityWitnessLowering
     {
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         SourceMethodWitnessSelfTest(refs);
+        SourceDefinitelyNotNullSelfTest(refs);
         SourceCallWitnessMaterializationSelfTest(refs);
         SourceGeneratedDelegateSelfTest(refs);
         SourceCaptureWitnessSelfTest(refs);
@@ -98,6 +99,20 @@ static partial class ReifiedNullabilityWitnessLowering
         var rejected = false;
         try { SourceRun(pendingFile, refs); } catch (InvalidOperationException error) when (error.Message.Contains("assigned nullable witnesses twice", StringComparison.Ordinal)) { rejected = true; }
         SourceCheck(rejected, "pending witness non-reentrance");
+    }
+
+    static void SourceDefinitelyNotNullSelfTest(ReferenceMetadataIndex refs)
+    {
+        var variable = new TypeNode.Tv("method", 0) { DefinitelyNotNull = true };
+        var test = SourceTest(variable);
+        var method = SourceMethod("test", "witness:non-null-use", new[] { SourceParameter("T") }, SourceReturn(test));
+        SourceRun(SourceFile(method), refs);
+        SourceCheck(test.KotlinTypeWitness.Value is BirBinaryOperation {
+                Op.Value: "&", Lhs.Value: BirFieldGet { Name.Value: "Item1" },
+                Rhs.Value: BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: -2 } },
+            } && test.KotlinRuntimeTypeWitness.Value is BirFieldGet { Name.Value: "Item2" }
+            && test.KotlinClassifierPredicate.Value is BirFieldGet { Name.Value: "Item3" },
+            "a qualified use clears only witness nullability, not its classifier or predicate");
     }
 
     static void SourceCallWitnessMaterializationSelfTest(ReferenceMetadataIndex refs)
@@ -321,18 +336,19 @@ static partial class ReifiedNullabilityWitnessLowering
     {
         var test = SourceTest(new TypeNode.Tv("type", 0));
         var existing = new BirCaptureDescriptor { Name = Prefix + "0", Type = new TypeNode.Fqn("kotlin.String") };
+        var existingValue = new BirLocal { Name = "capturedAtSite" };
         var lambda = new BirNewSuspendLambda {
             TypeFrame = "dense", TypeParams = new[] { SourceParameter("U") }, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
             _suspendDeclarationTypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0) },
-            Captures = new[] { existing }, CapValues = Array.Empty<IBirExpression>(), Body = new[] { SourceReturn(test) },
+            Captures = new[] { existing }, CapValues = new IBirExpression[] { existingValue }, Body = new[] { SourceReturn(test) },
         };
         var caller = SourceMethod("caller", "witness:suspend", new[] { SourceParameter("A"), SourceParameter("B") }, SourceReturn(lambda));
         var file = SourceFile(caller);
         SourceRun(file, refs);
         SourceCheck(ReferenceEquals(((BirReturn)caller.Body.Value[0]).Value.Value, lambda)
             && ReferenceEquals(lambda.Captures.Value[0], existing) && lambda.Captures.Value.Length == 2
-            && lambda.CapValues.Value.Length == 2 && lambda.CapValues.Value[0] == null
-            && lambda.Captures.Value[1].Name.Value == Prefix + "0$", "dense suspend positional capture padding and identity");
+            && lambda.CapValues.Value.Length == 2 && ReferenceEquals(lambda.CapValues.Value[0], existingValue)
+            && lambda.Captures.Value[1].Name.Value == Prefix + "0$", "dense suspend positional capture extension and identity");
         SourceCheck(caller.NullableWitnessIndices.Value.SequenceEqual(new[] { 1 })
             && ((BirFieldGet)test.KotlinTypeWitness.Value).Recv.Value is BirLocal { Name.Value: "dotkt$nullableWitness$0$" }
             && lambda.CapValues.Value[1] is BirLocal { Name.Value: "dotkt$nullableWitness$1" }, "dense suspend source/type and caller/method index spaces");

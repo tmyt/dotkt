@@ -20,6 +20,9 @@ class ArraySourceSurface(
 
 class GenericArraySource<T>(val values: Array<T>)
 
+fun <T> keyGroup(vararg keys: String, value: T): String = "strings:${keys.size}:$value"
+fun <T> keyGroup(vararg keys: Int, value: T): String = "ints:${keys.size}:$value"
+
 class InlineArraySource<T>(val values: Array<T?>) {
     @Suppress("UNCHECKED_CAST")
     inline fun edit(change: (T) -> T): T {

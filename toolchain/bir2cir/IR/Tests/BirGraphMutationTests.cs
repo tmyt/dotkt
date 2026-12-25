@@ -15,7 +15,8 @@ internal static class BirGraphMutationTests
         TypeNode target = new TypeNode.Fqn("kotlin.String");
         foreach (var origin in new BirGraphValue[] {
             new BirCallStatic(), new BirCallInstance(), new BirFieldGet(), new BirLocal(),
-            new BirCast(), new BirValueBlock(), new BirConditional(), new BirArrayGet(), new BirByRefLoad(),
+            new BirCast(), new BirValueBlock(), new BirConditional(), new BirArrayGet(),
+            new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = source },
         })
         {
             origin.ErasedValueVariableFact = source;

@@ -134,6 +134,9 @@ internal interface StarProjectionType {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsByRef")
     val isByRef: Boolean
 
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsByRefLike")
+    val isByRefLike: Boolean
+
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "BaseType")
     val baseType: StarProjectionType?
 

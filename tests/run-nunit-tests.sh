@@ -77,11 +77,11 @@ esac
 # Reviewed on the v0.9.8 main baseline at the start of #227. Updating a suite requires updating this number in
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
-	["tests/basic"]=1118
+	["tests/basic"]=1119
 	["tests/coroutines"]=305
-	["tests/roundtrip/consumer"]=873
+	["tests/roundtrip/consumer"]=876
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=5
-	["tests/roundtrip/bidirectional/consumer"]=70
+	["tests/roundtrip/bidirectional/consumer"]=72
 	["tests/interop/consumer"]=602
 )
 
@@ -790,6 +790,8 @@ for proj in "${PROJECTS[@]}"; do
 			echo "  SOURCE RESULT/IDENTITY FAIL — see build/nunit-$name.source-result-identity.log"
 			tail -25 "$ROOT/build/nunit-$name.source-result-identity.log"; rc=1
 		fi
+		python3 "$ROOT/tests/roundtrip/assert-list-forwarder-cir.py" \
+			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/InheritedAbstractCollections.cir.json" || rc=1
 		if python3 "$ROOT/tests/roundtrip/assert-default-companion-frame-cir.py" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/DefaultCompanionCallbackTests.cir.json" \
 			>"$ROOT/build/nunit-$name.default-companion-frame.log" 2>&1; then

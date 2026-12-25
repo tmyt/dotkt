@@ -158,8 +158,7 @@ static partial class CapturedGenericInvocation
                         {
                             case BirVariable v when v.Name.OrDefault() == name: declarations++; Written(v.Init.OrDefault()); break;
                             case BirSetLocal s when s.Name.OrDefault() == name: Written(s.Value.OrDefault()); break;
-                            case BirLocal l when l.Name.OrDefault() == name:
-                            case BirByRefStore b when b.Local.OrDefault() == name: remaining = null; break;
+                            case BirLocal l when l.Name.OrDefault() == name: remaining = null; break;
                         }
                     });
                 return declarations == 1 && writes != 0 ? remaining : null;

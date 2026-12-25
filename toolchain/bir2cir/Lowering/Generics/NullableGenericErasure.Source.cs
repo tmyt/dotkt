@@ -4,6 +4,23 @@ using DotKt.Cir;
 
 static partial class NullableGenericErasure
 {
+    // A nullable value bound admits both V and V?. Their generic arguments are
+    // physically V and object, neither of which satisfies Nullable<V>. Drop only
+    // that constraint row and keep the full Kotlin bounds in their source frame.
+    internal static BirFileDeclaration EraseValueBounds(BirFileDeclaration root, ValueTypeOracle isValue) =>
+        (BirFileDeclaration)SourceConstraintErasure.Apply(root, constraints => {
+            var retained = PhysicalValueBounds(constraints, isValue);
+            return (retained, !ReferenceEquals(retained, constraints));
+        }, includeEmptyBounds: false,
+        ownsConstraints: node => node is not (BirMethodImpl or BirInheritedImplementation { NativeMethodKey.HasValue: true }));
+
+    internal static TypeNode[] PhysicalValueBounds(TypeNode[] constraints, ValueTypeOracle isValue)
+    {
+        bool IsUnrepresentable(TypeNode bound) => bound is TypeNode.Nullable { Of: TypeNode.Fqn value } && isValue(value);
+        return constraints.Any(IsUnrepresentable)
+            ? constraints.Where(bound => !IsUnrepresentable(bound)).ToArray() : constraints;
+    }
+
     // Capture source carriers before declaration slots are erased.
     internal static void Apply(BirFileDeclaration root, ValueTypeOracle isValue,
         SupertypeGraph.NullableEdgeProjections edgeProjections = null)

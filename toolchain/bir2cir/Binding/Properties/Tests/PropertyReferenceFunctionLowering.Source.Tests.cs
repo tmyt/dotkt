@@ -177,9 +177,9 @@ static partial class PropertyReferenceFunctionLowering
         hierarchyArguments[0] = new TypeNode.Fqn("Changed");
         Require(downcasts["Owner"].Base.Args[0] == new TypeNode.Tv("type", 0), "downcast hierarchy snapshot owns nested type vectors");
         var captured = ((BirNewClosure)crossFile.Value.Value).Captures.Value;
-        Require(captured.Length == 1 && captured[0] is BirNew capture && !capture.PropertyFunction.IsPresent
+        Require(captured.Length == 1 && captured[0] is BirNew capture && !capture.PropertyFunction.IsPresent && capture.LexicalConstruction
             && !ReferenceEquals(capture, property) && property.PropertyFunction.HasValue,
-            "capture is evaluated once and detached source is not mutated");
+            "capture is evaluated once, preserves its lexical allocation, and leaves the detached source unchanged");
         var markers = 0;
         file.Visit(node => { if (node is BirNew { PropertyFunction.IsPresent: true }) markers++; });
         Require(markers == 0, "live markers consumed");

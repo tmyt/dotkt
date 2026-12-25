@@ -116,7 +116,7 @@ static partial class TypedExecutableFrames
                 TypeArgs = suspend.TypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(suspend.TypeArgs.Value.Select(type =>
                     SubstituteType(type, methodArgs, arity, ownerArgs, typeScope)).ToArray()) : suspend.TypeArgs,
                 CapValues = suspend.CapValues.HasValue ? OptionalField<IBirExpression[]>.Of(suspend.CapValues.Value.Select(value =>
-                    value == null ? null : (IBirExpression)Substitute((BirGraphValue)value, methodArgs, arity, ownerArgs, typeScope)).ToArray())
+                    (IBirExpression)Substitute((BirGraphValue)value, methodArgs, arity, ownerArgs, typeScope)).ToArray())
                     : suspend.CapValues,
                 FuncType = suspend.FuncType.HasValue ? OptionalField<TypeNode>.Of(
                     SubstituteType(suspend.FuncType.Value, methodArgs, arity, ownerArgs, typeScope)) : suspend.FuncType,

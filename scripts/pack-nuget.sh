@@ -39,10 +39,10 @@ if ! "$prepare_only"; then rm -rf "$FEED"; mkdir -p "$FEED"; fi
 # $version$ does NOT reach it) that pins the implicit Toolchain/Stdlib PackageReferences. The repository-root
 # global.json also pins the custom SDK versions for every static test project. A stale value silently pulls an OLD
 # package set (0.9.5 shipped pulling 0.9.3). Refuse to pack a mismatch — bump both surfaces with the release.
-VERPREFIX="$(grep -oE '<DotKtVersionPrefix>[^<]+' "$ROOT/packaging/DotKt.Versions.props" | sed 's/.*>//')"
-VERSUFFIX="$(grep -oE '<DotKtVersionSuffix>[^<]*' "$ROOT/packaging/DotKt.Versions.props" | sed 's/.*>//')"
-VERCORE="$VERPREFIX"; [[ -n "$VERSUFFIX" ]] && VERCORE="$VERPREFIX-$VERSUFFIX"
-KOTLINVER="$(grep -oE '<DotKtKotlinVersion>[^<]+' "$ROOT/packaging/DotKt.Versions.props" | sed 's/.*>//')"
+read_dotkt_release_versions
+VERCORE="$DOTKT_RELEASE_CORE"
+VERSUFFIX="$DOTKT_RELEASE_SUFFIX"
+KOTLINVER="$DOTKT_KOTLIN_VERSION"
 [[ -n "$KOTLINVER" ]] || die "could not read DotKtKotlinVersion from packaging/DotKt.Versions.props"
 # Provenance (#166): stamp the source commit into every package's <repository>/RepositoryCommit. MSBuild reads
 # RepoCommit off the `-p:` below; the nuspec $repoCommit$ token and the Templates csproj RepositoryCommit both

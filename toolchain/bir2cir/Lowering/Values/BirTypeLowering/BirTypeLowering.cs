@@ -480,8 +480,9 @@ static partial class BirTypeLowering
                     return alias != null && context.References?.DeclaredClrAlias(f) is { } binding
                         ? context.References.BindAliasTarget(physical, binding) : physical;
                 }
-            case TypeNode.Tv:
-                return t;   // scope+i preserved; ilemit maps scope:"type"->!i / scope:"method"->!!i
+            case TypeNode.Tv tv:
+                // The CLR slot is still identified only by scope+i.
+                return tv.DefinitelyNotNull == true ? tv with { DefinitelyNotNull = null } : tv;
             case TypeNode.Fn fn:
                 // A suspend-fn VALUE in a general TYPE slot is a Continuation state-machine OBJECT (not a delegate)
                 // -> erase to object; a plain fn is a delegate (Func/Action) with lowered ret/params.

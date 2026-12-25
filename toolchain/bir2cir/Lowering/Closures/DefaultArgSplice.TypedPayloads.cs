@@ -31,19 +31,26 @@ static partial class DefaultArgSplice
             var methods = carrier.Lifted.OrEmpty();
             parsed = carrier.Expr.OrDefault();
             if (parsed == null) return null;
-            if (methods.Length == 0) LexicalDeclarationIds.Freshen((BirGraphValue)parsed);
+            if (methods.Length == 0) parsed = AnchorDefault(parsed);
             else
             {
                 if (localOwner == null) throw new InvalidOperationException("default carrier has no authored consumer file owner");
-                LexicalDeclarationIds.RelocateLifts((BirGraphValue)parsed, methods, localOwner,
+                parsed = (IBirExpression)LexicalDeclarationIds.RelocateLifts((BirGraphValue)parsed, methods, localOwner,
                     () => "__dflt$lambda$" + FreshDefaultIdentity());
             }
             foreach (var method in methods)
                 hoist.Add((BirFunctionDeclaration)Rehome(method, localOwner, FreshDefaultIdentity()));
         }
-        else if (parsed != null) LexicalDeclarationIds.Freshen((BirGraphValue)parsed);
+        else if (parsed != null) parsed = AnchorDefault(parsed);
         if (parsed != null) CallEvalLowering.FreshenPlanIds((BirGraphValue)parsed);
         return parsed;
+
+        static IBirExpression AnchorDefault(IBirExpression value)
+        {
+            var owned = LocalCallableOwnership.AnchorShared((BirGraphValue)value);
+            LexicalDeclarationIds.Freshen(owned);
+            return (IBirExpression)owned;
+        }
     }
 
     static void AssertPlanned(BirGraphValue node, bool bindingExpression)

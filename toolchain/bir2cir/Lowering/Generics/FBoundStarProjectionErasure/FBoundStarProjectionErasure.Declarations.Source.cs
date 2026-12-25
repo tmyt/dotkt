@@ -14,7 +14,8 @@ static partial class FBoundStarProjectionErasure
         internal IReadOnlyDictionary<string, string> LocalClrAliases { get; }
         internal IReadOnlyDictionary<string, SupertypeGraph.Def> SourceSupertypes => Bindings.SourceSupertypes;
 
-        internal CurrentDeclarationPreparation(CurrentDeclarationBindings bindings)
+        internal CurrentDeclarationPreparation(CurrentDeclarationBindings bindings,
+            GenericRepresentationPolicy values)
         {
             Bindings = bindings;
             LocalClrAliases = CollectLocalClrAliases(bindings);
@@ -26,7 +27,7 @@ static partial class FBoundStarProjectionErasure
                     var name = type.Name.Value;
                     var binding = bindings.GetSource((BirGraphValue)type);
                     var arity = type.TypeParams.OrEmpty().Length;
-                    if (IsSourceGeneric(type))
+                    if (values.CanOwnExistentialCarrier(type))
                         generic.TryAdd(name, new GenericOwner(name, binding, rootBinding, arity,
                             !type.Generated.OrDefault() && type.Vis.OrDefault() is (null or "public" or "protected" or "internal")));
                 }
@@ -34,7 +35,8 @@ static partial class FBoundStarProjectionErasure
         }
     }
 
-    internal static CurrentDeclarationPreparation PrepareDeclarationContinuation(CurrentDeclarationBindings bindings) => new(bindings);
+    internal static CurrentDeclarationPreparation PrepareDeclarationContinuation(CurrentDeclarationBindings bindings,
+        GenericRepresentationPolicy values) => new(bindings, values);
 
     internal static CurrentDeclarationBindings PrepareCurrentDeclarations(IReadOnlyList<BirFileDeclaration> roots,
         GenericRepresentationPolicy values)
@@ -44,7 +46,7 @@ static partial class FBoundStarProjectionErasure
         GenericRepresentationPolicy values, out CurrentDeclarationPreparation preparation)
     {
         var declarations = new CurrentDeclarationBindings(roots);
-        preparation = PrepareDeclarationContinuation(declarations);
+        preparation = PrepareDeclarationContinuation(declarations, values);
         values.RegisterCurrentPhysicalOwners(declarations.SourceDefinitions.Keys, preparation.LocalClrAliases);
         return declarations;
     }

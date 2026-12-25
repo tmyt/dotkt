@@ -17,6 +17,7 @@ public static class TypeNodeCarrierSelfTest
                 KotlinAssembly = "Library" },
             new TypeNode.Fqn("Empty", []), new TypeNode.Fqn("Absent"),
             new TypeNode.Tv("type", 2), new TypeNode.Star(), new TypeNode.Projection("in", integer),
+            new TypeNode.Tv("type", 2) { DefinitelyNotNull = true },
             new TypeNode.Nullable(integer), new TypeNode.Oblivious(integer),
             new TypeNode.Fn(true, integer, [integer], integer, "System.Func", [integer]),
             new TypeNode.Array(integer), TypeNode.Array.General(integer, 1), TypeNode.Array.General(integer, 3),
