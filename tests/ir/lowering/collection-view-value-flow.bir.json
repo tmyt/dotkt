@@ -39,7 +39,7 @@
         {
           "params": [
             {
-              "name": "readonly",
+              "binding": 0, "name": "readonly",
               "type": {
                 "t": "fqn",
                 "name": "kotlin.collections.List",
@@ -55,32 +55,32 @@
             }
           ],
           "delegationNativeKey": "32:1:13:18:type:_<!0>|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Collections.Generic.IList\\u00601\"]",
-          "baseArgs": [{ "k": "local", "name": "readonly" }],
+          "baseArgs": [{ "k": "local", "binding": 0 }],
           "thisArgs": null,
           "body": []
         },
         {
           "params": [
             {
-              "name": "readonly",
+              "binding": 1, "name": "readonly",
               "type": {
                 "t": "fqn",
                 "name": "kotlin.collections.List",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             },
-            { "name": "marker", "type": { "t": "fqn", "name": "kotlin.Boolean" } }
+            { "binding": 2, "name": "marker", "type": { "t": "fqn", "name": "kotlin.Boolean" } }
           ],
           "preStmts": [
             {
-              "k": "var",
+              "binding": 3, "k": "var",
               "name": "mutableTemp",
               "type": {
                 "t": "fqn",
                 "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               },
-              "init": { "k": "local", "name": "readonly" }
+              "init": { "k": "local", "binding": 1 }
             }
           ],
           "delegationSig": [
@@ -91,7 +91,7 @@
             }
           ],
           "delegationNativeKey": "32:1:13:18:type:_<!0>|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Collections.Generic.IList\\u00601\"]",
-          "baseArgs": [{ "k": "local", "name": "mutableTemp" }],
+          "baseArgs": [{ "k": "local", "binding": 3 }],
           "thisArgs": null,
           "body": []
         }
@@ -109,7 +109,7 @@
       "static": true,
       "params": [
         {
-          "name": "value",
+          "binding": 4, "name": "value",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
@@ -126,7 +126,7 @@
       "static": true,
       "params": [
         {
-          "name": "value",
+          "binding": 5, "name": "value",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -143,7 +143,7 @@
       "static": true,
       "params": [
         {
-          "name": "value",
+          "binding": 6, "name": "value",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -156,7 +156,7 @@
         "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
-      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+      "body": [{ "k": "return", "value": { "k": "local", "binding": 6 } }]
     },
     {
       "name": "readonlySource",
@@ -164,7 +164,7 @@
       "static": true,
       "params": [
         {
-          "name": "value",
+          "binding": 7, "name": "value",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
@@ -177,14 +177,14 @@
         "name": "kotlin.collections.List",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
-      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+      "body": [{ "k": "return", "value": { "k": "local", "binding": 7 } }]
     },
     {
       "name": "returnReadonly",
       "static": true,
       "params": [
         {
-          "name": "value",
+          "binding": 8, "name": "value",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -197,14 +197,14 @@
         "name": "kotlin.collections.List",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
-      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+      "body": [{ "k": "return", "value": { "k": "local", "binding": 8 } }]
     },
     {
       "name": "returnMutable",
       "static": true,
       "params": [
         {
-          "name": "value",
+          "binding": 9, "name": "value",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
@@ -217,15 +217,15 @@
         "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
         "args": [{ "t": "fqn", "name": "kotlin.Int" }]
       },
-      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+      "body": [{ "k": "return", "value": { "k": "local", "binding": 9 } }]
     },
     {
       "name": "chooseReadonly",
       "static": true,
       "params": [
-        { "name": "flag", "type": { "t": "fqn", "name": "kotlin.Boolean" } },
+        { "binding": 10, "name": "flag", "type": { "t": "fqn", "name": "kotlin.Boolean" } },
         {
-          "name": "mutable",
+          "binding": 11, "name": "mutable",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -233,7 +233,7 @@
           }
         },
         {
-          "name": "readonly",
+          "binding": 12, "name": "readonly",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
@@ -256,9 +256,9 @@
               "name": "kotlin.collections.List",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
-            "cond": { "k": "local", "name": "flag" },
-            "then": { "k": "local", "name": "mutable" },
-            "else": { "k": "local", "name": "readonly" }
+            "cond": { "k": "local", "binding": 10 },
+            "then": { "k": "local", "binding": 11 },
+            "else": { "k": "local", "binding": 12 }
           }
         }
       ]
@@ -267,9 +267,9 @@
       "name": "chooseMutable",
       "static": true,
       "params": [
-        { "name": "flag", "type": { "t": "fqn", "name": "kotlin.Boolean" } },
+        { "binding": 13, "name": "flag", "type": { "t": "fqn", "name": "kotlin.Boolean" } },
         {
-          "name": "mutable",
+          "binding": 14, "name": "mutable",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -277,7 +277,7 @@
           }
         },
         {
-          "name": "readonly",
+          "binding": 15, "name": "readonly",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
@@ -300,9 +300,9 @@
               "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
-            "cond": { "k": "local", "name": "flag" },
-            "then": { "k": "local", "name": "mutable" },
-            "else": { "k": "local", "name": "readonly" }
+            "cond": { "k": "local", "binding": 13 },
+            "then": { "k": "local", "binding": 14 },
+            "else": { "k": "local", "binding": 15 }
           }
         }
       ]
@@ -312,7 +312,7 @@
       "static": true,
       "params": [
         {
-          "name": "mutable",
+          "binding": 16, "name": "mutable",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -320,7 +320,7 @@
           }
         },
         {
-          "name": "readonly",
+          "binding": 17, "name": "readonly",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
@@ -328,7 +328,7 @@
           }
         },
         {
-          "name": "mutableProperty",
+          "binding": 18, "name": "mutableProperty",
           "type": {
             "t": "fqn",
             "name": "System.Tuple`2", "assembly": "System.Runtime",
@@ -343,7 +343,7 @@
           }
         },
         {
-          "name": "readonlyProperty",
+          "binding": 19, "name": "readonlyProperty",
           "type": {
             "t": "fqn",
             "name": "System.Tuple`2", "assembly": "System.Runtime",
@@ -358,7 +358,7 @@
           }
         },
         {
-          "name": "mutableCell",
+          "binding": 20, "name": "mutableCell",
           "type": {
             "t": "fqn",
             "name": "GenericCollectionCell",
@@ -372,7 +372,7 @@
           }
         },
         {
-          "name": "readonlyCell",
+          "binding": 21, "name": "readonlyCell",
           "type": {
             "t": "fqn",
             "name": "GenericCollectionCell",
@@ -386,36 +386,36 @@
           }
         },
         {
-          "name": "accessorOwner",
+          "binding": 22, "name": "accessorOwner",
           "type": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" }
         }
       ],
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "var",
+          "binding": 23, "k": "var",
           "name": "readonlyLocal",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.List",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           },
-          "init": { "k": "local", "name": "mutable" }
+          "init": { "k": "local", "binding": 16 }
         },
         {
-          "k": "var",
+          "binding": 24, "k": "var",
           "name": "mutableLocal",
           "type": {
             "t": "fqn",
             "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
             "args": [{ "t": "fqn", "name": "kotlin.Int" }]
           },
-          "init": { "k": "local", "name": "readonly" }
+          "init": { "k": "local", "binding": 17 }
         },
-        { "k": "setLocal", "name": "readonlyLocal", "value": { "k": "local", "name": "mutable" } },
-        { "k": "setLocal", "name": "mutableLocal", "value": { "k": "local", "name": "readonly" } },
+        { "k": "setLocal", "binding": 23, "value": { "k": "local", "binding": 16 } },
+        { "k": "setLocal", "binding": 24, "value": { "k": "local", "binding": 17 } },
         {
-          "k": "var",
+          "binding": 25, "k": "var",
           "name": "untypedConditional",
           "type": {
             "t": "fqn",
@@ -425,8 +425,8 @@
           "init": {
             "k": "cond",
             "cond": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Boolean" }, "value": true },
-            "then": { "k": "local", "name": "mutable" },
-            "else": { "k": "local", "name": "readonly" }
+            "then": { "k": "local", "binding": 16 },
+            "else": { "k": "local", "binding": 17 }
           }
         },
         {
@@ -448,7 +448,7 @@
                 "args": [{ "t": "fqn", "name": "System.Int32" }]
               }
             },
-            "value": { "k": "local", "name": "mutable" }
+            "value": { "k": "local", "binding": 16 }
           }
         },
         {
@@ -458,7 +458,7 @@
             "ownerType": { "t": "fqn", "name": "CollectionViewValueFlowProbeKt" },
             "name": "mutableField",
             "sourceFieldId": "mutable-collection-field",
-            "value": { "k": "local", "name": "readonly" }
+            "value": { "k": "local", "binding": 17 }
           }
         },
         {
@@ -502,14 +502,14 @@
                 }
               ]
             },
-            "recv": { "k": "local", "name": "mutableCell" },
+            "recv": { "k": "local", "binding": 20 },
             "name": "item",
             "sourceFieldId": "generic-collection-cell-item",
-            "value": { "k": "local", "name": "readonly" }
+            "value": { "k": "local", "binding": 17 }
           }
         },
         {
-          "k": "var",
+          "binding": 26, "k": "var",
           "name": "ordinaryCellRead",
           "type": {
             "t": "fqn", "name": "kotlin.collections.List",
@@ -528,7 +528,7 @@
                 }
               ]
             },
-            "recv": { "k": "local", "name": "mutableCell" },
+            "recv": { "k": "local", "binding": 20 },
             "name": "item",
             "sourceFieldId": "generic-collection-cell-item",
             "ret": {
@@ -553,14 +553,14 @@
                 }
               ]
             },
-            "recv": { "k": "local", "name": "readonlyCell" },
+            "recv": { "k": "local", "binding": 21 },
             "name": "item",
             "sourceFieldId": "generic-collection-cell-item",
-            "value": { "k": "local", "name": "mutable" }
+            "value": { "k": "local", "binding": 16 }
           }
         },
         {
-          "k": "var",
+          "binding": 27, "k": "var",
           "name": "nativeCellRead",
           "type": {
             "t": "fqn", "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
@@ -579,7 +579,7 @@
                 }
               ]
             },
-            "recv": { "k": "local", "name": "readonlyCell" },
+            "recv": { "k": "local", "binding": 21 },
             "name": "item",
             "sourceFieldId": "generic-collection-cell-item",
             "ret": {
@@ -606,7 +606,7 @@
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             ],
-            "args": [{ "k": "local", "name": "mutable" }]
+            "args": [{ "k": "local", "binding": 16 }]
           }
         },
         {
@@ -626,11 +626,11 @@
                 "args": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             ],
-            "args": [{ "k": "local", "name": "readonly" }]
+            "args": [{ "k": "local", "binding": 17 }]
           }
         },
         {
-          "k": "var",
+          "binding": 28, "k": "var",
           "name": "readonlyResult",
           "type": {
             "t": "fqn",
@@ -657,11 +657,11 @@
               "name": "kotlin.collections.List",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
-            "args": [{ "k": "local", "name": "mutable" }]
+            "args": [{ "k": "local", "binding": 16 }]
           }
         },
         {
-          "k": "var",
+          "binding": 29, "k": "var",
           "name": "mutableResult",
           "type": {
             "t": "fqn",
@@ -688,7 +688,7 @@
               "name": "System.Collections.Generic.IList`1", "assembly": "System.Runtime",
               "args": [{ "t": "fqn", "name": "kotlin.Int" }]
             },
-            "args": [{ "k": "local", "name": "readonly" }]
+            "args": [{ "k": "local", "binding": 17 }]
           }
         },
         {
@@ -713,7 +713,7 @@
               "nativeMethodKey": "Z2V0X0l0ZW0x:0:2:!0:32:0:|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Tuple\\u00602\"]"
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "mutableProperty" },
+            "recv": { "k": "local", "binding": 18 },
             "method": "Item1",
             "prop": "get",
             "sig": [],
@@ -748,7 +748,7 @@
               "nativeMethodKey": "Z2V0X0l0ZW0x:0:2:!0:32:0:|[\"System.Runtime, Version=10.0.0.0, Culture=neutral, PublicKeyToken=b03f5f7f11d50a3a\",\"System.Tuple\\u00602\"]"
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "readonlyProperty" },
+            "recv": { "k": "local", "binding": 19 },
             "method": "Item1",
             "prop": "get",
             "sig": [],
@@ -766,7 +766,7 @@
           "expr": {
             "k": "field",
             "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" },
-            "recv": { "k": "local", "name": "accessorOwner" },
+            "recv": { "k": "local", "binding": 22 },
             "name": "mutableItems",
             "member": "accessor",
             "accessor": "get_mutableItems",
@@ -798,7 +798,7 @@
           "expr": {
             "k": "field",
             "ownerType": { "t": "fqn", "name": "CollectionViewAccessorOwner", "assembly": "DotKt.Tests.ExactIntrinsicOverloads" },
-            "recv": { "k": "local", "name": "accessorOwner" },
+            "recv": { "k": "local", "binding": 22 },
             "name": "readonlyItems",
             "member": "accessor",
             "accessor": "get_readonlyItems",

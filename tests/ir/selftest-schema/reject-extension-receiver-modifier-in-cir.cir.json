@@ -14,7 +14,7 @@
       "body": [
         {
           "k": "return",
-          "value": { "k": "local", "name": "receiver" }
+          "value": { "k": "local", "operand": {"kind":"argument","index":0} }
         }
       ]
     }

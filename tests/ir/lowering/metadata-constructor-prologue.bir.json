@@ -5,7 +5,7 @@
     {
       "name": "ReferenceBase", "kind": "class", "final": false,
       "ctors": [{
-        "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Any" } }],
+        "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "kotlin.Any" } }],
         "baseArgs": null, "thisArgs": null, "delegationSig": [], "body": [],
         "declarationId": "dotkt-declaration-v1:f75e64e32ed962ee5601204cff5f3d8197ad0d60905d479c6fda1e25b717892d"
       }]
@@ -14,14 +14,14 @@
       "name": "ReferenceDerived", "kind": "class",
       "base": { "t": "fqn", "name": "ReferenceBase" },
       "ctors": [{
-        "params": [{ "name": "values", "type": {
+        "params": [{ "binding": 1, "name": "values", "type": {
           "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }]
         } }],
         "baseArgs": [{
           "k": "new",
           "type": { "t": "fqn", "name": "kotlin.collections.ArrayList", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
           "argTypes": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
-          "args": [{ "k": "local", "name": "values" }],
+          "args": [{ "k": "local", "binding": 1 }],
           "constructorDeclarationId": "dotkt-declaration-v1:2c9519765a30c8e937e2283eaf1448a19b1936797a7e4bcadd2fa25e58c5befc",
           "memberSignature": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }]
         }],
@@ -34,8 +34,8 @@
       "name": "PlannedBase", "kind": "class", "final": false,
       "ctors": [{
         "params": [
-          { "name": "value", "type": { "t": "fqn", "name": "kotlin.Any" } },
-          { "name": "echo", "type": { "t": "fqn", "name": "kotlin.Any" } }
+          { "binding": 2, "name": "value", "type": { "t": "fqn", "name": "kotlin.Any" } },
+          { "binding": 3, "name": "echo", "type": { "t": "fqn", "name": "kotlin.Any" } }
         ],
         "baseArgs": null, "thisArgs": null, "delegationSig": [], "body": [], "declarationId": "planned-base"
       }]
@@ -43,7 +43,7 @@
     {
       "name": "PlannedDerived", "kind": "class", "base": { "t": "fqn", "name": "PlannedBase" },
       "ctors": [{
-        "params": [{ "name": "values", "type": {
+        "params": [{ "binding": 4, "name": "values", "type": {
           "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }]
         } }],
         "baseArgs": [{ "k": "bindRef", "id": "copy" }, { "k": "bindRef", "id": "copy" }],
@@ -53,7 +53,7 @@
           "expr": {
             "k": "new", "type": { "t": "fqn", "name": "kotlin.collections.ArrayList", "args": [{ "t": "fqn", "name": "kotlin.Int" }] },
             "argTypes": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }],
-            "args": [{ "k": "local", "name": "values" }],
+            "args": [{ "k": "local", "binding": 4 }],
             "constructorDeclarationId": "dotkt-declaration-v1:2c9519765a30c8e937e2283eaf1448a19b1936797a7e4bcadd2fa25e58c5befc",
             "memberSignature": [{ "t": "fqn", "name": "kotlin.collections.Collection", "args": [{ "t": "tv", "scope": "type", "i": 0 }] }]
           }

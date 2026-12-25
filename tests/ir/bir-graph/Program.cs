@@ -506,17 +506,35 @@ static class LogicalBirValue
         .Where(property => property.Value is JsonObject field && field["x-dotkt-kotlin-json-type"]?.GetValue<bool>() == true)
         .Select(property => property.Key).ToHashSet(StringComparer.Ordinal);
 
-    internal static bool Equal(JsonNode? before, JsonNode? after, string? field = null)
+    internal static bool Equal(JsonNode? before, JsonNode? after)
     {
-        if (field != null && FrozenTypeFields.Contains(field) && before is JsonValue a && after is JsonValue b
-            && a.TryGetValue<string>(out var left) && b.TryGetValue<string>(out var right))
-            return JsonNode.DeepEquals(JsonNode.Parse(left, documentOptions: BirJson.DocOptions),
-                JsonNode.Parse(right, documentOptions: BirJson.DocOptions));
-        if (before is JsonObject first && after is JsonObject second)
-            return first.Count == second.Count && first.All(pair => second.TryGetPropertyValue(pair.Key, out var value)
-                && Equal(pair.Value, value, pair.Key));
-        if (before is JsonArray firstArray && after is JsonArray secondArray)
-            return firstArray.Count == secondArray.Count && firstArray.Zip(secondArray).All(pair => Equal(pair.First, pair.Second));
-        return JsonNode.DeepEquals(before, after);
+        // Each standalone writer numbers declarations and uses in its own encounter order.
+        // Require a bijection at the same structural positions to preserve all selected edges.
+        var bindings = new Dictionary<int, int>();
+        var reverse = new HashSet<int>();
+        return Match(before, after, null);
+
+        bool Match(JsonNode? lhs, JsonNode? rhs, string? field)
+        {
+            if (field != null && lhs is JsonValue a && rhs is JsonValue b)
+            {
+                if (field == "binding" && a.TryGetValue<int>(out var source) && b.TryGetValue<int>(out var target))
+                {
+                    if (bindings.TryGetValue(source, out var selected)) return selected == target;
+                    if (!reverse.Add(target)) return false;
+                    bindings.Add(source, target);
+                    return true;
+                }
+                if (FrozenTypeFields.Contains(field) && a.TryGetValue<string>(out var left) && b.TryGetValue<string>(out var right))
+                    return JsonNode.DeepEquals(JsonNode.Parse(left, documentOptions: BirJson.DocOptions),
+                        JsonNode.Parse(right, documentOptions: BirJson.DocOptions));
+            }
+            if (lhs is JsonObject first && rhs is JsonObject second)
+                return first.Count == second.Count && first.All(pair => second.TryGetPropertyValue(pair.Key, out var value)
+                    && Match(pair.Value, value, pair.Key));
+            if (lhs is JsonArray firstArray && rhs is JsonArray secondArray)
+                return firstArray.Count == secondArray.Count && firstArray.Zip(secondArray).All(pair => Match(pair.First, pair.Second, null));
+            return JsonNode.DeepEquals(lhs, rhs);
+        }
     }
 }

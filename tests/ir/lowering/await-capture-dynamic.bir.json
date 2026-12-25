@@ -19,7 +19,7 @@
       },
       "params": [
         {
-          "name": "t",
+          "binding": 0, "name": "t",
           "type": {
             "t": "fqn",
             "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
@@ -32,7 +32,7 @@
           }
         },
         {
-          "name": "capture",
+          "binding": 1, "name": "capture",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
@@ -52,7 +52,7 @@
                 "k": "objEq",
                 "lhs": {
                   "k": "local",
-                  "name": "t"
+                  "binding": 0
                 },
                 "rhs": {
                   "k": "const",
@@ -155,7 +155,7 @@
                 ]
               },
               "k": "local",
-              "name": "t"
+              "binding": 0
             },
             "args": [
               {
@@ -164,7 +164,7 @@
                   "name": "kotlin.Boolean"
                 },
                 "k": "local",
-                "name": "capture"
+                "binding": 1
               }
             ],
             "suspendCall": true

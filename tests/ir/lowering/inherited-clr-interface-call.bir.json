@@ -29,7 +29,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "subscription",
+          "binding": 0, "name": "subscription",
           "type": {
             "t": "fqn",
             "name": "kotlin.clr.EventSubscription",
@@ -75,7 +75,7 @@
               ]
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "subscription" },
+            "recv": { "k": "local", "binding": 0 },
             "method": "close",
             "sig": [],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },
@@ -91,7 +91,7 @@
       "virtual": false,
       "params": [
         {
-          "name": "values",
+          "binding": 1, "name": "values",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.ArrayDeque",
@@ -108,7 +108,7 @@
             {
               "cond": {
                 "k": "objEq",
-                "lhs": {"k":"local","name":"values"},
+                "lhs": {"k":"local","binding":1},
                 "rhs": {
                   "k": "const",
                   "type": {"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},
@@ -180,7 +180,7 @@
             "virtual": true,
             "recv": {
               "k": "local",
-              "name": "values",
+              "binding": 1,
               "sty": {
                 "t": "fqn",
                 "name": "kotlin.collections.ArrayDeque",
@@ -278,7 +278,7 @@
             "virtual": true,
             "recv": {
               "k": "local",
-              "name": "values",
+              "binding": 1,
               "sty": {
                 "t": "fqn",
                 "name": "kotlin.collections.ArrayDeque",
@@ -309,7 +309,7 @@
       "virtual": false,
       "params": [
         {
-          "name": "values",
+          "binding": 2, "name": "values",
           "type": {
             "t": "fqn",
             "name": "kotlin.collections.MutableCollection",
@@ -326,7 +326,7 @@
             {
               "cond": {
                 "k": "objEq",
-                "lhs": {"k":"local","name":"values"},
+                "lhs": {"k":"local","binding":2},
                 "rhs": {
                   "k": "const",
                   "type": {"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},
@@ -371,7 +371,7 @@
             "virtual": true,
             "recv": {
               "k": "local",
-              "name": "values",
+              "binding": 2,
               "sty": {
                 "t": "fqn",
                 "name": "kotlin.collections.MutableCollection",
@@ -403,7 +403,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "target",
+          "binding": 3, "name": "target",
           "type": { "t": "fqn", "name": "Issue462LocalBag" }
         }
       ],
@@ -431,7 +431,7 @@
               ]
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "target" },
+            "recv": { "k": "local", "binding": 3 },
             "method": "clear",
             "sig": [],
             "ret": { "t": "fqn", "name": "kotlin.Unit" },

@@ -240,12 +240,12 @@
             "args": []
           }
         },
-        { "k": "var", "name": "noRetSlotAtAll", "type": { "t": "fqn", "name": "string" } },
+        { "binding": 0, "k": "var", "name": "noRetSlotAtAll", "type": { "t": "fqn", "name": "string" } },
         {
           "k": "return",
           "value": {
             "k": "local",
-            "name": "noRetSlotAtAll",
+            "binding": 0,
             "sty": { "t": "fqn", "name": "kotlin.String" }
           }
         }

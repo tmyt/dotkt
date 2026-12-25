@@ -13,7 +13,7 @@
       "virtual": false,
       "mods": { "suspend": true },
       "typeParams": [{ "name": "T", "constraints": [{ "t": "fqn", "name": "System.IFormattable" }] }],
-      "params": [{ "name": "value", "type": { "t": "tv", "scope": "method", "i": 0 } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "tv", "scope": "method", "i": 0 } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "suspendRet": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 2 } }]
@@ -26,7 +26,7 @@
       "virtual": false,
       "mods": { "suspend": true },
       "typeParams": [{ "name": "T", "constraints": [{ "t": "fqn", "name": "System.IComparable" }] }],
-      "params": [{ "name": "value", "type": { "t": "tv", "scope": "method", "i": 0 } }],
+      "params": [{ "binding": 1, "name": "value", "type": { "t": "tv", "scope": "method", "i": 0 } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "suspendRet": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 } }]

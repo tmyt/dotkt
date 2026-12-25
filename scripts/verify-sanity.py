@@ -5,9 +5,8 @@
 # invariants the codegen relies on — over a json file or corpus, build-free, for CI/dev.
 #
 # SCOPE = POST-LOWERING CIR (the exact tree the in-process gate checks: bir2cir on its CIR output; ilemit
-# at EmitAssembly). Do NOT feed it PRE-lowering BIR: a BIR inline-lambda body still references `it` / loop
-# vars that bir2cir materializes as `var` statements during splice, so the local-resolution check would
-# legitimately (falsely) trip. tests/ir/run-sanity.sh globs CIR only for this reason.
+# at EmitAssembly). Do NOT feed it PRE-lowering BIR: bindings select declarations, not physical
+# argument/local storage. tests/ir/run-sanity.sh globs CIR only for this reason.
 #
 # Keep IN SYNC with toolchain/bir-common/IrSanity.cs (the C# is normative; this is the corpus net).
 # DELIBERATELY CONSERVATIVE: every check is calibrated to NEVER false-positive on a valid input (the
@@ -15,7 +14,8 @@
 # callers may legitimately omit trailing default args.
 #
 # The check set (per method / ctor / static-field-initializer scope):
-#   1. LOCAL RESOLUTION  — local/setLocal/byref{Load,Store} name a var/param declared in scope.
+#   1. STORAGE           — local/setLocal select an argument position or a declared local slot.
+#                          Byref pointer expressions use the same operands as ordinary reads.
 #   2. CFG TARGETS       — goto/brIf id has a matching `label`; no `label` id declared twice in one body.
 #   3. STRUCTURAL        — binOp has lhs+rhs; cond has cond+then+else.
 #   4. OWNER PRESENCE    — fields carry ownerType; owner:null callStatic/newDelegate/newBoundDelegate carry calleeOwner.
@@ -75,18 +75,6 @@ def _walk(node, fn):
     elif isinstance(node, list):
         for x in node:
             _walk(x, fn)
-
-
-def _collect_declared(roots):
-    names = set()
-    def f(o):
-        if o.get("k") == "var" and isinstance(o.get("name"), str):
-            names.add(o["name"])
-        if isinstance(o.get("var"), str):      # loop-var / catch-binding string carriers
-            names.add(o["var"])
-    for r in roots:
-        _walk(r, f)
-    return names
 
 
 def _collect_labels(roots):
@@ -205,21 +193,36 @@ class Sanity:
     def err(self, f, decl, msg):
         self.viol.append((f, decl, msg))
 
-    def check_scope(self, f, decl_label, param_names, roots, decl):
+    def check_scope(self, f, decl_label, argument_count, roots, decl):
         # Check 6 has no exemption: every scope this reaches is a body ilemit turns into IL — a method, a
-        # constructor and a static-initializer group alike. IrSanity.CheckScope has the full reasoning.
-        declared = set(param_names) | _collect_declared(roots)
+        # constructor and a static field initializer alike. IrSanity.CheckCirScope has the full reasoning.
+        slots = set()
         labels = _collect_labels(roots)
         dl = _pos_prefix(decl) + decl_label
+
+        def declare(slot):
+            if type(slot) is not int:
+                return  # Shape is checked by verify-schema.
+            if slot < 0 or slot in slots:
+                self.err(f, dl, f"invalid or repeated CIR local slot {slot}")
+            slots.add(slot)
+
         # dup labels — scoped per single tree
         for r in roots:
             seen = set()
-            def dupf(o, _seen=seen, _dl=dl, _f=f):
-                if o.get("k") == "label" and isinstance(o.get("id"), int):
-                    if o["id"] in _seen:
-                        self.err(_f, _dl, f"duplicate CFG label id {o['id']} in the same body")
-                    _seen.add(o["id"])
-            _walk(r, dupf)
+            def declarations(o):
+                kind = o.get("k")
+                if kind in ("var", "for", "forArray", "forRange"):
+                    declare(o.get("slot"))
+                elif kind == "try" and isinstance(o.get("catches"), list):
+                    for clause in o["catches"]:
+                        if isinstance(clause, dict) and "slot" in clause:
+                            declare(clause["slot"])
+                elif kind == "label" and isinstance(o.get("id"), int):
+                    if o["id"] in seen:
+                        self.err(f, dl, f"duplicate CFG label id {o['id']} in the same body")
+                    seen.add(o["id"])
+            _walk(r, declarations)
         # meaning refs
         def reff(o, _dl=dl, _f=f):
             k = o.get("k")
@@ -240,9 +243,12 @@ class Sanity:
                                           f"while its '{slot}' names {_compact(other)} — a pass that changes a node's "
                                           "result type must rewrite or delete its 'sty'")
             if k in ("local", "setLocal"):
-                n = o.get("name")
-                if isinstance(n, str) and n not in declared:
-                    self.err(_f, _dl, f"'{k}' references undeclared local '{n}' (no matching var/param in scope)")
+                operand = o.get("operand")
+                if isinstance(operand, dict) and type(index := operand.get("index")) is int:
+                    kind = operand.get("kind")
+                    if (kind == "argument" and not 0 <= index < argument_count
+                            or kind == "local" and index not in slots):
+                        self.err(_f, _dl, f"'{k}' references undeclared CIR {kind.capitalize()} storage index {index}")
             elif k in ("goto", "brIf"):
                 i = o.get("id")
                 if isinstance(i, int) and i not in labels:
@@ -279,12 +285,9 @@ class Sanity:
             _walk(r, reff)
 
     @staticmethod
-    def _param_names(m):
-        s = set()
-        for p in (m.get("params") or []):
-            if isinstance(p, dict) and isinstance(p.get("name"), str) and p["name"]:
-                s.add(p["name"])
-        return s
+    def _argument_count(m):
+        params = m.get("params")
+        return len(params) if isinstance(params, list) else 0
 
     def check_container(self, f, owner, c, is_interface):
         for m in (c.get("methods") or []):
@@ -345,7 +348,7 @@ class Sanity:
             body = m.get("body")
             if not isinstance(body, list):
                 continue
-            self.check_scope(f, f"{owner}.{name}", self._param_names(m), [body], m)
+            self.check_scope(f, f"{owner}.{name}", self._argument_count(m), [body], m)
         for ct in (c.get("ctors") or []):
             if not isinstance(ct, dict):
                 continue
@@ -361,13 +364,12 @@ class Sanity:
                 roots.append(ct["thisArgs"])
             if isinstance(ct.get("baseArgs"), list):
                 roots.append(ct["baseArgs"])
-            self.check_scope(f, f"{owner}..ctor", self._param_names(ct), roots, ct)
+            self.check_scope(f, f"{owner}..ctor", self._argument_count(ct), roots, ct)
         if not is_interface:
-            inits = [fd["init"] for fd in (c.get("fields") or [])
-                     if isinstance(fd, dict) and fd.get("init") is not None and fd.get("static") is True]
-            if inits:
-                # ilemit builds a type initializer from the fields alone; the CONTAINER's modifiers say nothing about it.
-                self.check_scope(f, f"{owner}..cctor", set(), inits, c)
+            # The type initializer resets its local and CFG table for each field.
+            for field in (c.get("fields") or []):
+                if isinstance(field, dict) and field.get("init") is not None and field.get("static") is True:
+                    self.check_scope(f, f"{owner}..cctor", 0, [field["init"]], field if "pos" in field else c)
 
     def check_collection_view_faces(self, f, owner, t):
         ifaces = t.get("interfaces")

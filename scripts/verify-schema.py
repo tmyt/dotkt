@@ -46,7 +46,10 @@ CIR_NODE_SHAPES = {kind: shape for shape in _definitions.values()
                    and (kind := shape.get("properties", {}).get("k", {}).get("const")) is not None}
 BIR_BINDING_NODES = {shape["properties"]["k"]["const"] for shape in _definitions.values()
                      if isinstance(shape, dict) and shape.get("x-dotkt-model", {}).get("domain") == "birCore"
-                     and "binding" in shape.get("required", ())}
+                     and "binding" in shape.get("required", ())} | {
+                         kind for kind, shape in CIR_NODE_SHAPES.items()
+                         if "binding" in shape["x-dotkt-model"].get("sourceRequired", ())
+                     }
 CIR_STORAGE_FIELDS = {kind: {field: descriptor["x-dotkt-storage-projection"]
                              for field, descriptor in shape["properties"].items()
                              if "x-dotkt-storage-projection" in descriptor}
@@ -201,7 +204,7 @@ STR_OK = {
                                                 # dll2klib-selected GetAwaiter/ConfigureAwait/awaiter member keys);
                                                 # bir2cir binds it to exact native calls, so it never reaches CIR.
     "k", "t", "a",                             # executable/type/physical metadata discriminators
-    "name",                                     # decl/local/var/field names AND fqn.name (the type identity string)
+    "name",                                     # declaration/display names and fqn.name (the type identity string)
     "localClassifierName",                      # BIR local class's source name (empty for an anonymous object).
     "scope",                                    # tv.scope enum
     "scopeId", "sourceScope",                    # Opaque debug-range identities, not value-type slots.
@@ -911,6 +914,12 @@ class V:
 
     def walk(self, f, o, path, is_type_decl=False, role=None, native_signature=False):
         if isinstance(o, dict):
+            if role == "parameter":
+                if f.endswith(".cir.json"):
+                    if "binding" in o:
+                        self.err(f, path + "/binding", "CIR parameters are selected by argument position, not a BIR binding")
+                elif not ordinal(o.get("binding")):
+                    self.err(f, path + "/binding", "BIR parameter requires a local binding ordinal")
             if f.endswith(".cir.json") and o.get("k") == "const":
                 self.physical_scalar(f, path + "/value", o.get("value"))
             if "encoding" in o and f.endswith(".bir.json"):
@@ -1106,11 +1115,15 @@ class V:
                             self.err(f, path + "/" + field, f"{k} requires a physical local slot")
                     if {"name", "var", "binding"} & o.keys():
                         self.err(f, path, f"{k} cannot carry a BIR local name or binding in CIR")
-                if k == "try" and physical and isinstance(o.get("catches"), list):
+                if k == "try" and isinstance(o.get("catches"), list):
                     for i, catch in enumerate(o["catches"]):
-                        if isinstance(catch, dict) and ("var" in catch or "binding" in catch
-                            or "slot" in catch and not ordinal(catch["slot"])):
+                        if not isinstance(catch, dict):
+                            continue
+                        if physical and ("var" in catch or "binding" in catch
+                                         or "slot" in catch and not ordinal(catch["slot"])):
                             self.err(f, path + f"/catches[{i}]", "CIR catch storage is an optional physical slot")
+                        if not physical and ("binding" in catch or isinstance(catch.get("var"), str)) and not ordinal(catch.get("binding")):
+                            self.err(f, path + f"/catches[{i}]/binding", "BIR catch requires a local binding ordinal for its variable")
                 if k == "valueBlock":
                     if "stmts" in o:
                         if not isinstance(o["stmts"], list):
@@ -1607,7 +1620,14 @@ class V:
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"
-                elif role in ("declaration", "constructor") and key == "params":
+                elif key == "decl" and o.get("k") == "localFun":
+                    child_role = "declaration"
+                elif key == "inheritedClassMethods" and is_type_decl:
+                    child_role = "inherited-method"
+                elif key == "synthClass" and o.get("k") in ("newClosure", "newSam"):
+                    child_role = "closure"
+                elif key == "params" and (role in ("declaration", "constructor", "inherited-method", "closure")
+                                          or o.get("k") in ("inlineLambda", "newSuspendLambda")):
                     child_role = "parameter"
                 elif role == "constructor" and key == "delegationSig":
                     child_role = "signature"

@@ -23,7 +23,7 @@
             "k": "valueBlock",
             "stmts": [
               {
-                "k": "var",
+                "binding": 0, "k": "var",
                 "name": "dotkt$tryval0",
                 "type": {
                   "t": "fqn",
@@ -40,7 +40,7 @@
                 "body": [
                   {
                     "k": "setLocal",
-                    "name": "dotkt$tryval0",
+                    "binding": 0,
                     "value": {
                       "k": "const",
                       "type": {
@@ -53,7 +53,7 @@
                 ],
                 "catches": [
                   {
-                    "excType": {
+                    "binding": 1, "excType": {
                       "t": "fqn",
                       "name": "kotlin.NumberFormatException"
                     },
@@ -80,7 +80,7 @@
             ],
             "result": {
               "k": "local",
-              "name": "dotkt$tryval0"
+              "binding": 0
             }
           }
         }
@@ -102,7 +102,7 @@
             "k": "valueBlock",
             "stmts": [
               {
-                "k": "var",
+                "binding": 2, "k": "var",
                 "name": "userLocal",
                 "type": {
                   "t": "fqn",
@@ -141,7 +141,7 @@
                 ],
                 "catches": [
                   {
-                    "excType": {
+                    "binding": 3, "excType": {
                       "t": "fqn",
                       "name": "kotlin.NumberFormatException"
                     },
@@ -168,7 +168,7 @@
             ],
             "result": {
               "k": "local",
-              "name": "userLocal"
+              "binding": 2
             }
           }
         }
@@ -190,7 +190,7 @@
             "k": "valueBlock",
             "stmts": [
               {
-                "k": "var",
+                "binding": 4, "k": "var",
                 "name": "dotkt$tryval1",
                 "type": {
                   "t": "fqn",
@@ -206,7 +206,7 @@
                 "body": [
                   {
                     "k": "setLocal",
-                    "name": "dotkt$tryval1",
+                    "binding": 4,
                     "value": {
                       "k": "const",
                       "type": {
@@ -219,7 +219,7 @@
                 ],
                 "catches": [
                   {
-                    "excType": {
+                    "binding": 5, "excType": {
                       "t": "fqn",
                       "name": "kotlin.NumberFormatException"
                     },
@@ -227,7 +227,7 @@
                     "body": [
                       {
                         "k": "setLocal",
-                        "name": "dotkt$tryval1",
+                        "binding": 4,
                         "value": {
                           "k": "const",
                           "type": {
@@ -244,7 +244,7 @@
             ],
             "result": {
               "k": "local",
-              "name": "dotkt$tryval1"
+              "binding": 4
             }
           }
         }
@@ -269,7 +269,7 @@
             "k": "valueBlock",
             "stmts": [
               {
-                "k": "var",
+                "binding": 6, "k": "var",
                 "name": "dotkt$tryval2",
                 "type": {
                   "t": "fqn",
@@ -286,7 +286,7 @@
                 "body": [
                   {
                     "k": "setLocal",
-                    "name": "dotkt$tryval2",
+                    "binding": 6,
                     "value": {
                       "k": "const",
                       "type": {
@@ -299,7 +299,7 @@
                 ],
                 "catches": [
                   {
-                    "excType": {
+                    "binding": 7, "excType": {
                       "t": "fqn",
                       "name": "kotlin.NumberFormatException"
                     },
@@ -326,7 +326,7 @@
             ],
             "result": {
               "k": "local",
-              "name": "dotkt$tryval2"
+              "binding": 6
             }
           }
         }
@@ -338,7 +338,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "c",
+          "binding": 8, "name": "c",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
@@ -364,7 +364,7 @@
             "joinNullBranch": true,
             "cond": {
               "k": "local",
-              "name": "c"
+              "binding": 8
             },
             "then": {
               "k": "const",
@@ -395,14 +395,14 @@
       "vis": "public",
       "params": [
         {
-          "name": "a",
+          "binding": 9, "name": "a",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
           }
         },
         {
-          "name": "b",
+          "binding": 10, "name": "b",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
@@ -428,7 +428,7 @@
             },
             "cond": {
               "k": "local",
-              "name": "a"
+              "binding": 9
             },
             "then": {
               "k": "cond",
@@ -439,7 +439,7 @@
               },
               "cond": {
                 "k": "local",
-                "name": "b"
+                "binding": 10
               },
               "then": {
                 "k": "const",
@@ -479,14 +479,14 @@
       "vis": "public",
       "params": [
         {
-          "name": "a",
+          "binding": 11, "name": "a",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
           }
         },
         {
-          "name": "b",
+          "binding": 12, "name": "b",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
@@ -512,7 +512,7 @@
             },
             "cond": {
               "k": "local",
-              "name": "a"
+              "binding": 11
             },
             "then": {
               "k": "valueBlock",
@@ -523,7 +523,7 @@
               },
               "stmts": [
                 {
-                  "k": "var",
+                  "binding": 13, "k": "var",
                   "name": "subj",
                   "type": {
                     "t": "fqn",
@@ -531,7 +531,7 @@
                   },
                   "init": {
                     "k": "local",
-                    "name": "b"
+                    "binding": 12
                   }
                 }
               ],
@@ -544,7 +544,7 @@
                 },
                 "cond": {
                   "k": "local",
-                  "name": "subj"
+                  "binding": 13
                 },
                 "then": {
                   "k": "const",
@@ -585,14 +585,14 @@
       "vis": "public",
       "params": [
         {
-          "name": "a",
+          "binding": 14, "name": "a",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
           }
         },
         {
-          "name": "e",
+          "binding": 15, "name": "e",
           "type": {
             "t": "fqn",
             "name": "System.DateTime", "assembly": "System.Runtime"
@@ -618,11 +618,11 @@
             },
             "cond": {
               "k": "local",
-              "name": "a"
+              "binding": 14
             },
             "then": {
               "k": "local",
-              "name": "e"
+              "binding": 15
             },
             "else": {
               "k": "const",
@@ -645,14 +645,14 @@
       "vis": "public",
       "params": [
         {
-          "name": "a",
+          "binding": 16, "name": "a",
           "type": {
             "t": "fqn",
             "name": "kotlin.Boolean"
           }
         },
         {
-          "name": "s",
+          "binding": 17, "name": "s",
           "type": {
             "t": "fqn",
             "name": "System.ArraySegment`1", "assembly": "System.Runtime",
@@ -696,11 +696,11 @@
             },
             "cond": {
               "k": "local",
-              "name": "a"
+              "binding": 16
             },
             "then": {
               "k": "local",
-              "name": "s"
+              "binding": 17
             },
             "else": {
               "k": "const",
@@ -723,7 +723,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "platformValue",
+          "binding": 18, "name": "platformValue",
           "type": {
             "t": "oblivious",
             "of": {
@@ -757,7 +757,7 @@
           "k": "return",
           "value": {
             "k": "local",
-            "name": "platformValue"
+            "binding": 18
           }
         }
       ]
@@ -768,7 +768,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "nullableValue",
+          "binding": 19, "name": "nullableValue",
           "type": {
             "t": "nullable",
             "of": {
@@ -802,7 +802,7 @@
           "k": "return",
           "value": {
             "k": "local",
-            "name": "nullableValue"
+            "binding": 19
           }
         }
       ]

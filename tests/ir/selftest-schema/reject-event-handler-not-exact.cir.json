@@ -2,7 +2,7 @@
   "methods": [
     {
       "name": "probe",
-      "params": [],
+      "params": [{ "name": "handler", "type": { "t": "fqn", "name": "System.EventHandler", "assembly": "System.Runtime" } }],
       "ret": { "t": "fqn", "name": "void" },
       "body": [
         {
@@ -12,7 +12,7 @@
             "type": { "t": "fqn", "name": "System.AppDomain", "assembly": "System.Runtime" },
             "static": false,
             "recv": { "k": "this" },
-            "handler": { "k": "local", "name": "handler" },
+            "handler": { "k": "local", "operand": { "kind": "argument", "index": 0 } },
             "accessor": "add_ProcessExit",
             "memberRef": {
               "kind": "eventAccessor",

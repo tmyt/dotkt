@@ -1,16 +1,16 @@
 {
   "methods": [{
     "name": "probe",
-    "params": [],
+    "params": [{ "name": "source", "binding": 0, "type": { "t": "fqn", "name": "kotlin.String" } }],
     "ret": { "t": "fqn", "name": "kotlin.Unit" },
     "body": [{
       "k": "exprStmt",
       "expr": {
         "k": "newSuspendLambda",
         "arity": 1,
-        "captures": [{ "name": "same", "type": { "t": "fqn", "name": "Owner" }, "outer": true }],
-        "capValues": [{ "k": "this" }],
-        "params": [{ "name": "same", "type": { "t": "fqn", "name": "kotlin.String" } }],
+        "captures": [{ "binding": 1, "name": "capture", "type": { "t": "fqn", "name": "kotlin.String" } }],
+        "capValues": [{ "k": "local", "binding": 0 }],
+        "params": [{ "binding": 1, "name": "parameter", "type": { "t": "fqn", "name": "kotlin.String" } }],
         "suspendRet": { "t": "fqn", "name": "kotlin.Int" },
         "typeParams": [],
         "funcType": {

@@ -5,7 +5,7 @@
     {
       "name": "lambda", "static": true, "override": false, "virtual": false, "vis": "private",
       "declarationId": "lowering:local-constrained-delegate:lambda",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.String" }, "value": "ok" } }]
     },
@@ -17,8 +17,8 @@
         "constraints": [{ "t": "fqn", "name": "LocalClosedCallback", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }]
       }],
       "params": [
-        { "name": "engine", "type": { "t": "tv", "scope": "method", "i": 0 } },
-        { "name": "payload", "type": { "t": "fqn", "name": "kotlin.Any" } }
+        { "binding": 1, "name": "engine", "type": { "t": "tv", "scope": "method", "i": 0 } },
+        { "binding": 2, "name": "payload", "type": { "t": "fqn", "name": "kotlin.Any" } }
       ],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{
@@ -27,7 +27,7 @@
           "k": "constrainedCall",
           "target": { "kind": "kotlin", "declarationId": "lowering:local-constrained-delegate:Apply",
             "iface": { "t": "fqn", "name": "LocalClosedCallback", "args": [{ "t": "fqn", "name": "kotlin.Int" }] } },
-          "recv": { "k": "local", "name": "engine" },
+          "recv": { "k": "local", "binding": 1 },
           "recvType": { "t": "tv", "scope": "method", "i": 0 },
           "method": "Apply",
           "sig": [
@@ -49,7 +49,7 @@
                 "params": [{ "t": "fqn", "name": "kotlin.Int" }]
               }
             },
-            { "k": "local", "name": "payload" }
+            { "k": "local", "binding": 2 }
           ]
         }
       }]
@@ -62,16 +62,16 @@
       "name": "Apply", "static": false, "override": false, "virtual": true, "abstract": true, "vis": "public",
       "declarationId": "lowering:local-constrained-delegate:Apply",
       "params": [
-        { "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } },
+        { "binding": 3, "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } },
         {
-          "name": "transform",
+          "binding": 4, "name": "transform",
           "type": {
             "t": "fn", "suspend": false,
             "ret": { "t": "fqn", "name": "kotlin.Any" },
             "params": [{ "t": "tv", "scope": "type", "i": 0 }]
           }
         },
-        { "name": "payload", "type": { "t": "fqn", "name": "kotlin.Any" } }
+        { "binding": 5, "name": "payload", "type": { "t": "fqn", "name": "kotlin.Any" } }
       ],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": []

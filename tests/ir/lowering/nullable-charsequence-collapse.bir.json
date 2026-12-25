@@ -33,7 +33,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "value",
+          "binding": 0, "name": "value",
           "type": {
             "t": "nullable",
             "of": { "t": "fqn", "name": "System.Text.StringBuilder" }
@@ -47,7 +47,7 @@
       "body": [
         {
           "k": "return",
-          "value": { "k": "local", "name": "value" }
+          "value": { "k": "local", "binding": 0 }
         }
       ]
     },
@@ -58,7 +58,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "value",
+          "binding": 1, "name": "value",
           "type": {
             "t": "nullable",
             "of": { "t": "fqn", "name": "dotkt$CharSequence" }
@@ -76,7 +76,7 @@
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "var",
+          "binding": 2, "k": "var",
           "name": "localCs",
           "type": {
             "t": "nullable",

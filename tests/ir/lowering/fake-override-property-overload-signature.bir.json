@@ -16,7 +16,7 @@
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
           "propertyAssociation": "base-int-item", "static": false, "override": false,
           "virtual": true, "abstract": false,
-          "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+          "params": [{ "binding": 0, "name": "context", "type": { "t": "fqn", "name": "kotlin.Int" } }],
           "ret": { "t": "fqn", "name": "kotlin.Int" },
           "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 } }],
           "attrs": []
@@ -25,7 +25,7 @@
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
           "propertyAssociation": "base-string-item", "static": false, "override": false,
           "virtual": true, "abstract": true,
-          "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
+          "params": [{ "binding": 1, "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
           "ret": { "t": "fqn", "name": "kotlin.Int" }, "body": [], "attrs": []
         }
       ],
@@ -53,7 +53,7 @@
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
           "propertyAssociation": "derived-string-item", "static": false, "override": false,
           "virtual": true, "abstract": true, "fakeOverride": true,
-          "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
+          "params": [{ "binding": 2, "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
           "ret": { "t": "fqn", "name": "kotlin.Int" }, "body": [], "attrs": [],
           "overrides": [
             { "owner": { "t": "fqn", "name": "OverloadedBase" }, "member": "item", "kind": "getter", "arity": 1 }

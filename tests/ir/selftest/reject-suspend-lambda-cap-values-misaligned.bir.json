@@ -8,7 +8,7 @@
       "expr": {
         "k": "newSuspendLambda",
         "arity": 0,
-        "captures": [{ "name": "cap$value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+        "captures": [{ "binding": 0, "name": "cap$value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
         "capValues": [],
         "params": [],
         "suspendRet": { "t": "fqn", "name": "kotlin.Int" },

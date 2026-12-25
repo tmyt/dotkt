@@ -10,7 +10,7 @@
     "propertyName": "physicalProperty", "propertyAccessor": "set",
     "propertyAssociation": "property-b",
     "static": true, "override": false, "virtual": false,
-    "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+    "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
     "ret": { "t": "fqn", "name": "kotlin.Unit" }, "body": [], "attrs": []
   }]
 }
