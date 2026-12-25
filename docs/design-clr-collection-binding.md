@@ -265,6 +265,13 @@ null or widen numbers. This is a per-write check, not an atomic bulk transaction
 A live slice and its ancestors reflect each successful insert, even if the next fails.
 
 For-loops over opaque collection values consume the authored iterator operation and its static family selection.
+For mutable iteration, the Kotlin iterator override wins. Otherwise carry the
+selected mutable List, Set or Collection through both reading and removal.
+The exact BCL List has a single indexed sequence; subclasses and foreign
+lists do not have that guarantee. Do not use a raw IList to break a tie.
+Snapshot cursors retain the selected Collection parent for deleting an
+element or rebuilding around equal occurrences; they do not search again.
+MutableIterable alone promises enumeration, not a writable Collection.
 For an indexed mutable cursor backed by a native list, compare the live count
 with the expected count on movement and edits. Only a successful edit through
 that cursor adjusts its expectation. This detects growth and shrinkage, not

@@ -1296,9 +1296,6 @@ internal fun projectedFamilyEnumeratorMethod(family: StarProjectionType): StarPr
     return erasedProjectedMethod(selected, "GetEnumerator", 0)
 }
 
-internal fun projectedFamilyEnumerator(receiver: Any, family: StarProjectionType): Any =
-    invokeProjectedEnumerator(receiver, projectedFamilyEnumeratorMethod(family), 0)
-
 private fun projectedViewEnumerator(receiver: Any, selection: ProjectedViewSelection): Any =
     invokeProjectedEnumerator(receiver, selection.enumerator(), selection.family)
 
