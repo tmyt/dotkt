@@ -19,7 +19,7 @@ static partial class ExactMutableViewDispatch
             (4, "ISet"), (5, "ICollection"), (6, "IList") })
         foreach (var read in new[] { ProjectedCollectionSlot.Count, ProjectedCollectionSlot.Get, ProjectedCollectionSlot.Empty })
         {
-            if (read == ProjectedCollectionSlot.Get && family != 3) continue;
+            if (read == ProjectedCollectionSlot.Get && family is not (3 or 6)) continue;
             var view = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.Generic." + owner + "`1"))
                 with { Args = [integer] };
             var source = new BirLocal { Name = "xs" };

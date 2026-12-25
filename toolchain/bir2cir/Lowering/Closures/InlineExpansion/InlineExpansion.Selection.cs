@@ -7,16 +7,36 @@ using DotKt.Cir;
 
 sealed partial class InlineExpansion
 {
-    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas)
+    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas, BirInlineLambda host = null)
     {
         if (node == null) return null;
+        if (node is BirInlineLambda current) host = current;
         // kotc identifies inline forwards at the source call. A plain call is
         // not permission to search for and splice a same-name declaration.
+        IBirExpression Forward(IBirExpression value)
+        {
+            if (value is not BirLocal { Name.HasValue: true } local || !lambdas.TryGetValue(local.Name.Value, out var lambda))
+                return value;
+            var forwarded = (BirInlineLambda)lambda.DeepClone();
+            // Forwarding embeds a body just like an immediate invoke.
+            // Its enclosing carrier now owns the captured values.
+            if (host != null)
+            {
+                var renames = PropagateSplicedCaptures(lambda, host);
+                foreach (var capture in forwarded.Captures.OrEmpty()) capture.Value = default;
+                if (renames != null) RewriteLocalRefs(forwarded, renames);
+            }
+            return forwarded;
+        }
         if (node is BirCallInline inline && inline.Args.HasValue)
             for (var index = 0; index < inline.Args.Value.Length; index++)
-                if (inline.Args.Value[index] is BirLocal { Name.HasValue: true } local && lambdas.TryGetValue(local.Name.Value, out var lambda))
-                    inline.Args.Value[index] = (BirInlineLambda)lambda.DeepClone();
-        node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas)));
+                inline.Args.Value[index] = Forward(inline.Args.Value[index]);
+        else if (node is BirNewArrayInit { Init.HasValue: true } array)
+            array.Init = OptionalField<IBirExpression>.Of(Forward(array.Init.Value));
+        else if (node is BirNew creation && creation.Args.OrDefault() is [_, var init]
+            && ArrayConstructionLowering.ArrayElementOf(creation.Type.OrDefault()) != null)
+            creation.Args.Value[1] = Forward(init);
+        node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas, host)));
         return node;
     }
 

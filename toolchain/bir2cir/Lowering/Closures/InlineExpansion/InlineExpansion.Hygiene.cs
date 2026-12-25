@@ -10,14 +10,22 @@ sealed partial class InlineExpansion
     internal void FreshenLabelsJoint(params BirGraphValue[] roots)
     {
         var labels = new Dictionary<int, int>();
+        var loops = new Dictionary<string, string>(StringComparer.Ordinal);
         void Collect(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
             if (node is BirLabel { Id.HasValue: true } label) labels.TryAdd(label.Id.Value, 0);
+            // Freshen only loops owned by this copy. An inline argument can
+            // transfer to an enclosing loop that is not part of the splice.
+            var target = node switch {
+                BirForIn loop => loop.Label.OrDefault(), BirForArray loop => loop.Label.OrDefault(), _ => null,
+            };
+            if (target != null) loops.TryAdd(target, null);
             WithoutSyntheticDeclarationSlots(node, slot => Collect(slot.Value));
         }
         foreach (var root in roots) Collect(root);
         foreach (var label in labels.Keys.ToArray()) labels[label] = Pass.NextLabel();
+        foreach (var loop in loops.Keys.ToArray()) loops[loop] = "inline$loop$" + Pass.NextLabel();
         void Apply(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
@@ -26,10 +34,21 @@ sealed partial class InlineExpansion
                 case BirLabel { Id.HasValue: true } value when labels.TryGetValue(value.Id.Value, out var next): value.Id = next; break;
                 case BirGoto { Id.HasValue: true } value when labels.TryGetValue(value.Id.Value, out var next): value.Id = next; break;
                 case BirBranchIf { Id.HasValue: true } value when labels.TryGetValue(value.Id.Value, out var next): value.Id = next; break;
+                case BirForIn { Label.HasValue: true } loop: loop.Label = loops[loop.Label.Value]; break;
+                case BirForArray { Label.HasValue: true } loop: loop.Label = loops[loop.Label.Value]; break;
+                case BirBreak { Label.HasValue: true } jump when loops.TryGetValue(jump.Label.Value, out var next): jump.Label = next; break;
+                case BirContinue { Label.HasValue: true } jump when loops.TryGetValue(jump.Label.Value, out var next): jump.Label = next; break;
             }
             WithoutSyntheticDeclarationSlots(node, slot => Apply(slot.Value));
         }
         foreach (var root in roots) Apply(root);
+    }
+
+    static HashSet<string> LocalFunctionScope(BirFunctionDeclaration method)
+    {
+        var inner = method.Params.OrEmpty().Select(p => p.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+        CollectDeclaredLocals(BodyGraph(method.Body), inner);
+        return inner;
     }
 
     internal static void PrefixLocalsJoint(string prefix, params BirGraphValue[] roots)
@@ -55,6 +74,8 @@ sealed partial class InlineExpansion
             switch (node)
             {
                 case BirVariable { Name.HasValue: true } value: declared.Add(value.Name.Value); break;
+                case BirFor { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
+                case BirForRange { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
@@ -70,8 +91,7 @@ sealed partial class InlineExpansion
             if (node is BirLocalFunction { Decl.HasValue: true } local)
             {
                 var method = local.Decl.Value;
-                var inner = method.Params.OrEmpty().Select(p => p.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
-                CollectDeclaredLocals(BodyGraph(method.Body), inner);
+                var inner = LocalFunctionScope(method);
                 var captured = new HashSet<string>(names, StringComparer.Ordinal);
                 captured.ExceptWith(inner);
                 foreach (var statement in method.Body.OrEmpty()) Prefix((BirGraphValue)statement, captured);
@@ -112,6 +132,8 @@ sealed partial class InlineExpansion
                 case BirSetLocal { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;
                 case BirByRefLoad { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
                 case BirByRefStore { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
+                case BirFor { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
+                case BirForRange { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
@@ -124,6 +146,8 @@ sealed partial class InlineExpansion
         IReadOnlyDictionary<string, IBirExpression> substitutions, Func<string, IBirExpression, IBirExpression> pin = null)
     {
         if (node == null || substitutions.Count == 0 || node is IBirExecutablePayload) return node;
+        if (node is BirLocalFunction { Decl.HasValue: true } function)
+            substitutions = NestedBindings(substitutions, LocalFunctionScope(function.Decl.Value), new(StringComparer.Ordinal));
         if (node is BirNewSuspendLambda suspend)
         {
             var inner = SuspendLambdaInnerScope(suspend);

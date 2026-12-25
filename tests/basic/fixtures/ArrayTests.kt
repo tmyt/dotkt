@@ -676,6 +676,26 @@ class ArrayTests {
 
     @TestAttribute
     fun forInRange() {
+        // The range and iterator paths each own one copy of their local declarations.
+        var total = 0
+        for (i in 0 until 3) {
+            fun twice(x: Int): Int { val y = x * 2; return y }
+            total += twice(i)
+        }
+        for (i in listOf(1, 2)) {
+            fun addCurrent(x: Int) = x + i
+            total = addCurrent(total)
+        }
+        assertEquals(9, total)
+        for (i in listOf(1, 2, 3)) {
+            listOf(10, 20).forEach {
+                if (i == 1) continue
+                if (i == 3) break
+                total += it
+            }
+            total++
+        }
+        assertEquals(40, total)
         var s1 = ""
         for (i in listOf("a", "b", "c").indices) s1 = s1 + i
         assertEquals("012", s1)                         // 012

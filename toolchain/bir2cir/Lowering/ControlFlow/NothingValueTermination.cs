@@ -110,15 +110,15 @@ static partial class NothingValueTermination
 
     /// <summary>Does the slot <paramref name="key"/> of a node of kind <paramref name="kind"/> need a terminator when
     /// it holds a value that can never be delivered? Everything does except a statement list, a structural record
-    /// list, and the four slots below.</summary>
+    /// list, and the three slots below.</summary>
     ///
-    /// The three "evaluated for effect" ones — an `exprStmt`'s expression, a `forIn`'s non-array `fallback` block, a
+    /// The two "evaluated for effect" ones — an `exprStmt`'s expression and a
     /// statement `if`'s branch bodies — govern TIDINESS, not correctness. Only a `Nothing`-STAMPED node is ever
     /// rewritten, and appending a terminator to an expression that never returns cannot change what the program does,
     /// so a slot mis-called consuming costs one dead `throw` while one mis-called discarding costs the fix at that
     /// slot. That asymmetry is why the excluded set is the short, enumerated one and everything else is included.
     ///
-    /// The fourth — a `throw`'s own operand — preserves an already-terminated producer input. Every position this pass
+    /// The third — a `throw`'s own operand — preserves an already-terminated producer input. Every position this pass
     /// terminates becomes a `throwExpr` whose `value` is the original still-`Nothing`-stamped expression; descending
     /// into that operand would wrap a terminator again. It is also simply unnecessary: the `throw` opcode takes any
     /// object reference, so an erased `object` is well-typed there, and the path already terminates.
@@ -126,8 +126,6 @@ static partial class NothingValueTermination
     {
         if (StmtListKeys.Contains(key) || RecordListKeys.Contains(key)) return false;
         if (kind == "exprStmt" && key == "expr") return false;
-        // `forIn.fallback` is a `block` of statements (kotc's non-array iteration path), not a value.
-        if (kind == "forIn" && key == "fallback") return false;
         // The schema (docs/bir-cir.schema.json) admits a `{k:"if", cond, then, else}` STATEMENT whose branches are
         // statements. Today's producers emit the `branches` chain instead, so this arm is a schema guard, not a
         // description of emitted BIR.

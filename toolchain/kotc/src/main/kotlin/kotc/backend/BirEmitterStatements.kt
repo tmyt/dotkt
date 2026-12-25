@@ -2,8 +2,6 @@ package kotc.backend
 
 import kotc.bir.TypeNode
 import kotc.bir.BirSourcePoint
-import kotc.bir.BirBreak
-import kotc.bir.BirContinue
 import kotc.bir.BirGoto
 import kotc.bir.*
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -88,6 +86,9 @@ internal val hiddenSourcePoint = BirSourcePoint()
 
 // One IR statement may project to several ordered source statements (e.g. a spliced return).
 internal fun BirEmitter.stmt(node: org.jetbrains.kotlin.ir.IrElement): List<BirStatement> {
+	// IR can stabilize an indexed-update receiver in a temporary. A
+	// stack-buffer binding has no standalone value to materialize.
+	if (node is IrVariable && stackBufferAlias(node) != null) return emptyList()
 	val rendered = stmtCore(node)
 	if (rendered.isEmpty()) return rendered
 	val boundary = when (node) {
@@ -149,11 +150,16 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	})
 	// Only the delegate has local storage; call sites project the accessor bodies.
 	is IrLocalDelegatedProperty -> stmt(node.delegate!!)
-	// A ref-cell var write `x = e` -> `x.v = e` (through the shared heap cell, via the capture field inside a closure).
-	is IrSetValue -> listOf(if (isRefCell(node.symbol.owner))
-		BirSetField(refType(node.symbol.owner), refBase(node.symbol.owner), "v", expr(node.value),
-			sourceFieldId = refStorageId(node.symbol.owner))
-	else BirSetLocal(captureLocalName[node.symbol.owner] ?: localSlotName(node.symbol.owner), expr(node.value)))
+	is IrSetValue -> {
+		val owner = node.symbol.owner
+		val storage = selectValueBinding(owner).operand
+		listOf(when {
+			isRefCell(owner) -> BirSetField(refType(owner), storage, "v", expr(node.value),
+				sourceFieldId = refStorageId(owner))
+			storage is BirLocal -> BirSetLocal(storage.name, expr(node.value))
+			else -> BirExpressionStatement(invariantBroken(node, "an assignment has no writable local or shared cell"))
+		})
+	}
 	is IrSetField -> {
 		val ownerClass = node.symbol.owner.parent as? IrClass
 		val projectedOwner = ownerClass?.let(::importedTypeHead)
@@ -223,17 +229,12 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 		else if (node.value is IrGetObjectValue) listOf(BirReturn())
 		else listOf(BirExpressionStatement(expr(node.value)), BirReturn())
 	}
-	// E-0.5: `while`/`do-while` lower to a CFG block (label/brIf/goto) — the natural IL substrate; break/continue
-	// inside become `goto` to the loop's break/continue label (incl. `break@outer`, matched by loop identity).
-	// `for`/range stays structured (birForLoop) until §5.4; its break/continue fall to the structured nodes.
+	// The selected loop supplies either a CFG jump or a structured
+	// transfer whose destination bir2cir keeps through specialization.
 	is IrWhileLoop -> listOf(cfgWhile(node))
 	is IrDoWhileLoop -> listOf(cfgDoWhile(node))
-	// A break/continue targeting a CFG loop (on the stack) -> `goto` its label; otherwise (a structured
-	// for-loop target) the structured node, which ilemit's loop stack resolves.
-	is IrBreak -> listOf(cfgLoopStack.lastOrNull { it.first === node.loop }?.let { BirGoto(it.third) }
-		?: BirBreak(node.label))
-	is IrContinue -> listOf(cfgLoopStack.lastOrNull { it.first === node.loop }?.let { BirGoto(it.second) }
-		?: BirContinue(node.label))
+	is IrBreak -> listOf(loopTargets.getValue(node.loop).onBreak)
+	is IrContinue -> listOf(loopTargets.getValue(node.loop).onContinue)
 	is IrWhen -> listOf(cfgWhen(node))
 	is IrTry -> listOf(tryStmt(node))
 	is IrThrow -> listOf(BirThrow(expr(node.value)))

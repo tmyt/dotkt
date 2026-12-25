@@ -20,14 +20,15 @@ sealed partial class InlineExpansion
 
     internal static void CollectDeclaredLocals(BirGraphValue node, HashSet<string> names)
     {
-        if (node == null || node is BirLocalFunction or BirInlineLambda or BirNewClosure or BirNewDelegate or BirNewSuspendLambda or BirNewSam) return;
+        if (node == null || node is BirLocalFunction or BirInlineLambda) return;
         var name = node switch {
             BirVariable value => value.Name.OrDefault(), BirForArray value => value.Var.OrDefault(),
-            BirForIn value => value.Var.OrDefault(),
+            BirForIn value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
+            BirForRange value => value.Var.OrDefault(),
             BirCatch value => value.Var.OrDefault(), _ => null,
         };
         if (name != null) names.Add(name);
-        node.VisitChildren(child => CollectDeclaredLocals(child, names));
+        VisitCaptureOperands(node, slot => CollectDeclaredLocals(slot.Value, names));
     }
 
     internal static HashSet<string> SuspendLambdaInnerScope(BirNewSuspendLambda lambda)
@@ -59,7 +60,7 @@ sealed partial class InlineExpansion
     {
         if (node is BirThis) return true;
         var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasThisOutsideSynthClass(slot.Value));
+        VisitCaptureOperands(node, slot => result |= HasThisOutsideSynthClass(slot.Value));
         return result;
     }
 
@@ -85,16 +86,16 @@ sealed partial class InlineExpansion
     {
         if (node is BirLocal local) return local.Name.HasValue && !allowed.Contains(local.Name.Value);
         var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasStrayLocal(slot.Value, allowed));
+        VisitCaptureOperands(node, slot => result |= HasStrayLocal(slot.Value, allowed));
         return result;
     }
 
     bool HasUnmaterializableNested(BirGraphValue node)
     {
-        if (node is BirInlineLambda or BirNewSuspendLambda) return true;
+        if (node is BirInlineLambda) return true;
         if (node is BirNewDelegate target && !IsAppLocalDelegate(target)) return true;
         var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasUnmaterializableNested(slot.Value));
+        VisitCaptureOperands(node, slot => result |= HasUnmaterializableNested(slot.Value));
         return result;
     }
 
@@ -109,7 +110,7 @@ sealed partial class InlineExpansion
     static void CollectWrittenCaptures(BirGraphValue node, HashSet<string> captures, HashSet<string> written)
     {
         if (node is BirSetLocal { Name.HasValue: true } write && captures.Contains(write.Name.Value)) written.Add(write.Name.Value);
-        WithoutSyntheticDeclarationSlots(node, slot => CollectWrittenCaptures(slot.Value, captures, written));
+        VisitCaptureOperands(node, slot => CollectWrittenCaptures(slot.Value, captures, written));
     }
 
     static bool HasSetLocalIn(BirGraphValue node, string name)

@@ -15,7 +15,7 @@ static partial class LocalFunctionLowering
     }
 
     public static void Apply(BirFileDeclaration file, ReferenceMetadataIndex refs,
-        Action<BirFunctionDeclaration, NullableRepresentationFrame> projectValueSignature = null)
+        GenericRepresentationPolicy representations, Action<BirFunctionDeclaration, NullableRepresentationFrame> projectValueSignature)
     {
         var facade = file.FileClass.OrDefault()
             ?? throw new InvalidOperationException("BIR file has no fileClass while lowering local functions");
@@ -53,8 +53,8 @@ static partial class LocalFunctionLowering
             declaration.DeclarationId = identity;
             declaration.DeclarationSourceName = sourceName;
             var ownerFrame = owner == null ? null : NullableRepresentationViews.TypeFacts((BirGraphValue)owner)?.NullableFrame;
-            var byRef = PrepareCaptureLocations(declaration, nativeLocations, ownerFrame, () =>
-                projectValueSignature?.Invoke(declaration, ownerFrame));
+            var byRef = PrepareCaptureLocations(declaration, nativeLocations, ownerFrame, representations, () =>
+                projectValueSignature.Invoke(declaration, ownerFrame));
             var binding = PrepareGenericOwnerBinding(declaration, physicalOwner, owner) with {
                 Name = name, Owner = physicalOwner, DeclarationId = identity, ByRefCaptureSlots = byRef,
                 SemanticOwnerArgOrder = SemanticOwnerArgOrder(owner),

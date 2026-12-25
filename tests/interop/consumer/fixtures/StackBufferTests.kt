@@ -57,6 +57,15 @@ class StackBufferTests {
         }
         assertEquals(16, last)
 
+        val updated = stackBuffer<Int, Int>(1) { buffer ->
+            var index = 0
+            buffer[0] = 1
+            buffer[index++] += 2
+            check(index == 1)
+            buffer[0]
+        }
+        assertEquals(3, updated)
+
         val total = stackBuffer<Int, Int>(4) { buffer ->
             for (i in 0 until buffer.size) buffer[i] = (i + 1) * (i + 1)
             var sum = 0

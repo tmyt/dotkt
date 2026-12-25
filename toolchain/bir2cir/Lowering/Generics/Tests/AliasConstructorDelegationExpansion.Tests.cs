@@ -43,8 +43,20 @@ sealed partial class AliasConstructorDelegationExpansion
                 new BirCatch { Var = "caught", Body = new IBirStatement[] { ReadStatement("caught") } },
             } },
             new BirForRange { Var = "item", Range = Read("consumer"), Body = new IBirStatement[] { ReadStatement("item") } },
+            new BirForIn {
+                Iterator = new BirVariable { Name = "cursor", Init = Read("cursor") },
+                HasNext = Read("cursor"), Next = Read("cursor"), Var = "element",
+                Body = new IBirStatement[] { ReadStatement("element") },
+            },
         }, Array.Empty<IBirExpression>(), Array.Empty<TypeNode>());
-        FreshenLocals(freshening, Read("caught"), Read("item"));
+        FreshenLocals(freshening, Read("caught"), Read("item"), Read("cursor"), Read("element"));
+        var protocol = (BirForIn)freshening.Statements.Value[2];
+        if (((BirLocal)protocol.Iterator.Value.Init.Value).Name.Value != "cursor"
+            || protocol.Iterator.Value.Name.Value != "cursor$1"
+            || ((BirLocal)protocol.HasNext.Value).Name.Value != "cursor$1"
+            || ((BirLocal)protocol.Next.Value).Name.Value != "cursor$1"
+            || protocol.Var.Value != "element$1" || Name(protocol.Body.Value[0]) != "element$1")
+            throw new InvalidOperationException("Iterator or element escaped its declaration region");
         catchClause = ((BirTry)freshening.Statements.Value[0]).Catches.Value[0];
         loop = (BirForRange)freshening.Statements.Value[1];
         if (catchClause.Var.Value != "caught$1" || Name(catchClause.Body.Value[0]) != "caught$1"
