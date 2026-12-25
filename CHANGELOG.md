@@ -11,6 +11,9 @@ including the indexer on `AbstractList<T?>` (#2720).
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 
+Retain the generated invocation entry for captured type arguments on NativeAOT,
+including operations on a `MutableList<*>` backed by strings (#2774).
+
 ## 0.9.42 (2026-12-25)
 
 This stable release includes the previews below with no compiler changes

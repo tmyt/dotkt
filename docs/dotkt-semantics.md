@@ -273,6 +273,11 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   `DOTKTSTAR001`, because the
   referenced generic type/member metadata must be preserved; known BCL families with a faithful non-generic surface
   continue to use that surface directly.
+- **Captured generic calls under NativeAOT.** A generated invocation helper keeps its own
+  reflective entry point. This covers shared reference-type instantiations, such as
+  `MutableList<*>` backed by a list of strings. Preserving the generic definition does
+  not generate native code for arbitrary value-type instantiations discovered at runtime.
+  The actual captured type still determines dispatch; it is not replaced by `object`.
 - **The same semantic-boundary rule applies to projected `@ClrTypeAlias` types.** A projection must not be lowered
   mechanically as an invariant construction of its CLR alias. For example, `MutableList<out T>` is carried as Kotlin
   declaration metadata over an opaque CLR slot, and member access binds to the exact closed interface implemented by
