@@ -83,7 +83,7 @@ private suspend fun <T> stored(block: suspend () -> T): Int { val value: T = blo
 private class Sized(val size: Int, var count: Int)
 private fun <T> asAny(block: suspend () -> T): Any? = blockOn(block)
 private fun inferredSelector(): (Sized) -> Int = blockOn { Sized::size }
-private suspend fun suspendedSelector(): (Sized) -> Int = within { Sized::size }
+private suspend fun suspendedSelector(item: Sized): () -> Int = within { pause(); item::size }
 private fun callOr(size: KProperty1<Sized, Int>?): Int = blockOn<((Sized) -> Int)?> { size }?.invoke(Sized(4, 0)) ?: -1
 private fun callBoundOr(size: KProperty0<Int>?): Int = blockOn<(() -> Int)?> { size }?.invoke() ?: -1
 private fun chosenIsNull(on: Boolean): Boolean = blockOn<((Sized) -> Int)?> { if (on) Sized::size else null } == null
@@ -174,7 +174,7 @@ class SuspendLambdaResultTests {
     @TestAttribute
     fun aPropertyReferenceStaysTheSameReference() {
         assertEquals(3, inferredSelector()(Sized(3, 0)))
-        assertEquals(4, blockOn { suspendedSelector() }(Sized(4, 0)))
+        assertEquals(4, blockOn { suspendedSelector(Sized(4, 0)) }())
         assertEquals(true, isProperty())
         assertEquals(true, isMutableProperty())
         assertEquals(true, isSame())
