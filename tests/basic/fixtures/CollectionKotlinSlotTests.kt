@@ -54,6 +54,8 @@ open class CollectionKotlinSlotCounting<E> : MutableCollection<E> {
     }
     open override fun removeAll(elements: Collection<E>): Boolean {
         removeAllCalls++
+        // Distinguish the caller's collection from a snapshot without modifying it mid-iteration.
+        if (elements === this) return false
         var changed = false
         for (e in elements) if (backing.remove(e)) changed = true
         return changed
@@ -488,6 +490,12 @@ class CollectionKotlinSlotTests {
         val keep: MutableCollection<Int> = mutableListOf(1, 2, 2, 3)
         assertTrue(keep.retainAll(listOf(2)))
         assertEquals("[2, 2]", keep.toString())
+        // List<T>.Remove equates the two zeros; Kotlin membership does not.
+        val zeros = mutableListOf(0.0, -0.0, 0.0)
+        check(zeros.retainAll(listOf(0.0)))
+        check(zeros.size == 2 && zeros.all { it.toBits() == 0L })
+        zeros.add(-0.0)
+        check(zeros.removeAll(listOf(0.0)) && zeros.single().toBits() == (-0.0).toBits())
     }
 
     // ---- Kotlin implementers: the OVERRIDE must be the thing that runs -------------------------------------------
@@ -696,11 +704,8 @@ class CollectionKotlinSlotTests {
     }
 
     // ---- element types the dispatcher is instantiated at ----------------------------------------------------------
-    // NOT a witness of erasure: both call sites below instantiate the dispatcher at the concrete element
-    // (`clrCollRemoveAll<System.String>` / `clrCollRetainAll<System.Int32>`), because the dispatchers take an
-    // INVARIANT `ICollection<T>` receiver. What these pin is that a nullable reference element and a value-type
-    // element both reach the override — the shapes where a constructed capability test would have had to be
-    // re-argued. See the note on KotlinCollectionSlots.kt for why the slot surface is erased anyway.
+    // Both nullable references and values reach the same erased Kotlin capability.
+    // Native preferences must not override that decision.
 
 
     @TestAttribute
@@ -726,13 +731,11 @@ class CollectionKotlinSlotTests {
     fun selfAliasOnASlotHoldingReceiverUsesTheOverride() {
         // The self-aliasing forms are defined by the BCL default only for a BCL-backed receiver. On a receiver that
         // carries the Kotlin slot the OVERRIDE decides, exactly as on any other platform.
-        // Asserted on the CALL COUNTERS only: once the override runs, the resulting contents are the override's own
-        // business (this one iterates the argument directly), and the compiler-defined snapshot semantics of the BCL
-        // default deliberately do NOT apply.
+        // This override declines self-removal. Passing it a snapshot would remove both elements.
         val k = CollectionKotlinSlotCounting<Int>()
         k.add(1); k.add(2)
         val c: MutableCollection<Int> = k
-        c.removeAll(c)
+        assertFalse(c.removeAll(c))
         assertEquals(1, k.removeAllCalls)
 
         val r = CollectionKotlinSlotCounting<Int>()

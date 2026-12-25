@@ -17,6 +17,16 @@ private fun mutateUnselectedList(list: MutableList<in String>) { list.set(0, "do
 private fun removeFromUnselectedList(list: MutableList<*>) { list.removeAt(0) }
 
 class ProjectedListMutationWitnessTests {
+    @TestAttribute fun predicateRemovalKeepsTheIterableElementView() {
+        val source: Any = DualMutableList()
+        val ints = source as MutableList<Int>
+        val objects = source as MutableList<Any?>
+        check(ints.removeAll { it == 7 })
+        check(objects.retainAll { it == "b" })
+        check(ints.size == 1 && ints[0] == 9)
+        check(objects.size == 1 && objects[0] == "b")
+    }
+
     @TestAttribute fun projectedSetAndRemoveRetainTheExactObjectView() {
         val native = DualMutableList()
         val exact = (native as Any) as MutableList<Any?>
@@ -28,6 +38,8 @@ class ProjectedListMutationWitnessTests {
         val integers = (native as Any) as MutableList<Int>
         check(native.Count == 2 && integers[0] == 7 && integers[1] == 9)
         check((projected as Any) === (native as Any))
+        check(exact.retainAll(listOf("b", "c")))
+        check(exact.size == 2 && exact[1] == "c" && native.Count == 2)
     }
 
     @TestAttribute fun starRemovalRetainsTheExactValueView() {
@@ -38,6 +50,16 @@ class ProjectedListMutationWitnessTests {
         check(exact.size == 1 && exact[0] == 9 && native.Count == 1)
         val objects = (native as Any) as MutableList<Any?>
         check(objects.size == 3 && objects[0] == "a")
+        val collection: MutableCollection<Int> = exact
+        val widened: MutableCollection<in Int> = collection
+        check(widened.add(11))
+        val sink: MutableList<in Int> = exact
+        check(sink.addAll(listOf(11)))
+        check(sink.removeAll(listOf(11)))
+        check(!sink.removeAll(listOf(11)))
+        check(sink.addAll(listOf(13)))
+        check(sink.retainAll(listOf(9)))
+        check(native.Count == 1 && exact[0] == 9 && objects.size == 3)
     }
 
     @TestAttribute fun genericCallerAndClosureKeepTheSelectedMutationView() {

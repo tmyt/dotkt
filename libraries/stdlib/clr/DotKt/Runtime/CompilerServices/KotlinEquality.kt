@@ -144,14 +144,14 @@ private fun equalityView(value: Any, family: Int, storage: StarProjectionType?, 
     }
     if (family == 1 && storage == null) return projectedSetFamily(value, null, failOnAmbiguity = false)
     val preferred = when (family) {
-        0 -> "System.Collections.Generic.IReadOnlyList`1"
-        1 -> "System.Collections.Generic.IReadOnlySet`1"
-        else -> "System.Collections.Generic.IReadOnlyDictionary`2"
+        0 -> (System.Collections.Generic.IReadOnlyList::class as StarProjectionType)
+        1 -> (System.Collections.Generic.IReadOnlySet::class as StarProjectionType)
+        else -> (System.Collections.Generic.IReadOnlyDictionary::class as StarProjectionType)
     }
     val fallback = when (family) {
-        0 -> "System.Collections.Generic.IList`1"
-        1 -> "System.Collections.Generic.ISet`1"
-        else -> "System.Collections.Generic.IDictionary`2"
+        0 -> (System.Collections.Generic.IList::class as StarProjectionType)
+        1 -> (System.Collections.Generic.ISet::class as StarProjectionType)
+        else -> (System.Collections.Generic.IDictionary::class as StarProjectionType)
     }
     if (storage == null) return findErasedProjectedView(value, preferred, fallback,
         failOnAmbiguity = false, includeRawList = includeRawList)
@@ -162,21 +162,11 @@ private fun equalityView(value: Any, family: Int, storage: StarProjectionType?, 
     var fallbackView: StarProjectionType? = null
     for (view in storage.getInterfaces()) {
         if (!view.isGenericType) continue
-        val name = view.getGenericTypeDefinition().fullName
-        if (name == preferred) preferredView = view
-        if (name == fallback) fallbackView = view
+        val definition = view.getGenericTypeDefinition()
+        if (definition == preferred) preferredView = view
+        if (definition == fallback) fallbackView = view
     }
     return preferredView ?: fallbackView
-}
-
-private fun equalityCount(value: Any, view: StarProjectionType): Int {
-    val name = view.getGenericTypeDefinition().fullName!!
-    return projectedParentCollectionCount(value, view,
-        if (name == "System.Collections.Generic.IReadOnlyList`1"
-            || name == "System.Collections.Generic.IReadOnlySet`1"
-            || name == "System.Collections.Generic.IReadOnlyDictionary`2"
-            || name == "System.Collections.Generic.IReadOnlyCollection`1")
-            "System.Collections.Generic.IReadOnlyCollection`1" else "System.Collections.Generic.ICollection`1")
 }
 
 private fun openEqualityEnumerator(value: Any, enumerate: StarProjectionMethod): ClrRawEnumerator =
@@ -214,8 +204,8 @@ private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: 
             val entry = currentEntry.current()!!
             val access = equalityEntryAccess(entry.starProjectionRuntimeType())
             val key = invokeEquality(access.key, entry, equalityNoArguments)
+            if (!nativeSlotAccepts(keyType, key)) return false
             if (key === null) {
-                if (!starProjectionTypeAcceptsNull(keyType)) return false
                 // A nullable CLR key slot does not promise native null-key lookup.
                 // Inspect the selected public entry contract for this one value;
                 // authored Kotlin maps keep their own lookup/override semantics.
@@ -239,7 +229,7 @@ private fun mapStructuralEquals(left: Any, leftView: StarProjectionType, right: 
                     if (!found) return false
                     continue
                 }
-            } else if (!keyType.isAssignableFrom(key.starProjectionRuntimeType())) return false
+            }
             val arguments = arrayOf(key)
             if (!(invokeEquality(contains, left, arguments) as Boolean)) return false
             if (!kotlinEquals(invokeEquality(get, left, arguments),
@@ -261,7 +251,7 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
         if (family == 0 && right is KotlinListReadSlots) return nativeListEqualsSourceList(left, leftView, right)
         return false
     }
-    if (equalityCount(left, leftView) != equalityCount(right, rightView)) return false
+    if (projectedParentCollectionCount(left, leftView) != projectedParentCollectionCount(right, rightView)) return false
     if (family == 2) return mapStructuralEquals(left, leftView, right, rightView)
     val enumerateFirst = projectedFamilyEnumeratorMethod(leftView)
     val first = openEqualityEnumerator(left, enumerateFirst)
@@ -301,7 +291,7 @@ internal fun structuralEquals(left: Any, right: Any?, family: Int, storage: Star
 
 private fun nativeListEqualsSourceList(left: Any, leftView: StarProjectionType,
     right: KotlinListReadSlots): Boolean {
-    if (equalityCount(left, leftView) != right.dotktSourceSize()) return false
+    if (projectedParentCollectionCount(left, leftView) != right.dotktSourceSize()) return false
     val selected = projectedFamilyEnumeratorMethod(leftView)
     val own = (invokeEquality(selected, left, equalityNoArguments)
         ?: throw IllegalStateException("Collection GetEnumerator returned null")) as ClrRawEnumerator
@@ -335,7 +325,7 @@ internal fun <E> skeletalOrderedEquals(left: AbstractCollection<E>, right: List<
         return true
     }
     val view = equalityView(right, 0, null, includeRawList = true) ?: return false
-    if (count != (if (view.isGenericType) equalityCount(right, view)
+    if (count != (if (view.isGenericType) projectedParentCollectionCount(right, view)
         else (right as kotlin.collections.ClrRawCollection).count())) return false
     val get = if (view.isGenericType) projectedFamilyEnumeratorMethod(view) else null
     val peer = if (get == null) (right as kotlin.collections.ClrRawEnumerable).GetEnumerator()

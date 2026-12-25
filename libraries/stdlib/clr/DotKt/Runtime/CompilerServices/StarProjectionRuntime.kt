@@ -370,6 +370,7 @@ private interface StarProjectionRawList {
     @kotlin.clr.ClrIntrinsic("set_Item") fun set(index: Int, element: Any?)
     @kotlin.clr.ClrIntrinsic("Insert") fun insert(index: Int, element: Any?)
     @kotlin.clr.ClrIntrinsic("Add") fun add(element: Any?): Int
+    @kotlin.clr.ClrIntrinsic("Remove") fun remove(element: Any?)
     @kotlin.clr.ClrIntrinsic("RemoveAt") fun removeAt(index: Int)
 }
 
@@ -990,37 +991,12 @@ internal fun arrayEnumComponentsAgree(actual: StarProjectionType, target: StarPr
     return from == to || !from.isValueType || !to.isValueType || (!from.isEnum && !to.isEnum)
 }
 
-// MutableIterable is covariant while its mutable BCL collection face is invariant. A widened or star-projected
-// receiver therefore cannot name ICollection<T> statically even though the runtime object has one exact closed view.
-// Resolve that physical view here and invoke only the fixed ICollection slots; source overload names are irrelevant.
-private fun erasedMutableCollectionView(receiver: Any): StarProjectionType {
-    var match: StarProjectionType? = null
-    for (candidate in receiver.starProjectionRuntimeType().getInterfaces()) {
-        if (!candidate.isGenericType
-            || candidate.getGenericTypeDefinition().fullName != "System.Collections.Generic.ICollection`1") continue
-        if (match != null && match != candidate)
-            throw IllegalStateException("Ambiguous mutable collection view")
-        match = candidate
-    }
-    return match ?: throw UnsupportedOperationException("MutableIterable has no mutable CLR collection surface")
-}
-
-private fun erasedMutableCollectionMethod(receiver: Any, name: String, parameterCount: Int): StarProjectionMethod {
-    var match: StarProjectionMethod? = null
-    for (candidate in erasedMutableCollectionView(receiver).getMethods()) {
-        if (candidate.name != name || candidate.getParameters().size != parameterCount) continue
-        if (match != null) throw IllegalStateException("Ambiguous ICollection member " + name)
-        match = candidate
-    }
-    return match ?: throw IllegalStateException("Missing ICollection member " + name)
-}
-
 // Inlining can erase a static collection view to System.Object. Only a view that
 // still carries its element argument can prefer one of the receiver's CLR faces.
 private fun preferredCollectionElement(view: StarProjectionType?): StarProjectionType? =
     view?.getGenericArguments()?.singleOrNull()
 
-private fun mutableListSelection(receiver: Any, sourceWitness: Any?): ProjectedViewSelection =
+internal fun mutableListSelection(receiver: Any, sourceWitness: Any?): ProjectedViewSelection =
     projectedViewSelection(receiver, sourceWitness as? StarProjectionType, 6)
 
 // bir2cir supplies trusted map-only class-alias storage definitions, exactly as for collection classifiers.
@@ -1048,21 +1024,21 @@ private fun hasExactFace(faces: Array<StarProjectionType>, face: StarProjectionT
 
 internal fun rawListIsMapStorage(receiver: Any): Boolean {
     for (face in collectionMapStorageFaces(receiver.starProjectionRuntimeType())) {
-        if (face.fullName == "System.Collections.IList") return true
+        if (face == (StarProjectionRawList::class as StarProjectionType)) return true
     }
     return false
 }
 
 // Prefer the read-only contract and fall back to its mutable counterpart. A List's parent Collection
 // closure can be independent even when the same object also exposes dictionary entry storage.
-internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback: String,
+internal fun findErasedProjectedView(receiver: Any, preferred: StarProjectionType, fallback: StarProjectionType,
     excludeDictionaryStorage: Boolean = false, elementWitness: StarProjectionType? = null,
     failOnAmbiguity: Boolean = true, requiredElement: StarProjectionType? = null,
     includeRawList: Boolean = false): StarProjectionType? {
     val runtimeType = receiver.starProjectionRuntimeType()
     val interfaces = runtimeType.getInterfaces()
-    val listView = preferred == "System.Collections.Generic.IReadOnlyList`1"
-        || preferred == "System.Collections.Generic.IList`1"
+    val listView = preferred == (System.Collections.Generic.IReadOnlyList::class as StarProjectionType)
+        || preferred == (System.Collections.Generic.IList::class as StarProjectionType)
     val storageFaces = if (excludeDictionaryStorage || listView) collectionMapStorageFaces(runtimeType)
         else emptyArray<StarProjectionType>()
     // A static element view is a preference, not a required physical instantiation. Try its exact
@@ -1076,7 +1052,7 @@ internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback:
     var fallbackMatch: StarProjectionType? = null
     for (candidate in interfaces) {
         if (!candidate.isGenericType) continue
-        val definition = candidate.getGenericTypeDefinition().fullName
+        val definition = candidate.getGenericTypeDefinition()
         if (definition != preferred && definition != fallback) continue
         if (requiredElement != null && candidate.getGenericArguments()[0] != requiredElement) continue
         if (listView && hasExactFace(storageFaces, candidate)) continue
@@ -1085,9 +1061,9 @@ internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback:
             var independentParent = false
             for (root in interfaces) {
                 if (!root.isGenericType) continue
-                val rootName = root.getGenericTypeDefinition().fullName
-                val dictionary = rootName == "System.Collections.Generic.IDictionary`2"
-                    || rootName == "System.Collections.Generic.IReadOnlyDictionary`2"
+                val rootDefinition = root.getGenericTypeDefinition()
+                val dictionary = rootDefinition == (System.Collections.Generic.IDictionary::class as StarProjectionType)
+                    || rootDefinition == (System.Collections.Generic.IReadOnlyDictionary::class as StarProjectionType)
                 val independent = isIndependentCollectionView(root) && !hasExactFace(storageFaces, root)
                 if (!dictionary && !independent) continue
                 for (parent in root.getInterfaces()) {
@@ -1102,13 +1078,13 @@ internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback:
         if (definition == preferred) {
             if (preferredMatch != null && preferredMatch != candidate) {
                 if (!failOnAmbiguity) return null
-                throw IllegalStateException("Ambiguous projected view " + preferred)
+                throw IllegalStateException("Ambiguous projected view " + preferred.fullName)
             }
             preferredMatch = candidate
         } else if (definition == fallback) {
             if (fallbackMatch != null && fallbackMatch != candidate) {
                 if (!failOnAmbiguity) return null
-                throw IllegalStateException("Ambiguous projected view " + fallback)
+                throw IllegalStateException("Ambiguous projected view " + fallback.fullName)
             }
             fallbackMatch = candidate
         }
@@ -1118,7 +1094,7 @@ internal fun findErasedProjectedView(receiver: Any, preferred: String, fallback:
     if (preferredMatch != null && fallbackMatch != null
         && !sameProjectedArguments(preferredMatch, fallbackMatch)) {
         if (!failOnAmbiguity) return null
-        throw IllegalStateException("Ambiguous projected view " + preferred + " or " + fallback)
+        throw IllegalStateException("Ambiguous projected view " + preferred.fullName + " or " + fallback.fullName)
     }
     // A raw-only List can participate in ordered equality. An ambiguous generic
     // List already returned above; it must not gain a second chance through IList.
@@ -1138,9 +1114,9 @@ private fun sameProjectedArguments(left: StarProjectionType, right: StarProjecti
 // actual closed parent interfaces, not a guessed element type or the first reflection result.
 private fun isIndependentCollectionView(view: StarProjectionType): Boolean {
     if (!view.isGenericType) return false
-    return when (view.getGenericTypeDefinition().fullName) {
-        "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IList`1",
-        "System.Collections.Generic.IReadOnlySet`1", "System.Collections.Generic.ISet`1" -> true
+    return when (view.getGenericTypeDefinition()) {
+        (System.Collections.Generic.IReadOnlyList::class as StarProjectionType), (System.Collections.Generic.IList::class as StarProjectionType),
+        (System.Collections.Generic.IReadOnlySet::class as StarProjectionType), (System.Collections.Generic.ISet::class as StarProjectionType) -> true
         else -> false
     }
 }
@@ -1196,10 +1172,10 @@ internal fun projectedSetFamily(receiver: Any, sourceWitness: Any?,
     val element = preferredCollectionElement(sourceWitness as StarProjectionType?)
     return if (receiver is KotlinSetClassifier)
         findErasedProjectedView(receiver,
-            "System.Collections.Generic.IReadOnlyCollection`1", "System.Collections.Generic.ICollection`1",
+            (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType), (System.Collections.Generic.ICollection::class as StarProjectionType),
             excludeDictionaryStorage = true, elementWitness = element, failOnAmbiguity = failOnAmbiguity)
     else findErasedProjectedView(receiver,
-        "System.Collections.Generic.IReadOnlySet`1", "System.Collections.Generic.ISet`1",
+        (System.Collections.Generic.IReadOnlySet::class as StarProjectionType), (System.Collections.Generic.ISet::class as StarProjectionType),
         elementWitness = element, failOnAmbiguity = failOnAmbiguity)
 }
 
@@ -1215,17 +1191,17 @@ internal fun selectProjectedView(receiver: Any, preferred: StarProjectionType?, 
     val element = preferredCollectionElement(preferred)
     val view = when (family) {
         0 -> findErasedProjectedView(receiver,
-            "System.Collections.Generic.IReadOnlyCollection`1", "System.Collections.Generic.ICollection`1",
+            (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType), (System.Collections.Generic.ICollection::class as StarProjectionType),
             excludeDictionaryStorage = true, elementWitness = element)
         1 -> projectedSetFamily(receiver, preferred)
         3 -> findErasedProjectedView(receiver,
-            "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IList`1", elementWitness = element)
+            (System.Collections.Generic.IReadOnlyList::class as StarProjectionType), (System.Collections.Generic.IList::class as StarProjectionType), elementWitness = element)
         else -> {
             val definition = when (family) {
-                4 -> "System.Collections.Generic.ISet`1"
-                5 -> "System.Collections.Generic.ICollection`1"
-                6 -> "System.Collections.Generic.IList`1"
-                else -> "System.Collections.Generic.IEnumerable`1"
+                4 -> (System.Collections.Generic.ISet::class as StarProjectionType)
+                5 -> (System.Collections.Generic.ICollection::class as StarProjectionType)
+                6 -> (System.Collections.Generic.IList::class as StarProjectionType)
+                else -> (System.Collections.Generic.IEnumerable::class as StarProjectionType)
             }
             findErasedProjectedView(receiver, definition, definition,
                 excludeDictionaryStorage = family != 4, elementWitness = element)
@@ -1243,9 +1219,12 @@ private interface ExactSet<P> { fun Contains(value: P): Boolean }
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ISet")
 private interface ExactMutableSet<P>
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
-private interface MembershipParent<P> {
+internal interface MembershipParent<P> {
     fun Contains(value: P): Boolean
     fun Remove(value: P): Boolean
+    fun Add(value: P)
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Count")
+    val count: Int
 }
 
 // Only a Set supplies native membership. In particular, an IList<T>.Contains
@@ -1257,12 +1236,12 @@ internal fun <P> exactMembership(receiver: Any, family: Int, element: Any?, toke
     if (readOnly == null && receiver as? ExactMutableSet<P> == null) return null
     val parameter = token as StarProjectionType
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) return false
+    if (!nativeSlotAccepts(parameter, physical)) return false
     return if (readOnly != null) readOnly.Contains(physical as P)
         else (receiver as MembershipParent<P>).Contains(physical as P)
 }
 
-private fun membershipAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
+internal fun nativeSlotAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
     if (physical == null) starProjectionTypeAcceptsNull(parameter)
     else parameter.isInstanceOfType(physical)
 
@@ -1278,24 +1257,24 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
     if (family == 6) return null
     var view = projectedOperationFamily(receiver, sourceWitness, family) ?: return null
     if (family == 0 || family == 5) {
-        val definition = if (family == 5) "System.Collections.Generic.ISet`1"
-            else "System.Collections.Generic.IReadOnlySet`1"
-        view = findErasedProjectedView(receiver, definition, "System.Collections.Generic.ISet`1",
+        val definition = if (family == 5) (System.Collections.Generic.ISet::class as StarProjectionType)
+            else (System.Collections.Generic.IReadOnlySet::class as StarProjectionType)
+        view = findErasedProjectedView(receiver, definition, (System.Collections.Generic.ISet::class as StarProjectionType),
             requiredElement = view.getGenericArguments()[0]) ?: return null
     }
     val parameter = view.getGenericArguments()[0]
-    val definition = view.getGenericTypeDefinition().fullName
+    val definition = view.getGenericTypeDefinition()
     var contains: StarProjectionMethod? = null
-    if (definition == "System.Collections.Generic.IReadOnlySet`1") {
+    if (definition == (System.Collections.Generic.IReadOnlySet::class as StarProjectionType)) {
         contains = erasedProjectedMethod(view, "Contains", 1)
-    } else if (definition == "System.Collections.Generic.ISet`1") {
+    } else if (definition == (System.Collections.Generic.ISet::class as StarProjectionType)) {
         // ISet inherits Contains from its own ICollection<T> parent, not an
         // unrelated collection or a same-named public method on the receiver.
         contains = erasedProjectedMethod(mutableParent(view), "Contains", 1)
     }
     val selected = contains ?: return null
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) return false
+    if (!nativeSlotAccepts(parameter, physical)) return false
     return try {
         selected.invoke(receiver, arrayOf(physical)) as Boolean
     } catch (failure: StarProjectionInvocationException) {
@@ -1308,7 +1287,7 @@ internal fun projectedFamilyEnumeratorMethod(family: StarProjectionType): StarPr
     var enumerable: StarProjectionType? = null
     for (parent in family.getInterfaces()) {
         if (!parent.isGenericType
-            || parent.getGenericTypeDefinition().fullName != "System.Collections.Generic.IEnumerable`1") continue
+            || parent.getGenericTypeDefinition() != (System.Collections.Generic.IEnumerable::class as StarProjectionType)) continue
         if (enumerable != null && enumerable != parent)
             throw IllegalStateException("Ambiguous collection enumerable parent")
         enumerable = parent
@@ -1316,9 +1295,6 @@ internal fun projectedFamilyEnumeratorMethod(family: StarProjectionType): StarPr
     val selected = enumerable ?: throw UnsupportedOperationException("Collection has no generic enumerable parent")
     return erasedProjectedMethod(selected, "GetEnumerator", 0)
 }
-
-internal fun projectedFamilyEnumerator(receiver: Any, family: StarProjectionType): Any =
-    invokeProjectedEnumerator(receiver, projectedFamilyEnumeratorMethod(family), 0)
 
 private fun projectedViewEnumerator(receiver: Any, selection: ProjectedViewSelection): Any =
     invokeProjectedEnumerator(receiver, selection.enumerator(), selection.family)
@@ -1362,6 +1338,12 @@ internal fun projectedViewIterator(receiver: Any, preferredView: Any?, family: I
         if (family == 1) throw UnsupportedOperationException("Projected receiver has no CLR Set surface")
         return null
     }
+    return selectedViewIterator(receiver, selection)
+}
+
+internal fun selectedViewIterator(receiver: Any, selection: ProjectedViewSelection): Iterator<Any?> {
+    kotlin.collections.arrayListReadCursor<Any?>(receiver)?.let { return it }
+    if (selection.view == null) return kotlin.collections.iteratorOverRawEnumerable(receiver)
     val cursor = projectedViewEnumerator(receiver, selection)
     return kotlin.collections.KotlinIteratorOverRawEnumerator(cursor as kotlin.collections.ClrRawEnumerator,
         projectedEnumeratorCurrent(cursor, selection.enumerator()))
@@ -1382,18 +1364,20 @@ internal fun projectedViewCountErased(receiver: Any, preferredView: Any?, family
     if (family == 1) return projectedSetViewCount(receiver, preferredView)
     val preferred = preferredView as StarProjectionType?
     if (family == 3) return projectedListViewCount(receiver, preferred)
-    val mutable = family == 4 || family == 5 || family == 6
+    if (family == 6) return selectedMutableListCount(receiver, mutableListSelection(receiver, preferred))
+    val mutable = family == 4 || family == 5
     val selection = projectedViewSelection(receiver, preferred, if (mutable) family else 0)
     if (selection.view != null) return projectedViewCount(receiver, selection)
-    if (family == 6 && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) return receiver.count
-    if (family != 4 && family != 6 && receiver is StarProjectionRawCollection) return receiver.count
+    if (family != 4 && receiver is StarProjectionRawCollection) return receiver.count
     throw UnsupportedOperationException(if (mutable) "Projected receiver has no mutable CLR collection surface"
         else "Projected receiver has no CLR Collection surface")
 }
 
 @PublishedApi
-internal fun projectedMutableListCountErased(receiver: Any): Int {
-    val selection = projectedViewSelection(receiver, null, 6)
+internal fun projectedMutableListCountErased(receiver: Any): Int =
+    selectedMutableListCount(receiver, mutableListSelection(receiver, null))
+
+internal fun selectedMutableListCount(receiver: Any, selection: ProjectedViewSelection): Int {
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) return receiver.count
     if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     return projectedViewCount(receiver, selection)
@@ -1410,12 +1394,12 @@ internal fun projectedMutableSetCountErased(receiver: Any): Int {
 // Follow the selected family to its actual parent Count declaration. Unrelated Collection
 // implementations on the original receiver cannot change that family's size.
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.IReadOnlyCollection`1", "System.Runtime")
-private fun projectedParentCountGetter(view: StarProjectionType, collectionName: String): StarProjectionMethod {
-    if (view.isGenericType && view.getGenericTypeDefinition().fullName == collectionName)
+private fun projectedParentCountGetter(view: StarProjectionType, collectionType: StarProjectionType): StarProjectionMethod {
+    if (view.isGenericType && view.getGenericTypeDefinition() == collectionType)
         return erasedProjectedMethod(view, "get_Count", 0)
     var getter: StarProjectionMethod? = null
     for (parent in view.getInterfaces()) {
-        if (!parent.isGenericType || parent.getGenericTypeDefinition().fullName != collectionName) continue
+        if (!parent.isGenericType || parent.getGenericTypeDefinition() != collectionType) continue
         for (method in parent.getMethods()) {
             if (method.name != "get_Count" || method.getParameters().size != 0) continue
             if (getter != null) throw IllegalStateException("Ambiguous parent Count slot")
@@ -1426,9 +1410,9 @@ private fun projectedParentCountGetter(view: StarProjectionType, collectionName:
 }
 
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.ICollection`1", "System.Runtime")
-internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionType, collectionName: String): Int {
+internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionType): Int {
     return try {
-        projectedParentCountGetter(view, collectionName).invoke(receiver, arrayOfNulls<Any?>(0)) as Int
+        projectedViewCountGetter(view).invoke(receiver, projectedNoArguments) as Int
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
@@ -1437,10 +1421,11 @@ internal fun projectedParentCollectionCount(receiver: Any, view: StarProjectionT
 // A read-only family counts through its read-only parent, and every other one through ICollection<T>.
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicProperties, "System.Collections.Generic.ICollection`1", "System.Runtime")
 internal fun projectedViewCountGetter(view: StarProjectionType): StarProjectionMethod =
-    projectedParentCountGetter(view, when (view.getGenericTypeDefinition().fullName) {
-        "System.Collections.Generic.IReadOnlyCollection`1", "System.Collections.Generic.IReadOnlyList`1",
-        "System.Collections.Generic.IReadOnlySet`1" -> "System.Collections.Generic.IReadOnlyCollection`1"
-        else -> "System.Collections.Generic.ICollection`1"
+    projectedParentCountGetter(view, when (view.getGenericTypeDefinition()) {
+        (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType), (System.Collections.Generic.IReadOnlyList::class as StarProjectionType),
+        (System.Collections.Generic.IReadOnlySet::class as StarProjectionType),
+        (System.Collections.Generic.IReadOnlyDictionary::class as StarProjectionType) -> (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType)
+        else -> (System.Collections.Generic.ICollection::class as StarProjectionType)
     })
 
 private fun projectedViewCount(receiver: Any, selection: ProjectedViewSelection): Int = try {
@@ -1491,40 +1476,14 @@ internal fun projectedMutableCollectionCountErased(receiver: Any): Int {
     return projectedViewCount(receiver, selection)
 }
 
-@PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionCountErased(receiver: Any): Int = try {
-    erasedMutableCollectionMethod(receiver, "get_Count", 0)
-        .invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-} catch (failure: StarProjectionInvocationException) {
-    throw (failure.innerException ?: failure)
-}
-
-@PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
-@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
-    val slots = receiver as? KotlinMutableCollectionAddSlot
-    if (slots != null) return slots.dotktAdd(element)
-    return try {
-        val count = erasedMutableCollectionMethod(receiver, "get_Count", 0)
-        val add = erasedMutableCollectionMethod(receiver, "Add", 1)
-        val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invokeOperands(receiver, arrayOf(element))
-        (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
-    } catch (failure: StarProjectionInvocationException) {
-        throw (failure.innerException ?: failure)
-    }
-}
-
 // Follow the selected IList/ISet to its own ICollection, never a different
 // ICollection implemented by the same object.
 internal fun mutableParent(view: StarProjectionType): StarProjectionType {
-    val definition = "System.Collections.Generic.ICollection`1"
-    if (view.getGenericTypeDefinition().fullName == definition) return view
+    val definition = (System.Collections.Generic.ICollection::class as StarProjectionType)
+    if (view.getGenericTypeDefinition() == definition) return view
     val parameter = view.getGenericArguments()[0]
     for (parent in view.getInterfaces()) {
-        if (parent.isGenericType && parent.getGenericTypeDefinition().fullName == definition
+        if (parent.isGenericType && parent.getGenericTypeDefinition() == definition
             && parent.getGenericArguments()[0] == parameter) return parent
     }
     throw IllegalStateException("Missing mutable collection parent")
@@ -1540,9 +1499,34 @@ internal fun <P> mutationToken(receiver: Any, preferred: Any?, family: Int, phys
     return if (exact) physical else null
 }
 
+// Only a validated raw IList has no generic parent. Ambiguous generic
+// views have already failed before reaching this point.
+internal fun mutationParent(selection: ProjectedViewSelection): StarProjectionType? =
+    selection.view?.let { mutableParent(it) }
+
+internal fun mutableEnumerableParent(receiver: Any, enumerable: StarProjectionType?, explicit: Boolean): ProjectedViewSelection? {
+    val element = preferredCollectionElement(enumerable) ?: return null
+    val collection = (System.Collections.Generic.ICollection::class as StarProjectionType)
+    val view = findErasedProjectedView(receiver, collection, collection, excludeDictionaryStorage = !explicit,
+        requiredElement = element) ?: return null
+    return ProjectedViewSelection(5, view)
+}
+
+// A Collection can use positions only on the List with this very same
+// ICollection<T> parent. An unrelated List (including raw IList) is not proof.
+internal fun indexedMutationView(receiver: Any, selection: ProjectedViewSelection): ProjectedViewSelection? {
+    if (selection.family == 6) return selection
+    if (selection.family != 5) return null
+    val list = (System.Collections.Generic.IList::class as StarProjectionType)
+    val view = findErasedProjectedView(receiver, list, list, requiredElement = selection.view!!.getGenericArguments()[0])
+    return if (view == null) null else ProjectedViewSelection(6, view)
+}
+
 internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int): ProjectedViewSelection {
     val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
     val selection = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind)
+    if (selection.view == null && family == 6 && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver))
+        return selection
     if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
     return selection
 }
@@ -1550,9 +1534,15 @@ internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int):
 @Suppress("UNCHECKED_CAST")
 @kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
 internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
+    if (selected == null && exact == null) {
+        val raw = receiver as StarProjectionRawList
+        val before = raw.count
+        raw.remove(element)
+        return before != raw.count
+    }
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinFunctionSlot(element, parameter)
-    if (!membershipAccepts(parameter, physical)) return false
+    if (!nativeSlotAccepts(parameter, physical)) return false
     if (selected == null) return (receiver as MembershipParent<P>).Remove(physical as P)
     return try {
         erasedProjectedMethod(selected, "Remove", 1).invoke(receiver, arrayOf(physical)) as Boolean
@@ -1561,17 +1551,12 @@ internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, el
     }
 }
 
-// The iterator obtained the value from this collection. Use the same
-// storage view for single deletion and for rebuilding after duplicates.
-internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean =
-    removeFromView<Any?>(receiver, erasedMutableCollectionView(receiver), element, null)
-
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Clear()", System.Collections.Generic.ICollection::class)
 @kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionReplaceErased(receiver: Any, elements: Array<Any?>) {
-    val clear = erasedMutableCollectionMethod(receiver, "Clear", 0)
-    val add = erasedMutableCollectionMethod(receiver, "Add", 1)
+internal fun mutableCollectionReplaceErased(receiver: Any, selected: StarProjectionType, elements: Array<Any?>) {
+    val clear = erasedProjectedMethod(selected, "Clear", 0)
+    val add = erasedProjectedMethod(selected, "Add", 1)
     try {
         clear.invoke(receiver, arrayOfNulls<Any?>(0))
         for (element in elements) add.invokeOperands(receiver, arrayOf(element))
@@ -1581,8 +1566,10 @@ internal fun mutableCollectionReplaceErased(receiver: Any, elements: Array<Any?>
 }
 
 @PublishedApi
-internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any? = null): Any? {
-    val selection = mutableListSelection(receiver, sourceWitness)
+internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any? = null): Any? =
+    selectedMutableListGet(receiver, index, mutableListSelection(receiver, sourceWitness))
+
+internal fun selectedMutableListGet(receiver: Any, index: Int, selection: ProjectedViewSelection): Any? {
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) return receiver.get(index)
     val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     if (receiver is KotlinListGetSource && receiver.dotktListUsesSourceGet(list))
@@ -1590,55 +1577,70 @@ internal fun mutableListGetErased(receiver: Any, index: Int, sourceWitness: Any?
     return projectedListItem(receiver, selection, index)
 }
 
-@PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("set_Item(System.Int32,`0)", System.Collections.Generic.IList::class)
-internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sourceWitness: Any? = null) {
-    val selection = mutableListSelection(receiver, sourceWitness)
+internal fun selectedMutableListSet(receiver: Any, index: Int, element: Any?, selection: ProjectedViewSelection) {
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
         receiver.set(index, element)
         return
     }
     val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     try {
-        erasedProjectedMethod(list, "set_Item", 2).invokeOperands(receiver, arrayOf(index, element))
+        erasedProjectedMethod(list, "set_Item", 2).invoke(receiver, arrayOf(index, writeOperand(list.getGenericArguments()[0], element)))
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
 }
 
 @PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
-@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: Any?): Boolean {
     val slots = receiver as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
-    val selection = mutableListSelection(receiver, sourceWitness)
-    if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
-        val before = receiver.count
-        receiver.add(element)
-        return receiver.count != before
+    return addToView<Any?>(receiver, mutationParent(mutationSelection(receiver, sourceWitness, 6)), element, null)
+}
+
+@Suppress("UNCHECKED_CAST")
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
+internal fun <P> addToView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
+    if (selected == null && exact == null) {
+        val raw = receiver as StarProjectionRawList
+        val before = raw.count
+        raw.add(element)
+        return before != raw.count
     }
-    val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
-    val selected = mutableParent(list)
+    val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
+    val physical = writeOperand(parameter, element)
+    if (selected == null) {
+        val collection = receiver as MembershipParent<P>
+        val before = collection.count
+        collection.Add(physical as P)
+        return collection.count != before
+    }
     try {
         val count = erasedProjectedMethod(selected, "get_Count", 0)
         val add = erasedProjectedMethod(selected, "Add", 1)
         val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invokeOperands(receiver, arrayOf(element))
+        add.invoke(receiver, arrayOf(physical))
         return (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
 }
 
+// The CLR reflection binder can turn null into default(T) or widen a
+// numeric operand. A Kotlin write must already fit the selected native slot.
+private fun writeOperand(parameter: StarProjectionType, element: Any?): Any? {
+    val physical = kotlinFunctionSlot(element, parameter)
+    if (!nativeSlotAccepts(parameter, physical)) throw ClassCastException()
+    return physical
+}
+
 @PublishedApi
 internal fun trySourceListInsert(receiver: Any, nativeFace: Any, index: Int, element: Any?): Boolean =
     receiver is KotlinListInsertSource && receiver.dotktTrySourceInsert(nativeFace, index, element)
 
-@PublishedApi
-@DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IList`1", "System.Runtime")
-internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, sourceWitness: Any? = null) {
-    val selection = mutableListSelection(receiver, sourceWitness)
+@kotlin.clr.ClrRetainMethodMetadata("Insert(System.Int32,`0)", System.Collections.Generic.IList::class)
+internal fun selectedMutableListInsert(receiver: Any, index: Int, element: Any?, selection: ProjectedViewSelection) {
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
         receiver.insert(index, element)
         return
@@ -1646,16 +1648,14 @@ internal fun mutableListInsertErased(receiver: Any, index: Int, element: Any?, s
     val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     if (trySourceListInsert(receiver, list, index, element)) return
     try {
-        erasedProjectedMethod(list, "Insert", 2).invokeOperands(receiver, arrayOf(index, element))
+        erasedProjectedMethod(list, "Insert", 2).invoke(receiver, arrayOf(index, writeOperand(list.getGenericArguments()[0], element)))
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)
     }
 }
 
-@PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("RemoveAt(System.Int32)", System.Collections.Generic.IList::class)
-internal fun mutableListRemoveAtErased(receiver: Any, index: Int, sourceWitness: Any? = null) {
-    val selection = mutableListSelection(receiver, sourceWitness)
+internal fun selectedMutableListRemoveAt(receiver: Any, index: Int, selection: ProjectedViewSelection) {
     if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
         receiver.removeAt(index)
         return

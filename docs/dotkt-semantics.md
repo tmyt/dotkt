@@ -1236,6 +1236,12 @@ removal (no guarantee). DotKt binds them to insertion-ordered containers instead
   slots + the reverse `GetEnumerator` bridge, so it flows through `Set`/`MutableSet` slots like any BCL set.
 - **Plain `HashMap`/`HashSet` stay UNORDERED** — Kotlin contracts no order for them.
 
+Kotlin iteration over the standard `ArrayList` (including its `List` and `Iterable` views) and
+indexed mutable list cursors detect external size changes on movement and throw
+`ConcurrentModificationException`. Replacements stay visible, and edits through the cursor
+update its expected size. Balanced edits between checks need not be detected. An explicitly
+selected CLR enumeration retains its own invalidation rules and exceptions.
+
 Kotlin-owned map entry, key and value iterators are live and fail fast after structural mutation with
 `ConcurrentModificationException`; iterator-owned removal remains supported. Native dictionary enumerators and
 native key/value enumerators over those Kotlin-owned views translate that failure to CLR `InvalidOperationException`.
@@ -1283,9 +1289,9 @@ may equally be a plain BCL value (`mutableListOf()` is a `List<T>`, `HashSet()` 
 at all. The same boundary affects `MutableIterable.iterator()`: its operational `IEnumerable<E>` face returns a BCL
 enumerator and cannot carry Kotlin's remove-capable `MutableIterator<E>`. DotKt reconciles those categories physically:
 
-- every call becomes a `kotlin.collections.ClrCollectionDefaults` dispatcher call (`clrCollRemoveAll`,
-  `clrCollRetainAll`, `clrCollAdd`, `clrCollAddAll`, `clrListAddAllAt`, `clrListSet`, `clrListRemoveAt`, their projected counterparts,
-  and `clrMutableIterator`);
+- `ClrCollectionDefaults` dispatches Kotlin slots before applying native defaults. Interface bulk operations
+  carry their selected family and static preference into `viewAddAll`, `viewRemoveAll` and `viewRetainAll`;
+  the concrete ArrayList and HashSet aliases supply their own fixed receivers;
 - every emitted Kotlin class declaring one of the members gains the compiler-owned
   `DotKt.Runtime.CompilerServices.KotlinMutableIteratorSlots` / `KotlinMutableCollectionSlots` /
   `KotlinMutableListSlots` (or the independent `KotlinMutableCollectionAddSlot` / `KotlinMutableListSetSlot` /
@@ -1303,7 +1309,8 @@ enumerator and cannot carry Kotlin's remove-capable `MutableIterator<E>`. DotKt 
   exact `ICollection<E>` interface through the existing star-projection reflection runtime, never by a source overload
   name.
 
-For mutable iteration, a BCL list uses the non-generic `IList` indexed adapter. This remains valid after
+For mutable iteration, a list uses the selected `IList<E>` for indexed access.
+Only the exact BCL `List<E>` and raw-only lists use the non-generic `IList` adapter. This remains valid after
 `MutableIterable<Derived>` widens to `MutableIterable<Base>` and removes the exact last-returned occurrence, including
 equal duplicate values. Other BCL mutable collections snapshot their enumeration and invoke their exact closed
 `ICollection<E>.Remove` slot. When an earlier equal occurrence would make value removal target the wrong element (for
@@ -1316,10 +1323,7 @@ Those interfaces are **compiler vocabulary** and are `internal`, so user Kotlin 
 also keeps the compiler's reserved `DotKt.Runtime.CompilerServices` namespace out of a projected type's Kotlin
 supertype list. Their element-collection parameter — and the mutable iterator slot's return at the carrier boundary —
 is deliberately erased to `Any`, which makes the capability test independent of the instantiation the dispatcher was
-called at. (A constructed `Slots<E>` test would be correct only
-while the dispatchers keep an invariant `ICollection<T>`/`IList<T>` receiver — a property of those signatures rather
-than of the design, whose failure mode is a silently skipped override. No witness of it missing exists; the erased
-form is chosen for robustness, not to fix an observed bug.)
+called at. A constructed capability test could silently miss an override on a widened or erased receiver.
 
 Two consequences worth stating:
 

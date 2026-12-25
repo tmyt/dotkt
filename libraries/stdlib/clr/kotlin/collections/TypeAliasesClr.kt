@@ -49,7 +49,7 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
 
     // From MutableCollection
 
-    public actual override fun iterator(): MutableIterator<E> = ArrayListIterator(this, 0)
+    public actual override fun iterator(): MutableIterator<E> = ArrayListIterator(this, 0, size)
 
     // From MutableList
 
@@ -68,8 +68,8 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     // Forward to that single implementation instead of restating the same algorithm here.
     actual override fun addAll(elements: Collection<E>): Boolean = clrCollAddAll(this, elements)
     actual override fun addAll(index: Int, elements: Collection<E>): Boolean = clrListAddAllAt(this, index, elements)
-    actual override fun removeAll(elements: Collection<E>): Boolean = clrCollRemoveAll(this, elements)
-    actual override fun retainAll(elements: Collection<E>): Boolean = clrCollRetainAll(this, elements)
+    actual override fun removeAll(elements: Collection<E>): Boolean = clrProjectedCollRemoveAll(this, null, 6, elements)
+    actual override fun retainAll(elements: Collection<E>): Boolean = clrProjectedCollRetainAll(this, null, 6, elements)
     @kotlin.clr.ClrIntrinsic("Clear")
     actual override fun clear() { TODO("clr binding should be implemented") }
 
@@ -95,46 +95,45 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
         return old
     }
 
-    actual override fun listIterator(): MutableListIterator<E> = ArrayListIterator(this, 0)
-    actual override fun listIterator(index: Int): MutableListIterator<E> = ArrayListIterator(this, index)
+    actual override fun listIterator(): MutableListIterator<E> = ArrayListIterator(this, 0, size)
+    actual override fun listIterator(index: Int): MutableListIterator<E> = ArrayListIterator(this, index, size)
     actual override fun subList(fromIndex: Int, toIndex: Int): MutableList<E> = ArrayListSubList(this, fromIndex, toIndex)
 }
 
 /** A live `MutableListIterator` over an [ArrayList], built from the intrinsic size/get/set/add(index)/removeAt members. */
-private class ArrayListIterator<E>(private val list: ArrayList<E>, startIndex: Int) : MutableListIterator<E> {
-    private var cursor: Int = startIndex
-    private var last: Int = -1
-
-    override fun hasNext(): Boolean = cursor < list.size
+private class ArrayListIterator<E>(private val list: ArrayList<E>, startIndex: Int, size: Int) :
+    ClrListCursor(startIndex, size), MutableListIterator<E> {
+    override fun hasNext(): Boolean = hasMore(list.size)
     override fun next(): E {
-        if (cursor >= list.size) throw NoSuchElementException()
-        last = cursor
-        cursor++
-        return list[last]
+        val i = nextPosition(list.size)
+        val value = list[i]
+        moved(i, i + 1)
+        return value
     }
     override fun hasPrevious(): Boolean = cursor > 0
+    override fun previous(): E {
+        val i = previousPosition(list.size)
+        val value = list[i]
+        moved(i, i)
+        return value
+    }
     override fun nextIndex(): Int = cursor
     override fun previousIndex(): Int = cursor - 1
-    override fun previous(): E {
-        if (cursor <= 0) throw NoSuchElementException()
-        cursor--
-        last = cursor
-        return list[last]
-    }
     override fun remove() {
-        if (last == -1) throw IllegalStateException("Call next() or previous() before removing element from the iterator.")
-        list.removeAt(last)
-        if (last < cursor) cursor--
-        last = -1
+        val i = currentIndex()
+        checkSize(list.size)
+        list.removeAt(i)
+        removed()
     }
     override fun set(element: E) {
-        if (last == -1) throw IllegalStateException("Call next() or previous() before updating element value with the iterator.")
-        list.set(last, element)
+        val i = currentIndex()
+        checkSize(list.size)
+        list[i] = element
     }
     override fun add(element: E) {
+        checkSize(list.size)
         list.add(cursor, element)
-        cursor++
-        last = -1
+        inserted()
     }
 }
 
@@ -154,6 +153,7 @@ private class ArrayListSubList<E>(
         AbstractList.checkPositionIndex(index, _size)
         list.add(fromIndex + index, element)
         _size++
+        modCount++
     }
     override fun get(index: Int): E {
         AbstractList.checkElementIndex(index, _size)
@@ -163,6 +163,7 @@ private class ArrayListSubList<E>(
         AbstractList.checkElementIndex(index, _size)
         val result = list.removeAt(fromIndex + index)
         _size--
+        modCount++
         return result
     }
     override fun set(index: Int, element: E): E {

@@ -102,7 +102,8 @@ class MutableListFamilyTests {
         try { mutableEmpty(list) } catch (_: IllegalStateException) { failures++ }
         try { mutableFirst(list) } catch (_: IllegalStateException) { failures++ }
         try { list.shuffle() } catch (_: IllegalStateException) { failures++ }
-        check(failures == 4)
+        try { list.iterator().next() } catch (_: IllegalStateException) { failures++ }
+        check(failures == 5)
     }
 
     @TestAttribute fun sourceAuthoredExactMutableWitnessIsNotReopened() {
@@ -114,6 +115,14 @@ class MutableListFamilyTests {
         check(star.size == 3 && star[1] == "b")
         check(!star.isEmpty())
         check(!selectedEmpty(exact))
+        val cursor = exact.iterator()
+        check(cursor.next() == "a")
+        cursor.remove()
+        val items: MutableCollection<Any?> = exact
+        val next = items.iterator()
+        check(next.next() == "b")
+        next.remove()
+        check(exact.size == 1 && exact[0] == "c" && (source as MutableList<Int>).size == 2)
         native.ClearObjects()
         check(star.size == 0 && star.isEmpty() && selectedEmpty(exact))
         check(!selectedEmpty(source as MutableList<Int>))

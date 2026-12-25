@@ -95,6 +95,10 @@ class ProjectedViewCacheTests {
 
     @TestAttribute fun rawListsKeepTheirOwnMembers() {
         val raw: Any = MutableListInterop.RawMutableList()
+        val mutable = raw as MutableList<in Int>
+        check(!mutable.retainAll(listOf(7, 9)))
+        check(mutable.addAll(listOf(11)))
+        check(mutable.retainAll(listOf(7, 9)))
         val withDictionary: Any = CollectionStorageInterop.RawListAndDictionary()
         repeat(READS) {
             check((raw as List<*>).size == 2 && (raw as List<*>)[1] == 9 && !(raw as Collection<*>).isEmpty())
@@ -124,9 +128,21 @@ class ProjectedViewCacheTests {
 
     @TestAttribute fun instanceDependentInterfacesAreAskedOnEveryRead() {
         val first = DynamicList()
-        val elements = mutableListOf((first as Any) as System.Collections.IList)
+        val key = (first as Any) as System.Collections.IList
+        val native = System.Collections.Generic.Dictionary<System.Collections.IList, System.Collections.IList>()
+        val map = (native as Any) as MutableMap<System.Collections.IList, System.Collections.IList>
+        map[key] = key
+        check(map[key] === key && (map as Map<*, *>).containsKey(first as Any?))
+        val otherMap = (System.Collections.Generic.Dictionary<System.Collections.IList, System.Collections.IList>()
+            as Any) as MutableMap<System.Collections.IList, System.Collections.IList>
+        otherMap[key] = key
+        check(map == otherMap)
+        check(map.remove(key) === key && map.isEmpty())
+        val elements = mutableListOf(key)
         val erased: MutableCollection<*> = elements
         check(erased.remove(first as Any?) && elements.isEmpty())
+        val destination = (elements as Any) as MutableCollection<in Any?>
+        check(destination.add(first) && destination.remove(first))
         val second = DynamicList()
         first.Size = 2
         second.Size = 3

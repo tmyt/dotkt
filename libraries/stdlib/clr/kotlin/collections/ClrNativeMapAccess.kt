@@ -8,7 +8,7 @@ import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.StarProjectionMethod
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
-import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
+import DotKt.Runtime.CompilerServices.nativeSlotAccepts
 import DotKt.Runtime.CompilerServices.equalityEntryAccess
 import DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent
 import DotKt.Runtime.CompilerServices.projectedEnumeratorCurrent
@@ -114,17 +114,13 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
     fun count(): Int = when {
         direct != null -> (source as DictionaryCollection<ClrAuthoredMapPair<K, V>>).count()
         raw != null -> (source as ClrRawCollection).count()
-        else -> projectedParentCollectionCount(source, view!!, "System.Collections.Generic.ICollection`1")
+        else -> projectedParentCollectionCount(source, view!!)
     }
-
-    private fun accepts(type: StarProjectionType, value: Any?): Boolean =
-        if (value == null) starProjectionTypeAcceptsNull(type)
-        else type.isAssignableFrom(value.starProjectionRuntimeType())
 
     fun Contains(key: Any?): Boolean {
         if (raw != null) return raw.Contains(key)
         val k = kotlinFunctionSlot(key, keyType!!)
-        if (!accepts(keyType, k)) return false
+        if (!nativeSlotAccepts(keyType, k)) return false
         if (direct != null) return direct.ContainsKey(k as K)
         return invokeMap(erasedProjectedMethod(view!!, "ContainsKey", 1), source, arrayOf(k)) as Boolean
     }
@@ -132,7 +128,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
     fun rawGet(key: Any?, missing: Any? = null): Any? {
         if (raw != null) return if (raw.Contains(key)) raw.rawGet(key) else missing
         val k = kotlinFunctionSlot(key, keyType!!)
-        if (!accepts(keyType, k)) return missing
+        if (!nativeSlotAccepts(keyType, k)) return missing
         if (direct != null) {
             // Initialize an out slot with default(V), not null unboxed to a value type.
             val slot = System.Runtime.CompilerServices.StrongBox<V>()
@@ -147,7 +143,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         if (raw != null) { raw.rawSet(key, value); return }
         val k = kotlinFunctionSlot(key, keyType!!)
         val v = kotlinFunctionSlot(value, valueType!!)
-        if (!accepts(keyType, k) || !accepts(valueType, v))
+        if (!nativeSlotAccepts(keyType, k) || !nativeSlotAccepts(valueType, v))
             throw ClassCastException("Value does not fit the native dictionary contract")
         if (direct != null) direct.set(k as K, v as V)
         else invokeMap(erasedProjectedMethod(view!!, "set_Item", 2), source, arrayOf(k, v))
@@ -156,7 +152,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
     fun rawRemove(key: Any?) {
         if (raw != null) { raw.rawRemove(key); return }
         val k = kotlinFunctionSlot(key, keyType!!)
-        if (!accepts(keyType, k)) return
+        if (!nativeSlotAccepts(keyType, k)) return
         if (direct != null) direct.Remove(k as K)
         else invokeMap(erasedProjectedMethod(view!!, "Remove", 1), source, arrayOf(k))
     }
