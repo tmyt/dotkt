@@ -5,11 +5,13 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
-Fixed covariant getters that narrow a property inherited from an interface
-through a base class in another assembly (#2739).
+Callable references to private nested types now retain their enclosing
+class's access when adapted to functions (#2722).
 
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
+
+Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
@@ -36,7 +38,13 @@ Kotlin list indexing and substring bounds failures now produce an
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed covariant getters that narrow a property inherited from an interface
+through a base class in another assembly (#2739).
+
 Fixed indexed compound assignment on stack buffers (#2744).
+
+Fixed receiver binding for anonymous extension functions used to implement
+Kotlin fun interfaces (#2834).
 
 Callable references to local functions now retain outer values used by
 the target and its omitted default arguments (#2737).

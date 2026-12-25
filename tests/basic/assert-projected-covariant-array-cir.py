@@ -67,7 +67,6 @@ def selects_runtime_delegate(node, nominal):
 producer_carrier = fqn("Producer$star")
 for method_name in (
     "exactCovariantProducerArray",
-    "initializedProjectedProducerArray",
     "charSequenceProducerArray",
 ):
     declaration = method(method_name)
@@ -80,6 +79,24 @@ for method_name in (
     ]
     if len(allocations) != 1 or allocations[0].get("elem") != producer_carrier:
         raise SystemExit(f"{method_name} did not allocate Producer$star[]: {allocations!r}")
+
+# The literal initializer produces each value in the loop and stores through the projected vector.
+initialized = method("initializedProjectedProducerArray")
+initialized_nodes = list(objects(initialized["body"]))
+allocations = [(node["k"], node.get("elem")) for node in initialized_nodes
+               if node.get("k") in ("newArray", "newArraySized", "newArrayInit")]
+if initialized.get("ret") != array(producer_carrier) or allocations != [("newArraySized", producer_carrier)]:
+    raise SystemExit(f"literal initializer did not allocate and return a sized Producer$star[]: {allocations!r}")
+if any(node.get("k") in ("newDelegate", "newBoundDelegate", "delegateInvoke") for node in initialized_nodes):
+    raise SystemExit("literal Array(size) initializer was materialized as a delegate")
+loops = [node for node in initialized_nodes if node.get("k") == "while"]
+loop_ops = [op for loop in loops for op, _, _ in storage_accesses({"body": loop["body"]}, objects)]
+# Resolve the vector using the whole method: its slot is declared outside the loop.
+accesses = [(op, vector) for op, vector, _ in storage_accesses(initialized, objects)]
+if len(loops) != 1 or loop_ops != ["writeProjectedArray"] or accesses != [
+    ("writeProjectedArray", array(producer_carrier))
+]:
+    raise SystemExit(f"initializer loop did not write to projected Producer$star[]: {loop_ops!r}, {accesses!r}")
 
 writable_parameter = method("writeProjectedProducerParameter")
 if writable_parameter.get("params", [{}])[0].get("type") != array(producer_carrier):
@@ -143,12 +160,6 @@ unsafe = method("unsafeVarianceProducerArray")
 unsafe_carrier = fqn("UnsafeProducer$star")
 if unsafe.get("ret") != array(unsafe_carrier):
     raise SystemExit(f"unsafe variance was emitted as CLR covariance: {unsafe.get('ret')!r}")
-
-initialized = method("initializedProjectedProducerArray")
-closures = list(closure_bindings(initialized.get("body", [])))
-initializer = fqn("System.Func`2", fqn("object"), producer_carrier)
-if len(closures) != 1 or not selects_runtime_delegate(closures[0], initializer):
-    raise SystemExit(f"capturing Array(size) initializer did not adopt Producer$star: {closures!r}")
 
 covariant_class = method("covariantClassArray")
 covariant_carrier = fqn("CovariantValue$star")
