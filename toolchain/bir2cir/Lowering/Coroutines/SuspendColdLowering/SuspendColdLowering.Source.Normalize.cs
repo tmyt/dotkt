@@ -153,11 +153,10 @@ static partial class SuspendColdLowering
                 catches.Add(new BirCatch { ExcType = handler.ExcType, Var = caught,
                     Body = new IBirStatement[] { SetLocal(exception, Local(caught)) } });
                 var skip = NextLabel(); tail.Add(BrIf(Bin("===", Local(exception), NullConst(AnyTn)), true, skip));
-                foreach (var statement in body)
-                {
-                    if (sourceName != null) SubstLocalName((BirGraphValue)statement, sourceName, exception);
-                    tail.Add(statement);
-                }
+                // Move the handler binding with its body. Captures are initialized
+                // here, even when they belong to a different invocation frame.
+                if (sourceName != null) tail.Add(Var(sourceName, exceptionType, Local(exception)));
+                tail.AddRange(body);
                 tail.Add(Label(skip));
             }
             var originalBody = region.Body.OrEmpty(); var cleanup = region.Finally.OrEmpty();
@@ -260,13 +259,6 @@ static partial class SuspendColdLowering
                 if (region.Result is { } result) result.Replace(RouteReturnsNode(result.Value, returning, value, valueType, route));
             });
             return node;
-        }
-        static void SubstLocalName(BirGraphValue node, string original, string replacement)
-        {
-            if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return;
-            if (node is BirLocal local && local.Name.OrDefault() == original) local.Name = replacement;
-            if (node is BirSetLocal store && store.Name.OrDefault() == original) store.Name = replacement;
-            node.VisitChildren(child => SubstLocalName(child, original, replacement));
         }
         static BirVariable Var(string name, TypeNode type, IBirExpression value) => new() {
             Name = name, Type = BirGraphValue.CopyType(type), Init = OptionalField<IBirExpression>.Of(value) };
