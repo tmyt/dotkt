@@ -41,6 +41,7 @@ import org.jetbrains.kotlin.ir.expressions.IrVararg
 import org.jetbrains.kotlin.ir.expressions.IrSpreadElement
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.expressions.IrPropertyReference
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrGetClass
@@ -353,19 +354,13 @@ internal fun BirEmitter.callableIdentity(callee: IrSimpleFunction, name: String)
  *  routes a labeled `return@callee` (target = the lambda fn symbol) through a result-local + end-label; a bare NON-LOCAL
  *  `return` (target = the enclosing caller) stays a plain `{"k":"return"}` — the caller's return, the point of inlining.
  *
- *  A RECEIVER lambda (`T.()->R`, from run/with/apply) carries its extension receiver as a LEADING carrier param:
- *  bir2cir binds it to invoke arg[0] (the stdlib scope-fn body passes the receiver as the invoke's first arg). The
- *  IR receiver name is the anonymous `<this>` (not emittable), so mint a FRESH name and bind the ext param's
- *  `this`-refs to it via `selfSubst` for the body emission (restored after). Without this a receiver lambda's
- *  `this`/implicit-member refs would fall through to the CALLER's `{"k":"this"}` and dangle. */
+ *  An extension receiver is an ordinary carrier parameter in delegate argument order. Bind its IR
+ *  declaration to a fresh local slot, independent of the enclosing dispatch receiver. */
 internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): BirInlineLambda {
 	val fn = lambda.function
 	val extParam = extensionReceiverParam(fn)
-	val captured = capturedVars(fn, includeThis = true)
-	// A carrier is a movable lexical value. Reuse an identity-known local slot when the enclosing frame provides one;
-	// otherwise alpha-name a non-local construction expression and preserve that expression through the explicit value
-	// channel. Its descriptor and body therefore agree without bir2cir reconstructing ownership from coincidental names.
-	// The genuine enclosing dispatch receiver keeps the established outer:true/this channel.
+	val captured = capturedVars(fn)
+	// Read each input in the enclosing frame before installing the carrier's own capture bindings.
 	data class CarrierCapture(
 		val declaration: IrValueDeclaration,
 		val name: String,
@@ -373,18 +368,19 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		val outer: Boolean = false,
 	)
 	val carrierCaptures = captured.map { d ->
-		val knownLocal = captureLocalName[d]
-		val selfRef = selfSubst[d]
+		val binding = selectValueBinding(d)
+		// Preserve the current wire's implicit local and dispatch inputs. A substituted
+		// expression (including a staged value) otherwise needs an explicit construction operand.
+		val slot = when (binding) {
+			is SelectedValueBinding.DeclaredLocal -> binding.operand
+			is SelectedValueBinding.CaptureOrReceiver -> (binding.operand as? BirLocal)
+				?.takeIf { it.outer != true && it.sty == null }
+			else -> null
+		}
 		when {
-			knownLocal != null -> CarrierCapture(d, knownLocal)
-			captureSubst[d] == null && selfRef is BirLocal -> {
-				CarrierCapture(d, selfRef.name)
-			}
-			(d as? IrValueParameter)?.kind == IrParameterKind.DispatchReceiver && captureSubst[d] == null ->
-				CarrierCapture(d, "__outer", outer = true)
-			captureSubst[d] == null && selfRef == null && valSubst[d] == null ->
-				CarrierCapture(d, localSlotName(d))
-			else -> CarrierCapture(d, freshFrameName("dotkt\$inlineCapture\$", fn), capValueExpr(d))
+			binding === SelectedValueBinding.DispatchReceiver -> CarrierCapture(d, "__outer", outer = true)
+			slot != null -> CarrierCapture(d, slot.name)
+			else -> CarrierCapture(d, freshFrameName("dotkt\$inlineCapture\$", fn), binding.operand)
 		}
 	}
 	val savedCaptureSubst = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
@@ -410,8 +406,6 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		BirLambdaParameter(nm, birType(p.type))
 	}
 	val body = ArrayList<BirStatement>()
-	// The `selfSubst[extParam]` binding above (restored just below) is the guarantee that the receiver's `this`/
-	// implicit-member refs resolve to `freshRecv`, not a dangling `{"k":"this"}` — no post-hoc string guard needed.
 	val result = spliceBodyWithReturns(fn, fn.returnType.isUnit(), body)
 	for ((d, _, value) in carrierCaptures) {
 		if (value == null) continue
@@ -419,22 +413,8 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		if (previous != null) captureSubst[d] = previous else captureSubst.remove(d)
 	}
 	if (extParam != null) { if (hadSelf) selfSubst[extParam] = savedSelf!! else selfSubst.remove(extParam) }
-	// CAPTURES (bir2cir §4.4ii MaterializeCarrier): the free vars the carrier body references, computed by REUSING
-	// kotc's real-closure capture machinery (`capturedVars`/`captureFieldType`) so the set + types EXACTLY equal what a
-	// real closure over this same lambda would capture. Each entry's `name` + `outer`-ness is BYTE-CONSISTENT with how
-	// the SAME value is referenced in the carrier's already-emitted `body`/`result`, so bir2cir's rewrite lands:
-	//  - an enclosing EXTENSION receiver goes through `selfSubst` -> the body references it as `{k:local,name:<n>}` (a
-	//    top-level ext fn's `__self`, or a nested receiver-lambda's fresh recv), so it is a REGULAR local capture with
-	//    that SAME name (NO `outer`) — bir2cir field-ifies it via the normal `{k:local,name:X}`->`this.X` path.
-	//  - a genuine DISPATCH receiver is NOT in `selfSubst` -> the body references it as a bare `{k:this}`, so it is the
-	//    `{name:"__outer",outer:true}` capture (bir2cir rewrites `{k:this}`->`this.__outer`). Its `type` is
-	//    `birType(enclosingClass.type)` = the enclosing class WITH its own type args (e.g. DeepRecursiveScopeImpl<T,R> as
-	//    fqn args:[tv T, tv R]), so bir2cir types the `__outer` field correctly on a generic enclosing class.
-	//  - another captured local/param uses its identity-known slot; a field or other expression receives a carrier-owned
-	//    descriptor plus an explicit construction `value` while the body is shadowed to the descriptor.
-	// A member EXTENSION inline fn capturing BOTH emits two entries (one `__self` regular, one `__outer`). The lambda's
-	// OWN params/ext-receiver are `declared` (excluded). Emitted on EVERY carrier (cheap); bir2cir consumes it only when
-	// it must materialize the carrier into a closure (the common invoke-and-splice path ignores it).
+	// The descriptors refer to the same operands as the carrier body, including when a member
+	// extension captures both receivers. An explicit input is bound to its own carrier slot above.
 	val captures = carrierCaptures.map { (d, name, value, outer) ->
 		// The carrier may be invoked in place or materialized later. Preserve the exact shared-location type
 		// for a mutable value whose storage has not already been promoted by another capture boundary.
@@ -635,6 +615,18 @@ internal fun BirEmitter.emitStackBuffer(call: IrCall): BirExpression {
 	stackBufSubst.remove(bufParam)
 	return sourceValueBlock(stmts = pre.toList(), result = result).copy(sourceScope = fn.body?.let { sourceLocalScopes.scope(it) })
 }
+
+// Follow only the frontend's immutable receiver bindings, by IR symbol.
+internal fun BirEmitter.stackBufferAlias(variable: IrVariable): BirEmitter.StackBufInfo? =
+	if (stackBufSubst.isNotEmpty() && !variable.isVar && variable.origin == IrDeclarationOrigin.IR_TEMPORARY_VARIABLE)
+		stackBufferBinding(variable.initializer)
+	else null
+
+internal fun BirEmitter.stackBufferBinding(receiver: IrExpression?): BirEmitter.StackBufInfo? =
+	when (val value = (receiver as? IrGetValue)?.symbol?.owner) {
+		is IrVariable -> stackBufferAlias(value)
+		else -> stackBufSubst[value]
+	}
 
 /** A `StackBuffer<T>` member access (`buf[i]` / `buf[i]=v` / `buf.size`) inside the spliced block -> a stack op. */
 internal fun BirEmitter.emitStackBufferOp(call: IrCall, callee: IrSimpleFunction, info: BirEmitter.StackBufInfo): BirExpression {

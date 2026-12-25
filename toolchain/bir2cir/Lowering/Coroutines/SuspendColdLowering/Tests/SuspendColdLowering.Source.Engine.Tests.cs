@@ -114,7 +114,8 @@ static partial class SuspendColdLowering
             Check(hoisted[0] is BirVariable { Name.Value: "__exc$1" }
                 && ReferenceEquals(hoisted[1], attempt) && ReferenceEquals(attempt.Catches.Value[0], ordinary)
                 && !ReferenceEquals(attempt.Catches.Value[1], handler)
-                && ReferenceEquals(hoisted[3], handlerCall) && handlerRead.Name.Value == "__exc$1",
+                && hoisted[3] is BirVariable { Name.Value: "caught", Init.Value: BirLocal { Name.Value: "__exc$1" } }
+                && ReferenceEquals(hoisted[4], handlerCall) && handlerRead.Name.Value == "caught",
                 "suspending catch normalization lost sibling identity, handler scope or tail ownership");
 
             var returned = IntConst(42); var cleanup = new BirExpressionStatement { Expr = Pause() };

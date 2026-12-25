@@ -194,6 +194,17 @@ private fun <T> opaqueCaptureInputs(): Array<T> = arrayOf<Any?>(null, "foreign",
 private fun <A, T> observeOpaqueLocalCaptures(): String =
     OpaqueLocalCaptureOwner(opaqueCaptureInputs<A>()).observe(opaqueCaptureInputs<T>())
 
+private class BorrowedBox<E>(val items: MutableList<E>) {
+    fun put(value: E): Int { items.add(value); return items.size }
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun <E> erasedBox(): BorrowedBox<E> = BorrowedBox<Any?>(mutableListOf()) as BorrowedBox<E>
+
+private fun resetNativeBox(target: ClrRef<BorrowedBox<String>>) {
+    target.value = BorrowedBox(mutableListOf("new"))
+}
+
 private fun <T> replaceAliased(first: ClrRef<T>, second: ClrRef<T>, next: T): T {
     first.value = next
     return second.value
@@ -286,6 +297,14 @@ class GenericMutableCaptureTests {
 
     @TestAttribute
     fun localFunctionsPreserveOpaqueArrayValuesAndAssignmentOrder() {
+        var box = erasedBox<String>()
+        fun put(): Int = box.put("x")
+        fun reset() { box = erasedBox() }
+        fun forward() { reset() }
+        assertEquals(1, put())
+        assertEquals(2, put())
+        forward()
+        assertEquals(1, put())
         val expected = "null/null|foreign/foreign|42/42"
         assertEquals(expected, observeOpaqueLocalCaptures<Int, String>())
         assertEquals(expected, observeOpaqueLocalCaptures<String, Int>())
@@ -295,6 +314,13 @@ class GenericMutableCaptureTests {
 
     @TestAttribute
     fun genericNativeLocationsRemainExactAcrossLocalFunctionAliases() {
+        var box = BorrowedBox(mutableListOf("old"))
+        fun read() = box.items[0]
+        fun update() { resetNativeBox(byref(box)) }
+        fun forward() { update() }
+        assertEquals("old", read())
+        forward()
+        assertEquals("new", read())
         assertEquals("after" to 42, NativeLocalCaptureOwner<String>().exchange(1, 42, "before", "after"))
         assertEquals(42 to "after", NativeLocalCaptureOwner<Int>().exchange("before", "after", 1, 42))
         assertEquals(null to null, NativeLocalCaptureOwner<String?>().exchange<String?>("before", null, "owner", null))

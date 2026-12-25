@@ -102,11 +102,15 @@ static partial class TypedExecutableFrames
             || ((BirLocal)((BirReturn)instantiated.Body.Value[0]).Value.Value).Sty.Value != method
             || source._suspendDeclarationTypeArgs.IsPresent)
             throw new InvalidOperationException("Source suspend application lost its original declaration frame");
-        var denseSuspend = (BirNewSuspendLambda)Substitute(source with { TypeFrame = "dense", TypeArgs = new[] { owner } },
-            arguments, 2, new[] { text });
-        if (denseSuspend.TypeArgs.Value[0] != owner || denseSuspend._suspendDeclarationTypeArgs.IsPresent
-            || ((BirLocal)((BirReturn)denseSuspend.Body.Value[0]).Value.Value).Sty.Value != application)
-            throw new InvalidOperationException("Dense suspend substitution changed its independent class frame");
+        var denseSuspend = (BirNewSuspendLambda)Substitute(source with {
+            TypeFrame = "dense",
+            Captures = new[] { new BirCaptureDescriptor { Name = "value", Type = compact } },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = compact } } },
+        }, arguments, 2, new[] { text });
+        if (denseSuspend.TypeArgs.Value[0] != application || denseSuspend._suspendDeclarationTypeArgs.Value[0] != method
+            || denseSuspend.Captures.Value[0].Type.Value != compact
+            || ((BirLocal)((BirReturn)denseSuspend.Body.Value[0]).Value.Value).Sty.Value != compact)
+            throw new InvalidOperationException("Dense suspend substitution crossed its independent declaration frame");
         Console.WriteLine("[typed executable frames] self-test OK (simultaneous substitution, exact foreign/local boundaries, dense/source frames)");
     }
 }

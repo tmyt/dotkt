@@ -12,6 +12,7 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 
 class CtxScale(val factor: Int)
 private fun interface CtxOperation { context(s: CtxScale) fun Int.calculate(): Int }
+private fun interface CtxStringMeasure { fun String.measure(): Int }
 class CtxTag(val label: String)
 class CtxBox<T>(val v: T)
 
@@ -166,6 +167,14 @@ fun ctxMakeFnType(): context(CtxScale) Int.() -> Int = { this + contextOf<CtxSca
 // the receiver was bound to a named leading parameter. Both lift shapes: non-capturing and capturing.
 class CtxRecvHolder(val k: Int) {
     val f: Int.(Int) -> Int = { d -> this + d + k }
+
+    fun measure(text: String): Int {
+        val operation = CtxStringMeasure(fun String.(): Int {
+            val readLength = { this.length }
+            return readLength() + this@CtxRecvHolder.k
+        })
+        return with(operation) { text.measure() }
+    }
 }
 
 // The minted receiver name must not ALIAS one of the lambda's own parameters. `__recvN` is a perfectly legal Kotlin
@@ -289,6 +298,10 @@ class ContextParameterTests {
         assertEquals(12, 7.plain(5))                             // 12  non-capturing static lift
         val capturing = CtxRecvHolder(100).f
         assertEquals(112, 7.capturing(5))                        // 112 capturing closure lift
+        // An anonymous extension function must read its extension receiver even in a SAM body.
+        val measure = CtxStringMeasure(fun String.(): Int = this.length)
+        with(measure) { assertEquals(4, "four".measure()) }
+        assertEquals(37, CtxRecvHolder(30).measure("several"))
     }
 
     // A lambda parameter whose name collides with the compiler's minted receiver name (see AliasRecvHolder above).
