@@ -15,7 +15,9 @@ static partial class FBoundStarProjectionErasure
         var nullableBase = new TypeNode.Nullable(baseType);
         var variable = new TypeNode.Tv("type", 0);
         var innerType = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { new TypeNode.Tv("method", 0) });
-        BirLocal Inner() => new() { Name = "inner" };
+        var innerParameter = new BirParameter { Name = "inner", Type = innerType };
+        var outerSlot = new BirParameter { Name = "slot", Type = other };
+        BirLocal Inner() => new() { Binding = innerParameter.Binding };
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
         BirCallStatic Call(TypeNode[] signature) => new() { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")),
         Method = "consume",
@@ -42,12 +44,13 @@ static partial class FBoundStarProjectionErasure
             MemberSignature = new TypeNode[] { baseType }, Args = new IBirExpression[] { Inner() } };
         var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(baseType), Method = "read", Recv = Inner(),
             Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = unit };
-        var before = new BirSetLocal { Name = "slot", Value = Inner() };
+        var before = new BirSetLocal { Binding = outerSlot.Binding, Value = Inner() };
         var declaration = new BirVariable { Name = "slot", Type = baseType, Init = Inner() };
-        var after = new BirSetLocal { Name = "slot", Value = Inner() };
+        var after = new BirSetLocal { Binding = declaration.Binding, Value = Inner() };
         var scopedCall = Call(new TypeNode[] { baseType });
-        var nested = new BirBlock { Body = new IBirStatement[] {
-            new BirVariable { Name = "inner", Type = other }, Statement(scopedCall) } };
+        var innerShadow = new BirVariable { Name = "inner", Type = other };
+        scopedCall.Args.Value[0] = new BirLocal { Binding = innerShadow.Binding };
+        var nested = new BirBlock { Body = new IBirStatement[] { innerShadow, Statement(scopedCall) } };
         var afterNested = Call(new TypeNode[] { baseType });
         var sideEffect = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")), Method = "once",
             Args = Array.Empty<IBirExpression>(), Ret = innerType };
@@ -56,24 +59,27 @@ static partial class FBoundStarProjectionErasure
         var localReturn = new BirReturn { Value = Inner() };
         var local = new BirFunctionDeclaration { Name = "local", Ret = innerType,
             Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { localReturn } };
-        var donorReturn = new BirReturn { Value = Inner() };
+        var capture = new BirCaptureDescriptor { Name = "inner", Binding = new BirLocalBinding(), Type = innerType };
+        var donorReturn = new BirReturn { Value = new BirLocal { Binding = capture.Binding } };
         var donor = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(), SuspendRet = baseType,
+            Captures = new[] { capture }, CapValues = new IBirExpression[] { Inner() },
             Body = new IBirStatement[] { donorReturn } };
-        var sequenceResult = new BirReturnExpression { Value = new BirLocal { Name = "blockLocal" } };
-        var valueBlock = new BirValueBlock { Stmts = new IBirStatement[] {
-            new BirVariable { Name = "blockLocal", Type = innerType } }, Result = sequenceResult };
-        var noBodyReturn = new BirReturn { Value = Inner() };
-        var constructorReturn = new BirReturn { Value = Inner() };
+        var blockLocal = new BirVariable { Name = "blockLocal", Type = innerType };
+        var sequenceResult = new BirReturnExpression { Value = new BirLocal { Binding = blockLocal.Binding } };
+        var valueBlock = new BirValueBlock { Stmts = new IBirStatement[] { blockLocal }, Result = sequenceResult };
+        var noBodyReturn = new BirReturn { Value = new BirLocal { Binding = new BirLocalBinding() } };
+        var constructorReturn = new BirReturn { Value = new BirLocal { Binding = new BirLocalBinding() } };
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { constructorReturn } };
+        var inlineParameter = new BirParameter { Name = "inner", Type = innerType };
         var metadata = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, new BirInlinePayload {
             V = 1, Fqn = "Functions.inline", Owner = "Functions", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Params = new[] { new BirParameter { Name = "inner", Type = innerType } }, Ret = baseType,
-            Body = new IBirStatement[] { new BirReturn { Value = Inner() } } });
+            Params = new[] { inlineParameter }, Ret = baseType,
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = inlineParameter.Binding } } } });
         var metadataSnapshot = metadata.ToArray();
         var method = new BirFunctionDeclaration { Name = "probe", DeclarationId = "exact-probe", Static = true,
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Params = new[] { new BirParameter { Name = "inner", Type = innerType }, new BirParameter { Name = "slot", Type = other } },
+            Params = new[] { innerParameter, outerSlot },
             Ret = nullableBase, InlineBir = metadata, Body = new IBirStatement[] {
                 before, declaration, after, Statement(sig), Statement(argTypes), Statement(member), Statement(empty), Statement(wrongArity),
                 Statement(unrelated), Statement(genericTarget), Statement(construction), Statement(physicalConstruction), Statement(instance),

@@ -14,14 +14,15 @@ sealed partial class ValueRepresentationLowering
         foreach (var kind in new[] { "cast", "safe" })
         foreach (var depth in new[] { 2, 3, 4, 8 })
         {
-            IBirExpression operand = new BirLocal { Name = "value", Sty = any };
+            var input = new BirParameter { Name = "value", Type = any };
+            IBirExpression operand = new BirLocal { Binding = input.Binding, Sty = any };
             for (var index = 0; index < depth; index++)
                 operand = kind == "cast"
                     ? new BirCast { Type = variable, ReifiedTypeOperand = false, E = OptionalField<IBirExpression>.Of(operand) }
                     : new BirInstanceOrNull { Type = variable, ReifiedTypeOperand = false, E = OptionalField<IBirExpression>.Of(operand) };
             var method = new BirFunctionDeclaration {
                 Name = "nestedBoundGuard" + kind + depth, Ret = kind == "cast" ? variable : new TypeNode.Nullable(variable),
-                Params = new[] { new BirParameter { Name = "value", Type = any } },
+                Params = new[] { input },
                 TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = Array.Empty<TypeNode>() } },
                 MethodTypeParameterBoundsPre = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> {
                     [0] = new TypeNode[] { new TypeNode.Fqn("Union") } }),
@@ -29,7 +30,7 @@ sealed partial class ValueRepresentationLowering
             };
             var materialized = (BirFunctionDeclaration)method.DeepClone();
             BirLocal materializedOperand = null;
-            materialized.Visit(node => { if (node is BirLocal { Name.Value: "value" } local) materializedOperand = local; });
+            materialized.Visit(node => { if (node is BirLocal local && local.Binding.Value == input.Binding.Value) materializedOperand = local; });
             policy.BindOperations(new BirFileDeclaration { Methods = new[] { method } });
             cases.Add((kind, depth, method, materialized, materializedOperand));
         }
@@ -44,19 +45,19 @@ sealed partial class ValueRepresentationLowering
             Console.WriteLine("[nested bound guard] " + report);
             var retainedOperand = false;
             materialized.Visit(node => retainedOperand |= ReferenceEquals(node, operand));
-            if (!source.StructurallyEquals(materialized) || sourceCounts != materializedCounts
+            if (!ExecutableLocalBindings.AlphaEquivalent(source, materialized) || sourceCounts != materializedCounts
                 || sourceCounts.GenericCasts != depth || sourceCounts.Blocks != depth
-                || sourceCounts.Nodes > 16 + 32 * depth || CountOperand(source) != 1 || CountOperand(materialized) != 1
+                || sourceCounts.Nodes > 16 + 32 * depth || CountOperand(source, operand.Binding.Value) != 1 || CountOperand(materialized, operand.Binding.Value) != 1
                 || !retainedOperand)
                 differences.Add(report);
         }
         if (differences.Count != 0)
             throw new InvalidOperationException("Nested bound guards must bind once per cast with linear growth and one operand: " + string.Join("; ", differences));
 
-        static int CountOperand(BirGraphValue node)
+        static int CountOperand(BirGraphValue node, BirLocalBinding binding)
         {
             var count = 0;
-            node.Visit(value => { if (value is BirLocal { Name.Value: "value" }) count++; });
+            node.Visit(value => { if (value is BirLocal local && local.Binding.Value == binding) count++; });
             return count;
         }
 

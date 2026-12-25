@@ -373,9 +373,10 @@ var phaseFacts = new BirFileDeclaration {
         new BirExpressionStatement { Expr = new BirClrStaticDelegate { DotktDelegateSlot = frame } },
         new BirExpressionStatement { Expr = new BirNewSuspendLambda {
             Captures = new[] { new BirCaptureDescriptor {
-                Name = "value", Type = new TypeNode.Fqn("object"), KotlinType = frame,
+                Name = "value", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("object"), KotlinType = frame,
                 NullableGeneric = new TypeNode.Nullable(frame), NullableFlags = new[] { 2 },
             } },
+            CapValues = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("object") } },
         } },
     } } },
     Types = new IBirTypeDeclaration[] { new BirClassDefinition {

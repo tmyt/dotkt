@@ -29,7 +29,8 @@ static partial class AliasHelperHoist
             },
             ArgTypes = new TypeNode[] { ownerVariable }, MemberSignature = new TypeNode[] { ownerVariable },
             Args = new IBirExpression[] { new BirThis() } };
-        var suspend = new BirNewSuspendLambda { Arity = 0, CapValues = new IBirExpression[] { new BirThis() },
+        var suspend = new BirNewSuspendLambda { Arity = 0,
+            Captures = new[] { new BirCaptureDescriptor { Name = "self", Outer = true, Type = receiver } }, CapValues = new IBirExpression[] { new BirThis() },
             Body = new IBirStatement[] { new BirReturn { Value = new BirThis() } } };
         var source = new BirFunctionDeclaration { Name = "Read", DeclarationId = "alias-test",
             DeclarationSourceName = "Read", TypeParams = new[] { new BirTypeParameter { Name = "R" } },
@@ -52,8 +53,8 @@ static partial class AliasHelperHoist
                 Args: [TypeNode.Tv { Scope: "method", I: 0 }] }
             && hoistedNew.ArgTypes.Value[0] == new TypeNode.Tv("method", 0)
             && hoistedNew.MemberSignature.Value[0] == ownerVariable
-            && hoistedNew.Args.Value[0] is BirLocal { Name.Value: "__self" }
-            && hoistedSuspend.CapValues.Value[0] is BirLocal { Name.Value: "__self" }
+            && hoistedNew.Args.Value[0] is BirLocal newReceiver && newReceiver.Binding.Value == helper.Params.Value[0].Binding.Value
+            && hoistedSuspend.CapValues.Value[0] is BirLocal suspendReceiver && suspendReceiver.Binding.Value == helper.Params.Value[0].Binding.Value
             && ((BirReturn)hoistedSuspend.Body.Value[0]).Value.Value is BirThis
             && construction.Args.Value[0] is BirThis && source.Ret.Value == new TypeNode.Tv("type", 1),
             "source identity, foreign descriptor or suspend receiver boundary changed");
@@ -214,7 +215,7 @@ static partial class AliasHelperHoist
         BirFunctionDeclaration Method(string id) => new() { Name = "read", DeclarationId = id, Static = false,
             Params = Array.Empty<BirParameter>(), TypeParams = new[] { new BirTypeParameter { Name = "R" } }, Ret = variable,
             Body = new IBirStatement[] { new BirReturn { Value = new BirCast { Type = variable,
-                E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } } } } };
+                E = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } } } } };
         BirFieldDeclaration Field(string name, TypeNode type) => new() { Name = name, Static = true, Type = type,
             Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrField") } } };
         var moved = Field("companion", new TypeNode.Fqn("Companion"));

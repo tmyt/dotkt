@@ -26,10 +26,11 @@ static partial class MapVarianceRealign
             Declaration("unrelated", new TypeNode.Fqn("kotlin.collections.Map", new[] { M(3), M(2), M(1), M(0) })),
             Declaration("selected", selected),
         } } });
+        var map = new BirLocalBinding();
         BirCallStatic Call() => new() { Method = "sameName", Target = BirStaticTarget.Kotlin("selected"),
-            TypeArgs = new[] { any, M(0), any, M(2) }, Args = new IBirExpression[] { new BirLocal { Name = "map" } } };
-        var env = new Dictionary<string, TypeNode>(StringComparer.Ordinal) {
-            ["map"] = new TypeNode.Fqn("kotlin.collections.MutableMap", new[] { text, M(0), M(1), text, M(2) }),
+            TypeArgs = new[] { any, M(0), any, M(2) }, Args = new IBirExpression[] { new BirLocal { Binding = map } } };
+        var env = new Dictionary<BirLocalBinding, TypeNode> {
+            [map] = new TypeNode.Fqn("kotlin.collections.MutableMap", new[] { text, M(0), M(1), text, M(2) }),
         };
         void AssertCall(BirCallStatic call)
         {
@@ -39,7 +40,7 @@ static partial class MapVarianceRealign
         }
         AssertCall(Call());
         frames["kotlin.collections.MutableMap"] = new(2, new[] { 1 }, new[] { 4, 0, 2, 3, 1 }, new[] { 0, 1 });
-        env["map"] = new TypeNode.Fqn("kotlin.collections.MutableMap", new[] { M(2), text, M(1), text, M(0) });
+        env[map] = new TypeNode.Fqn("kotlin.collections.MutableMap", new[] { M(2), text, M(1), text, M(0) });
         AssertCall(Call());
         declarations["selected"] = new[] { new TypeNode.Fqn("kotlin.collections.Map",
             new[] { new TypeNode.Tv("type", 0), M(1), M(2), M(3) }) };
@@ -49,19 +50,22 @@ static partial class MapVarianceRealign
             throw new InvalidOperationException("Collection realignment rebound an owner variable as a method variable");
 
         var bound = new TypeNode.Fqn("kotlin.collections.MutableMap", new TypeNode[] { text, text });
+        var incoming = new BirParameter { Name = "source", Type = M(0) };
         var temporary = new BirVariable { Name = "temporary", Type = new TypeNode.Fqn("kotlin.collections.MutableMap", new TypeNode[] { any, any }),
-            Init = new BirLocal { Name = "source" } };
-        var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(temporary.Type), Recv = new BirLocal { Name = "temporary" }, Method = "get" };
+            Init = new BirLocal { Binding = incoming.Binding } };
+        var instance = new BirCallInstance { Target = BirInstanceTarget.Lowered(temporary.Type),
+            Recv = new BirLocal { Binding = temporary.Binding }, Method = "get" };
+        var later = new BirVariable { Name = "later", Type = bound };
         var beforeDeclaration = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("method"), TypeArgs = new TypeNode[] { any },
-            Args = new IBirExpression[] { new BirLocal { Name = "later", Sty = new TypeNode.Fqn("Ignored") } } };
-        var later = new BirVariable { Name = "later", Type = bound };
-        var cycleA = new BirVariable { Name = "cycleA", Type = any, Init = new BirLocal { Name = "cycleB" } };
-        var cycleB = new BirVariable { Name = "cycleB", Type = any, Init = new BirLocal { Name = "cycleA" } };
+            Args = new IBirExpression[] { new BirLocal { Binding = later.Binding, Sty = new TypeNode.Fqn("Ignored") } } };
+        var cycleA = new BirVariable { Name = "cycle", Type = any };
+        var cycleB = new BirVariable { Name = "cycle", Type = any, Init = new BirLocal { Binding = cycleA.Binding } };
+        cycleA.Init = new BirLocal { Binding = cycleB.Binding };
         var body = new IBirStatement[] { new BirExpressionStatement { Expr = beforeDeclaration }, temporary,
             new BirExpressionStatement { Expr = instance }, later, cycleA, cycleB };
         var method = new BirFunctionDeclaration { Name = "probe", Body = body,
-            Params = new[] { new BirParameter { Name = "source", Type = M(0) } },
+            Params = new[] { incoming },
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { bound } } } };
         var source = new BirFileDeclaration { Methods = new[] { method } };
         var selectedParameters = new Dictionary<string, TypeNode[]> {
@@ -76,7 +80,7 @@ static partial class MapVarianceRealign
         var opaque = new BirInlinePayload { Body = new IBirStatement[] { new BirVariable { Name = "hidden", Type = any } } };
         var visited = false;
         Walk(opaque, _ => visited = true);
-        if (visited || ActualArgType(new BirLocal { Sty = bound }, env) != null
+        if (visited || ActualArgType(new BirLocal { Binding = new BirLocalBinding(), Sty = bound }, env) != null
             || ActualArgType(new BirCallStatic { Ret = bound, Sty = any }, env) != bound)
             throw new InvalidOperationException("Map realignment inferred an argument from sty or opened an opaque carrier");
         var own = new BirPropertyGet { Type = text, Ret = bound, Sty = any };

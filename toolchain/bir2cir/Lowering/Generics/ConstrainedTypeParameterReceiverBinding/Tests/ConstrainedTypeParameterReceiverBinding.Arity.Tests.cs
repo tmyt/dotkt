@@ -47,14 +47,15 @@ static partial class ConstrainedTypeParameterReceiverBinding
     {
         var expected = new TypeNode.Fqn("Nested", new TypeNode[] { new TypeNode.Star() });
         var variable = new TypeNode.Tv("type", 1);
+        var input = new BirParameter { Name = "x", Type = variable };
         var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Nested")), Method = "run",
-            Recv = new BirLocal { Name = "x" }, Args = Array.Empty<IBirExpression>() };
+            Recv = new BirLocal { Binding = input.Binding }, Args = Array.Empty<IBirExpression>() };
         var accessor = new BirPropertyGet { Type = new TypeNode.Fqn("Nested"),
-            Member = "accessor", Accessor = "get_value", Dispatch = "callvirt", Recv = new BirLocal { Name = "x" } };
+            Member = "accessor", Accessor = "get_value", Dispatch = "callvirt", Recv = new BirLocal { Binding = input.Binding } };
         var statements = new IBirStatement[] {
             new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = accessor },
         };
-        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { new BirParameter { Name = "x", Type = variable } },
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { input },
             TypeParams = Array.Empty<BirTypeParameter>(), Body = statements };
         // The retained logical bound belongs to source parameter zero, whose
         // ordinary physical slot is one. Do not recover it from the storage

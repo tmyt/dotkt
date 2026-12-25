@@ -18,9 +18,9 @@ sealed partial class ValueRepresentationLowering
         var retained = new BirParameter { Name = "retained", Type = union, KotlinType = earlier };
         var unchanged = new BirParameter { Name = "unchanged", Type = new TypeNode.Fqn("kotlin.String"), KotlinType = OptionalField<TypeNode>.Null };
         var lambdaParameter = new BirLambdaParameter { Name = "value", Type = union };
-        var capture = new BirCaptureDescriptor { Name = "captured", Type = union };
+        var capture = new BirCaptureDescriptor { Name = "captured", Binding = new BirLocalBinding(), Type = union };
         var lambda = new BirNewSuspendLambda { Arity = 1, Params = new[] { lambdaParameter }, Captures = new[] { capture },
-            CapValues = new IBirExpression[] { new BirLocal { Name = "coalesced", Sty = union } }, SuspendRet = union, Body = Array.Empty<IBirStatement>() };
+            CapValues = new IBirExpression[] { new BirLocal { Binding = coalesced.Binding, Sty = union } }, SuspendRet = union, Body = Array.Empty<IBirStatement>() };
         var descriptor = new BirMethodImpl { Owner = new TypeNode.Fqn("Metadata.PhysicalSlot"), Member = "read", Arity = 0,
             Params = new TypeNode[] { union }, Ret = union };
         var descriptorBefore = descriptor.DeepClone();

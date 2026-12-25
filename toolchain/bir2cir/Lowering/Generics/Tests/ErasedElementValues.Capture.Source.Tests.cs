@@ -14,25 +14,25 @@ static partial class ErasedElementValues
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
         var nested = new BirFunctionDeclaration { Name = "nested", DeclarationId = "nested", Params = Array.Empty<BirParameter>(),
             Ret = unit, Body = Array.Empty<IBirStatement>() };
-        var donor = new BirNewSuspendLambda { TypeFrame = "dense", Captures = Array.Empty<BirCaptureDescriptor>(),
+        var donor = new BirNewSuspendLambda { TypeFrame = "dense", Captures = Array.Empty<BirCaptureDescriptor>(), CapValues = Array.Empty<IBirExpression>(),
             Params = Array.Empty<BirLambdaParameter>(), TypeParams = new[] { new BirTypeParameter { Name = "Independent" } },
             Body = Array.Empty<IBirStatement>() };
         var read = new BirFieldGet { Name = "value", OwnerType = new TypeNode.Fqn("Storage"), Recv = new BirThis(), Sty = variable };
         var local = new BirVariable { Name = "alias", Type = variable, Init = read };
         var operand = new BirValueBlock { Type = variable, Stmts = new IBirStatement[] {
             new BirLocalFunction { Id = "nested", Decl = nested }, Statement(donor),
-        }, Result = new BirLocal { Name = "alias", Sty = variable } };
+        }, Result = new BirLocal { Binding = local.Binding, Sty = variable } };
         var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("LaterStorage"), Captures = new IBirExpression[] { operand } };
         var receiverDeclaration = new BirFunctionDeclaration { Name = "receiverLocal", Params = Array.Empty<BirParameter>(), Ret = unit,
             Body = Array.Empty<IBirStatement>() };
         var receiver = new BirValueBlock { Type = variable, Stmts = new IBirStatement[] {
             new BirLocalFunction { Id = "receiverLocal", Decl = receiverDeclaration },
-        }, Result = new BirLocal { Name = "alias", Sty = variable } };
+        }, Result = new BirLocal { Binding = local.Binding, Sty = variable } };
         var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "chosen"), RecvType = variable,
             Recv = receiver, Method = "use", Args = Array.Empty<IBirExpression>(), Ret = unit};
         var guard = new BirCast { Type = variable, Sty = variable, ReifiedTypeOperand = false,
-            E = new BirLocal { Name = "alias", Sty = variable } };
-        var arrayRead = new BirArrayGet { Elem = variable, Array = new BirLocal { Name = "array", Sty = new TypeNode.Array(variable) },
+            E = new BirLocal { Binding = local.Binding, Sty = variable } };
+        var arrayRead = new BirArrayGet { Elem = variable, Array = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(variable) },
             Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) } };
         var method = new BirFunctionDeclaration { Name = "body", Params = Array.Empty<BirParameter>(), Ret = unit,
             Body = new IBirStatement[] { local, Statement(closure), Statement(constrained), Statement(guard), Statement(arrayRead) } };
@@ -70,11 +70,12 @@ static partial class ErasedElementValues
         bindings.CompleteSourceCustody(ledger);
         ledger.Release();
 
-        var suspendRead = new BirLocal { Name = "captured", Sty = variable };
-        var captureValue = new BirLocal { Name = "source" };
+        var captured = new BirCaptureDescriptor { Name = "captured", Binding = new BirLocalBinding(), Type = ObjectType, KotlinType = variable };
+        var suspendRead = new BirLocal { Binding = captured.Binding, Sty = variable };
+        var captureValue = new BirLocal { Binding = new BirLocalBinding() };
         var suspendVariable = new BirVariable { Name = "copy", Type = variable, Init = suspendRead };
-        var suspendGuard = new BirCast { Type = variable, ReifiedTypeOperand = false, E = new BirLocal { Name = "copy", Sty = variable } };
-        var lambda = new BirNewSuspendLambda { Captures = new[] { new BirCaptureDescriptor { Name = "captured", Type = ObjectType, KotlinType = variable } },
+        var suspendGuard = new BirCast { Type = variable, ReifiedTypeOperand = false, E = new BirLocal { Binding = suspendVariable.Binding, Sty = variable } };
+        var lambda = new BirNewSuspendLambda { Captures = new[] { captured },
             Params = new[] { new BirLambdaParameter { Name = "captured", Type = variable } },
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("SuspendBound") } } },
             Body = new IBirStatement[] { suspendVariable, Statement(suspendGuard) }, CapValues = new IBirExpression[] { captureValue } };

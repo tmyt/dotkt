@@ -159,7 +159,7 @@ static partial class NullableRepresentationDemand
         caller.Virtual = true;
         var arrayBody = Method("arrayBody", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
         var refBody = Method("refBody", new TypeNode.Fqn("kotlin.Unit"), new BirByRefLoad {
-            Ptr = new BirLocal { Name = "pointer", Sty = new TypeNode.ByRef(NullableTv("method")) }, Elem = NullableTv("method"),
+            Ptr = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.ByRef(NullableTv("method")) }, Elem = NullableTv("method"),
         });
         var callFromCtor = Owner("BodyOnly", Tv());
         callFromCtor.Ctors = new[] { new BirConstructor {
@@ -274,9 +274,9 @@ static partial class NullableRepresentationDemand
     {
         var root = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"fileClass":"ValueDemand","methods":[
-          {"name":"make","typeParams":[{"name":"T"}],"params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
+          {"name":"make","typeParams":[{"name":"T"}],"params":[{"name":"value","binding":0,"type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"fqn","name":"ValueOwner","args":[{"t":"tv","scope":"method","i":0}]},"body":[]},
-          {"name":"identity","typeParams":[{"name":"T"}],"params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
+          {"name":"identity","typeParams":[{"name":"T"}],"params":[{"name":"value","binding":1,"type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"tv","scope":"method","i":0},"body":[]}],
          "types":[
           {"kind":"class","name":"ValueOwner","typeParams":[{"name":"T"}],"fields":[
@@ -347,7 +347,7 @@ static partial class NullableRepresentationDemand
           {"kind":"class","name":"StorageIndirect","typeParams":[{"name":"T"}],"fields":[
             {"name":"value","type":{"t":"fqn","name":"StorageOuter","args":[{"t":"tv","scope":"type","i":0}]}}]},
           {"kind":"class","name":"StorageScope","typeParams":[{"name":"T"}],"methods":[
-            {"name":"both","typeParams":[{"name":"T"}],"params":[{"name":"owner","type":
+            {"name":"both","typeParams":[{"name":"T"}],"params":[{"name":"owner","binding":0,"type":
               {"t":"fqn","name":"StorageSource","args":[{"t":"tv","scope":"type","i":0}]}}],
              "ret":{"t":"fqn","name":"StorageSource","args":[{"t":"tv","scope":"method","i":0}]},"body":[]}]}]}
         """));

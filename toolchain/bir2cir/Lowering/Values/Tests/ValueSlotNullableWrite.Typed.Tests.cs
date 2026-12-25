@@ -13,9 +13,11 @@ static partial class ValueSlotNullableWrite
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location, typeof(Enumerable).Assembly.Location,
             System.Reflection.Assembly.Load("System.Runtime").Location });
         TypeNode Owner(TypeNode argument) => refs.PlatformTypeNode("System.Threading.ThreadLocal`1", [argument]);
-        var source = new BirLocal { Name = "source" };
+        var nullableValue = new BirVariable { Name = "source", Type = nullable };
+        var source = new BirLocal { Binding = nullableValue.Binding };
         var unwrap = ClrMemberResolution.Authored(refs, new BirPropertySet { Type = Owner(integer), Name = "Value", Value = source });
-        var wrapValue = new BirLocal { Name = "bare" };
+        var bare = new BirVariable { Name = "bare", Type = integer };
+        var wrapValue = new BirLocal { Binding = bare.Binding };
         var wrap = ClrMemberResolution.Authored(refs, new BirPropertySet { Type = Owner(nullable), Name = "Value", Value = wrapValue });
         wrap.Type = new TypeNode.Oblivious(wrap.Type.Value);
         var read = ClrMemberResolution.Authored(refs, new BirPropertyGet { Type = Owner(nullable), Name = "Value", Ret = integer, Sty = integer });
@@ -27,9 +29,9 @@ static partial class ValueSlotNullableWrite
         var parameter = new BirParameter { Name = "argument", Type = integer, Attrs = new[] { opaque } };
         var method = new BirFunctionDeclaration { Name = "slots", Params = new[] { parameter }, Ret = new TypeNode.Fqn("kotlin.Unit"),
             Body = new IBirStatement[] {
-                new BirVariable { Name = "source", Type = nullable },
+                nullableValue,
                 new BirExpressionStatement { Expr = unwrap },
-                new BirVariable { Name = "bare", Type = integer },
+                bare,
                 new BirExpressionStatement { Expr = wrap },
                 new BirExpressionStatement { Expr = read }, new BirExpressionStatement { Expr = readNullStamp },
             } };
@@ -47,13 +49,13 @@ static partial class ValueSlotNullableWrite
         var numbers = new TypeNode.Fqn("Numbers");
         var iterableInteger = new TypeNode.Fqn("kotlin.collections.Iterable", new[] { integer });
         var numberDeclaration = new BirClassDefinition { Name = numbers.Name, Kind = "class", Interfaces = new TypeNode[] { iterableInteger } };
-        var operand = new BirLocal { Name = "numbers", Sty = numbers };
-        var unchanged = new BirLocal { Name = "unrelated", Sty = numbers };
+        var operand = new BirLocal { Binding = new BirLocalBinding(), Sty = numbers };
+        var unchanged = new BirLocal { Binding = new BirLocalBinding(), Sty = numbers };
         var call = new BirCallStatic { Method = "consume", Sig = new TypeNode[] {
                 new TypeNode.Fqn("Box", new TypeNode[] { nullable }),
                 new TypeNode.Fqn("kotlin.collections.Iterable", new TypeNode[] { nullable }),
                 new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { nullable }),
-            }, Args = new IBirExpression[] { unchanged, operand, new BirLocal { Name = "list", Sty = numbers } } };
+            }, Args = new IBirExpression[] { unchanged, operand, new BirLocal { Binding = new BirLocalBinding(), Sty = numbers } } };
         var iterableFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { numberDeclaration },
             Methods = new[] { new BirFunctionDeclaration { Name = "iterables", Ret = new TypeNode.Fqn("kotlin.Unit"),
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } } } };
@@ -78,13 +80,14 @@ static partial class ValueSlotNullableWrite
             new BirNewArraySized { Elem = integer, Size = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } },
             new BirNewArrayInit { Elem = integer, Size = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } },
         };
-        var nullableTest = new BirIsInstance { Type = new TypeNode.Nullable(text), E = new BirLocal { Name = "item" } };
-        var plainTest = new BirIsInstance { Type = text, E = new BirLocal { Name = "item" } };
+        var item = new BirParameter { Name = "item", Type = text };
+        var nullableTest = new BirIsInstance { Type = new TypeNode.Nullable(text), E = new BirLocal { Binding = item.Binding } };
+        var plainTest = new BirIsInstance { Type = text, E = new BirLocal { Binding = item.Binding } };
         var locals = constructions.Select((construction, index) => new BirVariable {
             Name = "array" + index, Type = valueArray, Init = OptionalField<IBirExpression>.Of(construction),
         }).ToArray();
         var arrayFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
-            Name = "arrays", Ret = new TypeNode.Fqn("kotlin.Unit"), Params = new[] { parameter },
+            Name = "arrays", Ret = new TypeNode.Fqn("kotlin.Unit"), Params = new[] { item },
             Body = locals.Cast<IBirStatement>().Concat(new IBirStatement[] {
                 new BirExpressionStatement { Expr = nullableTest }, new BirExpressionStatement { Expr = plainTest },
             }).ToArray(),
@@ -118,7 +121,7 @@ static partial class ValueSlotNullableWrite
             MemberRefNode.Kinds.PropertyAccessor, declaring.Assembly, declaring with { Assembly = null, Args = [nullable] },
             write ? "set_Value" : "get_Value", 0, write ? MemberRefNode.Void : ownerArgument, MemberRefNode.Instance,
             write ? [ownerArgument] : []));
-        var source = new BirLocal { Name = "value", Sty = integer };
+        var source = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
         var setter = Accessor(write: true);
         var getter = Accessor(write: false);
         var write = new BirPropertySet { Type = receiver, Name = "Value", Value = source, SelectedStorage = setter };
@@ -138,7 +141,7 @@ static partial class ValueSlotNullableWrite
         BirMemberReference Setter(TypeNode argument) => BirMemberReference.FromPhysical(new MemberRefNode(
             MemberRefNode.Kinds.PropertyAccessor, declaring.Assembly, declaring with { Assembly = null, Args = [argument] },
             "set_Value", 0, MemberRefNode.Void, MemberRefNode.Instance, [ownerArgument]));
-        var wrappedSource = new BirLocal { Name = "nullable", Sty = nullable };
+        var wrappedSource = new BirLocal { Binding = new BirLocalBinding(), Sty = nullable };
         var wrapPhysical = new BirPropertySet { Type = receiver, Name = "Value", Value = source, SelectedStorage = Setter(physicalNullable) };
         var unwrapPhysical = new BirPropertySet { Type = receiver, Name = "Value", Value = wrappedSource, MemberRef = Setter(physicalInt) };
         void ApplyTo(params IBirExpression[] occurrences) =>

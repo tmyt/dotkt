@@ -16,7 +16,9 @@ static partial class NullableTvErasureCallRealign
             (new TypeNode.Nullable(new TypeNode.Fn(true, integer, [integer])), null) })
         {
             var target = expected ?? declared;
-            BirLocal Value() => new() { Name = "value", Sty = erased };
+            var sourceValue = new BirParameter { Name = "value", Type = erased };
+            var holderValue = new BirParameter { Name = "holder", Type = new TypeNode.Fqn("Holder") };
+            BirLocal Value() => new() { Binding = sourceValue.Binding, Sty = erased };
             var accept = new BirFunctionDeclaration { Name = "accept", DeclarationId = "accept-id", Static = true,
                 Ret = new TypeNode.Fqn("void"), Params = new[] { new BirParameter { Name = "callback", Type = declared } } };
             var holder = new BirClassDefinition { Name = "Holder", Kind = "class",
@@ -27,10 +29,10 @@ static partial class NullableTvErasureCallRealign
                 Target = BirStaticTarget.Kotlin("accept-id", ownerType: new TypeNode.Fqn("Facade")) };
             var construction = new BirNew { Type = new TypeNode.Fqn("Holder"), ConstructorDeclarationId = "holder-ctor", Args = new IBirExpression[] { Value() } };
             var store = new BirSetField { OwnerType = new TypeNode.Fqn("Holder"), Name = "callback",
-                Recv = new BirLocal { Name = "holder" }, Value = Value() };
+                Recv = new BirLocal { Binding = holderValue.Binding }, Value = Value() };
             LocalFieldDefinitions.Select(store, holder.Fields.Value[0]);
             var caller = new BirFunctionDeclaration { Name = "use", DeclarationId = "use-id", Static = true, Ret = new TypeNode.Fqn("void"),
-                Params = new[] { new BirParameter { Name = "value", Type = erased } },
+                Params = new[] { sourceValue, holderValue },
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = call }, new BirExpressionStatement { Expr = construction }, store } };
             var file = new BirFileDeclaration { FileClass = "Facade", Methods = new[] { accept, caller },
                 Types = new IBirTypeDeclaration[] { holder } };
@@ -72,38 +74,41 @@ static partial class NullableTvErasureCallRealign
         var holder = new BirClassDefinition { Name = "Holder", Kind = "class", TypeParams = settleDeclaration.TypeParams,
             Ctors = new[] { new BirConstructor { DeclarationId = "holder-ctor", Params = new[] { Parameter("value", ownerVariable) } } } };
         var sourceArray = new TypeNode.Array(nullable);
+        var value = Parameter("value", nullable);
+        var values = Parameter("values", new TypeNode.Array(erased));
+        var textBox = Parameter("box", new TypeNode.Fqn("Box", [text]));
+        var intBox = Parameter("intBox", new TypeNode.Fqn("Box", [integer]));
+        var arraySource = Parameter("nullableValues", sourceArray);
         var settle = new BirCallStatic { Method = "settle", Target = BirStaticTarget.Kotlin("settle-id", ownerType: new TypeNode.Fqn("Facade")),
             TypeArgs = new TypeNode[] { nullable }, Ret = nullable, Sty = nullable,
             Sig = new TypeNode[] { methodVariable, new TypeNode.Array(methodVariable) },
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable },
-                new BirLocal { Name = "values", Sty = new TypeNode.Array(erased) } } };
+            Args = new IBirExpression[] { new BirLocal { Binding = value.Binding, Sty = nullable },
+                new BirLocal { Binding = values.Binding, Sty = values.Type } } };
         var construction = new BirNew { Type = new TypeNode.Fqn("Holder", new TypeNode[] { nullable }),
             ConstructorDeclarationId = "holder-ctor",
-            ArgTypes = new TypeNode[] { nullable }, Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
+            ArgTypes = new TypeNode[] { nullable }, Args = new IBirExpression[] { new BirLocal { Binding = value.Binding, Sty = nullable } } };
         var acceptCall = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("accept-id", ownerType: new TypeNode.Fqn("Facade")),
             Method = "accept",
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { construction } };
         var arrayCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Box", new TypeNode[] { text }), "array-id"),
             Method = "array", Args = Array.Empty<IBirExpression>(),
-            Recv = new BirLocal { Name = "box", Sty = new TypeNode.Fqn("Box", new TypeNode[] { text }) },
+            Recv = new BirLocal { Binding = textBox.Binding, Sty = textBox.Type },
             Ret = new TypeNode.Array(new TypeNode.Nullable(text)), Sty = new TypeNode.Array(new TypeNode.Nullable(text)) };
         var arrayVariable = Local("array", arrayCall.Sty.Value, arrayCall);
         var field = new BirFieldGet { OwnerType = new TypeNode.Fqn("Box", new TypeNode[] { integer }), Name = "value",
-            Type = nullable, Sty = nullable, Recv = new BirLocal { Name = "intBox" } };
-        var store = new BirSetField { OwnerType = field.OwnerType, Name = "value", Recv = new BirLocal { Name = "intBox" },
-            Value = new BirLocal { Name = "value", Sty = nullable } };
+            Type = nullable, Sty = nullable, Recv = new BirLocal { Binding = intBox.Binding } };
+        var store = new BirSetField { OwnerType = field.OwnerType, Name = "value", Recv = new BirLocal { Binding = intBox.Binding },
+            Value = new BirLocal { Binding = value.Binding, Sty = nullable } };
         LocalFieldDefinitions.Select(field, box.Fields.Value[0]);
         LocalFieldDefinitions.Select(store, box.Fields.Value[0]);
-        var readElement = new BirArrayGet { Array = new BirLocal { Name = "values", Sty = sourceArray },
+        var readElement = new BirArrayGet { Array = new BirLocal { Binding = arraySource.Binding, Sty = sourceArray },
             Index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) }, Elem = nullable };
-        var loopRead = new BirLocal { Name = "element", Sty = nullable };
+        var loop = new BirForArray { Var = "element", Elem = nullable, Array = new BirLocal { Binding = arraySource.Binding, Sty = sourceArray } };
+        var loopRead = new BirLocal { Binding = loop.Binding, Sty = nullable };
         var loopReturn = new BirReturn { Value = loopRead };
-        var loop = new BirForArray { Var = "element", Elem = nullable, Array = new BirLocal { Name = "values", Sty = sourceArray },
-            Body = new IBirStatement[] { loopReturn } };
-        var caller = Method("use", "use-id", nullable, Parameter("value", nullable),
-            Parameter("values", new TypeNode.Array(erased)), Parameter("box", arrayCall.OwnerType.Value),
-            Parameter("intBox", field.OwnerType.Value));
+        loop.Body = new IBirStatement[] { loopReturn };
+        var caller = Method("use", "use-id", nullable, value, values, textBox, intBox, arraySource);
         caller.Body = new IBirStatement[] { Local("settled", erased, settle),
             Local("accepted", new TypeNode.Fqn("void"), acceptCall), arrayVariable, Local("read", erased, field), store,
             Local("elementRead", erased, readElement), loop };
@@ -192,7 +197,7 @@ static partial class NullableTvErasureCallRealign
         var text = new TypeNode.Fqn("kotlin.String");
         foreach (var physical in new[] { false, true })
         {
-            var argument = new BirLocal { Name = "argument", Sty = erased };
+            var argument = new BirLocal { Binding = new BirLocalBinding(), Sty = erased };
             var call = LocalRuntimeStaticCalls.KotlinCall(owner, name, new TypeNode.Fn(false, erased, [nullable]),
                 erased, [erased], argument);
             call.Ret = text;
@@ -229,18 +234,21 @@ static partial class NullableTvErasureCallRealign
             Kind = "method", Assembly = declaringType.Assembly, DeclaringType = declaringType,
             Name = "use", ParameterTypes = new[] { slot }, ReturnType = erased, GenericArity = arity,
         };
+        var supplied = new BirParameter { Name = "value", Type = erased };
+        var physicalReceiver = new BirParameter { Name = "receiver", Type = flowed };
         var source = new BirCallStatic {
             Target = BirStaticTarget.Lowered(helper).Bound(Reference(helper, erased, 1)),
             Method = "use", TypeArgs = new TypeNode[] { integer },
              Sig = new TypeNode[] { erased },
             CalleeParams = new TypeNode[] { new TypeNode.Nullable(methodSlot) },
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = nullable, Sty = nullable };
+            Args = new IBirExpression[] { new BirLocal { Binding = supplied.Binding, Sty = erased } }, Ret = nullable, Sty = nullable };
         var physical = new BirCallInstance { Target = BirInstanceTarget.Lowered(owner), Method = "use", MemberRef = Reference(owner, ownerSlot, 0),
-            Recv = new BirLocal { Name = "receiver", Sty = flowed }, Sig = new TypeNode[] { erased },
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = text, Sty = text };
+            Recv = new BirLocal { Binding = physicalReceiver.Binding, Sty = flowed }, Sig = new TypeNode[] { erased },
+            Args = new IBirExpression[] { new BirLocal { Binding = supplied.Binding, Sty = erased } }, Ret = text, Sty = text };
         var selectedHelper = source.MemberRef.Value.DeepClone();
         var selectedReceiver = physical.MemberRef.Value.DeepClone();
         var use = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("void"),
+            Params = new[] { physicalReceiver, supplied },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = source }, new BirExpressionStatement { Expr = physical } } };
         var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use } };
         var references = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
@@ -270,11 +278,13 @@ static partial class NullableTvErasureCallRealign
         foreach (var flowed in new[] { animal, erased })
         {
             var receiver = Sink(flowed);
+            var sink = new BirParameter { Name = "sink", Type = receiver };
+            var value = new BirParameter { Name = "value", Type = erased };
             var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(Sink(dog), "sink-accept"), Method = "accept",
-                Recv = new BirLocal { Name = "sink", Sty = receiver },
-                Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = erased } }, Ret = none };
+                Recv = new BirLocal { Binding = sink.Binding, Sty = receiver },
+                Args = new IBirExpression[] { new BirLocal { Binding = value.Binding, Sty = erased } }, Ret = none };
             var use = new BirFunctionDeclaration { Name = "use", Ret = none,
-                Params = new[] { new BirParameter { Name = "sink", Type = receiver } },
+                Params = new[] { sink, value },
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
             var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use },
                 Types = new IBirTypeDeclaration[] { definition } };
@@ -301,13 +311,14 @@ static partial class NullableTvErasureCallRealign
         var namesake = Accessor("other-getter", variable);
         foreach (var methods in new[] { new[] { getter }, new[] { namesake, getter }, new[] { getter, namesake }, new[] { namesake } })
         {
+            var input = new BirParameter { Name = "holder", Type = owner };
             var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "selected-getter"), Method = "get_value", PropertyName = "value",
-                PropertyAccessor = "get", Recv = new BirLocal { Name = "holder", Sty = owner },
+                PropertyAccessor = "get", Recv = new BirLocal { Binding = input.Binding, Sty = owner },
                 Args = Array.Empty<IBirExpression>(), Ret = nullable, Sty = nullable };
             var holder = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = methods,
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
             var use = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("void"),
-                Params = new[] { new BirParameter { Name = "holder", Type = owner } },
+                Params = new[] { input },
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } } };
             var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { use },
                 Types = new IBirTypeDeclaration[] { holder } };
@@ -367,23 +378,26 @@ static partial class NullableTvErasureCallRealign
         var text = new TypeNode.Fqn("kotlin.String");
         var semanticFunction = new TypeNode.Fn(false, nullable, new TypeNode[] { nullable });
         var physicalFunction = new TypeNode.Fn(false, erased, new TypeNode[] { erased });
-        var invoke = new BirDelegateInvoke { Recv = new BirLocal { Name = "function", Sty = semanticFunction },
-            FuncType = semanticFunction, Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
-        var native = new BirNativeInstance { Type = integer, Method = "read", Recv = new BirLocal { Name = "value", Sty = nullable },
-            Args = new IBirExpression[] { new BirLocal { Name = "erased", Sty = erased } }, ArgTypes = new TypeNode[] { text }, Ret = text };
+        var value = new BirParameter { Name = "value", Type = nullable };
+        var erasedValue = new BirParameter { Name = "erased", Type = erased };
+        var function = new BirParameter { Name = "function", Type = physicalFunction };
+        var invoke = new BirDelegateInvoke { Recv = new BirLocal { Binding = function.Binding, Sty = semanticFunction },
+            FuncType = semanticFunction, Args = new IBirExpression[] { new BirLocal { Binding = value.Binding, Sty = nullable } } };
+        var native = new BirNativeInstance { Type = integer, Method = "read", Recv = new BirLocal { Binding = value.Binding, Sty = nullable },
+            Args = new IBirExpression[] { new BirLocal { Binding = erasedValue.Binding, Sty = erased } }, ArgTypes = new TypeNode[] { text }, Ret = text };
         var join = new BirConditional { Type = nullable,
             Cond = new BirConstant { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(true) },
-            Then = new BirLocal { Name = "erased", Sty = erased }, Else = new BirLocal { Name = "value", Sty = nullable } };
-        var hasValue = new BirNullableHasValue { Elem = integer, E = new BirLocal { Name = "erased", Sty = erased } };
-        var sharedReturn = new BirReturn { Value = new BirLocal { Name = "erased", Sty = erased } };
+            Then = new BirLocal { Binding = erasedValue.Binding, Sty = erased }, Else = new BirLocal { Binding = value.Binding, Sty = nullable } };
+        var hasValue = new BirNullableHasValue { Elem = integer, E = new BirLocal { Binding = erasedValue.Binding, Sty = erased } };
+        var sharedReturn = new BirReturn { Value = new BirLocal { Binding = erasedValue.Binding, Sty = erased } };
         var caller = new BirFunctionDeclaration { Name = "use", Ret = nullable,
-            Params = new[] { new BirParameter { Name = "value", Type = nullable }, new BirParameter { Name = "erased", Type = erased },
-                new BirParameter { Name = "function", Type = physicalFunction } },
+            Params = new[] { value, erasedValue, function },
             Body = new IBirStatement[] { new BirVariable { Name = "invoke", Type = erased, Init = invoke },
                 new BirVariable { Name = "native", Type = text, Init = native }, new BirVariable { Name = "join", Type = nullable, Init = join },
                 new BirVariable { Name = "present", Type = new TypeNode.Fqn("kotlin.Boolean"), Init = hasValue }, sharedReturn } };
-        var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = nullable } },
-            BaseArgs = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } },
+        var ctorValue = new BirParameter { Name = "value", Type = nullable };
+        var constructor = new BirConstructor { Params = new[] { ctorValue },
+            BaseArgs = new IBirExpression[] { new BirLocal { Binding = ctorValue.Binding, Sty = nullable } },
             DelegationDeclarationId = "erased-base", Body = Array.Empty<IBirStatement>() };
         var baseType = new BirClassDefinition { Kind = "class", Name = "Base", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Ctors = new[] {
@@ -393,7 +407,7 @@ static partial class NullableTvErasureCallRealign
             } };
         var baseApplication = new TypeNode.Fqn("Base", new TypeNode[] { integer });
         var construction = new BirNew { Type = baseApplication, ConstructorDeclarationId = "erased-base", ArgTypes = new TypeNode[] { nullable },
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
+            Args = new IBirExpression[] { new BirLocal { Binding = value.Binding, Sty = nullable } } };
         caller.Body = caller.Body.Value.Append(new BirExpressionStatement { Expr = construction }).ToArray();
         var derived = new BirClassDefinition { Kind = "class", Name = "Derived", Base = baseApplication,
             Ctors = new[] { constructor } };
@@ -458,21 +472,22 @@ static partial class NullableTvErasureCallRealign
             Ret = new TypeNode.Nullable(ownerVariable), Params = Array.Empty<BirParameter>() };
         var owner = new BirClassDefinition { Name = "Cell", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { target } };
+        var captured = new BirCaptureDescriptor { Name = "captured", Binding = new BirLocalBinding(), Type = ownerType };
+        var input = new BirParameter { Name = "captured", Type = ownerType };
         var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(ownerType, "read-id"), Method = "read",
-            Recv = new BirLocal { Name = "captured", Sty = ownerType }, Args = Array.Empty<IBirExpression>(),
+            Recv = new BirLocal { Binding = captured.Binding, Sty = ownerType }, Args = Array.Empty<IBirExpression>(),
             Ret = nullable, Sty = nullable };
         var bodyValue = new BirVariable { Name = "result", Type = erased, Init = call };
         var exit = new BirReturn { Value = OptionalField<IBirExpression>.Of((IBirExpression)call.DeepClone()) };
         var suspension = new BirNewSuspendLambda { Arity = 0, SuspendRet = nullable,
             Params = Array.Empty<BirLambdaParameter>(), Body = new IBirStatement[] { bodyValue, exit },
-            Captures = new[] { new BirCaptureDescriptor { Name = "captured", Type = ownerType } },
-            CapValues = new IBirExpression[] { new BirLocal { Name = "captured", Sty = ownerType } },
+            Captures = new[] { captured },
+            CapValues = new IBirExpression[] { new BirLocal { Binding = input.Binding, Sty = ownerType } },
             FuncType = new TypeNode.Fn(true, nullable, Array.Empty<TypeNode>()) };
         // The enclosing function returns another type, before and after the lambda.
         var text = new TypeNode.Fqn("kotlin.String");
-        var after = new BirReturn { Value = OptionalField<IBirExpression>.Of((IBirExpression)call.DeepClone()) };
-        var caller = new BirFunctionDeclaration { Name = "make", Ret = text, Params = new[] {
-            new BirParameter { Name = "captured", Type = ownerType } },
+        var after = new BirReturn { Value = call with { Recv = new BirLocal { Binding = input.Binding, Sty = ownerType } } };
+        var caller = new BirFunctionDeclaration { Name = "make", Ret = text, Params = new[] { input },
             Body = new IBirStatement[] { new BirVariable { Name = "block", Type = suspension.FuncType.Value, Init = suspension }, after } };
         var file = new BirFileDeclaration { Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { owner } };
         var index = CollectDeclaredMemberRets(new[] { file });
@@ -513,7 +528,7 @@ static partial class NullableTvErasureCallRealign
         {
             var application = new TypeNode.Fqn("Future", new TypeNode[] { integer });
             var read = new BirCallInstance { Method = "read", Target = BirInstanceTarget.Kotlin(application, "read-id"),
-                Recv = new BirLocal { Name = "receiver", Sty = application }, Args = Array.Empty<IBirExpression>(), Ret = nullable };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = application }, Args = Array.Empty<IBirExpression>(), Ret = nullable };
             // Making the declaration visible still does not authorize a read
             // through only the method's spelling.
             var nameRead = (BirCallInstance)read.DeepClone();
@@ -521,10 +536,11 @@ static partial class NullableTvErasureCallRealign
             var property = (BirCallInstance)read.DeepClone();
             property.PropertyName = "value"; property.PropertyAccessor = "get";
             var field = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = application, Name = "value", Type = nullable }, storage);
+            var input = new BirParameter { Name = "value", Type = nullable };
             var construction = new BirNew { Type = application, ConstructorDeclarationId = "future-ctor", ArgTypes = new TypeNode[] { nullable },
-                Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } } };
+                Args = new IBirExpression[] { new BirLocal { Binding = input.Binding, Sty = nullable } } };
             var method = new BirFunctionDeclaration { Name = "caller", Ret = new TypeNode.Fqn("void"),
-                Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
+                Params = new[] { input }, Body = new IBirStatement[] {
                     new BirVariable { Name = "read", Type = erased, Init = read },
                     new BirVariable { Name = "property", Type = erased, Init = property },
                     new BirVariable { Name = "field", Type = erased, Init = field },
@@ -533,8 +549,9 @@ static partial class NullableTvErasureCallRealign
                 } };
             // Test real base-argument flow through the visibility view; this
             // does not claim a producer for a hidden owner's this-delegation.
-            var delegated = new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = nullable } },
-                BaseArgs = new IBirExpression[] { new BirLocal { Name = "value", Sty = nullable } },
+            var inputForDelegation = new BirParameter { Name = "value", Type = nullable };
+            var delegated = new BirConstructor { Params = new[] { inputForDelegation },
+                BaseArgs = new IBirExpression[] { new BirLocal { Binding = inputForDelegation.Binding, Sty = nullable } },
                 DelegationDeclarationId = "future-ctor",
                 Body = Array.Empty<IBirStatement>() };
             var derived = new BirClassDefinition { Name = "Derived", Kind = "class", Base = application,

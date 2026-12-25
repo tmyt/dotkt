@@ -25,7 +25,7 @@ static class CompanionRepresentationLoweringTests
             Method = "selected", Sig = new TypeNode[] { new TypeNode.Fqn("Probe.Parameter") } };
         var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(Semantic), CalleeOwner = new TypeNode.Fqn("Probe.Sentinel"), Recv = Companion() };
         var inherited = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn("Probe.SelectedOwner"), CalleeOwner = new TypeNode.Fqn("Probe.SelectedOwner"), Recv = Companion() };
-        var ordinary = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(Semantic), CalleeOwner = new TypeNode.Fqn(Semantic), Recv = new BirLocal { Name = "ordinary" } };
+        var ordinary = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn(Semantic), CalleeOwner = new TypeNode.Fqn(Semantic), Recv = new BirLocal { Binding = new BirLocalBinding() } };
         var field = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Nullable(new TypeNode.Fqn(Semantic)) };
         var root = new BirFileDeclaration { FileClass = "Probe.File",
             Types = new IBirTypeDeclaration[] { owner, companion, generic, genericCompanion, child },
@@ -127,9 +127,9 @@ static class CompanionRepresentationLoweringTests
             Sig = new TypeNode[] { new TypeNode.Fqn("Probe.Parameter") },
             TypeArgs = new TypeNode[] { new TypeNode.Fqn("Probe.Argument") } };
         var get = new BirFieldGet { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Name = "selectedField" };
-        var stored = new BirLocal { Name = "stored", Sty = new TypeNode.Fqn("Probe.Unrelated") };
+        var stored = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("Probe.Unrelated") };
         var set = new BirSetField { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Name = "selectedField", Value = stored };
-        var setExpr = new BirFieldSetExpression { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Name = "selectedField", Value = new BirLocal { Name = "rhs" } };
+        var setExpr = new BirFieldSetExpression { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Name = "selectedField", Value = new BirLocal { Binding = new BirLocalBinding() } };
         var late = new BirLateinitGet { OwnerType = new TypeNode.Fqn(Semantic), Recv = Value(), Name = "selectedField" };
         BirNewBoundDelegate Bound(string owner) => new() { OwnerType = new TypeNode.Fqn(owner), Recv = Value(),
             CalleeOwner = new TypeNode.Fqn("Probe.SelectedOwner"), Method = "selectedMethod", DeclarationId = "selected-delegate" };
@@ -137,14 +137,14 @@ static class CompanionRepresentationLoweringTests
         var alreadyPhysical = Bound(Physical);
         var inherited = Bound("Probe.SelectedOwner");
         var ordinary = Bound(Semantic);
-        ordinary.Recv = new BirLocal { Name = "ordinaryReceiver" };
+        ordinary.Recv = new BirLocal { Binding = new BirLocalBinding() };
         ordinary.CalleeOwner = new TypeNode.Fqn(Semantic);
         var unknown = Value("Probe.Unknown.<companion:Named>");
         // An imported physical capture is left untouched in a reference build, except for the transient marker.
         var imported = new BirNew { Type = new TypeNode.Fqn("Imported.Carrier"), CompanionCaptureOwner = new TypeNode.Fqn("Imported.Carrier") };
         var descriptor = new BirCaptureDescriptor { Name = "companion", Type = new TypeNode.Nullable(new TypeNode.Fqn(Semantic)),
             KotlinType = new TypeNode.Fqn(Semantic) };
-        var capturedValue = new BirLocal { Name = "captured", Sty = new TypeNode.Fqn(Semantic) };
+        var capturedValue = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn(Semantic) };
         var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
             Captures = new[] { descriptor }, CapValues = new IBirExpression[] { capturedValue } };
         var markedClass = new BirClassDefinition { Name = "Probe.Synth", CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
@@ -208,15 +208,16 @@ static class CompanionRepresentationLoweringTests
             Name = "Named", NativeFieldKey = "selected-static-field",
         };
         var accessor = new BirExpressionStatement { Expr = selectedField };
+        var receiver = new BirLocalBinding();
         var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(Ref(semantic), "ref-selected"), Method = "selected",
-            Recv = new BirLocal { Name = "sharedReceiver" } };
+            Recv = new BirLocal { Binding = receiver } };
         var bound = new BirNewBoundDelegate { OwnerType = Ref(semantic), CalleeOwner = Ref("Ref.Sentinel"),
-            Recv = new BirLocal { Name = "sharedReceiver" } };
+            Recv = new BirLocal { Binding = receiver } };
         var direct = new BirLateinitIsInitialized { OwnerType = Ref("Ref.Owner.$Named"),
             Recv = RefValue(), LateinitDeclarationId = "selected" };
         var forwarder = new BirClrEventForwarder { OwnerType = Ref("Ref.Owner.$Named"), Recv = RefValue() };
         var descriptor = new BirCaptureDescriptor { Name = "companion", Type = Ref(semantic) };
-        var captured = new BirLocal { Name = "captured", Sty = Ref(semantic) };
+        var captured = new BirLocal { Binding = new BirLocalBinding(), Sty = Ref(semantic) };
         // An imported companion capture carries its scoped classifier; the capture marker is a local association key.
         var suspend = new BirNewSuspendLambda {
             Captures = new[] { descriptor, new BirCaptureDescriptor { Name = "singleton", Type = Ref(semantic) } },
@@ -238,7 +239,7 @@ static class CompanionRepresentationLoweringTests
         if (!ReferenceEquals(accessor.Expr.Value, selectedField) || !selectedField.NativeFieldKey.HasValue
             || call.OwnerType.Value != selectedCarrier
             || !call.CompanionCall.Value || call.DeclarationId.Value != "ref-selected"
-            || call.Recv.Value is not BirLocal { Name.Value: "sharedReceiver" }
+            || call.Recv.Value is not BirLocal preserved || preserved.Binding.Value != receiver
             || bound.OwnerType.Value != selectedCarrier || bound.CalleeOwner.Value != selectedCarrier
             || !bound.CompanionCall.Value || !Singleton(direct.Recv.Value) || direct.OwnerType.Value != selectedCarrier
             || !Singleton(forwarder.Recv.Value) || forwarder.OwnerType.Value != selectedCarrier

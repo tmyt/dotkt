@@ -104,12 +104,13 @@ sealed partial class ValueRepresentationLowering
         var materialized = Fixture(false);
         var actual = new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>() };
         var cast = new BirCast { Type = new TypeNode.Fqn("Union"), E = OptionalField<IBirExpression>.Of(actual) };
-        var method = new BirFunctionDeclaration { Name = "$valueClassifier$0", Params = Array.Empty<BirParameter>(),
+        var prior = new BirParameter { Name = "$valueClassifier$0", Type = new TypeNode.Fqn("kotlin.Any") };
+        var method = new BirFunctionDeclaration { Params = new[] { prior },
             Body = new IBirStatement[] { new BirReturn { Value = cast } } };
         materialized.Values.BindMaterializedOperations(method);
         Require(method.Body.Value[0] is BirReturn { Value.Value: BirValueBlock block }
-            && block.Stmts.Value[0] is BirVariable variable && variable.Name.Value != "$valueClassifier$0"
-            && ReferenceEquals(variable.Init.Value, actual), "standalone operation lost collision avoidance or cloned an actual nested callable");
+            && block.Stmts.Value[0] is BirVariable variable && variable.Binding.Value != prior.Binding.Value
+            && ReferenceEquals(variable.Init.Value, actual), "standalone operation reused a source parameter or cloned an actual nested callable");
         var receiver = new BirCallStatic {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Effects")),
             Method = "receiverOnce",
@@ -125,7 +126,7 @@ sealed partial class ValueRepresentationLowering
             "standalone adapter changed receiver ownership or selected result precedence");
         var tv = new TypeNode.Tv("type", 0);
         var detached = new BirFunctionDeclaration { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] {
-            new BirReturn { Value = new BirCast { Type = tv, E = new BirLocal { Name = "x" }, ReifiedTypeOperand = false } } } };
+            new BirReturn { Value = new BirCast { Type = tv, E = new BirLocal { Binding = new BirLocalBinding() }, ReifiedTypeOperand = false } } } };
         materialized.Values.BindMaterializedOperations(detached);
         Require(((BirReturn)detached.Body.Value[0]).Value.Value is BirCast { Type.Value: TypeNode.Tv },
             "detached bridge invented a type-owner bound frame");

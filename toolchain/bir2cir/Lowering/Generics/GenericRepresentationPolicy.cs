@@ -400,12 +400,13 @@ sealed partial class GenericRepresentationPolicy
             || ((TypeNode.Fqn)addressedField.OwnerType.Value).Args.Length != 2)
             throw new InvalidOperationException("Native field allocation changed an unrelated field or lost declaration correspondence");
         var importedAddressRoot = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
-          {"fileClass":"ImportedFieldAddresses","methods":[{"name":"pass","typeParams":[{"name":"T"}],"params":[],"body":[
+          {"fileClass":"ImportedFieldAddresses","methods":[{"name":"pass","typeParams":[{"name":"T"}],
+            "params":[{"name":"box","binding":0,"type":{"t":"fqn","name":"System.Runtime.CompilerServices.StrongBox`1","args":[{"t":"tv","scope":"method","i":0}]}}],"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"probe"},"shapeTypes":[{"t":"byRef","of":{"t":"tv","scope":"method","i":0}}],"args":[
               {"k":"field","ownerType":{"t":"fqn","name":"System.Runtime.CompilerServices.StrongBox`1","args":[{"t":"tv","scope":"method","i":0}]},
-               "name":"Value","recv":{"k":"local","name":"box"},"ret":{"t":"tv","scope":"method","i":0}}]}},
+               "name":"Value","recv":{"k":"local","binding":0},"ret":{"t":"tv","scope":"method","i":0}}]}},
             {"k":"exprStmt","expr":{"k":"field","ownerType":{"t":"fqn","name":"System.Runtime.CompilerServices.StrongBox`1","args":[{"t":"tv","scope":"method","i":0}]},
-             "name":"Value","recv":{"k":"local","name":"box"},"ret":{"t":"tv","scope":"method","i":0}}}]}]}
+             "name":"Value","recv":{"k":"local","binding":0},"ret":{"t":"tv","scope":"method","i":0}}}]}]}
           """));
         var importedBody = importedAddressRoot.Methods.Value[0].Body.Value;
         var addressedImport = (BirFieldGet)((BirCallStatic)((BirExpressionStatement)importedBody[0]).Expr.Value).Args.Value[0];
@@ -515,11 +516,11 @@ sealed partial class GenericRepresentationPolicy
         var root = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""
         {"fileClass":"BindingRoles","methods":[
           {"name":"choose","declarationId":"choose","typeParams":[{"name":"T"}],"params":[
-            {"name":"array","type":{"t":"array","elem":{"t":"tv","scope":"method","i":0}}},
-            {"name":"map","type":{"t":"fqn","name":"kotlin.collections.Map","args":[
+            {"name":"array","binding":0,"type":{"t":"array","elem":{"t":"tv","scope":"method","i":0}}},
+            {"name":"map","binding":1,"type":{"t":"fqn","name":"kotlin.collections.Map","args":[
               {"t":"fqn","name":"kotlin.String"},{"t":"tv","scope":"method","i":0}]}}],
            "ret":{"t":"tv","scope":"method","i":0},"body":[{"k":"return","value":
-             {"k":"arrayGet","array":{"k":"local","name":"array"},"index":{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0},
+             {"k":"arrayGet","array":{"k":"local","binding":0},"index":{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0},
               "elem":{"t":"tv","scope":"method","i":0}}}]},
           {"name":"use","params":[],"ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"choose"},"typeArgs":[

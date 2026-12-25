@@ -88,7 +88,7 @@ static partial class ExternalGenericConstraintValidation
             // Actual local constructor: argTypes are caller use-site types for
             // new, unlike the open foreign vectors on the selected call above.
             var construction = new BirNew { Type = new TypeNode.Fqn("NullableHolder"),
-                ArgTypes = new TypeNode[] { Application(integer) }, Args = new IBirExpression[] { new BirLocal { Name = "value" } } };
+                ArgTypes = new TypeNode[] { Application(integer) }, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } } };
             var forConstruction = Prepare(roots, references, references.IsValueType, new HashSet<string>(StringComparer.Ordinal));
             Need(forConstruction._declarationCache.Count == 0, "new preparation was not initially empty");
             forConstruction.Apply(construction);

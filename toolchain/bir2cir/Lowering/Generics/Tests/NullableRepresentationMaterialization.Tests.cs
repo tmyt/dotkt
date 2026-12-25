@@ -203,7 +203,7 @@ static partial class NullableRepresentationMaterialization
             var forward = TestMethod("forward", TestType("kotlin.Unit"), TestValue("value", TestType("DescriptorBox", TestNullable(TestTv(1, "type")))));
             var call = new BirCallInstance {
                 Method = "accept", Target = BirInstanceTarget.Kotlin(TestType("DescriptorDerived", TestTv(0, "type"), TestTv(1, "type")), "descriptor-base-accept"),
-                Recv = new BirThis(), Args = new IBirExpression[] { new BirLocal { Name = "value" } }, Ret = TestType("kotlin.Unit"),
+                Recv = new BirThis(), Args = new IBirExpression[] { new BirLocal { Binding = forward.Params.Value[0].Binding } }, Ret = TestType("kotlin.Unit"),
             };
             var signature = new TypeNode[] { TestType("DescriptorBox", TestNullable(TestTv(1, "type"))) };
             if (publicSignature) call.Sig = signature;
@@ -257,7 +257,7 @@ static partial class NullableRepresentationMaterialization
             Args = Array.Empty<IBirExpression>() };
         var dispatch = new BirCallInline { Owner = TestType("Base"), TypeArgs = Array.Empty<TypeNode>(), Ga = 0,
             Recvs = new BirInlineReceivers { DispatchTypeArgs = new TypeNode[] { TestType("kotlin.String") },
-                Dispatch = new BirLocal { Name = "receiver", Sty = TestType("Base", TestType("kotlin.String")) } } };
+                Dispatch = new BirLocal { Binding = new BirLocalBinding(), Sty = TestType("Base", TestType("kotlin.String")) } } };
         var use = TestMethod("awaitUse", TestType("kotlin.Int")); use.Body = new IBirStatement[] { TestStatement(awaiting), TestStatement(dispatch) };
         var baseType = TestClass("Base", TestParameter("T"));
         baseType.Fields = new[] { new BirFieldDeclaration { Name = "value", Type = TestType("Box", TestNullable(TestTv(0, "type"))) } };
@@ -291,7 +291,7 @@ static partial class NullableRepresentationMaterialization
             Interfaces = new TypeNode[] { TestType("Comparator", TestNullable(TestTv(0))) },
         } };
         var inline = new BirCallInline { DeclarationId = "pass", Ga = 1, TypeArgs = new TypeNode[] { TestTv(0) } };
-        pass.Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "x" } }, TestStatement(sam), TestStatement(inline) };
+        pass.Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = pass.Params.Value[0].Binding } }, TestStatement(sam), TestStatement(inline) };
         var call = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("pass", ownerType: TestType("FrameTest")), TypeArgs = new TypeNode[] { TestType("kotlin.String") },
             MemberMethodTypeParams = new[] { TestParameter("T") },

@@ -68,7 +68,7 @@ static partial class ReifiedNullabilityWitnessLowering
             && storageType.DeclarationAssembly != null
             && classifier.Type.Value == refs.PlatformTypeNode("System.Type"),
             "independent operands, selected witness storage and exact field facts");
-        var reflectedSlot = (BirFieldGet)KotlinRuntimeTypeWitness.ReflectedValue(new BirLocal { Name = "knownWitness" }, refs);
+        var reflectedSlot = (BirFieldGet)KotlinRuntimeTypeWitness.ReflectedValue(new BirLocal { Binding = new BirLocalBinding() }, refs);
         var witnessAssembly = refs.CoreType("System.ValueTuple`4").Assembly.GetName().Name;
         SourceCheck(new[] { flags, classifier, predicate, reflectedSlot }.Select((read, index) =>
             read.MemberRef.OrDefault() is { } actual
@@ -320,8 +320,8 @@ static partial class ReifiedNullabilityWitnessLowering
     static void SourceSuspendWitnessSelfTest(ReferenceMetadataIndex refs)
     {
         var test = SourceTest(new TypeNode.Tv("type", 0));
-        var existing = new BirCaptureDescriptor { Name = Prefix + "0", Type = new TypeNode.Fqn("kotlin.String") };
-        var existingValue = new BirLocal { Name = "capturedAtSite" };
+        var existing = new BirCaptureDescriptor { Name = Prefix + "0", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("kotlin.String") };
+        var existingValue = new BirLocal { Binding = new BirLocalBinding() };
         var lambda = new BirNewSuspendLambda {
             TypeFrame = "dense", TypeParams = new[] { SourceParameter("U") }, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
             _suspendDeclarationTypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0) },
@@ -335,8 +335,10 @@ static partial class ReifiedNullabilityWitnessLowering
             && lambda.CapValues.Value.Length == 2 && ReferenceEquals(lambda.CapValues.Value[0], existingValue)
             && lambda.Captures.Value[1].Name.Value == Prefix + "0$", "dense suspend positional capture extension and identity");
         SourceCheck(caller.NullableWitnessIndices.Value.SequenceEqual(new[] { 1 })
-            && ((BirFieldGet)test.KotlinTypeWitness.Value).Recv.Value is BirLocal { Name.Value: "dotkt$nullableWitness$0$" }
-            && lambda.CapValues.Value[1] is BirLocal { Name.Value: "dotkt$nullableWitness$1" }, "dense suspend source/type and caller/method index spaces");
+            && ((BirFieldGet)test.KotlinTypeWitness.Value).Recv.Value is BirLocal denseRead
+            && denseRead.Binding.Value == lambda.Captures.Value[1].Binding.Value
+            && lambda.CapValues.Value[1] is BirLocal callerRead
+            && callerRead.Binding.Value == caller.Params.Value[^1].Binding.Value, "dense suspend source/type and caller/method index spaces");
 
         var sourceTest = SourceTest(new TypeNode.Tv("method", 4));
         var sourceLambda = new BirNewSuspendLambda {
@@ -347,7 +349,8 @@ static partial class ReifiedNullabilityWitnessLowering
         var sourceCaller = SourceMethod("sourceCaller", "witness:source-suspend", new[] { SourceParameter("T") }, SourceReturn(sourceLambda));
         SourceRun(SourceFile(sourceCaller), refs);
         SourceCheck(sourceCaller.NullableWitnessIndices.Value.SequenceEqual(new[] { 0 }) && sourceLambda.Captures.Value.Length == 1
-            && ((BirFieldGet)sourceTest.KotlinTypeWitness.Value).Recv.Value is BirLocal { Name.Value: "dotkt$nullableWitness$0" },
+            && ((BirFieldGet)sourceTest.KotlinTypeWitness.Value).Recv.Value is BirLocal sourceRead
+            && sourceRead.Binding.Value == sourceLambda.Captures.Value[0].Binding.Value,
             "non-dense suspend uses saved declaration correspondence, not construction index as source identity");
     }
 

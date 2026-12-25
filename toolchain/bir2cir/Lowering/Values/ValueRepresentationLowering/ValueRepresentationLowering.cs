@@ -172,16 +172,16 @@ sealed partial class ValueRepresentationLowering
           {"name":"Child","kind":"class","base":{"t":"fqn","name":"Union"},"methods":[
            {"name":"differentName","declarationId":"child-convert","ret":{"t":"fqn","name":"kotlin.Int"},"params":[],
             "overrides":[{"declarationId":"convert"}],"abstract":false}]}],"methods":[
-          {"name":"matches","declarationId":"matches","params":[{"type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}}},{"type":{"t":"fqn","name":"kotlin.String"}}]},
-          {"name":"classifier","declarationId":"classifier","params":[{"type":{"t":"fqn","name":"kotlin.String"}}]},
-          {"name":"component","declarationId":"component","params":[{"type":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.StarProjectionType"}}]},
-          {"name":"convert","declarationId":"helper-convert","params":[{"type":{"t":"fqn","name":"kotlin.Any"}}]},
-          {"name":"use","params":[{"name":"value","type":{"t":"fqn","name":"Union"}}],
+          {"name":"matches","declarationId":"matches","params":[{"binding":0,"type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}}},{"binding":1,"type":{"t":"fqn","name":"kotlin.String"}}]},
+          {"name":"classifier","declarationId":"classifier","params":[{"binding":2,"type":{"t":"fqn","name":"kotlin.String"}}]},
+          {"name":"component","declarationId":"component","params":[{"binding":3,"type":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.StarProjectionType"}}]},
+          {"name":"convert","declarationId":"helper-convert","params":[{"binding":4,"type":{"t":"fqn","name":"kotlin.Any"}}]},
+          {"name":"use","params":[{"name":"value","binding":5,"type":{"t":"fqn","name":"Union"}}],
            "ret":{"t":"array","elem":{"t":"fqn","name":"Union"}},
            "typeParams":[{"name":"T","constraints":[{"t":"fqn","name":"Union"}]}],"body":[
             {"k":"return","value":{"k":"callInstance","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"Union"},"declarationId":"convert"},
-             "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}},
-            {"k":"exprStmt","expr":{"k":"isInst","type":{"t":"fqn","name":"Union"},"e":{"k":"local","name":"value"}}},
+             "recv":{"k":"local","binding":5},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}},
+            {"k":"exprStmt","expr":{"k":"isInst","type":{"t":"fqn","name":"Union"},"e":{"k":"local","binding":5}}},
             {"k":"exprStmt","expr":{"k":"classRef","type":{"t":"fqn","name":"Union"}}},
             {"k":"exprStmt","expr":{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"probe"},"sig":[{"t":"fqn","name":"Union"}]}}]}]}
         """);
@@ -212,7 +212,7 @@ sealed partial class ValueRepresentationLowering
         source = sourcePolicy.EraseBounds(source);
         var sourceIndex = CaptureSource(new[] { source });
         var policy = CreateSource(new[] { source }, FixtureFailures(), false, sourcePolicy, sourceIndex, null);
-        var actualComponent = new BirLocal { Name = "componentType",
+        var actualComponent = new BirLocal { Binding = new BirLocalBinding(),
             Sty = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType") };
         var component = policy.ComponentPredicate(new TypeNode.Fqn("Union"), (IBirExpression)actualComponent);
         var componentDom = policy.ComponentPredicate(new TypeNode.Fqn("Union"), actualComponent.ToDom());
@@ -223,14 +223,14 @@ sealed partial class ValueRepresentationLowering
             throw new InvalidOperationException("Owning component predicate changed classifier selection, exact helper or operand identity");
         var inheritedCall = JsonNode.Parse("""
             {"k":"callInstance","target":{"kind":"inherited","ownerType":{"t":"fqn","name":"Child"},"overrides":[{"declarationId":"convert"}]},
-             "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
+             "recv":{"k":"local","binding":0},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
             """);
         inheritedCall = BindFixtureOperation(policy, inheritedCall);
         if (Text(inheritedCall["target"][DeclarationIdentityBinding.Key]) != "helper-convert")
             throw new InvalidOperationException("A frontend-selected inherited contract lost its value adapter");
         var abstractCall = JsonNode.Parse("""
             {"k":"callInstance","target":{"kind":"kotlin","ownerType":{"t":"fqn","name":"AbstractChild"},"declarationId":"abstract-convert","overrides":[{"declarationId":"convert"}]},
-             "recv":{"k":"local","name":"value"},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
+             "recv":{"k":"local","binding":0},"args":[],"sig":[],"ret":{"t":"fqn","name":"kotlin.Int"}}
             """);
         abstractCall = BindFixtureOperation(policy, abstractCall);
         if (Text(abstractCall["target"][DeclarationIdentityBinding.Key]) != "helper-convert")
@@ -253,12 +253,12 @@ sealed partial class ValueRepresentationLowering
                 [0] = new TypeNode[] { new TypeNode.Fqn("Union") } }),
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirCast {
                 Type = new TypeNode.Tv("method", 0), ReifiedTypeOperand = false,
-                E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } } } } };
+                E = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } } } } };
         var materializedBound = (BirFunctionDeclaration)boundMethod.DeepClone();
         NestedBoundGuardSelfTest(policy);
         policy.BindOperations(new BirFileDeclaration { Methods = new[] { boundMethod } });
         policy.BindMaterializedOperations(materializedBound);
-        if (!boundMethod.StructurallyEquals(materializedBound)
+        if (!ExecutableLocalBindings.AlphaEquivalent(boundMethod, materializedBound)
             || materializedBound.Body.Value[0] is not BirExpressionStatement {
                 Expr.Value: BirCast { E.Value: BirCast { E.Value: BirValueBlock } } })
             throw new InvalidOperationException("Source and materialized value operations diverged on their shared saved-bound decision");

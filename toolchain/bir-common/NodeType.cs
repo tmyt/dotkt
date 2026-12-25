@@ -4,10 +4,8 @@
 // spill, and the call-evaluation plan's address pins — and a local without a type is not a lesser local, it is
 // unverifiable IL. Both need the same answer, derived the same way, so the derivation lives here once.
 //
-// bir2cir's `StaticType.Surface` (StaticTypeResolver.cs) — the operand-classification reader the early passes ask
-// what an expression's Kotlin static type is — is FOUNDED on this file rather than restating it: it adds only the
-// arms that need a lexical SCOPE this file cannot see and the one array SPELLING its readers key on, and delegates
-// every other kind here. So a kind cannot be typed one way for a spill slot and another way for a classifier.
+// The owning compiler graph uses BirGraphStaticType and BirNodeType to read executable operands and their
+// selected declarations. This reader is for DOM inspection and does not resolve lexical operands.
 //
 // SCOPE: node-local facts only. An explicit `sty`/`ret`/`dynRet` stamp — in THAT order, see PRECEDENCE on `Of` — then
 // whatever slot the kind carries its own result type in (`arrayGet.elem`, `conv.to`, `delegateInvoke.funcType.ret`,

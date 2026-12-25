@@ -23,10 +23,10 @@ static partial class OwnerConstrainedMethodLowering
                 Constraints = new TypeNode[] { new TypeNode.Fqn("MethodOwner", new TypeNode[] { ownerVariable }) } } };
             BirTypeParameter[] Owner(string argument) => new[] { new BirTypeParameter { Name = "T",
                 Constraints = new TypeNode[] { new TypeNode.Fqn("TypeOwner", new TypeNode[] { new TypeNode.Fqn(argument) }) } } };
-            BirCallInstance Call(string owner, string name, bool scalar = false) => new() {
+            BirCallInstance Call(string owner, OptionalField<BirLocalBinding> binding, TypeNode variable, bool scalar) => new() {
                 Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn(owner), "selected-" + owner), Method = "read",
-                Recv = new BirLocal { Name = name, ErasedValueVariableFact = scalar
-                    ? OptionalField<TypeNode>.Of(name == "m" ? methodVariable : ownerVariable) : default },
+                Recv = new BirLocal { Binding = binding, ErasedValueVariableFact = scalar
+                    ? OptionalField<TypeNode>.Of(variable) : default },
                 Args = Array.Empty<IBirExpression>(), Ret = unit, TypeArgs = OptionalField<TypeNode[]>.Null,
             };
             BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
@@ -34,16 +34,20 @@ static partial class OwnerConstrainedMethodLowering
                 Name = name, Type = scalar ? new TypeNode.Fqn("object") : type,
                 KotlinType = scalar ? OptionalField<TypeNode>.Of(type) : default,
             };
-            BirNewSuspendLambda Body(bool scalar = false) => new() {
-                Arity = 2,
-                Params = new[] { Parameter("m", methodVariable, scalar), Parameter("t", ownerVariable, scalar) },
-                SuspendRet = unit,
-                Body = new IBirStatement[] {
-                    Statement(Call("MethodOwner", "m", scalar)), Statement(Call("TypeOwner", "t", scalar)),
-                    Statement(new BirNewSuspendLambda { Arity = 0, Params = Array.Empty<BirLambdaParameter>(), SuspendRet = unit,
-                        CapValues = new IBirExpression[] { Call("MethodOwner", "m", scalar) },
-                        Body = new IBirStatement[] { Statement(Call("MethodOwner", "m", scalar)) } }) },
-            };
+            BirNewSuspendLambda Body(bool scalar = false)
+            {
+                var method = Parameter("m", methodVariable, scalar);
+                var owner = Parameter("t", ownerVariable, scalar);
+                var nestedInput = new BirCaptureDescriptor { Name = "m", Binding = new BirLocalBinding(), Type = unit };
+                return new BirNewSuspendLambda {
+                    Arity = 2, Params = new[] { method, owner }, SuspendRet = unit,
+                    Body = new IBirStatement[] {
+                        Statement(Call("MethodOwner", method.Binding, methodVariable, scalar)), Statement(Call("TypeOwner", owner.Binding, ownerVariable, scalar)),
+                        Statement(new BirNewSuspendLambda { Arity = 0, Params = Array.Empty<BirLambdaParameter>(), SuspendRet = unit,
+                            Captures = new[] { nestedInput }, CapValues = new IBirExpression[] { Call("MethodOwner", method.Binding, methodVariable, scalar) },
+                            Body = new IBirStatement[] { Statement(Call("MethodOwner", nestedInput.Binding, methodVariable, scalar)) } }) },
+                };
+            }
             void Expect(bool condition, string message)
             {
                 if (!condition) throw new InvalidOperationException("Body owner closing: " + message);
@@ -59,10 +63,11 @@ static partial class OwnerConstrainedMethodLowering
                 ("First", false), ("Second", false), ("First", true), ("Second", true) })
             {
                 var body = Body(scalar);
+                var parameters = new[] { Parameter("m", methodVariable, scalar), Parameter("t", ownerVariable, scalar) };
                 cases.Add((argument, body, new BirNewSuspendLambda {
                     Arity = 2,
-                    Params = body.Params.Value.Select(parameter => (BirLambdaParameter)parameter.DeepClone()).ToArray(),
-                    SuspendRet = unit, Body = new IBirStatement[] { Statement(Call("TypeOwner", "t", scalar)) },
+                    Params = parameters,
+                    SuspendRet = unit, Body = new IBirStatement[] { Statement(Call("TypeOwner", parameters[1].Binding, ownerVariable, scalar)) },
                 }, Frame(), Owner(argument)));
             }
             var selectedBody = Body();

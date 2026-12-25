@@ -28,11 +28,11 @@ static partial class FunctionValueRepresentation
         var call = new BirCallInstance { Method = "accept", Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Owner")),
             Sig = new TypeNode[] { ordinary, native }, MemberSignature = new TypeNode[] { ordinary },
             MemberReturnType = ordinary, Ret = ordinary,
-            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "owner" }),
+            Recv = new BirThis(),
             Args = Array.Empty<IBirExpression>(),
         };
         var invocation = new BirDelegateInvoke { FuncType = new TypeNode.Fn(false, ordinary, new TypeNode[] { integer }),
-            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "callback" }),
+            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = parameter.Binding }),
             Args = new IBirExpression[] { new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Owner")),
                 Method = "once", Ret = integer,
@@ -40,7 +40,7 @@ static partial class FunctionValueRepresentation
         };
         var construction = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
             FuncType = ordinary, DotktDelegateSlot = new TypeNode.Fqn("Callback"),
-            Captures = new IBirExpression[] { new BirLocal { Name = "capture", Sty = ordinary } },
+            Captures = new IBirExpression[] { new BirLocal { Binding = parameter.Binding, Sty = ordinary } },
         };
         var method = new BirFunctionDeclaration { Name = "method", Params = new[] { parameter }, Ret = ordinary,
             Body = new IBirStatement[] {
@@ -48,7 +48,7 @@ static partial class FunctionValueRepresentation
                 new BirExpressionStatement { Expr = invocation },
                 new BirExpressionStatement { Expr = construction },
             },
-            Attrs = new[] { DefaultBirCarrier.Create(0, new BirLocal { Name = "default", Sty = ordinary }) },
+            Attrs = new[] { DefaultBirCarrier.Create(0, new BirLocal { Binding = new BirLocalBinding(), Sty = ordinary }) },
         };
         var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "callback", Type = ordinary } },
             DelegationSig = new TypeNode[] { ordinary }, Body = Array.Empty<IBirStatement>(),

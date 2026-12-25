@@ -19,12 +19,13 @@ static partial class OwnerConstrainedMethodLowering
             TypeParams = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { new TypeNode.Tv("method", 1) } },
                 new BirTypeParameter { Name = "T", Constraints = new TypeNode[] {
                     new TypeNode.Fqn("Marker", new TypeNode[] { new TypeNode.Tv("method", 1) }), native } } } };
+        var parameter = new BirParameter { Name = "value", Type = methodVariable };
         var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Marker")), Method = "use",
-            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "value", Sty = methodVariable }),
+            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = parameter.Binding, Sty = methodVariable }),
             Args = Array.Empty<IBirExpression>(), Ret = unit };
         var caller = new BirFunctionDeclaration { Name = "caller", DeclarationId = "caller", Ret = unit,
             TypeParams = new[] { new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { ownerVariable } } },
-            Params = new[] { new BirParameter { Name = "value", Type = methodVariable } },
+            Params = new[] { parameter },
             Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(new BirNewDelegate {
                     Method = "capture", DeclarationId = "capture", CalleeOwner = new TypeNode.Fqn("ConstraintStatics"),

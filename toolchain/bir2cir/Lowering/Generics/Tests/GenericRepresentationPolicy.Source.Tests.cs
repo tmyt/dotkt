@@ -28,7 +28,7 @@ sealed partial class GenericRepresentationPolicy
         var fieldUse = new BirFieldGet { OwnerType = new TypeNode.Fqn("SourceFrame"), Name = "addressed", Recv = new BirThis() };
         var companionUse = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("SourcePolicy"), Name = "slot",
             CompanionReceiver = new TypeNode.Nullable(new TypeNode.Fqn("Second")) };
-        var cellUse = new BirFieldGet { OwnerType = new TypeNode.Fqn("SourceCell"), Name = "v", Recv = new BirLocal { Name = "cell" } };
+        var cellUse = new BirFieldGet { OwnerType = new TypeNode.Fqn("SourceCell"), Name = "v", Recv = new BirLocal { Binding = new BirLocalBinding() } };
         var cell = new BirRefTypeDeclaration { Name = "SourceCell", Elem = text, TypeParams = Array.Empty<BirTypeParameter>() };
         LocalFieldDefinitions.Select(fieldUse, addressed);
         LocalFieldDefinitions.Select(companionUse, second);

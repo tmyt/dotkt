@@ -8,7 +8,11 @@ static partial class ConstrainedTypeParameterReceiverBinding
     {
         var ordinary = new TypeNode.Fqn("Node", new TypeNode[] { new TypeNode.Fqn("kotlin.Int") });
         var projected = new TypeNode.Fqn("Node", new TypeNode[] { new TypeNode.Star() });
-        BirLocal Receiver(string name = "item") => new() { Name = name, Sty = new TypeNode.Fqn("object") };
+        var item = new BirParameter { Name = "item", Type = new TypeNode.Tv("method", 0) };
+        var erasedItem = new BirParameter { Name = "erased", Type = new TypeNode.Fqn("object") };
+        var projectedItem = new BirParameter { Name = "projected", Type = new TypeNode.Tv("method", 1) };
+        var concreteItem = new BirParameter { Name = "item", Type = new TypeNode.Fqn("kotlin.String") };
+        BirLocal Receiver(BirParameter parameter = null) => new() { Binding = (parameter ?? item).Binding, Sty = new TypeNode.Fqn("object") };
         BirCallInstance Call(IBirExpression receiver, TypeNode owner = null) => new() {
             Target = BirInstanceTarget.Kotlin(owner ?? new TypeNode.Fqn("Node"), "selected-read"), Method = "read", Recv = OptionalField<IBirExpression>.Of(receiver),
             Args = Array.Empty<IBirExpression>(), TypeArgs = OptionalField<TypeNode[]>.Null,
@@ -18,37 +22,34 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var native = new BirNativeInstance { Type = new TypeNode.Fqn("Node"), Method = "read", Recv = Receiver() };
         var generic = new BirGenericInstance { Type = new TypeNode.Fqn("Node"), Method = "read", Recv = Receiver() };
         var get = new BirPropertyGet { Type = new TypeNode.Fqn("Node"), Recv = Receiver() };
-        var set = new BirPropertySet { Type = new TypeNode.Fqn("Node"), Recv = Receiver(), Value = Receiver("argument") };
-        var capture = Call(Receiver()); var suspendedBody = Call(new BirLocal { Name = "inner" });
+        var set = new BirPropertySet { Type = new TypeNode.Fqn("Node"), Recv = Receiver(), Value = new BirLocal { Binding = new BirLocalBinding() } };
+        var captured = new BirCaptureDescriptor { Name = "item", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("kotlin.Any") };
+        var capture = Call(Receiver()); var suspendedBody = Call(new BirLocal { Binding = captured.Binding });
         var suspend = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
-            Captures = new[] { new BirCaptureDescriptor { Name = "capture", Type = new TypeNode.Fqn("kotlin.Any") } },
+            Captures = new[] { captured },
             CapValues = new IBirExpression[] { capture },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = suspendedBody } } };
-        var retainedLocal = Receiver("erased"); retainedLocal.ErasedValueVariableFact = new TypeNode.Tv("method", 0);
+        var retainedLocal = Receiver(erasedItem); retainedLocal.ErasedValueVariableFact = new TypeNode.Tv("method", 0);
         var retained = Call(retainedLocal);
-        var erased = Call(Receiver("projected"), ordinary);
-        var concrete = Call(new BirLocal { Name = "concrete", Sty = new TypeNode.Tv("method", 0) });
-        var ambiguous = Call(new BirLocal { Name = "ambiguous" });
-        var expressions = new IBirExpression[] { direct, closed, native, generic, get, set, suspend, retained, erased, concrete, ambiguous };
+        var erased = Call(Receiver(projectedItem), ordinary);
+        var concrete = Call(new BirLocal { Binding = concreteItem.Binding, Sty = new TypeNode.Tv("method", 0) });
+        var expressions = new IBirExpression[] { direct, closed, native, generic, get, set, suspend, retained, erased, concrete };
         var statements = expressions.Select(expression => (IBirStatement)new BirExpressionStatement {
             Expr = OptionalField<IBirExpression>.Of(expression),
-        }).Concat(new IBirStatement[] { new BirVariable { Name = "ambiguous", Type = new TypeNode.Fqn("kotlin.String") } }).ToArray();
+        }).ToArray();
         var method = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("kotlin.Unit"),
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { ordinary } },
                 new BirTypeParameter { Name = "P" } },
-            Params = new[] { new BirParameter { Name = "item", Type = new TypeNode.Tv("method", 0) },
-                new BirParameter { Name = "erased", Type = new TypeNode.Fqn("object") },
-                new BirParameter { Name = "projected", Type = new TypeNode.Tv("method", 1) },
-                new BirParameter { Name = "concrete", Type = new TypeNode.Fqn("kotlin.String") },
-                new BirParameter { Name = "ambiguous", Type = new TypeNode.Tv("method", 0) } },
+            Params = new[] { item, erasedItem, projectedItem, concreteItem },
             Body = statements, MethodTypeParameterBoundsPre = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> {
                 [1] = new TypeNode[] { projected },
             }) };
-        var typeReceiver = Call(new BirLocal { Name = "value" }, new TypeNode.Fqn("PairNode"));
+        var ctorInput = new BirParameter { Name = "value", Type = new TypeNode.Tv("type", 2) };
+        var typeReceiver = Call(new BirLocal { Binding = ctorInput.Binding }, new TypeNode.Fqn("PairNode"));
         var ownerBound = new TypeNode.Fqn("PairNode", new TypeNode[] { new TypeNode.Tv("type", 0), new TypeNode.Star() });
         var frame = new NullableRepresentationFrame(2, Array.Empty<int>(), new[] { 2, 1, 0 }, storageIndices: new[] { 0 });
         var facts = new SourceTypeFacts(new Dictionary<int, TypeNode[]> { [0] = new TypeNode[] { ownerBound } }).MergeNullableFrame(frame);
-        var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("type", 2) } },
+        var constructor = new BirConstructor { Params = new[] { ctorInput },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = typeReceiver } } };
         var owner = new BirClassDefinition { Kind = "class", Name = "PhysicalOwner", KotlinSupertypesPre = facts,
             TypeParams = new[] { new BirTypeParameter { Name = "Storage" }, new BirTypeParameter { Name = "Other" }, new BirTypeParameter { Name = "Source" } },
@@ -66,7 +67,6 @@ static partial class ConstrainedTypeParameterReceiverBinding
             || !ReferenceEquals(set.Value.Value, argument) || retained.OwnerType.Value != ordinary
             || erased.OwnerType.Value != projected || !erased._erasedConstraintDispatch.Value
             || concrete.OwnerType.Value is not TypeNode.Fqn { Args: null } || concrete._erasedConstraintDispatch.IsPresent
-            || ambiguous.OwnerType.Value is not TypeNode.Fqn { Args: null }
             || capture.OwnerType.Value != ordinary || suspendedBody.OwnerType.Value is not TypeNode.Fqn { Args: null }
             || !ReferenceEquals(suspend.CapValues.Value, capturedValues)
             || !ReferenceEquals(suspend.Body.Value, innerBody)
@@ -84,15 +84,14 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var selected = new TypeNode.Fqn("Twin.Contract") { Assembly = "SelectedProducer" };
         var correct = selected with { Args = [new TypeNode.Fqn("System.String")] };
         var namesake = new TypeNode.Fqn(selected.Name, [new TypeNode.Fqn("System.Int32")]) { Assembly = "NamesakeProducer" };
-        BirCallInstance Call(string receiver) => new() { Target = BirInstanceTarget.Kotlin(selected, "selected-read"), Recv = new BirLocal { Name = receiver },
+        BirCallInstance Call(BirParameter receiver) => new() { Target = BirInstanceTarget.Kotlin(selected, "selected-read"), Recv = new BirLocal { Binding = receiver.Binding },
             Method = "read", Args = Array.Empty<IBirExpression>() };
-        var wrongOnly = Call("wrongOnly");
-        var twoBounds = Call("twoBounds");
+        var wrongInput = new BirParameter { Name = "wrongOnly", Type = new TypeNode.Tv("method", 0) };
+        var bothInput = new BirParameter { Name = "twoBounds", Type = new TypeNode.Tv("method", 1) };
+        var wrongOnly = Call(wrongInput);
+        var twoBounds = Call(bothInput);
         var function = new BirFunctionDeclaration {
-            Name = "use", Params = new[] {
-                new BirParameter { Name = "wrongOnly", Type = new TypeNode.Tv("method", 0) },
-                new BirParameter { Name = "twoBounds", Type = new TypeNode.Tv("method", 1) },
-            }, TypeParams = new[] {
+            Name = "use", Params = new[] { wrongInput, bothInput }, TypeParams = new[] {
                 new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { namesake } },
                 new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { namesake, correct } },
             }, Body = new IBirStatement[] {
@@ -119,11 +118,13 @@ static partial class ConstrainedTypeParameterReceiverBinding
         if (route.Bound != bound || route.Erased)
             throw new InvalidOperationException("Constraint matching ignored the selected CLR alias argument frame");
 
-        var read = new BirNativeInstance { Type = native, Recv = new BirLocal { Name = "value" },
-            Method = "ContainsKey", Args = new IBirExpression[] { new BirLocal { Name = "key" } } };
+        var value = new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 0) };
+        var key = new BirParameter { Name = "key", Type = first };
+        var read = new BirNativeInstance { Type = native, Recv = new BirLocal { Binding = value.Binding },
+            Method = "ContainsKey", Args = new IBirExpression[] { new BirLocal { Binding = key.Binding } } };
         var method = new BirFunctionDeclaration { Name = "probe", TypeParams = new[] {
                 new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { bound } },
-            }, Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 0) } },
+            }, Params = new[] { value, key },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = read } } };
         CloseOpenOwners([new BirFileDeclaration { FileClass = "Probe", Methods = new[] { method } }], refs);
         if (!TypeNodeDataEquality.Equal(read.Type.Value, closed) || read._erasedConstraintDispatch.Value)

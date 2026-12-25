@@ -19,48 +19,52 @@ static class SourceOwnerClosureTests
         };
         BirReturn Return(IBirExpression value) => new() { Value = DotKt.Cir.OptionalField<IBirExpression>.Of(value) };
         var foreign = new TypeNode.Fqn("Owner") { Assembly = "Other" };
-        var captureCall = Call(new BirLocal { Name = "item" });
-        var suspendedCall = Call(new BirLocal { Name = "item" });
+        var item = new BirParameter { Name = "item", Type = variable };
+        var nullable = new BirParameter { Name = "nullable", Type = new TypeNode.Nullable(variable) };
+        var platform = new BirParameter { Name = "platform", Type = new TypeNode.Oblivious(variable) };
+        var capturedItem = new BirCaptureDescriptor { Name = "item", Binding = new BirLocalBinding(), Type = integer };
+        var captureCall = Call(new BirLocal { Binding = item.Binding });
+        var suspendedCall = Call(new BirLocal { Binding = capturedItem.Binding });
         var lambda = new BirNewSuspendLambda {
             Params = Array.Empty<BirLambdaParameter>(),
             TypeParams = new[] { new BirTypeParameter { Name = "S", Constraints = new TypeNode[] { Bound(text) } } },
-            Captures = new[] { new BirCaptureDescriptor { Name = "capture", Type = integer } },
+            Captures = new[] { capturedItem },
             CapValues = new IBirExpression[] { captureCall }, Body = new IBirStatement[] { Return(suspendedCall) },
         };
         var method = new BirFunctionDeclaration {
             Name = "source", TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { Bound(integer) } } },
-            Params = new[] { new BirParameter { Name = "item", Type = variable },
-                new BirParameter { Name = "nullable", Type = new TypeNode.Nullable(variable) },
-                new BirParameter { Name = "platform", Type = new TypeNode.Oblivious(variable) } },
+            Params = new[] { item, nullable, platform },
             Body = new IBirStatement[] {
-                Return(Call(new BirLocal { Name = "item", Sty = text })),
+                Return(Call(new BirLocal { Binding = item.Binding, Sty = text })),
                 Return(Call(new BirCallStatic { Ret = variable, Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Factory")),
                 Method = "get" })),
-                Return(Call(new BirLocal { Name = "item" }, Bound(text))),
+                Return(Call(new BirLocal { Binding = item.Binding }, Bound(text))),
                 Return(lambda),
-                Return(Call(new BirLocal { Name = "nullable" })), Return(Call(new BirLocal { Name = "platform" })),
+                Return(Call(new BirLocal { Binding = nullable.Binding })), Return(Call(new BirLocal { Binding = platform.Binding })),
                 new BirExpressionStatement { Expr = new BirNativeInstance {
-                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Name = "item" }, Method = "read" } },
+                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Binding = item.Binding }, Method = "read" } },
                 new BirExpressionStatement { Expr = new BirGenericInstance {
-                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Name = "item" }, Method = "read" } },
+                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Binding = item.Binding }, Method = "read" } },
                 new BirExpressionStatement { Expr = new BirPropertyGet {
-                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Name = "item" } } },
+                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Binding = item.Binding } } },
                 new BirExpressionStatement { Expr = new BirPropertySet {
-                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Name = "item" } } },
-                Return(Call(new BirLocal { Name = "item" }, foreign)),
+                    Type = new TypeNode.Fqn("Owner"), Recv = new BirLocal { Binding = item.Binding } } },
+                Return(Call(new BirLocal { Binding = item.Binding }, foreign)),
             },
         };
+        var memberInner = new BirParameter { Name = "inner", Type = new TypeNode.Tv("type", 1) };
+        var ctorInner = new BirParameter { Name = "inner", Type = memberInner.Type };
         var captured = new BirClassDefinition {
             Name = "Captured", Kind = "class",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "Outer", Constraints = new TypeNode[] { Bound(text) } } },
             TypeParams = new[] { new BirTypeParameter { Name = "Inner", Constraints = new TypeNode[] { new TypeNode.Tv("type", 0) } } },
             Methods = new[] { new BirFunctionDeclaration {
-                Name = "inheritedFrame", Params = new[] { new BirParameter { Name = "inner", Type = new TypeNode.Tv("type", 1) } },
-                Body = new IBirStatement[] { Return(Call(new BirLocal { Name = "inner" })) },
+                Name = "inheritedFrame", Params = new[] { memberInner },
+                Body = new IBirStatement[] { Return(Call(new BirLocal { Binding = memberInner.Binding })) },
             } },
             Ctors = new[] { new BirConstructor {
-                Params = new[] { new BirParameter { Name = "inner", Type = new TypeNode.Tv("type", 1) } },
-                Body = new IBirStatement[] { new BirExpressionStatement { Expr = Call(new BirLocal { Name = "inner" }) } },
+                Params = new[] { ctorInner },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = Call(new BirLocal { Binding = ctorInner.Binding }) } },
             } },
         };
         var input = new BirFileDeclaration { FileClass = "Source", Methods = new[] { method }, Types = new IBirTypeDeclaration[] {
@@ -87,13 +91,18 @@ static class SourceOwnerClosureTests
             || suspendedCall.OwnerType.Value != new TypeNode.Fqn("Owner"))
             throw new InvalidOperationException("Source closure crossed the suspend-lambda declaration frame");
 
-        var ambiguous = input with { Methods = new[] { method with { Body = new IBirStatement[] {
-            new BirVariable { Name = "item", Type = integer }, new BirVariable { Name = "item", Type = variable },
-            Return(Call(new BirLocal { Name = "item" })),
+        var concreteItem = new BirVariable { Name = "item", Type = integer };
+        var genericItem = new BirVariable { Name = "item", Type = variable };
+        var shadowed = input with { Methods = new[] { method with { Body = new IBirStatement[] {
+            concreteItem, genericItem, Return(Call(new BirLocal { Binding = concreteItem.Binding })),
+            Return(Call(new BirLocal { Binding = genericItem.Binding })),
         } } } };
-        var unresolved = (BirCallInstance)((BirReturn)SourceOwnerClosure.Apply(ambiguous).Methods.Value[0].Body.Value[^1]).Value.Value;
-        if (unresolved._erasedConstraintDispatch.IsPresent || unresolved.OwnerType.Value != new TypeNode.Fqn("Owner"))
-            throw new InvalidOperationException("Source closure guessed an ambiguous local's declared type");
+        var shadowedBody = SourceOwnerClosure.Apply(shadowed).Methods.Value[0].Body.Value;
+        var unresolved = (BirCallInstance)((BirReturn)shadowedBody[^2]).Value.Value;
+        var resolved = (BirCallInstance)((BirReturn)shadowedBody[^1]).Value.Value;
+        if (unresolved._erasedConstraintDispatch.IsPresent || unresolved.OwnerType.Value != new TypeNode.Fqn("Owner")
+            || resolved.OwnerType.Value != Bound(integer))
+            throw new InvalidOperationException("Source closure conflated same-display declarations instead of selecting the exact binding");
 
         TypeNode next = new TypeNode.Tv("method", 1);
         foreach (var (constraints, erased, expectedErasure) in new (TypeNode[], TypeNode[], bool?)[] {
@@ -105,10 +114,11 @@ static class SourceOwnerClosureTests
             (new[] { next, Bound(integer) }, Array.Empty<TypeNode>(), false),
         })
         {
+            var local = new BirVariable { Name = "item", Type = variable };
             var source = input with { Methods = new[] { method with {
                 TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = constraints, ErasedInnerConstraints = erased },
                     new BirTypeParameter { Name = "U", Constraints = new TypeNode[] { new TypeNode.Nullable(Bound(integer)) } } },
-                Body = new IBirStatement[] { new BirVariable { Name = "item", Type = variable }, Return(Call(new BirLocal { Name = "item" })) },
+                Body = new IBirStatement[] { local, Return(Call(new BirLocal { Binding = local.Binding })) },
             } } };
             var call = (BirCallInstance)((BirReturn)SourceOwnerClosure.Apply(source).Methods.Value[0].Body.Value[^1]).Value.Value;
             if (call.OwnerType.Value != (expectedErasure.HasValue ? Bound(integer) : new TypeNode.Fqn("Owner"))
@@ -117,20 +127,22 @@ static class SourceOwnerClosureTests
                 throw new InvalidOperationException("Source closure guessed an ambiguous/cyclic bound or lost erased-edge provenance");
         }
         var stamp = new BirCallInstance { Sty = text, Ret = integer, DynRet = variable };
-        var empty = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+        var empty = new Dictionary<BirLocalBinding, TypeNode>();
         if (BirGraphStaticType.Surface((IBirExpression)stamp, empty) != text
             || BirGraphStaticType.Surface((IBirExpression)(stamp with { Sty = default }), empty) != integer
             || BirGraphStaticType.Surface((IBirExpression)(stamp with { Sty = default, Ret = default }), empty) != variable)
             throw new InvalidOperationException("Owning source type facts changed result-stamp precedence");
-        var scope = new Dictionary<string, TypeNode>(StringComparer.Ordinal) {
-            ["array"] = new TypeNode.Array(variable), ["outer"] = text,
+        var array = new BirLocalBinding();
+        var outer = new BirLocalBinding();
+        var blockLocal = new BirVariable { Name = "inner", Type = variable };
+        var scope = new Dictionary<BirLocalBinding, TypeNode> {
+            [array] = new TypeNode.Array(variable), [outer] = text,
         };
         foreach (var (node, expectedType) in new (BirGraphValue, TypeNode)[] {
             (new BirConditional { Then = new BirThrowExpression(), Else = new BirConstant { Type = integer } }, integer),
-            (new BirValueBlock { Stmts = new IBirStatement[] { new BirVariable { Name = "inner", Type = variable } },
-                Result = new BirLocal { Name = "inner" } }, variable),
-            (new BirValueBlock { Result = new BirLocal { Name = "outer" } }, text),
-            (new BirArrayGet { Array = new BirLocal { Name = "array" } }, variable),
+            (new BirValueBlock { Stmts = new IBirStatement[] { blockLocal }, Result = new BirLocal { Binding = blockLocal.Binding } }, variable),
+            (new BirValueBlock { Result = new BirLocal { Binding = outer } }, text),
+            (new BirArrayGet { Array = new BirLocal { Binding = array } }, variable),
             (new BirArrayGet { Array = new BirConstant { Type = new TypeNode.Fqn("kotlin.IntArray") } }, integer),
             (new BirNewArray { Elem = variable }, new TypeNode.Fqn("kotlin.Array", new[] { variable })),
             (new BirNewArrayInit { Elem = variable }, new TypeNode.Fqn("kotlin.Array", new[] { variable })),
@@ -139,12 +151,11 @@ static class SourceOwnerClosureTests
             (new BirEnumValues { Type = variable }, new TypeNode.Fqn("kotlin.Array", new[] { variable })),
             (new BirNewClosure { ClosureType = new TypeNode.Fqn("CapturedValue", new[] { integer }) }, new TypeNode.Fqn("CapturedValue")),
             (new BirNullableWrap { Elem = variable }, new TypeNode.Nullable(variable)),
-            (new BirCast { Type = integer, E = new BirLocal { Name = "outer" } }, integer),
+            (new BirCast { Type = integer, E = new BirLocal { Binding = outer } }, integer),
             (new BirDelegateInvoke { FuncType = new TypeNode.Fn(false, variable, Array.Empty<TypeNode>()) }, variable),
         })
-            if (BirGraphStaticType.Surface(node, scope) != expectedType
-                || StaticType.Surface(node.ToDom(), BirScope.FromVars(scope)) != expectedType)
-                throw new InvalidOperationException("Owning structural type facts diverged for " + node.GetType().Name);
+            if (BirGraphStaticType.Surface(node, scope) != expectedType)
+                throw new InvalidOperationException("Owning structural type changed for " + node.GetType().Name);
         Console.WriteLine("[owning source owner closure] self-test OK (frames, source ownership, scoped suspension, ambiguity, cycles, erased proofs, stamps)");
     }
 }

@@ -34,7 +34,7 @@ static partial class FBoundStarProjectionErasure
         var alias = Generic("SourceAlias");
         alias.Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("kotlin.clr.ClrTypeAlias"),
             Args = new IBirAttributeValue[] { new BirConstant { Value = new BirLiteral.TextLiteral("System.Collections.Generic.IReadOnlyList`1") } } } };
-        var local = new BirLocal { Name = "value", Sty = exact };
+        var local = new BirLocal { Binding = new BirLocalBinding(), Sty = exact };
         var exactCast = new BirCast { Type = exact, _physicalDeclarationSignature = true, E = OptionalField<IBirExpression>.Of(local) };
         var physicalCall = new BirCallInstance { _physicalDeclarationSignature = true,
             Sig = new[] { exact }, CalleeParams = new[] { exact }, Ret = exact, DynRet = exact, Sty = exact,

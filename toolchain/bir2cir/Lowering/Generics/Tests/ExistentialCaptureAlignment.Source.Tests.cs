@@ -62,9 +62,10 @@ static partial class ExistentialCaptureAlignment
         raw.Fields.Value[0].KotlinType = OptionalField<TypeNode>.Null;
         var preserved = new TypeNode.Tv("type", 0);
         raw.Ctors.Value[0].Params.Value[0].KotlinType = preserved;
-        var local = new BirLocal { Name = "physical", Sty = logical };
+        var physical = new BirVariable { Name = "physical", Type = new TypeNode.Fqn("object"), Init = new BirConstant { Type = new TypeNode.Fqn("object") } };
+        var local = new BirLocal { Binding = physical.Binding, Sty = logical };
         var block = new BirValueBlock { Type = logical, Sty = logical, Stmts = new IBirStatement[] {
-            new BirVariable { Name = "physical", Type = new TypeNode.Fqn("object"), Init = new BirConstant { Type = new TypeNode.Fqn("object") } },
+            physical,
         }, Result = local };
         var branch = new BirConditional { Type = logical,
             Cond = new BirConstant { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(true) },
@@ -88,18 +89,20 @@ static partial class ExistentialCaptureAlignment
             "last-writer selection, stale wrapper types, first-writer source facts or shared capture index were lost");
 
         var explicitValue = new BirCast { Type = carrier, E = new BirConstant { Type = logical } };
-        var explicitCapture = new BirCaptureDescriptor { Name = "item", Type = logical };
-        var rawCapture = new BirCaptureDescriptor { Name = "rawInner", Type = variable, KotlinType = OptionalField<TypeNode>.Null };
-        var outerRaw = new BirLocal { Name = "raw" };
-        var nestedValue = new BirLocal { Name = "parameter" };
-        var nested = new BirNewSuspendLambda { Captures = new[] { new BirCaptureDescriptor { Name = "item", Type = logical } },
+        var explicitCapture = new BirCaptureDescriptor { Name = "item", Binding = new BirLocalBinding(), Type = logical };
+        var rawCapture = new BirCaptureDescriptor { Name = "rawInner", Binding = new BirLocalBinding(), Type = variable, KotlinType = OptionalField<TypeNode>.Null };
+        var rawParameter = new BirParameter { Name = "raw", Type = new TypeNode.Fqn("object") };
+        var innerParameter = new BirLambdaParameter { Name = "parameter", Type = carrier };
+        var outerRaw = new BirLocal { Binding = rawParameter.Binding };
+        var nestedValue = new BirLocal { Binding = innerParameter.Binding };
+        var nested = new BirNewSuspendLambda { Captures = new[] { new BirCaptureDescriptor { Name = "item", Binding = new BirLocalBinding(), Type = logical } },
             CapValues = new IBirExpression[] { nestedValue }, Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>() };
         var suspend = new BirNewSuspendLambda { Captures = new[] { explicitCapture, rawCapture },
             CapValues = new IBirExpression[] { explicitValue, outerRaw },
-            Params = new[] { new BirLambdaParameter { Name = "parameter", Type = carrier } },
+            Params = new[] { innerParameter },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = new IBirStatement[] { Statement(nested) } };
         var suspendFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "suspendOwner", Ret = unit,
-            Params = new[] { new BirParameter { Name = "raw", Type = new TypeNode.Fqn("object") } },
+            Params = new[] { rawParameter },
             Body = new IBirStatement[] { Statement(suspend) } } } };
         ApplyAll(new[] { suspendFile }, owners, refs);
         Require(explicitCapture.Type.Value == carrier && rawCapture.Type.Value == new TypeNode.Fqn("object")

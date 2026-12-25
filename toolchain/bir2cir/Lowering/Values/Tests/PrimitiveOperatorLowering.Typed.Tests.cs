@@ -8,18 +8,18 @@ static partial class PrimitiveOperatorLowering
 {
     internal static void TypedSelfTest()
     {
-        var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+        var locals = new Dictionary<BirLocalBinding, TypeNode>();
         BirIrOperation Intrinsic(string name, IBirExpression left, IBirExpression right) => new() {
             Op = name, Args = new[] { left, right },
         };
-        BirLocal Local(string name, TypeNode type) => new() { Name = name, Sty = type };
+        BirLocal Local(TypeNode type) => new() { Binding = new BirLocalBinding(), Sty = type };
         foreach (var owner in new[] { "kotlin.Int", "kotlin.Long", "kotlin.UInt", "kotlin.ULong" })
         foreach (var member in owner is "kotlin.UInt" or "kotlin.ULong"
                      ? new[] { "shl", "shr" } : new[] { "shl", "shr", "ushr" })
         {
             var distance = new BirCallStatic { Method = "distance", Args = Array.Empty<IBirExpression>() };
             var call = new BirPrimitiveOperation {
-                OwnerType = new TypeNode.Fqn(owner), Op = member, Recv = new BirLocal { Name = "value" },
+                OwnerType = new TypeNode.Fqn(owner), Op = member, Recv = new BirLocal { Binding = new BirLocalBinding() },
                 Args = new IBirExpression[] { distance },
             };
             var before = call.DeepClone();
@@ -43,16 +43,17 @@ static partial class PrimitiveOperatorLowering
         var integer = new TypeNode.Fqn("kotlin.Int");
         var floating = new TypeNode.Fqn("kotlin.Double");
         var plus = new BirCallInstance {
-            Target = BirInstanceTarget.Lowered(integer), Method = "plus", Recv = Local("x", integer),
+            Target = BirInstanceTarget.Lowered(integer), Method = "plus", Recv = Local(integer),
             Args = new IBirExpression[] { Integer(1) }, Sig = new TypeNode[] { integer },
         };
         var text = new TypeNode.Fqn("kotlin.String");
-        var concat = plus with { Target = BirInstanceTarget.Kotlin(text, "string-plus"), Recv = Local("s", text),
+        var concat = plus with { Target = BirInstanceTarget.Kotlin(text, "string-plus"), Recv = Local(text),
             Sig = new TypeNode[] { new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } };
         bool Selected(string id, string owner, string name, int parameters, bool isStatic) =>
             id == "string-plus" && owner == text.Name && name == "plus" && parameters == 1 && !isStatic;
         if (TypedOperator(concat, locals, Selected) is not BirConcat {
-                Parts.Value: [BirLocal { Name.Value: "s" }, BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }] }
+                Parts.Value: [BirLocal concatInput, BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } }] }
+            || concatInput.Binding.Value != ((BirLocal)concat.Recv.Value).Binding.Value
             || TypedOperator(concat with { Target = concat.Target.WithDeclarationId("other") }, locals, Selected) != null
             || TypedOperator(concat with { Target = concat.Target.WithOwnerType(text with { KotlinAssembly = "Other" }) }, locals, Selected) != null)
             throw new InvalidOperationException("Primitive operation selection ignored the declaration or its scope");
@@ -70,14 +71,21 @@ static partial class PrimitiveOperatorLowering
         {
             var before = call.DeepClone();
             var actual = (BirGraphValue)TypedOperator(call, locals);
-            if (actual == null || !expected(actual) || !call.StructurallyEquals(before))
+            if (actual == null || !expected(actual) || !call.StructurallyEquals(before)
+                || !LocalUses(actual).SequenceEqual(LocalUses(call)))
                 throw new InvalidOperationException("Typed primitive recognition changed " + context);
         }
-        Check(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Op = "unaryMinus", Recv = new BirLocal { Name = "byte" }, Ret = integer },
-            node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirUnaryOperation { Op.Value: "-", E.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal { Name.Value: "byte" } } } },
+        static IEnumerable<BirLocalBinding> LocalUses(BirGraphValue node)
+        {
+            var uses = new List<BirLocalBinding>();
+            node.Visit(value => { if (value is BirLocal local) uses.Add(local.Binding.Value); });
+            return uses;
+        }
+        Check(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Op = "unaryMinus", Recv = new BirLocal { Binding = new BirLocalBinding() }, Ret = integer },
+            node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirUnaryOperation { Op.Value: "-", E.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal } } },
             "narrow unary return conversion");
-        Check(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Op = "inc", Recv = new BirLocal { Name = "byte" }, Ret = new TypeNode.Fqn("kotlin.Byte") },
-            node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirBinaryOperation { Op.Value: "+", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal { Name.Value: "byte" } },
+        Check(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Byte"), Op = "inc", Recv = new BirLocal { Binding = new BirLocalBinding() }, Ret = new TypeNode.Fqn("kotlin.Byte") },
+            node => node is BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirBinaryOperation { Op.Value: "+", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Byte" }, E.Value: BirLocal },
                 Rhs.Value: BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 1 } } } }, "narrow increment conversion");
         foreach (var (owner, argument, result) in new[] {
             ("kotlin.Int", "kotlin.Long", "kotlin.Long"), ("kotlin.Long", "kotlin.Int", "kotlin.Long"),
@@ -87,34 +95,34 @@ static partial class PrimitiveOperatorLowering
         })
         {
             TypeNode receiver = new TypeNode.Fqn(owner), parameter = new TypeNode.Fqn(argument), declared = new TypeNode.Fqn(result);
-            var sum = new BirPrimitiveOperation { OwnerType = receiver, Op = "plus", Recv = Local("left", receiver),
-                Args = new IBirExpression[] { Local("right", parameter) }, Sig = new[] { parameter }, Ret = declared };
+            var sum = new BirPrimitiveOperation { OwnerType = receiver, Op = "plus", Recv = Local(receiver),
+                Args = new IBirExpression[] { Local(parameter) }, Sig = new[] { parameter }, Ret = declared };
             Check(sum, node => BirGraphStaticType.Surface(node, locals) == declared, $"the result type of {owner} + {argument}");
             if (result is "kotlin.UInt" or "kotlin.ULong") continue; // unsigned values compare through their own members
-            Check(Intrinsic("less", (IBirExpression)TypedOperator(sum, locals), Local("other", declared)),
+            Check(Intrinsic("less", (IBirExpression)TypedOperator(sum, locals), Local(declared)),
                 node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirCast cast } && cast.Type.Value == declared,
                 $"the comparison of {owner} + {argument}");
         }
-        Check(Intrinsic("less", Local("nullable", new TypeNode.Nullable(integer)), Integer(1)),
-            node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirNullableValue { Elem.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal { Name.Value: "nullable" } } },
+        Check(Intrinsic("less", Local(new TypeNode.Nullable(integer)), Integer(1)),
+            node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirNullableValue { Elem.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal } },
             "nullable comparison operand");
-        Check(Intrinsic("less", Cast(integer, Local("boxed", new TypeNode.Fqn("kotlin.Any"))), Integer(1)),
-            node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal { Name.Value: "boxed" } } },
+        Check(Intrinsic("less", Cast(integer, Local(new TypeNode.Fqn("kotlin.Any"))), Integer(1)),
+            node => node is BirBinaryOperation { Op.Value: "<", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal } },
             "boxed comparison operand");
-        Check(Intrinsic("EQEQ", Local("left", integer), Local("right", integer)),
-            node => node is BirBinaryOperation { Op.Value: "==", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal { Name.Value: "left" } },
-                Rhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal { Name.Value: "right" } } }, "primitive equality boundaries");
-        Check(Intrinsic("EQEQ", Local("left", floating), Local("right", floating)),
-            node => node is BirCallStatic { Method.Value: "clrDoubleEquals", Args.Value: [BirLocal { Name.Value: "left" }, BirLocal { Name.Value: "right" }] }, "floating structural equality");
-        Check(Intrinsic("EQEQ", Local("left", new TypeNode.Fqn("kotlin.Any")), Local("right", integer)),
-            node => node is BirCallStatic { Method.Value: "kotlinEquals", Args.Value: [BirLocal { Name.Value: "left" }, BirLocal { Name.Value: "right" }] }, "null-safe object equality");
-        Check(Intrinsic("ieee754equals", Local("left", floating), Local("right", floating)),
-            node => node is BirBinaryOperation { Op.Value: "==", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Double" }, E.Value: BirLocal { Name.Value: "left" } }, Rhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Double" }, E.Value: BirLocal { Name.Value: "right" } } }, "direct IEEE equality");
+        Check(Intrinsic("EQEQ", Local(integer), Local(integer)),
+            node => node is BirBinaryOperation { Op.Value: "==", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal },
+                Rhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" }, E.Value: BirLocal } }, "primitive equality boundaries");
+        Check(Intrinsic("EQEQ", Local(floating), Local(floating)),
+            node => node is BirCallStatic { Method.Value: "clrDoubleEquals", Args.Value: [BirLocal, BirLocal] }, "floating structural equality");
+        Check(Intrinsic("EQEQ", Local(new TypeNode.Fqn("kotlin.Any")), Local(integer)),
+            node => node is BirCallStatic { Method.Value: "kotlinEquals", Args.Value: [BirLocal, BirLocal] }, "null-safe object equality");
+        Check(Intrinsic("ieee754equals", Local(floating), Local(floating)),
+            node => node is BirBinaryOperation { Op.Value: "==", Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Double" }, E.Value: BirLocal }, Rhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Double" }, E.Value: BirLocal } }, "direct IEEE equality");
         foreach (var right in new TypeNode[] { new TypeNode.Tv("method", 0), new TypeNode.Tv("method", 1),
                      new TypeNode.Tv("type", 0), new TypeNode.Nullable(new TypeNode.Tv("method", 0)) })
         {
             var left = new BirCallStatic { Method = "value", Sty = new TypeNode.Tv("method", 0), Ret = new TypeNode.Fqn("object") };
-            var identity = Intrinsic("EQEQEQ", left, Local("other", right));
+            var identity = Intrinsic("EQEQEQ", left, Local(right));
             if (TypedOperator(identity, locals) is not BirBinaryOperation { Op.Value: "===" } lowered
                 || !((BirGraphValue)lowered.Lhs.Value).StructurallyEquals(left)
                 || !((BirGraphValue)lowered.Rhs.Value).StructurallyEquals((BirGraphValue)identity.Args.Value[1])
@@ -147,14 +155,15 @@ static partial class PrimitiveOperatorLowering
                 throw new InvalidOperationException("Typed float equality duplicated an operand or confused IEEE and total order");
         }
         var sourceType = new TypeNode.Fqn("kotlin.Int");
-        var castOperand = new BirCast { Type = sourceType, E = new BirLocal { Name = "boxed", Sty = new TypeNode.Fqn("kotlin.Any") } };
-        if (TypedOperator(Intrinsic("EQEQ", castOperand, Local("number", sourceType)), locals)
+        var castOperand = new BirCast { Type = sourceType, E = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("kotlin.Any") } };
+        if (TypedOperator(Intrinsic("EQEQ", castOperand, Local(sourceType)), locals)
             is not BirBinaryOperation { Lhs.Value: BirCast { Type.Value: TypeNode.Fqn { Name: "kotlin.Int" } } })
             throw new InvalidOperationException("Typed primitive equality ignored the cast's source-surface type");
 
+        var number = new BirVariable { Name = "number", Type = sourceType, Init = Integer(1) };
         var body = new BirBlock { Body = new IBirStatement[] {
-            new BirVariable { Name = "number", Type = sourceType, Init = Integer(1) },
-            new BirExpressionStatement { Expr = Intrinsic("EQEQ", new BirLocal { Name = "number" }, Integer(1)) },
+            number,
+            new BirExpressionStatement { Expr = Intrinsic("EQEQ", new BirLocal { Binding = number.Binding }, Integer(1)) },
         } };
         var rewritten = (BirBlock)Apply(body, selectsStdlib: null, refs: null);
         if (((BirExpressionStatement)rewritten.Body.Value[1]).Expr.Value is not BirBinaryOperation { Op.Value: "==" })

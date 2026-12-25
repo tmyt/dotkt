@@ -9,41 +9,46 @@ static partial class ErasedElementValues
         static void Require(bool condition, string reason)
         { if (!condition) throw new InvalidOperationException("Owning element values: " + reason); }
         var variable = new TypeNode.Tv("method", 0);
-        BirLocal Local(string name) => new() { Name = name, Sty = variable };
-        BirArrayGet Read() => new() { Array = new BirLocal { Name = "xs" },
+        BirLocal Local(OptionalField<BirLocalBinding> binding) => new() { Binding = binding, Sty = variable };
+        var xs = new BirParameter { Name = "xs", Type = new TypeNode.Array(variable) };
+        BirArrayGet Read() => new() { Array = new BirLocal { Binding = xs.Binding },
             Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) } };
         var read = Read();
         var value = new BirVariable { Name = "value", Type = variable, Init = read };
-        var alias = new BirVariable { Name = "alias", Type = variable, Init = Local("value") };
-        var cast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Local("alias"), Sty = variable };
-        var bodyRead = Local("item");
-        var loop = new BirForArray { Var = "item", Elem = variable, Array = new BirLocal { Name = "xs" },
-            Body = new IBirStatement[] { new BirVariable { Name = "iteration", Type = variable, Init = bodyRead } } };
-        var outside = new BirLocal { Name = "item", Sty = new TypeNode.Fqn("kotlin.String") };
+        var alias = new BirVariable { Name = "alias", Type = variable, Init = Local(value.Binding) };
+        var cast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Local(alias.Binding), Sty = variable };
+        var loop = new BirForArray { Var = "item", Elem = variable, Array = new BirLocal { Binding = xs.Binding } };
+        var bodyRead = Local(loop.Binding);
+        loop.Body = new IBirStatement[] { new BirVariable { Name = "iteration", Type = variable, Init = bodyRead } };
+        var text = new TypeNode.Fqn("kotlin.String");
+        var outsideItem = new BirVariable { Name = "item", Type = text,
+            Init = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("outer") } };
+        var outside = new BirLocal { Binding = outsideItem.Binding, Sty = text };
         var addressed = new BirVariable { Name = "addressed", Type = variable, Init = Read() };
         var addressRead = Read() with { Elem = variable };
         var native = new BirCallStatic { Method = "native", Sig = new TypeNode[] {
                 new TypeNode.ByRef(variable), new TypeNode.ByRef(variable) },
-            Args = new IBirExpression[] { new BirByRefOf { Inner = Local("addressed") }, addressRead } };
+            Args = new IBirExpression[] { new BirByRefOf { Inner = Local(addressed.Binding) }, addressRead } };
         var innerVariable = new TypeNode.Tv("method", 2);
-        var innerRead = new BirArrayGet { Array = new BirLocal { Name = "inner", Sty = new TypeNode.Array(innerVariable) },
+        var innerRead = new BirArrayGet { Array = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(innerVariable) },
             Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) } };
         var suspension = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
             // This unbound donor body owns method TVs independently of the caller.
             TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" },
                 new BirTypeParameter { Name = "C" } },
             Body = new IBirStatement[] { new BirVariable { Name = "own", Type = innerVariable, Init = innerRead } },
-            CapValues = new IBirExpression[] { Local("alias") } };
-        var objectRead = new BirLocal { Name = "ordinaryObject", Sty = ObjectType };
+            Captures = new[] { new BirCaptureDescriptor { Binding = new BirLocalBinding(), Type = variable } },
+            CapValues = new IBirExpression[] { Local(alias.Binding) } };
+        var ordinaryObject = new BirVariable { Name = "ordinaryObject", Type = ObjectType, Init = Local(alias.Binding) };
+        var objectRead = new BirLocal { Binding = ordinaryObject.Binding, Sty = ObjectType };
         var method = new BirFunctionDeclaration { Name = "consume", Ret = ObjectType,
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] {
                 new TypeNode.Fqn("Contract"), new TypeNode.Fqn("Bound") } } },
-            Params = new[] { new BirParameter { Name = "xs", Type = new TypeNode.Array(variable) } },
+            Params = new[] { xs },
             Body = new IBirStatement[] { value, alias, addressed, new BirExpressionStatement { Expr = native },
-                new BirVariable { Name = "item", Type = new TypeNode.Fqn("kotlin.String"),
-                    Init = new BirConstant { Type = new TypeNode.Fqn("kotlin.String"), Value = new BirLiteral.TextLiteral("outer") } },
+                outsideItem,
                 loop, new BirExpressionStatement { Expr = outside }, new BirExpressionStatement { Expr = cast },
-                new BirVariable { Name = "ordinaryObject", Type = ObjectType, Init = Local("alias") },
+                ordinaryObject,
                 new BirExpressionStatement { Expr = objectRead },
                 new BirExpressionStatement { Expr = suspension } } };
         var root = new BirFileDeclaration { Methods = new[] { method } };
@@ -76,10 +81,11 @@ static partial class ErasedElementValues
             "carrier handoff cleanup changed physical values, parameters or owning body storage");
 
         var ownerVariable = new TypeNode.Tv("type", 0);
-        var delegation = new BirArrayGet { Array = new BirLocal { Name = "values" },
+        var values = new BirParameter { Name = "values", Type = new TypeNode.Array(ownerVariable) };
+        var delegation = new BirArrayGet { Array = new BirLocal { Binding = values.Binding },
             Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) } };
         var constructor = new BirConstructor {
-            Params = new[] { new BirParameter { Name = "values", Type = new TypeNode.Array(ownerVariable) } },
+            Params = new[] { values },
             BaseArgs = new IBirExpression[] { delegation }, Body = Array.Empty<IBirStatement>() };
         var constructed = new BirClassDefinition { Name = "Derived", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ctors = new[] { constructor } };
@@ -136,7 +142,7 @@ static partial class ErasedElementValues
                 && binding.Select(overridden with { Target = overridden.Target.WithOverrides(new[] { edge with { DeclarationId = "different-declaration" } }) }) == null,
                 "iterator binding lost the selected override lineage");
             var local = new BirVariable { Name = "value", Type = variable, Init = iterator };
-            var iteratorAlias = new BirVariable { Name = "alias", Type = variable, Init = Local("value") };
+            var iteratorAlias = new BirVariable { Name = "alias", Type = variable, Init = Local(local.Binding) };
             var captureReceiver = (BirCallStatic)receiver.DeepClone();
             var captureRead = (BirCallInstance)iterator.DeepClone();
             captureRead.Recv = captureReceiver;
@@ -154,7 +160,7 @@ static partial class ErasedElementValues
                 && block.Result.Value is BirConditional { Else.Value: BirCallInstance direct, Then.Value: BirCallInstance erased }
                 && direct.DeclarationId.Value == "iterator-" + direction && direct.Sty.Value == ObjectType
                 && direct.ErasedValueVariableFact.Value == variable && !block.ErasedValueVariableFact.IsPresent
-                && direct.Recv.Value is BirLocal use && use.Name.Value == temporary.Name.Value
+                && direct.Recv.Value is BirLocal use && use.Binding.Value == temporary.Binding.Value
                 && erased.Method.Value == (direction == "previous" ? "dotktPreviousValue" : "dotktNextValue")
                 && erased.DeclarationId.Value == "runtime-" + erased.Method.Value
                 && ((BirIsInstance)((BirConditional)block.Result.Value).Cond.Value).Type.Value == erased.OwnerType.Value,
@@ -181,11 +187,14 @@ static partial class ErasedElementValues
         var variable = new TypeNode.Tv("method", 2);
         var source = new TypeNode.Fqn("Carrier", new TypeNode[] { new TypeNode.Nullable(new TypeNode.Tv("method", 1)) });
         var physical = new TypeNode.Fqn("Carrier", new TypeNode[] { new TypeNode.Tv("method", 3) });
-        BirFunctionDeclaration Method(TypeNode.Tv element) => new() { Name = "consume", Ret = ObjectType,
-            Params = new[] { new BirParameter { Name = "xs", Type = new TypeNode.Array(element) } },
-            Body = new IBirStatement[] { new BirReturn { Value = new BirCast { Type = element,
-                ReifiedTypeOperand = false, E = new BirArrayGet { Array = new BirLocal { Name = "xs" },
-                    Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) } } } } } };
+        BirFunctionDeclaration Method(TypeNode.Tv element)
+        {
+            var xs = new BirParameter { Name = "xs", Type = new TypeNode.Array(element) };
+            return new() { Name = "consume", Ret = ObjectType, Params = new[] { xs },
+                Body = new IBirStatement[] { new BirReturn { Value = new BirCast { Type = element,
+                    ReifiedTypeOperand = false, E = new BirArrayGet { Array = new BirLocal { Binding = xs.Binding },
+                        Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(0) } } } } } };
+        }
         var method = Method(variable);
         method.TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" },
             new BirTypeParameter { Name = "T", Constraints = new[] { physical } }, new BirTypeParameter { Name = "$nullable1" } };
@@ -196,7 +205,7 @@ static partial class ErasedElementValues
         var nested = Method(new TypeNode.Tv("method", 0));
         nested.TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new[] { nestedPhysical } } };
         nested.MethodTypeParameterBoundsPre = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> { [0] = new[] { nestedSource } });
-        var physicalOnly = (BirFunctionDeclaration)nested.DeepClone();
+        var physicalOnly = ExecutableLocalBindings.Instantiate(nested);
         physicalOnly.MethodTypeParameterBoundsPre = default;
         var owner = new BirClassDefinition { Name = "Nested", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "Outer" }, new BirTypeParameter { Name = "$nullableOuter" },

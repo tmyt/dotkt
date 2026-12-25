@@ -1853,13 +1853,14 @@ static partial class TypedPhysicalValueCoercion
         var pointerIndex = new Index(Array.Empty<BirFileDeclaration>(), () => null) {
             References = pointerRefs,
         };
-        var pointerScope = new Scope(locals: new Dictionary<string, TypeNode> {
-            ["pointer"] = new TypeNode.FnPtr(0, 0, 0, new TypeNode.Fqn("System.Int32"), Array.Empty<TypeNode>()),
+        var pointer = new BirLocalBinding();
+        var pointerScope = new Scope(locals: new Dictionary<BirLocalBinding, TypeNode> {
+            [pointer] = new TypeNode.FnPtr(0, 0, 0, new TypeNode.Fqn("System.Int32"), Array.Empty<TypeNode>()),
         });
         foreach (var safe in new[] { false, true })
         {
             try {
-                NativeCollectionView(new BirLocal { Name = "pointer" }, new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList",
+                NativeCollectionView(new BirLocal { Binding = pointer }, new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList",
                     new TypeNode[] { new TypeNode.Fqn("System.Int32") }), pointerScope, pointerIndex, safe);
             }
             catch (InvalidOperationException error) when (error.Message.Contains("native function-pointer value requires its exact signature", StringComparison.Ordinal)) { continue; }
@@ -1874,37 +1875,41 @@ static partial class TypedPhysicalValueCoercion
         var text = new TypeNode.Fqn("System.String");
         var target = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList", new TypeNode[] { text });
         var source = new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text });
-        var value = new BirLocal { Name = "items" };
+        var items = new BirParameter { Name = "items", Type = source };
+        var value = new BirLocal { Binding = items.Binding };
         var branch = new BirConditional { Cond = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"),
             Value = new BirLiteral.BooleanLiteral(true) }, Then = value,
-            Else = new BirLocal { Name = "items" } };
-        var view = new BirFunctionDeclaration { Name = "view", Params = new[] { new BirParameter { Name = "items", Type = source } },
+            Else = new BirLocal { Binding = items.Binding } };
+        var view = new BirFunctionDeclaration { Name = "view", Params = new[] { items },
             Ret = target, Body = new IBirStatement[] { new BirReturn { Value = branch } } };
         var physical = new BirNativeStatic { Type = new TypeNode.Fqn("Probe.Native"), Method = "Read", Args = Array.Empty<IBirExpression>(),
             Ret = integer, MemberRef = new BirMemberReference { Kind = "method", DeclaringType = new TypeNode.Fqn("Probe.Native"),
                 ReturnType = Object, ParameterTypes = Array.Empty<TypeNode>() } };
         var read = new BirFunctionDeclaration { Name = "read", Params = Array.Empty<BirParameter>(), Ret = integer,
             Body = new IBirStatement[] { new BirReturn { Value = physical } } };
+        var mutableSlot = new BirParameter { Name = "slot", Type = Object };
         var mutation = new BirNativeStatic { Type = new TypeNode.Fqn("Probe.Native"), Method = "Mutate",
             MemberRef = new BirMemberReference { Kind = "method", DeclaringType = new TypeNode.Fqn("Probe.Native"),
                 ReturnType = Void, ParameterTypes = new TypeNode[] { new TypeNode.ByRef(text) } },
-            Args = new IBirExpression[] { new BirByRefOf { Inner = new BirLocal { Name = "slot" } } }, Ret = Void };
-        var native = new BirFunctionDeclaration { Name = "native", Params = new[] { new BirParameter { Name = "slot", Type = Object } },
+            Args = new IBirExpression[] { new BirByRefOf { Inner = new BirLocal { Binding = mutableSlot.Binding } } }, Ret = Void };
+        var native = new BirFunctionDeclaration { Name = "native", Params = new[] { mutableSlot },
             Ret = Void, Body = new IBirStatement[] { new BirExpressionStatement { Expr = mutation } } };
         var delegateReceivers = new List<(BirGraphValue Delegate, BirLocal Original, TypeNode Target)>();
         var methods = new List<BirFunctionDeclaration> { view, read, native };
+        var storedPointer = new BirParameter { Name = "storage", Type = new TypeNode.ByRef(Object) };
         var lateinit = new BirLateinitGet { Name = "late", Sty = text,
-            Value = new BirByRefLoad { Ptr = new BirLocal { Name = "storage" }, Elem = Object } };
+            Value = new BirByRefLoad { Ptr = new BirLocal { Binding = storedPointer.Binding }, Elem = Object } };
         var returnLateinit = new BirReturn { Value = lateinit };
         methods.Add(new BirFunctionDeclaration { Name = "readLateinit", Ret = text,
-            Params = new[] { new BirParameter { Name = "storage", Type = new TypeNode.ByRef(Object) } },
+            Params = new[] { storedPointer },
             Body = new IBirStatement[] { returnLateinit } });
         foreach (var nativeDelegate in new[] { false, true })
         foreach (var (receiverType, declaringType) in new[] {
             (Object, (TypeNode)new TypeNode.Fqn("Probe.Receiver")), (source, (TypeNode)target),
         })
         {
-            var receiver = new BirLocal { Name = "receiver" };
+            var receiverParameter = new BirParameter { Name = "receiver", Type = receiverType };
+            var receiver = new BirLocal { Binding = receiverParameter.Binding };
             var member = new BirMemberReference { Kind = "method", Assembly = "Probe",
                 DeclaringType = declaringType, Name = "Target", GenericArity = 0,
                 CallingConvention = "instance", ParameterTypes = Array.Empty<TypeNode>(), ReturnType = Void };
@@ -1915,7 +1920,7 @@ static partial class TypedPhysicalValueCoercion
                 : new BirNewBoundDelegate { OwnerType = declaringType, FuncType = functionType,
                     Recv = receiver, MemberRef = member, Method = "Target" };
             methods.Add(new BirFunctionDeclaration { Name = "boundReceiver" + methods.Count,
-                Params = new[] { new BirParameter { Name = "receiver", Type = receiverType } }, Ret = Void,
+                Params = new[] { receiverParameter }, Ret = Void,
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = Field(bound) } } });
             delegateReceivers.Add((Graph(bound), receiver, ((TypeNode.Fqn)declaringType) with { Assembly = "Probe" }));
         }
@@ -1935,17 +1940,18 @@ static partial class TypedPhysicalValueCoercion
         if (native.Body.Value[0] is not BirVariable { Type.HasValue: true } slot || slot.Type.Value != text
             || native.Params.Value[0].Type.Value != Object
             || mutation.Args.Value[0] is not BirByRefOf { Inner.HasValue: true } address
-            || address.Inner.Value is not BirLocal local || local.Name.OrDefault() != slot.Name.OrDefault())
+            || address.Inner.Value is not BirLocal local || local.Binding.Value != slot.Binding.Value)
             throw new InvalidOperationException("Owning managed-reference argument lost its exact shared storage");
         var open = new TypeNode.Tv("type", 0);
         var call = new BirNativeStatic { Type = new TypeNode.Fqn("Probe.Owner", new TypeNode[] { text }),
             MemberRef = new BirMemberReference { DeclaringType = new TypeNode.Fqn("Probe.Owner", new TypeNode[] { text }),
                 ReturnType = new TypeNode.ByRef(open), ParameterTypes = Array.Empty<TypeNode>() } };
         var oracle = ResultTypeOracle(new[] { root });
-        var erasedAddress = new BirByRefOf { Inner = new BirLocal { Name = "erased", Sty = new TypeNode.Nullable(integer) } };
-        if (oracle(erasedAddress, new Dictionary<string, TypeNode> { ["erased"] = Object }) != new TypeNode.ByRef(Object))
+        var erasedSlot = new BirLocalBinding();
+        var erasedAddress = new BirByRefOf { Inner = new BirLocal { Binding = erasedSlot, Sty = new TypeNode.Nullable(integer) } };
+        if (oracle(erasedAddress, new Dictionary<BirLocalBinding, TypeNode> { [erasedSlot] = Object }) != new TypeNode.ByRef(Object))
             throw new InvalidOperationException("Pointer type ignored its location's actual physical storage frame");
-        if (oracle(call, new Dictionary<string, TypeNode>()) != text)
+        if (oracle(call, new Dictionary<BirLocalBinding, TypeNode>()) != text)
             throw new InvalidOperationException("Owning physical result oracle did not close and copy the exact ref return");
         var namesake = new BirClassDefinition { Name = "System.Object", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } } };
@@ -1969,11 +1975,12 @@ static partial class TypedPhysicalValueCoercion
         var genericSlot = new TypeNode.Tv("method", 0);
         foreach (var erased in new TypeNode[] { Object, source, text, new TypeNode.Array(text) })
         {
-            var input = new BirLocal { Name = "input" };
+            var parameter = new BirParameter { Name = "input", Type = erased };
+            var input = new BirLocal { Binding = parameter.Binding };
             var storage = new BirVariable { Name = "stored", Type = genericSlot, Init = input };
-            var returnedBound = new BirReturn { Value = new BirLocal { Name = "input" } };
+            var returnedBound = new BirReturn { Value = new BirLocal { Binding = parameter.Binding } };
             var method = new BirFunctionDeclaration { Name = "storeBound", Ret = genericSlot,
-                Params = new[] { new BirParameter { Name = "input", Type = erased } },
+                Params = new[] { parameter },
                 Body = new IBirStatement[] { storage, returnedBound } };
             ApplyAll(null, new PhysicalDelegateDeclarations(), null, new[] { new BirFileDeclaration { Methods = new[] { method } } },
                 () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false);
@@ -1985,20 +1992,22 @@ static partial class TypedPhysicalValueCoercion
         }
         var baseType = new TypeNode.Fqn("PhysicalBound");
         var derivedType = new TypeNode.Fqn("PhysicalDerived");
-        var narrowed = new BirVariable { Name = "narrowed", Type = derivedType, Init = new BirLocal { Name = "input" } };
-        var consumeDerived = new BirNativeStatic { Args = new IBirExpression[] { new BirLocal { Name = "input" } },
+        var baseInput = new BirParameter { Name = "input", Type = baseType };
+        var derivedInput = new BirParameter { Name = "input", Type = derivedType };
+        var narrowed = new BirVariable { Name = "narrowed", Type = derivedType, Init = new BirLocal { Binding = baseInput.Binding } };
+        var consumeDerived = new BirNativeStatic { Args = new IBirExpression[] { new BirLocal { Binding = baseInput.Binding } },
             MemberRef = new BirMemberReference { ParameterTypes = new TypeNode[] { derivedType }, ReturnType = Void } };
-        var returnDerived = new BirReturn { Value = new BirLocal { Name = "input" } };
-        var returnBase = new BirReturn { Value = new BirLocal { Name = "input" } };
+        var returnDerived = new BirReturn { Value = new BirLocal { Binding = baseInput.Binding } };
+        var returnBase = new BirReturn { Value = new BirLocal { Binding = derivedInput.Binding } };
         var references = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Name = "PhysicalBound", Kind = "class" },
                 new BirClassDefinition { Name = "PhysicalDerived", Kind = "class", Base = baseType } },
             Methods = new[] {
                 new BirFunctionDeclaration { Name = "narrow", Ret = derivedType,
-                    Params = new[] { new BirParameter { Name = "input", Type = baseType } },
+                    Params = new[] { baseInput },
                     Body = new IBirStatement[] { narrowed, new BirExpressionStatement { Expr = consumeDerived }, returnDerived } },
                 new BirFunctionDeclaration { Name = "widen", Ret = baseType,
-                    Params = new[] { new BirParameter { Name = "input", Type = derivedType } },
+                    Params = new[] { derivedInput },
                     Body = new IBirStatement[] { returnBase } } } };
         ApplyAll(null, new PhysicalDelegateDeclarations(), null, new[] { references }, () => throw new InvalidOperationException("Unexpected Unit conversion"), _ => false);
         if (narrowed.Init.Value is not BirCast { Type.HasValue: true } narrowedValue || narrowedValue.Type.Value != derivedType

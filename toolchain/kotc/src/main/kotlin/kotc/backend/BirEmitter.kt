@@ -1429,8 +1429,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 
 
 	// kotc emits ONLY the faithful op + faithful operand expression nodes — no cast-stripped static-TYPE HINTS
-	// (stripImplicit/stripCast); bir2cir (StaticType / StaticTypeResolver.cs) recovers each operand's static
-	// type STRUCTURALLY off the emitted node + a local/param type environment — the single uniform source for the
+	// (stripImplicit/stripCast); bir2cir recovers each operand's static type structurally from the emitted node
+	// and selected declaration's type — the single uniform source for the
 	// collection/float/toString/nullable Kotlin-semantic recognition (those helpers live in bir2cir).
 
 }

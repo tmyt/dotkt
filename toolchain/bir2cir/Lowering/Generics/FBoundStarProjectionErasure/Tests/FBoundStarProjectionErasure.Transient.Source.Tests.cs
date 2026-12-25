@@ -30,7 +30,7 @@ static partial class FBoundStarProjectionErasure
             new BirFieldDeclaration { Outer = true, _nativeLocation = true },
             new BirRefTypeDeclaration { _nativeLocation = true },
             new BirCaptureDescriptor { Outer = true }, new BirLambdaParameter { Outer = true },
-            new BirInlineCapture { Outer = true }, new BirNullableValue { _physicalDeclarationSignature = true },
+            new BirInlineCapture { Mode = "dispatch", Value = new BirThis() }, new BirNullableValue { _physicalDeclarationSignature = true },
             new BirSetField { Outer = true }, new BirVariable { Outer = true },
             new BirLocal { Outer = true }, new BirThis { Outer = true },
             new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected"),
@@ -63,10 +63,11 @@ static partial class FBoundStarProjectionErasure
             if (after.RootElement.EnumerateObject().Any(property => markers.Contains(property.Name)))
                 throw new InvalidOperationException("A completed carrier transport fact survived on its owning kind");
         }
-        var local = new BirLocal { Name = "same", Outer = true };
+        var same = new BirLocalBinding();
+        var local = new BirLocal { Binding = same, Outer = true };
         var cast = new BirCast { E = local, _exactBridgeCast = true, FunctionValueRestoration = true };
         ConsumeCarrierTransportFacts(cast);
-        if (!ReferenceEquals(cast.E.Value, local) || local.Outer.IsPresent || local.Name.Value != "same"
+        if (!ReferenceEquals(cast.E.Value, local) || local.Outer.IsPresent || local.Binding.Value != same
             || !cast.FunctionValueRestoration.OrDefault()
             || ((BirFunctionDeclaration)values[9]).Name.Value != "retained")
             throw new InvalidOperationException("Transport consumption changed an operand or an unrelated fact");

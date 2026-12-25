@@ -20,28 +20,30 @@ static partial class GenericDowncastRealignment
         var local = new BirVariable { Name = "item", Type = Derived(text), Init = E(cast) };
         var widerCast = (BirCast)cast.DeepClone();
         var wider = new BirVariable { Name = "wide", Type = Face(any), Init = E(widerCast) };
-        var receiver = new BirLocal { Name = "item", Sty = Derived(text) };
+        BirLocal Local() => new() { Binding = local.Binding };
+        var receiver = Local() with { Sty = Derived(text) };
         var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(Derived(text)), Method = "read", Recv = E(receiver) };
         var uninitialized = new BirVariable { Name = "uninitialized", Type = Derived(text) };
         var nullInitializer = new BirVariable { Name = "nullInitializer", Type = Derived(text), Init = OptionalField<IBirExpression>.Null };
         // This owner consumes already-present type/receiver facts; it never
         // completes a missing fact owned by another binding/lowering stage.
-        var missingOwner = new BirCallInstance { Method = "read", Recv = E(new BirLocal { Name = "item" }) };
+        var missingOwner = new BirCallInstance { Method = "read", Recv = E(Local()) };
         var nullOwner = new BirCallInstance { Method = "read", Target = BirInstanceTarget.Lowered(OptionalField<TypeNode>.Null),
-            Recv = E(new BirLocal { Name = "item" }) };
+            Recv = E(Local()) };
         var missingReceiver = new BirCallInstance { Method = "read", Target = BirInstanceTarget.Lowered(Derived(text)) };
         var nullReceiver = new BirCallInstance { Method = "read", Target = BirInstanceTarget.Lowered(Derived(text)), Recv = OptionalField<IBirExpression>.Null };
-        var missingTarget = new BirCast { E = E(new BirLocal { Name = "item" }) };
-        var nullTarget = new BirCast { Type = OptionalField<TypeNode>.Null, E = E(new BirLocal { Name = "item" }) };
-        var shadow = new BirCallInstance { Target = BirInstanceTarget.Lowered(Derived(text)), Method = "read", Recv = E(new BirLocal { Name = "item" }) };
+        var missingTarget = new BirCast { E = E(Local()) };
+        var nullTarget = new BirCast { Type = OptionalField<TypeNode>.Null, E = E(Local()) };
+        var otherItem = new BirParameter { Name = "item", Type = Derived(text) };
+        var shadow = new BirCallInstance { Target = BirInstanceTarget.Lowered(Derived(text)), Method = "read",
+            Recv = E(new BirLocal { Binding = otherItem.Binding }) };
         var method = new BirFunctionDeclaration { Name = "use", Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] { uninitialized, nullInitializer, local, wider, new BirExpressionStatement { Expr = E(call) },
                 new BirExpressionStatement { Expr = E(missingOwner) }, new BirExpressionStatement { Expr = E(nullOwner) },
                 new BirExpressionStatement { Expr = E(missingReceiver) }, new BirExpressionStatement { Expr = E(nullReceiver) },
                 new BirVariable { Name = "missingTarget", Type = Derived(text), Init = E(missingTarget) },
                 new BirVariable { Name = "nullTarget", Type = Derived(text), Init = E(nullTarget) } }, InlineBir = new byte[] { 0x80 } };
-        var sibling = new BirFunctionDeclaration { Name = "sibling", Params = new[] {
-            new BirParameter { Name = "item", Type = Derived(text) } }, Body = new IBirStatement[] {
+        var sibling = new BirFunctionDeclaration { Name = "sibling", Params = new[] { otherItem }, Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = E(shadow) } } };
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { definition }, Methods = new[] { method, sibling } };
         var snapshot = Collect(new[] { root });

@@ -21,8 +21,9 @@ static partial class NullableTvErasureCallRealign
                     Type = text, Value = new BirLiteral.TextLiteral("done") } } },
             },
         };
+        var source = new BirParameter { Name = "source", Type = nullable };
         var receiver = new BirVariable { Name = "receiver", Type = integer,
-            Init = new BirLocal { Name = "source", Sty = nullable } };
+            Init = new BirLocal { Binding = source.Binding, Sty = nullable } };
         var receiverLambda = new BirExpressionStatement { Expr = new BirNewDelegate {
             CalleeOwner = new TypeNode.Fqn("Materialized"), DeclarationId = "existing", FuncType = callback.FuncType } };
         var block = new BirValueBlock { Stmts = new IBirStatement[] { receiverLambda, receiver }, Result = callback };
@@ -30,8 +31,8 @@ static partial class NullableTvErasureCallRealign
         // This sibling is deliberately not an input: late normalization must
         // not broaden into an enclosing declaration or recapture its locals.
         var untouched = new BirVariable { Name = "untouched", Type = integer,
-            Init = new BirLocal { Name = "source", Sty = nullable } };
-        var method = new BirFunctionDeclaration { Name = "caller", Body = new IBirStatement[] { untouched, statement } };
+            Init = new BirLocal { Binding = source.Binding, Sty = nullable } };
+        var method = new BirFunctionDeclaration { Name = "caller", Params = new[] { source }, Body = new IBirStatement[] { untouched, statement } };
         var file = new BirFileDeclaration { FileClass = "Materialized", Methods = new[] { method },
             Types = Array.Empty<IBirTypeDeclaration>() };
         var index = CollectDeclaredMemberRets(new[] { file });
