@@ -3630,8 +3630,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     Return: SignatureValueTypes.Of(emittedSignature.Return))
                 : PhysicalOverrideValueSignature(match, selectedMethod)
             : (Parameters: match.ParamTypeNodes, Return: match.ReturnTypeNode);
+        // A physical override targets the same shipped MethodDef for both
+        // its name and signature. The reference may expose a Kotlin spelling.
         declaration = new ReferencedMethodDeclaration(
-            match.Name,
+            emitted?.Name ?? match.Name,
             match.ParamTypeNodes.Select((type, index) =>
                 match.NullableGenericParams is { } carriers && index < carriers.Length && carriers[index] != null
                     ? carriers[index]

@@ -20,25 +20,14 @@ import DotKt.Runtime.CompilerServices.KotlinMutableListSetSlot
 import DotKt.Runtime.CompilerServices.KotlinMutableListRemoveAtSlot
 import DotKt.Runtime.CompilerServices.KotlinCollectionDefaultSlots
 import DotKt.Runtime.CompilerServices.KotlinListDefaultSlots
-import DotKt.Runtime.CompilerServices.listIteratorHasNextErased
-import DotKt.Runtime.CompilerServices.listIteratorHasPreviousErased
-import DotKt.Runtime.CompilerServices.listIteratorNextErased
-import DotKt.Runtime.CompilerServices.listIteratorNextIndexErased
-import DotKt.Runtime.CompilerServices.listIteratorPreviousErased
-import DotKt.Runtime.CompilerServices.listIteratorPreviousIndexErased
 import DotKt.Runtime.CompilerServices.mutableCollectionAddErased
 import DotKt.Runtime.CompilerServices.mutableCollectionRemoveErased
 import DotKt.Runtime.CompilerServices.mutableCollectionReplaceErased
 import DotKt.Runtime.CompilerServices.mutableListGetErased
 import DotKt.Runtime.CompilerServices.mutableListInsertErased
 import DotKt.Runtime.CompilerServices.mutableListAddErased
-import DotKt.Runtime.CompilerServices.mutableListIteratorAddErased
-import DotKt.Runtime.CompilerServices.mutableListIteratorSetErased
 import DotKt.Runtime.CompilerServices.mutableListRemoveAtErased
 import DotKt.Runtime.CompilerServices.mutableListSetErased
-import DotKt.Runtime.CompilerServices.mutableIteratorHasNextErased
-import DotKt.Runtime.CompilerServices.mutableIteratorNextErased
-import DotKt.Runtime.CompilerServices.mutableIteratorRemoveErased
 import DotKt.Runtime.CompilerServices.projectedCollectionCountErased
 import DotKt.Runtime.CompilerServices.projectedListCountErased
 import DotKt.Runtime.CompilerServices.projectedMutableListCountErased
@@ -58,11 +47,12 @@ private interface ClrRawMutableList {
     @kotlin.clr.ClrIntrinsic("RemoveAt") fun removeAt(index: Int): Unit
 }
 
-private class ClrErasedMutableIteratorAdapter<T>(private val iterator: Any) : MutableIterator<T>, KotlinIteratorValueSlot {
-    override fun hasNext(): Boolean = mutableIteratorHasNextErased(iterator)
-    override fun next(): T = mutableIteratorNextErased(iterator) as T
-    override fun dotktNextValue(): Any? = mutableIteratorNextErased(iterator)
-    override fun remove() = mutableIteratorRemoveErased(iterator)
+private class ClrErasedMutableIteratorAdapter<T>(source: Any) : MutableIterator<T>, KotlinIteratorValueSlot {
+    private val iterator = source as MutableIterator<*>
+    override fun hasNext(): Boolean = iterator.hasNext()
+    override fun next(): T = dotktNextValue() as T
+    override fun dotktNextValue(): Any? = if (iterator is KotlinIteratorValueSlot) iterator.dotktNextValue() else iterator.next()
+    override fun remove() = iterator.remove()
 }
 
 private class ClrProjectedIterator<T>(private val iterator: Iterator<Any?>) : Iterator<T>, KotlinIteratorValueSlot {
@@ -636,29 +626,31 @@ private class ClrProjectedMutableListIterator<T>(
     }
 }
 
-private class ClrErasedListIteratorAdapter<T>(private val iterator: Any) : ListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
-    override fun hasNext(): Boolean = listIteratorHasNextErased(iterator)
-    override fun next(): T = listIteratorNextErased(iterator) as T
-    override fun dotktNextValue(): Any? = listIteratorNextErased(iterator)
-    override fun hasPrevious(): Boolean = listIteratorHasPreviousErased(iterator)
-    override fun previous(): T = listIteratorPreviousErased(iterator) as T
-    override fun dotktPreviousValue(): Any? = listIteratorPreviousErased(iterator)
-    override fun nextIndex(): Int = listIteratorNextIndexErased(iterator)
-    override fun previousIndex(): Int = listIteratorPreviousIndexErased(iterator)
+private class ClrErasedListIteratorAdapter<T>(source: Any) : ListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
+    private val iterator = source as ListIterator<*>
+    override fun hasNext(): Boolean = iterator.hasNext()
+    override fun next(): T = dotktNextValue() as T
+    override fun dotktNextValue(): Any? = if (iterator is KotlinIteratorValueSlot) iterator.dotktNextValue() else iterator.next()
+    override fun hasPrevious(): Boolean = iterator.hasPrevious()
+    override fun previous(): T = dotktPreviousValue() as T
+    override fun dotktPreviousValue(): Any? = if (iterator is KotlinListIteratorValueSlot) iterator.dotktPreviousValue() else iterator.previous()
+    override fun nextIndex(): Int = iterator.nextIndex()
+    override fun previousIndex(): Int = iterator.previousIndex()
 }
 
-private class ClrErasedMutableListIteratorAdapter<T>(private val iterator: Any) : MutableListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
-    override fun hasNext(): Boolean = listIteratorHasNextErased(iterator)
-    override fun next(): T = listIteratorNextErased(iterator) as T
-    override fun dotktNextValue(): Any? = listIteratorNextErased(iterator)
-    override fun hasPrevious(): Boolean = listIteratorHasPreviousErased(iterator)
-    override fun previous(): T = listIteratorPreviousErased(iterator) as T
-    override fun dotktPreviousValue(): Any? = listIteratorPreviousErased(iterator)
-    override fun nextIndex(): Int = listIteratorNextIndexErased(iterator)
-    override fun previousIndex(): Int = listIteratorPreviousIndexErased(iterator)
-    override fun remove() = mutableIteratorRemoveErased(iterator)
-    override fun set(element: T) = mutableListIteratorSetErased(iterator, element)
-    override fun add(element: T) = mutableListIteratorAddErased(iterator, element)
+private class ClrErasedMutableListIteratorAdapter<T>(source: Any) : MutableListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
+    private val iterator = source as MutableListIterator<T>
+    override fun hasNext(): Boolean = iterator.hasNext()
+    override fun next(): T = dotktNextValue() as T
+    override fun dotktNextValue(): Any? = if (iterator is KotlinIteratorValueSlot) iterator.dotktNextValue() else iterator.next()
+    override fun hasPrevious(): Boolean = iterator.hasPrevious()
+    override fun previous(): T = dotktPreviousValue() as T
+    override fun dotktPreviousValue(): Any? = if (iterator is KotlinListIteratorValueSlot) iterator.dotktPreviousValue() else iterator.previous()
+    override fun nextIndex(): Int = iterator.nextIndex()
+    override fun previousIndex(): Int = iterator.previousIndex()
+    override fun remove() = iterator.remove()
+    override fun set(element: T) = iterator.set(element)
+    override fun add(element: T) = iterator.add(element)
 }
 
 public fun <T> clrProjectedMutableListIterator(list: Any, preferredView: Any?): MutableListIterator<T> {
