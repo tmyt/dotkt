@@ -122,6 +122,11 @@ class ReflectedTypeTests {
         check(projectedFunction.classifier == Function1::class)
         check(projectedFunction.arguments == listOf(KTypeProjection.STAR, KTypeProjection.invariant(typeOf<Int>())))
         check(typeOf<Function1<*, *>>().arguments == listOf(KTypeProjection.STAR, KTypeProjection.STAR))
+        val rootLiteral: KClass<*> = Function::class
+        check(rootLiteral != Any::class && rootLiteral.qualifiedName == "kotlin.Function")
+        check(Function::class.simpleName == "Function" && classifierAfter<Function<*>> {} == "Function")
+        check(typeOf<Function<*>>().classifier == rootLiteral && reflected<Function<*>>().classifier == rootLiteral)
+        check(rootLiteral.isInstance { value: Int -> value + 1 } && !rootLiteral.isInstance("text"))
         val callable = typeOf<KFunction1<String, Int>>()
         check(callable != function && callable.arguments == function.arguments)
         check(callable.classifier == KFunction1::class && callable.classifier == KFunction::class)

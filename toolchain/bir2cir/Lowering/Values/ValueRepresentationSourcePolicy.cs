@@ -11,10 +11,12 @@ using System.Text.Json.Nodes;
 // or mutable physical slots are retained in this source policy.
 sealed class ValueRepresentationSourcePolicy
 {
-    internal IReadOnlyDictionary<string, ValueRepresentationBinding> Bindings { get; }
+    readonly IReadOnlyDictionary<string, ValueRepresentationBinding> bindings;
     internal IReadOnlyDictionary<string, string> Aliases { get; }
+    internal bool HasBindings { get; }
     internal IReadOnlyDictionary<string, SupertypeGraph.Def> Hierarchy { get; }
     readonly bool referenceBuild;
+    readonly ReferenceMetadataIndex references;
 
     internal static string SourceClassifier(string owner, BirAttribute binding) =>
         Argument(binding, 4) is { Length: > 0 } specified ? specified : owner;
@@ -23,16 +25,20 @@ sealed class ValueRepresentationSourcePolicy
         attribute?.Args.OrEmpty().ElementAtOrDefault(index) is BirConstant { Value.HasValue: true } constant
             && constant.Value.Value is BirLiteral.TextLiteral text ? text.Value : null;
 
+    internal static ValueRepresentationBinding ReadBinding(BirAttribute binding, IEnumerable<BirAttribute> attributes) =>
+        new(Argument(binding, 0), Argument(binding, 1), Argument(binding, 2), Argument(binding, 3),
+            Argument(attributes.SingleOrDefault(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn {
+                Name: ValueRepresentationLowering.CaptureAttribute,
+            }), 0), ReflectionToken: Argument(binding, 5));
+
     internal ValueRepresentationSourcePolicy(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, bool referenceBuild)
     {
         this.referenceBuild = referenceBuild;
+        references = refs;
         Hierarchy = SupertypeGraph.CollectSource(roots);
         var bindings = new Dictionary<string, ValueRepresentationBinding>(StringComparer.Ordinal);
         var aliases = new SpellingOverlay<string>(refs?.Vocabulary.Aliases);
-        foreach (var assembly in refs?.Assemblies ?? Array.Empty<ReferenceAssembly>())
-            foreach (var (name, binding) in assembly.DotKt.ValueRepresentations)
-                bindings[name] = binding with { MarkerAssembly = refs.LinkAssemblyName(assembly.Name) };
 
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
         {
@@ -52,23 +58,32 @@ sealed class ValueRepresentationSourcePolicy
                 aliases[name] = Argument(alias, 0);
                 aliases[source] = Argument(alias, 0);
             }
-            if (binding != null)
-                bindings[source] = new(Argument(binding, 0), Argument(binding, 1), Argument(binding, 2), Argument(binding, 3),
-                    Attribute(ValueRepresentationLowering.CaptureAttribute) is { } witness ? Argument(witness, 0) : null);
+            if (binding != null) bindings[source] = ReadBinding(binding, attributes);
         }
-        Bindings = bindings;
+        this.bindings = bindings;
         Aliases = aliases;
+        HasBindings = bindings.Count != 0 || refs?.Assemblies.Any(assembly => assembly.DotKt.ValueRepresentations.Count != 0) == true;
     }
 
-    internal BirFileDeclaration EraseBounds(BirFileDeclaration root) => referenceBuild || Bindings.Count == 0 ? root
+    internal ValueRepresentationBinding Representation(TypeNode.Fqn owner)
+    {
+        if (owner.Assembly != null || owner.ProducerRelative == true) return null;
+        if (owner.KotlinAssembly == null && bindings.TryGetValue(owner.Name, out var local)) return local;
+        return references?.SelectedValueRepresentation(owner);
+    }
+
+    string Alias(TypeNode.Fqn owner) => owner.KotlinAssembly == null && Aliases.TryGetValue(owner.Name, out var local)
+        ? local : references?.DeclaredClrAlias(owner)?.Name;
+
+    internal BirFileDeclaration EraseBounds(BirFileDeclaration root) => referenceBuild || !HasBindings ? root
         : (BirFileDeclaration)SourceConstraintErasure.Apply(root, constraints => {
-            var retained = constraints.Where(bound => bound is not TypeNode.Fqn type || !Bindings.ContainsKey(type.Name)).ToArray();
+            var retained = constraints.Where(bound => bound is not TypeNode.Fqn type || Representation(type) == null).ToArray();
             return (retained, retained.Length != constraints.Length || constraints.Any(type => !type.Equals(AliasFace(type))));
         }, includeEmptyBounds: true);
 
     internal TypeNode AliasFace(TypeNode type) => type switch {
-        TypeNode.Fqn f when Bindings.ContainsKey(f.Name) =>
-            BirTypeLowering.PhysicalHead(f.Name, Aliases[f.Name], f.Args?.Select(AliasFace).ToArray()),
+        TypeNode.Fqn f when Representation(f) != null =>
+            BirTypeLowering.PhysicalHead(f.Name, Alias(f), f.Args?.Select(AliasFace).ToArray()),
         TypeNode.Fqn f => f with { Args = f.Args?.Select(AliasFace).ToArray() },
         TypeNode.Array a => new TypeNode.Array(AliasFace(a.Elem), a.Rank, a.SzArray),
         TypeNode.Nullable n => new TypeNode.Nullable(AliasFace(n.Of)),
@@ -95,7 +110,7 @@ sealed class ValueRepresentationSourcePolicy
                     shape += GenericArrayStorageLowering.NeedsStorage(array) ? "o" : "a";
                     type = array.Elem;
                     break;
-                case TypeNode.Fqn named when Bindings.TryGetValue(named.Name, out var binding): return (binding, shape);
+                case TypeNode.Fqn named when Representation(named) is { } binding: return (binding, shape);
                 default: return (null, "");
             }
     }
@@ -136,6 +151,9 @@ sealed class ValueRepresentationSourcePolicy
         var before = root.ToDom();
         var policy = new ValueRepresentationSourcePolicy(new[] { root }, null, false);
         var exact = new TypeNode.Fqn("Imported.Generic", [sibling with { Assembly = "SiblingLibrary" }]) { KotlinAssembly = "Library" };
+        foreach (var namesake in new[] { union with { Assembly = "Foreign" }, union with { KotlinAssembly = "Foreign" } })
+            if (policy.HasClassifier(namesake) || policy.AliasFace(namesake) != namesake)
+                throw new InvalidOperationException("An explicitly selected namesake acquired a local value representation");
         if (policy.AliasFace(exact) != exact)
             throw new InvalidOperationException("A type without a value-binding change lost its selected declaration");
         var array = new TypeNode.Array(union);

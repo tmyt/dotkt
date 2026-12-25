@@ -326,7 +326,8 @@ static class ReferenceMetadataReader
                             (string)valueRepresentation.ConstructorArguments[3].Value,
                             (string)type.GetCustomAttributesData().SingleOrDefault(attribute =>
                                 attribute.AttributeType.FullName == ValueRepresentationLowering.CaptureAttribute)?.ConstructorArguments[0].Value,
-                            SourceTypeDef: representationSource == ownerFqn ? exactPhysicalOwner : null));
+                            SourceTypeDef: representationSource == ownerFqn ? exactPhysicalOwner : null,
+                            ReflectionToken: (string)valueRepresentation.ConstructorArguments[5].Value));
                     // A dedicated carrier describes operational dispatch, not a Kotlin supertype or value view.
                     // Its slot vector explicitly maps the interface's physical frame into the source owner frame.
                     if (dotKtAuthored && TypeFacts(type)?.ManagedReference is { } referenceContract)

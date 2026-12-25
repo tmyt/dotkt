@@ -530,7 +530,8 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++) captured[index] = valuePolicy.EraseBounds(captured[index]);
         captured = CallableVisibilityLowering.ApplyAll(captured, refs);
         FunctionValueRepresentation.MaterializeNominalFunctions(captured, refs);
-        captured = FunctionValueRepresentation.PreserveSourceFacts(captured);
+        captured = FunctionValueRepresentation.PreserveSourceFacts(captured,
+            refs.CompilerRuntimeDeclaration(FunctionValueRepresentation.RootMarker));
         captured = ClrEventImplBinding.PreserveSourceFacts(captured);
         captured = ContinuationErasure.PreserveSourceSupertypes(captured, refs);
         captured = CapturedGenericInvocation.PreserveSourceFacts(captured, refs, signatures);

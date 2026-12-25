@@ -41,6 +41,14 @@ private class GenericCallbackOwner<T>(val first: ((T) -> T)?) { var second: ((T)
 private fun <T> returnedGeneric(f: (T) -> T, on: Boolean): ((T) -> T)? = f.takeIf { on }
 private fun acceptsFunctionRoot(value: Function<*>): Function<*> = value
 private class FunctionRootOnly : Function<Int>
+private interface FunctionRootUnary : (Int) -> Int
+private class FunctionRootImplementation : FunctionRootUnary {
+    override fun invoke(value: Int): Int = value + 1
+}
+private class FunctionRootSuspend : suspend () -> Unit {
+    override suspend fun invoke() {}
+}
+private inline fun <reified T> matchesFunctionRootShape(value: Any): Boolean = value is T && value as? T != null
 
 class FunctionValueThroughGenericTests {
     private val on = true
@@ -112,6 +120,8 @@ class FunctionValueThroughGenericTests {
         val nominal: Any = object : (Int) -> Int { override fun invoke(value: Int): Int = value + 1 }
         val property: Any = this::next
         check(marker is Function<*> && nominal is Function<*> && property is Function<*>)
+        val nominalVector = arrayOf<FunctionRootUnary>(FunctionRootImplementation())
+        check(matchesFunctionRootShape<Array<out Function<*>>>(nominalVector))
     }
 
     @TestAttribute
@@ -148,6 +158,7 @@ class FunctionValueThroughGenericTests {
         val suspending: suspend (Int) -> Int = { value -> suspendCoroutine<Unit> { it.resume(Unit) }; value + 1 }
         val erased: Any = suspending
         check(erased is Function<*>)
+        check(matchesFunctionRootShape<Function<*>>(FunctionRootSuspend()))
         check(runNow { callSuspend(suspending.takeIf { on }) } == 2)
         check(runNow { callSuspend(listOf(suspending).firstOrNull()) } == 2)
         check(runNow {

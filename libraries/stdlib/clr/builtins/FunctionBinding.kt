@@ -9,5 +9,6 @@ package kotlin
     "DotKt.Runtime.CompilerServices.FunctionRootRuntimeKt.functionRootComponentMatches",
     "DotKt.Runtime.CompilerServices.KotlinFunctionMarker",
     "kotlin.Function",
+    "DotKt.Runtime.CompilerServices.KotlinFunctionMarker",
 )
 internal interface FunctionClrBinding

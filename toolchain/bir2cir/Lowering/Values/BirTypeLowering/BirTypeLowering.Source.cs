@@ -146,11 +146,10 @@ static partial class BirTypeLowering
         for (int i = 0; i < types.Length; i++)
         {
             var row = -1;
-            if (types[i] is TypeNode.Fqn owner && context.InterfaceMarkers.TryGetValue(owner.Name, out var markers))
+            if (types[i] is TypeNode.Fqn owner && context.InterfaceMarkers?.Invoke(owner) is { Count: > 0 } markers)
                 foreach (var marker in markers)
                 {
-                    var applied = SupertypeGraph.SubstOwnerTvs(marker, owner.Args ?? []);
-                    var facet = Add(ProjectType(applied, BirPhysicalTypeRole.Owner, force, context));
+                    var facet = Add(ProjectType(marker, BirPhysicalTypeRole.Owner, force, context));
                     if (row < 0) row = facet;
                 }
             else row = Add(ProjectType(types[i], BirPhysicalTypeRole.Value, force, context));

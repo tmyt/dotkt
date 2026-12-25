@@ -1,6 +1,10 @@
 import NominalFunctionSlots.CallbackHost
 import NominalFunctionSlots.CallbackBox
 import NominalFunctionSlots.Callbacks
+import kotlin.ForeignFunctionFactory
+
+private inline fun <reified T> rootShape(value: Any): Boolean = value is T && value as? T != null
+private inline fun <reified T> selectedRootShape(exemplar: T, value: Any): Boolean = rootShape<T>(value)
 
 private class InheritedNativeInvoke : NominalFunctionSlots.NativeInvokeBase(), (Int) -> Int
 
@@ -37,6 +41,11 @@ class NominalFunctionDelegateTests {
         check(Callbacks.NativeValueRoot() !is Function<*>)
         check(Callbacks.NativeActionRoot() !is Function<*>)
         check(Callbacks.NominalDelegateRoot() !is Function<*>)
+        check(rootShape<Array<out Function<*>>>(Callbacks.BoxedRootVector()))
+        check(!rootShape<Array<out Function<*>>>(Callbacks.NativeActionRootVector()))
+        val foreign = ForeignFunctionFactory.Erased()
+        // Inference selects the CLR TypeDef from the native method's return type.
+        check(selectedRootShape(ForeignFunctionFactory.Typed(), foreign) && foreign !is Function<*>)
     }
 
     @NUnit.Framework.TestAttribute

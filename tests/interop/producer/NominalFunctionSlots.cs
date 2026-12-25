@@ -29,6 +29,8 @@ public static class Callbacks {
     public static object NativeActionRoot() => (Action)(() => { });
     public static object NominalDelegateRoot() => (NominalRoot<object>)(value => value);
     public static object ByRefLikeRoot() => (Func<Span<int>, object>)(values => values.Length);
+    public static object BoxedRootVector() => Array.Empty<Func<object, object>>();
+    public static object NativeActionRootVector() => Array.Empty<Action>();
 
     static readonly Func<object, int> boxedInput = value => (int)value + 1;
     public static Func<object, int> BoxedInput() => boxedInput;

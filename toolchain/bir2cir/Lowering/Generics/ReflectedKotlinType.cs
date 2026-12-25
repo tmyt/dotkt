@@ -28,6 +28,18 @@ static class ReflectedKotlinType
         ? string.Join(".", new[] { logical.PackageName }.Concat(logical.OwnerPath).Append(logical.Name).Where(part => part.Length != 0))
         : f.Name;
 
+    static TypeNode RepresentationLiteral(TypeNode type, ReferenceMetadataIndex references)
+    {
+        if (type is not TypeNode.Fqn source || references?.SelectedRepresentationReflectionToken(source) is not { } token)
+            return null;
+        var name = ReferenceMetadataReader.StripGenericArity(source.Name);
+        var separator = name.LastIndexOf('.');
+        // Carry the source display identity through early literal binding;
+        // the selected CLR token's own name is only a storage detail.
+        return token with { Classifier = source.Classifier ?? new TypeNode.SourceClassifier(
+            separator < 0 ? "" : name[..separator], [], name[(separator + 1)..]) };
+    }
+
     static readonly TypeNode String = new TypeNode.Fqn("kotlin.String"), Boolean = new TypeNode.Fqn("kotlin.Boolean");
     const string KTypeName = "kotlin.reflect.KType", ProjectionName = "kotlin.reflect.KTypeProjection";
     internal static BirFileDeclaration Apply(BirFileDeclaration root, SourceHelperBinder helpers, ReferenceMetadataIndex references)
@@ -57,7 +69,8 @@ static class ReflectedKotlinType
     internal static void BindKnownLiteral(BirClassReference reference, ReferenceMetadataIndex references)
     {
         if (!reference.ReifiedLiteral.HasValue || KotlinTypeWitness.Variable(reference.Type.Value) != null) return;
-        if (CollectionLiteral(reference.Type.Value, references) is { } token) {
+        if ((RepresentationLiteral(reference.Type.Value, references)
+            ?? CollectionLiteral(reference.Type.Value, references)) is { } token) {
             reference.Type = token;
             reference.ReifiedLiteral = default;
         }
@@ -119,7 +132,9 @@ static class ReflectedKotlinType
         var classifierType = new TypeNode.Nullable(helpers.StdlibClassifier("kotlin.reflect.KClassifier"));
         return Call("reflectedType", [String, classifierType, Boolean, new TypeNode.Array(projection)],
             [new BirConstant { Type = String, Value = new BirLiteral.TextLiteral(name) },
-             new BirClassReference { Type = CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier }, new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
+             new BirClassReference { Type = RepresentationLiteral(core, helpers.References)
+                ?? CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier },
+             new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
              new BirNewArray { Elem = projection, Elems = projections ?? arguments.Select(Project).ToArray() }],
             helpers.StdlibClassifier(KTypeName));
 

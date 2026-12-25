@@ -4,6 +4,10 @@ package DotKt.Runtime.CompilerServices
 @PublishedApi
 internal interface KotlinFunctionMarker
 
+internal object FunctionRootLiteral : LogicalClassifierLiteral("kotlin.Function") {
+    override fun accepts(value: Any?): Boolean = functionRootMatches(value, "")
+}
+
 @kotlin.clr.ClrCanonicalFunctionCarriers
 private fun canonicalCarriers(): Array<StarProjectionType> = error("compiler-authored carrier table")
 

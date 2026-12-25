@@ -7,6 +7,7 @@ package kotlin.clr
 // 'o' for existing open System.Array storage, 'a' for exact array storage, empty for a scalar.
 // An interface marker preserves implemented-interface membership independently of the value-slot alias.
 // sourceClassifier binds an unchanged common declaration from a CLR-only carrier; empty binds this declaration.
+// reflectionToken optionally selects a distinct declaration token for Kotlin class literals.
 @Target(AnnotationTarget.CLASS)
 internal annotation class ClrValueRepresentation(
     val classifier: String,
@@ -14,6 +15,7 @@ internal annotation class ClrValueRepresentation(
     val componentClassifier: String,
     val interfaceMarker: String,
     val sourceClassifier: String,
+    val reflectionToken: String = "",
 )
 
 @Target(AnnotationTarget.FUNCTION, AnnotationTarget.PROPERTY)

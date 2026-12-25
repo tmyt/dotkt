@@ -523,7 +523,7 @@ private fun BirEmitter.sourceInterfaceSuperTypes(klass: IrClass): List<TypeNode>
 		val bt = birType(st)
 		val stClass = st.classifierOrNull?.owner as? IrClass
 		when {
-			bt is TypeNode.Fn -> bt.takeUnless { it.suspend }
+			bt is TypeNode.Fn -> bt
 			stClass != null && isExternalNetType(stClass) -> bt
 			else -> stClass?.let { ownerSpec(it, st) }
 		}

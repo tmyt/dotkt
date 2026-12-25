@@ -3,6 +3,18 @@ using DotKt.Bir;
 
 sealed partial class ReferenceMetadataIndex
 {
+    internal ValueRepresentationBinding SelectedValueRepresentation(TypeNode.Fqn owner)
+    {
+        if (owner.Assembly != null || owner.ProducerRelative == true) return null;
+        if (owner.KotlinAssembly != null) return ScopedValueRepresentation(owner);
+        if (_compilerSourceRepresentations?.GetValueOrDefault(owner.Name) is { } local) return local;
+        return TrySelectStdlibType(owner) is { } selected ? ScopedValueRepresentation(selected) : null;
+    }
+
+    internal TypeNode.Fqn SelectedRepresentationReflectionToken(TypeNode.Fqn owner) =>
+        SelectedValueRepresentation(owner) is { ReflectionToken.Length: > 0 } binding
+            ? new TypeNode.Fqn(binding.ReflectionToken) { Assembly = binding.MarkerAssembly } : null;
+
     internal ValueRepresentationBinding ScopedValueRepresentation(TypeNode.Fqn owner)
     {
         if (owner.KotlinAssembly is not { } scope || ScopedOwnerMetadata(scope) is not { } producer
