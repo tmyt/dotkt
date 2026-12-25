@@ -192,6 +192,34 @@ fun <T, R> Iterable<T>.mapTo2(transform: (T) -> R): List<R> {
 
 class CollectionsTests {
     @TestAttribute
+    fun nativeListCursorsRejectExternalStructuralChanges() {
+        val items = mutableListOf(1, 2, 3)
+        try {
+            for (item in items) {
+                check(items.size <= 3)
+                items.add(item)
+            }
+            error("loop missed growth")
+        } catch (_: ConcurrentModificationException) {}
+        try {
+            items.forEach { check(items.size <= 4); items.add(it) }
+            error("enumerator missed growth")
+        } catch (_: ConcurrentModificationException) {}
+
+        val array = arrayListOf(1, 2, 3)
+        val end = array.listIterator(array.size)
+        array.removeAt(0)
+        try { end.previous(); error("cursor missed shrink") } catch (_: ConcurrentModificationException) {}
+
+        val cursor = array.listIterator()
+        check(cursor.next() == 2)
+        cursor.remove()
+        cursor.add(5)
+        array[1] = 6
+        check(cursor.next() == 6)
+    }
+
+    @TestAttribute
     fun linqOps() {
         val xs = listOf(1, 2, 3, 4, 5)
         assertEquals(5, xs.size)                        // 5

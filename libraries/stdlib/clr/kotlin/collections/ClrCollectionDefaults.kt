@@ -521,68 +521,88 @@ public fun <T> clrListListIterator(list: List<T>, index: Int): ListIterator<T> =
 // MutableList aliases IList<T>, whose IEnumerable<T>.GetEnumerator surface cannot represent Kotlin's
 // remove/set/add iterator contract. Keep that semantic adapter here, beside the other Kotlin<->CLR list defaults,
 // and build it only from MutableList operations that bir2cir already maps to IList<T>.
-private class ClrMutableListIterator<T>(
-    private val list: MutableList<T>,
-    index: Int
-) : MutableListIterator<T> {
-    private var cursor = index
+// CLR IList has no structural version. Check the observable size at each
+// movement and edit, not just at hasNext: the caller can mutate in between.
+// Same-size replacements remain visible. Only successful cursor edits change
+// the expected size, without taking a new snapshot of unrelated changes.
+internal abstract class ClrListCursor(start: Int, private var expectedSize: Int) {
+    protected var cursor = start
+        private set
     private var last = -1
 
     init {
-        if (index < 0 || index > list.size) throw IndexOutOfBoundsException()
+        if (start < 0 || start > expectedSize) throw IndexOutOfBoundsException()
     }
 
-    override fun hasNext(): Boolean = cursor < list.size
-    override fun next(): T {
-        if (!hasNext()) throw NoSuchElementException()
-        last = cursor
-        cursor++
-        return list[last]
+    protected fun hasMore(): Boolean = cursor < expectedSize
+
+    protected fun checkSize(size: Int) {
+        if (size != expectedSize) throw ConcurrentModificationException()
     }
-    override fun hasPrevious(): Boolean = cursor > 0
-    override fun previous(): T {
-        if (!hasPrevious()) throw NoSuchElementException()
-        cursor--
-        last = cursor
-        return list[last]
+
+    protected fun advance(size: Int): Int {
+        checkSize(size)
+        if (!hasMore()) throw NoSuchElementException()
+        last = cursor++
+        return last
     }
-    override fun nextIndex(): Int = cursor
-    override fun previousIndex(): Int = cursor - 1
-    override fun remove() {
+
+    protected fun retreat(size: Int): Int {
+        checkSize(size)
+        if (cursor == 0) throw NoSuchElementException()
+        last = --cursor
+        return last
+    }
+
+    protected fun currentIndex(size: Int): Int {
         if (last < 0) throw IllegalStateException()
-        list.removeAt(last)
+        checkSize(size)
+        return last
+    }
+
+    protected fun removed() {
         if (last < cursor) cursor--
         last = -1
+        expectedSize--
     }
-    override fun set(element: T) {
-        if (last < 0) throw IllegalStateException()
-        list[last] = element
-    }
-    override fun add(element: T) {
-        list.add(cursor, element)
+
+    protected fun inserted() {
         cursor++
         last = -1
+        expectedSize++
     }
 }
 
-private class ClrRawMutableListIterator<T>(private val list: ClrRawMutableList) : MutableIterator<T>, KotlinIteratorValueSlot {
-    private var cursor = 0
-    private var last = -1
-
-    override fun hasNext(): Boolean = cursor < list.count
-    override fun next(): T = dotktNextValue() as T
-    override fun dotktNextValue(): Any? {
-        if (!hasNext()) throw NoSuchElementException()
-        val value = list.get(cursor)
-        last = cursor
-        cursor++
-        return value
-    }
+private class ClrMutableListIterator<T>(private val list: MutableList<T>, index: Int) :
+    ClrListCursor(index, list.size), MutableListIterator<T> {
+    override fun hasNext(): Boolean = hasMore()
+    override fun next(): T = list[advance(list.size)]
+    override fun hasPrevious(): Boolean = cursor > 0
+    override fun previous(): T = list[retreat(list.size)]
+    override fun nextIndex(): Int = cursor
+    override fun previousIndex(): Int = cursor - 1
     override fun remove() {
-        if (last < 0) throw IllegalStateException("next() has not been called")
-        list.removeAt(last)
-        cursor--
-        last = -1
+        list.removeAt(currentIndex(list.size))
+        removed()
+    }
+    override fun set(element: T) {
+        list[currentIndex(list.size)] = element
+    }
+    override fun add(element: T) {
+        checkSize(list.size)
+        list.add(cursor, element)
+        inserted()
+    }
+}
+
+private class ClrRawMutableListIterator<T>(private val list: ClrRawMutableList) :
+    ClrListCursor(0, list.count), MutableIterator<T>, KotlinIteratorValueSlot {
+    override fun hasNext(): Boolean = hasMore()
+    override fun next(): T = dotktNextValue() as T
+    override fun dotktNextValue(): Any? = list.get(advance(list.count))
+    override fun remove() {
+        list.removeAt(currentIndex(list.count))
+        removed()
     }
 }
 
@@ -661,46 +681,36 @@ private class ClrProjectedMutableListIterator<T>(
     private val list: Any,
     private val preferredView: Any?,
     index: Int,
-) : MutableListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
-    private var cursor = index
-    private var last = -1
-
-    init {
-        if (index < 0 || index > projectedViewCountErased(list, preferredView, 6)) throw IndexOutOfBoundsException()
-    }
-
-    override fun hasNext(): Boolean = cursor < projectedViewCountErased(list, preferredView, 6)
+) : ClrListCursor(index, projectedViewCountErased(list, preferredView, 6)),
+    MutableListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
+    override fun hasNext(): Boolean = hasMore()
     override fun next(): T = dotktNextValue() as T
     override fun dotktNextValue(): Any? {
-        if (!hasNext()) throw NoSuchElementException()
-        last = cursor
-        cursor++
-        return mutableListGetErased(list, last, preferredView)
+        val selection = mutableListSelection(list, preferredView)
+        return selectedMutableListGet(list, advance(selectedMutableListCount(list, selection)), selection)
     }
     override fun hasPrevious(): Boolean = cursor > 0
     override fun previous(): T = dotktPreviousValue() as T
     override fun dotktPreviousValue(): Any? {
-        if (!hasPrevious()) throw NoSuchElementException()
-        cursor--
-        last = cursor
-        return mutableListGetErased(list, last, preferredView)
+        val selection = mutableListSelection(list, preferredView)
+        return selectedMutableListGet(list, retreat(selectedMutableListCount(list, selection)), selection)
     }
     override fun nextIndex(): Int = cursor
     override fun previousIndex(): Int = cursor - 1
     override fun remove() {
-        if (last < 0) throw IllegalStateException()
-        selectedMutableListRemoveAt(list, last, mutableListSelection(list, preferredView))
-        if (last < cursor) cursor--
-        last = -1
+        val selection = mutableListSelection(list, preferredView)
+        selectedMutableListRemoveAt(list, currentIndex(selectedMutableListCount(list, selection)), selection)
+        removed()
     }
     override fun set(element: T) {
-        if (last < 0) throw IllegalStateException()
-        selectedMutableListSet(list, last, element, mutableListSelection(list, preferredView))
+        val selection = mutableListSelection(list, preferredView)
+        selectedMutableListSet(list, currentIndex(selectedMutableListCount(list, selection)), element, selection)
     }
     override fun add(element: T) {
-        selectedMutableListInsert(list, cursor, element, mutableListSelection(list, preferredView))
-        cursor++
-        last = -1
+        val selection = mutableListSelection(list, preferredView)
+        checkSize(selectedMutableListCount(list, selection))
+        selectedMutableListInsert(list, cursor, element, selection)
+        inserted()
     }
 }
 

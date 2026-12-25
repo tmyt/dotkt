@@ -13,6 +13,7 @@ package kotlin.collections
 import DotKt.Runtime.CompilerServices.KotlinErasedEnumerator
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.kotlinEnumBox
+import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 
 /** The BCL `IEnumerator<T>` surface, for the adapter below. (@ClrTypeAlias -> not emitted; resolves to the real BCL type.) */
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IEnumerator")
@@ -35,8 +36,18 @@ internal abstract class BufferedClrIterator<out T>(protected val e: ClrRawEnumer
     final override fun hasNext(): Boolean {
         if (state == 1) return true
         if (state == 2) return false
-        return if (e.MoveNext()) { state = 1; true } else { state = 2; false }
+        val advanced = try { e.MoveNext() } catch (failure: IllegalStateException) {
+            // Only the BCL List cursor promises this failure means invalidation.
+            // Never relabel an arbitrary CLR user's MoveNext failure.
+            val type = (e as Any).starProjectionRuntimeType()
+            if (kotlinView && type.isGenericType &&
+                type.getGenericTypeDefinition() == System.Collections.Generic.List.Enumerator::class as StarProjectionType)
+                throw ConcurrentModificationException(failure.message, failure)
+            throw failure
+        }
+        return if (advanced) { state = 1; true } else { state = 2; false }
     }
+    protected open val kotlinView: Boolean get() = false
     @Suppress("UNCHECKED_CAST")
     final override fun next(): T = dotktNextValue() as T
 
@@ -71,6 +82,7 @@ internal class KotlinIteratorOverRawEnumerator(
     e: ClrRawEnumerator,
     private val selected: DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent? = null
 ) : BufferedClrIterator<Any?>(e) {
+    override val kotlinView: Boolean get() = selected != null
     override fun current(): Any? = if (selected == null) e.current() else selected.current()
 }
 
@@ -94,6 +106,7 @@ private fun <P> boxPhysical(value: P): Any? = error("compiler intrinsic")
 private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val element: StarProjectionType,
     private val logicalValues: Boolean) :
     BufferedClrIterator<T>(cursor as ClrRawEnumerator) {
+    override val kotlinView: Boolean get() = logicalValues
     @Suppress("UNCHECKED_CAST")
     override fun current(): Any? {
         val cursor = e

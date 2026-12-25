@@ -49,7 +49,7 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
 
     // From MutableCollection
 
-    public actual override fun iterator(): MutableIterator<E> = ArrayListIterator(this, 0)
+    public actual override fun iterator(): MutableIterator<E> = ArrayListIterator(this, 0, size)
 
     // From MutableList
 
@@ -95,46 +95,31 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
         return old
     }
 
-    actual override fun listIterator(): MutableListIterator<E> = ArrayListIterator(this, 0)
-    actual override fun listIterator(index: Int): MutableListIterator<E> = ArrayListIterator(this, index)
+    actual override fun listIterator(): MutableListIterator<E> = ArrayListIterator(this, 0, size)
+    actual override fun listIterator(index: Int): MutableListIterator<E> = ArrayListIterator(this, index, size)
     actual override fun subList(fromIndex: Int, toIndex: Int): MutableList<E> = ArrayListSubList(this, fromIndex, toIndex)
 }
 
 /** A live `MutableListIterator` over an [ArrayList], built from the intrinsic size/get/set/add(index)/removeAt members. */
-private class ArrayListIterator<E>(private val list: ArrayList<E>, startIndex: Int) : MutableListIterator<E> {
-    private var cursor: Int = startIndex
-    private var last: Int = -1
-
-    override fun hasNext(): Boolean = cursor < list.size
-    override fun next(): E {
-        if (cursor >= list.size) throw NoSuchElementException()
-        last = cursor
-        cursor++
-        return list[last]
-    }
+private class ArrayListIterator<E>(private val list: ArrayList<E>, startIndex: Int, size: Int) :
+    ClrListCursor(startIndex, size), MutableListIterator<E> {
+    override fun hasNext(): Boolean = hasMore()
+    override fun next(): E = list[advance(list.size)]
     override fun hasPrevious(): Boolean = cursor > 0
+    override fun previous(): E = list[retreat(list.size)]
     override fun nextIndex(): Int = cursor
     override fun previousIndex(): Int = cursor - 1
-    override fun previous(): E {
-        if (cursor <= 0) throw NoSuchElementException()
-        cursor--
-        last = cursor
-        return list[last]
-    }
     override fun remove() {
-        if (last == -1) throw IllegalStateException("Call next() or previous() before removing element from the iterator.")
-        list.removeAt(last)
-        if (last < cursor) cursor--
-        last = -1
+        list.removeAt(currentIndex(list.size))
+        removed()
     }
     override fun set(element: E) {
-        if (last == -1) throw IllegalStateException("Call next() or previous() before updating element value with the iterator.")
-        list.set(last, element)
+        list[currentIndex(list.size)] = element
     }
     override fun add(element: E) {
+        checkSize(list.size)
         list.add(cursor, element)
-        cursor++
-        last = -1
+        inserted()
     }
 }
 
