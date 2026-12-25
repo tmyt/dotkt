@@ -52,6 +52,9 @@ private suspend inline fun <T> nestedGenericSuspendForward(crossinline block: su
 private suspend fun <A, B> nestedGenericSuspendSecond(a: List<A>, b: List<B>): String =
     nestedGenericSuspendForward { nestedGenericSuspendForward { "" + b[0] } }
 
+private suspend fun <A, B> nestedGenericSuspendMixed(a: A, b: B): B =
+    nestedGenericSuspendForward { nestedGenericSuspendProduceOne { Pair(b, b).first } }
+
 class NestedGenericSuspendOwner<T : Comparable<T>>(private val prefix: T) {
     suspend fun <U> paired(value: U): String = nestedGenericSuspendForward { prefix to value }.toString()
     fun <A, B> make(ignored: A, value: B): NestedGenericSuspendSource<String> =
@@ -70,6 +73,7 @@ class NestedGenericSuspendLambdaTests {
         val owner = NestedGenericSuspendOwner("owner")
         assertEquals("(owner, 7)", blockOn { owner.paired(7) })
         assertEquals("b", blockOn { nestedGenericSuspendSecond(listOf(1), listOf("b")) })
+        assertEquals("typed", blockOn { nestedGenericSuspendMixed(0, "typed") })
         assertEquals("owner:43", blockOn {
             nestedGenericSuspendRunText(owner.make<Unit, Int>(Unit, 43))
         })

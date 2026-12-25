@@ -92,6 +92,11 @@ static partial class TypedExecutableFrames
         or BirGenericFrameRole.LocalDeclaration or BirGenericFrameRole.FrozenSourceFact
         or BirGenericFrameRole.StorageSourceType);
 
+    static OptionalField<TypeNode[]> DeclarationArguments(BirNewSuspendLambda lambda) =>
+        !lambda._suspendDeclarationTypeArgs.HasValue && lambda.TypeArgs.HasValue
+            ? OptionalField<TypeNode[]>.Of(lambda.TypeArgs.Value.Select(CopyType).ToArray())
+            : lambda._suspendDeclarationTypeArgs;
+
     internal static BirGraphValue Substitute(BirGraphValue root, TypeNode[] methodArgs, int arity,
         TypeNode[] ownerArgs = null, bool typeScope = true)
     {
@@ -101,11 +106,8 @@ static partial class TypedExecutableFrames
         {
             // Its body/constraints/capture descriptors still name the authored
             // declaration. Only construction facts belong to the importing site.
-            var declaration = suspend._suspendDeclarationTypeArgs;
-            if (!declaration.HasValue && suspend.TypeArgs.HasValue)
-                declaration = suspend.TypeArgs.Value.Select(CopyType).ToArray();
             return suspend with {
-                _suspendDeclarationTypeArgs = declaration,
+                _suspendDeclarationTypeArgs = DeclarationArguments(suspend),
                 TypeArgs = suspend.TypeArgs.HasValue ? OptionalField<TypeNode[]>.Of(suspend.TypeArgs.Value.Select(type =>
                     SubstituteType(type, methodArgs, arity, ownerArgs, typeScope)).ToArray()) : suspend.TypeArgs,
                 CapValues = suspend.CapValues.HasValue ? OptionalField<IBirExpression[]>.Of(suspend.CapValues.Value.Select(value =>

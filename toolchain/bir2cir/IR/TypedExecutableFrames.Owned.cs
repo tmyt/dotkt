@@ -14,6 +14,7 @@ static partial class TypedExecutableFrames
             if (node == null || node is IBirExecutablePayload) return;
             if (!declarationRoot && node is BirNewSuspendLambda nested)
             {
+                nested._suspendDeclarationTypeArgs = DeclarationArguments(nested);
                 if (nested.TypeArgs.HasValue) nested.TypeArgs = nested.TypeArgs.Value.Select(rewrite).ToArray();
                 if (nested.CapValues.HasValue)
                     foreach (var value in nested.CapValues.Value) Walk(value as BirGraphValue, false);
@@ -37,8 +38,7 @@ static partial class TypedExecutableFrames
         methodArgs ??= Array.Empty<TypeNode>();
         if (root is BirNewSuspendLambda suspend)
         {
-            if (!suspend._suspendDeclarationTypeArgs.HasValue && suspend.TypeArgs.HasValue)
-                suspend._suspendDeclarationTypeArgs = suspend.TypeArgs.Value.Select(CopyType).ToArray();
+            suspend._suspendDeclarationTypeArgs = DeclarationArguments(suspend);
             // Capture descriptors are declared with the body; only the operands
             // constructing the lambda belong to the enclosing application.
             if (suspend.TypeArgs.HasValue)
