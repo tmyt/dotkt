@@ -3764,79 +3764,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 describes(parameter, callParameters[index])).All(matches => matches);
     }
 
-    // A declaration-identity carrier preserves Kotlin's pre-representation signature. Keep that contract exact,
-    // except for a function type's receiver/parameter partition: both spellings denote the same CLR delegate ABI and
-    // dll2klib may restore either one. Apply that normalization recursively so nested generic/function slots validate
-    // without turning the validation into a second overload-selection pass.
-    bool SemanticDeclarationDescribesCall(TypeNode declaration, TypeNode call)
-    {
-        if (declaration == call) return true;
-        // Either side may already have crossed a representation pass (for example kotlin.CharSequence versus its
-        // dotkt$CharSequence CLR view). Identity has already selected the MethodDef, so this is an ABI-equivalence
-        // validation rather than candidate matching; accept the established equivalence in either direction.
-        if (DeclarationDescribesCallCore(declaration, call, true, CompatibleDeclarationScopes)
-            || DeclarationDescribesCallCore(call, declaration, true, CompatibleDeclarationScopes)) return true;
-        if (declaration is TypeNode.Projection declarationProjection)
-            return SemanticDeclarationDescribesCall(
-                declarationProjection.Of,
-                call is TypeNode.Projection callProjection ? callProjection.Of : call);
-        if (call is TypeNode.Projection callProjectionOnly)
-            return SemanticDeclarationDescribesCall(declaration, callProjectionOnly.Of);
-        if (declaration is TypeNode.Fqn df && call is TypeNode.Fqn cf)
-        {
-            if (!CompatibleDeclarationScopes(df, cf)) return false;
-            // Companion declarations and materialized values can use different spellings of the same carrier.
-            // Validate that identity through trusted metadata, never by reconstructing a nested type name.
-            if (df.Args == null && cf.Args == null
-                && (df.DeclarationAssembly != null || !IsLocalEmittedType(df.Name))
-                && (cf.DeclarationAssembly != null || !IsLocalEmittedType(cf.Name))
-                && (TryCompanionPhysicalOwner(df, out var declarationCompanion)
-                    || TryCompanionMetadataCarrier(df, out declarationCompanion))
-                && (TryCompanionPhysicalOwner(cf, out var callCompanion)
-                    || TryCompanionMetadataCarrier(cf, out callCompanion)))
-                return declarationCompanion == callCompanion;
-            // A preserved source descriptor can meet an already-projected value slot. The
-            // producer's explicit existential-owner metadata establishes this equivalence;
-            // neither a carrier name convention nor an erased object slot does so.
-            if (cf.Args == null && IsReferenceExistentialCarrierOf(df, cf)
-                || df.Args == null && IsReferenceExistentialCarrierOf(cf, df)) return true;
-            // Either signature can already carry the producer-bound metadata identity. Compare both through
-            // the recorded correspondence; physical declaration versus semantic use is equally legitimate.
-            var sameOwner = SameRecordedOwner(df, cf);
-            if (!sameOwner || df.Args == null || cf.Args == null) return false;
-            if (df.Args.Length == cf.Args.Length && df.Args.Select((type, index) =>
-                    SemanticDeclarationDescribesCall(type, cf.Args[index])).All(matches => matches))
-                return true;
-            // The selected declaration's Kotlin carrier has source arguments; a materialized use carries the
-            // producer's physical companion frame. Compare its authored ordinary positions, never infer them
-            // from a backtick arity or assume companions form a suffix (nested owners can interleave them).
-            var callArguments = cf.Args;
-            if (SourceHierarchyFrame(cf) is { } frame
-                && df.Args.Length == frame.SourceArity && callArguments.Length == frame.PhysicalArity)
-                callArguments = frame.OrdinaryArguments(callArguments);
-            return df.Args.Length == callArguments.Length
-                && df.Args.Select((type, index) =>
-                    SemanticDeclarationDescribesCall(type, callArguments[index])).All(matches => matches);
-        }
-        if (declaration is TypeNode.Nullable dn && call is TypeNode.Nullable cn)
-            return SemanticDeclarationDescribesCall(dn.Of, cn.Of);
-        if (declaration is TypeNode.Oblivious dob && call is TypeNode.Oblivious cob)
-            return SemanticDeclarationDescribesCall(dob.Of, cob.Of);
-        if (declaration is TypeNode.Array da && call is TypeNode.Array ca)
-            return da.Rank == ca.Rank && da.SzArray == ca.SzArray
-                && SemanticDeclarationDescribesCall(da.Elem, ca.Elem);
-        if (declaration is TypeNode.ByRef db && call is TypeNode.ByRef cb)
-            return SemanticDeclarationDescribesCall(db.Of, cb.Of);
-        if (declaration is TypeNode.Ptr dp && call is TypeNode.Ptr cp)
-            return SemanticDeclarationDescribesCall(dp.Of, cp.Of);
-        if (declaration is TypeNode.Mod dm && call is TypeNode.Mod cm)
-            return dm.Req == cm.Req
-                && SemanticDeclarationDescribesCall(dm.M, cm.M)
-                && SemanticDeclarationDescribesCall(dm.Of, cm.Of);
-        if (declaration is TypeNode.Fn dfn && call is TypeNode.Fn cfn)
-            return FunctionDeclarationDescribesCall(dfn, cfn, SemanticDeclarationDescribesCall);
-        return false;
-    }
 
     // Read the Kotlin result from the selected declaration whose CLR slot
     // returns Object. A call's shape checks that declaration; it never selects one.
@@ -4875,25 +4802,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             throw new InvalidOperationException("Source declaration slot selection admitted type-variable erasure");
         {
             using var aliasIndex = Build([typeof(Dictionary<,>).Assembly.Location]);
-            // The companion facts belong to the compile stdlib, whose unscoped spellings are compiler vocabulary.
-            aliasIndex.WithFixtureReference("companions", new ReferenceDotKtMetadata()).AsFixtureCompileStdlib("companions");
-            const string companionSource = "probe.Owner.<companion:Named>";
-            const string companionPhysical = "probe.Owner+$Named";
-            aliasIndex._companionPhysicalOwnerBySemanticType.Add("companions", companionSource, companionPhysical);
-            aliasIndex._companionSemanticTypeByPhysicalOwner.Add("companions", "probe.Owner.$Named", companionSource);
-            aliasIndex._companionPhysicalOwnerBySemanticType.Add("companions", "probe.Other.<companion:Named>", "probe.Other+$Named");
-            aliasIndex._companionSemanticTypeByPhysicalOwner.Add("companions", "probe.Other.$Named", "probe.Other.<companion:Named>");
-            var semanticCompanion = new TypeNode.Fqn(companionSource);
-            foreach (var physical in new[] { companionPhysical, "probe.Owner.$Named" })
-                if (!aliasIndex.SemanticDeclarationDescribesCall(semanticCompanion, new TypeNode.Fqn(physical))
-                    || !aliasIndex.SemanticDeclarationDescribesCall(new TypeNode.Fqn(physical), semanticCompanion))
-                    throw new InvalidOperationException("Companion signature lost its trusted physical identity");
-            if (aliasIndex.SemanticDeclarationDescribesCall(semanticCompanion, new TypeNode.Fqn("probe.Owner+$Other"))
-                || aliasIndex.SemanticDeclarationDescribesCall(semanticCompanion, new TypeNode.Fqn("probe.Other+$Named"))
-                || aliasIndex.SemanticDeclarationDescribesCall(semanticCompanion,
-                    new TypeNode.Fqn(companionPhysical, new TypeNode[] { new TypeNode.Fqn("kotlin.Int") })))
-                throw new InvalidOperationException("Companion signature admitted an unrecorded carrier or generic arguments");
-            aliasIndex.AsFixtureCompileStdlib(null);
             const string owner = "probe.Alias";
             aliasIndex.WithFixtureReference("probe", new ReferenceDotKtMetadata()
                 .Declare("probe.Alias`3", arity: 3, kotlin: true, sourceName: owner, alias: "System.Collections.Generic.Dictionary",
@@ -4905,14 +4813,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             var companion = new TypeNode.Tv("method", 3);
             var second = new TypeNode.Tv("method", 4);
             var sourceOwner = new TypeNode.Fqn(owner, new TypeNode[] { first, companion, second });
-            var semanticOwner = new TypeNode.Fqn(owner, new TypeNode[] { first, second });
-            var physicalOwner = new TypeNode.Fqn("probe.Alias`3", sourceOwner.Args);
-            if (!aliasIndex.SemanticDeclarationDescribesCall(semanticOwner, physicalOwner)
-                || aliasIndex.SemanticDeclarationDescribesCall(semanticOwner,
-                    new TypeNode.Fqn("probe.Alias`3", new TypeNode[] { second, companion, first }))
-                || aliasIndex.SemanticDeclarationDescribesCall(semanticOwner,
-                    new TypeNode.Fqn("probe.Other`3", sourceOwner.Args)))
-                throw new InvalidOperationException("Declaration signature lost exact owner/frame correspondence");
             if (MemberCallSubstitution.ClrOwnerType(aliasIndex, sourceOwner)
                 is not TypeNode.Fqn { Name: "System.Collections.Generic.Dictionary`2", Args: { } projected } native
                 || native.Assembly != typeof(Dictionary<,>).Assembly.GetName().Name
