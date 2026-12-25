@@ -45,6 +45,18 @@ private class ImportedOverloads : ImportedOverloadMiddle() {
     override fun <T : OverloadRight> choose(value: T): Int = 2
 }
 
+private open class NarrowInheritedProperty : InheritedPropertyBase() {
+    override val item: Narrow get() = Narrow("narrow")
+}
+
+private class InheritedPropertyLeaf : NarrowInheritedProperty() {
+    override val item: Narrow get() = Narrow("leaf")
+}
+
+private class NarrowGenericInheritedProperty : GenericInheritedPropertyBase<Value>() {
+    override val item: Narrow get() = Narrow("generic")
+}
+
 class InheritedCovariantSlotTests {
     @TestAttribute
     fun exportedBridgeOwnersRetainTheirNarrowKotlinSurface() {
@@ -106,6 +118,21 @@ class InheritedCovariantSlotTests {
 
     @TestAttribute
     fun importedCovariantGettersAndMethodsKeepVirtualDispatch() {
+        val narrow = NarrowInheritedProperty()
+        val base: InheritedPropertyBase = narrow
+        val face: InheritedPropertySlot = narrow
+        check(narrow.item.text == "narrow" && base.item.text == "narrow" && face.item.text == "narrow")
+        val leaf: NarrowInheritedProperty = InheritedPropertyLeaf()
+        check(leaf.item.text == "leaf")
+        check((leaf as InheritedPropertyBase).item.text == "leaf")
+        check((leaf as InheritedPropertySlot).item.text == "leaf")
+        // Exercise the actual base-class CLR MethodDef, not just its Kotlin interface view.
+        val baseClass = (narrow as System.Object).GetType().BaseType!!
+        check((baseClass.GetProperty("item")!!.GetValue(leaf) as Value).text == "leaf")
+        val generic = NarrowGenericInheritedProperty()
+        val genericBase: GenericInheritedPropertyBase<Value> = generic
+        val genericFace: GenericInheritedPropertySlot<Value> = generic
+        check(generic.item.text == "generic" && genericBase.item.text == "generic" && genericFace.item.text == "generic")
         val value = Narrow("bounded")
         val bounded: BoundReturnBase = ImportedBoundReturn(value)
         check(bounded.value() === value)

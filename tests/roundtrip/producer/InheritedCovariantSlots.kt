@@ -43,6 +43,11 @@ abstract class ClassFactoryNarrow : ClassFactoryBase() {
     abstract override fun <T> makeFrom(seed: T, text: String): Narrow
 }
 
+interface InheritedPropertySlot { val item: Value }
+abstract class InheritedPropertyBase : InheritedPropertySlot
+interface GenericInheritedPropertySlot<T : Value> { val item: T }
+abstract class GenericInheritedPropertyBase<T : Value> : GenericInheritedPropertySlot<T>
+
 abstract class BoundReturnBase { abstract fun value(): Value }
 abstract class BoxedReturnBase { abstract fun value(): Comparable<Int> }
 abstract class EchoBase { abstract fun <T> echo(value: T): T }

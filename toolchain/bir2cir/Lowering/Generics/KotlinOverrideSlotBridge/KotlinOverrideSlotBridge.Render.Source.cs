@@ -9,6 +9,9 @@ static partial class KotlinOverrideSlotBridge
     internal sealed class OverrideAdapterOrigin(string declaration)
     {
         internal string SourceDeclaration { get; } = SourceDeclarationId(declaration);
+        // The covariant producer proves this body passes the physical method
+        // arguments directly to the selected virtual declaration.
+        internal MethodDefinitionIdentity DirectCovariantTarget { get; init; }
     }
 
     static TypeNode.Fqn NativeCursorResult(TypeNode original, TypeNode actual, TypeNode required,
