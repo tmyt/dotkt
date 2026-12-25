@@ -463,6 +463,7 @@ sealed class Pipeline
         if (!appBuild) CanonicalDelegateSynthesis.MaterializeCarrierTables(inputsWithSources.Select(input => input.Source), refs);
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
+        DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray());
         // Bind the live source before introducing physical carrier signatures.
         localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
         SharedSyntheticSynthesis.SelectCellConstructions(inputsWithSources.Select(input => input.Source));
@@ -575,7 +576,8 @@ sealed class Pipeline
         }
         CollectionHelperBinding.Apply(captured, refs, sourceIndex.CollisionAliases, collectionInputs, sourceIndex.DeclarationIds,
             SelectedStdlibDeclaration);
-        var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters);
+        var localDefaults = new DefaultArgSplice.LocalDefaults(captured);
+        var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters, localDefaults);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
         RoundtripMetadata.FreezeSuspendResults(captured);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
@@ -595,7 +597,7 @@ sealed class Pipeline
             referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, node => {
                 localClassifiers.BindNode(node);
                 bindLocalDefaultFields(node);
-            });
+            }, localDefaults);
         // Runtime bodies consume the paired reference declaration's ABI by its
         // exact source identity, independently of their own body-only demand.
         var declaredMethodFrames = substituteStdlibBuild

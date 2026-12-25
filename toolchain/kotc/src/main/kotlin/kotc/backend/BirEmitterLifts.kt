@@ -869,7 +869,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 					?: error("validated top-level function reference lost its type arguments in its lifted method frame")
 				val call = enumApiInvocation(physicalIdentityDeclaration) { arguments }
 					?: staticCall(physicalIdentityDeclaration, owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
-					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret, companionReceiver = companionReceiver)
+						typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret, companionReceiver = companionReceiver)
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 				liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 			}

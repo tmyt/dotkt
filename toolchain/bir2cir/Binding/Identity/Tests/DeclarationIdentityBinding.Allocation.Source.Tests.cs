@@ -98,6 +98,14 @@ static partial class DeclarationIdentityBinding
         foreach (var invalid in new[] { "", ".ctor", ".cctor", "bad\0name", "bad\uD800" })
             Refused(() => AllocatePhysicalNames(new[] { new BirFileDeclaration { Methods = new[] {
                 Method("explicit") with { ExplicitClrName = invalid } } } }, out _), "malformed @ClrName");
+        var flexibleHelper = Method("a helper", "shared") with { Generated = true, GeneratedNameCanMove = true };
+        foreach (var explicitName in new[] { default(OptionalField<string>), OptionalField<string>.Of("shared") })
+        {
+            var authoredCollision = Method("z authored", "shared") with { ExplicitClrName = explicitName };
+            var allocated = AllocatePhysicalNames(new[] { new BirFileDeclaration { Methods = new[] { flexibleHelper, authoredCollision } } }, out _);
+            Require(allocated["z authored"] == "shared" && allocated["a helper"] != "shared",
+                "independently named generated helper displaced an authored declaration");
+        }
 
         LocalUseSourceSelfTest();
         Console.WriteLine("[owning declaration allocation] self-test OK (names, families, facades, exact local uses and identity consumption)");

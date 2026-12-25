@@ -28,13 +28,11 @@ fun generatedDefault(value: GeneratedDefaultValue = object : GeneratedDefaultVal
 class Rect(val w: Int, val h: Int = w * 2, val tag: String = "r") { val area: Int get() = w * h }
 class Tri(val a: Int, val b: Int = a + 1, val c: Int = a * 100 + b)
 class Bag(val items: List<String> = emptyList(), val n: Int = 1) { val size: Int get() = items.size * 10 + n }
-// A default expression keeps lexical access to a private member when it is materialized in a consuming assembly.
-// The consumer emits its own private UnsafeAccessor; the producer declaration remains private.
+// A declaration-owned default keeps lexical access to its private member without exposing that member to callers.
 class PrivateDefaultOwner(private val secret: String) {
     fun reveal(value: String = secret): String = value
 }
-// The same lexical edge through a generic owner uses its source-associated carrier getter while the actual
-// declaration stays private. Lexically exact accesses still use correctly framed caller-side UnsafeAccessors.
+// An erased generic receiver still dispatches evaluation in its actual owner's frame.
 class GenericPrivateDefaultOwner<T>(private val secret: T) {
     fun reveal(value: T = secret): T = value
 }
@@ -54,6 +52,66 @@ class NestedGenericPrivateDefaultOwner<T> {
 }
 private fun privateTopLevelDefaultValue(): String = "top-level-private-default"
 fun privateTopLevelDefault(value: String = privateTopLevelDefaultValue()): String = value
+
+internal object InternalDefaultText { val text = "internal" }
+private object PrivateDefaultText { val text = "private" }
+internal class HiddenDefaultOwner {
+    object Nested { val text = "nested" }
+    val text = "constructed"
+}
+
+fun hiddenDefaultTexts(
+    internalText: String = InternalDefaultText.text,
+    privateText: String = PrivateDefaultText.text,
+    nestedText: String = HiddenDefaultOwner.Nested.text,
+    constructedText: String = HiddenDefaultOwner().text,
+): String = "$internalText/$privateText/$nestedText/$constructedText"
+
+internal fun defaultShout(text: String): String = text.uppercase()
+class DefaultSpeaker(val say: (String) -> String = ::defaultShout)
+
+class DefaultMarker(val id: Int) {
+    internal companion object {
+        internal val FIRST = DefaultMarker(42)
+    }
+}
+fun nextDefaultMarker(marker: DefaultMarker = DefaultMarker.FIRST): Int = marker.id + 1
+
+fun defaultsWithinProducer(): String =
+    "${hiddenDefaultTexts()}/${DefaultSpeaker().say("you")}/${nextDefaultMarker()}"
+
+open class HiddenDefaultHost<T>(private val value: T) {
+    open fun <U> label(extra: U, text: String = "${InternalDefaultText.text}:$value:$extra"): String = text
+    inner class Entry<U>(extra: U, val text: String = "${InternalDefaultText.text}:$value:$extra")
+    private class Detail(val text: String = "detail")
+    fun nestedDefault(action: () -> String = { Detail().text }): String = action()
+
+    companion {
+        fun classDefault(text: String = InternalDefaultText.text): String = text
+    }
+}
+
+interface HiddenDefaultInterface {
+    fun label(text: String = InternalDefaultText.text): String
+    private class Detail(val text: String)
+    fun nestedDefault(action: () -> String = { Detail("interface-detail").text }): String = action()
+}
+
+fun interfaceDefaultWithinProducer(owner: HiddenDefaultInterface): String = owner.nestedDefault()
+
+interface RecursiveDefaultOwner<T : RecursiveDefaultOwner<T>> {
+    val value: String
+    fun reveal(text: String = "$value:${privateTopLevelDefaultValue()}"): String
+}
+
+class RecursiveDefaultValue(override val value: String) : RecursiveDefaultOwner<RecursiveDefaultValue> {
+    override fun reveal(text: String): String = text
+}
+
+fun recursiveDefaultWithinProducer(owner: RecursiveDefaultOwner<*>): String = owner.reveal()
+
+@PublishedApi internal fun publishedHiddenDefault(text: String = InternalDefaultText.text): String = text
+inline fun hiddenDefaultInsideInline(block: () -> String): String = publishedHiddenDefault() + ":" + block()
 
 class PrivateCallableDefaultOwner {
     private fun secret(): String = "private-callable-default"

@@ -190,7 +190,8 @@ internal fun BirEmitter.filledArgs(
 			d != null && (refsAny(d, valueSyms) || refsAny(d, receiverSyms) || refsAny(d, enclosingSyms))
 		} || vals.indices.any { idx ->
 			provided[idx] == null &&
-				vals[idx].third.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
+				(vals[idx].third.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression ||
+					declarationOwnedDefault(vals[idx].third))
 		} || vals.indices.any { idx ->
 			idx < lastSupplied && provided[idx] == null && vals[idx].third.defaultValue != null
 		}
@@ -331,7 +332,7 @@ private fun BirEmitter.fillOmitted(
 		// Is this fill free to be READ twice — a constant, or the metadata constant a cross-module slot resolves to?
 		var stableFill = false
 		val emitted: BirExpression? = when {
-			def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression -> {
+			def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || declarationOwnedDefault(p) -> {
 				defaultArgPlaceholder(call, callee)
 			}
 			refsAny(def, valueSyms) || refsAny(def, receiverSyms) || refsAny(def, enclosingSyms) -> {
@@ -604,7 +605,7 @@ internal fun BirEmitter.filledExternalArgs(
 	}
 	val planNeeded = vals.any { (i, _, parameter) ->
 		call.arguments.getOrNull(i) == null &&
-			parameter.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
+			(parameter.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || declarationOwnedDefault(parameter))
 	}
 	val plan = if (planNeeded) callPlan(call) else null
 	val label = calleeLabel(callee)
@@ -648,7 +649,7 @@ internal fun BirEmitter.filledExternalArgs(
 		val defaultCallee = defaultP.parent as IrFunction
 		val bound: BirExpression? = withDefaultTypeScope(call, defaultCallee) {
 			val rendered =
-				if (def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression) defaultArgPlaceholder(call, defaultCallee)
+				if (def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || declarationOwnedDefault(defaultP)) defaultArgPlaceholder(call, defaultCallee)
 				else { stableFill = isStableValue(def); argExpr(def, defaultP) }
 			// The BINDING TYPE is rendered here too, INSIDE the scope. `p.type` is the callee's, so reading it after
 			// the restore leaves an external generic callee's own `!!0` open in the consumer's frame — and a binding a

@@ -9,6 +9,8 @@ interface CompanionFace<T> { companion object Named }
 enum class CompanionEnum { ONE; companion object }
 
 annotation class ImportedTyped(val type: KClass<*> = String::class)
+internal object HiddenDefaultKey
+annotation class ImportedHiddenKey(val type: KClass<*> = HiddenDefaultKey::class)
 annotation class CollectionKey(val type: KClass<*> = Map::class)
 fun defaultCollectionKey(key: KClass<*> = Map::class): KClass<*> = key
 inline fun <reified T : Any> defaultReifiedKey(key: KClass<*> = T::class): KClass<*> = key

@@ -38,5 +38,15 @@ class InnerConstructorDefaultTests {
         check(GenericInnerDefaultOuter("callback").Middle(7).Callback().read() == "callback")
         check(GenericInnerDefaultOuter(23).Middle("callback").Callback().read() == 23)
         check(GenericInnerDefaultOuter<Int?>(null).Middle("nullable").Callback().read() == null)
+
+        val projected: GenericInnerDefaultOuter<*>.Middle<*> = GenericInnerDefaultOuter("star").Middle(7)
+        val projectedLeaf = projected.Leaf()
+        check(projectedLeaf.value == "star" && projectedLeaf.own == 7)
+        check(projected.Callback().read() == "star")
+
+        val family: InnerFamilyDefaultOuter<*> = InnerFamilyDefaultOuter(42)
+        check(family.Entry("omitted").value == 42)
+        check(family.Entry("delegated", true).value == 42)
+        check(family.Entry("explicit", 17).value == 17)
     }
 }

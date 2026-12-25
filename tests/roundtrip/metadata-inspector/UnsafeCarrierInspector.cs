@@ -5,26 +5,15 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Bir;
 
-// A private source member can be reached through its compiler-authored value carrier without a caller-side
-// UnsafeAccessor. Pin the complete replacement path, not merely a smaller count of accessors.
+// Default evaluators must not widen source members. Independently, a private
+// lateinit query is still reachable through its metadata-selected value slot.
 static class UnsafeCarrierInspector
 {
-
-    internal static (string Name, string Kind)? PropertyRole(MetadataAttributes attributes, MethodDefinitionHandle method)
-    {
-        if (attributes.Member(method)?.Accessor is { } source)
-            return (source.Name!, source.Kind!);
-        return attributes.NativePropertyAccessor(method) is { } native ? (native.Name, native.Kind) : null;
-    }
-
     internal static MethodDefinitionHandle SelectStateQuery(string edge) =>
         (MethodDefinitionHandle)MetadataTokens.EntityHandle(Convert.ToInt32(edge.Split(':')[1], 16));
 
-    public static void Verify(string consumerPath, string producerPath)
+    public static void Verify(string producerPath)
     {
-        using var consumerStream = File.OpenRead(consumerPath);
-        using var consumerPe = new PEReader(consumerStream);
-        var consumer = MetadataAttributes.ReadImage(consumerPe);
         using var producerStream = File.OpenRead(producerPath);
         using var producerPe = new PEReader(producerStream);
         var producer = MetadataAttributes.ReadImage(producerPe);
@@ -38,30 +27,29 @@ static class UnsafeCarrierInspector
             return producerAttributes.TypeFacts(handle)?.Representation is TypeNode.Fqn source && source.Name == name;
         });
 
-        void VerifyPath(string ownerName, MethodDefinitionHandle originalHandle,
-            Func<MethodDefinitionHandle, bool> selectsSlot, bool generic = false, bool state = false)
+        void VerifyPrivateSource(string ownerName, MethodDefinitionHandle originalHandle)
         {
-            var source = Source(ownerName);
-            var carrier = Carrier(ownerName);
             var original = producer.GetMethodDefinition(originalHandle);
-            Require(original.GetDeclaringType() == source
+            Require(original.GetDeclaringType() == Source(ownerName)
                 && (original.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private,
                 ownerName + ": original member is not private");
             Require(producerAttributes.Member(originalHandle)?.Visibility is null,
                 ownerName + ": native private access was duplicated");
+        }
+
+        void VerifyStatePath(string ownerName, MethodDefinitionHandle originalHandle,
+            Func<MethodDefinitionHandle, bool> selectsSlot)
+        {
+            var source = Source(ownerName);
+            var carrier = Carrier(ownerName);
+            var original = producer.GetMethodDefinition(originalHandle);
+            VerifyPrivateSource(ownerName, originalHandle);
             var slotHandle = producer.GetTypeDefinition(carrier).GetMethods().Single(selectsSlot);
             var slot = producer.GetMethodDefinition(slotHandle);
             Require((slot.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Public
                 && (slot.Attributes & MethodAttributes.Abstract) != 0,
                 ownerName + ": value slot is not a public abstract interface member");
-            Signature(producer, slot.Signature, generic, state);
-            if (generic)
-            {
-                Require(original.GetGenericParameters().Count == 2, ownerName + ": original method frame lost");
-                var parameter = slot.GetParameters().Single(handle => producer.GetParameter(handle).SequenceNumber == 1);
-                Require(producerAttributes.Slot(parameter)?.Exact is TypeNode.Tv { Scope: "method", I: 0 },
-                    ownerName + ": opaque parameter lost its independent Kotlin source type");
-            }
+            VerifyStateSignature(producer, slot.Signature);
             var slotName = producer.GetString(slot.Name);
             var bridgeRow = producer.GetTypeDefinition(source).GetMethodImplementations()
                 .Select(producer.GetMethodImplementation).Single(row =>
@@ -71,9 +59,9 @@ static class UnsafeCarrierInspector
             var bridgeHandle = (MethodDefinitionHandle)bridgeRow.MethodBody;
             var bridge = producer.GetMethodDefinition(bridgeHandle);
             Require((bridge.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private
-                && bridge.RelativeVirtualAddress != 0 && bridge.GetGenericParameters().Count == (generic ? 2 : 0),
+                && bridge.RelativeVirtualAddress != 0 && bridge.GetGenericParameters().Count == 0,
                 ownerName + ": physical bridge visibility/body/frame changed");
-            Signature(producer, bridge.Signature, generic, state);
+            VerifyStateSignature(producer, bridge.Signature);
             var originalName = producer.GetString(original.Name);
             Require(Calls(producerPe, producer, bridge).Any(target =>
             {
@@ -81,13 +69,15 @@ static class UnsafeCarrierInspector
                 if (target.Kind != HandleKind.MemberReference) return false;
                 return Member(producer, (MemberReferenceHandle)target, Name(producer, source), originalName);
             }), ownerName + ": carrier MethodImpl does not forward to the private source member");
-            var uses = consumer.MethodDefinitions.SelectMany(handle =>
-                    Calls(consumerPe, consumer, consumer.GetMethodDefinition(handle)))
-                .Where(handle => handle.Kind == HandleKind.MemberReference)
-                .Select(handle => (MemberReferenceHandle)handle)
-                .Where(handle => Member(consumer, handle, Name(producer, carrier), slotName)).ToArray();
-            Require(uses.Length != 0, ownerName + ": consumer never calls the metadata-selected carrier slot");
-            foreach (var use in uses) Signature(consumer, consumer.GetMemberReference(use).Signature, generic, state);
+            // The owning default no longer sends this query to its caller.
+            // The ordinary erased-receiver read still exercises the carrier.
+            var uses = producer.GetTypeDefinition(source).GetMethods().SelectMany(handle =>
+                    Calls(producerPe, producer, producer.GetMethodDefinition(handle)))
+                .Where(handle => handle == slotHandle || handle.Kind == HandleKind.MemberReference &&
+                    Member(producer, (MemberReferenceHandle)handle, Name(producer, carrier), slotName)).ToArray();
+            Require(uses.Length != 0, ownerName + ": erased receiver never uses its metadata-selected state slot");
+            foreach (var use in uses.Where(handle => handle.Kind == HandleKind.MemberReference))
+                VerifyStateSignature(producer, producer.GetMemberReference((MemberReferenceHandle)use).Signature);
             Require(producer.GetTypeDefinition(source).GetGenericParameters().Count == 2,
                 ownerName + ": original owner frame changed");
         }
@@ -100,26 +90,16 @@ static class UnsafeCarrierInspector
                 .Select(producer.GetPropertyDefinition).Single(p => producer.GetString(p.Name) == "secret");
             var getter = property.GetAccessors().Getter;
             Require(!getter.IsNil, name + ": private source property lost its MethodSemantics getter");
-            var propertySlots = producer.GetTypeDefinition(Carrier(name)).GetMethods()
-                .Where(handle => PropertyRole(producerAttributes, handle)?.Name == "secret").ToArray();
-            Require(propertySlots.Length == 1 && PropertyRole(producerAttributes, propertySlots[0]) == ("secret", "get"),
-                name + ": private readonly property lost its unique getter association");
-            if (producerAttributes.Member(propertySlots[0])?.Accessor?.Association is { } association)
-                Require(producer.GetTypeDefinition(Carrier(name)).GetMethods()
-                    .Count(handle => producerAttributes.Member(handle)?.Accessor?.Association == association) == 1,
-                    name + ": carrier property association is shared by an unrelated member");
-            VerifyPath(name, getter, handle => handle == propertySlots[0]);
+            VerifyPrivateSource(name, getter);
         }
-        foreach (var (owner, member, generic) in new[] {
-                     ("GenericPrivateMethodDefaultOwner", "identity", true),
-                     ("GenericPrivateCallableDefaultOwner", "secretValue", false) })
+        foreach (var (owner, member) in new[] {
+                     ("GenericPrivateMethodDefaultOwner", "identity"),
+                     ("GenericPrivateCallableDefaultOwner", "secretValue") })
         {
             var name = "roundtrip.nc." + owner;
             var original = producer.GetTypeDefinition(Source(name)).GetMethods()
                 .Single(handle => producer.GetString(producer.GetMethodDefinition(handle).Name) == member);
-            VerifyPath(name, original, handle =>
-                producerAttributes.Member(handle)?.Link is { Role: MethodRole.Projection } link &&
-                link.Row() == MetadataTokens.GetToken(original), generic);
+            VerifyPrivateSource(name, original);
         }
         foreach (var name in new[] { "ConstrainedPrivateDefaultOwner", "GenericPrivateCallableDefaultOwner" })
             Require(producer.GetTypeDefinition(Source("roundtrip.nc." + name)).GetGenericParameters()
@@ -135,24 +115,19 @@ static class UnsafeCarrierInspector
         var query = SelectStateQuery(edge!);
         var definition = producer.GetMethodDefinition(query);
         Require((definition.Attributes & MethodAttributes.Static) == 0, "lateinit state query is not an instance method");
-        VerifyPath(lateinit, query, handle =>
+        VerifyStatePath(lateinit, query, handle =>
             producerAttributes.Member(handle)?.Link is { Role: MethodRole.Projection } link &&
-            link.Row() == MetadataTokens.GetToken(query), state: true);
+            link.Row() == MetadataTokens.GetToken(query));
     }
 
-    static void Signature(MetadataReader md, BlobHandle handle, bool generic, bool state)
+    static void VerifyStateSignature(MetadataReader md, BlobHandle handle)
     {
         var blob = md.GetBlobReader(handle);
         var header = blob.ReadSignatureHeader();
-        Require(header.IsInstance && (header.IsGeneric ? blob.ReadCompressedInteger() : 0) == (generic ? 2 : 0),
+        Require(header.IsInstance && !header.IsGeneric,
             "carrier member has the wrong instance/generic frame");
-        Require(blob.ReadCompressedInteger() == (generic ? 1 : 0), "carrier parameter count changed");
-        if (generic)
-            Require(blob.ReadSignatureTypeCode() == SignatureTypeCode.Object
-                && blob.ReadSignatureTypeCode() == SignatureTypeCode.Object,
-                "generic carrier did not retain opaque parameter/return transport");
-        else Require(blob.ReadSignatureTypeCode() == (state ? SignatureTypeCode.Boolean : SignatureTypeCode.Object),
-            "carrier result does not match its physical value/state contract");
+        Require(blob.ReadCompressedInteger() == 0, "carrier parameter count changed");
+        Require(blob.ReadSignatureTypeCode() == SignatureTypeCode.Boolean, "carrier result is not Boolean");
         Require(blob.RemainingBytes == 0, "carrier signature has unaccounted physical slots");
     }
 
