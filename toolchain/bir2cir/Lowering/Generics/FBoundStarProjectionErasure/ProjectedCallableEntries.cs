@@ -385,8 +385,10 @@ sealed partial class ProjectedCallableEntries
         return bridge;
     }
 
-    ProjectedClassStorageFrame Frame(BirTypeParameter[] parameters, bool locations = false) => ProjectedClassStorageFrame.Plan(parameters,
-        (_, bound) => (bound, BoundKind(bound)), locations)?.WithDeclaredProofs(values, references.PhysicalConstraintType);
+    ProjectedClassStorageFrame Frame(BirTypeParameter[] parameters, bool locations = false,
+        Func<int, bool> splitInterfaceConjunction = null) => ProjectedClassStorageFrame.Plan(parameters,
+        (_, bound) => (bound, BoundKind(bound)), locations, splitInterfaceConjunction)
+        ?.WithDeclaredProofs(values, references.PhysicalConstraintType);
 
     string BoundKind(TypeNode.Fqn bound)
     {
@@ -1240,8 +1242,16 @@ sealed partial class ProjectedCallableEntries
                         (lost ??= new())[i] = upper;
         var material = args.Select((arg, i) => (index: i, witness: Scope.MaterialFact(arg, owner, method)))
             .Where(r => r.witness != null).ToArray();
-        if (Frame(parameters, lost != null || material.Length != 0) is not { } frame) return null;
         var prefix = original.CapturedTypeParams.OrEmpty().Length;
+        var layout = original.RoundtripSupertypesPre.OrDefault()?.NullableFrame;
+        // Only a selected caller facet can justify splitting an interface-only
+        // conjunction. A captured prefix or a representation companion is not
+        // a new ordinary binder; keep its existing physical bounds.
+        bool SplitInterfaceConjunction(int index) => index >= prefix &&
+            (layout == null || index < layout.PhysicalArity && layout.PhysicalSlot(index).Representation == NullableRepresentationFrame.Role.Ordinary) &&
+            Scope.For(args[index], owner, method).Any() &&
+            parameters[index].Constraints.OrEmpty().All(b => b is TypeNode.Fqn f && BoundKind(f) == "interface");
+        if (Frame(parameters, lost != null || material.Length != 0, SplitInterfaceConjunction) is not { } frame) return null;
         var split = frame.Interfaces.Where(s => s.OwnerIndex >= prefix && Proof(args[s.OwnerIndex],
             SupertypeGraph.SubstOwnerTvs(s.Bound, args), owner, method) != null).ToArray();
         if (split.Length == 0 && lost == null && material.Length == 0) return null;

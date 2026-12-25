@@ -136,8 +136,13 @@ class ReferencePropertyPrefHolder(var pay: ReferencePropertyPrefPayload)        
 
 open class ReferencePropertyBound
 interface ReferencePropertyFacet
-class ReferencePropertyBoundValue : ReferencePropertyBound(), ReferencePropertyFacet
+interface ReferencePropertySecondFacet
+class ReferencePropertyBoundValue : ReferencePropertyBound(), ReferencePropertyFacet, ReferencePropertySecondFacet
 class ReferencePropertyBoundBox<T>(val value: T) where T : ReferencePropertyBound, T : ReferencePropertyFacet {
+    fun getter(property: KProperty0<T>): () -> T = property
+    fun read(): T = getter(this::value)()
+}
+class ReferencePropertyFacetBox<T>(val value: T) where T : ReferencePropertyFacet, T : ReferencePropertySecondFacet {
     fun getter(property: KProperty0<T>): () -> T = property
     fun read(): T = getter(this::value)()
 }
@@ -380,6 +385,10 @@ class PropertyReferenceAndAccessorTests {
         assertTrue(exact.read() === item)
         val projected: ReferencePropertyBoundBox<*> = exact
         assertTrue(projected.read() === item)
+        val exactFacets = ReferencePropertyFacetBox(item)
+        assertTrue(exactFacets.read() === item)
+        val projectedFacets: ReferencePropertyFacetBox<*> = exactFacets
+        assertTrue(projectedFacets.read() === item)
     }
 
     // il-props: custom get()/set() accessors with the `field` backing identifier + lateinit semantics.
