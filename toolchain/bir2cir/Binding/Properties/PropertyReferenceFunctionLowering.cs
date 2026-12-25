@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
+using DotKt.Cir;
 
 // A Kotlin property reference is simultaneously a KProperty value and a FunctionN value. BIR keeps that meaning as
 // an ordinary generated KProperty construction plus the transient `propertyFunction.iface` fact. A CLR delegate is
@@ -16,8 +17,9 @@ using DotKt.Bir;
 // physical-layout, or method-body inference is involved.
 static partial class PropertyReferenceFunctionLowering
 {
-    sealed class Context
+    sealed class Context(OptionalField<string> owner)
     {
+        public readonly OptionalField<string> Owner = owner;
         public TypeNode Ret;
         public readonly Dictionary<string, TypeNode> Locals = new(StringComparer.Ordinal);
     }
