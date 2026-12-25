@@ -21,6 +21,16 @@ sealed partial class NullableWitnessDemand
     internal int[] Indices(string id) => _localDeclarations.TryGetValue(id, out var local) ? local
         : (reflectedOnly ? _refs?.ReflectedWitnessIndices(id) : _refs?.NullableWitnessTypeParameterIndices(id)) ?? [];
 
+    internal IReadOnlySet<int> ArrayApplications(BirGraphValue call, TypeNode[] arguments)
+    {
+        if (arguments == null || NullableRepresentationViews.MethodFrameId(call) is not { } id) return null;
+        HashSet<int> selected = null;
+        foreach (var index in Indices(id))
+            if (NullableRepresentationDemand.OpenArrayComponents(arguments[index], component => component) != null)
+                (selected ??= new()).Add(index);
+        return selected;
+    }
+
     NullableWitnessDemand(IReadOnlyDictionary<string, int[]> localDeclarations, ReferenceMetadataIndex refs)
     {
         _localDeclarations = localDeclarations;

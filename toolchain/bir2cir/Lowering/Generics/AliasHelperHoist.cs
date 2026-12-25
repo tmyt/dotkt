@@ -45,6 +45,7 @@ static partial class AliasHelperHoist
             type => Argument(type, NullableRepresentationFrame.Role.Storage),
             type => Argument(type, NullableRepresentationFrame.Role.NullableStorage),
             type => Argument(type, NullableRepresentationFrame.Role.Element),
-            type => Argument(type, NullableRepresentationFrame.Role.NullableElement)) };
+            type => Argument(type, NullableRepresentationFrame.Role.NullableElement),
+            type => Argument(type, NullableRepresentationFrame.Role.NonNullElement)) };
     }
 }

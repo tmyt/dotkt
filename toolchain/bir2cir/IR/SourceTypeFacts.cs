@@ -83,6 +83,7 @@ sealed class SourceTypeFacts
             || !prior.NullableStorageIndices.SequenceEqual(frame.NullableStorageIndices)
             || !prior.ElementIndices.SequenceEqual(frame.ElementIndices)
             || !prior.NullableElementIndices.SequenceEqual(frame.NullableElementIndices)
+            || !prior.NonNullElementIndices.SequenceEqual(frame.NonNullElementIndices)
             || !prior.PhysicalOrder.SequenceEqual(frame.PhysicalOrder)))
             throw new InvalidOperationException("Conflicting declaration-owned nullable representation frames");
         return new SourceTypeFacts(Base, Interfaces, Bounds,

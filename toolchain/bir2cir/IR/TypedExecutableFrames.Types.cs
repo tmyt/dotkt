@@ -16,8 +16,10 @@ static partial class TypedExecutableFrames
     static TypeNode CopyType(TypeNode type) => RewriteType(type, _ => null);
 
     internal static TypeNode ApplyVariableUse(TypeNode.Tv use, TypeNode replacement)
+        => use.DefinitelyNotNull == true ? DefinitelyNotNullApplication(replacement) : replacement;
+
+    internal static TypeNode DefinitelyNotNullApplication(TypeNode replacement)
     {
-        if (use.DefinitelyNotNull != true) return replacement;
         // This is a qualification of the selected application, not another
         // substitution. Its nested arguments retain their original nullability.
         while (replacement is TypeNode.Nullable or TypeNode.Oblivious)

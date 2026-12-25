@@ -51,9 +51,11 @@ static partial class TypeOwnershipLowering
         var storage = Indices(NullableRepresentationFrame.Role.Storage);
         var nullableStorage = Indices(NullableRepresentationFrame.Role.NullableStorage);
         var canonical = new NullableRepresentationFrame(sourceArity, nullable, storageIndices: storage, nullableStorageIndices: nullableStorage,
-            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement));
+            elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement),
+            nonNullElementIndices: Indices(NullableRepresentationFrame.Role.NonNullElement));
         var order = slots.Select(slot => canonical.Variable(new TypeNode.Tv("type", slot.SourceIndex), slot.Representation).I).ToArray();
-        return new(remaining, oldToNew, sourceMap, new NullableRepresentationFrame(sourceArity, nullable, order, storage, nullableStorage, canonical.ElementIndices, canonical.NullableElementIndices));
+        return new(remaining, oldToNew, sourceMap, new NullableRepresentationFrame(sourceArity, nullable, order, storage, nullableStorage,
+            canonical.ElementIndices, canonical.NullableElementIndices, canonical.NonNullElementIndices));
     }
 
     static int[] Inverse(int[] newToOld)

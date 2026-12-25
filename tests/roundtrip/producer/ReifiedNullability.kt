@@ -1,5 +1,7 @@
 package roundtrip.reifiednullability
 
+import roundtrip.kclassvalues.reflectedLiteral
+
 public inline fun <reified T> matches(value: Any?): Boolean = value is T
 
 public inline fun <reified T> safeCast(value: Any?): T? = value as? T
@@ -28,6 +30,18 @@ internal inline fun <reified T : Any> splicedNullableWitness(witness: T?, next: 
 
 public inline fun <reified T> restoreNullableForwarded(witness: T, next: () -> Any?): Boolean =
     splicedNullableWitness(witness, next)
+
+@PublishedApi
+internal inline fun <reified T : Any> checkQualifiedArray(witness: T?, expected: Any, nullable: Any): Boolean {
+    val allocated = arrayOf(witness!!)
+    return allocated::class == expected::class && reflectedLiteral<Array<T>>() == expected::class &&
+        matches<Array<T>>(expected) && !matches<Array<T>>(nullable)
+}
+
+public inline fun <reified T> checkForwardedArray(witness: T, expected: Any): Boolean {
+    val nullable = arrayOf<T?>(witness, null)
+    return matches<Array<T?>>(nullable) && checkQualifiedArray(witness, expected, nullable)
+}
 
 public inline fun <reified T> delayed(value: Any?): Boolean = ({ value is T })()
 

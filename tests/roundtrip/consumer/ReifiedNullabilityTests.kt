@@ -8,6 +8,7 @@ import roundtrip.reifiednullability.delayed
 import roundtrip.reifiednullability.forwarded
 import roundtrip.reifiednullability.definitelyNonNullForwarded
 import roundtrip.reifiednullability.restoreNullableForwarded
+import roundtrip.reifiednullability.checkForwardedArray
 import roundtrip.reifiednullability.matches
 import roundtrip.reifiednullability.safeCast
 import roundtrip.reifiednullability.checkedCast
@@ -137,6 +138,7 @@ class ReifiedNullabilityTests {
         ClassicAssert.AreEqual(false to true, definitelyNonNullForwarded<String?>("text", "text"))
         ClassicAssert.IsTrue(restoreNullableForwarded<Int?>(42) { null })
         ClassicAssert.IsFalse(restoreNullableForwarded<Int?>(42) { "wrong" })
+        ClassicAssert.IsTrue(checkForwardedArray<Int?>(42, arrayOf(42)))
         ClassicAssert.IsTrue(delayed<Any?>(value))
         ClassicAssert.IsFalse(matches<String>(value))
         ClassicAssert.IsTrue(objectDelayed<String?>(value))

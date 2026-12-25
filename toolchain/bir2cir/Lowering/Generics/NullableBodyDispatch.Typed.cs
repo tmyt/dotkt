@@ -14,6 +14,7 @@ static partial class NullableBodyDispatch
             NullableRepresentationFrame.Role.Nullable => entryFrame.NullableIndices,
             NullableRepresentationFrame.Role.Storage => entryFrame.StorageIndices, NullableRepresentationFrame.Role.NullableStorage => entryFrame.NullableStorageIndices,
             NullableRepresentationFrame.Role.Element => entryFrame.ElementIndices, NullableRepresentationFrame.Role.NullableElement => entryFrame.NullableElementIndices,
+            NullableRepresentationFrame.Role.NonNullElement => entryFrame.NonNullElementIndices,
             _ => throw new InvalidOperationException("Unknown companion role"),
         };
         var missing = roles.SelectMany(role => bodyDemand.For("method", role).Except(Declared(role))
@@ -35,7 +36,8 @@ static partial class NullableBodyDispatch
                 storageIndices: indices[NullableRepresentationFrame.Role.Storage].OrderBy(index => index),
                 nullableStorageIndices: indices[NullableRepresentationFrame.Role.NullableStorage].OrderBy(index => index),
                 elementIndices: indices[NullableRepresentationFrame.Role.Element].OrderBy(index => index),
-                nullableElementIndices: indices[NullableRepresentationFrame.Role.NullableElement].OrderBy(index => index));
+                nullableElementIndices: indices[NullableRepresentationFrame.Role.NullableElement].OrderBy(index => index),
+                nonNullElementIndices: indices[NullableRepresentationFrame.Role.NonNullElement].OrderBy(index => index));
             var suffix = 0;
             string name;
             do { name = "$nullableBody$" + suffix++; } while (!names.Add(name));
@@ -74,7 +76,8 @@ static partial class NullableBodyDispatch
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Storage),
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableStorage),
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Element),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableElement));
+                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableElement),
+                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NonNullElement));
                 TypeNode Argument(TypeNode.Tv variable, NullableRepresentationFrame.Role requested) => variable.I == index && requested == role
                     ? chosen : currentFrame.Variable(variable, requested);
                 var call = new SelectedKotlinInstance(ownerType, target.DeclarationId.Value, target.Name.Value)

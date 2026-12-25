@@ -1333,6 +1333,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             && a.NullableStorageIndices.SequenceEqual(b.NullableStorageIndices)
             && a.ElementIndices.SequenceEqual(b.ElementIndices)
             && a.NullableElementIndices.SequenceEqual(b.NullableElementIndices)
+            && a.NonNullElementIndices.SequenceEqual(b.NonNullElementIndices)
             && a.PhysicalOrder.SequenceEqual(b.PhysicalOrder);
 
     static bool Same<T>(T[] a, T[] b) where T : IEquatable<T> =>

@@ -602,7 +602,7 @@ sealed class Pipeline
         var materializedSlotEdges = new SupertypeGraph.NullableEdgeProjections(new InnerApplicationOrder(captured, refs));
         var representationMethodFrames = NullableRepresentationMaterialization.Apply(
             captured, sourceIsValue, refs, policy: genericRepresentations, declaredMethods: declaredMethodFrames,
-            edgeProjections: materializedSlotEdges);
+            edgeProjections: materializedSlotEdges, witnesses: nullableWitnessDemand);
         refs.CaptureLocalAliasFrames(captured);
         restoreDefaultFrames();
         var localFactories = MemberCallSubstitution.CollectLocalFactories(captured);

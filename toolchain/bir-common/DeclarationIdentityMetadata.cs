@@ -330,19 +330,19 @@ internal static class DeclarationIdentityCodec
         var count = reader.ReadMapHeader();
         var source = physicalArity;
         int[]? order = null;
-        int[]?[] companions = new int[6][];
+        int[]?[] companions = new int[7][];
         for (var i = 0; i < count; i++)
         {
             var role = reader.ReadInt32();
             if (role == 0 && order is null) order = ReadIndices(ref reader);
-            else if (role is >= 1 and <= 5 && companions[role] is null)
+            else if (role > 0 && role < companions.Length && companions[role] is null)
             {
                 var indices = companions[role] = ReadIndices(ref reader);
                 source -= indices.Length;
             }
             else throw new FormatException("unknown or duplicate representation frame field");
         }
-        return new(source, companions[1] ?? [], order, companions[2], companions[3], companions[4], companions[5]);
+        return new(source, companions[1] ?? [], order, companions[2], companions[3], companions[4], companions[5], companions[6]);
     }
 
     internal static void WriteFrame(ref MessagePackWriter writer, NullableRepresentationFrame frame)
@@ -350,7 +350,7 @@ internal static class DeclarationIdentityCodec
         IReadOnlyList<int>[] fields = [
             frame.HasNonCanonicalOrder ? frame.PhysicalOrder : [],
             frame.NullableIndices, frame.StorageIndices, frame.NullableStorageIndices,
-            frame.ElementIndices, frame.NullableElementIndices
+            frame.ElementIndices, frame.NullableElementIndices, frame.NonNullElementIndices
         ];
         writer.WriteMapHeader(fields.Count(indices => indices.Count != 0));
         for (var i = 0; i < fields.Length; i++)

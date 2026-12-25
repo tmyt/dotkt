@@ -10,7 +10,7 @@ static partial class NullableRepresentationMaterialization
         ValueTypeOracle isValue, ReferenceMetadataIndex references = null,
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
         GenericRepresentationPolicy policy = null, IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null,
-        SupertypeGraph.NullableEdgeProjections edgeProjections = null)
+        SupertypeGraph.NullableEdgeProjections edgeProjections = null, NullableWitnessDemand witnesses = null)
     {
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Vocabulary.NullableFrames
@@ -29,7 +29,7 @@ static partial class NullableRepresentationMaterialization
         }
         foreach (var root in roots) FindCalls(root);
         var applications = new InnerApplicationFrames(roots, references);
-        var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications, declaredMethods, references);
+        var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications, declaredMethods, references, witnesses);
         var localBindings = NullableRepresentationDemand.BindLocalFunctions(roots);
         var owners = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
         var methodFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
@@ -59,7 +59,8 @@ static partial class NullableRepresentationMaterialization
         NullableRepresentationTypes Mapping(NullableRepresentationFrame owner, NullableRepresentationFrame method, string name = null) =>
             new(owner, method, applicationTypes, isValue, argumentHead, policy,
                 name == null ? owner : dispatchTypes.GetValueOrDefault(name) ?? owner,
-                name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner, name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true);
+                name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner,
+                name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true, witnesses: witnesses);
         NullableRepresentationFrame Lookup(TypeNode.Fqn owner, bool constructor = false)
         {
             if (owner.DeclarationAssembly != null)
@@ -189,7 +190,8 @@ static partial class NullableRepresentationMaterialization
                         || method.Body.For("method", NullableRepresentationFrame.Role.Storage).Except(methodFrame.StorageIndices).Any()
                         || method.Body.For("method", NullableRepresentationFrame.Role.NullableStorage).Except(methodFrame.NullableStorageIndices).Any()
                         || method.Body.For("method", NullableRepresentationFrame.Role.Element).Except(methodFrame.ElementIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.NullableElement).Except(methodFrame.NullableElementIndices).Any();
+                        || method.Body.For("method", NullableRepresentationFrame.Role.NullableElement).Except(methodFrame.NullableElementIndices).Any()
+                        || method.Body.For("method", NullableRepresentationFrame.Role.NonNullElement).Except(methodFrame.NonNullElementIndices).Any();
                     var entry = method.View.Function;
                     BirFunctionDeclaration source = null;
                     if (split)

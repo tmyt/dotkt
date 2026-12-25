@@ -228,6 +228,7 @@ internal abstract record BirGraphValue
             && left.NullableStorageIndices.SequenceEqual(right.NullableStorageIndices)
             && left.ElementIndices.SequenceEqual(right.ElementIndices)
             && left.NullableElementIndices.SequenceEqual(right.NullableElementIndices)
+            && left.NonNullElementIndices.SequenceEqual(right.NonNullElementIndices)
             && left.PhysicalOrder.SequenceEqual(right.PhysicalOrder);
 
     internal static TypeNode CopyType(TypeNode type) => type switch {

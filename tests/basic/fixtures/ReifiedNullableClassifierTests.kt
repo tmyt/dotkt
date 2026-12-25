@@ -25,6 +25,20 @@ private inline fun <reified T> nullableClassifierSplicedNonNull(witness: T, next
     nullableClassifierNonNull(witness, next())
 private inline fun <reified T> nullableClassifierPlatform(local: ThreadLocal<T>): Boolean =
     nullableClassifierSplicedNonNull(local.Value) { null }
+private inline fun <reified T> nullableClassifierLiteral() = T::class
+private inline fun <reified T : Any> nullableClassifierArray(witness: T?, expected: Any, nullable: Any): Boolean {
+    val allocated = arrayOf(witness!!)
+    return allocated::class == expected::class && nullableClassifierLiteral<Array<T>>() == expected::class &&
+        nullableClassifierMatches<Array<T>>(allocated) && nullableClassifierMatches<Array<T>>(expected) &&
+        !nullableClassifierMatches<Array<T>>(nullable) &&
+        nullableClassifierSpliced(allocated) { expected } && !nullableClassifierSpliced(allocated) { nullable }
+}
+private inline fun <reified T> nullableClassifierArrayRoles(witness: T, expected: Any): Boolean {
+    val ordinary = arrayOf(witness)
+    val nullable = arrayOf<T?>(witness, null)
+    return nullableClassifierMatches<Array<T>>(ordinary) && nullableClassifierMatches<Array<T?>>(nullable) &&
+        nullableClassifierArray(witness, expected, nullable)
+}
 private inline fun <reified T> nullableClassifierSafeCast(value: Any?): T? = value as? T
 private inline fun <reified T> nullableClassifierCast(value: Any?): T = value as T
 private inline fun <reified T> nullableClassifierNullableCast(value: Any?): T? = value as T?
@@ -128,6 +142,13 @@ class ReifiedNullableClassifierTests {
         ClassicAssert.IsTrue(permuted(null)()())
         ClassicAssert.IsFalse(permuted("wrong")()())
         ClassicAssert.AreEqual(37, nestedDefaultSwap<Int, String>(true))
+    }
+
+    @TestAttribute
+    fun qualifiedArraysUseTheirNonNullElementRepresentation() {
+        val expected = arrayOf(42)
+        ClassicAssert.IsTrue(nullableClassifierArrayRoles<Int?>(42, expected))
+        ClassicAssert.IsTrue(nullableClassifierArrayRoles<Int>(42, expected))
     }
 
     @TestAttribute

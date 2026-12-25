@@ -16,7 +16,8 @@ static partial class NullableRepresentationDemand
             .Concat(View.CanExtendBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
             storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
-                elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement));
+                elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
+                nonNullElementIndices: Indices(RepresentationRole.NonNullElement));
     }
 
     internal sealed record SourceOwnerDemand(OwnerView View, Variables Signature, Variables Body, List<SourceMethodDemand> Methods)
@@ -35,7 +36,8 @@ static partial class NullableRepresentationDemand
                     .Distinct().OrderBy(index => index);
                 var frame = new NullableRepresentationFrame(View.Parameters.OrEmpty().Length, Indices(RepresentationRole.Nullable),
                     storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
-                elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement));
+                    elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
+                    nonNullElementIndices: Indices(RepresentationRole.NonNullElement));
                 return enclosing == null ? frame : frame.WithEnclosingPrefix(enclosing, CaptureOffset);
             }
         }
@@ -45,7 +47,8 @@ static partial class NullableRepresentationDemand
         IReadOnlyDictionary<string, NullableRepresentationFrame> referencedTypes = null,
         IReadOnlyDictionary<string, NullableRepresentationFrame> referencedMethods = null,
         GenericRepresentationPolicy policy = null, InnerApplicationFrames applicationFrames = null,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null,
+        NullableWitnessDemand witnesses = null)
     {
         var localBindings = BindLocalFunctions(roots);
         var owners = NullableRepresentationViews.Owners(roots)
@@ -173,7 +176,7 @@ static partial class NullableRepresentationDemand
             foreach (var owner in owners)
             {
                 void Type(TypeNode value, Variables target, bool argument = false) { if (value != null) Visit(value, argument, target, Frame, policy); }
-                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, Frame, methods, localFrames, policy: policy); }
+                void Graph(BirGraphValue value, Variables target) { if (value != null) Scan(value, target, Frame, methods, localFrames, policy, witnesses); }
                 Type(owner.View.Base, owner.Signature);
                 foreach (var edge in owner.View.Interfaces) Type(edge, owner.Signature);
                 foreach (var parameter in owner.View.Parameters.OrEmpty()) Graph(parameter, owner.Signature);
@@ -281,9 +284,16 @@ static partial class NullableRepresentationDemand
 
     static void Scan(BirGraphValue node, Variables result, Func<TypeNode.Fqn, NullableRepresentationFrame> types,
         IReadOnlyDictionary<string, NullableRepresentationFrame> methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> locals,
-        GenericRepresentationPolicy policy = null)
+        GenericRepresentationPolicy policy = null, NullableWitnessDemand witnesses = null)
     {
         if (node is IBirExecutablePayload) return;
+        var application = node.ApplicationTypeArguments.OrDefault();
+        if (witnesses?.ArrayApplications(node, application) is { } reifiedArrays)
+            foreach (var index in reifiedArrays)
+                OpenArrayComponents(application[index], component => {
+                    RequireRepresentation(component, RepresentationRole.Element, result);
+                    return component;
+                });
         if (locals.TryGetValue(node, out var localFrame))
         {
             var arguments = node is BirLocalFunction local ? local.Decl.Value._syntheticTypeArgs.OrDefault() : node.ApplicationTypeArguments.OrDefault();
@@ -332,7 +342,7 @@ static partial class NullableRepresentationDemand
             if (!NullableRepresentationViews.Frozen(ownership) && ownership != BirGenericFrameRole.OverrideDeclaration
                 && role is not (BirRepresentationRole.Attributes or BirRepresentationRole.InheritedImplementation
                     or BirRepresentationRole.Declaration or BirRepresentationRole.TypeParameterDeclarations))
-                Scan(child, result, types, methods, locals, policy);
+                Scan(child, result, types, methods, locals, policy, witnesses);
         });
     }
 
@@ -370,17 +380,20 @@ static partial class NullableRepresentationDemand
     {
         if (role != BirRepresentationRole.ValueType || !(node switch {
             BirIsInstance => true, BirCast cast => cast.ReifiedTypeOperand.OrDefault(),
-            BirInstanceOrNull test => test.ReifiedTypeOperand.OrDefault(), _ => false,
+            BirInstanceOrNull test => test.ReifiedTypeOperand.OrDefault(),
+            BirClassReference token => token.ReifiedLiteral.OrDefault(), _ => false,
         })) return null;
-        TypeNode ArrayTarget(TypeNode target) => target switch {
+        return OpenArrayComponents(type, component);
+    }
+
+    internal static TypeNode OpenArrayComponents(TypeNode target, Func<TypeNode, TypeNode> component) =>
+        target switch {
             TypeNode.Array a when KotlinTypeWitness.Variable(a.Elem) != null => a with { Elem = component(a.Elem) },
-            TypeNode.Array a when ArrayTarget(a.Elem) is { } inner => a with { Elem = inner },
-            TypeNode.Nullable n when ArrayTarget(n.Of) is { } inner => n with { Of = inner },
-            TypeNode.Oblivious o when ArrayTarget(o.Of) is { } inner => o with { Of = inner },
+            TypeNode.Array a when OpenArrayComponents(a.Elem, component) is { } inner => a with { Elem = inner },
+            TypeNode.Nullable n when OpenArrayComponents(n.Of, component) is { } inner => n with { Of = inner },
+            TypeNode.Oblivious o when OpenArrayComponents(o.Of, component) is { } inner => o with { Of = inner },
             _ => null,
         };
-        return ArrayTarget(type);
-    }
 
     internal static TypeNode UnstampedOpenElement(BirGraphValue node)
     {

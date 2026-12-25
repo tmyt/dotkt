@@ -16,6 +16,9 @@ Fixed break and continue in loop conditions, including do-while conditions (#274
 Reified class literals now use the Kotlin classifier, and definitely-not-null
 arguments keep their qualification across inline calls and assembly boundaries (#2712).
 
+Array allocation and reified array checks now use the same non-null element
+representation when a type argument is definitely not null (#2712).
+
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
