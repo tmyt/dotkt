@@ -37,6 +37,17 @@ class ControlFlowEdgeTests {
         var i = 0
         do { i++ } while (i < 3)
         assertEquals(3, i)                             // do-while i=3
+        var evaluations = 0
+        var bodies = 0
+        do {
+            check(++bodies <= 2)
+        } while ((when (++evaluations) {
+            1 -> continue
+            2 -> true
+            else -> null
+        }) ?: break)
+        assertEquals(2, bodies)
+        assertEquals(3, evaluations)
         var hit = ""
         outer@ for (a in 1..3) {
             for (b in 1..3) {

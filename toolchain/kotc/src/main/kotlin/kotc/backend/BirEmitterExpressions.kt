@@ -3,8 +3,6 @@ package kotc.backend
 import kotc.bir.TypeNode
 import kotc.bir.BirLocal
 import kotc.bir.BirThis
-import kotc.bir.BirBreak
-import kotc.bir.BirContinue
 import kotc.bir.BirGoto
 import kotc.bir.*
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -712,10 +710,8 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	// is dead code, but it gives the valueBlock a well-formed result that never falls through to the cond merge point
 	// (so the merge keeps only the live branch's type, exactly like a throwExpr/returnExpr branch). Reuses existing
 	// ilemit nodes only (goto/break/throwExpr) — no new backend vocabulary.
-	is IrBreak -> breakContinueExpr(cfgLoopStack.lastOrNull { it.first === node.loop }
-		?.let { BirGoto(it.third) } ?: BirBreak(structuredTargets[node.loop] ?: node.label))
-	is IrContinue -> breakContinueExpr(cfgLoopStack.lastOrNull { it.first === node.loop }
-		?.let { BirGoto(it.second) } ?: BirContinue(structuredTargets[node.loop] ?: node.label))
+	is IrBreak -> breakContinueExpr(loopTargets.getValue(node.loop).onBreak)
+	is IrContinue -> breakContinueExpr(loopTargets.getValue(node.loop).onContinue)
 	is IrCall -> call(node)
 	// A callable reference to a property (`::x`/`obj::p`/`Type::p`) -> a lifted class implementing the real
 	// stdlib KProperty0/KMutableProperty0/KProperty1/KMutableProperty1 interface (#70); see `propertyRef`. The

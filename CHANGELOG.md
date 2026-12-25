@@ -11,6 +11,8 @@ bound to their original targets across inline expansion (#2747).
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
+Fixed break and continue in loop conditions, including do-while conditions (#2743).
+
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
@@ -22,14 +24,22 @@ size changes as `ConcurrentModificationException` (#2714).
 Fixed calls to overloaded generic functions with `vararg` arguments from a
 different assembly (#2718).
 
+Local functions now borrow the Kotlin storage of captured variables without
+casting them to a specific generic instantiation unless a CLR address requires it (#2726).
+
 Kotlin list indexing and substring bounds failures now produce an
 `IndexOutOfBoundsException` even when inspected as a value (#2710).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed indexed compound assignment on stack buffers (#2744).
+
 Callable references to local functions now retain outer values used by
 the target and its omitted default arguments (#2737).
+
+Fixed nested suspend lambdas capturing a later generic argument or both
+class and method type parameters across inline wrappers (#2742, #2668).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).

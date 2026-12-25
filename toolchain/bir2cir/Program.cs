@@ -665,7 +665,7 @@ sealed class Pipeline
             TypedAttributeBinding.ProjectImportedNamedTypeOperands(source, refs);
             ValueJoinNullWidening.Apply(source, isValueFqn);
             TypeOwnershipLowering.PrepareSplicedOwnershipFacts(source, ownership);
-            LocalFunctionLowering.Apply(source, refs, scalarSlots.ProjectMethod);
+            LocalFunctionLowering.Apply(source, refs, genericRepresentations, scalarSlots.ProjectMethod);
             CompanionRepresentationLowering.BindUses(source, companionRepresentations, refs, bindExternal: appBuild);
             ClrFlagsOperationLowering.Apply(source, refs);
             TypedCallEvalLowering.Apply(source, isValueFqn);
