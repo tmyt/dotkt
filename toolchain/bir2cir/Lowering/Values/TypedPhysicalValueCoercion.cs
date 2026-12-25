@@ -1455,6 +1455,7 @@ static partial class TypedPhysicalValueCoercion
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirConcat value:
                 foreach (var part in value.Parts.OrEmpty()) ValidateNativePointerConversion(ExprType(Graph(part), scope, index), Object); break;
+            case BirCast { BoxPhysical: true }: break;
             case BirCast value:
                 var exactView = value.ExactNativeCollectionTarget.OrDefault();
                 value.ExactNativeCollectionTarget = default;

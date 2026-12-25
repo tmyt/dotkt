@@ -1295,14 +1295,16 @@ internal fun projectedFamilyEnumeratorMethod(family: StarProjectionType): StarPr
 }
 
 internal fun projectedFamilyEnumerator(receiver: Any, family: StarProjectionType): Any =
-    invokeProjectedEnumerator(receiver, projectedFamilyEnumeratorMethod(family), "Collection GetEnumerator returned null")
+    invokeProjectedEnumerator(receiver, projectedFamilyEnumeratorMethod(family), 0)
 
 private fun projectedViewEnumerator(receiver: Any, selection: ProjectedViewSelection): Any =
-    invokeProjectedEnumerator(receiver, selection.enumerator(),
-        if (selection.family == 2) "Iterable GetEnumerator returned null" else "Collection GetEnumerator returned null")
+    invokeProjectedEnumerator(receiver, selection.enumerator(), selection.family)
 
-private fun invokeProjectedEnumerator(receiver: Any, method: StarProjectionMethod, missing: String): Any = try {
-    method.invoke(receiver, projectedNoArguments) ?: throw IllegalStateException(missing)
+internal fun missingProjectedEnumerator(family: Int): Nothing =
+    throw IllegalStateException(if (family == 2) "Iterable GetEnumerator returned null" else "Collection GetEnumerator returned null")
+
+private fun invokeProjectedEnumerator(receiver: Any, method: StarProjectionMethod, family: Int): Any = try {
+    method.invoke(receiver, projectedNoArguments) ?: missingProjectedEnumerator(family)
 } catch (failure: StarProjectionInvocationException) {
     throw (failure.innerException ?: failure)
 }

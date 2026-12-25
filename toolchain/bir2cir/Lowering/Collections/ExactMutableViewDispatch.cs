@@ -42,16 +42,7 @@ static partial class ExactMutableViewDispatch
         && native.GetGenericArguments().All(parameter =>
             (parameter.GenericParameterAttributes & GenericParameterAttributes.VarianceMask) == GenericParameterAttributes.None);
 
-    static bool HasProjection(TypeNode type) => type switch {
-        TypeNode.Star or TypeNode.Projection => true,
-        TypeNode.Nullable n => HasProjection(n.Of), TypeNode.Oblivious o => HasProjection(o.Of),
-        TypeNode.Fqn { Args: { } args } => args.Any(HasProjection),
-        TypeNode.Array a => HasProjection(a.Elem), TypeNode.ByRef b => HasProjection(b.Of),
-        TypeNode.Ptr p => HasProjection(p.Of), TypeNode.Mod m => HasProjection(m.M) || HasProjection(m.Of),
-        TypeNode.Fn f => HasProjection(f.Ret) || f.Params.Any(HasProjection)
-            || f.Recv != null && HasProjection(f.Recv) || f.Ctx?.Any(HasProjection) == true,
-        _ => false,
-    };
+    static bool HasProjection(TypeNode type) => FBoundStarProjectionErasure.ContainsExistentialProjection(type);
 
     internal static void SelfTest()
     {

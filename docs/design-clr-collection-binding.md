@@ -118,7 +118,22 @@ present the requested element view; they do not implement the CLR enumeration pr
 
 ### CLR enumeration consumed as Kotlin
 
-`KotlinIteratorOverEnumerator<T>` wraps an `IEnumerator<T>`. It buffers the result of `MoveNext()` so repeated `hasNext()` calls are stable, returns the buffered `Current` from `next()`, and disposes the enumerator on completion.
+Kotlin iterators buffer advancement, not the value: repeated `hasNext()` calls do not advance again,
+and only `next()` reads `Current`. Kotlin iteration has no implicit disposal contract. Operations
+that own a CLR cursor (for example collection equality) keep their own disposal responsibility.
+
+For a projected read-only view with an exact implemented construction, bir2cir passes the
+physical element of that view to the stdlib. Its invariant aliases call the selected
+`IEnumerable<T>.GetEnumerator` and `IEnumerator<T>.Current` directly. The raw `IEnumerator`
+only owns movement here. A compiler-owned cursor's logical value slot still takes priority:
+its element need not be representable by the CLR getter. A widened `List<Any>` backed by
+`List<Int>`, for instance, cannot assume an `IEnumerator<object>`. That path keeps the selected
+actual closure and reads its generic Current, which may disagree with the raw one.
+
+An explicit native `IEnumerable<T>.iterator()` is different: the selected factory
+already delivered a typed cursor. Use that cursor once, without a second receiver
+selection or a logical-value substitution. Open projections without a concrete
+CLR cursor application still require the covariant adapter.
 
 ### Kotlin iterable exposed as CLR
 

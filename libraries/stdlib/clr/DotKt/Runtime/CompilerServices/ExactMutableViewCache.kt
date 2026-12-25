@@ -9,6 +9,9 @@ internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Bool
     if (sourceView == null) return false
     val preferred = sourceView as StarProjectionType
     val cell = projectedViewCell(receiver, preferred, storesTypes = false) ?: return false
+    // Iteration must select the same parent as the general path, including
+    // Kotlin Set identity and dictionary storage exclusions.
+    if (family in 0..2) return projectedViewSelection(receiver, preferred, family).view == preferred
     val bit = 1 shl family
     // Publish allowed before the release store to known; a hit's acquire read needs no monitor.
     if ((cell.known and bit) != 0) return (cell.allowed and bit) != 0
