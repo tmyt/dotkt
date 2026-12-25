@@ -1623,11 +1623,15 @@ internal object BirMessagePack {
 
     private fun writeBirDefaultBody(value: BirDefaultBody, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2)
+        packer.packMapHeader(2 + (if (value.declarationOwned == null) 0 else 1))
         packer.packString("index")
         packer.packInt(value.index)
         packer.packString("body")
         write(value.body, packer, depth + 1)
+        value.declarationOwned?.let { child ->
+            packer.packString("declarationOwned")
+            packer.packBoolean(child)
+        }
     }
 
     private fun writeBirAttributeNamedArgument(value: BirAttributeNamedArgument, packer: MessagePacker, depth: Int) {

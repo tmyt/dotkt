@@ -2750,9 +2750,13 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal TypeNode.Fqn SelectedStaticOwner(string id, TypeNode use)
     {
         var selected = SelectedReferenceMemberOwner(id);
-        if (selected != null && use is TypeNode.Fqn { DeclarationAssembly: not null } owner
-            && SelectedCallOwner(id, owner) == null)
+        if (selected != null && use is TypeNode.Fqn { DeclarationAssembly: not null } owner)
         {
+            // The selected MethodDef determines the declaring TypeDef, not
+            // the application of its generic parameters at this static use.
+            if (SelectedCallOwner(id, owner) is { } definition)
+                return owner.Args is { Length: > 0 } args && definition.GetGenericArguments().Length == args.Length
+                    ? selected with { Args = args } : selected;
             var physical = TryGenericStaticCarrier(owner, out var carrier) ? carrier : owner;
             if (!SameRecordedOwner(physical, selected))
                 throw new InvalidOperationException($"static declaration '{id}' is outside the selected owner '[{owner.DeclarationAssembly}]{owner.Name}'");

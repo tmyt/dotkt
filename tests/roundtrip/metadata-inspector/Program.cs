@@ -2201,10 +2201,13 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
         if (node is JsonObject obj)
         {
             yield return obj;
-            // A source default is frozen into metadata, not emitted as part of this executable graph.
-            // Its lexical declarations are independent copies that a consuming default splice will materialize.
-            foreach (var child in obj.Where(pair => pair.Key != "defaultBir").Select(pair => pair.Value))
+            // A declaration-owned default emits its lexical declarations in the producer's evaluator.
+            // A splice payload emits them only in the consuming executable graph.
+            foreach (var (key, child) in obj)
+            {
+                if (key == "defaultBir" && child?["declarationOwned"]?.GetValue<bool>() != true) continue;
                 foreach (var nested in Objects(child)) yield return nested;
+            }
         }
         else if (node is JsonArray array)
             foreach (var child in array)
@@ -2503,7 +2506,7 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
             .Any(attribute => AttributeName(md, attribute) ==
                 "System.Runtime.CompilerServices.UnsafeAccessorAttribute"))
         .ToArray();
-    Require(accessors.Length >= 10, "consumer did not synthesize all private-member UnsafeAccessors");
+    Require(accessors.Length != 0, "consumer did not synthesize private-member UnsafeAccessors");
     foreach (var (_, _, accessor) in accessors)
     {
         Require((accessor.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private,
@@ -2528,38 +2531,33 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
             ContainsMethodCall(md, externalVolatileIl, "roundtrip.companionstatics.Counter", "set_volatileLater"),
         "consumer lateinit access must call the producer's typed volatile property accessors");
 
-    var secretAccessors = accessors.Where(pair =>
-        md.GetString(pair.Definition.Name).EndsWith("$get_secret", StringComparison.Ordinal)).ToArray();
-    Require(secretAccessors.Length == 2, "unexpected get_secret UnsafeAccessor set");
-    Require(secretAccessors.Count(pair => md.GetTypeDefinition(pair.TypeHandle).GetGenericParameters().Count == 2) == 1,
-        "generic owner slots were not preserved on generic UnsafeAccessor holder types");
-    // Ordinary value-carrier calls replace three generic private property accessors, private generic/callable
-    // methods and the generic lateinit state accessor. Verify their original privacy and exact replacement edges.
-    UnsafeCarrierInspector.Verify(path, producerPath);
-    // The captured inner default now uses its public carrier slot, not a private concrete getter accessor.
-    // Select that slot from trusted source metadata rather than assuming its compiler-generated physical name.
+    // Declaration-owned defaults need no consumer-side access to their
+    // private helpers. The independent lateinit carrier must still work.
+    UnsafeCarrierInspector.Verify(producerPath);
     using var producerStream = File.OpenRead(producerPath);
     using var producerPe = new PEReader(producerStream);
     var producerMd = MetadataAttributes.ReadImage(producerPe);
     var producerAttributes = new MetadataAttributes(producerMd);
-    var innerCarrier = producerMd.TypeDefinitions.Single(handle =>
-    {
-        var definition = producerMd.GetTypeDefinition(handle);
-        return (definition.Attributes & TypeAttributes.Interface) != 0 &&
-            producerAttributes.TypeFacts(handle)?.Representation is TypeNode.Fqn { Name: "roundtrip.nc.NestedGenericPrivateDefaultOwner.Entry" };
-    });
-    var innerGetter = producerMd.GetTypeDefinition(innerCarrier).GetMethods().Single(handle =>
-        UnsafeCarrierInspector.PropertyRole(producerAttributes, handle) == ("secret", "get"));
-    var innerGetterName = producerMd.GetString(producerMd.GetMethodDefinition(innerGetter).Name);
-    Require(md.MemberReferences.Select(md.GetMemberReference).Any(member => member.GetKind() == MemberReferenceKind.Method
-            && TypeName(md, member.Parent) == DefinitionName(producerMd, innerCarrier)
-            && md.GetString(member.Name) == innerGetterName),
-        "captured inner default did not call its metadata-selected public carrier getter");
     Require(!accessors.Any(pair => md.GetString(pair.Definition.Name).Contains("$identity", StringComparison.Ordinal)),
         "source-associated generic method should not acquire a second caller-side accessor");
-    Require(accessors.Any(pair => md.GetString(pair.Definition.Name)
-            .Contains("$privateTopLevelDefaultValue", StringComparison.Ordinal)),
-        "top-level private default did not route through UnsafeAccessor");
+    const string nonconstantOwner = "roundtrip.nc.NonconstKt";
+    const string privateDefault = "privateTopLevelDefaultValue";
+    var facade = producerMd.TypeDefinitions.Single(handle => DefinitionName(producerMd, handle) == nonconstantOwner);
+    var privateValue = producerMd.GetTypeDefinition(facade).GetMethods().Select(producerMd.GetMethodDefinition)
+        .Single(method => producerMd.GetString(method.Name) == privateDefault);
+    Require((privateValue.Attributes & MethodAttributes.MemberAccessMask) == MethodAttributes.Private,
+        "publisher widened the top-level private default target");
+    var evaluator = producerMd.GetTypeDefinition(facade).GetMethods().Single(handle =>
+    {
+        var method = producerMd.GetMethodDefinition(handle);
+        return method.RelativeVirtualAddress != 0 &&
+            HasMethodAttribute(producerMd, handle, "System.Runtime.CompilerServices.CompilerGeneratedAttribute") &&
+            ContainsMethodCall(producerMd, producerPe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!, nonconstantOwner, privateDefault);
+    });
+    var evaluatorName = producerMd.GetString(producerMd.GetMethodDefinition(evaluator).Name);
+    Require(md.MethodDefinitions.Select(md.GetMethodDefinition).Any(method => method.RelativeVirtualAddress != 0 &&
+        ContainsMethodCall(md, pe.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!, nonconstantOwner, evaluatorName)),
+        "consumer did not call the publisher's selected evaluator");
     Require(!accessors.Any(pair => md.GetString(pair.Definition.Name).Contains("$secretValue", StringComparison.Ordinal)),
         "source-associated callable should not acquire a second caller-side accessor");
 
@@ -3440,6 +3438,13 @@ static bool ContainsMethodCall(MetadataReader md, byte[] il, string owner, strin
         var handle = System.Reflection.Metadata.Ecma335.MetadataTokens.EntityHandle(token);
         if (handle.Kind == HandleKind.MethodSpecification)
             handle = md.GetMethodSpecification((MethodSpecificationHandle)handle).Method;
+        if (handle.Kind == HandleKind.MethodDefinition)
+        {
+            var method = md.GetMethodDefinition((MethodDefinitionHandle)handle);
+            if (md.GetString(method.Name) == name && DefinitionName(md, method.GetDeclaringType()) == owner)
+                return true;
+            continue;
+        }
         if (handle.Kind != HandleKind.MemberReference) continue;
         var member = md.GetMemberReference((MemberReferenceHandle)handle);
         if (md.GetString(member.Name) == name && TypeName(md, member.Parent) == owner) return true;

@@ -1839,10 +1839,10 @@ For binary callers, `@IntroducedAt` requests forwarding overloads for earlier ve
 Kotlin's common IR pass groups parameters by version and calls the selected original with omitted arguments.
 These extra CLR entry points are not additional candidates when importing the library into Kotlin.
 
-Kotlin's default arguments are semantically **callee-side** (the default expression is evaluated inside the function, in
-its scope) — Kotlin/JVM implements this with a synthetic `f$default(…, mask)` method. DotKt has **no `$default` synthetic**;
-it fills an omitted argument **positionally at the call site**, by one of two mechanisms chosen per-parameter by a single
-test — **can the parameter's own CLR type carry its default as a `[DefaultParameterValue]` constant?** Filling is
+Kotlin's default arguments use the scope of the declaring callable. Kotlin/JVM implements this with a synthetic
+`f$default(…, mask)` dispatcher. DotKt instead binds omitted arguments **positionally at the call site**.
+When the parameter's own CLR type can carry a `[DefaultParameterValue]` constant, it uses native default metadata;
+otherwise Kotlin supplies the value through a default carrier. Filling is
 POSITIONAL: an omitted middle default keeps every later provided argument in its own parameter slot, so
 default-omission works **everywhere** — trailing, named-middle, reordered, and mixed with a trailing lambda
 (`list.joinToString("-") { … }`, `str.substringAfter("=")`, `p.copy(field = x)`), not only cross-module.
@@ -1855,10 +1855,10 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   param (a string constant cannot sit in a `[DefaultParameterValue]` on an interface type) and **any non-constant
   default** — a call (`= emptyList()`), an empty lambda (`= {}`, the Avalonia `configure: Panel.() -> Unit = {}` idiom),
   a receiver-reading default (`= this`). Such a parameter is emitted **REQUIRED** for a C# consumer (no `[Optional]`); a
-  **kcc** consumer instead sees it OPTIONAL, because dll2klib surfaces the `KotlinDefaultAttribute`-carrying param
-  with a `nonConst` default marker so the frontend accepts the omission (#146). The default EXPRESSION is carried as a
-  **CLOSED** BIR sub-tree on the compiler-generated
-  `DotKt.Runtime.CompilerServices.KotlinDefaultAttribute(index, codec, byte[] content)` (mirroring `[KotlinInline]`): a
+  **kcc** consumer instead sees it OPTIONAL, because dll2klib surfaces the indexed default carrier with a
+  `nonConst` default marker so the frontend accepts the omission (#146). The carrier's **CLOSED** BIR sub-tree is
+  stored in the compiler-generated `DotKt.Runtime.CompilerServices.KotlinBodyAttribute(index, codec, byte[] content)`.
+  It carries either a call to the declaring evaluator or the expression to splice. For a spliced default, a
   non-capturing lambda default, whose `newDelegate` would point at a library-LOCAL lifted method, is carried as a
   `{"k":"defaultCarrier","expr":…,"lifted":[…]}` envelope embedding that method so it is self-contained (kotc detaches
   the dead method from the library dll). kotc states `defaultBir: {index, body}`; bir2cir selects the physical carrier
@@ -1879,7 +1879,10 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   `{"k":"defaultArgReceiver","kind":"dispatch|extension|enclosing"}`. The consumer binds each kind to the matching
   call-plan value: an instance-call receiver, an extension argument, or an inner constructor's hidden enclosing
   argument. Ordinary `{"k":"this"}` inside a carried closure/SAM/suspend-lambda remains that synthesized object's own
-  receiver and is never rebound. For a SAME-MODULE call kotc has the real default IR and inlines it directly. A
+  receiver and is never rebound. For a SAME-MODULE call kotc has the real default IR. It emits the same omitted
+  slot for a declaration-owned default; caller-owned defaults can still expand directly.
+  An inner constructor evaluates its declaration-owned default on the actual enclosing instance, which owns
+  its captured generic arguments even when the caller sees a star-projected view. A
   **C#** consumer sees a required parameter and passes it explicitly. A function with ≥1 Tier-2 parameter carries
   `@KotlinDefault` on ALL its defaulted parameters, so a run of omitted params that interleaves Tier-1 and Tier-2 fills
   contiguously from one source. Example — `Iterable.joinToString`: `limit: Int = -1` is Tier 1;
@@ -1887,7 +1890,7 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   `list.joinToString("-") { … }` fills the omitted CharSequence defaults by positional splice (kcc) — keeping the
   trailing `transform` lambda in its own slot — or requires them (C#).
 
-A SAME-MODULE default that references the callee's own scope — an earlier VALUE parameter (`b: Int = a * 10`, a
+A directly expanded SAME-MODULE default that references the callee's own scope — an earlier VALUE parameter (`b: Int = a * 10`, a
 constructor's `h: Int = w * 2`), the RECEIVER (`= this`), or an ENCLOSING INSTANCE
 (`inner class In(val x: Int = outerProp)`, also from a member of an inner class) — is inlined at the omitting call
 with each such read **bound by symbol** to THIS call's expression for that value: the filled argument for a parameter,
@@ -1984,11 +1987,16 @@ cross-module half of the rule kotc applies to same-module and external defaults.
 `fun <T> f(xs: MutableList<T> = mutableListOf())` omitted
 from a consumer as `f<String>()` builds a `MutableList<String>`, not a `MutableList<Any>` holding the right values.
 
-**#146 known gap (named, not silent):** a non-const default that references a PRIVATE/internal library symbol
-(`= privateHelper()`) is NOT poison-detected at stamp time — it is carried, then fails LOUDLY (imprecise) at the
-consumer's re-lower (the private symbol is absent from the public ref surface → an unresolved `callStatic`/`FindStatic`),
-not with a precise stamp-time diagnostic; a stamp-time IR-walk detection is a cheap later add. An authoring-time
-refusal, never a miscompile.
+An exported ordinary default that needs the declaring scope evaluates there. Its carrier selects a compiler-generated
+evaluator and passes only the receivers and earlier arguments the expression reads. Local omissions, including
+those inside exported inline bodies, select that same evaluator. The original default's lambda or callable-reference
+body stays in that lexical scope; the helper is not a Kotlin source declaration.
+
+A read of a bound argument or receiver needs no evaluator. A composition of those values, constants, and fully
+public calls also stays in the caller's evaluation plan. This preserves the selected type application as one
+default supplies an input to the next, even when the declared parameter type is star-projected. Defaults of
+non-exported declarations and inline defaults continue to expand in their existing scope. Annotation declaration
+defaults remain metadata values, including exact class tokens.
 
 ## 7a. A call value NOTHING reads is still evaluated — unless evaluating it is genuinely unobservable
 

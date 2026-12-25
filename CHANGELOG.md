@@ -9,6 +9,10 @@ Function references expose their Kotlin declaration name through `KCallable.name
 Recreating a reference to the same target and receiver can remove it from a
 listener list or unsubscribe it from a CLR event (#2711, #2727).
 
+Imported default arguments retain access to their producer's restricted
+singletons, companion members, and callable references. Defaults composed
+of public calls and bound inputs preserve the caller's type projections (#2723).
+
 Callable references to private nested types now retain their enclosing
 class's access when adapted to functions (#2722).
 
@@ -31,6 +35,9 @@ Fixed `crossinline` callbacks reading an imported generic member, such as
 `cell.value` on a `Cell<String>` from another assembly (#2735).
 
 Array constructor lambdas can suspend while initializing successive elements (#2740).
+
+Bound and unbound references to array indexing operators now read and write
+array elements just like direct indexing (#2865).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).

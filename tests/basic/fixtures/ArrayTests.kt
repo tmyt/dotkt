@@ -35,6 +35,26 @@ import NUnit.Framework.Legacy.ClassicAssert.IsNull as assertNull
 
 private class ArrNullableFactory<T>(val create: () -> Array<T?>)
 
+private class ArrReferenceInputs(private val chars: CharArray) {
+    var trace = ""
+        private set
+
+    fun receiver(): CharArray { trace += "r"; return chars }
+    fun index(): Int { trace += "i"; return 1 }
+    fun value(): Char { trace += "v"; return 'c' }
+}
+
+private class ArrCustomIndex {
+    operator fun get(index: Int) = index + 40
+}
+
+private operator fun CharArray.get(index: String): Char = this[index.length]
+
+@OptIn(ExperimentalUnsignedTypes::class)
+private fun <A : UByteArray?> arrReadBound(array: A): UByte = array!![0]
+
+private fun <A : IntArray?> arrBindRead(array: A): (Int) -> Int = array!!::get
+
 private interface ArrBoundedNode
 private class ArrBoundedItem : ArrBoundedNode
 private class ArrGenericBounded<T>(val item: T) : ArrBoundedNode
@@ -362,6 +382,51 @@ class ArrayTests {
         var fsum = 0
         for (x in a) fsum = fsum + x
         assertEquals(139, fsum)       // 139
+    }
+
+    @TestAttribute
+    @OptIn(ExperimentalUnsignedTypes::class)
+    fun arrayOperatorReferencesReadAndWriteTheirSelectedReceiver() {
+        val chars = charArrayOf('a', 'b')
+        val inputs = ArrReferenceInputs(chars)
+        val read: (CharArray, Int) -> Char = CharArray::get
+        val write: (CharArray, Int, Char) -> Unit = CharArray::set
+        assertEquals(chars[1], read(chars, 1))
+
+        val boundRead: (Int) -> Char = inputs.receiver()::get
+        val boundWrite: (Int, Char) -> Unit = inputs.receiver()::set
+        assertEquals("rr", inputs.trace)
+        boundWrite(inputs.index(), inputs.value())
+        assertEquals('c', boundRead(1))
+        assertEquals("rriv", inputs.trace)
+        chars[1] = 'b'
+        write(inputs.receiver(), inputs.index(), inputs.value())
+        assertEquals("rrivriv", inputs.trace)
+        assertEquals('c', chars[1])
+
+        val words = arrayOf("old")
+        val wordRead: (Array<String>, Int) -> String = Array<String>::get
+        val wordWrite: (Array<String>, Int, String) -> Unit = Array<String>::set
+        val boundWordRead: (Int) -> String = words::get
+        val boundWordWrite: (Int, String) -> Unit = words::set
+        wordWrite(words, 0, "new")
+        assertEquals("new", boundWordRead(0))
+        boundWordWrite(0, "final")
+        assertEquals("final", wordRead(words, 0))
+
+        val bytes = ubyteArrayOf(200u)
+        val byteRead: (UByteArray, Int) -> UByte = UByteArray::get
+        val byteWrite: (Int, UByte) -> Unit = bytes::set
+        assertEquals(200, byteRead(bytes, 0).toInt())
+        byteWrite(0, 250u)
+        assertEquals(250, bytes[0].toInt())
+        assertEquals(250, arrReadBound(bytes).toInt())
+        assertEquals(73, arrBindRead(intArrayOf(73))(0))
+
+        val custom: (ArrCustomIndex, Int) -> Int = ArrCustomIndex::get
+        val extension: (CharArray, String) -> Char = CharArray::get
+        assertEquals(42, custom(ArrCustomIndex(), 2))
+        assertEquals(chars["x"], extension(chars, "x"))
     }
 
     @TestAttribute

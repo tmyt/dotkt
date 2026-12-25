@@ -19,9 +19,11 @@ import roundtrip.annotationproperties.producedTypes
 import roundtrip.annotationproperties.ProducerDefaultLabel
 import roundtrip.annotationproperties.defaultMetadata
 import roundtrip.kclassvalues.ImportedTyped
+import roundtrip.kclassvalues.ImportedHiddenKey
 
 @ImportedLabel(code = 19)
 @ImportedTyped
+@ImportedHiddenKey
 private class ConsumerDefaultLabel
 
 @SubclassOptInRequired(PreviewMarker::class)
@@ -66,6 +68,9 @@ class AnnotationPropertyRoundtripTests {
         assertEquals(19, consumer.code)
         val typed = type.GetCustomAttributes(ImportedTyped::class as System.Type, false)[0] as ImportedTyped
         assertEquals(String::class, typed.type)
+        val hidden = type.GetCustomAttributes(ImportedHiddenKey::class as System.Type, false)[0] as ImportedHiddenKey
+        assertEquals("HiddenDefaultKey", hidden.type.simpleName)
+        assertEquals(hidden.type, ImportedHiddenKey().type)
         val unsupported = UnencodableLabels::class as System.Type
         assertEquals(0, unsupported.GetCustomAttributes(NestedLabel::class as System.Type, false).size)
         assertEquals(0, unsupported.GetCustomAttributes(LabelArray::class as System.Type, false).size)

@@ -190,7 +190,8 @@ internal fun BirEmitter.filledArgs(
 			d != null && (refsAny(d, valueSyms) || refsAny(d, receiverSyms) || refsAny(d, enclosingSyms))
 		} || vals.indices.any { idx ->
 			provided[idx] == null &&
-				vals[idx].third.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
+				(vals[idx].third.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression ||
+					declarationOwnedDefault(vals[idx].third))
 		} || vals.indices.any { idx ->
 			idx < lastSupplied && provided[idx] == null && vals[idx].third.defaultValue != null
 		}
@@ -331,7 +332,7 @@ private fun BirEmitter.fillOmitted(
 		// Is this fill free to be READ twice — a constant, or the metadata constant a cross-module slot resolves to?
 		var stableFill = false
 		val emitted: BirExpression? = when {
-			def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression -> {
+			def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || declarationOwnedDefault(p) -> {
 				defaultArgPlaceholder(call, callee)
 			}
 			refsAny(def, valueSyms) || refsAny(def, receiverSyms) || refsAny(def, enclosingSyms) -> {
@@ -604,7 +605,7 @@ internal fun BirEmitter.filledExternalArgs(
 	}
 	val planNeeded = vals.any { (i, _, parameter) ->
 		call.arguments.getOrNull(i) == null &&
-			parameter.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression
+			(parameter.defaultValue?.expression is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || declarationOwnedDefault(parameter))
 	}
 	val plan = if (planNeeded) callPlan(call) else null
 	val label = calleeLabel(callee)
@@ -648,7 +649,7 @@ internal fun BirEmitter.filledExternalArgs(
 		val defaultCallee = defaultP.parent as IrFunction
 		val bound: BirExpression? = withDefaultTypeScope(call, defaultCallee) {
 			val rendered =
-				if (def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression) defaultArgPlaceholder(call, defaultCallee)
+				if (def is org.jetbrains.kotlin.ir.expressions.IrErrorExpression || declarationOwnedDefault(defaultP)) defaultArgPlaceholder(call, defaultCallee)
 				else { stableFill = isStableValue(def); argExpr(def, defaultP) }
 			// The BINDING TYPE is rendered here too, INSIDE the scope. `p.type` is the callee's, so reading it after
 			// the restore leaves an external generic callee's own `!!0` open in the consumer's frame — and a binding a
@@ -1479,16 +1480,14 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// instance method. Kotlin collections lower to System.Collections.Generic.List<T>; these are instance calls,
 	// not collection extension ops (the real stdlib `map`/`filter`/`mapTo` bodies — which build an ArrayList via
 	// `.add(...)` — run on the BCL list).
-	// Array indexing `a[i]` / `a[i] = v` (the `get`/`set` operators on Array/primitive arrays).
+	// Array indexing shares the selected operator projection with callable-reference adapters.
+	selectedArrayOperator(declaration)?.let { operation ->
+		val recv = dispatchReceiver(call)
+			?: return replacement(invariantBroken(call, "a selected array operator has no receiver"))
+		return replacement(operation.project(recv.type, expr(recv), regularArgs(call).map(::expr), use.paths))
+	}
 	if (callee.isOperator && (name == "get" || name == "set")) {
 		val recv = dispatchReceiver(call)
-		if (recv != null && isArrayType(recv.type)) {
-			// No `elem` field: bir2cir DERIVES the element off the array operand's (now faithful) type. kotc emits
-			// only the faithful get/set intrinsic + the array operand.
-			val a = regularArgs(call)
-			return replacement(if (name == "get") kotc.bir.BirArrayGet(array = expr(recv), index = expr(a[0]))
-			else kotc.bir.BirArraySet(array = expr(recv), index = expr(a[0]), value = expr(a[1])))
-		}
 		// String indexing `s[i]` is NOT lowered here: `kotlin.String.get(index)`
 		// carries @ClrIntrinsic("get_Chars") (runtime/stdlib/clr/builtins/String.kt); kotc emits the plain operator
 		// `get` member call on kotlin.String and bir2cir's MemberCallSubstitution rewrites it to

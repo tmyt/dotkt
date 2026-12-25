@@ -12005,6 +12005,7 @@ internal sealed record BirDefaultBody : BirGraphValue
 {
     public OptionalField<int> Index { get; set; }
     public OptionalField<IBirExpression> Body { get; set; }
+    public OptionalField<bool> DeclarationOwned { get; set; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
     }
@@ -12100,12 +12101,14 @@ internal sealed record BirDefaultBody : BirGraphValue
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirDefaultBody value
             && EqualField(Index, value.Index, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
-            && EqualField(Body, value.Body, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
+            && EqualField(Body, value.Body, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
+            && EqualField(DeclarationOwned, value.DeclarationOwned, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     public override void WriteJson(Utf8JsonWriter writer)
     {
         writer.WriteStartObject();
         WriteOptional(writer, "index", Index, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "body", Body, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
+        WriteOptional(writer, "declarationOwned", DeclarationOwned, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
     public override JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null)
@@ -12113,6 +12116,7 @@ internal sealed record BirDefaultBody : BirGraphValue
         var result = new JsonObject();
         if (Index.IsPresent) result["index"] = Index.IsNull ? null : JsonValue.Create(Index.Value);
         if (Body.IsPresent) result["body"] = Body.IsNull ? null : ((BirGraphValue)Body.Value).ToDom(projected);
+        if (DeclarationOwned.IsPresent) result["declarationOwned"] = DeclarationOwned.IsNull ? null : JsonValue.Create(DeclarationOwned.Value);
         projected?.Invoke(this, result);
         return result;
     }
@@ -13910,6 +13914,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
 {
     internal SlotOccurrenceProof? SlotSourceOrigin { get; set; }
     internal object? OverrideAdapterGroup { get; set; }
+    internal bool GeneratedNameCanMove { get; set; }
     internal string? SelectedClrAccessorName { get; set; }
     internal string? NativeImportDefaultName { get; set; }
     internal (string Implementation, string Slot)? ProjectedTaskView { get; set; }

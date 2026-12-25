@@ -842,6 +842,25 @@ class PackageAndInlineRoundtripTests {
             NonConstantNestedGenericPrivateDefaultOwner<String>()
                 .Entry("nested-generic-private-default").reveal())
         ClassicAssert.AreEqual("top-level-private-default", nonConstantPrivateTopLevelDefault())
+        ClassicAssert.AreEqual("internal/private/nested/constructed", roundtrip.nc.hiddenDefaultTexts())
+        ClassicAssert.AreEqual("YOU", roundtrip.nc.DefaultSpeaker().say("you"))
+        ClassicAssert.AreEqual(43, roundtrip.nc.nextDefaultMarker())
+        ClassicAssert.AreEqual("internal/private/nested/constructed/YOU/43", roundtrip.nc.defaultsWithinProducer())
+        val defaultHost = object : roundtrip.nc.HiddenDefaultHost<String>("owner") {
+            override fun <U> label(extra: U, text: String): String = "override:$text"
+        }
+        ClassicAssert.AreEqual("override:internal:owner:7", defaultHost.label(7))
+        ClassicAssert.AreEqual("internal:owner:8", defaultHost.Entry(8).text)
+        ClassicAssert.AreEqual("detail", defaultHost.nestedDefault())
+        ClassicAssert.AreEqual("internal", roundtrip.nc.HiddenDefaultHost.classDefault())
+        ClassicAssert.AreEqual("internal:inline", roundtrip.nc.hiddenDefaultInsideInline { "inline" })
+        val defaultInterface = object : roundtrip.nc.HiddenDefaultInterface {
+            override fun label(text: String): String = "interface:$text"
+        }
+        ClassicAssert.AreEqual("interface:internal", defaultInterface.label())
+        val recursiveDefault: roundtrip.nc.RecursiveDefaultOwner<*> = roundtrip.nc.RecursiveDefaultValue("star")
+        ClassicAssert.AreEqual("star:top-level-private-default", roundtrip.nc.recursiveDefaultWithinProducer(recursiveDefault))
+        ClassicAssert.AreEqual("star:top-level-private-default", recursiveDefault.reveal())
         ClassicAssert.AreEqual("private-callable-default", NonConstantPrivateCallableDefaultOwner().reveal())
         ClassicAssert.AreEqual("generic-private-callable-default",
             NonConstantGenericPrivateCallableDefaultOwner(
