@@ -93,7 +93,11 @@ open class HiddenDefaultHost<T>(private val value: T) {
 
 interface HiddenDefaultInterface {
     fun label(text: String = InternalDefaultText.text): String
+    private class Detail(val text: String)
+    fun nestedDefault(action: () -> String = { Detail("interface-detail").text }): String = action()
 }
+
+fun interfaceDefaultWithinProducer(owner: HiddenDefaultInterface): String = owner.nestedDefault()
 
 interface RecursiveDefaultOwner<T : RecursiveDefaultOwner<T>> {
     val value: String
