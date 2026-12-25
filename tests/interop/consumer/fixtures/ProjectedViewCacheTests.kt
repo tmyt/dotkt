@@ -133,7 +133,11 @@ class ProjectedViewCacheTests {
         val map = (native as Any) as MutableMap<System.Collections.IList, System.Collections.IList>
         map[key] = key
         check(map[key] === key && (map as Map<*, *>).containsKey(first as Any?))
-        check(map.remove(key) === key)
+        val otherMap = (System.Collections.Generic.Dictionary<System.Collections.IList, System.Collections.IList>()
+            as Any) as MutableMap<System.Collections.IList, System.Collections.IList>
+        otherMap[key] = key
+        check(map == otherMap)
+        check(map.remove(key) === key && map.isEmpty())
         val elements = mutableListOf(key)
         val erased: MutableCollection<*> = elements
         check(erased.remove(first as Any?) && elements.isEmpty())

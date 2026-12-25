@@ -103,7 +103,7 @@ private interface ExactEnumerator<T> {
 // This is a CLR slot transfer, not a Kotlin T -> Any? conversion. The
 // consumer of the iterator owns the Kotlin function view, if one is needed.
 @kotlin.clr.ClrIntrinsic("dotkt.boxPhysical")
-private fun <P> boxPhysical(value: P): Any? = error("compiler intrinsic")
+internal fun <P> boxPhysical(value: P): Any? = error("compiler intrinsic")
 
 private class ExactViewIterator<P, T>(cursor: ExactEnumerator<P>, private val element: StarProjectionType,
     private val logicalValues: Boolean) :

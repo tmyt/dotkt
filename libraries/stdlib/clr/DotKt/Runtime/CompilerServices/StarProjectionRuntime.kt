@@ -1219,7 +1219,7 @@ private interface ExactSet<P> { fun Contains(value: P): Boolean }
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ISet")
 private interface ExactMutableSet<P>
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
-private interface MembershipParent<P> {
+internal interface MembershipParent<P> {
     fun Contains(value: P): Boolean
     fun Remove(value: P): Boolean
     fun Add(value: P)
@@ -1505,6 +1505,16 @@ internal fun <P> mutationToken(receiver: Any, preferred: Any?, family: Int, phys
 // views have already failed before reaching this point.
 internal fun mutationParent(selection: ProjectedViewSelection): StarProjectionType? =
     selection.view?.let { mutableParent(it) }
+
+// A Collection can use positions only on the List with this very same
+// ICollection<T> parent. An unrelated List (including raw IList) is not proof.
+internal fun indexedMutationView(receiver: Any, selection: ProjectedViewSelection): ProjectedViewSelection? {
+    if (selection.family == 6) return selection
+    if (selection.family != 5) return null
+    val list = "System.Collections.Generic.IList`1"
+    val view = findErasedProjectedView(receiver, list, list, requiredElement = selection.view!!.getGenericArguments()[0])
+    return if (view == null) null else ProjectedViewSelection(6, view)
+}
 
 internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int): ProjectedViewSelection {
     val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
