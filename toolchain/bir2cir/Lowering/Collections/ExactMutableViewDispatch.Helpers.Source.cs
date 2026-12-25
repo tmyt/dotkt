@@ -11,6 +11,33 @@ static partial class ExactMutableViewDispatch
         if (call.Args.OrDefault() is not [_, BirClassReference { Type.Value: TypeNode.Fqn view },
                 BirConstant { Value.Value: BirLiteral.IntegerLiteral literal } familyOperand, ..] arguments) return false;
         var family = (int)literal.Value;
+        if (operation.IsSearch)
+        {
+            if (view.Args is not [var physical] || HasProjection(physical)) return false;
+            // Query dispatch belongs inside the helper: evaluate operands before
+            // reading authored slots and do not probe an empty containsAll.
+            var indexQuery = operation == ProjectedCollectionSlot.IndexOf || operation == ProjectedCollectionSlot.LastIndexOf;
+            var all = operation == ProjectedCollectionSlot.ContainsAll;
+            var obj = new TypeNode.Fqn("System.Object");
+            var i32 = new TypeNode.Fqn("System.Int32");
+            var intType = new TypeNode.Fqn("kotlin.Int");
+            var boolean = new TypeNode.Fqn("System.Boolean");
+            var sourceSignature = new List<TypeNode> { Any, Any, intType, Any, Any };
+            var nativeSignature = new List<TypeNode> { obj, obj, i32, obj, obj };
+            var operands = new List<IBirExpression>(arguments) { new BirClassReference { Type = BirGraphValue.CopyType(physical) } };
+            if (indexQuery)
+            {
+                sourceSignature.Add(Bool);
+                nativeSignature.Add(boolean);
+                operands.Add(new BirConstant { Type = Bool,
+                    Value = new BirLiteral.BooleanLiteral(operation == ProjectedCollectionSlot.LastIndexOf) });
+            }
+            rewritten = LocalRuntimeStaticCalls.KotlinGenericCall(operation.Owner, operation.Query,
+                new TypeNode.Fn(false, indexQuery ? intType : Bool, sourceSignature.ToArray()),
+                new TypeNode.Fn(false, indexQuery ? i32 : boolean, nativeSignature.ToArray()),
+                all ? [physical, call.TypeArgs.Value.Single()] : [physical], call.Ret.Value, operands.ToArray());
+            return true;
+        }
         if (operation == ProjectedCollectionSlot.Iterator)
         {
             if (family is < 0 or > 3 || view.Args is not [var item] || HasProjection(item)) return false;
@@ -31,11 +58,11 @@ static partial class ExactMutableViewDispatch
                 });
             return true;
         }
-        if (family == 3)
+        if (family is 0 or 1 or 3)
         {
             if (view.Args is not [var element] || HasProjection(element)) return false;
         }
-        else if (operation != ProjectedCollectionSlot.Count || family is not (4 or 5 or 6) || !IsInvariant(view, refs))
+        else if (family is not (4 or 5 or 6) || !IsInvariant(view, refs))
             return false;
         var integer = new TypeNode.Fqn("System.Int32");
         if (!refs.TrySelectAuthoredForeignViewMethod(view, operation.Native, operation.HasIndex ? [integer] : [],

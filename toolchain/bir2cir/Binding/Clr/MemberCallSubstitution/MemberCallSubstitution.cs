@@ -435,19 +435,14 @@ static partial class MemberCallSubstitution
             // runtime iterator while retaining T only in the return type.
             (_, "clrMutableIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrProjectedIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
-            (_, "clrProjectedViewIterator" or "clrProjectedViewListIterator") =>
+            (_, "clrProjectedViewListIterator") =>
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int") },
-            (_, "clrProjectedViewContains" or "clrProjectedViewIndexOf" or "clrProjectedViewLastIndexOf") => new TypeNode[] {
-                new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int"),
-                new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },
             (_, "clrProjectedViewListIteratorAt") => new TypeNode[] {
                 new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
                 new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
             (_, "clrProjectedViewSubList") => new TypeNode[] {
                 new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
                 new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
-            (_, "clrProjectedViewContainsAll") => new TypeNode[] {
-                new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int"), Gen("kotlin.collections.Collection") },
             (_, "clrMutableListListIterator") => new TypeNode[] { Gen("kotlin.collections.MutableList"), new TypeNode.Fqn("kotlin.Int") },
             (_, "clrProjectedMutableListIterator") =>
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },

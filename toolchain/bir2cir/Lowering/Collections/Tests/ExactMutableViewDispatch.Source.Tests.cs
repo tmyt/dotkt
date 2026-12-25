@@ -15,14 +15,17 @@ static partial class ExactMutableViewDispatch
         refs.SetLocalEmittedTypes(new HashSet<string> { KotlinCollectionIdentitySynthesis.MutableSetIdentity,
             ProjectedCollectionSlot.Get.AuthoredSlot, ProjectedCollectionSlot.Empty.AuthoredSlot });
         var integer = new TypeNode.Fqn("System.Int32");
-        var list = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.Generic.IReadOnlyList`1"))
-            with { Args = [integer] };
+        foreach (var (family, owner) in new[] { (0, "IReadOnlyCollection"), (1, "IReadOnlySet"), (3, "IReadOnlyList"),
+            (4, "ISet"), (5, "ICollection"), (6, "IList") })
         foreach (var read in new[] { ProjectedCollectionSlot.Count, ProjectedCollectionSlot.Get, ProjectedCollectionSlot.Empty })
         {
+            if (read == ProjectedCollectionSlot.Get && family != 3) continue;
+            var view = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.Generic." + owner + "`1"))
+                with { Args = [integer] };
             var source = new BirLocal { Name = "xs" };
             var index = new BirLocal { Name = "i" };
-            var args = new List<IBirExpression> { source, new BirClassReference { Type = list },
-                new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(3) } };
+            var args = new List<IBirExpression> { source, new BirClassReference { Type = view },
+                new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(family) } };
             if (read.HasIndex) args.Add(index);
             var call = new BirCallStatic { Args = args.ToArray(), Ret = read == ProjectedCollectionSlot.Empty ? Bool : integer };
             Require(TryRead(call, refs, read, out var lowered) && lowered is BirValueBlock block
@@ -31,7 +34,7 @@ static partial class ExactMutableViewDispatch
                 && block.Result.Value is BirConditional { Then.Value: BirCast cast }
                 && (cast.E.Value is BirBinaryOperation comparison ? comparison.Lhs.Value : cast.E.Value)
                     is BirCallInstance native && native.MemberRef.HasValue && native.Method.Value == read.Native,
-                "closed List read lost its selected native slot or evaluated an operand after eligibility");
+                $"closed {owner} {read.Helper} lost its selected native slot or evaluated an operand after eligibility");
         }
         foreach (var family in new[] { 4, 5, 6 })
         foreach (var isVoid in new[] { false, true })

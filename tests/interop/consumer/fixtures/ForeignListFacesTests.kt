@@ -94,6 +94,11 @@ class ForeignListFacesTests {
         checkForeignListAmbiguous { stringView.size }
         checkForeignListAmbiguous { stringView.isEmpty() }
         checkForeignListAmbiguous { stringView.contains("object-view") }
+        @Suppress("UNCHECKED_CAST")
+        val absent = stringView as List<Int>
+        check(absent.containsAll(emptyList()))
+        val rejected = try { absent.containsAll(listOf(1)); false } catch (_: IllegalStateException) { true }
+        check(rejected)
         checkForeignListAmbiguous { stringView.containsAll(listOf("object-view")) }
         checkForeignListAmbiguous { stringView.iterator().next() }
         checkForeignListAmbiguous { stringView.indexOf("object-view") }
@@ -117,6 +122,9 @@ class ForeignListFacesTests {
             check(widened.subList(0, 2)[1] == 9)
         }
         val mutable = ForeignListFaces.Generic() as MutableList<Int>
+        val duplicates: List<Int> = mutable
+        mutable[1] = 7
+        check(duplicates.indexOf(7) == 0 && duplicates.lastIndexOf(7) == 1)
         val slice = (mutable as List<Any?>).subList(0, 2)
         mutable[1] = 11
         check(slice[1] == 11)

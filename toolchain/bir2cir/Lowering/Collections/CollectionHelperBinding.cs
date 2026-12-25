@@ -213,10 +213,10 @@ static partial class CollectionHelperBinding
         unknown["target"][DeclarationIdentityBinding.Key] = "unknown";
         var unknownIndex = body.Count;
         body.Add(unknown);
-        var methods = new JsonArray(new[] { "clrProjectedViewIterator",
-                "clrProjectedViewContains", "clrProjectedViewContainsAll", "clrProjectedViewListIterator", "clrProjectedCollAdd" }
-            .Select(name => (JsonNode)Helper(name)).ToArray());
-        methods.Add(Helper(ProjectedCollectionSlot.Empty.Helper, ProjectedCollectionSlot.Empty.Signature()));
+        var methods = new JsonArray(Helper("clrProjectedViewListIterator"), Helper("clrProjectedCollAdd"));
+        foreach (var slot in new[] { ProjectedCollectionSlot.Empty, ProjectedCollectionSlot.Iterator,
+            ProjectedCollectionSlot.Contains, ProjectedCollectionSlot.ContainsAll })
+            methods.Add(Helper(slot.Helper, slot.Signature()));
         methods.Add(new JsonObject { ["name"] = "use", [DeclarationIdentityBinding.Key] = "use-collections",
             ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }), ["params"] = new JsonArray(), ["ret"] = TypeJson.Write(boolType), ["body"] = body });
         var aliases = new Dictionary<string, string> {

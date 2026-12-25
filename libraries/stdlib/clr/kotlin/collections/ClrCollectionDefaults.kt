@@ -74,32 +74,61 @@ public fun <T> clrProjectedViewIsEmpty(source: Any, preferredView: Any?, family:
     return slots?.dotktIsEmpty() ?: (projectedViewCountErased(source, preferredView, family) == 0)
 }
 
-public fun <T> clrProjectedViewContains(source: Any, preferredView: Any?, family: Int, element: Any?): Boolean {
-    val slots = source as? KotlinCollectionDefaultSlots
-    if (slots != null) return slots.dotktContains(element)
-    val native = projectedMembershipContainsErased(source, preferredView, family, element)
+public fun <T> clrProjectedViewContains(source: Any, preferredView: Any?, family: Int, element: Any?): Boolean =
+    viewContains<Any?>(source, preferredView, family, element, null)
+
+// P is the physical argument of the static view, not the logical type of
+// the needle. A missing token means there is no proven closed application.
+private fun <P> queryIterator(source: Any, preferredView: Any?, family: Int, physical: Any?): Iterator<Any?> =
+    if (physical == null) clrProjectedViewIterator<Any?>(source, preferredView, family)
+    else iteratorOverExactView<P, Any?>(source, physical, family)
+
+private fun queryToken(source: Any, preferredView: Any?, family: Int, physical: Any?): Any? =
+    if (physical != null && DotKt.Runtime.CompilerServices.canUseExactView(source, preferredView, family)) physical else null
+
+private fun <P> queryContains(source: Any, preferredView: Any?, family: Int, element: Any?, exact: Any?): Boolean {
+    val native = if (exact == null) projectedMembershipContainsErased(source, preferredView, family, element)
+        else DotKt.Runtime.CompilerServices.exactMembership<P>(source, family, element, exact)
     if (native != null) return native
-    val iterator = clrProjectedViewIterator<Any?>(source, preferredView, family)
+    val iterator = queryIterator<P>(source, preferredView, family, exact)
     while (iterator.hasNext()) if (iterator.next() == element) return true
     return false
 }
 
-public fun <T> clrProjectedViewContainsAll(source: Any, preferredView: Any?, family: Int, elements: Collection<T>): Boolean {
+@PublishedApi
+internal fun <P> viewContains(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
+    val slots = source as? KotlinCollectionDefaultSlots
+    if (slots != null) return slots.dotktContains(element)
+    return queryContains<P>(source, preferredView, family, element, queryToken(source, preferredView, family, physical))
+}
+
+public fun <T> clrProjectedViewContainsAll(source: Any, preferredView: Any?, family: Int, elements: Collection<T>): Boolean =
+    viewContainsAll<Any?, T>(source, preferredView, family, elements, null)
+
+@PublishedApi
+internal fun <P, T> viewContainsAll(source: Any, preferredView: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = source as? KotlinCollectionDefaultSlots
     if (slots != null) return slots.dotktContainsAll(elements)
-    for (element in elements) if (!clrProjectedViewContains<T>(source, preferredView, family, element)) return false
+    val iterator = elements.iterator()
+    if (!iterator.hasNext()) return true
+    val exact = queryToken(source, preferredView, family, physical)
+    do {
+        if (!queryContains<P>(source, preferredView, family, iterator.next(), exact)) return false
+    } while (iterator.hasNext())
     return true
 }
 
 public fun <T> clrProjectedViewGet(source: Any, preferredView: Any?, family: Int, index: Int): T =
     projectedListViewGetErased(source, preferredView, index) as T
 
-private fun clrProjectedViewFindIndex(source: Any, preferredView: Any?, family: Int, element: Any?, last: Boolean): Int {
+@PublishedApi
+internal fun <P> viewFindIndex(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?, last: Boolean): Int {
     val slots = source as? KotlinListDefaultSlots
     if (slots != null) return if (last) slots.dotktLastIndexOf(element) else slots.dotktIndexOf(element)
     var found = -1
     var index = 0
-    val iterator = clrProjectedViewIterator<Any?>(source, preferredView, family)
+    val exact = queryToken(source, preferredView, family, physical)
+    val iterator = queryIterator<P>(source, preferredView, family, exact)
     while (iterator.hasNext()) {
         if (iterator.next() == element) {
             if (!last) return index
@@ -111,10 +140,10 @@ private fun clrProjectedViewFindIndex(source: Any, preferredView: Any?, family: 
 }
 
 public fun <T> clrProjectedViewIndexOf(source: Any, preferredView: Any?, family: Int, element: Any?): Int =
-    clrProjectedViewFindIndex(source, preferredView, family, element, false)
+    viewFindIndex<Any?>(source, preferredView, family, element, null, false)
 
 public fun <T> clrProjectedViewLastIndexOf(source: Any, preferredView: Any?, family: Int, element: Any?): Int =
-    clrProjectedViewFindIndex(source, preferredView, family, element, true)
+    viewFindIndex<Any?>(source, preferredView, family, element, null, true)
 
 public fun <T> clrProjectedViewListIterator(source: Any, preferredView: Any?, family: Int): ListIterator<T> {
     val slots = source as? KotlinListDefaultSlots

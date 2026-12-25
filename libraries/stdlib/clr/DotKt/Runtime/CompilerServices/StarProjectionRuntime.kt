@@ -1235,6 +1235,31 @@ private fun projectedOperationFamily(receiver: Any, sourceWitness: Any?, family:
     if (family == 2 || family == 3) null
         else projectedViewSelection(receiver, sourceWitness as StarProjectionType?, family).view
 
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IReadOnlySet")
+private interface ExactSet<P> { fun Contains(value: P): Boolean }
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.ISet")
+private interface ExactMutableSet<P>
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
+private interface MembershipParent<P> { fun Contains(value: P): Boolean }
+
+// Only a Set supplies native membership. In particular, an IList<T>.Contains
+// is not evidence that it implements Kotlin equality.
+@Suppress("UNCHECKED_CAST")
+internal fun <P> exactMembership(receiver: Any, family: Int, element: Any?, token: Any): Boolean? {
+    if (family == 3 || family == 6) return null
+    val readOnly = if (family == 0 || family == 1) receiver as? ExactSet<P> else null
+    if (readOnly == null && receiver as? ExactMutableSet<P> == null) return null
+    val parameter = token as StarProjectionType
+    val physical = kotlinFunctionSlot(element, parameter)
+    if (!membershipAccepts(parameter, physical)) return false
+    return if (readOnly != null) readOnly.Contains(physical as P)
+        else (receiver as MembershipParent<P>).Contains(physical as P)
+}
+
+private fun membershipAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
+    if (physical == null) starProjectionTypeAcceptsNull(parameter)
+    else parameter.isAssignableFrom(physical.starProjectionRuntimeType())
+
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Contains(`0)", System.Collections.Generic.IReadOnlySet::class)
 @kotlin.clr.ClrRetainMethodMetadata("Contains(`0)", System.Collections.Generic.ICollection::class)
@@ -1270,9 +1295,7 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
     }
     val selected = contains ?: return null
     val physical = kotlinFunctionSlot(element, parameter)
-    if (physical == null) {
-        if (!starProjectionTypeAcceptsNull(parameter)) return false
-    } else if (!parameter.isAssignableFrom(physical.starProjectionRuntimeType())) return false
+    if (!membershipAccepts(parameter, physical)) return false
     return try {
         selected.invoke(receiver, arrayOf(physical)) as Boolean
     } catch (failure: StarProjectionInvocationException) {

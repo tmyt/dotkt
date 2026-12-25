@@ -75,6 +75,20 @@ selected Kotlin result, not necessarily the CLR getter's element type. Getter an
 bridges compare their own selected native slot to their own forwarder using a common rule;
 reimplementing one slot does not change the other.
 
+Collection and Set counts use the same exact-view proof. When a Kotlin Set
+implements the Collection ABI, a separate CLR Set on the same receiver does
+not prove that it owns the Kotlin operation. Check authored `isEmpty` before
+reading Count. A failed proof does not resolve an ambiguous fallback.
+
+For membership and index queries the selected view supplies a *physical*
+element type, not a cast of the needle. Authored Kotlin operations have
+priority. List search compares logical values in iteration order, even on
+an object that also implements a Set. A foreign Set instead owns its comparer:
+call its read-only Contains or the mutable Set's own Collection parent.
+A Collection can use that comparer only on the matching element closure.
+An empty `containsAll` needs no native membership lookup. Unknown views
+retain the existing runtime selection, including ambiguity on actual use.
+
 For erased reads and iteration through a read-only view, the runtime remembers the selected view and CLR members
 per runtime type, static view and family, with weak keys as well. Iteration through a mutable type has its own path
 and does not. An ambiguous selection is not remembered: it fails again on each read. COM objects and
