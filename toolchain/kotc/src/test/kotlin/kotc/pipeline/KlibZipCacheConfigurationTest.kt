@@ -67,7 +67,7 @@ class KlibZipCacheConfigurationTest {
 			GroupingMessageCollector(MessageCollector.NONE, false, false),
 			PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "KLIB cache configuration test"))
 		input.configuration.languageVersionSettings = LanguageVersionSettingsImpl.DEFAULT
-		ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)
+		ClrMetadataConfigurationUpdater().fillConfiguration(input, input.configuration)
 		return assertNotNull(input.configuration.zipFileSystemAccessor)
 	}
 }

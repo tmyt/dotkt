@@ -16,6 +16,7 @@ import org.jetbrains.kotlin.platform.CommonPlatforms
 import org.jetbrains.kotlin.util.PerformanceManagerImpl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ClrUnsignedOptInConfigurationTest {
@@ -65,7 +66,20 @@ class ClrUnsignedOptInConfigurationTest {
         assertEquals(original.getFlag(AnalysisFlags.optIn), configure(original).getFlag(AnalysisFlags.optIn))
     }
 
-    private fun configure(settings: LanguageVersionSettings): LanguageVersionSettings {
+    @Test
+    fun compilationIntentOverridesMetadataArgumentDefaults() {
+        val metadataDefaults = LanguageVersionSettingsImpl(
+            LanguageVersionSettingsImpl.DEFAULT.languageVersion,
+            LanguageVersionSettingsImpl.DEFAULT.apiVersion,
+            mapOf(AnalysisFlags.metadataCompilation to true),
+        )
+        assertFalse(configure(metadataDefaults).getFlag(AnalysisFlags.metadataCompilation))
+        assertTrue(configure(LanguageVersionSettingsImpl.DEFAULT, metadataCompilation = true)
+            .getFlag(AnalysisFlags.metadataCompilation))
+        assertTrue(metadataDefaults.getFlag(AnalysisFlags.metadataCompilation))
+    }
+
+    private fun configure(settings: LanguageVersionSettings, metadataCompilation: Boolean = false): LanguageVersionSettings {
         val root = Disposer.newDisposable()
         try {
             val messages = GroupingMessageCollector(MessageCollector.NONE, false, false)
@@ -73,7 +87,7 @@ class ClrUnsignedOptInConfigurationTest {
             val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
                 PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "CLR unsigned opt-in configuration test"))
             input.configuration.languageVersionSettings = settings
-            ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)
+            ClrMetadataConfigurationUpdater(metadataCompilation).fillConfiguration(input, input.configuration)
             return input.configuration.languageVersionSettings
         } finally {
             Disposer.dispose(root)

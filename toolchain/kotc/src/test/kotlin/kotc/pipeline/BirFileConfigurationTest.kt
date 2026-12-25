@@ -57,7 +57,7 @@ class BirFileConfigurationTest {
             val input = ArgumentsPipelineArtifact(arguments, Services.EMPTY, root, messages,
                 PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "BIR format configuration test"))
             input.configuration.languageVersionSettings = LanguageVersionSettingsImpl.DEFAULT
-            ClrMetadataConfigurationUpdater.fillConfiguration(input, input.configuration)
+            ClrMetadataConfigurationUpdater().fillConfiguration(input, input.configuration)
             return input.configuration.get(BirFileCodec.outputFormat) to messages.hasErrors()
         } finally {
             Disposer.dispose(root)
