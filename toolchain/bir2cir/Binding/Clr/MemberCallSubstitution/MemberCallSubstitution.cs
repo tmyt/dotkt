@@ -337,12 +337,13 @@ static partial class MemberCallSubstitution
         })
         {
             var owner = new TypeNode.Fqn("kotlin.collections.List", new[] { variable });
-            var operation = Render(SelectStaticCollectionOperation(member, null, arity, true, owner, variable, null), member, arity);
+            var plan = SelectStaticCollectionOperation(member, null, arity, true, owner, variable, null);
+            var operation = Render(plan, member, arity);
             if (operation.Method != helper || Integer(operation.Arguments[2]) != 3
                 || operation.Arguments.Length != arity + 3
                 || operation.Arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn {
                     Name: "System.Collections.Generic.IReadOnlyList`1", Args: [TypeNode.Tv { Scope: "method", I: 1 }] } }
-                || CollectionHelperTypes("kotlin.collections.ClrCollectionDefaultsKt", helper).Length != operation.Arguments.Length)
+                || CollectionOperationTypes(plan).Length != operation.Arguments.Length)
                 throw new InvalidOperationException("Static List operation lost its shared family, caller view or exact helper shape: " + member);
         }
         foreach (var (owner, family, native) in new[] {
@@ -434,12 +435,12 @@ static partial class MemberCallSubstitution
             // runtime iterator while retaining T only in the return type.
             (_, "clrMutableIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrProjectedIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
-            (_, "clrProjectedViewIterator" or "clrProjectedViewIsEmpty" or "clrProjectedViewListIterator") =>
+            (_, "clrProjectedViewIterator" or "clrProjectedViewListIterator") =>
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int") },
             (_, "clrProjectedViewContains" or "clrProjectedViewIndexOf" or "clrProjectedViewLastIndexOf") => new TypeNode[] {
                 new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int"),
                 new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) },
-            (_, "clrProjectedViewGet" or "clrProjectedViewListIteratorAt") => new TypeNode[] {
+            (_, "clrProjectedViewListIteratorAt") => new TypeNode[] {
                 new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
                 new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
             (_, "clrProjectedViewSubList") => new TypeNode[] {

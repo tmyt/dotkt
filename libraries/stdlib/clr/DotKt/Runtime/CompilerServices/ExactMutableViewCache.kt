@@ -1,10 +1,11 @@
 package DotKt.Runtime.CompilerServices
 
-// Called before bir2cir's invariant native-interface test. That test alone is insufficient:
-// dictionary entry storage can be ineligible, and CLR arrays have special interface covariance.
-// Reuse the real operation selector, without throwing before the operation's arguments are evaluated.
+// A successful cast alone doesn't prove the selected view: a variant list
+// may expose another closure and a dictionary can supply storage faces.
+// Only test the exact preference; ambiguity and missing views belong to
+// the original operation, which can still dispatch to an authored slot.
 @PublishedApi
-internal fun canUseExactMutableView(receiver: Any, sourceView: Any?, family: Int): Boolean {
+internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Boolean {
     if (sourceView == null) return false
     val preferred = sourceView as StarProjectionType
     val cell = projectedViewCell(receiver, preferred, storesTypes = false) ?: return false
@@ -17,14 +18,16 @@ internal fun canUseExactMutableView(receiver: Any, sourceView: Any?, family: Int
         val element = preferred.getGenericArguments()[0]
         val nativeFamily = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
         val definition = when (nativeFamily) {
+            3 -> "System.Collections.Generic.IReadOnlyList`1"
             4 -> "System.Collections.Generic.ISet`1"
             5 -> "System.Collections.Generic.ICollection`1"
             6 -> "System.Collections.Generic.IList`1"
             else -> return false
         }
         val selected = findErasedProjectedView(receiver, definition, definition,
-            excludeDictionaryStorage = nativeFamily != 4, elementWitness = element, failOnAmbiguity = false)
-        val allowed = selected != null && selected.getGenericArguments()[0] == element
+            excludeDictionaryStorage = nativeFamily == 5 || nativeFamily == 6,
+            requiredElement = element, failOnAmbiguity = false)
+        val allowed = selected != null && (family != 3 || selected == preferred)
         if (allowed) cell.allowed = cell.allowed or bit
         cell.known = cell.known or bit
         return allowed

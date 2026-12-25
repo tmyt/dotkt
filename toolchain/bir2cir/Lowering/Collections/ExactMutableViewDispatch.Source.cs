@@ -25,7 +25,8 @@ static partial class ExactMutableViewDispatch
         var condition = family is int interfaceFamily ? render.Binary("&&", render.NonNull(Local()),
             render.Binary("&&", render.Eligible(Local(), view, interfaceFamily), native)) : native;
         condition = render.CaptureCondition(condition);
-        var isVoid = (SignatureValueTypes.IsVoid(result) || result is TypeNode.Fqn { Name: "kotlin.Unit" });
+        // Unit can itself be a List element. Only a void slot discards the result.
+        var isVoid = SignatureValueTypes.IsVoid(result);
         return render.Finish(name, receiver, condition, result, isVoid, direct(Local()), fallback(Local()));
     }
 
@@ -86,7 +87,7 @@ static partial class ExactMutableViewDispatch
             Rhs = E(new BirConstant { Type = new TypeNode.Nullable(Copy(Any)), Value = new BirLiteral.NullLiteral() }) };
         internal override IBirExpression Eligible(IBirExpression receiver, TypeNode.Fqn view, int family)
             => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.ExactMutableViewCacheKt",
-                "canUseExactMutableView", new TypeNode.Fn(false, Bool, [Any, Any, KotlinInt]),
+                "canUseExactView", new TypeNode.Fn(false, Bool, [Any, Any, KotlinInt]),
                 new TypeNode.Fqn("System.Boolean"), [Object, Object, new TypeNode.Fqn("System.Int32")],
                 receiver, new BirClassReference { Type = Copy(view) },
                 new BirConstant { Type = KotlinInt, Value = new BirLiteral.IntegerLiteral(family) });

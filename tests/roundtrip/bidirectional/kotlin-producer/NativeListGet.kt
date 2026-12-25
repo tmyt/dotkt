@@ -76,6 +76,11 @@ fun checkErasedListGetFaces() {
     val readonly = ListGetLeaf()
     val list: List<*> = readonly
     check(list[0] === TextEntry && list[1] == null && readonly.reads == 2)
+    val closed: List<CursorEntry<Any?>?> = readonly
+    check(closed[0] === TextEntry && closed[1] == null && readonly.reads == 4)
+    val units: List<Unit> = listOf(Unit)
+    val value: Any = units[0]
+    check(value === Unit)
     val writable = ErasedMutableEntries()
     val mutable: MutableList<*> = writable
     check(mutable[0] === TextEntry && mutable[1] == null && writable.reads == 2)

@@ -414,7 +414,7 @@ static partial class ForeignStarProjectionBinding
             && hint is BirClassReference { Type.Value: TypeNode.Fqn { Args.Length: > 0 } nativeClass }
             && !ContainsExistential(nativeClass))
             return ExactMutableViewDispatch.Wrap(refs, receiver, nativeClass, null,
-                selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : projected, arguments,
+                selected.ReturnsVoid ? MemberRefNode.Void : projected, arguments,
                 (recv, args) => ClrMemberResolution.ExactInstanceCall(null, refs, selected.Method, nativeClass, recv, args),
                 (recv, args) => {
                     var fallback = Fallback(recv, args);
@@ -426,7 +426,7 @@ static partial class ForeignStarProjectionBinding
         {
             var directOwner = ExactMutableViewDispatch.CloseDeclaring((TypeNode.Fqn)selected.DeclaringView, nativeView.Args);
             return ExactMutableViewDispatch.Wrap(refs, receiver, nativeView, family,
-                selected.ReturnsVoid ? new TypeNode.Fqn("kotlin.Unit") : projected, arguments,
+                selected.ReturnsVoid ? MemberRefNode.Void : projected, arguments,
                 (recv, args) => ClrMemberResolution.ExactInstanceCall(null, refs, selected.Method, directOwner, recv, args),
                 (recv, args) => {
                     var fallback = Fallback(recv, args);

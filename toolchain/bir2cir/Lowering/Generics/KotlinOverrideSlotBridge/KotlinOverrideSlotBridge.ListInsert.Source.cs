@@ -117,21 +117,8 @@ static partial class KotlinOverrideSlotBridge
     static BirConditional RenderGuard(TypeNode.Fqn self, SourceInsertBinding binding, FinalSourceContext context)
     {
         var face = (TypeNode.Fqn)binding.Slot.Owner.Value;
-        var parms = binding.Slot.Params.Value;
-        var nativeType = BirTypeLowering.SelectedDelegateCarrier(
-            MemberRefNode.Void, parms.Select(SignatureValueTypes.Of).ToArray(), context.References);
-        var ctor = ClrMemberResolution.DelegateConstructorReference(context.LocalNames, context.References, nativeType);
-        BirNewBoundDelegate Capture(bool actual) => new() {
-            OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
-            Recv = new BirThis(), Method = actual ? binding.Slot.Member.Value : binding.Native.Name.Value,
-            Sig = actual ? parms : binding.Native.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-            FuncType = nativeType, DelegateCtorRef = (BirMemberReference)ctor.DeepClone(), Virtual = actual,
-            LocalMethodDefinition = actual ? null : RuntimeMethodDefinitions.IdentityOf(binding.Native),
-            MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(binding.Slot, context.LocalNames, context.References) : default,
-            SourceClrBoundary = true,
-        };
-        var sameTarget = ClrMemberResolution.DelegateTargetEquals(context.LocalNames, context.References,
-            Capture(false), Capture(true));
+        var sameTarget = RuntimeMethodDefinitions.UsesForwarder(self, binding.Slot, binding.Native,
+            context.LocalNames, context.References);
         return new() {
             Type = InsertResult,
             Cond = OptionalField<IBirExpression>.Of(new BirBinaryOperation { Op = "==", Lhs = Local("face"),

@@ -33,7 +33,7 @@ a Set, and an unrelated List implemented by the same object does not supply that
 
 ### Static operation views
 
-For projected Count and single-element List mutations, bir2cir selects an
+For projected Count, List reads and single-element List mutations, bir2cir selects an
 operation contract with the source helper, native slot, required query and
 Kotlin result slot. The helper's declaration ID carries that operation through
 inline and default bodies. Late specialization uses the build's mapping from
@@ -59,7 +59,15 @@ directly when it exists. The same runtime selector verifies eligibility, includi
 its immutable type/view decisions use weak keys, not collection-instance history. A missing exact view keeps the
 existing erased path. Value-returning Kotlin mutation slots take precedence over native old-value emulation.
 
-`size`, `isEmpty` and `[i]`, and iteration through a read-only view, remember their selected view and CLR members
+On a closed read-only List, bir2cir can call the exact `IReadOnlyList<T>` getter and its
+`IReadOnlyCollection<T>` Count directly. A successful variant cast alone is not proof of an exact
+implemented view. The index is evaluated once before testing that preference. Authored Kotlin
+`isEmpty` and getter protocols retain control; in particular, the expression result is the
+selected Kotlin result, not necessarily the CLR getter's element type. Getter and indexed-insert
+bridges compare their own selected native slot to their own forwarder using a common rule;
+reimplementing one slot does not change the other.
+
+For erased reads and iteration through a read-only view, the runtime remembers the selected view and CLR members
 per runtime type, static view and family, with weak keys as well. Iteration through a mutable type has its own path
 and does not. An ambiguous selection is not remembered: it fails again on each read. COM objects and
 `IDynamicInterfaceCastable` types are selected anew each time, because their interfaces can depend on the instance.

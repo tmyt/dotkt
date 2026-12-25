@@ -32,7 +32,7 @@ static partial class ExactMutableViewDispatch
             // A throwing argument still occupies its original position AFTER
             // the cached guard and preceding argument. No executable is cloned.
             var second = new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "failure" }) };
-            var resultType = isVoid ? new TypeNode.Fqn("kotlin.Unit") : text;
+            var resultType = isVoid ? MemberRefNode.Void : text;
             BirCallStatic Branch(string name, BirLocal recv, IReadOnlyList<IBirExpression> args) => new() {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")), Method = name, Ret = resultType,
                 Args = new[] { (IBirExpression)recv }.Concat(args).ToArray(),
@@ -57,7 +57,7 @@ static partial class ExactMutableViewDispatch
                 && nonNullReceiver.Name.Value == receiverName && nullValue.Value.OrDefault() is (null or BirLiteral.NullLiteral)
                 && BooleanConstant(guardExpression.Else.Value, false)
                 && guardExpression.Then.Value is BirConditional eligibility
-                && eligibility.Type.Value == Bool && eligibility.Cond.Value is BirCallStatic { Method.Value: "canUseExactMutableView" }
+                && eligibility.Type.Value == Bool && eligibility.Cond.Value is BirCallStatic { Method.Value: "canUseExactView" }
                 && BooleanConstant(eligibility.Else.Value, false),
                 "native interface probing was not short-circuited behind null and metadata eligibility");
             var eligible = (BirConditional)guardExpression.Then.Value;
