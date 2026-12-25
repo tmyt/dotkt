@@ -12,6 +12,7 @@ package kotlin.collections
 
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
 import DotKt.Runtime.CompilerServices.mutationSelection
+import DotKt.Runtime.CompilerServices.mutationToken
 import DotKt.Runtime.CompilerServices.mutableParent
 import DotKt.Runtime.CompilerServices.selectedViewIterator
 import DotKt.Runtime.CompilerServices.addToView
@@ -127,7 +128,7 @@ public fun <T> clrProjectedViewRemove(source: Any, preferredView: Any?, family: 
 
 @PublishedApi
 internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
-    val exact = queryToken(source, preferredView, family, physical)
+    val exact = mutationToken<P>(source, preferredView, family, physical)
     val parent = if (exact == null) mutableParent(mutationSelection(source, preferredView, family).view!!) else null
     return removeFromView<P>(source, parent, element, exact)
 }
@@ -202,7 +203,7 @@ public fun <T> clrProjectedCollAdd(c: Any, view: Any?, family: Int, element: Any
 internal fun <P> viewAdd(c: Any, view: Any?, family: Int, element: Any?, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
-    val exact = queryToken(c, view, family, physical)
+    val exact = mutationToken<P>(c, view, family, physical)
     val parent = if (exact == null) mutableParent(mutationSelection(c, view, family).view!!) else null
     return addToView<P>(c, parent, element, exact)
 }
@@ -267,7 +268,7 @@ internal fun <P, T> viewAddAll(c: Any, view: Any?, family: Int, elements: Collec
     val values = clrCollSnapshot(elements)
     if (values.isEmpty()) return false
     val authored = c as? KotlinMutableCollectionAddSlot
-    val exact = queryToken(c, view, family, physical)
+    val exact = mutationToken<P>(c, view, family, physical)
     val parent = if (authored == null && exact == null) mutableParent(mutationSelection(c, view, family).view!!) else null
     var changed = false
     for (element in values) if (authored?.dotktAdd(element) ?: addToView<P>(c, parent, element, exact)) changed = true
@@ -283,7 +284,7 @@ internal fun <P, T> viewRemoveAll(c: Any, view: Any?, family: Int, elements: Col
     if (slots != null) return slots.dotktRemoveAll(elements)
     val values = clrCollSnapshot(elements)
     if (values.isEmpty()) return false
-    val exact = queryToken(c, view, family, physical)
+    val exact = mutationToken<P>(c, view, family, physical)
     val parent = if (exact == null) mutableParent(mutationSelection(c, view, family).view!!) else null
     var changed = false
     for (element in values) while (removeFromView<P>(c, parent, element, exact)) changed = true
@@ -297,7 +298,7 @@ public fun <T> clrProjectedCollRetainAll(c: Any, view: Any?, family: Int, elemen
 internal fun <P, T> viewRetainAll(c: Any, view: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionSlots
     if (slots != null) return slots.dotktRetainAll(elements)
-    val exact = queryToken(c, view, family, physical)
+    val exact = mutationToken<P>(c, view, family, physical)
     val selected = if (exact == null) mutationSelection(c, view, family) else null
     val parent = if (selected != null) mutableParent(selected.view!!) else null
     val iterator = if (selected != null) selectedViewIterator(c, selected) else iteratorOverExactView<P, Any?>(c, exact!!, family)

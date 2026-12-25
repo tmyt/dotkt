@@ -186,7 +186,7 @@ static partial class KotlinOverrideSlotBridge
                 inherited.Add(context.Views.Method(selected.Method), selected);
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
-        var bridges = new Dictionary<ForwarderKey, BirFunctionDeclaration>();
+        var bridges = new Dictionary<(ForwarderKey Target, bool RejectNullQuery), BirFunctionDeclaration>();
         var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
         var carrier = context.CarrierOf(definition);
         Def declaredFaces = null;
@@ -286,12 +286,23 @@ static partial class KotlinOverrideSlotBridge
             // ICollection<T>.Remove accepts a query, including null for CLR reference T.
             // A Kotlin non-null implementation has a stricter domain. Check at the
             // interface entry, without bypassing a derived reimplementation of Remove.
+            bool NonNullQueryDomain()
+            {
+                var parameter = implementation.Parameters[0];
+                if (parameter.NullableAnnotations is [2, ..]) return false;
+                var declared = selectedBody?.SelectionParameters[0] ?? parameter.KotlinType ?? parameter.Type;
+                if (declared is TypeNode.Tv variable)
+                    declared = ErasedElementValues.ErasedBound(variable, null, OwnerBounds(owner),
+                        type => type is TypeNode.Fqn named && (named.DeclarationAssembly == null && defs.TryGetValue(named.Name, out var local)
+                            ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames, isValue);
+                return declared is TypeNode.Fqn classifier ? classifier.Name != "object" && !isValue(classifier) : declared is TypeNode.Array or TypeNode.Fn;
+            }
             var rejectNullQuery = slot.IsInterface && slot.Parameters.Length == 1
                 && (slot.Referenced
                     ? slot.SelectedReferenceOverride is { Owner: TypeNode.Fqn { Name: "kotlin.collections.MutableCollection" },
                         Member: "remove", Kind: "method", DeclarationId: not null }
                     : slot.SemanticSpec.Name == "kotlin.collections.MutableCollection" && slot.IdentityName == "remove")
-                && implementation.Parameters[0].RequiresNonNullReference(isValue);
+                && NonNullQueryDomain();
             var reimplements = slot.IsInterface && definition.Kind == "class"
                 && (rejectNullQuery && selectedBody == null || ReachesFromDeclaredInterface(faces, slot.SemanticSpec, defs, refs)
                     || slot.Referenced && ReachesFromDeclaredPhysicalInterface(faces, slot.DescriptorSpec,
@@ -445,7 +456,8 @@ static partial class KotlinOverrideSlotBridge
                 ? context.Physical(type) : BirTypeLowering.CanonicalPhysicalSlotType(type));
             var bridgeKey = slot.Forwarder(PhysicalKey, definition.Kind == "interface",
                 nativeMethodFrame == null ? null : MethodTypeParameterShapeKey(nativeMethodFrame, [], refs.WitnessConstraintKey));
-            if (!bridges.TryGetValue(bridgeKey,out var bridge))
+            var forwarding = (bridgeKey, rejectNullQuery);
+            if (!bridges.TryGetValue(forwarding,out var bridge))
             {
                 var name = $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}";
                 bridge = selectedBody == null
@@ -472,7 +484,7 @@ static partial class KotlinOverrideSlotBridge
                     RoundtripMetadata.AddSourceMethodIdentity(bridge,slot.IdentityName,implementation.DeclarationId);
                     if (definition.Kind == "interface" && implementation.DeclarationId is {} id) context.ExactSources[bridge] = id;
                 }
-                bridges[bridgeKey] = bridge;
+                bridges[forwarding] = bridge;
                 context.Append(declaration,bridge);
                 if (slot.PropertyAccessor != null)
                 {

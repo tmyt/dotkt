@@ -112,7 +112,13 @@ is a valid match. A compatible call returns the selected implementation's
 Boolean and propagates its exceptions. When a Kotlin override takes a non-null
 reference, its CLR interface entry rejects a null query before entering the
 ordinary method. This applies also to overrides of an inherited implementation.
+Use the selected Kotlin parameter and its bound, not the physical erased
+parameter: an inherited nullable implementation must receive null. A forwarding
+body that checks the query domain cannot serve a slot without that check.
 The method's own non-null precondition and CLR interface dispatch are unchanged.
+An explicitly supplied invariant `ICollection<T>` is already the operation's
+contract, even for a dictionary's pair surface. This does not turn storage
+interfaces into Kotlin collection classifiers or candidates for a List or Set.
 
 For `addAll`, `removeAll` and `retainAll`, dispatch the Kotlin bulk slot first.
 Otherwise use one closed receiver view for the entire operation, including
