@@ -17,6 +17,9 @@ bound to their original targets across inline expansion (#2747).
 Preserved captures and local bindings when a `crossinline` argument is
 forwarded, creates a suspended callback or binds a method reference (#2734).
 
+Fixed `crossinline` callbacks reading an imported generic member, such as
+`cell.value` on a `Cell<String>` from another assembly (#2735).
+
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
