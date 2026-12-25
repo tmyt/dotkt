@@ -140,12 +140,12 @@ class InheritedCovariantSlotTests {
         val genericBase: GenericInheritedPropertyBase<Value> = generic
         val genericFace: GenericInheritedPropertySlot<Value> = generic
         check(generic.item.text == "generic" && genericBase.item.text == "generic" && genericFace.item.text == "generic")
-        val bounded = BoundedInheritedProperty(Narrow("bounded getter"))
-        check((bounded as InheritedPropertyBase).item === bounded.item)
-        check((bounded as InheritedPropertySlot).item === bounded.item)
-        val boxed = BoxedInheritedProperty()
-        check((boxed as BoxedInheritedPropertyBase).item == 7)
-        check((boxed as BoxedInheritedPropertySlot).item == 7)
+        val boundedProperty = BoundedInheritedProperty(Narrow("bounded getter"))
+        check((boundedProperty as InheritedPropertyBase).item === boundedProperty.item)
+        check((boundedProperty as InheritedPropertySlot).item === boundedProperty.item)
+        val boxedProperty = BoxedInheritedProperty()
+        check((boxedProperty as BoxedInheritedPropertyBase).item == 7)
+        check((boxedProperty as BoxedInheritedPropertySlot).item == 7)
         val unavailable: InheritedPropertySlot = UnavailableInheritedProperty()
         try {
             unavailable.item
