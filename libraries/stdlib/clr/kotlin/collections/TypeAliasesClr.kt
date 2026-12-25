@@ -103,7 +103,7 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
 /** A live `MutableListIterator` over an [ArrayList], built from the intrinsic size/get/set/add(index)/removeAt members. */
 private class ArrayListIterator<E>(private val list: ArrayList<E>, startIndex: Int, size: Int) :
     ClrListCursor(startIndex, size), MutableListIterator<E> {
-    override fun hasNext(): Boolean = hasMore()
+    override fun hasNext(): Boolean = hasMore(list.size)
     override fun next(): E = list[advance(list.size)]
     override fun hasPrevious(): Boolean = cursor > 0
     override fun previous(): E = list[retreat(list.size)]

@@ -552,15 +552,17 @@ internal abstract class ClrListCursor(start: Int, private var expectedSize: Int)
         if (start < 0 || start > expectedSize) throw IndexOutOfBoundsException()
     }
 
-    protected fun hasMore(): Boolean = cursor < expectedSize
+    protected fun hasMore(size: Int): Boolean {
+        checkSize(size)
+        return cursor < expectedSize
+    }
 
     protected fun checkSize(size: Int) {
         if (size != expectedSize) throw ConcurrentModificationException()
     }
 
     protected fun advance(size: Int): Int {
-        checkSize(size)
-        if (!hasMore()) throw NoSuchElementException()
+        if (!hasMore(size)) throw NoSuchElementException()
         last = cursor++
         return last
     }
@@ -593,7 +595,7 @@ internal abstract class ClrListCursor(start: Int, private var expectedSize: Int)
 
 private class ClrMutableListIterator<T>(private val list: MutableList<T>, index: Int) :
     ClrListCursor(index, list.size), MutableListIterator<T> {
-    override fun hasNext(): Boolean = hasMore()
+    override fun hasNext(): Boolean = hasMore(list.size)
     override fun next(): T = list[advance(list.size)]
     override fun hasPrevious(): Boolean = cursor > 0
     override fun previous(): T = list[retreat(list.size)]
@@ -615,7 +617,7 @@ private class ClrMutableListIterator<T>(private val list: MutableList<T>, index:
 
 private class ClrRawMutableListIterator<T>(private val list: ClrRawMutableList) :
     ClrListCursor(0, list.count), MutableIterator<T>, KotlinIteratorValueSlot {
-    override fun hasNext(): Boolean = hasMore()
+    override fun hasNext(): Boolean = hasMore(list.count)
     override fun next(): T = dotktNextValue() as T
     override fun dotktNextValue(): Any? = list.get(advance(list.count))
     override fun remove() {
@@ -701,7 +703,7 @@ private class ClrProjectedMutableListIterator<T>(
     index: Int,
 ) : ClrListCursor(index, projectedViewCountErased(list, preferredView, 6)),
     MutableListIterator<T>, KotlinIteratorValueSlot, KotlinListIteratorValueSlot {
-    override fun hasNext(): Boolean = hasMore()
+    override fun hasNext(): Boolean = hasMore(projectedViewCountErased(list, preferredView, 6))
     override fun next(): T = dotktNextValue() as T
     override fun dotktNextValue(): Any? {
         val selection = mutableListSelection(list, preferredView)

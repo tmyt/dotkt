@@ -193,16 +193,16 @@ fun <T, R> Iterable<T>.mapTo2(transform: (T) -> R): List<R> {
 class CollectionsTests {
     @TestAttribute
     fun nativeListCursorsRejectExternalStructuralChanges() {
-        val items = mutableListOf(1, 2, 3)
+        val items = mutableListOf(1)
         try {
             for (item in items) {
-                check(items.size <= 3)
+                check(items.size == 1)
                 items.add(item)
             }
             error("loop missed growth")
         } catch (_: ConcurrentModificationException) {}
         try {
-            items.forEach { check(items.size <= 4); items.add(it) }
+            items.forEach { check(items.size == 2); items.add(it) }
             error("enumerator missed growth")
         } catch (_: ConcurrentModificationException) {}
 
