@@ -106,8 +106,8 @@ static partial class OpaqueCarrierTypeBinding
                 && TypeNodeDataEquality.Equal(occurrence.RetSuspendFnTypePre.Value, source)
                 && occurrence.FileClass.IsNull,
                 "typed carrier lost physical nested binding, carried synthetic identity, frozen facts or presence");
-            Require(ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, occurrence))
-                .StructurallyEquals(occurrence), "bound executable payload did not retain its declared codec content");
+            Require(ExecutableLocalBindings.AlphaEquivalent(occurrence,
+                ExecutableBirCodec.ReadInline(codec, ExecutableBirCodec.EncodeInline(codec, occurrence))), "bound executable payload did not retain its declared codec content");
             BindImportedExecutablePayload(occurrence, "Producer");
             Require(TypeNodeDataEquality.Equal(selectedReference.DeclaringType.Value, externalOwner with { Args = [imported] })
                 && TypeNodeDataEquality.Equal(selectedReference.ReturnType.Value, externalDeclaration),
@@ -155,7 +155,7 @@ static partial class OpaqueCarrierTypeBinding
                 Init = new BirEnumValue { Type = enumAlias, Entry = "SECOND" } }];
         var outgoingInline = inline with { Body = outgoingBody };
         var adapterAttribute = ConstructorAdapterCarrier.Create(new BirConstructorAdapterPayload {
-            Parameters = new[] { "option" }, Signature = new TypeNode[] { enumAlias }, Statements = Array.Empty<IBirStatement>(),
+            Parameters = new[] { new BirLocalBinding() }, Signature = new TypeNode[] { enumAlias }, Statements = Array.Empty<IBirStatement>(),
             Arguments = new IBirExpression[] { new BirEnumValue { Type = enumAlias, Entry = "SECOND" } },
             TerminalSignature = new TypeNode[] { enumAlias },
         });

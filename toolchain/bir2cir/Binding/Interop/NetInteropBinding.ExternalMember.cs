@@ -5,7 +5,7 @@ using DotKt.Toolchain;
 
 static partial class NetInteropBinding
 {
-    static BirValueBlock LowerProjectedComparison(BirCallStatic call, ReferenceMetadataIndex refs, int site)
+    static BirValueBlock LowerProjectedComparison(BirCallStatic call, ReferenceMetadataIndex refs)
     {
         var binding = call.ExternalMember.Value;
         var first = call.NativeMethodKey.Value;
@@ -21,13 +21,13 @@ static partial class NetInteropBinding
         var statements = new List<IBirStatement>();
         var boolean = new TypeNode.Fqn("System.Boolean");
         var integer = new TypeNode.Fqn("System.Int32");
-        string Bind(string role, TypeNode type, IBirExpression value)
+        BirLocal Bind(TypeNode type, IBirExpression value)
         {
-            var name = $"dotkt$comparison${site}${role}";
-            statements.Add(new BirVariable { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(value) });
-            return name;
+            var variable = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(value) };
+            statements.Add(variable);
+            return new BirLocal { Binding = variable.Binding };
         }
-        var operands = call.Args.Value.Select((arg, index) => Bind(index.ToString(),
+        var operands = call.Args.Value.Select((arg, index) => Bind(
             FBoundStarProjectionErasure.SubstituteMethodTypeArguments(slots[index], typeArgs), arg)).ToArray();
         var readonlyOperands = binding.ReadonlyOperands.OrDefault();
         bool ByAddress(int i) => (readonlyOperands & (1 << i)) != 0;
@@ -42,7 +42,7 @@ static partial class NetInteropBinding
             var native = new BirCallStatic {
                 Target = BirStaticTarget.Native(key, ownerType: call.OwnerType, externalMember: new BirExternalMemberBinding { Owner = binding.Owner, Member = member }),
                 Method = member, Ret = boolean, Sty = boolean,
-                Args = operands.Select(n => (IBirExpression)new BirLocal { Name = n }).ToArray(),
+                Args = operands.Select(read => (IBirExpression)(read with { })).ToArray(),
                 Sig = NativeSignature(call.Sig), ShapeTypes = NativeSignature(call.ShapeTypes),
                 ArgTypes = NativeSignature(call.ArgTypes), TypeArgs = call.TypeArgs };
             return (IBirExpression)LowerCall(new SourceCall(native), refs);
@@ -57,11 +57,11 @@ static partial class NetInteropBinding
         if (strict) result = Choose(less, Int(-1), Choose(greater, Int(1), Int(0)));
         else
         {
-            var le = Bind("le", boolean, less);
-            var ge = Bind("ge", boolean, greater);
+            var le = Bind(boolean, less);
+            var ge = Bind(boolean, greater);
             result = new BirBinaryOperation { Op = "-",
-                Lhs = Choose(new BirLocal { Name = ge }, Int(1), Int(0)),
-                Rhs = Choose(new BirLocal { Name = le }, Int(1), Int(0)) };
+                Lhs = Choose(ge, Int(1), Int(0)),
+                Rhs = Choose(le, Int(1), Int(0)) };
         }
         return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result) };
     }

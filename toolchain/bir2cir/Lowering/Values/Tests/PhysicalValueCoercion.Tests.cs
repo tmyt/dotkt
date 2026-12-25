@@ -249,15 +249,13 @@ static partial class PhysicalValueCoercion
             || TypeJson.Read(captures[0]["type"]) != new TypeNode.Tv("method", 0)
             || Str(closureCapture["body"][1]["expr"]["captures"][0]["k"]) != "local")
             throw new InvalidOperationException("Closure captures did not use the exact allocated constructor frame");
-        var unusedParameters = JsonNode.Parse("""
-          [{"name":"<unused var>","type":{"t":"fqn","name":"object"}},
-           {"name":"<unused var>","type":{"t":"fqn","name":"object"}}]
-          """)!.AsArray().OfType<JsonObject>().ToArray();
-        var unchanged = new JsonArray(unusedParameters.Select(parameter => parameter.DeepClone()).ToArray()).ToJsonString();
-        var owningParameters = unusedParameters.Select(BirGraphDom.ReadBirParameter).ToArray();
+        var owningParameters = Enumerable.Range(0, 2).Select(_ => new BirParameter {
+            Name = "<unused var>", Type = new TypeNode.Fqn("object"),
+        }).ToArray();
+        var unchanged = owningParameters.Select(parameter => parameter.DeepClone()).ToArray();
         var owningBody = new List<IBirStatement>();
         TypedPhysicalValueCoercion.AllocateNativeLocals(Array.Empty<BirGraphValue>(), owningParameters, owningBody);
-        if (owningBody.Count != 0 || unchanged != new JsonArray(owningParameters.Select(parameter => (JsonNode)parameter.ToDom()).ToArray()).ToJsonString())
+        if (owningBody.Count != 0 || !owningParameters.Zip(unchanged).All(pair => pair.First.StructurallyEquals(pair.Second)))
             throw new InvalidOperationException("Owning unused anonymous parameters acquired addressable storage");
         Console.WriteLine("[physical value edges] self-test OK (local generic result, erased result, native carrier view)");
     }

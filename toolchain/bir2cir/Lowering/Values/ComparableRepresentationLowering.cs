@@ -319,13 +319,16 @@ static class ComparableRepresentationLowering
                 throw new InvalidOperationException("Comparable dispatch lost evaluation or source bound metadata");
         }
         var dispatch = helpers[0]["body"][0]["value"];
+        var receiverBinding = helpers[0]["params"][0]["binding"]!.GetValue<int>();
+        var otherBinding = helpers[0]["params"][1]["binding"]!.GetValue<int>();
+        if (receiverBinding == otherBinding) throw new InvalidOperationException("Comparable dispatch shares its two formals");
         foreach (var (primitive, comparison) in new[] {
             ("kotlin.Double", "clrDoubleCompare"), ("kotlin.Float", "clrFloatCompare"), ("kotlin.String", "clrStringCompare") })
         {
             if (TypeJson.OwnerName(dispatch["cond"]["cond"]["type"]) != primitive
-                || Text(dispatch["cond"]["cond"]["e"]["name"]) != "receiver"
+                || dispatch["cond"]["cond"]["e"]["binding"]?.GetValue<int>() != receiverBinding
                 || TypeJson.OwnerName(dispatch["cond"]["then"]["type"]) != primitive
-                || Text(dispatch["cond"]["then"]["e"]["e"]["name"]) != "other"
+                || dispatch["cond"]["then"]["e"]["e"]["binding"]?.GetValue<int>() != otherBinding
                 || Text(dispatch["then"]["method"]) != comparison
                 || TypeJson.OwnerName(dispatch["then"]["ret"]) != "kotlin.Int"
                 || dispatch["then"]["args"].AsArray().Count != 2)

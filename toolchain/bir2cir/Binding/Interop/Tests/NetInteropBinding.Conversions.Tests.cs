@@ -31,7 +31,7 @@ static partial class NetInteropBinding
                         Target = BirStaticTarget.Native(key, ownerType: owner, externalMember: new BirExternalMemberBinding { Owner = SourceDeclarationType.Create(owner),
                             Member = "op_Explicit", ConversionTarget = true }), Method = "op_Explicit", Ret = resultType, Sty = resultType,
                         Sig = new TypeNode[] { owner, markerType },
-                        Args = new IBirExpression[] { new BirLocal { Name = "source", Sty = owner },
+                        Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = owner },
                             new BirCallStatic {
                                 Target = BirStaticTarget.Kotlin("selector", ownerType: new TypeNode.Fqn("ActualLocal")),
                                 Method = "selector",
@@ -51,7 +51,7 @@ static partial class NetInteropBinding
                 var bound = (BirNativeStatic)block.Result.Value;
                 if (block.Stmts.Value.Length != 2 || !ReferenceEquals(variable.Init.Value, source) ||
                     !ReferenceEquals(((BirExpressionStatement)block.Stmts.Value[1]).Expr.Value, selector) ||
-                    bound.Args.Value is not [BirLocal local] || local.Name.Value != variable.Name.Value ||
+                    bound.Args.Value is not [BirLocal local] || local.Binding != variable.Binding ||
                     bound.Ret.Value != resultType || bound.Sty.Value != resultType || bound.NativeMethodKey.Value != key)
                     throw new InvalidOperationException("Selected conversion changed its exact return-only declaration or owning evaluation order");
                 ClrMemberResolution.Apply(file, refs, null);

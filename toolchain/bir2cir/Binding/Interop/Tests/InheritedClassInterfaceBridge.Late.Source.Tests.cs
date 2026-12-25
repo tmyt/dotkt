@@ -70,7 +70,7 @@ static partial class InheritedClassInterfaceBridge
             && call.ClrOwnerResolved.Value && call.DeclarationId.Value == "base-read" && call.Method.Value == "read"
             && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, fixture.Target.LocalMethodDefinition)
             && call.Sig.Value.Single() == variable && call.Ret.Value == text && call.DynRet.Value == text && call.Sty.Value == text
-            && call.Args.Value.Single() is BirLocal { Name.Value: "value" } && !call.TypeArgs.IsPresent,
+            && call.Args.Value.Single() is BirLocal value && value.Binding == bridge.Params.Value.Single().Binding && !call.TypeArgs.IsPresent,
             "exact target call lost open signature or already-closed result");
         var descriptor = bridge.ClrInterfaceImpls.Value.Single();
         Require(bridge.TypeParams.HasValue && bridge.TypeParams.Value.Length == 0 && !descriptor.TypeParams.IsPresent

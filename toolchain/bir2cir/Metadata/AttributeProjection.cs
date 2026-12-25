@@ -121,8 +121,9 @@ static class AttributeProjection
                 ["type"] = TypeJson.Fqn("System.String"), ["value"] = LiteralText.Encode("\ud800x\udfff") }),
         };
         JsonArray Attrs() => new(Applied());
+        var nextParameter = 0;
         JsonObject Parameter() => new() {
-            ["name"] = "p", ["type"] = TypeJson.Fqn("System.Int32"), ["attrs"] = Attrs(),
+            ["binding"] = nextParameter++, ["name"] = "p", ["type"] = TypeJson.Fqn("System.Int32"), ["attrs"] = Attrs(),
             ["default"] = new JsonObject { ["k"] = "const", ["type"] = TypeJson.Fqn("System.Int32"), ["value"] = 42 },
         };
         JsonObject Method() => new() {

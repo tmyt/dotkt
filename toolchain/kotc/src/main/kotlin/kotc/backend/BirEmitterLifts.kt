@@ -318,14 +318,10 @@ private fun BirEmitter.localFunctionTypeOperands(
  * Restricted-suspension builder lambdas (`@RestrictsSuspension` on the extension-receiver scope, e.g.
  * `sequence { }`/`iterator { }`'s `SequenceScope`) flow through THIS path too — bir2cir picks the
  * `RestrictedSuspendLambda` base from the scope's annotation. kotc has no `sequence`/`yield` knowledge.
- * Captures/params reuse the SAME machinery as the closure path (`capturedVars` /
- * `captureFieldType`). Each non-receiver capture gets a compiler-only `cap$` descriptor name, allocated by
- * DECLARATION IDENTITY rather than Kotlin source spelling. The body is emitted with each captured decl SHADOWED to
- * its bare DESCRIPTOR name
- * `{"k":"local","name":D}` (the (B) shadow below) — the ONE name the SM body uses — so bir2cir's SM builder rewrites
- * those captured-var reads into SM field reads by name; the construction VALUE rides a SEPARATE `capValues` channel in
- * the enclosing frame's vocabulary. typeArgs are the BARE enclosing type-param names (bir2cir prepends `gp:` when it
- * instantiates the open SM), NOT the `gp:`-prefixed form newClosure emits for ilemit.
+ * Each non-receiver capture declares an independent local binding in the resumed body. bir2cir maps that
+ * binding to the state machine's selected field; the descriptor name is for the field, not local selection.
+ * The positional `capValues` operands execute in the enclosing frame, which also supplies the construction's
+ * type arguments independently of the state machine's declaration frame.
  */
 private fun BirEmitter.suspendLambda(
 	fn: IrSimpleFunction, functionType: TypeNode.Fn = funcTypeOf(fn),

@@ -30,14 +30,14 @@ static partial class ClrMemberResolution
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ctors = new[] { intCtor, genericCtor } };
             var parameterVector = genericCtor.Params.Value;
             var byIdentity = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), "box-generic", new TypeNode[] { integer },
-                new BirLocal { Name = "identified", Sty = integer });
+                new BirLocal { Binding = new BirLocalBinding(), Sty = integer });
             byIdentity.MemberSignature = new TypeNode[] { integer };
             var byOrdinal = Construct(new TypeNode.Fqn("Box", new TypeNode[] { integer }), null, new TypeNode[] { integer },
-                new BirLocal { Name = "projected", Sty = integer });
+                new BirLocal { Binding = new BirLocalBinding(), Sty = integer });
             byOrdinal.LocalCtorIndex = 1;
             byOrdinal.MemberSignature = new TypeNode[] { integer };
             var useSite = Construct(new TypeNode.Fqn("Box", new TypeNode[] { text }), "box-generic", new TypeNode[] { text },
-                new BirLocal { Name = "text", Sty = text });
+                new BirLocal { Binding = new BirLocalBinding(), Sty = text });
 
             // Both physical parameter vectors are Object. The selected declaration
             // remains authoritative despite its indistinguishable storage signature.
@@ -49,14 +49,14 @@ static partial class ClrMemberResolution
             textFunctionCtor.Params.Value[0].FunctionSignatureType = textFunction;
             var functions = new BirClassDefinition { Kind = "class", Name = "FunctionBox",
                 Ctors = new[] { intFunctionCtor, textFunctionCtor } };
-            var functionValue = new BirLocal { Name = "function", Sty = erased };
+            var functionValue = new BirLocal { Binding = new BirLocalBinding(), Sty = erased };
             var byFunction = Construct(new TypeNode.Fqn("FunctionBox"), "function-text", new TypeNode[] { erased }, functionValue);
             byFunction.MemberSignature = new TypeNode[] { intFunction };
 
             var baseCtor = Constructor("base-generic", ownerT);
             var baseType = new BirClassDefinition { Kind = "class", Name = "Base",
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ctors = new[] { baseCtor } };
-            var baseArgument = new BirLocal { Name = "baseArgument", Sty = ownerU };
+            var baseArgument = new BirLocal { Binding = new BirLocalBinding(), Sty = ownerU };
             var baseArguments = new IBirExpression[] { baseArgument };
             var delegated = Constructor("derived-zero");
             delegated.ThisArgs = OptionalField<IBirExpression[]>.Null;
@@ -64,7 +64,7 @@ static partial class ClrMemberResolution
             delegated.DelegationDeclarationId = "base-generic";
             var throughThis = Constructor("derived-one", integer);
             throughThis.ThisArgs = Array.Empty<IBirExpression>();
-            throughThis.BaseArgs = new IBirExpression[] { new BirLocal { Name = "unusedBase", Sty = ownerU } };
+            throughThis.BaseArgs = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = ownerU } };
             throughThis.DelegationSig = Array.Empty<TypeNode>();
             throughThis.DelegationDeclarationId = "derived-zero";
             var derived = new BirClassDefinition { Kind = "class", Name = "Derived",

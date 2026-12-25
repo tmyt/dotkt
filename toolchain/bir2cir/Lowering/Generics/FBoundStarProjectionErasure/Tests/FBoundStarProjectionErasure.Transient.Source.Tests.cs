@@ -12,6 +12,7 @@ static partial class FBoundStarProjectionErasure
             "outer", "delegationOuterSlot", "_nativeLocation", "_nativeFieldAddress",
             "_physicalDeclarationSignature", "_innerFactoryArguments",
         };
+        var retained = new BirFunctionDeclaration { _physicalDeclarationSignature = true, Name = "retained" };
         BirGraphValue[] values = {
             new BirCast { ReifiedTypeOperand = false, _physicalDeclarationSignature = true,
                 _exactBridgeCast = OptionalField<bool>.Null },
@@ -25,14 +26,14 @@ static partial class FBoundStarProjectionErasure
             new BirFieldGet { Outer = true, _nativeLocation = true, _nativeFieldAddress = true },
             new BirStaticFieldGet { _nativeLocation = true, _nativeFieldAddress = true },
             new BirFieldSetExpression { Outer = true }, new BirParameter { Outer = true },
-            new BirFunctionDeclaration { _physicalDeclarationSignature = true, Name = "retained" },
+            retained,
             new BirConstructor { DelegationOuterSlot = 2 },
             new BirFieldDeclaration { Outer = true, _nativeLocation = true },
             new BirRefTypeDeclaration { _nativeLocation = true },
             new BirCaptureDescriptor { Outer = true }, new BirLambdaParameter { Outer = true },
-            new BirInlineCapture { Mode = "dispatch", Value = new BirThis() }, new BirNullableValue { _physicalDeclarationSignature = true },
+            new BirNullableValue { _physicalDeclarationSignature = true },
             new BirSetField { Outer = true }, new BirVariable { Outer = true },
-            new BirLocal { Outer = true }, new BirThis { Outer = true },
+            new BirLocal { Binding = new BirLocalBinding(), Outer = true }, new BirThis { Outer = true },
             new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected"),
                 _exactExistentialBridgeOwnerCall = true },
         };
@@ -69,8 +70,8 @@ static partial class FBoundStarProjectionErasure
         ConsumeCarrierTransportFacts(cast);
         if (!ReferenceEquals(cast.E.Value, local) || local.Outer.IsPresent || local.Binding.Value != same
             || !cast.FunctionValueRestoration.OrDefault()
-            || ((BirFunctionDeclaration)values[9]).Name.Value != "retained")
+            || retained.Name.Value != "retained")
             throw new InvalidOperationException("Transport consumption changed an operand or an unrelated fact");
-        Console.WriteLine("[typed carrier transport] self-test OK (nine facts, owning kinds, presence and retained operands)");
+        Console.WriteLine("[typed carrier transport] self-test OK (owning kinds, presence and retained operands)");
     }
 }

@@ -41,7 +41,6 @@ static partial class ForeignStarProjectionBinding
         new Dictionary<string, string>(StringComparer.Ordinal);
     static IReadOnlyDictionary<string, string> _localClrAliases =
         new Dictionary<string, string>(StringComparer.Ordinal);
-    static int _nextTemp;
     static int _nextDelegateAdapter;
     static bool _bindProjectedHelpers;
     static Func<TypeNode, bool, TypeNode> _projectValueType;
@@ -345,14 +344,6 @@ static partial class ForeignStarProjectionBinding
         TypeNode.Fqn { Args: null, Name: "kotlin.Any" or "object" or "System.Object" } => true,
         _ => false,
     };
-
-    static string FreshTemp()
-    {
-        string candidate;
-        do candidate = "dotkt$foreignStar$value$" + _nextTemp++;
-        while (!_reservedNames.Add(candidate));
-        return candidate;
-    }
 
     static string Str(JsonNode node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

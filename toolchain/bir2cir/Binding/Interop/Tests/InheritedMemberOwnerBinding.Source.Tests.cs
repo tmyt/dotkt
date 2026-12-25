@@ -22,7 +22,7 @@ static partial class InheritedMemberOwnerBinding
         var sourceOwner = new TypeNode.Fqn("probe.Base", new TypeNode[] { variable });
         var receiverOwner = new TypeNode.Fqn("probe.Derived", new TypeNode[] { text });
         var expectedOwner = new TypeNode.Fqn(sourceOwner.Name, new TypeNode[] { text });
-        BirLocal Receiver() => new() { Name = "receiver", Sty = receiverOwner };
+        BirLocal Receiver() => new() { Binding = new BirLocalBinding(), Sty = receiverOwner };
         var signature = new TypeNode[] { variable };
         var direct = new BirCallInstance { Target = BirInstanceTarget.Lowered(sourceOwner), Method = "read", Recv = Receiver(),
             Sig = signature, Ret = variable, Virtual = true, Args = Array.Empty<IBirExpression>() };
@@ -222,7 +222,7 @@ static partial class InheritedMemberOwnerBinding
             var baseType = new TypeNode.Fqn(baseName) { Assembly = right };
             var derived = new TypeNode.Fqn("Scoped.Derived");
             var readKey = refs.NativeMethodKeyOf(refs.ResolveSelectedType(baseType).GetMethod("Read"));
-            var call = new BirCallInstance { Target = BirInstanceTarget.Native(baseType, readKey), Method = "Read", Recv = new BirLocal { Name = "value", Sty = derived },
+            var call = new BirCallInstance { Target = BirInstanceTarget.Native(baseType, readKey), Method = "Read", Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = derived },
                 Virtual = true, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                 Ret = new TypeNode.Fqn("System.Int32") };
             var direct = call with { Target = call.Target.WithOwnerType(baseType) };
@@ -230,8 +230,8 @@ static partial class InheritedMemberOwnerBinding
             var genericOwner = new TypeNode.Fqn(genericBaseName, [argument]) { Assembly = right };
             var genericArgument = new TypeNode.Tv("method", 0);
             var generic = new BirCallInstance { Target = BirInstanceTarget.Native(genericOwner, refs.NativeMethodKeyOf(refs.ResolveSelectedType(genericOwner).GetMethod("Pick"))), Method = "Pick",
-                Recv = new BirLocal { Name = "generic", Sty = genericOwner },
-                Args = new IBirExpression[] { new BirLocal { Name = "x" }, new BirLocal { Name = "y" } },
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = genericOwner },
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() }, new BirLocal { Binding = new BirLocalBinding() } },
                 Virtual = true,
                 TypeArgs = new TypeNode[] { argument }, Sig = new TypeNode[] { argument, genericArgument }, Ret = genericArgument };
             var objectType = new TypeNode.Fqn("System.Object");
@@ -239,7 +239,7 @@ static partial class InheritedMemberOwnerBinding
             var selectedReference = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
                 right, exactOwner with { Assembly = null }, "Get", 0, tv, MemberRefNode.Instance, []));
             var exact = new BirNativeInstance { Type = exactOwner, Method = "Get", Dispatch = "callvirt", MemberRef = selectedReference,
-                Recv = new BirLocal { Name = "value", Sty = derived }, Ret = objectType };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = derived }, Ret = objectType };
             var root = new BirFileDeclaration { FileClass = "Scoped.Probe", Types = new IBirTypeDeclaration[] {
                 new BirClassDefinition { Name = derived.Name, Kind = "class", Base = baseType, Methods = Array.Empty<BirFunctionDeclaration>(),
                     Interfaces = new TypeNode[] { new TypeNode.Fqn(name, [argument]) { Assembly = right } } },

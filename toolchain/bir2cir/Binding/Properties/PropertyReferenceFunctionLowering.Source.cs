@@ -99,35 +99,35 @@ static partial class PropertyReferenceFunctionLowering
         }
 
         void ProcessMethod(BirFunctionDeclaration method, OptionalField<string> owner = default)
-            => ProcessBody(method.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
+            => ProcessBody(method.Params.OrEmpty().Select(p => (p.Binding.OrDefault(), p.Type.OrDefault())),
                 method.Ret.OrDefault(), method.Body.OrDefault(), method.SemanticOwner.HasValue ? method.SemanticOwner : owner);
 
         void ProcessConstructor(BirConstructor ctor, OptionalField<string> owner)
         {
-            var context = ProcessBody(ctor.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
+            var context = ProcessBody(ctor.Params.OrEmpty().Select(p => (p.Binding.OrDefault(), p.Type.OrDefault())),
                 null, ctor.Body.OrDefault(), owner);
             var parameters = ctor.DelegationSig.OrDefault();
             RewriteArguments(ctor.BaseArgs.OrDefault(), parameters, null, null, context);
             RewriteArguments(ctor.ThisArgs.OrDefault(), parameters, null, null, context);
         }
 
-        Context ProcessBody(IEnumerable<(string Name, TypeNode Type)> parameters, TypeNode ret, IBirStatement[] body, OptionalField<string> owner)
+        Context ProcessBody(IEnumerable<(BirLocalBinding Binding, TypeNode Type)> parameters, TypeNode ret, IBirStatement[] body, OptionalField<string> owner)
         {
             var context = new Context(owner) { Ret = ret };
-            foreach (var (name, type) in parameters)
-                if (name != null && type != null) context.Locals[name] = type;
+            foreach (var (binding, type) in parameters)
+                if (binding != null && type != null) context.Locals[binding] = type;
             if (body == null) return context;
             foreach (var statement in body) CollectLocals((BirGraphValue)statement, context.Locals);
             for (var i = 0; i < body.Length; i++) body[i] = (IBirStatement)ProcessNode((BirGraphValue)body[i], context);
             return context;
         }
 
-        static void CollectLocals(BirGraphValue node, Dictionary<string, TypeNode> into)
+        static void CollectLocals(BirGraphValue node, Dictionary<BirLocalBinding, TypeNode> into)
         {
             if (node == null || node is IBirExecutablePayload or BirLocalFunction or BirClosureDefinition or IBirTypeDeclaration)
                 return;
-            if (node is BirVariable variable && variable.Name.HasValue && variable.Type.HasValue)
-                into[variable.Name.Value] = variable.Type.Value;
+            if (node is BirVariable variable && variable.Binding.HasValue && variable.Type.HasValue)
+                into[variable.Binding.Value] = variable.Type.Value;
             if (node is BirNewSuspendLambda)
                 node.VisitCurrentFrameSlots(slot => CollectLocals(slot.Value, into));
             else node.VisitChildren(child => CollectLocals(child, into));
@@ -150,12 +150,12 @@ static partial class PropertyReferenceFunctionLowering
                     // The continuation transports an object, not a delegate slot:
                     // keep property identity and null until an actual function use.
                     suspend.VisitCurrentFrameSlots(slot => slot.Replace(ProcessNode(slot.Value, context)));
-                    ProcessBody(suspend.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault()))
-                            .Concat(suspend.Captures.OrEmpty().Select(c => (c.Name.OrDefault(), c.Type.OrDefault()))),
+                    ProcessBody(suspend.Params.OrEmpty().Select(p => (p.Binding.OrDefault(), p.Type.OrDefault()))
+                            .Concat(suspend.Captures.OrEmpty().Select(c => (c.Binding.OrDefault(), c.Type.OrDefault()))),
                         null, suspend.Body.OrDefault(), context.Owner);
                     return suspend;
                 case BirClosureDefinition closure:
-                    ProcessBody(closure.Params.OrEmpty().Select(p => (p.Name.OrDefault(), p.Type.OrDefault())),
+                    ProcessBody(closure.Params.OrEmpty().Select(p => (p.Binding.OrDefault(), p.Type.OrDefault())),
                         closure.Ret.OrDefault(), closure.Body.OrDefault(), closure.SemanticOwner.HasValue ? closure.SemanticOwner : context.Owner);
                     return closure;
             }
@@ -174,7 +174,7 @@ static partial class PropertyReferenceFunctionLowering
             {
                 case BirSamConversion value: Target(value.E, value.FuncType.OrDefault(), x => value.E = x); break;
                 case BirVariable value: Target(value.Init, value.Type.OrDefault(), x => value.Init = x); break;
-                case BirSetLocal value when value.Name.HasValue && context.Locals.TryGetValue(value.Name.Value, out var type):
+                case BirSetLocal value when value.Binding.HasValue && context.Locals.TryGetValue(value.Binding.Value, out var type):
                     Target(value.Value, type, x => value.Value = x); break;
                 case BirSetField value:
                     Target(value.Value, FieldType(value, value.OwnerType.OrDefault() ?? value.Type.OrDefault(),
@@ -286,14 +286,13 @@ static partial class PropertyReferenceFunctionLowering
                 BirCast { E.HasValue: true } cast => cast.E.Value as BirLocal,
                 _ => null,
             };
-            if (local == null || !local.Name.HasValue || !context.Locals.TryGetValue(local.Name.Value, out var declared)
+            if (local == null || !local.Binding.HasValue || !context.Locals.TryGetValue(local.Binding.Value, out var declared)
                 || FunctionTarget(declared) is not TypeNode.Fn function
                 || call.OwnerType.OrDefault() is not TypeNode.Fqn owner || PropertyArity(owner.Name) != function.DelegateParams.Length
                 || !call.Args.HasValue || call.Args.Value.Length != function.DelegateParams.Length
                 || !SelectedPropertyInvoke(call, owner)) return null;
             return new BirDelegateInvoke {
-                FuncType = BirGraphValue.CopyType(function), Recv = Of((IBirExpression)local.DeepClone()),
-                Args = call.Args.Value.Select(x => (IBirExpression)((BirGraphValue)x).DeepClone()).ToArray(),
+                FuncType = BirGraphValue.CopyType(function), Recv = Of(local), Args = call.Args,
                 Sty = call.Sty,
             };
         }

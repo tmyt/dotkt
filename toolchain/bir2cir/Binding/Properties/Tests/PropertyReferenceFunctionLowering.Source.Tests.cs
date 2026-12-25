@@ -20,12 +20,14 @@ static partial class PropertyReferenceFunctionLowering
         Require(snapshot[siblingIdentity] is TypeNode.Fn capturedFunction
             && !ReferenceEquals(capturedFunction.Params, function.Params), "field signature snapshot owns nested vectors");
         var initial = new BirVariable { Name = "callback", Type = function, Init = Property() };
-        var assigned = new BirSetLocal { Name = "callback", Value = Property() };
-        var invokeSource = new BirCallInstance {
+        var assigned = new BirSetLocal { Binding = initial.Binding, Value = Property() };
+        var input = new BirParameter { Name = "argument", Type = integer };
+        BirCallInstance Invoke(OptionalField<BirLocalBinding> receiver, BirParameter actual) => new() {
             Target = BirInstanceTarget.Inherited(propertyInterface, new[] { new BirOverride { DeclarationId = "function-one-invoke" } }), Method = "invoke", Sty = text,
-            Recv = new BirCast { Type = propertyInterface, E = new BirLocal { Name = "callback", Sty = propertyInterface } },
-            Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = integer } },
+            Recv = new BirCast { Type = propertyInterface, E = new BirLocal { Binding = receiver, Sty = propertyInterface } },
+            Args = new IBirExpression[] { new BirLocal { Binding = actual.Binding, Sty = integer } },
         };
+        var invokeSource = Invoke(initial.Binding, input);
         var invocation = new BirExpressionStatement { Expr = invokeSource };
         var otherSlot = (BirCallInstance)invokeSource.DeepClone();
         otherSlot.Target = otherSlot.Target.WithOverrides(new[] { new BirOverride { DeclarationId = "other-slot" } });
@@ -33,7 +35,7 @@ static partial class PropertyReferenceFunctionLowering
         var crossFile = LocalFieldDefinitions.Select(new BirStaticFieldSet {
             OwnerType = new TypeNode.Fqn("Sibling"), Name = "callback", Value = property,
         }, siblingSlot);
-        var join = new BirConditional { Type = function, Cond = new BirLocal { Name = "condition" }, Then = Property(), Else = Property() };
+        var join = new BirConditional { Type = function, Cond = new BirLocal { Binding = new BirLocalBinding() }, Then = Property(), Else = Property() };
         var returned = new BirReturn { Value = join };
         var array = new BirNewArray { Elem = function, Elems = new IBirExpression[] { Property() } };
         var arrayVariable = new BirVariable { Name = "array", Type = new TypeNode.Array(function), Init = array };
@@ -44,15 +46,16 @@ static partial class PropertyReferenceFunctionLowering
             Args = new IBirExpression[] { Property() } };
         var nativeStatement = new BirExpressionStatement { Expr = native };
         var ownerCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("GenericOwner", new TypeNode[] { function })),
-            Method = "Consume", Recv = new BirLocal { Name = "owner" },
+            Method = "Consume", Recv = new BirLocal { Binding = new BirLocalBinding() },
             ShapeTypes = new TypeNode[] { new TypeNode.Tv("type", 0) },
             ArgTypes = new TypeNode[] { new TypeNode.Fqn("kotlin.Any") }, Sig = Array.Empty<TypeNode>(),
             Args = new IBirExpression[] { Property() } };
         var ownerStatement = new BirExpressionStatement { Expr = ownerCall };
-        var body = new IBirStatement[] { initial, assigned, invocation, otherInvocation, new BirExpressionStatement { Expr = crossFile },
+        var unrelated = new BirVariable { Name = "callback", Type = propertyInterface };
+        var body = new IBirStatement[] { initial, assigned, new BirBlock { Body = new IBirStatement[] { unrelated, invocation } }, otherInvocation, new BirExpressionStatement { Expr = crossFile },
             returned, arrayVariable, castVariable, nativeStatement, ownerStatement };
         var method = new BirFunctionDeclaration { Name = "make", Ret = function, Body = body,
-            Params = new[] { new BirParameter { Name = "argument", Type = integer } } };
+            Params = new[] { input } };
         var occupied = new BirClassDefinition { Name = "dotkt$Owning_File$PropertyFunctionAdapter0" };
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
             BaseArgs = new IBirExpression[] { Property() }, DelegationSig = new TypeNode[] { function } };
@@ -81,8 +84,8 @@ static partial class PropertyReferenceFunctionLowering
             && array.Elems.Value[0] is BirNewClosure && cast.E.Value is BirNewClosure
             && native.Args.Value[0] is BirNewClosure && ownerCall.Args.Value[0] is BirNewClosure
             && constructor.BaseArgs.Value[0] is BirNewClosure, "all declared slots consume property values");
-        Require(invocation.Expr.Value is BirDelegateInvoke lowered && lowered.Recv.Value is BirLocal { Name.HasValue: true } local
-            && local.Name.Value == "callback" && lowered.Sty.OrDefault() == text,
+        Require(invocation.Expr.Value is BirDelegateInvoke lowered && lowered.Recv.Value is BirLocal local
+            && local.Binding == initial.Binding && lowered.Sty.OrDefault() == text,
             "mutable function invocation uses declared function storage and retains result stamp");
         Require(ReferenceEquals(otherInvocation.Expr.Value, otherSlot),
             "identical invoke spelling and storage cannot replace a different selected slot");
@@ -101,12 +104,14 @@ static partial class PropertyReferenceFunctionLowering
         }
         refs.AsFixtureCompileStdlib("Library");
         BirVariable From(string scope) => new() { Name = scope, Type = function,
-            Init = new BirLocal { Name = "p", Sty = new TypeNode.Fqn(mutable, propertyInterface.Args) { KotlinAssembly = scope } } };
+            Init = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn(mutable, propertyInterface.Args) { KotlinAssembly = scope } } };
         var trusted = From("Library");
         var foreign = From("Other");
-        var narrowed = new BirExpressionStatement { Expr = (BirCallInstance)invokeSource.DeepClone() };
+        var callback = new BirParameter { Name = "callback", Type = function };
+        var consumerArgument = new BirParameter { Name = "argument", Type = integer };
+        var narrowed = new BirExpressionStatement { Expr = Invoke(callback.Binding, consumerArgument) };
         var consumer = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] {
-            new BirFunctionDeclaration { Name = "convert", Params = new[] { new BirParameter { Name = "callback", Type = function } },
+            new BirFunctionDeclaration { Name = "convert", Params = new[] { callback, consumerArgument },
                 Body = new IBirStatement[] { trusted, foreign, narrowed } },
         } };
         Apply(consumer, snapshot, refs);
@@ -122,7 +127,7 @@ static partial class PropertyReferenceFunctionLowering
         var write = new BirSetField {
             OwnerType = ReferenceMetadataIndex.ClrDefinitionType(tuple) with { Args = [function] },
             NativeFieldKey = $"@{item.Module.ModuleVersionId:N}:{item.MetadataToken:X8}",
-            Recv = new BirLocal { Name = "box" }, Value = From("Library").Init,
+            Recv = new BirLocal { Binding = new BirLocalBinding() }, Value = From("Library").Init,
         };
         var target = new BirFileDeclaration { FileClass = "NativeStore", Methods = new[] {
             new BirFunctionDeclaration { Name = "store", Body = new IBirStatement[] { write } }
@@ -137,7 +142,7 @@ static partial class PropertyReferenceFunctionLowering
         var namesakeOwner = new TypeNode.Fqn("PropertySlotOwner");
         var storeSelected = LocalFieldDefinitions.Select(new BirSetField {
             OwnerType = namesakeOwner, Name = selected.Name, Value = selectedProperty,
-            Recv = new BirLocal { Name = "target" },
+            Recv = new BirLocal { Binding = new BirLocalBinding() },
         }, selected);
         var namesakeFile = new BirFileDeclaration { FileClass = "PropertySlotUse",
             Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = namesakeOwner.Name,
@@ -162,7 +167,11 @@ static partial class PropertyReferenceFunctionLowering
                 if (node is BirFieldGet read) reads.Add(read);
                 if (node is BirCallInstance call) calls.Add(call);
             });
-            Require(calls is [var invoke] && invoke.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slots[propertyInterface.Name]),
+            Require(calls is [var invoke] && invoke.LocalMethodDefinition == RuntimeMethodDefinitions.IdentityOf(slots[propertyInterface.Name])
+                && invoke.Args.Value is [BirLocal argumentRead]
+                && argumentRead.Binding == adapter.Methods.Value.Single().Params.Value.Single().Binding
+                && store.Value.Value is BirLocal captureRead
+                && captureRead.Binding == adapter.Ctors.Value.Single().Params.Value.Single().Binding,
                 "each generated call selects the local property invoke declaration");
             Require(storage.LocalFieldDefinitionSlot.HasValue && storageSlots.Add(storage.LocalFieldDefinitionSlot.Value)
                 && store.LocalFieldDefinitionSlot == storage.LocalFieldDefinitionSlot

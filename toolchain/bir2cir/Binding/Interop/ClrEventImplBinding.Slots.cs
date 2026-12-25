@@ -94,18 +94,15 @@ static partial class ClrEventImplBinding
             }
         }
         foreach (var file in files)
-        {
-            var names = new BirTemporaryNames(file);
-            file.VisitChildSlots(slot => BindSourceRaise(slot, refs, signatures, names));
-        }
+            file.VisitChildSlots(slot => BindSourceRaise(slot, refs, signatures));
     }
 
     static void BindSourceRaise(BirGraphSlot slot, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<(string Owner, string Declaration), RaiseBinding> signatures, BirTemporaryNames names)
+        IReadOnlyDictionary<(string Owner, string Declaration), RaiseBinding> signatures)
     {
         var node = slot.Value;
         if (node == null || node is IBirExecutablePayload) return;
-        node.VisitChildSlots(child => BindSourceRaise(child, refs, signatures, names));
+        node.VisitChildSlots(child => BindSourceRaise(child, refs, signatures));
         if (node is not BirEventRaise raise) return;
         var owner = raise.Type.OrDefault() as TypeNode.Fqn
             ?? throw new InvalidOperationException("bir2cir: event raise has no declaring owner type");
@@ -127,17 +124,16 @@ static partial class ClrEventImplBinding
                 }).ToArray();
             }
 
-            IBirExpression Bind(string stem, TypeNode type, IBirExpression value)
+            BirLocal Bind(TypeNode type, IBirExpression value)
             {
-                var id = names.Next(stem);
-                prelude.Add(new BirVariable { Name = id, Type = Copy(type), Init = OptionalField<IBirExpression>.Of(value) });
-                return new BirLocal { Name = id, Sty = Copy(type) };
+                var variable = new BirVariable { Type = Copy(type), Init = OptionalField<IBirExpression>.Of(value) };
+                prelude.Add(variable);
+                return new BirLocal { Binding = variable.Binding, Sty = Copy(type) };
             }
             if (receiver.HasValue && receiver.Value is not BirThis)
-                receiver = OptionalField<IBirExpression>.Of(Bind("dotkt$eventReceiver",
-                    ((BirGraphValue)receiver.Value).ResultTypeStamp ?? owner, receiver.Value));
-            var packed = Bind("dotkt$eventArgs", new TypeNode.Array(element), raise.PackedArgs.Value);
-            BirLocal Read() => (BirLocal)((BirGraphValue)packed).DeepClone();
+                receiver = OptionalField<IBirExpression>.Of(Bind(((BirGraphValue)receiver.Value).ResultTypeStamp ?? owner, receiver.Value));
+            var packed = Bind(new TypeNode.Array(element), raise.PackedArgs.Value);
+            BirLocal Read() => packed with { };
             BirConstant Int(int n) => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(n) };
             prelude.Add(new BirIf { Branches = new[] { new BirBranch {
                 Cond = new BirBinaryOperation { Op = "!=", Lhs = new BirArrayLength { Array = Read() }, Rhs = Int(expected) },

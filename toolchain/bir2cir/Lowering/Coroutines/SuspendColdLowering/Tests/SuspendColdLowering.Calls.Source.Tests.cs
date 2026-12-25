@@ -151,14 +151,15 @@ static partial class SuspendColdLowering
         } };
         var protocol = new AwaitProtocol(Chain(Declared(taskDefinition, "GetAwaiter", method => method.GetParameters().Length == 0)),
             Slot(configureAwait), configuredChain);
+        var taskParameter = new BirParameter { Name = "task", Type = task };
         var awaitMarker = new BirCallInstance { Target = BirInstanceTarget.Await(task, protocol.Encode(), new TypeNode.Tv("type", 0)), Method = "await", SuspendCall = true,
             Sty = integer, Ret = integer,
-            Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = task }, Args = new IBirExpression[] {
+            Recv = new BirLocal { Binding = taskParameter.Binding, Sty = task }, Args = new IBirExpression[] {
                 new BirCallStatic { Method = "captureContext", Target = BirStaticTarget.Kotlin("capture-context"), SuspendCall = true,
                     Ret = BoolTn, Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() },
             } };
         caller = Caller(awaitMarker); caller.SuspendRet = integer; caller.SuspendResult = integer; caller.Ret = integer;
-        caller.Params = new[] { new BirParameter { Name = "task", Type = task } };
+        caller.Params = new[] { taskParameter };
         owner = new BirClassDefinition { Name = "Caller", Kind = "class", Methods = new[] { caller } };
         var resultVariable = new TypeNode.Tv("method", 0);
         var helper = new BirFunctionDeclaration { Name = "success", Static = true, DeclarationId = "result-success",

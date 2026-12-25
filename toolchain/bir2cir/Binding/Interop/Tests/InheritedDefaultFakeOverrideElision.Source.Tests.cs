@@ -85,7 +85,7 @@ static partial class InheritedDefaultFakeOverrideElision
             || !unrelated.KotlinAccessors.Value.SequenceEqual(new[] { "get", "set" }))
             throw new InvalidOperationException("Inherited accessor elision lost independent facts, partial roles or association isolation");
         var decoded = BirGraphDom.ReadBirInterfaceDefinition(type.ToDom());
-        if (!type.StructurallyEquals(decoded) || decoded.InheritedDefaultMethods.Value.Length != 3)
+        if (!ExecutableLocalBindings.AlphaEquivalent(type, decoded) || decoded.InheritedDefaultMethods.Value.Length != 3)
             throw new InvalidOperationException("Interface inherited method facts were dropped by the maintained typed reader");
         var noChanges = new List<BirFunctionDeclaration>();
         var remainingMethods = type.Methods.Value;

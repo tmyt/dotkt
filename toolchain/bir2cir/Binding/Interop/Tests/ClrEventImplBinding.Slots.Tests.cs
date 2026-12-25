@@ -13,7 +13,7 @@ static partial class ClrEventImplBinding
         var variable = new TypeNode.Tv("type", 1);
         TypeNode Delegate(TypeNode element) => new TypeNode.Fqn("System.Action", new[] { Copy(element) });
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
-        BirLocal Local(string name) => new() { Name = name };
+        BirLocal Local(BirParameter parameter) => new() { Binding = parameter.Binding };
         void Require(bool condition, string message)
         {
             if (!condition) throw new InvalidOperationException("Typed event slot binding: " + message);
@@ -61,45 +61,46 @@ static partial class ClrEventImplBinding
         var derived = new BirClassDefinition { Name = "Derived", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = new TypeNode.Fqn("Base", new[] { text, (TypeNode)new TypeNode.Tv("type", 0) }) };
         var closedBase = new TypeNode.Fqn("Base", new[] { text, integer });
-        var receiver = Local("receiver");
-        var handler = Local("handler");
+        var callerReceiver = new BirParameter { Name = "receiver", Type = new TypeNode.Fqn("Derived", new[] { integer }) };
+        var boundedReceiver = new BirParameter { Name = "bounded", Type = new TypeNode.Tv("method", 0) };
+        var intHandler = new BirParameter { Name = "handler", Type = Delegate(integer) };
+        var stringHandler = new BirParameter { Name = "stringHandler", Type = Delegate(text) };
+        var externalAccessor = new BirParameter { Name = "external", Type = T("System.ComponentModel.PropertyChangedEventHandler") };
+        var externalReceiver = new BirParameter { Name = "externalReceiver", Type = T("System.ComponentModel.INotifyPropertyChanged") };
+        var receiver = Local(callerReceiver);
+        var handler = Local(intHandler);
         var inherited = new BirEventAdd { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "event-base", Recv = receiver, Handler = handler };
         var constrained = new BirEventRemove { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "event-base",
-            Recv = Local("bounded"), Handler = Local("handler") };
+            Recv = Local(boundedReceiver), Handler = Local(intHandler) };
         var staticSubscription = new BirEventRemove { Type = T("StaticOwner"), Event = "DisplayOnly", EventDeclarationId = "event-static",
-            Handler = Local("stringHandler") };
-        var externalHandler = Local("external");
+            Handler = Local(stringHandler) };
+        var externalHandler = Local(externalAccessor);
         var external = new BirEventAdd { Type = closedBase with { Assembly = "Foreign" }, Event = "Changed",
-            Recv = Local("externalReceiver"), Handler = externalHandler };
+            Recv = Local(externalReceiver), Handler = externalHandler };
         var inheritedStatement = Statement(inherited);
         var constrainedStatement = Statement(constrained);
         var staticStatement = Statement(staticSubscription);
-        var caller = new BirFunctionDeclaration { Name = "caller", Params = new[] {
-            new BirParameter { Name = "receiver", Type = new TypeNode.Fqn("Derived", new[] { integer }) },
-            new BirParameter { Name = "bounded", Type = new TypeNode.Tv("method", 0) },
-            new BirParameter { Name = "handler", Type = Delegate(integer) },
-            new BirParameter { Name = "stringHandler", Type = Delegate(text) },
-            new BirParameter { Name = "external", Type = T("System.ComponentModel.PropertyChangedEventHandler") },
-            new BirParameter { Name = "externalReceiver", Type = T("System.ComponentModel.INotifyPropertyChanged") },
-        }, TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new[] { closedBase } } },
+        var caller = new BirFunctionDeclaration { Name = "caller",
+            Params = new[] { callerReceiver, boundedReceiver, intHandler, stringHandler, externalAccessor, externalReceiver }, TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new[] { closedBase } } },
             Ret = T("kotlin.Unit"),
             Body = new IBirStatement[] { inheritedStatement, constrainedStatement, staticStatement, Statement(external) } };
 
         // Identical event labels in sibling closure frames do not select an accessor.
-        var firstSubscription = new BirEventAdd { Type = closedBase, Event = "DisplayOnly", EventDeclarationId = "event-base",
-            Recv = Local("receiver"), Handler = Local("handler") };
-        var secondSubscription = firstSubscription with { Type = T("Other"), EventDeclarationId = "event-other" };
-        BirClassDefinition Closure(string name, TypeNode bound, BirEventAdd operation) => new() {
-            Name = name, Kind = "class", CapturedTypeParams = new[] { new BirTypeParameter { Name = "C", Constraints = new[] { bound } } },
-            TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
-            Methods = new[] { new BirFunctionDeclaration { Name = "invoke", Params = new[] {
-                new BirParameter { Name = "receiver", Type = new TypeNode.Tv("type", 0) },
-                new BirParameter { Name = "handler", Type = T("object") },
-            },
-                Ret = T("kotlin.Unit"), Body = new IBirStatement[] { Statement(operation) } } },
-        };
-        var firstClosure = Closure("FirstClosure", closedBase, firstSubscription);
-        var secondClosure = Closure("SecondClosure", T("Other"), secondSubscription);
+        BirClassDefinition Closure(string name, TypeNode bound, string selected)
+        {
+            var input = new BirParameter { Name = "receiver", Type = new TypeNode.Tv("type", 0) };
+            var callback = new BirParameter { Name = "handler", Type = T("object") };
+            var operation = new BirEventAdd { Type = bound, Event = "DisplayOnly", EventDeclarationId = selected,
+                Recv = Local(input), Handler = Local(callback) };
+            return new BirClassDefinition {
+                Name = name, Kind = "class", CapturedTypeParams = new[] { new BirTypeParameter { Name = "C", Constraints = new[] { bound } } },
+                TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
+                Methods = new[] { new BirFunctionDeclaration { Name = "invoke", Params = new[] { input, callback },
+                    Ret = T("kotlin.Unit"), Body = new IBirStatement[] { Statement(operation) } } },
+            };
+        }
+        var firstClosure = Closure("FirstClosure", closedBase, "event-base");
+        var secondClosure = Closure("SecondClosure", T("Other"), "event-other");
         var producer = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { baseOwner, other, staticOwner } };
         var consumer = new BirFileDeclaration { Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { derived, firstClosure, secondClosure } };
         var originalOwners = consumer.Types.Value;

@@ -64,7 +64,7 @@ static partial class RuntimeMethodDefinitions
             ClrInterfaceImpls = new[] { new BirMethodImpl { Owner = carrier, LocalMethodDefinition = IdentityOf(contract) } },
         };
         BirBinaryOperation Face() => new() {
-            Op = "==", Lhs = new BirLocal { Name = "face" }, Rhs = new BirClassReference { Type = face },
+            Op = "==", Lhs = new BirLocal { Binding = new BirLocalBinding() }, Rhs = new BirClassReference { Type = face },
         };
         BirConstant Number(int value) => new() { Type = integer, Value = new BirLiteral.IntegerLiteral(value) };
         BirConstant Flag(bool value) => new() { Type = boolean, Value = new BirLiteral.BooleanLiteral(value) };

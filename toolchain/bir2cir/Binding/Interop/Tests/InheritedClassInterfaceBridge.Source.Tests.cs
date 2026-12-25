@@ -57,12 +57,14 @@ static partial class InheritedClassInterfaceBridge
             || !ReferenceEquals(call.LocalMethodDefinition, RuntimeMethodDefinitions.IdentityOf(original))
             || call.OwnerType.Value != new TypeNode.Fqn("Base", new TypeNode[] { text })
             || call.TypeArgs.Value.Single() != methodVariable || call.Sig.Value.Single() != methodVariable
-            || call.Args.Value.Single() is not BirLocal { Name.Value: "input" }
+            || call.Args.Value.Single() is not BirLocal input
+            || input.Binding != bridge.Params.Value.Single().Binding
             || bridge.MethodTypeParameterBoundsPre.Value.Bounds[0].Single() != text)
             throw new InvalidOperationException("Owning inherited suspend materialization changed the selected slot, source facts or generic frames");
         bridge.Params.Value[0].Name = "changed";
         bridge.Overrides.Value[0].Member = "changed";
-        if (fact.Params.Value[0].Name.Value != "input" || fact.Overrides.Value[1].Member.Value != "read")
+        if (fact.Params.Value[0].Name.Value != "input" || fact.Params.Value[0].Binding == bridge.Params.Value[0].Binding
+            || fact.Overrides.Value[1].Member.Value != "read")
             throw new InvalidOperationException("Inherited bridge and retained source fact share mutable occurrences");
 
         original.Virtual = true;

@@ -78,7 +78,6 @@ static partial class NullableTvErasureCallRealign
         var values = Parameter("values", new TypeNode.Array(erased));
         var textBox = Parameter("box", new TypeNode.Fqn("Box", [text]));
         var intBox = Parameter("intBox", new TypeNode.Fqn("Box", [integer]));
-        var arraySource = Parameter("nullableValues", sourceArray);
         var settle = new BirCallStatic { Method = "settle", Target = BirStaticTarget.Kotlin("settle-id", ownerType: new TypeNode.Fqn("Facade")),
             TypeArgs = new TypeNode[] { nullable }, Ret = nullable, Sty = nullable,
             Sig = new TypeNode[] { methodVariable, new TypeNode.Array(methodVariable) },
@@ -102,13 +101,13 @@ static partial class NullableTvErasureCallRealign
             Value = new BirLocal { Binding = value.Binding, Sty = nullable } };
         LocalFieldDefinitions.Select(field, box.Fields.Value[0]);
         LocalFieldDefinitions.Select(store, box.Fields.Value[0]);
-        var readElement = new BirArrayGet { Array = new BirLocal { Binding = arraySource.Binding, Sty = sourceArray },
+        var readElement = new BirArrayGet { Array = new BirLocal { Binding = values.Binding, Sty = sourceArray },
             Index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) }, Elem = nullable };
-        var loop = new BirForArray { Var = "element", Elem = nullable, Array = new BirLocal { Binding = arraySource.Binding, Sty = sourceArray } };
+        var loop = new BirForArray { Var = "element", Elem = nullable, Array = new BirLocal { Binding = values.Binding, Sty = sourceArray } };
         var loopRead = new BirLocal { Binding = loop.Binding, Sty = nullable };
         var loopReturn = new BirReturn { Value = loopRead };
         loop.Body = new IBirStatement[] { loopReturn };
-        var caller = Method("use", "use-id", nullable, value, values, textBox, intBox, arraySource);
+        var caller = Method("use", "use-id", nullable, value, values, textBox, intBox);
         caller.Body = new IBirStatement[] { Local("settled", erased, settle),
             Local("accepted", new TypeNode.Fqn("void"), acceptCall), arrayVariable, Local("read", erased, field), store,
             Local("elementRead", erased, readElement), loop };

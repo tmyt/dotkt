@@ -61,7 +61,7 @@ static partial class GenericStaticOwnerBinding
         foreach (var lexicalUse in new BirGraphValue[] {
             construction with { Type = new TypeNode.Fqn("Target", new TypeNode[] { outerVariable }) },
             construction with { ArgTypes = new TypeNode[] { outerVariable } },
-            construction with { Args = new IBirExpression[] { new BirLocal { Name = "outer", Sty = outerVariable } } },
+            construction with { Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = outerVariable } } },
             targetCall with { Target = targetCall.Target.WithOwnerType(new TypeNode.Fqn("Target", new TypeNode[] { outerVariable })) },
             targetCall with { TypeArgs = new TypeNode[] { outerVariable } },
             new BirInlineCapture { SharedCellTypeParams = new[] {

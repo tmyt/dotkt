@@ -10,8 +10,8 @@ static partial class LateinitGetLowering
         { if (!condition) throw new InvalidOperationException("Owning lateinit failure: " + message); }
         static OptionalField<IBirExpression> E(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
         var text = new TypeNode.Fqn("kotlin.String");
-        var receiver = new BirLocal { Name = "owner" };
-        var address = new BirLocal { Name = "address" };
+        var receiver = new BirLocal { Binding = new BirLocalBinding() };
+        var address = new BirLocal { Binding = new BirLocalBinding() };
         var value = new BirByRefLoad { Ptr = E(address), Elem = text };
         var missing = new BirLateinitGet { Name = "physicalField", LateinitSourceName = "sourceProperty",
             Recv = E(receiver), Value = E(value), Ret = text, Sty = text };

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // A Kotlin property reference is simultaneously a KProperty value and a FunctionN value. BIR keeps that meaning as
@@ -22,7 +23,7 @@ static partial class PropertyReferenceFunctionLowering
     {
         public readonly OptionalField<string> Owner = owner;
         public TypeNode Ret;
-        public readonly Dictionary<string, TypeNode> Locals = new(StringComparer.Ordinal);
+        public readonly Dictionary<BirLocalBinding, TypeNode> Locals = new();
     }
 
 

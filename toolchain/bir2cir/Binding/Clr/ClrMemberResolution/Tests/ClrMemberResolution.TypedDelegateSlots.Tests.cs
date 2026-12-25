@@ -139,8 +139,8 @@ static partial class ClrMemberResolution
                 && root.Types.Value.Length == 0,
                 "marker presence or already-named delegate semantics changed");
 
-            var samValue = new BirLocal { Name = "source" };
-            var samVoid = new BirLocal { Name = "voidSource" };
+            var samValue = new BirLocal { Binding = new BirLocalBinding() };
+            var samVoid = new BirLocal { Binding = new BirLocalBinding() };
             root = File(new BirSamConversion { Type = valueSlot, FuncType = func, E = samValue },
                 new BirSamConversion { Type = voidSlot, FuncType = action, E = samVoid });
             Apply(root);

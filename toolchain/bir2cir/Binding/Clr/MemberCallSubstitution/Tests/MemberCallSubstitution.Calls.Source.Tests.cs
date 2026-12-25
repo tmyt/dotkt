@@ -52,7 +52,7 @@ static partial class MemberCallSubstitution
                 ("contains", "Contains", new TypeNode[] { integer }),
             })
             {
-                var authoredReceiver = new BirLocal { Name = "authored", Sty = new TypeNode.Fqn("Own") };
+                var authoredReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("Own") };
                 BirCallInstance Authored(string identity) => new() {
                     Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), identity == null ? default : OptionalField<string>.Of(identity), overrides: new[] { new BirOverride { Owner = Probe("Probe.Collection", new TypeNode[] { integer }),
                         Member = member, Kind = "method", Arity = signature.Length, DeclarationId = "native-" + member } }), Recv = authoredReceiver, Method = physical,
@@ -143,13 +143,13 @@ static partial class MemberCallSubstitution
             _localDeclarationIds = new HashSet<string> { "array-object" };
             var arrayObject = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.Array"), "array-object", overrides: new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.Any"),
                     Member = "toString", Kind = "method", Arity = 0 } }, anySlot: true), Method = "toString",
-                Recv = new BirLocal { Name = "array" },
+                Recv = new BirLocal { Binding = new BirLocalBinding() },
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
  };
             Require(TransformCall(arrayObject, refs, context) is BirObjectMethod,
                 "an unmatched native-ancestor search must not suppress independent array object lowering");
 
-            var parseArguments = new IBirExpression[] { Effect("TextOnce", text), new BirLocal { Name = "result", Sty = integer } };
+            var parseArguments = new IBirExpression[] { Effect("TextOnce", text), new BirLocal { Binding = new BirLocalBinding(), Sty = integer } };
             var selected = new BirCallStatic { Method = "sameName", Target = BirStaticTarget.Kotlin("selected-parse"), DeclarationReferencedIntrinsic = true,
                 Sig = new TypeNode[] { text, integer }, Args = parseArguments, Ret = boolean };
             var parsed = TransformCall(selected, refs, context) as BirNativeStatic;
@@ -244,9 +244,9 @@ static partial class MemberCallSubstitution
                 Probe("Probe.Collection", new TypeNode[] { integer }),
                 Probe("Probe.RawComparable"),
             };
-            var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Name = "destination", Sty = variable } });
+            var source = new SourceCall(new BirCallInstance { Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = variable } });
             var nativeClear = new BirNativeInstance { Type = new TypeNode.Fqn("System.Collections.Generic.ICollection`1", new TypeNode[] { integer }),
-                Method = "Clear", Recv = new BirLocal { Name = "destination" }, Args = Array.Empty<IBirExpression>() };
+                Method = "Clear", Recv = new BirLocal { Binding = new BirLocalBinding() }, Args = Array.Empty<IBirExpression>() };
             Require(Constrainify(nativeClear, source, refs, context, Probe("Probe.Collection")) is BirConstrainedCall constrained
                 && constrained.RecvType.Value == variable
                 && constrained.Iface.Value is TypeNode.Fqn { Name: "System.Collections.Generic.ICollection`1", Args: [TypeNode.Fqn { Name: "kotlin.Int" }] },
@@ -265,7 +265,7 @@ static partial class MemberCallSubstitution
 
             var facts = new BirCallStatic { Ret = integer, DynRet = real, Sty = boolean };
             Require(InferArgType(facts) == integer && RetToken(facts) == real
-                && InferArgType(new BirLocal { Sty = text }) is TypeNode.Fqn { Name: "object" },
+                && InferArgType(new BirLocal { Binding = new BirLocalBinding(), Sty = text }) is TypeNode.Fqn { Name: "object" },
                 "argument/result readers must retain their distinct exact priorities and ignore Sty inference");
             var localProperty = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), "own-size"), Method = "size", Prop = "get",
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>() };
@@ -305,7 +305,7 @@ static partial class MemberCallSubstitution
         var integer = new TypeNode.Fqn("kotlin.Int");
         BirCallInstance Getter(string id) => new() { Target = BirInstanceTarget.Kotlin(owner, id), Method = "data", Prop = "get",
             Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
-            Recv = new BirLocal { Name = "receiver", Sty = owner }, Ret = integer };
+            Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = owner }, Ret = integer };
         if (TransformCall(Getter("getter"), refs, context) is not BirConvert { To.Value: TypeNode.Fqn { Name: "int" } })
             throw new InvalidOperationException("Value-class getter selection did not preserve its storage conversion");
         try
@@ -331,8 +331,9 @@ static partial class MemberCallSubstitution
             Target = BirStaticTarget.Native(refs.NativeMethodKeyOf(selectedProperty.GetMethod), ownerType: applied),
             Method = nameof(SourceCallsStaticProperty<int>.Namesake),
             Prop = "get", Args = Array.Empty<IBirExpression>(), Ret = integer };
+        var value = new BirParameter { Type = clrInteger };
         var set = get with { Prop = "set", Target = get.Target.WithNativeKey(refs.NativeMethodKeyOf(selectedProperty.SetMethod)),
-            Args = new IBirExpression[] { new BirLocal { Name = "selectedValue" } } };
+            Args = new IBirExpression[] { new BirLocal { Binding = value.Binding } } };
         BirGraphValue LowerInjected(BirCallStatic call)
         {
             var statement = new BirExpressionStatement { Expr = call };
@@ -348,13 +349,17 @@ static partial class MemberCallSubstitution
         ForeignDeclarationFacts.ClearDeclaredReturn(boundGet);
         ForeignDeclarationFacts.ClearDeclaredReturn(boundSet);
         var read = projection.ProjectCirPropertyGet(boundGet);
-        var write = projection.ProjectCirPropertySet(boundSet);
+        var writer = projection.ProjectCirMethod(new BirFunctionDeclaration {
+            Name = "write", Static = true, Params = new[] { value }, Ret = new TypeNode.Fqn("void"),
+            Body = new IBirStatement[] { new BirExpressionStatement { Expr = boundSet } },
+        });
+        var write = ((CirExpressionStatement)writer.Body.Value.Single()).Expr;
         Require(read is {
             Static: true, MemberRef.Value.Name: "get_Selected", MemberRef.Value.DeclaringType: TypeNode.Fqn readOwner }
             && readOwner.Args is [var readArgument] && readArgument == clrInteger
-            && write is {
+            && write is CirPropertySet {
                 Static: true, MemberRef.Value.Name: "set_Selected", MemberRef.Value.DeclaringType: TypeNode.Fqn writeOwner,
-                Value: CirLocal { Name: "selectedValue" } }
+                Value: CirLocal { Operand: { Kind: CirStorageKind.Argument, Index: 0 } } }
             && writeOwner == readOwner, $"injected static property must keep its selected accessor and declaring application: {boundGet?.ToDom()}, {boundSet?.ToDom()}");
         Require(LowerInjected(get with { Target = get.Target.ConsumeNativeKey() }) is not BirPropertyGet,
             "an unselected static property must not be reconstructed from the display name");

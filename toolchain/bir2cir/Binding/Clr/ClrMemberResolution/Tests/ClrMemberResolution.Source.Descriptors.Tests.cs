@@ -20,7 +20,7 @@ static partial class ClrMemberResolution
             ArgTypes = arguments };
         var empty = new BirCallStatic { Args = Array.Empty<IBirExpression>() };
         var absent = new BirCallInstance(); var explicitNull = new BirCallStatic { Args = OptionalField<IBirExpression[]>.Null };
-        var actualArgument = new BirLocal { Name = "value", Sty = integer };
+        var actualArgument = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
         var nonempty = new BirCallStatic { Args = new IBirExpression[] { actualArgument } };
         var function = new TypeNode.Fn(false, text, new TypeNode[] { integer }, Recv: text);
         var direct = new BirNewDelegate { FuncType = function };
@@ -76,10 +76,10 @@ static partial class ClrMemberResolution
             PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(preCall) } },
             BaseArgs = new IBirExpression[] { delegationArgument }, DelegationSig = new TypeNode[] { integer },
             Body = Array.Empty<IBirStatement>() };
-        var nativeArguments = new IBirExpression[] { new BirLocal { Name = "needle", Sty = text } };
+        var nativeArguments = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = text } };
         var nativeSignature = new TypeNode[] { text };
         var native = new BirNativeInstance { Type = text, Method = "Contains", Args = nativeArguments,
-            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "text", Sty = text }),
+            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding(), Sty = text }),
             ArgTypes = nativeSignature, ResolvedMemberParams = nativeSignature, Ret = new TypeNode.Fqn("System.Boolean") };
         var closureType = new TypeNode.Fn(false, text, Array.Empty<TypeNode>());
         var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",

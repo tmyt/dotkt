@@ -143,8 +143,8 @@ static partial class RoundtripMetadata
         method.LateinitQuery = "state-declaration-id";
         var encoded = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(encoded)) file.WriteJson(writer);
-        if (!file.StructurallyEquals(BirGraphJson.ReadFile(encoded.WrittenSpan.ToArray()))
-            || !file.StructurallyEquals(BirFileCodec.Decode(BirFileCodec.Encode(file))))
+        if (!ExecutableLocalBindings.AlphaEquivalent(file, BirGraphJson.ReadFile(encoded.WrittenSpan.ToArray()))
+            || !ExecutableLocalBindings.AlphaEquivalent(file, BirFileCodec.Decode(BirFileCodec.Encode(file))))
             throw new InvalidOperationException("Callable metadata handoffs lost current JSON/MessagePack source facts or explicit vectors");
         CompleteMetadata(file, runtimeMode: false);
         if (!method.RoundtripDeclarationIdentity.HasValue || method.Attrs.Value.Any(a => AttributeName(a) == MemberMetadataCodec.AttributeName))

@@ -55,7 +55,7 @@ static partial class ForeignNullableGenericCrossing
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         BirFunctionDeclaration Method(BirParameter value) => new() {
             Name = "Take", Params = new[] { value }, Ret = physical, NullableGenericRet = foreign,
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = value.Name.Value } } },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = value.Binding } } },
         };
         var method = Method(parameter);
         var stampedMethod = Method(stamped);

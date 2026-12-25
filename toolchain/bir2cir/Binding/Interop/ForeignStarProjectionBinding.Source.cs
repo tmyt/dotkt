@@ -28,7 +28,6 @@ static partial class ForeignStarProjectionBinding
         if (resetUsage) { UsedRuntimeFallback = false; _nextDelegateAdapter = 0; }
         _localExistentialOwners = owners ?? new Dictionary<string, string>(StringComparer.Ordinal);
         _reservedNames = new HashSet<string>(StringComparer.Ordinal);
-        _nextTemp = 0;
     }
 
     internal static IReadOnlyList<SourceMaterialization> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
@@ -276,8 +275,8 @@ static partial class ForeignStarProjectionBinding
         IBirExpression Invoke(IBirExpression value) => SourceCall(method, new[] { AnyN, typeToken, nullableTypeToken }, result,
             value, SourceClassRef(open), hint);
         if (!nullable || kind == "isInstRef") return Invoke(operand);
-        var temp = FreshTemp();
-        return SourceBlock(new[] { SourceVariable(temp, AnyN, operand) }, new BirConditional {
+        var temp = SourceVariable(AnyN, operand);
+        return SourceBlock(new[] { temp }, new BirConditional {
             Cond = Expr(SourceBinary("===", SourceLocal(temp), SourceConstant(AnyN, new BirLiteral.NullLiteral()))),
             Then = Expr(kind == "isInst" ? SourceConstant(Bool, new BirLiteral.BooleanLiteral(true))
                 : SourceConstant(AnyN, new BirLiteral.NullLiteral())),
@@ -455,7 +454,7 @@ static partial class ForeignStarProjectionBinding
     }
 
     static OptionalField<IBirExpression> Expr(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
-    static BirLocal SourceLocal(string name) => new() { Name = name };
+    static BirLocal SourceLocal(BirVariable variable) => new() { Binding = variable.Binding };
     static BirConstant SourceInteger(int value) => SourceConstant(Int, new BirLiteral.IntegerLiteral(value));
     static BirConstant SourceConstant(TypeNode type, BirLiteral value) => new() { Type = BirGraphValue.CopyType(type), Value = value };
     static BirClassReference SourceClassRef(TypeNode type) => new() { Type = BirGraphValue.CopyType(type) };
@@ -464,8 +463,8 @@ static partial class ForeignStarProjectionBinding
     static BirCast SourceCast(TypeNode type, IBirExpression value) => new() { Type = BirGraphValue.CopyType(type), E = Expr(value) };
     static BirBinaryOperation SourceBinary(string op, IBirExpression left, IBirExpression right)
         => new() { Op = op, Lhs = Expr(left), Rhs = Expr(right) };
-    static BirVariable SourceVariable(string name, TypeNode type, IBirExpression value)
-        => new() { Name = name, Type = BirGraphValue.CopyType(type), Init = Expr(value) };
+    static BirVariable SourceVariable(TypeNode type, IBirExpression value)
+        => new() { Type = BirGraphValue.CopyType(type), Init = Expr(value) };
     static BirExpressionStatement SourceStatement(IBirExpression value) => new() { Expr = Expr(value) };
     static BirValueBlock SourceBlock(IEnumerable<IBirStatement> statements, IBirExpression result)
         => new() { Stmts = statements.ToArray(), Result = Expr(result) };
@@ -518,8 +517,8 @@ static partial class ForeignStarProjectionBinding
     {
         if (semanticResult is not (TypeNode.Nullable or TypeNode.Oblivious))
             return SourceDelegateAdapter(value, target, synthesized);
-        var temp = FreshTemp();
-        return SourceBlock(new[] { SourceVariable(temp, AnyN, value) }, new BirConditional {
+        var temp = SourceVariable(AnyN, value);
+        return SourceBlock(new[] { temp }, new BirConditional {
             Cond = Expr(SourceBinary("===", SourceLocal(temp), SourceConstant(AnyN, new BirLiteral.NullLiteral()))),
             Then = Expr(SourceConstant(semanticResult, new BirLiteral.NullLiteral())),
             Else = Expr(SourceDelegateAdapter(SourceLocal(temp), target, synthesized)),
@@ -537,7 +536,7 @@ static partial class ForeignStarProjectionBinding
         var read = new BirFieldGet { OwnerType = owner, Sty = BirGraphValue.CopyType(AnyN),
             Recv = Expr(new BirThis()), Name = "source" };
         var invoke = SourceCall("starProjectionInvokeDelegate", new TypeNode[] { AnyN, new TypeNode.Array(AnyN) }, AnyN,
-            read, SourceArray(AnyN, parameters.Select(parameter => (IBirExpression)SourceLocal(parameter.Name.Value))));
+            read, SourceArray(AnyN, parameters.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding })));
         var body = SignatureValueTypes.IsUnitOrVoid(target.Ret)
             ? new IBirStatement[] { SourceStatement(invoke), new BirReturn() }
             : new IBirStatement[] { new BirReturn { Value = Expr(IsObjectish(target.Ret) ? invoke : SourceCast(target.Ret, invoke)) } };
@@ -566,15 +565,14 @@ static partial class ForeignStarProjectionBinding
     static IBirExpression SourceValueReceiverFieldSet(IBirExpression receiver, BirFieldInfo definition,
         IBirExpression hint, IBirExpression value, TypeNode nullableTypeToken)
     {
-        var pointer = FreshTemp();
-        var boxed = FreshTemp();
+        var pointer = SourceVariable(new TypeNode.ByRef(Any), new BirByRefOf { Inner = Expr(receiver) });
+        var boxed = SourceVariable(Any, SourceCall("starProjectionCloneValue", new[] { Any }, Any,
+            new BirByRefLoad { Ptr = SourceLocal(pointer), Elem = BirGraphValue.CopyType(Any) }));
         var unit = new TypeNode.Fqn("kotlin.Unit");
         return SourceBlock(new IBirStatement[] {
-            SourceVariable(pointer, new TypeNode.ByRef(Any), new BirByRefOf { Inner = Expr(receiver) }),
-            SourceVariable(boxed, Any, SourceCall("starProjectionCloneValue", new[] { Any }, Any,
-                new BirByRefLoad { Ptr = new BirLocal { Name = pointer }, Elem = BirGraphValue.CopyType(Any) })),
+            pointer, boxed,
             SourceStatement(SourceFieldSet(SourceLocal(boxed), definition, hint, value, nullableTypeToken)),
-            SourceStatement(new BirByRefStore { Ptr = new BirLocal { Name = pointer }, Elem = BirGraphValue.CopyType(Any), Value = Expr(SourceLocal(boxed)) }),
+            SourceStatement(new BirByRefStore { Ptr = SourceLocal(pointer), Elem = BirGraphValue.CopyType(Any), Value = Expr(SourceLocal(boxed)) }),
         }, SourceConstant(unit, new BirLiteral.NullLiteral()));
     }
 
@@ -587,25 +585,21 @@ static partial class ForeignStarProjectionBinding
         if (signature.Any(t => t is TypeNode.ByRef))
             throw new InvalidOperationException("bir2cir: foreign star ref/out signature reached value-receiver lowering");
         var statements = new List<IBirStatement>();
-        var pointer = FreshTemp();
-        statements.Add(SourceVariable(pointer, new TypeNode.ByRef(Any), new BirByRefOf { Inner = Expr(receiver) }));
-        var boxed = FreshTemp();
-        statements.Add(SourceVariable(boxed, Any, SourceCall("starProjectionCloneValue", new[] { Any }, Any,
-            new BirByRefLoad { Ptr = new BirLocal { Name = pointer }, Elem = BirGraphValue.CopyType(Any) })));
-        var elements = new List<IBirExpression>();
-        foreach (var argument in arguments)
+        BirVariable Bind(TypeNode type, IBirExpression value)
         {
-            var name = FreshTemp();
-            statements.Add(SourceVariable(name, AnyN, argument));
-            elements.Add(SourceLocal(name));
+            var variable = SourceVariable(type, value);
+            statements.Add(variable);
+            return variable;
         }
-        var array = FreshTemp();
-        statements.Add(SourceVariable(array, new TypeNode.Array(AnyN), SourceArray(AnyN, elements)));
-        var outcome = FreshTemp();
+        var pointer = Bind(new TypeNode.ByRef(Any), new BirByRefOf { Inner = Expr(receiver) });
+        var boxed = Bind(Any, SourceCall("starProjectionCloneValue", new[] { Any }, Any,
+            new BirByRefLoad { Ptr = SourceLocal(pointer), Elem = BirGraphValue.CopyType(Any) }));
+        var elements = arguments.Select(argument => (IBirExpression)SourceLocal(Bind(AnyN, argument))).ToArray();
+        var array = Bind(new TypeNode.Array(AnyN), SourceArray(AnyN, elements));
         var outcomeType = refs.CompilerRuntimeDeclaration(InvocationOutcome);
-        statements.Add(SourceVariable(outcome, outcomeType,
-            invoke("starProjectionInvokeCaptured", outcomeType, SourceLocal(boxed), SourceLocal(array))));
-        statements.Add(SourceStatement(new BirByRefStore { Ptr = new BirLocal { Name = pointer }, Elem = BirGraphValue.CopyType(Any), Value = Expr(SourceLocal(boxed)) }));
+        var outcome = Bind(outcomeType,
+            invoke("starProjectionInvokeCaptured", outcomeType, SourceLocal(boxed), SourceLocal(array)));
+        statements.Add(SourceStatement(new BirByRefStore { Ptr = SourceLocal(pointer), Elem = BirGraphValue.CopyType(Any), Value = Expr(SourceLocal(boxed)) }));
         IBirExpression result;
         if (returnsVoid)
         {

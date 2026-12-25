@@ -51,7 +51,7 @@ static partial class UnsafeAccessorLowering
     };
 
     static BirGraphValue RewriteSourceMethod(BirGraphValue node, SourceHost caller, SourceAccessContext context,
-        IReadOnlyDictionary<string, TypeNode> scope)
+        IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
         var edge = SourceMethodEdgeOf(node);
         // Exact carrier bridges already own their dispatch; visibility
@@ -159,7 +159,7 @@ static partial class UnsafeAccessorLowering
     }
 
     static BirGraphValue RewriteSourceBound(BirNewBoundDelegate access, SourceHost caller,
-        SourceAccessContext context, IReadOnlyDictionary<string, TypeNode> scope)
+        SourceAccessContext context, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
         var visibility = access.MemberVisibility.OrDefault();
         var ownerParameters = access.MemberOwnerTypeParams.OrDefault();

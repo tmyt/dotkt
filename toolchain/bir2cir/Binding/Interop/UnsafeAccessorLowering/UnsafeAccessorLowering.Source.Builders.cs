@@ -5,7 +5,7 @@ using DotKt.Cir;
 static partial class UnsafeAccessorLowering
 {
     static BirParameter SourceParameter(string name, TypeNode type) => new() { Name = name, Type = CopySourceType(type) ?? new TypeNode.Fqn("kotlin.Any") };
-    static BirLocal SourceLocal(string name) => new() { Name = name };
+    static BirLocal SourceLocal(BirParameter parameter) => new() { Binding = parameter.Binding };
     static BirTypeParameter[] CopySourceParameters(BirTypeParameter[] parameters, string prefix = null,
         TypeNode[] ownerArgs = null)
     {
@@ -96,18 +96,19 @@ static partial class UnsafeAccessorLowering
             var entryName = accessorName + "$invoke";
             var wrapperIdentity = DeclarationIdentityBinding.PhysicalOnlyId(caller.Name, "unsafe-wrapper:" + accessorName);
             var holderSelf = (TypeNode.Fqn)OpenSourceOwner(new TypeNode.Fqn(holderName), ownerCount);
+            var wrapperParameters = parameters.Select(ExecutableLocalBindings.Instantiate).ToArray();
             var call = new BirCallStatic {
                 Target = BirStaticTarget.Kotlin(identity, owner: CopySourceType(holderSelf), ownerType: CopySourceType(holderSelf)),
                 Method = accessorName,
                 Sig = CopySourceTypes(declarationSignature),
-                Args = parameters.Select(p => (IBirExpression)SourceLocal(p.Name.Value)).ToArray(), Ret = CopySourceType(result),
+                Args = wrapperParameters.Select(p => (IBirExpression)SourceLocal(p)).ToArray(), Ret = CopySourceType(result),
             };
             if (methodFrame is { Length: > 0 }) call.TypeArgs = Enumerable.Range(0, methodFrame.Length)
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             var wrapper = new BirFunctionDeclaration {
                 Name = entryName, Generated = true, Static = true, Override = false, Virtual = false,
                 Abstract = false, Vis = "internal", DeclarationId = wrapperIdentity,
-                Params = parameters.Select(p => (BirParameter)p.DeepClone()).ToArray(), Ret = CopySourceType(result),
+                Params = wrapperParameters, Ret = CopySourceType(result),
                 Body = SourceReturningBody(call, result), Attrs = Array.Empty<BirAttribute>(),
             };
             if (targetDeclarationId != null && localTarget) wrapper.UnsafeSignatureTargetDeclarationId = targetDeclarationId;

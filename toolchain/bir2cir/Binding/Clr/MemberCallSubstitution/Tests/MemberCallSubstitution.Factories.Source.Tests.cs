@@ -46,7 +46,7 @@ static partial class MemberCallSubstitution
             var copy = new BirNew { Type = Aliased("kotlin.collections.ArrayList", new TypeNode[] { integer }),
                 KotlinCollectionCopy = true, ArgTypes = new TypeNode[] {
                     ClrMemberResolution.CoreOwner(refs, "System.Collections.Generic.IEnumerable`1", new TypeNode[] { integer }) },
-                Args = new IBirExpression[] { new BirLocal { Name = "source" } } };
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } } };
             copy.ConstructorNativeKey = TerminalAliasConstructorKey(refs, copy, currentFrames: false);
             Require(TransformNew(copy, refs) is BirNewClr { KotlinCollectionCopy.HasValue: true, KotlinCollectionCopy.Value: true },
                 "selected Kotlin collection-copy custody was lost at alias substitution");
@@ -69,7 +69,7 @@ static partial class MemberCallSubstitution
                 && mapped.Stmts.Value.Cast<BirVariable>().Select(variable => ((BirCallStatic)variable.Init.Value).Method.Value)
                     .SequenceEqual(new[] { "capacity", "loadFactor" })
                 && mapped.Result.Value is BirNewClr physical && physical.Args.Value.Single() is BirLocal local
-                && local.Name.Value == ((BirVariable)mapped.Stmts.Value[0]).Name.Value
+                && local.Binding == ((BirVariable)mapped.Stmts.Value[0]).Binding
                 && physical.ArgTypes.Value.Single() == integer
                 && constructor.Args.Value.Length == 2 && ReferenceEquals(constructor.Args.Value[0], capacity),
                 "mapped load-factor effects were dropped/reordered or constructor signature changed");
@@ -84,7 +84,7 @@ static partial class MemberCallSubstitution
                 && ctor.ArgTypes.Value.Single() == text && ctor.Args.Value.Single() is BirCallStatic {
                     Owner.Value: TypeNode.Fqn { Name: "kotlin.LibraryKt" }, Method.Value: "toString", Sig.Value.Length: 1 },
                 "alias constructor did not preserve its declared CharSequence-to-String conversion");
-            var array = new BirLocal { Name = "storage", Sty = new TypeNode.Array(integer) };
+            var array = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(integer) };
             Require(TransformStorageField(new BirFieldGet { Name = "storage", OwnerType = new TypeNode.Fqn("kotlin.UIntArray"), Recv = array })
                     is BirCast { Type.Value: TypeNode.Array { Elem: TypeNode.Fqn { Name: "kotlin.Int" } } }
                 && TransformNew(new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"), Args = new IBirExpression[] { array } }, refs)
@@ -107,7 +107,7 @@ static partial class MemberCallSubstitution
             var primitive = (BirNewArray)TryFactorySubst(Factory("primitive-array", new IBirExpression[] {
                 new BirNewArray { Elem = integer, Elems = Array.Empty<IBirExpression>() } }), refs, context);
             Require(primitive.Elem.Value == integer && primitive.Elems.Value.Length == 0, "empty primitive vararg lost its element source");
-            var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Name = "integers", Sty = new TypeNode.Array(integer) } }, new TypeNode[] { integer });
+            var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(integer) } }, new TypeNode[] { integer });
             forwarded.Sty = new TypeNode.Array(any);
             var spread = (BirSpreadConcat)TryFactorySubst(forwarded, refs, context);
             BindSpreadOperands(spread, context, _isValue, refs);
@@ -115,21 +115,21 @@ static partial class MemberCallSubstitution
                 "widened array spread discarded its original vector before logical element access");
             var mixed = new BirSpreadConcat { Elem = any, Parts = new[] {
                 new BirSpreadPart { E = Number(1) },
-                new BirSpreadPart { Spread = true, E = new BirLocal { Name = "integers" } },
+                new BirSpreadPart { Spread = true, E = new BirLocal { Binding = new BirLocalBinding() } },
             } };
             BindSpreadOperands(TransformSpread(mixed), context, _isValue, refs);
             Require(mixed.LogicalSpreadOperands && mixed.Parts.Value[0].E.Value is BirConstant
                 && mixed.Parts.Value[1].E.Value is BirLocal, "mixed spread adapted its operands before their ordered evaluation");
-            BirSpreadConcat Scalar() => new() { Elem = integer, Parts = new[] {
-                new BirSpreadPart { E = new BirLocal { Name = "item" } },
+            BirSpreadConcat Scalar(OptionalField<BirLocalBinding> binding) => new() { Elem = integer, Parts = new[] {
+                new BirSpreadPart { E = new BirLocal { Binding = binding } },
             } };
-            var inner = Scalar();
-            var outer = Scalar();
+            var localItem = new BirVariable { Name = "item", Type = any };
+            var loop = new BirForArray { Var = "item", Elem = integer };
+            var inner = Scalar(loop.Binding);
+            var outer = Scalar(localItem.Binding);
+            loop.Body = new IBirStatement[] { new BirExpressionStatement { Expr = inner } };
             BindSpreadOperands(new BirBlock { Body = new IBirStatement[] {
-                new BirVariable { Name = "item", Type = any },
-                new BirForArray { Var = "item", Elem = integer, Body = new IBirStatement[] {
-                    new BirExpressionStatement { Expr = inner },
-                } },
+                localItem, loop,
                 new BirExpressionStatement { Expr = outer },
             } }, context, _isValue, refs);
             Require(inner.Parts.Value[0].E.Value is BirLocal && outer.Parts.Value[0].E.Value is BirCast,

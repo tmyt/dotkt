@@ -114,7 +114,8 @@ static partial class ClrEventSubscriptionBinding
             else if (read.EventDeclarationId.HasValue && owner is TypeNode.Fqn { KotlinAssembly: not null })
                 selectedOwner = owner; // Keep the publisher's constructed declaring owner for the selected accessor.
             var id = next++;
-            var receiverLocal = $"__clrEventReceiver{id}";
+            var receiverLocal = isStatic ? null : new BirVariable { Type = Copy(owner),
+                Init = read.Recv.IsPresent ? read.Recv : OptionalField<IBirExpression>.Null };
             var free = selectedOwner == null ? FreeVariables(owner, handler) : FreeVariables(owner, handler, selectedOwner);
             for (var index = 0; index < free.Count; index++)
             {
@@ -134,26 +135,28 @@ static partial class ClrEventSubscriptionBinding
                 {
                     var receiverField = new BirCaptureDescriptor { Name = "__receiver", Type = Copy(owner) };
                     fields.Add(receiverField);
-                    captures.Add(new BirLocal { Name = receiverLocal, Sty = Copy(owner) });
+                    captures.Add(new BirLocal { Binding = receiverLocal.Binding, Sty = Copy(owner) });
                     receiver = LocalFieldDefinitions.Select(new BirFieldGet {
                         OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = receiverField.Name,
                     }, receiverField);
                 }
+                var parameter = new BirLambdaParameter { Name = "handler", Type = Copy(handler) };
+                var callback = new BirLocal { Binding = parameter.Binding, Sty = Copy(handler) };
                 IBirExpression operation = add
                     ? new BirEventAdd { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,
                         EventDeclarationId = read.EventDeclarationId,
                         NativeMethodKey = binding?.AddKey ?? default, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
-                        Static = isStatic, Handler = new BirLocal { Name = "handler", Sty = Copy(handler) }, HandlerExact = true,
+                        Static = isStatic, Handler = callback, HandlerExact = true,
                         Recv = isStatic ? default : OptionalField<IBirExpression>.Of(receiver),
                         MemberVisibility = read.MemberVisibility.HasValue ? read.MemberVisibility : default }
                     : new BirEventRemove { Type = Copy(owner), Event = read.Name.HasValue ? read.Name : OptionalField<string>.Null,
                         EventDeclarationId = read.EventDeclarationId,
                         NativeMethodKey = binding?.RemoveKey ?? default, NativeDeclaringOwner = selectedOwner == null ? default : Copy(selectedOwner),
-                        Static = isStatic, Handler = new BirLocal { Name = "handler", Sty = Copy(handler) }, HandlerExact = true,
+                        Static = isStatic, Handler = callback, HandlerExact = true,
                         Recv = isStatic ? default : OptionalField<IBirExpression>.Of(receiver),
                         MemberVisibility = read.MemberVisibility.HasValue ? read.MemberVisibility : default };
                 var ingredients = new BirClosureDefinition { Name = name, Fields = fields.ToArray(),
-                    Params = new[] { new BirLambdaParameter { Name = "handler", Type = Copy(handler) } }, Ret = unit,
+                    Params = new[] { parameter }, Ret = unit,
                     Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(operation) } } };
                 if (free.Count > 0)
                     ingredients.TypeParams = free.Select((variable, index) => {
@@ -166,9 +169,7 @@ static partial class ClrEventSubscriptionBinding
                 if (free.Count > 0) result.TypeArgs = free.Select(variable => (TypeNode)new TypeNode.Tv(variable.Scope, variable.I)).ToArray();
                 return result;
             }
-            var statements = isStatic ? Array.Empty<IBirStatement>() : new IBirStatement[] {
-                new BirVariable { Name = receiverLocal, Type = Copy(owner),
-                    Init = read.Recv.IsPresent ? read.Recv : OptionalField<IBirExpression>.Null } };
+            IBirStatement[] statements = isStatic ? [] : [receiverLocal];
             // The handle is the stdlib's own ClrEvent(add, remove) constructor, selected on that declaration.
             var constructor = refs.CompilerRuntimeConstructor(eventType.Name).Identity
                 ?? throw new InvalidOperationException("bir2cir: an event handle needs the stdlib ClrEvent constructor");

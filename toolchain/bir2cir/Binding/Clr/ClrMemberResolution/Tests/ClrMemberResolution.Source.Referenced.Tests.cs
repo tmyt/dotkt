@@ -55,7 +55,7 @@ static partial class ClrMemberResolution
             call.Sig = new TypeNode[] { declarationObject, declarationObject }; call.ArgTypes = new TypeNode[] { declarationObject, declarationObject };
             var sibling = Concat(); signatures.Capture(sibling);
             var siblingId = sibling.DotktKotlinSigId.Value;
-            var receiver = new BirLocal { Name = "list", Sty = listType };
+            var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = listType };
             var index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
             var item = new BirCallInstance { Target = BirInstanceTarget.Native(receiver.Sty, Key(typeof(List<>).GetProperty("Item")!.GetMethod!)), Method = "get_Item", Ret = text, Sty = text,
                 Sig = new TypeNode[] { declarationInteger }, Args = new IBirExpression[] { index },
@@ -72,7 +72,7 @@ static partial class ClrMemberResolution
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text, text }) };
             var keyless = Concat() with { Target = BirStaticTarget.Lowered(text) };
             var keylessDelegate = direct with { MemberRef = default };
-            var boundReceiver = new BirLocal { Name = "text", Sty = text };
+            var boundReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = text };
             var startsWith = typeof(string).GetMethod("StartsWith", new[] { typeof(string) })!;
             var selectedBound = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(refs, locals, startsWith,
                 MemberRefNode.Kinds.Method, typeof(string), null));
@@ -85,7 +85,7 @@ static partial class ClrMemberResolution
             var argument = new BirNewDelegate { CalleeOwner = new TypeNode.Fqn("Consumer"), Method = "local",
                 DeclarationId = "local-method", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, unit, Array.Empty<TypeNode>()) };
             var registration = new BirCallInstance { Target = BirInstanceTarget.Native(tokenType, Key(typeof(System.Threading.CancellationToken).GetMethod("Register", new[] { typeof(Action) })!)), Method = "Register",
-                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "token", Sty = tokenType }),
+                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding(), Sty = tokenType }),
                 Sig = new TypeNode[] { new TypeNode.Fn(false, unit, Array.Empty<TypeNode>(), Clr: "System.Action") },
                 Args = new IBirExpression[] { argument } };
             var selectedLocal = new BirCallStatic {
@@ -98,7 +98,7 @@ static partial class ClrMemberResolution
                 new BirConstant { Type = obj, Value = new BirLiteral.NullLiteral() } });
             var exactMember = exact.MemberRef.Value; var exactSignature = exact.Sig.Value;
             var unselected = new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(interfaceType), RecvType = new TypeNode.Tv("method", 0),
-                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) }),
+                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("method", 0) }),
                 Method = "get_Item", Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
                     new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } } };
             var root = File(call, item, generic, direct, bound, registration, selectedLocal, exact, unselected,
@@ -179,19 +179,19 @@ static partial class ClrMemberResolution
             }
             Require(rejectedMismatchedOwner, "a local namesake discarded an unresolved declaration identity");
 
-            var constrainedReceiver = new BirLocal { Name = "subject", Sty = new TypeNode.Tv("method", 0) };
+            var constrainedReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("method", 0) };
             var constrainedIndex = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
             var selectedConstrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(interfaceType, selectedPropertyId),
                 RecvType = new TypeNode.Tv("method", 0), Recv = OptionalField<IBirExpression>.Of(constrainedReceiver),
                 Method = "element", Prop = "get",
                 Sig = new TypeNode[] { integer }, ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { constrainedIndex } };
-            var selectedReceiver = new BirLocal { Name = "list", Sty = listType };
+            var selectedReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = listType };
             var selectedIndex = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
             var inheritedSelection = new BirCallInstance { Target = BirInstanceTarget.Kotlin(listType, selectedPropertyId),
                 Recv = OptionalField<IBirExpression>.Of(selectedReceiver), Method = "element",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { selectedIndex } };
             BirCallInstance Property(bool super) => new() { Target = BirInstanceTarget.Kotlin(interfaceType, selectedPropertyId),
-                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "list", Sty = listType }),
+                Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding(), Sty = listType }),
                 Method = "element", Prop = "get", Super = super, Virtual = false,
                 PropertyName = "element", PropertyAccessor = "get",
                 Sig = new TypeNode[] { integer }, Args = new IBirExpression[] {
@@ -231,7 +231,7 @@ static partial class ClrMemberResolution
             catch (InvalidOperationException) when (ReferenceEquals(mixed.MemberRef.Value, retained.MemberRef.Value))
             { rejected = true; }
             Require(rejected, "a contradictory native key survived an exact link");
-            var delegateReceiver = new BirLocal { Name = "list", Sty = listType };
+            var delegateReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = listType };
             var selectedDelegate = new BirNewBoundDelegate { OwnerType = listType, Method = "element",
                 DeclarationId = selectedPropertyId, Recv = delegateReceiver, Sig = new TypeNode[] { integer },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { integer }) };

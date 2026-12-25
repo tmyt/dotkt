@@ -21,7 +21,7 @@ static partial class ClrMemberResolution
             var localTypes = new HashSet<string>();
             void Bind(BirGraphValue node) => Apply(node, references, localTypes);
             var integer = Type("System.Int32"); var text = Type("System.String");
-            var local = new BirLocal { Name = "operand", Sty = integer };
+            var local = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
             var part = new BirSpreadPart { Spread = false, E = OptionalField<IBirExpression>.Of(local) };
             var parts = new[] { part };
             var spread = new BirSpreadConcat { Elem = text, Parts = parts };
@@ -59,10 +59,10 @@ static partial class ClrMemberResolution
             Need(raise.InvokeRef.Value.Name.Value == "Invoke" && !raise.CombineRef.IsPresent, "event raise acquired CAS roles");
 
             var function = new TypeNode.Fn(false, text, Array.Empty<TypeNode>(), Clr: "System.Func");
-            var receiver = new BirLocal { Name = "function", Sty = function };
+            var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = function };
             var invoke = new BirDelegateInvoke { FuncType = function, Recv = OptionalField<IBirExpression>.Of(receiver), Args = Array.Empty<IBirExpression>() };
             var initializerFunction = function with { Params = new TypeNode[] { integer } };
-            var initializerValue = new BirLocal { Name = "initializer", Sty = initializerFunction };
+            var initializerValue = new BirLocal { Binding = new BirLocalBinding(), Sty = initializerFunction };
             var initializer = new BirNewArrayInit { Elem = text, Init = OptionalField<IBirExpression>.Of(initializerValue) };
             Bind(invoke); Bind(initializer);
             Need(invoke.InvokeRef.Value.Name.Value == "Invoke" && initializer.InvokeRef.Value.Name.Value == "Invoke"
@@ -71,7 +71,7 @@ static partial class ClrMemberResolution
             var natural = new BirNewDelegate { FuncType = function, Method = "target" };
             var closure = new BirNewClosure { FuncType = function, ClosureType = Type("Closure"), Captures = Array.Empty<IBirExpression>() };
             var bound = new BirNewBoundDelegate { FuncType = function, Recv = OptionalField<IBirExpression>.Of(local) };
-            var nativeReceiver = new BirLocal { Name = "text", Sty = text };
+            var nativeReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = text };
             // CLR delegate targets carry the native declaration their producer selected.
             var nativeBound = new BirBoundClrDelegate { FuncType = function, ClrType = text, Method = "ToString",
                 Recv = OptionalField<IBirExpression>.Of(nativeReceiver),
@@ -86,7 +86,7 @@ static partial class ClrMemberResolution
                 && ReferenceEquals(bound.Recv.Value, local) && ReferenceEquals(nativeBound.Recv.Value, nativeReceiver),
                 "delegate construction roles, explicit function precedence or receiver identity changed");
             var ownFunction = new BirNewArrayInit { FuncType = function, Init = OptionalField<IBirExpression>.Of(
-                new BirLocal { Name = "other", Sty = Type("System.Action") }) };
+                new BirLocal { Binding = new BirLocalBinding(), Sty = Type("System.Action") }) };
             Bind(ownFunction);
             Need(ownFunction.InvokeRef.Value.DeclaringType.Value is TypeNode.Fqn { Args: [var ownResult] } && ownResult == text,
                 "initializer operand stamp outranked the operation's own selected function");

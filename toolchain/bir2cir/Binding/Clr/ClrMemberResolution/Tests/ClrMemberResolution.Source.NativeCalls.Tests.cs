@@ -42,7 +42,7 @@ static partial class ClrMemberResolution
                 owner.GetConstructors(Declared).Single(constructor => constructor.GetParameters().Select(parameter =>
                     parameter.ParameterType.IsGenericType ? parameter.ParameterType.GetGenericTypeDefinition() : parameter.ParameterType)
                     .SequenceEqual(parameters)));
-            var left = new BirLocal { Name = "left", Sty = obj }; var right = new BirLocal { Name = "right", Sty = obj };
+            var left = new BirLocal { Binding = new BirLocalBinding(), Sty = obj }; var right = new BirLocal { Binding = new BirLocalBinding(), Sty = obj };
             var concatArguments = new IBirExpression[] { left, right };
             var concat = new BirNativeStatic { Type = text, Method = "Concat", Args = concatArguments,
                 ArgTypes = new TypeNode[] { obj, obj }, ResolvedMemberParams = new TypeNode[] { obj, obj },
@@ -52,11 +52,11 @@ static partial class ClrMemberResolution
             var clone = new BirNativeInstance { Type = obj, Method = "MemberwiseClone", Recv = self,
                 Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = obj,
                 NativeMethodKey = Method(typeof(object), "MemberwiseClone") };
-            var valueReceiver = new BirLocal { Name = "duration", Sty = new TypeNode.Fqn("System.TimeSpan") };
+            var valueReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("System.TimeSpan") };
             var valueCall = new BirNativeInstance { Type = new TypeNode.Fqn("System.TimeSpan"), Method = "ToString",
                 Recv = valueReceiver, Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = text,
                 NativeMethodKey = Method(typeof(TimeSpan), "ToString") };
-            var arrayReceiver = new BirLocal { Name = "items", Sty = new TypeNode.Array(integer) };
+            var arrayReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(integer) };
             var arrayCall = new BirNativeInstance { Type = new TypeNode.Array(integer), Method = "Clone", Recv = arrayReceiver,
                 Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(), Ret = obj,
                 NativeMethodKey = Method(typeof(Array), "Clone") };
@@ -68,30 +68,30 @@ static partial class ClrMemberResolution
             var listOwner = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { text });
             var convertDeclaration = ResolveOwnerType(listOwner, references).GetMethods(BindingFlags.Public | BindingFlags.Instance)
                 .Single(method => method.Name == "ConvertAll" && method.IsGenericMethodDefinition);
-            var converter = new BirLocal { Name = "converter", Sty = new TypeNode.Fqn("System.Converter", new TypeNode[] { text, integer }) };
-            var convertReceiver = new BirLocal { Name = "list", Sty = listOwner };
+            var converter = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("System.Converter", new TypeNode[] { text, integer }) };
+            var convertReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = listOwner };
             var convertArguments = new IBirExpression[] { converter };
             var convert = new BirGenericInstance { Type = listOwner, Method = "ConvertAll", Recv = convertReceiver,
                 TypeArgs = new TypeNode[] { integer }, Args = convertArguments,
                 ResolvedMemberParams = new TypeNode[] { new TypeNode.Fqn("System.Converter", new TypeNode[] { typeTv, methodTv }) },
                 Ret = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { integer }),
                 NativeMethodKey = Method(typeof(List<>), "ConvertAll", typeof(Converter<,>)) };
-            var index = new BirLocal { Name = "index", Sty = integer };
-            var itemReceiver = new BirLocal { Name = "list", Sty = listOwner };
+            var index = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
+            var itemReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = listOwner };
             var item = new BirConstrainedCall { Target = BirConstrainedTarget.Native(new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] { text }), Method(typeof(IList<>), "get_Item", typeof(int))),
                 Method = "get_Item", Recv = itemReceiver, Args = new IBirExpression[] { index },
                 ResolvedMemberParams = new TypeNode[] { integer }, Sig = new TypeNode[] { integer }, Ret = text, Super = true};
-            var capacity = new BirLocal { Name = "capacity", Sty = integer };
+            var capacity = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
             var builderArguments = new IBirExpression[] { capacity };
             var builder = new BirNew { Type = new TypeNode.Fqn("System.Text.StringBuilder"), Args = builderArguments,
                 ArgTypes = new TypeNode[] { obj }, MemberSignature = new TypeNode[] { integer },
                 ConstructorDeclarationId = OptionalField<string>.Null,
                 ConstructorNativeKey = Constructor(typeof(System.Text.StringBuilder), typeof(int)) };
-            var localArguments = new IBirExpression[] { new BirLocal { Name = "local" } };
+            var localArguments = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } };
             var local = new BirNew { Type = new TypeNode.Fqn("LocalConstruction"), Args = localArguments,
                 ArgTypes = new TypeNode[] { text } };
 
-            var upperReceiver = new BirLocal { Name = "text", Sty = text };
+            var upperReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = text };
             var upper = new BirBoundClrDelegate { ClrType = text, Method = "ToUpperInvariant", Recv = upperReceiver,
                 Type = new TypeNode.Fn(false, text, Array.Empty<TypeNode>()), FuncType = new TypeNode.Fn(false, text, Array.Empty<TypeNode>()),
                 NativeMethodKey = Method(typeof(string), "ToUpperInvariant") };
@@ -146,7 +146,7 @@ static partial class ClrMemberResolution
             // Metadata references retain the selected declaration's open slots
             // and instantiate only its owner in the current caller's frame.
             var callerVariable = new TypeNode.Tv("type", 1);
-            var metadataOperand = new BirLocal { Name = "source", Sty = obj };
+            var metadataOperand = new BirLocal { Binding = new BirLocalBinding(), Sty = obj };
             var metadataArguments = new IBirExpression[] { metadataOperand };
             var metadataConstruction = new BirNew {
                 Type = new TypeNode.Fqn("System.Collections.Generic.List", new TypeNode[] { callerVariable }),
@@ -213,7 +213,7 @@ static partial class ClrMemberResolution
             // The constructor view conversion moves the actual caller operand;
             // this is a fresh wrapper, not a second evaluation of the program.
             var sourceView = new TypeNode.Fqn("System.Collections.Generic.IReadOnlyList", new TypeNode[] { text });
-            var actualView = new BirLocal { Name = "readonlyView", Sty = sourceView };
+            var actualView = new BirLocal { Binding = new BirLocalBinding(), Sty = sourceView };
             var viewArguments = new IBirExpression[] { actualView };
             var collection = new BirNewClr { Type = new TypeNode.Fqn("System.Collections.ObjectModel.Collection", new TypeNode[] { text }),
                 Args = viewArguments, ArgTypes = new TypeNode[] { sourceView },
@@ -237,7 +237,7 @@ static partial class ClrMemberResolution
             Need(alreadyResolved.ResolvedMemberReturn.IsNull && ReferenceEquals(alreadyResolved.MemberRef.Value, empty.MemberRef.Value)
                 && !alreadyResolved.ResolvedMemberParams.IsPresent, "generic explicit-null return presence short-circuit changed");
             var task = CoreOwner(references, "System.Threading.Tasks.Task`1", [text]);
-            var taskAwaiter = BindDeclaredParameterlessInstance(references, task, "GetAwaiter", new BirLocal { Name = "task" });
+            var taskAwaiter = BindDeclaredParameterlessInstance(references, task, "GetAwaiter", new BirLocal { Binding = new BirLocalBinding() });
             var awaiterLink = taskAwaiter.MemberRef.Value;
             // The next phase has no reference catalog here: it must consume the selected MethodDef and dispatch.
             ResolveNativeCallsSource(localTypes, null, taskAwaiter);
@@ -253,16 +253,16 @@ static partial class ClrMemberResolution
                 TypeArgs = new TypeNode[] { text }, Args = Array.Empty<IBirExpression>(), ResolvedMemberParams = Array.Empty<TypeNode>() }),
                 "carries no selected native method");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNativeStatic { Type = text, Method = "Concat",
-                Args = new IBirExpression[] { new BirLocal { Name = "left", Sty = obj }, new BirLocal { Name = "right", Sty = obj } },
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = obj }, new BirLocal { Binding = new BirLocalBinding(), Sty = obj } },
                 ArgTypes = new TypeNode[] { obj, obj }, ResolvedMemberParams = new TypeNode[] { obj, obj }, Ret = text }),
                 "carries no selected native method");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNew { Type = builder.Type,
-                Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = integer } },
                 ArgTypes = new TypeNode[] { integer }, MemberSignature = new TypeNode[] { integer } }),
                 "carries no selected constructor");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirConstrainedCall { Target = BirConstrainedTarget.Lowered(item.Iface), Method = "get_Item" }), "requires an 'args' array");
             Refused(() => ResolveNativeCallsSource(localTypes, references, new BirNew { Type = builder.Type,
-                Args = new IBirExpression[] { new BirLocal { Name = "capacity", Sty = integer } },
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = integer } },
                 ArgTypes = new TypeNode[] { integer }, MemberSignature = new TypeNode[] { integer },
                 ConstructorDeclarationId = "missing-current-selected-constructor" }), "selects 0 runtime declarations");
         }
@@ -362,7 +362,7 @@ static partial class ClrMemberResolution
                 Receiver = new BirQuotedOperation { Type = input, Parameter = true },
             } },
         };
-        var lowered = new ExpressionQuoteBinder(refs, new HashSet<string>(), [], new HashSet<string>()).Lower(quote);
+        var lowered = new ExpressionQuoteBinder(refs, new HashSet<string>(), []).Lower(quote);
         var members = new List<string>();
         lowered.Visit(node => { if (node is BirConstructedMethodInfo method) members.Add(method.MemberRef.Value.Name); });
         if (members is not ["get_Major"])
@@ -373,7 +373,8 @@ static partial class ClrMemberResolution
             || local.Init.Value is not BirNativeStatic factory || factory.Type.Value != expression
             || factory.Ret.Value != parameter
             || lowered.Result.Value is not BirGenericStatic lambda || lambda.Type.Value != expression
-            || lambda.Args.Value[^1] is not BirNewArray parameters || parameters.Elem.Value != parameter)
+            || lambda.Args.Value[^1] is not BirNewArray parameters || parameters.Elem.Value != parameter
+            || parameters.Elems.Value is not [BirLocal read] || read.Binding != local.Binding)
             throw new InvalidOperationException("Quoted expression factory operands lost their selected framework scope");
     }
 }

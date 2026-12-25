@@ -22,14 +22,14 @@ static partial class ClrMemberResolution
             generic.TypeParams = new[] { new BirTypeParameter { Name = "M" } };
             var owner = new BirClassDefinition { Kind = "class", Name = "Owner", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Methods = new[] { generic, Method("bound", "bound-id", text, ownerVariable) } };
-            var receiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("Owner", new TypeNode[] { text }) };
+            var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("Owner", new TypeNode[] { text }) };
             var closedSignature = new TypeNode[] { text, integer };
             var ordinary = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Owner", new TypeNode[] { text }), "selected-id"), Method = "previousName",
                 TypeArgs = new TypeNode[] { integer }, Sig = closedSignature, Ret = text,
                 Recv = OptionalField<IBirExpression>.Of(receiver), Args = new IBirExpression[] {
-                    new BirLocal { Name = "first", Sty = text }, new BirLocal { Name = "second", Sty = integer } } };
+                    new BirLocal { Binding = new BirLocalBinding(), Sty = text }, new BirLocal { Binding = new BirLocalBinding(), Sty = integer } } };
             var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn("Owner", new TypeNode[] { text }), Method = "old-name",
-                DeclarationId = "bound-id", Sig = new TypeNode[] { text }, Recv = OptionalField<IBirExpression>.Of(new BirLocal { Name = "boundReceiver" }),
+                DeclarationId = "bound-id", Sig = new TypeNode[] { text }, Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }),
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { text }) };
             var lift = Method("lift", "lift-id", methodVariable, methodVariable);
             lift.TypeParams = new[] { new BirTypeParameter { Name = "M" } };
@@ -45,15 +45,15 @@ static partial class ClrMemberResolution
             var selected = new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")),
                 Method = "choose", Sig = new TypeNode[] { erased },
-                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(intOverload), FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "function", Sty = erased } } };
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(intOverload), FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = erased } } };
             var ambiguous = new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Functions")),
                 Method = "choose", Sig = new TypeNode[] { erased },
-                FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Name = "unselected", Sty = erased } } };
+                FunctionCallSignature = discriminator, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = erased } } };
             var byIdentity = new BirCallStatic {
                 Target = BirStaticTarget.Kotlin("text-overload", owner: new TypeNode.Fqn("Functions")),
                 Method = "old-selected-name",
-                Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "selected", Sty = erased } } };
+                Sig = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = erased } } };
             var action = new TypeNode.Fqn("System.Action");
             var originalDelegateSlot = new TypeNode.Fqn("System.Func`1", new TypeNode[] { text });
             var callback = Method("callback", "callback-id", unit);

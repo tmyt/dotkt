@@ -1,3 +1,5 @@
+#nullable enable
+
 namespace DotKt.Bir.Lowering;
 
 // A declaration occurrence. Equality is object identity; the transport

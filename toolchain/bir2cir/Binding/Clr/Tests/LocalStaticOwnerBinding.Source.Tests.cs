@@ -21,7 +21,7 @@ static partial class LocalStaticOwnerBinding
             && index["SourceOwner"].Declarations["value-getter"] == ("readValue", true), "exact source/carrier declaration index");
         BirCallStatic Call(string member) => new() { Target = BirStaticTarget.Lowered(ownerType: new TypeNode.Fqn("SourceOwner")),
         Method = member,
-            ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Name = "arg", Sty = integer } } };
+            ArgTypes = new TypeNode[] { integer }, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = integer } } };
         var call = Call("invoke"); call.Sig = OptionalField<TypeNode[]>.Null; call.Target = call.Target.WithDeclarationId("invoke-function");
         // A function call is the declaration its id selects: a same-name call without that id is not a selection,
         // and a function's id never stands in for a property marker.

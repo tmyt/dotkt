@@ -6,7 +6,6 @@ static partial class NetInteropBinding
 {
     internal static BirFileDeclaration Apply(BirFileDeclaration file, ReferenceMetadataIndex references)
     {
-        int comparisonSite = 0;
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
@@ -17,7 +16,7 @@ static partial class NetInteropBinding
                 BirCallStatic call when call.ExternalMember.OrDefault()?.ConversionTarget.OrDefault() == true
                     => LowerProjectedConversion(call, references),
                 BirCallStatic call when call.ExternalMember.OrDefault()?.PairedMethodKey.HasValue == true
-                    => LowerProjectedComparison(call, references, ++comparisonSite),
+                    => LowerProjectedComparison(call, references),
                 BirCallStatic call when !call.AwaitProtocol.HasValue => LowerCall(new(call), references),
                 BirCallInstance call when !call.AwaitProtocol.HasValue => LowerCall(new(call), references),
                 BirFieldGet accessor when accessor.MemberRef.OrDefault()?.Kind.OrDefault() == "propertyAccessor" => new BirPropertyGet {
