@@ -14,6 +14,9 @@ as keys and values of the selected dictionary contract (#2783).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Local functions now borrow the Kotlin storage of captured variables without
+casting them to a specific generic instantiation unless a CLR address requires it (#2726).
+
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 

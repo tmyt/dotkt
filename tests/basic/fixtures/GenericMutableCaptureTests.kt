@@ -194,6 +194,13 @@ private fun <T> opaqueCaptureInputs(): Array<T> = arrayOf<Any?>(null, "foreign",
 private fun <A, T> observeOpaqueLocalCaptures(): String =
     OpaqueLocalCaptureOwner(opaqueCaptureInputs<A>()).observe(opaqueCaptureInputs<T>())
 
+private class BorrowedBox<E>(val items: MutableList<E>) {
+    fun put(value: E): Int { items.add(value); return items.size }
+}
+
+@Suppress("UNCHECKED_CAST")
+private fun <E> erasedBox(): BorrowedBox<E> = BorrowedBox<Any?>(mutableListOf()) as BorrowedBox<E>
+
 private fun <T> replaceAliased(first: ClrRef<T>, second: ClrRef<T>, next: T): T {
     first.value = next
     return second.value
@@ -286,6 +293,14 @@ class GenericMutableCaptureTests {
 
     @TestAttribute
     fun localFunctionsPreserveOpaqueArrayValuesAndAssignmentOrder() {
+        var box = erasedBox<String>()
+        fun put(): Int = box.put("x")
+        fun reset() { box = erasedBox() }
+        fun forward() { reset() }
+        assertEquals(1, put())
+        assertEquals(2, put())
+        forward()
+        assertEquals(1, put())
         val expected = "null/null|foreign/foreign|42/42"
         assertEquals(expected, observeOpaqueLocalCaptures<Int, String>())
         assertEquals(expected, observeOpaqueLocalCaptures<String, Int>())
