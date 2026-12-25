@@ -68,6 +68,7 @@ sealed partial class InlineExpansion
         var bindings = new Dictionary<BirInlineCapture, IBirExpression>(ReferenceEqualityComparer.Instance);
         var hostScope = InlineLambdaParamNames(host);
         CollectDeclaredLocals(BodyGraph(host.Body), hostScope);
+        CollectDeclaredLocals((BirGraphValue)host.Result.OrDefault(), hostScope);
         bool SameOperand(IBirExpression first, IBirExpression second) => (first, second) switch {
             (BirThis, BirThis) => true,
             (BirLocal { Name.HasValue: true } a, BirLocal { Name.HasValue: true } b) => a.Name.Value == b.Name.Value,

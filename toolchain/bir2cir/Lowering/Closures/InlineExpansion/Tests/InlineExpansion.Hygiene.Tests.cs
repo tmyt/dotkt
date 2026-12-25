@@ -85,11 +85,17 @@ sealed partial class InlineExpansion
         var leaf = Carrier("innerCallback", "hostCallback", new BirFunctionInvoke {
             Recv = new BirLocal { Name = "innerCallback" }, Args = Array.Empty<IBirExpression>(),
         });
-        var host = Carrier("hostCallback", "outerCallback", leaf);
+        // In a scoped carrier a local declaration can live in the Result block.
+        // Its name collides with a separately allocated capture of the caller.
+        var host = Carrier("hostCallback", "outerCallback", new BirValueBlock {
+            Stmts = new IBirStatement[] { new BirVariable { Name = "captured", Type = integer } },
+            Result = leaf,
+        });
         engine.SpliceLambdaInvokes(host, new Dictionary<string, BirInlineLambda> { ["outerCallback"] = callee });
-        if (host.Captures.Value is not [{ Name.Value: "captured", Value.Value: BirLocal { Name.Value: "location" } }]
-            || leaf.Captures.Value is not [{ Name.Value: "captured", Value.Value: BirLocal { Name.Value: "captured" } }]
-            || leaf.Result.Value is not BirValueBlock { Result.Value: BirLocal { Name.Value: "captured" } })
+        if (host.Captures.Value is not [{ Name.Value: var forwardedName, Value.Value: BirLocal { Name.Value: "location" } }]
+            || forwardedName == "captured"
+            || leaf.Captures.Value is not [{ Name.Value: "captured", Value.Value: BirLocal { Name.Value: var input } }]
+            || input != forwardedName || leaf.Result.Value is not BirValueBlock { Result.Value: BirLocal { Name.Value: "captured" } })
             throw new InvalidOperationException("Virtual lambda forwarding lost its selected capture across enclosing carriers");
 
         // The ref slot is created inside a capture operand; a nested method parameter is a different binding.
@@ -173,14 +179,19 @@ sealed partial class InlineExpansion
             throw new InvalidOperationException("Synthetic clone did not freshen the owned definitions and only their local uses");
 
         var cell = new TypeNode.Fqn("Cell");
+        var captureSlot = new FieldDefinitionIdentity();
         var request = new InlineBoxRequest("storage", cell.Name, cell, integer, LocalFieldDefinitions.SharedCellStorage.Of(new FieldDefinitionIdentity(), SharedSyntheticSynthesis.CellConstructorId("Cell")),
-            new(StringComparer.Ordinal) { "storage" });
+            new() { captureSlot });
         var suspendCapture = new BirNewSuspendLambda {
-            Captures = new[] { new BirCaptureDescriptor { Name = "storage", Type = cell } },
+            Captures = new[] { new BirCaptureDescriptor { Name = "storage", Type = cell, LocalFieldDefinition = captureSlot } },
             CapValues = new IBirExpression[] { new BirLocal { Name = "source" } },
         };
-        if (!MaterializedCaptureSources(suspendCapture, request).SequenceEqual(new[] { "source" }))
-            throw new InvalidOperationException("Inline boxing ignored an explicit suspend capture's source");
+        var namesake = suspendCapture with {
+            Captures = new[] { suspendCapture.Captures.Value[0] with { LocalFieldDefinition = new FieldDefinitionIdentity() } },
+        };
+        if (!MaterializedCaptureSources(suspendCapture.DeepClone(), request).SequenceEqual(new[] { "source" })
+            || MaterializedCaptureSources(namesake, request).Any())
+            throw new InvalidOperationException("Inline boxing did not follow the selected suspend capture occurrence");
         suspendCapture.CapValues = new IBirExpression[] { new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) } };
         if (MaterializedCaptureSources(suspendCapture, request).Any())
             throw new InvalidOperationException("Inline boxing inferred a source for a non-local explicit operand");
