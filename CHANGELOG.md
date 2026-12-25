@@ -17,6 +17,8 @@ size changes as `ConcurrentModificationException` (#2714).
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed indexed compound assignment on stack buffers (#2744).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 

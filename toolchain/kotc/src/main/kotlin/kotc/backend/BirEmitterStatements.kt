@@ -88,6 +88,9 @@ internal val hiddenSourcePoint = BirSourcePoint()
 
 // One IR statement may project to several ordered source statements (e.g. a spliced return).
 internal fun BirEmitter.stmt(node: org.jetbrains.kotlin.ir.IrElement): List<BirStatement> {
+	// IR can stabilize an indexed-update receiver in a temporary. A
+	// stack-buffer binding has no standalone value to materialize.
+	if (node is IrVariable && stackBufferAlias(node) != null) return emptyList()
 	val rendered = stmtCore(node)
 	if (rendered.isEmpty()) return rendered
 	val boundary = when (node) {
