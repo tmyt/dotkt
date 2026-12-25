@@ -73,7 +73,11 @@ implemented view. The index is evaluated once before testing that preference. Au
 `isEmpty` and getter protocols retain control; in particular, the expression result is the
 selected Kotlin result, not necessarily the CLR getter's element type. Getter and indexed-insert
 bridges compare their own selected native slot to their own forwarder using a common rule;
-reimplementing one slot does not change the other.
+reimplementing one slot does not change the other. For a concrete nongeneric
+class, a direct closed interface and its resolved MethodImpl can prove the target
+without constructing delegates when the CLR receiver has exactly that type. The
+original receiver-sensitive check remains for derived receivers and unproved
+mappings. The getter still caches its verdict per instance.
 
 Collection and Set counts use the same exact-view proof. When a Kotlin Set
 implements the Collection ABI, a separate CLR Set on the same receiver does

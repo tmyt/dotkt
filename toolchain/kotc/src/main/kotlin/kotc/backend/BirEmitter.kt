@@ -839,14 +839,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// Function-local classes lifted to top-level synthetic types: the outer locals they capture (prepended to the
 	// ctor at construction sites). Keyed by the IrClass.
 	internal val localClassCaptures = java.util.IdentityHashMap<IrClass, List<IrValueDeclaration>>()
-	// A lifted anon-object / local class that captures ENCLOSING generic type parameters: the `gp:`-token names it was
-	// made generic over (detected by sourceClassDefinition from its own rendered members). The construction site brackets these onto
-	// the constructed type (`dotkt$objN[gp:T]`) so ilemit instantiates it with the enclosing args. Keyed by the IrClass.
-	internal val liftedTypeArgNames = java.util.IdentityHashMap<IrClass, List<String>>()
-	// The captured enclosing type-PARAMETERS (the actual IrTypeParameter symbols, in declaration order) that a lifted
-	// anonymous-object class is made generic over. Parallel to liftedTypeArgNames; the construction site (blockExpr)
-	// renders each through birType so the enclosing-scope `tv` (method/type) is emitted structurally.
-	internal val liftedTypeArgParams = java.util.IdentityHashMap<IrClass, List<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>>()
+	// A declaration's lexical frame may be needed before its initializer is rendered.
+	internal val liftedClassFrames = java.util.IdentityHashMap<IrClass, LiftedClassFrame>()
 	// Local accessors are projected at their call sites, including their lexical type dependencies.
 	internal val localDelegates = java.util.IdentityHashMap<IrSimpleFunction, IrLocalDelegatedProperty>()
 	// Unsubstituted captures are properties of the IR body, including when that body is projected at a default call site.
@@ -937,7 +931,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 * choose the non-generic physical carrier when one is required, without kotc naming or inferring a CLR owner.
 	 */
 	internal fun staticSemanticTypeOwner(k: IrClass): String? {
-		if (!anonNames.containsKey(k)) return null
 		var parent: Any? = k.parent
 		while (parent != null) {
 			when (parent) {

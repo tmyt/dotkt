@@ -4,6 +4,7 @@ package kotc.bir
 
 import kotc.backend.BirEmitter
 import kotc.backend.DefaultTypeFrame
+import kotc.backend.LiftedClassFrame
 import kotc.backend.clrExternalOwner
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.descriptors.Modality
@@ -242,7 +243,9 @@ class DeclarationIdentityTest {
         val localOwner = owner("Local", method)
         val localMember = IrFactoryImpl.buildFun { name = Name.identifier("read"); returnType = v.defaultType }
             .apply { parent = localOwner; addValueParameter("value", v.defaultType) }
-        fun emitter() = BirEmitter().apply { liftedTypeArgParams[localOwner] = listOf(v) }
+        fun emitter() = BirEmitter().apply {
+            liftedClassFrames[localOwner] = LiftedClassFrame(setOf(v), staticOwner = null, ownerCount = 0)
+        }
         val replacement = owner("CallerOnly").symbol.typeWith()
         val parameters = listOf(t, u, v)
         val declarations = listOf<IrFunction>(method, constructor, getter, setter, local, localMember)

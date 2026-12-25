@@ -17,7 +17,7 @@ internal sealed record ProjectedOverrideOrigin(string Owner, string DeclarationI
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);
 internal sealed record LocalPropertyAccessors(MethodDefinitionIdentity Get, MethodDefinitionIdentity Set);
 
-static class RuntimeMethodDefinitions
+static partial class RuntimeMethodDefinitions
 {
     internal static TypeNode.Fqn ExternalOwner(BirMemberReference reference)
     {
@@ -160,6 +160,7 @@ static class RuntimeMethodDefinitions
         BirFunctionDeclaration forwarder, IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
     {
         var face = slot.Owner.Value;
+        var expected = IdentityOf(forwarder);
         // Both proofs run after physical lowering: Unit is a value here;
         // only a physical void return selects an Action.
         var function = BirTypeLowering.SelectedDelegateCarrier(SignatureValueTypes.Of(slot.Ret.Value),
@@ -170,11 +171,12 @@ static class RuntimeMethodDefinitions
             Recv = new BirThis(), Method = actual ? slot.Member.Value : forwarder.Name.Value,
             Sig = actual ? slot.Params.Value : forwarder.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
             FuncType = function, DelegateCtorRef = (BirMemberReference)ctor.DeepClone(), Virtual = actual,
-            LocalMethodDefinition = actual ? null : IdentityOf(forwarder),
+            LocalMethodDefinition = actual ? null : expected,
             MemberRef = actual ? SelectedInterfaceDelegateTarget(slot, localTypes, refs) : default,
             SourceClrBoundary = true,
         };
-        return ClrMemberResolution.DelegateTargetEquals(localTypes, refs, Capture(false), Capture(true));
+        return ClrMemberResolution.DelegateTargetEquals(localTypes, refs, Capture(false), Capture(true))
+            with { ForwarderGuard = new(slot, face, expected) };
     }
 
     // A probe of an explicit slot is another use of the same interface

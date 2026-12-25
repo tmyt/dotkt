@@ -541,7 +541,8 @@ def outputs(root, definitions):
             model += ["    internal TypeNode? DelegateRestorationType { get; set; }"]
         if name == "BirCallInstance":
             model += ["    internal bool TaskBridgeColdInvocation { get; set; }",
-                      "    internal IReadOnlyDictionary<int, TypeNode[]>? SelectedOwnerUppers { get; set; }"]
+                      "    internal IReadOnlyDictionary<int, TypeNode[]>? SelectedOwnerUppers { get; set; }",
+                      "    internal RuntimeMethodDefinitions.ForwarderGuard? ForwarderGuard { get; set; }"]
         if name == "BirIsInstance":
             model += ["    internal bool ExactDispatchOwner { get; set; }"]
         if name == "BirNew":
