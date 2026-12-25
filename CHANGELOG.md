@@ -47,6 +47,10 @@ when the callback uses more than one `this` (#2831).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+List indexing and insertion can skip the delegate comparison when the exact
+receiver type directly implements the selected closed interface and owns its
+forwarder (#2781).
+
 Fixed generic SAM implementations in inline calls such as `Flow.map` on a
 nullable element type inside a generic class (#2736).
 

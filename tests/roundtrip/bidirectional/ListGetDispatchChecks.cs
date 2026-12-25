@@ -33,6 +33,24 @@ static class ListGetDispatchChecks
         NativeListInsertKt.listInsert(source, 0, entry);
         Same(entry, source.inserted);
         Equal(1, source.sourceInserts);
+
+        var closed = new KeyEntries();
+        NativeListInsertKt.listInsert(closed, 0, same.Value);
+        Same(same.Value, NativeListGetKt.mutableListGetStar(closed, 0));
+
+        var insertOnly = new OnlyInsertOverride();
+        var original = NativeListInsertKt.seedForwardedList(insertOnly);
+        Same(original, NativeListGetKt.mutableListGetStar(insertOnly, 0));
+        NativeListInsertKt.listInsert(insertOnly, 0, same.Value);
+        Same(same.Value, insertOnly.Inserted);
+        try
+        {
+            NativeListInsertKt.listInsert(insertOnly, 0, entry);
+            throw new Exception("An erased Kotlin value crossed the reimplemented Insert slot");
+        }
+        catch (InvalidCastException) { }
+        Equal(1, insertOnly.Inserts);
+        Same(original, NativeListGetKt.mutableListGetStar(insertOnly, 0));
     }
 
     public static void Run()
@@ -227,6 +245,18 @@ static class ListGetDispatchChecks
         int IReadOnlyCollection<string>.Count => 1;
         IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new NotSupportedException();
     }
+    sealed class OnlyInsertOverride : KeyEntries, IList<CursorEntry<object>>
+    {
+        public int Inserts;
+        public CursorEntry<object> Inserted;
+        void IList<CursorEntry<object>>.Insert(int index, CursorEntry<object> item)
+        {
+            Equal(0, index);
+            Inserts++;
+            Inserted = item;
+        }
+    }
+
     sealed class SameMutableFace : SourceInsertList, IList<CursorEntry<object>>
     {
         public int Calls;
