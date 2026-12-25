@@ -143,6 +143,9 @@ internal object BirMessagePack {
             is BirCallableReference -> writeBirCallableReference(value, packer, depth)
             is BirCallableReferenceTarget -> writeBirCallableReferenceTarget(value, packer, depth)
             is BirCallableReferenceBinding -> writeBirCallableReferenceBinding(value, packer, depth)
+            is BirCallableReferenceAdaptation -> writeBirCallableReferenceAdaptation(value, packer, depth)
+            is BirCallableReferenceAdaptationArgument -> writeBirCallableReferenceAdaptationArgument(value, packer, depth)
+            is BirCallableReferenceAdaptationElement -> writeBirCallableReferenceAdaptationElement(value, packer, depth)
             is BirValueBlock -> writeBirValueBlock(value, packer, depth)
             is BirNew -> writeBirNew(value, packer, depth)
             is BirThrow -> writeBirThrow(value, packer, depth)
@@ -3745,7 +3748,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallableReference(value: BirCallableReference, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(6 + (if (value.hasLexicalCaptures == null) 0 else 1))
+        packer.packMapHeader(6 + (if (value.adaptation == null) 0 else 1) + (if (value.hasLexicalCaptures == null) 0 else 1))
         packer.packString("k")
         packer.packString("callableReference")
         packer.packString("funcType")
@@ -3759,6 +3762,10 @@ internal object BirMessagePack {
         packer.packArrayHeader(value.bound.size)
         for (item0 in value.bound) {
             writeBirCallableReferenceBinding(item0, packer, depth + 1 + 1)
+        }
+        value.adaptation?.let { child ->
+            packer.packString("adaptation")
+            writeBirCallableReferenceAdaptation(child, packer, depth + 1)
         }
         value.hasLexicalCaptures?.let { child ->
             packer.packString("hasLexicalCaptures")
@@ -3814,6 +3821,53 @@ internal object BirMessagePack {
         packer.packInt(value.position)
         packer.packString("value")
         write(value.value, packer, depth + 1)
+    }
+
+    private fun writeBirCallableReferenceAdaptation(value: BirCallableReferenceAdaptation, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(1 + (if (value.discardsResult == null) 0 else 1) + (if (value.suspendConversion == null) 0 else 1))
+        packer.packString("arguments")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.arguments.size)
+        for (item0 in value.arguments) {
+            writeBirCallableReferenceAdaptationArgument(item0, packer, depth + 1 + 1)
+        }
+        value.discardsResult?.let { child ->
+            packer.packString("discardsResult")
+            packer.packBoolean(child)
+        }
+        value.suspendConversion?.let { child ->
+            packer.packString("suspendConversion")
+            packer.packBoolean(child)
+        }
+    }
+
+    private fun writeBirCallableReferenceAdaptationArgument(value: BirCallableReferenceAdaptationArgument, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(0 + (if (value.input == null) 0 else 1) + (if (value.vararg == null) 0 else 1))
+        value.input?.let { child ->
+            packer.packString("input")
+            packer.packInt(child)
+        }
+        value.vararg?.let { child ->
+            packer.packString("vararg")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeBirCallableReferenceAdaptationElement(item0, packer, depth + 1 + 1)
+            }
+        }
+    }
+
+    private fun writeBirCallableReferenceAdaptationElement(value: BirCallableReferenceAdaptationElement, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(1 + (if (value.spread == null) 0 else 1))
+        packer.packString("input")
+        packer.packInt(value.input)
+        value.spread?.let { child ->
+            packer.packString("spread")
+            packer.packBoolean(child)
+        }
     }
 
     private fun writeBirValueBlock(value: BirValueBlock, packer: MessagePacker, depth: Int) {

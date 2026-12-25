@@ -105,17 +105,26 @@ static class LogicalText
 
     static OptionalField<IBirExpression> E(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
 
+    internal enum CharacterSlot { Length, Get, SubSequence }
+
+    internal static CharacterSlot? SelectedCharacterSlot(string identity) => identity switch {
+        var id when id == SharedSyntheticSynthesis.CharSequenceSlotId("length") => CharacterSlot.Length,
+        var id when id == SharedSyntheticSynthesis.CharSequenceSlotId("get") => CharacterSlot.Get,
+        var id when id == SharedSyntheticSynthesis.CharSequenceSlotId("subSequence") => CharacterSlot.SubSequence,
+        _ => null,
+    };
+
     static BirGraphValue Dispatch(BirCallInstance call, ReferenceMetadataIndex refs, BirTemporaryNames names)
     {
         var owner = (TypeNode.Fqn)call.OwnerType.Value;
         var args = call.Args.OrEmpty();
-        var selected = call.Target.TextSlot;
+        var selected = SelectedCharacterSlot(call.Target.TextSlot);
         (string helper, TypeNode result, TypeNode[] parameters) = selected switch {
-            var id when id == SharedSyntheticSynthesis.CharSequenceSlotId("length") =>
+            CharacterSlot.Length =>
                 ("nativeLength", Int, new TypeNode[] { Object }),
-            var id when id == SharedSyntheticSynthesis.CharSequenceSlotId("get") =>
+            CharacterSlot.Get =>
                 ("nativeChar", Char, [Object, Int]),
-            var id when id == SharedSyntheticSynthesis.CharSequenceSlotId("subSequence") =>
+            CharacterSlot.SubSequence =>
                 ("nativeSlice", Object, [Object, Int, Int]),
             _ => (null, null, null)
         };

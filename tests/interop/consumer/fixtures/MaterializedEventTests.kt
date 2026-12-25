@@ -101,7 +101,6 @@ class MaterializedEventTests {
         val equalButDistinct = ReferenceListener(7)
         val stored: (Int) -> Unit = first::record
         direct.AddHandler(stored)
-        System.GC.Collect()
         direct.RemoveHandler(equalButDistinct::record)
         check(!direct.LastHandlersMatch())
         direct.Fire(2)
@@ -113,6 +112,17 @@ class MaterializedEventTests {
         direct.AddHandler(first::record)
         direct.RemoveHandler(stored)
         check(direct.LastHandlersMatch())
+
+        val retained = Source()
+        val receiver = ReferenceListener(5)
+        retained.AddHandler(receiver::record)
+        // Keep only the subscribed CLR delegate alive, not a Kotlin callable value.
+        System.GC.Collect()
+        retained.Fire(2)
+        retained.RemoveHandler(receiver::record)
+        check(retained.LastHandlersMatch())
+        retained.Fire(100)
+        check(receiver.total == 10)
     }
 
     @TestAttribute
