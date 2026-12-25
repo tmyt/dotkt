@@ -31,6 +31,8 @@ An upstream link alone is insufficient for this release process.
 See [OpenJDK licensing, section 3](https://openjdk.org/legal/gplv2+ce.html).
 Do not publish until these checks pass.
 
+Before shipping the first SDK and templates with `--use-bundled-jre`,
+publish and verify a Temurin 21 package for every supported build host.
 The SDK resolves the latest available stable `21.*` package on a fresh
 restore. A new Temurin 21 build needs no SDK or template change. Test the
 candidate with `make pack` and `python3 tests/packaged-sdk/bundled-jre.py`
@@ -68,6 +70,9 @@ a duplicate, requires a byte-identical download from the public feed.
 
 Before reporting a release complete, confirm the tag commit, successful jobs,
 all GitHub Release assets and all public feed checks. Smoke-test both templates
-in empty package caches with only the public feed configured and no system Java.
+with `--use-bundled-jre` in empty package caches and no system Java. Restore
+the JRE exclusively from the public feed. Before the first supporting SDK is
+public, supply the candidate DotKt packages from a separate feed containing
+only the five DotKt packages. Once available, use public packages throughout.
 Check that `obj/project.assets.json` resolves the host JRE to the published
 version. Build with `--no-restore` and run the outputs.

@@ -114,28 +114,42 @@ def restore_project(work):
 
 
 def check_updates(work, project, host):
-    # Only restore these synthetic versions. Compile exclusively with the real package.
+    # Resolve these synthetic versions without ever executing their launchers.
     feed = work / "versions"
     feed.mkdir()
     name = "DotKt.Build.Jre." + host
     cache = work / "updates"
+
+    def resolve(version):
+        package = cache / name.lower() / version
+        if not WINDOWS:
+            (package / "jre/bin/java").chmod(0o444)
+        props = json.loads(dotnet(project, "msbuild", "-t:DotKtResolveBundledJre",
+                                  "-getProperty:_DotKtJreDir,_DotKtJreHome", NUGET_PACKAGES=str(cache)))["Properties"]
+        assert Path(props["_DotKtJreDir"]).samefile(package), props
+        home = Path(props["_DotKtJreHome"])
+        if not WINDOWS:
+            assert home.is_relative_to(project) and os.access(home / "bin/java", os.X_OK), props
+        return home
+
     configure(work, FEED, feed)
     for version in ("22.0.0", "21.0.0.1"):
         with ZipFile(feed / f"{name}.{version}.nupkg", "w") as package:
             package.writestr(f"{name}.nuspec", f"""<package><metadata>
 <id>{name}</id><version>{version}</version><authors>test</authors>
 <description>Restore probe</description></metadata></package>""")
+            package.writestr("jre/bin/java.exe" if WINDOWS else "jre/bin/java", "placeholder")
         if version == "22.0.0":
             error = dotnet(project, "restore", fail=True, NUGET_PACKAGES=str(cache))
             assert "NU1102" in error and name in error, error
     dotnet(project, "restore", NUGET_PACKAGES=str(cache))
     check_version(project, host, "21.0.0.1")
-    configure(work, FEED, feed, JRE_FEED)
+    old_home = resolve("21.0.0.1")
+    # Keep the NuGet source list unchanged so the feed change alone cannot invalidate restore.
+    shutil.copyfile(JRE_FEED / f"{name}.{VERSION}.nupkg", feed / f"{name}.{VERSION}.nupkg")
     dotnet(project, "restore", "--force-evaluate", NUGET_PACKAGES=str(cache))
     check_version(project, host, VERSION)
-    path = dotnet(project, "msbuild", "-t:DotKtResolveBundledJre", "-getProperty:_DotKtJreDir",
-                  NUGET_PACKAGES=str(cache))
-    assert Path(path).samefile(cache / name.lower() / VERSION), path
+    assert resolve(VERSION) != old_home, "reused the previous JRE directory"
 
 
 def check_lock(work, project, host, linux_lock):
@@ -151,6 +165,8 @@ def check_lock(work, project, host, linux_lock):
             assert "NU1004" in error, error
             dotnet(project, "restore")
         check_version(project, host, VERSION)
+        deps = json.loads(lock.read_text(encoding="utf-8-sig"))["dependencies"]["net10.0"]
+        assert [name for name in deps if name.startswith("DotKt.Build.Jre.")] == ["DotKt.Build.Jre." + host], deps
         lock.unlink()
 
     (project / "Directory.Build.targets").write_text("""<Project>
@@ -166,6 +182,7 @@ def check_lock(work, project, host, linux_lock):
 
 
 def check_outputs(work, project, host):
+    assert "dotkt.build.jre" not in (project / "bin/Debug/net10.0/Hello.deps.json").read_text().lower()
     output = work / "publish"
     dotnet(project, "publish", "--no-restore", "-c", "Debug", "-o", output)
     assert not any(p.name.lower() in ("java", "java.exe", "jre", "libjvm.so", "jvm.dll")
