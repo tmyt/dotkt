@@ -30,7 +30,7 @@
 #   toolchain/bir2cir/** | ilemit/**   -> clean stdlib + compiler tests + schema/sanity + lowering +
 #                                          MSBuild + target-universe + P/Invoke + DLL-to-KLIB E2E + packaged SDK
 #                                          (the unchanged kotc launcher is reused)
-#   toolchain/bir-common/** | kotc/** | dll2klib/** | libraries/stdlib/**
+#   toolchain/{ir,bir-common,cir-common,kotc,dll2klib}/** | libraries/stdlib/**
 #                                       -> FULL + packaged SDK + clean stdlib (shared/upstream compiler inputs)
 #   tests/{basic,interop,coroutines,roundtrip}/** -> compiler tests
 #   tests/run-ilverify.sh              -> compiler tests + C# ABI + P/Invoke + DLL-to-KLIB E2E + packaged SDK
@@ -129,9 +129,9 @@ classify() { # <path>
 			want stdlib_source_array
 			want pinvoke; want dll2klib; want packagedsdk; CLEAN=1
 			reason "$p -> bir2cir/ilemit consumers: clean stdlib + compiler tests + schema/sanity + lowering + MSBuild + target-universe + P/Invoke + DLL-to-KLIB E2E + packaged SDK" ;;
-		toolchain/bir-common|toolchain/bir-common/*)
+		toolchain/ir|toolchain/ir/*|toolchain/bir-common|toolchain/bir-common/*|toolchain/cir-common|toolchain/cir-common/*)
 			NEED_FULL=1; CLEAN=1; want packagedsdk
-			reason "$p -> FULL + packaged SDK (bir-common is <Compile Link/>-shared into every tool)" ;;
+			reason "$p -> FULL + packaged SDK (shared IR and compiler sources)" ;;
 		toolchain/kotc|toolchain/kotc/*|toolchain/dll2klib|toolchain/dll2klib/*|libraries/stdlib|libraries/stdlib/*)
 			NEED_FULL=1; CLEAN=1; want packagedsdk
 			reason "$p -> FULL + packaged SDK + clean stdlib (upstream compiler/stdlib input)" ;;

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../packaging/DotKt.Versions.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>DotKt.Ir</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <!-- Compile the existing schema-generated sources here only. Keep compiler policy,
+       BIR executable payloads, carrier metadata and self-tests in the tools. -->
+  <ItemGroup>
+    <Compile Include="../bir-common/TypeNode.cs" Link="Types/TypeNode.cs" />
+    <Compile Include="../bir-common/TypeNode.Model.Generated.cs" Link="Types/TypeNode.Model.Generated.cs" />
+    <Compile Include="../bir-common/TypeNode.Json.Generated.cs" Link="Types/TypeNode.Json.Generated.cs" />
+    <Compile Include="../bir-common/TypeNode.MessagePack.Generated.cs" Link="Types/TypeNode.MessagePack.Generated.cs" />
+    <Compile Include="../bir-common/MemberRefNode.cs" Link="Types/MemberRefNode.cs" />
+    <Compile Include="../bir-common/BirJson.cs" Link="Codecs/BirJson.cs" />
+    <Compile Include="../bir-common/IrMessagePack.cs" Link="Codecs/IrMessagePack.cs" />
+    <Compile Include="../bir-common/LiteralText.cs" Link="Codecs/LiteralText.cs" />
+    <Compile Include="../cir-common/OptionalField.cs" Link="Cir/OptionalField.cs" />
+    <Compile Include="../cir-common/Attribute.Model.Generated.cs" Link="Cir/Attribute.Model.Generated.cs" />
+    <Compile Include="../cir-common/AttributeJson.cs" Link="Cir/AttributeJson.cs" />
+    <Compile Include="../cir-common/Declaration.Model.Generated.cs" Link="Cir/Declaration.Model.Generated.cs" />
+    <Compile Include="../cir-common/Declaration.cs" Link="Cir/Declaration.cs" />
+    <Compile Include="../cir-common/DeclarationJson.cs" Link="Cir/DeclarationJson.cs" />
+    <Compile Include="../cir-common/Executable.Model.Generated.cs" Link="Cir/Executable.Model.Generated.cs" />
+    <Compile Include="../cir-common/Executable.cs" Link="Cir/Executable.cs" />
+    <Compile Include="../cir-common/MessagePack.Generated.cs" Link="Cir/MessagePack.Generated.cs" />
+    <Compile Include="../cir-common/CirFileCodec.cs" Link="Cir/CirFileCodec.cs" />
+    <PackageReference Include="MessagePack" Version="[3.1.12]" />
+    <InternalsVisibleTo Include="bir2cir" />
+    <InternalsVisibleTo Include="ilemit" />
+    <InternalsVisibleTo Include="dll2klib" />
+  </ItemGroup>
+</Project>

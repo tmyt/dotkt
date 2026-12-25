@@ -172,8 +172,10 @@ internal static class Program
             input => input.Path,
             input => input.LastWriteTimeUtc,
             StringComparer.Ordinal);
-        var tool = Path.GetFullPath(typeof(Program).Assembly.Location);
-        var toolTime = File.GetLastWriteTimeUtc(tool);
+        // Changes to the shared type model or its codecs can affect the projection
+        // even when the dll2klib assembly itself was not rewritten.
+        var toolTime = new[] { typeof(Program).Assembly.Location, typeof(TypeNode).Assembly.Location }
+            .Max(File.GetLastWriteTimeUtc);
         var stale = work.Where(x =>
         {
             if (previousState is null) return true;

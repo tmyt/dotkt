@@ -12,6 +12,7 @@
     <Reference Include="bir2cir">
       <HintPath>$(DotKtBir2CirPath)</HintPath>
     </Reference>
+    <Reference Include="DotKt.Ir" HintPath="$([System.IO.Path]::GetDirectoryName('$(DotKtBir2CirPath)'))/DotKt.Ir.dll" />
     <Reference Include="dll2klib" Aliases="projection">
       <HintPath>$(DotKtDll2KlibDirectory)/dll2klib.dll</HintPath>
     </Reference>

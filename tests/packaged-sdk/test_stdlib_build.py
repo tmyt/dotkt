@@ -51,7 +51,12 @@ elif args[0] in ("build", "pack"):
         trace.write(args[0] + "\n")
     if args[0] == "build" and "DOTKT_TEST_SOURCE_REVISION" in os.environ:
         # MSBuild can update SourceLink/PDB bytes after a commit without any C# source mtime changing.
-        output = Path(args[args.index("-o") + 1])
+        if args[1] == "toolchain/ir/DotKt.Ir.csproj":
+            output = Path("toolchain/ir/bin/Release/net10.0")
+            output.mkdir(parents=True, exist_ok=True)
+            (output / "DotKt.Ir.dll").touch()
+        else:
+            output = Path(args[args.index("-o") + 1])
         output.mkdir(parents=True, exist_ok=True)
         (output / "SourceLink.pdb").write_text(os.environ["DOTKT_TEST_SOURCE_REVISION"])
         for dll in output.glob("*.dll"):
@@ -127,6 +132,7 @@ class StdlibBuildTests(unittest.TestCase):
         self.write("gradlew", "#!/usr/bin/env bash\nexit 0\n", executable=True)
         for tool in ("bir2cir", "ilemit", "dll2klib"):
             self.write(f"build/{tool}-bin/{tool}.dll", "fixture tool\n")
+            self.write(f"build/{tool}-bin/DotKt.Ir.dll", "fixture shared IR\n")
         self.write("build/msbuild-bin/DotKt.Build.dll", "fixture build task\n")
         self.write("refs/Framework.dll", "fixture reference\n")
         self.env = dict(os.environ, PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],

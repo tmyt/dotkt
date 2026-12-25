@@ -23,6 +23,9 @@ KOTC       := toolchain/kotc/build/install/kotc/bin/kotc
 TOOLS      := ilemit bir2cir dll2klib
 TOOL_DLLS  := $(foreach t,$(TOOLS),build/$(t)-bin/$(t).dll)
 TOOL_DLLS  += build/msbuild-bin/DotKt.Build.dll
+IR_PROJ    := toolchain/ir/DotKt.Ir.csproj
+IR_DLL     := toolchain/ir/bin/Release/net10.0/DotKt.Ir.dll
+IR_TOOL_DLLS := $(foreach t,$(TOOLS),build/$(t)-bin/DotKt.Ir.dll)
 FE_KLIB    := build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib
 STDLIB_REF := build/clr-stdlib/dll/DotKt.Private.Stdlib.dll
 STDLIB_RT  := build/clr-stdlib-rt/dll/DotKt.Stdlib.dll
@@ -31,9 +34,8 @@ FEED       := build/nuget-feed
 # ---- source sets (prerequisites for incrementality) ----------------------------------------------
 KOTC_SRC   := $(shell find toolchain/kotc/src -type f 2>/dev/null) toolchain/kotc/build.gradle.kts settings.gradle.kts
 STDLIB_SRC := $(shell find libraries/stdlib -name '*.kt' 2>/dev/null)
-# bir-common/TypeNode.cs is <Compile Link/>-shared into bir2cir/ilemit/dll2klib, so it is a source
-# prerequisite of every C# tool — include it for incrementality.
-tool_src    = $(shell find toolchain/$(1) toolchain/bir-common -name '*.cs' -o -name '*.csproj' 2>/dev/null | grep -vE '/(obj|bin)/')
+# Both the shared IR project and the tools still consume sources from the common directories.
+tool_src    = $(shell find toolchain/$(1) toolchain/bir-common toolchain/cir-common toolchain/ref-common -name '*.cs' -o -name '*.csproj' 2>/dev/null | grep -vE '/(obj|bin)/')
 
 # ==================================================================================================
 # Aggregate targets
@@ -64,10 +66,15 @@ $(KOTC): $(KOTC_SRC)
 .PHONY: force-dotnet-build
 force-dotnet-build:
 
+# Build the shared project once even when `make -j toolchain` starts all three CLI targets.
+# The CLI project references copy its output into each self-contained tool directory.
+$(IR_DLL): force-dotnet-build $(call tool_src,ir) packaging/DotKt.Versions.props
+	dotnet build $(IR_PROJ) -c Release -v q --nologo
+
 define TOOL_RULE
 $(1): build/$(1)-bin/$(1).dll
-build/$(1)-bin/$(1).dll: force-dotnet-build $$(call tool_src,$(1))
-	dotnet build toolchain/$(1) -c Release -o build/$(1)-bin -v q --nologo
+build/$(1)-bin/$(1).dll: force-dotnet-build $$(call tool_src,$(1)) | $(IR_DLL)
+	dotnet build toolchain/$(1) -c Release -o build/$(1)-bin -p:BuildProjectReferences=false -v q --nologo
 endef
 $(foreach t,$(TOOLS),$(eval $(call TOOL_RULE,$(t))))
 
@@ -147,7 +154,7 @@ verify-prebuilt-feed:
 verify-prebuilt-tools:
 	@test -s build/ci-tools-source-commit.txt && test "$$(<build/ci-tools-source-commit.txt)" = "$$(git rev-parse HEAD)" || \
 		{ echo "Expected verify tools produced for the current checkout" >&2; exit 1; }
-	@for path in $(KOTC) $(TOOL_DLLS) $(FE_KLIB) $(STDLIB_REF) $(STDLIB_RT); do \
+	@for path in $(KOTC) $(TOOL_DLLS) $(IR_TOOL_DLLS) $(FE_KLIB) $(STDLIB_REF) $(STDLIB_RT); do \
 		test -s "$$path" || { echo "Missing Verify prerequisite: $$path" >&2; exit 1; }; done
 
 verify-nunit: $(VERIFY_FEED) $(filter verify-prebuilt-tools,$(VERIFY_TOOLS)) ## categorized NUnit suites; emits the fresh corpus consumed by schema/sanity
@@ -245,7 +252,7 @@ dll2klib-index-benchmark: ## repeatable synthetic benchmark for dll2klib assembl
 clean: clean-tools clean-stdlib clean-pack ## everything below
 
 clean-tools: ## the built tools (kotc install + build/<tool>-bin)
-	rm -rf $(foreach t,$(TOOLS),build/$(t)-bin) toolchain/kotc/build/install
+	rm -rf $(foreach t,$(TOOLS),build/$(t)-bin) toolchain/ir/bin/Release toolchain/kotc/build/install
 
 clean-stdlib: ## the built stdlib artifacts (klib + ref + rt)
 	rm -rf build/clr-stdlib build/clr-stdlib-rt build/clr-stdlib-frontend-klib

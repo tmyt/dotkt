@@ -9,13 +9,10 @@
     <AssemblyName>dll2klib</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../ir/DotKt.Ir.csproj" GlobalPropertiesToRemove="OutputPath" />
     <Compile Include="../ref-common/RawSignatureTypeProvider.cs" Link="RawSignatureTypeProvider.cs" />
     <Compile Include="../ref-common/ExactReferenceTypeName.cs" Link="ExactReferenceTypeName.cs" />
-    <Compile Include="../bir-common/TypeNode.cs" Link="TypeNode.cs" />
     <Compile Include="../bir-common/NativeSignatureReader.cs" Link="NativeSignatureReader.cs" />
-    <Compile Include="../bir-common/TypeNode.Model.Generated.cs" Link="TypeNode.Model.Generated.cs" />
-    <Compile Include="../bir-common/TypeNode.Json.Generated.cs" Link="TypeNode.Json.Generated.cs" />
-    <Compile Include="../bir-common/TypeNode.MessagePack.Generated.cs" Link="TypeNode.MessagePack.Generated.cs" />
     <Compile Include="../bir-common/TypeNodeCarrier.cs" Link="TypeNodeCarrier.cs" />
     <Compile Include="../bir-common/NativeIteratorProtocol.cs" Link="NativeIteratorProtocol.cs" />
     <Compile Include="../bir-common/AwaitProtocol.cs" Link="AwaitProtocol.cs" />
@@ -24,6 +21,7 @@
     <Compile Include="../bir-common/NativePseudoAnnotation.cs" Link="NativePseudoAnnotation.cs" />
     <Compile Include="../bir-common/SourceMetadata.Json.Generated.cs" Link="SourceMetadata.Json.Generated.cs" />
     <Compile Include="../bir-common/SourceMetadata.MessagePack.Generated.cs" Link="SourceMetadata.MessagePack.Generated.cs" />
+    <Compile Include="../bir-common/BirCarrier.Json.cs" Link="BirCarrier.Json.cs" />
     <Compile Include="../bir-common/BirCarrier.MessagePack.cs" Link="BirCarrier.MessagePack.cs" />
     <Compile Include="../bir-common/DeclarationIdentityMetadata.cs" Link="DeclarationIdentityMetadata.cs" />
     <Compile Include="../bir-common/SlotMetadata.cs" Link="SlotMetadata.cs" />
@@ -32,11 +30,8 @@
     <Compile Include="../bir-common/CompilerResources.cs" Link="CompilerResources.cs" />
     <Compile Include="../bir-common/MemberMetadata.cs" Link="MemberMetadata.cs" />
     <Compile Include="../bir-common/MemberInvocationMetadata.cs" Link="MemberInvocationMetadata.cs" />
-    <Compile Include="../bir-common/IrMessagePack.cs" Link="IrMessagePack.cs" />
-    <Compile Include="../bir-common/LiteralText.cs" Link="LiteralText.cs" />
     <Compile Include="../bir-common/FunctionPointerVocabulary.cs" Link="FunctionPointerVocabulary.cs" />
     <Compile Include="../bir-common/NullableRepresentationFrame.cs" Link="NullableRepresentationFrame.cs" />
-    <Compile Include="../bir-common/BirJson.cs" Link="BirJson.cs" />
     <PackageReference Include="Google.Protobuf" Version="3.35.1" />
     <PackageReference Include="Grpc.Tools" Version="2.83.0" PrivateAssets="All" />
     <Protobuf Include="KlibMetadata.proto" GrpcServices="None" />

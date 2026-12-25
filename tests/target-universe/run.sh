@@ -152,6 +152,11 @@ dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release
 diff -qr "$OUT/json-cir" "$OUT/mixed-cir"
 dotnet run --project "$ROOT/tests/ir/bir-graph/Probe.csproj" --no-launch-profile \
     -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs"
+tr ';' '\n' <<< "$refs" > "$OUT/backend-host-refs.txt"
+dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \
+    --artifacts-path "$OUT/backend-host" \
+    -p:DotKtBir2CirPath="$BIR2CIR_DLL" -p:DotKtIlEmitPath="$ILEMIT_DLL" \
+    -- "$OUT/obj/Release/net10.0/bir" "$OUT/backend-host-refs.txt"
 
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release -- \
     "$raw" "$ILEMIT_DLL"

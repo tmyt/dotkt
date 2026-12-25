@@ -92,8 +92,15 @@ need_kotc() {
 	[[ -x "$KOTC" ]] || { info "building kotc (gradlew :kotc:installDist)" >&2; (cd "$ROOT" && ./gradlew -q :kotc:installDist); }
 }
 need_tool() { # <name> — ensure build/<name>-bin/<name>.dll exists; lazy
-	local t="$1" dll="$ROOT/build/$1-bin/$1.dll"
-	[[ -f "$dll" ]] || { info "building $t" >&2; dotnet build "$ROOT/toolchain/$t" -c Release -o "$ROOT/build/$t-bin" -v q --nologo >/dev/null; }
+	local t="$1" bin="$ROOT/build/$1-bin"
+	if [[ -f "$bin/$t.dll" ]]; then
+		case "$t" in
+			bir2cir|ilemit|dll2klib) [[ ! -f "$bin/DotKt.Ir.dll" ]] || return 0 ;;
+			*) return 0 ;;
+		esac
+	fi
+	info "building $t" >&2
+	build_tool "$t"
 }
 build_tool() { # <name> — UNCONDITIONAL build (the verify gates use this: they must test the CURRENT sources)
 	dotnet build "$ROOT/toolchain/$1" -c Release -o "$ROOT/build/$1-bin" -v q --nologo >/dev/null
@@ -171,8 +178,14 @@ _toolstamp_with_configuration() {
 		| sha256sum | awk '{print $1}'
 }
 _toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-klib.sh"; }
-_toolstamp_ref()  { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-ref.sh"; }
-_toolstamp_rt()   { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-rt.sh"; }
+_toolstamp_backend() {
+	# Fingerprint the dependencies loaded by each CLI, not the shared project's build output.
+	_toolstamp_with_configuration "$KOTC_INSTALL_DIR" \
+		"$BIR2CIR_DLL" "${BIR2CIR_DLL%/*}/DotKt.Ir.dll" "$ILEMIT_DLL" "${ILEMIT_DLL%/*}/DotKt.Ir.dll" \
+		"${STDLIB_BUILD_INPUTS[@]}" "$@"
+}
+_toolstamp_ref()  { _toolstamp_backend "$ROOT/scripts/build-stdlib-ref.sh"; }
+_toolstamp_rt()   { _toolstamp_backend "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$ROOT/scripts/build-stdlib-rt.sh"; }
 # _stamp_fresh <artifact> <fingerprint>: true iff the artifact exists AND its sidecar records this fingerprint.
 _stamp_fresh() { [[ -e "$1" && -f "$1.toolstamp" && "$(cat "$1.toolstamp" 2>/dev/null)" == "$2" ]]; }
 
