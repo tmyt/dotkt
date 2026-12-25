@@ -146,6 +146,8 @@ IlEmit.Emit(cir, new IlEmitOptions
 The implementation path is `<OutputDirectory>/<AssemblyName>.dll`. The
 reference DLL and PDB are optional, must have distinct output paths, and
 use the same reference declarations and symbol generation as the CLI.
+The host process must run .NET 10.0.12 or later, regardless of the emitted
+assembly's target framework. This is the same runtime requirement as the CLI.
 The CLI's target framework/platform, runtime reference set, RID and RID
 graph, and JIT metadata options have direct equivalents on `IlEmitOptions`.
 An optional `AssemblyOptionsPath` takes the SDK's existing manifest (including
@@ -157,8 +159,10 @@ or deploy application dependencies.
 
 The emitter borrows the inputs; keep the list, CIR graphs, and referenced
 files stable until the synchronous call returns. It does not mutate them or
-retain them between calls. The input order is preserved; names are
-diagnostic labels, not output paths or grouping keys. Calls to `Emit`
+retain them between calls. A file class shared by several inputs is
+coalesced at its first occurrence, with declarations appended in input
+order. Empty file classes (including synthetic containers) stay independent.
+Input names are diagnostic labels, not output paths or grouping keys. Calls to `Emit`
 may run concurrently if each call has distinct output files and does not
 write to another call's input files. Each call owns its metadata universe.
 

@@ -28,7 +28,7 @@ def ir_call_operands:
     . as $block | INDEX(.stmts[] | select(.k=="var" and has("init")); .slot | tostring) as $locals |
     def operand: if .k=="local" and .operand.kind=="local" then
       .operand as $selected | $locals[$selected.index | tostring] as $decl |
-      if $decl != null and all($block.stmts[] | .. | objects;
+      if $decl != null and all(($block.stmts[], $block.result) | .. | objects;
           (.k!="setLocal" or .operand!=$selected) and (.k!="byrefOf" or .inner.operand!=$selected))
       then $decl.init else . end
       else . end;

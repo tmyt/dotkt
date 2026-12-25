@@ -374,7 +374,7 @@ sealed partial class Emitter
                 var fname = f.Name;
                 _ctxMethod = ".cctor(" + fname + ")";
                 _ctxNode = null;
-                _ctxPos = PosOf(f.Pos.OrDefault());
+                _ctxPos = PosOf(f.Pos.OrDefault() ?? ti.Def.Pos.OrDefault());
                 _ctxDefinition = f;
                 var fb = ti.DeclaredFields[f];
                 GuardBody(() => { PrescanCfgLabels([f.Init.Value]); EmitStoreCoerced(f.Init.Value, fb.FieldType); MaybeVolatile(fb); EmitField(_il, OpCodes.Stsfld, fb); });

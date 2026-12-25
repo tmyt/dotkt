@@ -22,11 +22,16 @@ static class PhysicalTypeKindTest
     // For a constrained call, evaluation snapshots a reference receiver but
     // preserves the original location of a value receiver across later arguments.
     internal static IBirExpression ReceiverAddress(TypeNode type, IBirExpression isValue, IBirExpression location,
-        IBirExpression read, BirLocalBinding snapshot) => new BirConditional {
+        BirLocalBinding snapshot, ExecutableLabelBindings.Frame frame) => new BirConditional {
         Type = new TypeNode.ByRef(type), Cond = OptionalField<IBirExpression>.Of(isValue),
-        Then = OptionalField<IBirExpression>.Of(location),
+        Then = new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(location) },
         Else = new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirSetLocal { Binding = snapshot, Value = OptionalField<IBirExpression>.Of(read) } },
+            // The second occurrence owns its internal declarations, but still
+            // designates the same enclosing storage and other free bindings.
+            Stmts = new IBirStatement[] { new BirSetLocal {
+                Binding = snapshot,
+                Value = OptionalField<IBirExpression>.Of(frame.Instantiate(location)),
+            } },
             Result = new BirByRefOf { Inner = new BirLocal { Binding = snapshot } },
         },
     };
@@ -58,18 +63,31 @@ static partial class TypedPhysicalOperandNormalization
         => new(() => read().OrDefault(), value => write(OptionalField<IBirExpression>.Of(value)));
     static Operand[] Slots(IBirExpression[] values) => values == null ? [] : values.Select((_, index) =>
         new Operand(() => values[index], value => values[index] = value)).ToArray();
-    static IBirExpression Copy(IBirExpression value)
-        => (IBirExpression)((BirGraphValue)value).Rewrite(node => node);
-
     sealed class Normalizer(ValueTypeOracle isValue,
         Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> typeOf,
         BirMemberReference isValueType)
     {
+        ExecutableLabelBindings.Frame labels;
+
         // A list gets one private environment, with declarations becoming visible
         // only after their initializers. Sibling blocks never share mutable locals.
         internal void Walk(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
             if (node is IBirExecutablePayload) return;
+            if (node is not (BirFunctionDeclaration or BirConstructor or BirClosureDefinition or BirFieldDeclaration))
+            {
+                WalkNode(node, outer);
+                return;
+            }
+            var enclosing = labels;
+            labels = new(node);
+            try { WalkNode(node, outer); }
+            finally { labels = enclosing; }
+        }
+
+        void WalkNode(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
+        {
+            labels?.Observe(node);
             var scope = FrameScope(node, outer);
             var lists = Lists(node);
             if (lists.Length == 0) node.VisitChildSlots(child => Walk(child.Value, scope));
@@ -396,14 +414,15 @@ static partial class TypedPhysicalOperandNormalization
                 || receiver && type is TypeNode.Fqn concrete && !isValue(concrete))
                 resolved = Spill(resolved, prefix, scope);
             var reference = type is TypeNode.ByRef ? type : new TypeNode.ByRef(type);
-            IBirExpression address = new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(Copy(resolved)) };
+            IBirExpression address;
             if (receiver && type is TypeNode.Tv)
             {
                 var snapshot = new BirVariable { Type = type };
                 prefix.Add(snapshot);
                 address = PhysicalTypeKindTest.ReceiverAddress(type, PhysicalTypeKindTest.Read(type, isValueType),
-                    address, Copy(resolved), snapshot.Binding.Value);
+                    resolved, snapshot.Binding.Value, labels);
             }
+            else address = new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(resolved) };
             var pointer = new BirVariable { Type = reference, Init = OptionalField<IBirExpression>.Of(address) };
             prefix.Add(pointer);
             return new BirByRefLoad { Ptr = new BirLocal { Binding = pointer.Binding }, Elem = reference is TypeNode.ByRef byref ? byref.Of : type };

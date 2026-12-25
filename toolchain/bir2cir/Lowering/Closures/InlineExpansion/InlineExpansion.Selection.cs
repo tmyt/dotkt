@@ -85,18 +85,6 @@ sealed partial class InlineExpansion
         Walk(source);
         return found;
     }
-    internal static int MaxLabelId(BirGraphValue source)
-    {
-        var maximum = -1;
-        source.Visit(node => {
-            var id = node switch {
-                BirLabel label => label.Id.OrDefault(-1), BirGoto branch => branch.Id.OrDefault(-1),
-                BirBranchIf branch => branch.Id.OrDefault(-1), _ => -1,
-            };
-            maximum = Math.Max(maximum, id);
-        });
-        return maximum;
-    }
     static void AssertNoUnsplicedInline(BirGraphValue root) => root.Visit(node => {
         if (node is BirCallInline call) throw new NotSupportedException(
             $"inline splice: a `callInline` (callee={call.Callee.OrDefault()}) survived the pass un-spliced"

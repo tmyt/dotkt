@@ -33,6 +33,10 @@ static partial class CapturedGenericInvocation
         {
             var generated = new List<IBirTypeDeclaration>();
             var liveResults = new Dictionary<BirGraphValue, LiveResultUse>(ReferenceEqualityComparer.Instance);
+            // A name is copied for display only, after the current type scope
+            // selects a borrowed binding. Synthetic result frames can borrow
+            // declarations in the surrounding scope as well as their own locals.
+            var displayNames = new Dictionary<BirLocalBinding, string>();
             BirGraphValue root = file;
             Walk(new BirGraphSlot(() => root, replacement => root = replacement), [], [], file.FileClass.OrDefault(), new());
             if (!ReferenceEquals(root, file)) throw new InvalidOperationException("Captured invocation replaced an owning file");
@@ -42,11 +46,30 @@ static partial class CapturedGenericInvocation
                 foreach (var type in generated) emittedLocalTypes.Add(type.Name.Value);
             }
 
+            void RememberName(BirLocalBinding binding, string name)
+            {
+                if (binding != null && name != null) displayNames[binding] = name;
+            }
+
+            void Declare(BirGraphValue node, Dictionary<BirLocalBinding, TypeNode> scope)
+            {
+                if (node is not BirVariable { Binding.HasValue: true, Type.HasValue: true } variable) return;
+                scope[variable.Binding.Value] = variable.Type.Value;
+                RememberName(variable.Binding.Value, VariableDisplayName(variable));
+            }
+
             void Walk(BirGraphSlot slot, BirTypeParameter[] ownerFrame, BirTypeParameter[] methodFrame,
                 string lexicalOwner, Dictionary<BirLocalBinding, TypeNode> incoming, TypeNode lexicalReturn = null, bool resultFrame = false)
             {
                 var node = slot.Value;
                 if (node == null || node is IBirExecutablePayload) return;
+                switch (node)
+                {
+                    case BirCatch c: RememberName(c.Binding.OrDefault(), c.Var.OrDefault()); break;
+                    case BirForArray f: RememberName(f.Binding.OrDefault(), f.Var.OrDefault()); break;
+                    case BirFor f: RememberName(f.Binding.OrDefault(), f.Var.OrDefault()); break;
+                    case BirForRange f: RememberName(f.Binding.OrDefault(), f.Var.OrDefault()); break;
+                }
                 liveResults.TryGetValue(node, out var resultUse);
                 if (ResultExpression(node, methodFrame, lexicalReturn, refs, finishFixedCalls, LocalConsumer, out var relay) is { } region)
                 {
@@ -70,7 +93,11 @@ static partial class CapturedGenericInvocation
                 {
                     scope = new(scope);
                     foreach (var parameter in parameters)
-                        if (parameter.Binding.HasValue && parameter.Type.HasValue) scope[parameter.Binding.Value] = parameter.Type.Value;
+                        if (parameter.Binding.HasValue && parameter.Type.HasValue)
+                        {
+                            scope[parameter.Binding.Value] = parameter.Type.Value;
+                            RememberName(parameter.Binding.Value, parameter.Name.OrDefault());
+                        }
                 }
                 if (!resultFrame && node is (BirFunctionDeclaration or BirConstructor or BirBlock or BirBranch or BirValueBlock or BirCatch or BirTry or BirFor or BirForArray or
                     BirForRange or BirWhile))
@@ -141,7 +168,8 @@ static partial class CapturedGenericInvocation
                         do name = "dotkt$consumeResult$" + _next++; while (methods.Any(m => m.Name.OrDefault() == name));
                         return name;
                     }
-                    live = LiveResultUse.Find(enclosing, lexicalOwner, ownerFrame, host?.Kind.OrDefault() == "struct", refs, scope, AllocateHelper, finishFixedCalls);
+                    live = LiveResultUse.Find(enclosing, lexicalOwner, ownerFrame, host?.Kind.OrDefault() == "struct",
+                        refs, scope, key => displayNames.GetValueOrDefault(key), AllocateHelper, finishFixedCalls);
                     if (live != null) liveResults.Add(live.Producer, live);
                 }
                 if (node is BirValueBlock block)
@@ -437,9 +465,6 @@ static partial class CapturedGenericInvocation
             return new(new(lexicalOwner, ownerFrame.Length == 0 ? null : Enumerable.Range(0, ownerFrame.Length)
                 .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray()), ownerFrame, thunk);
         }
-
-        static void Declare(BirGraphValue node, Dictionary<BirLocalBinding, TypeNode> scope)
-        { if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable) scope[variable.Binding.Value] = variable.Type.Value; }
 
         static Dictionary<BirLocalBinding, TypeNode> BodyScope(BirGraphValue owner, Dictionary<BirLocalBinding, TypeNode> outer)
         {

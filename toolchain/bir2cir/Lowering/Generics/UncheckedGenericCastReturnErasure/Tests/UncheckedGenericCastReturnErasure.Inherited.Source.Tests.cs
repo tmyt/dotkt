@@ -45,7 +45,7 @@ static partial class UncheckedGenericCastReturnErasure
         BirValueBlock Block(string name, TypeNode type, Func<IBirExpression> receiver,
             string result = "unit", bool deferred = true)
         {
-            var local = new BirVariable { Name = name, Type = type, Init = E(deferred
+            var local = new BirVariable { Name = name is null ? default : OptionalField<string>.Of(name), Type = type, Init = E(deferred
                 ? Read(type, receiver()) : new BirCast { Type = type, ReifiedTypeOperand = false, E = E(Null()) }) };
             var sink = new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("UncheckedUses")),
@@ -88,7 +88,7 @@ static partial class UncheckedGenericCastReturnErasure
         var caller = new BirFunctionDeclaration { Name = "use", Ret = unit,
             TypeParams = new[] { new BirTypeParameter { Name = "R" } },
             Params = new[] { methodSource },
-            Body = new IBirStatement[] { Statement(Block("methodValue", methodVariable, () => ReadSource(methodSource))) } };
+            Body = new IBirStatement[] { Statement(Block(null, methodVariable, () => ReadSource(methodSource))) } };
         var sinkDeclaration = new BirFunctionDeclaration { Name = "consume", Static = true, Ret = unit,
             TypeParams = new[] { new BirTypeParameter { Name = "V" } },
             Params = new[] { new BirParameter { Name = "value", Type = methodVariable } },

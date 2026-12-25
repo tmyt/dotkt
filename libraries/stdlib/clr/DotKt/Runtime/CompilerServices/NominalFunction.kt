@@ -38,14 +38,19 @@ private fun callableReflection(value: Any): Any? {
 }
 
 private class CallableReferenceRecord(
-    val view: CallableReflection<*>,
+    val invocation: Any,
+    val view: CallableReflection<*>?,
+    val suspending: Boolean,
     val selected: Any?,
     val signature: Array<StarProjectionType?>,
     val positions: IntArray,
     val bindings: Array<Any?>,
 ) {
-    val value: Any get() = if (view.suspending) view else view.invocation
-    val valueType: StarProjectionType get() = value.starProjectionRuntimeType()
+    val value: Any get() = if (suspending && view != null) view else invocation
+    // Nonreflective suspend adapters return the state machine directly.
+    // Its generated class is not part of the selected callable identity.
+    val valueType: StarProjectionType? get() =
+        if (suspending && view == null) null else value.starProjectionRuntimeType()
 
     private fun sameSelection(other: Any?): Boolean =
         if (selected is Array<*> && other is Array<*>) selected.contentEquals(other) else selected == other
@@ -72,6 +77,7 @@ private class CallableReferenceCache public constructor() {
 // weak even for a long-lived receiver (or a statically bound null): neither an
 // arbitrary applied declaration nor another bound operand becomes a GC root.
 private val callableReferences = FunctionViewTable<Any, CallableReferenceCache>()
+private val unboundSuspendAdapters = Any()
 
 private class CallableReflection<out R>(
     override val name: String,
@@ -90,7 +96,7 @@ internal fun kotlinSuspendInvocation(value: Any?): Any? =
     if (value is CallableReflection<*> && value.suspending) value.invocation else value
 
 private fun publishCallableReference(record: CallableReferenceRecord): Any {
-    val cell = callableReflections.cell(record.view.invocation)
+    val cell = callableReflections.cell(record.invocation)
     enterFunctionViews(cell)
     try {
         if (cell.record == null) cell.record = record
@@ -100,14 +106,15 @@ private fun publishCallableReference(record: CallableReferenceRecord): Any {
 
 @PublishedApi
 internal fun <R> kotlinCallableReference(
-    invocation: Any, name: String, arity: Int, suspending: Boolean, selected: Any?,
+    invocation: Any, name: String?, arity: Int, suspending: Boolean, selected: Any?,
     signature: Array<StarProjectionType?>, positions: IntArray, bindings: Array<Any?>,
 ): Any {
     val candidate = CallableReferenceRecord(
-        CallableReflection<R>(name, invocation, arity, suspending), selected, signature, positions, bindings,
+        invocation, name?.let { CallableReflection<R>(it, invocation, arity, suspending) }, suspending,
+        selected, signature, positions, bindings,
     )
     if (selected == null) return publishCallableReference(candidate)
-    val key = bindings.firstOrNull() ?: candidate.valueType
+    val key = bindings.firstOrNull() ?: candidate.valueType ?: unboundSuspendAdapters
     val cache = callableReferences.cell(key)
     enterFunctionViews(cache)
     try {

@@ -31,16 +31,26 @@ public readonly record struct IlEmitDiagnostic(IlEmitDiagnosticKind Kind, string
 
 public static partial class IlEmit
 {
-    /// <summary>Emit the supplied CIR in order, including synthetic files, without encoding or reading CIR files.</summary>
+    // Match the CLI's RuntimeFrameworkVersion: exact persisted function-pointer signatures need the patched encoder.
+    static readonly Version MinimumHostRuntimeVersion = new(10, 0, 12);
+
+    /// <summary>Emit the supplied CIR, including synthetic files, without encoding or reading CIR files.</summary>
     /// <remarks>
     /// This synchronous call borrows the list, graphs and option inputs without mutating or retaining them.
-    /// Keep them stable until the call returns. Output names are diagnostic labels, not paths or keys.
+    /// Keep them stable until the call returns. A shared file class is coalesced at its first occurrence,
+    /// appending declarations in input order; empty file classes stay independent.
+    /// Output names are diagnostic labels, not paths or keys. The host runtime must be .NET 10.0.12 or later.
     /// Calls may run concurrently if their output files are distinct and no call modifies another's inputs.
     /// Diagnostics are delivered synchronously to the optional callback; failures are thrown. File replacement
     /// is atomic per output, not across the set, so an earlier output can remain after a later failure.
     /// </remarks>
     public static void Emit(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> files, IlEmitOptions options)
-        => EmitCore(files, options, Emitter.BuildStdlibMode.App);
+    {
+        if (Environment.Version < MinimumHostRuntimeVersion)
+            throw new PlatformNotSupportedException(
+                $"Hosted ilemit requires .NET {MinimumHostRuntimeVersion} or later; the host is running .NET {Environment.Version}.");
+        EmitCore(files, options, Emitter.BuildStdlibMode.App);
+    }
 
     static void EmitCore(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> files, IlEmitOptions options,
         Emitter.BuildStdlibMode mode)

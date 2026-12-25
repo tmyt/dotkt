@@ -3264,9 +3264,12 @@ physical owner, overload, value-type capture conversion, and dispatch slot from 
 The adapter is not the reflective declaration. A genuine function reference exposes its Kotlin name through
 `KCallable.name`, including when first stored as an ordinary function value. Ordinary lambdas are not reflective.
 References with the same selected declaration, type application and bound receiver instance compare equal in a
-listener collection when there is no additional lexical capture. A second reference can therefore remove the
+listener collection when they have the same adaptation and there is no additional lexical capture.
+A reference adapted by Kotlin for default arguments, varargs, result discard or suspend conversion
+does not acquire a reflective view. A second reference with the same adaptation can nevertheless remove the
 first; the equivalent delegate also removes a handler registered with a CLR event. Different receiver instances
-remain distinct even if their own equality methods say otherwise. Sharing does not root the callable or its
+remain distinct even if their own equality methods say otherwise; separately boxed value-type receivers
+are distinct instances. Sharing does not root the callable or its
 receiver. For a suspend reference, starting a coroutine still uses the selected cold state machine.
 
 For `fun <T> invokeNullable(block: (T?) -> String)`, the function slot is `Func<object, object>` whatever
