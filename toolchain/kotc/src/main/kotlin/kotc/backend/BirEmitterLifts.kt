@@ -565,7 +565,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	val ret = birType(fn.returnType)
 	val captures = capturedVars(fn, includeThis = true)
 	val cname = "dotkt\$${synthScope}\$Sam${closureCounter++}"
-	val capPairs = captures.map { it to captureFieldName(it) }
+	val capPairs = uniqueCaptureNames(captures)
 	val freeTps = freeTypeParams(listOf(funIface) + capPairs.map { it.first.type } + fn.parameters.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
 	val tArgs = liftedTypeArguments(freeTps)
 	val captureOwner = TypeNode.Fqn(cname, tArgs)
@@ -2075,7 +2075,7 @@ internal fun BirEmitter.mutatedIn(node: IrElement): Set<IrValueDeclaration> {
 }
 
 /** A capture's field name: the enclosing `this` -> `__outer`, an outer local/param -> its own name. */
-internal fun BirEmitter.captureFieldName(d: IrValueDeclaration): String =
+private fun BirEmitter.captureFieldName(d: IrValueDeclaration): String =
 	if (d.name.asString() == "<this>") "__outer" else d.name.asString()
 
 /**
