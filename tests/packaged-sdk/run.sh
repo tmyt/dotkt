@@ -8,6 +8,7 @@
 # scenarios through `dotnet build`/`dotnet run` from that feed only:
 #   toolchain-assembly-identity — directly opens the three CLR executables shipped inside DotKt.Toolchain and
 #              requires their assembly, file, and informational versions to match DotKt.Versions.props.
+#   stdlib-assembly-identity — checks these versions and KotlinVersion metadata on both shipped stdlib DLLs.
 #   exe      — a plain `Sdk="DotKt.Sdk"` Exe under a punctuation/whitespace-containing path: build + RUN, assert
 #              stdout, and prove each >8191-byte compiler argument set travels through a packaged response file.
 #   diagnostics — reuse the restored exe and check the warning and error events emitted by MSBuild.
@@ -66,11 +67,10 @@ done
 # reference, the second library's PackageReference, and the MPP global.json all pin THIS version, so a
 # version skew between the props and the SDK's embedded DotKtVersion (the #131 class of bug) surfaces here as
 # a restore failure rather than a silent stale-toolchain pull.
-VER_PREFIX="$(grep -oP '<DotKtVersionPrefix>\K[^<]+' "$ROOT/packaging/DotKt.Versions.props")"
-VER_SUFFIX="$(grep -oP '<DotKtVersionSuffix>\K[^<]*' "$ROOT/packaging/DotKt.Versions.props")"
-VER="$VER_PREFIX${VER_SUFFIX:+-$VER_SUFFIX}"
-[[ -n "$VER" ]] || die "could not read DotKtVersionPrefix from packaging/DotKt.Versions.props"
-KOTLIN_VER="$(grep -oP '<DotKtKotlinVersion>\K[^<]+' "$ROOT/packaging/DotKt.Versions.props")"
+read_dotkt_release_versions
+VER="$DOTKT_RELEASE_CORE"
+[[ -n "$VER" ]] || die "could not evaluate DotKtVersionCore from packaging/DotKt.Versions.props"
+KOTLIN_VER="$DOTKT_KOTLIN_VERSION"
 [[ -n "$KOTLIN_VER" ]] || die "could not read DotKtKotlinVersion from packaging/DotKt.Versions.props"
 FEED="$ROOT/build/nuget-feed"
 
@@ -218,6 +218,8 @@ using System.Reflection.Metadata.Ecma335; using System.Reflection.PortableExecut
 //     -> exit 0 iff the assembly carries exactly one matching single-string custom attribute.
 // refcheck --assembly-identity <dll> <assemblyVersion> <fileVersion> <informationalVersion> [exactRefs]
 //     -> exit 0 iff all three release-identity surfaces match exactly.
+// refcheck --assembly-metadata <dll> <key> <value>
+//     -> exit 0 iff exactly one AssemblyMetadata entry declares the requested key and value.
 // The shape mode pins the ERASURE INVARIANT at the metadata level: a nullable-generic slot's physical type is
 // `System.Object` and its pre-erasure Kotlin shape travels in the carrier attribute. That is one assertion a
 // behavioral case cannot make — a slot can be physically wrong and still run when nothing crosses it.
@@ -234,7 +236,8 @@ class P {
         var tfm = a.Length > 0 && a[0] == "--tfm";
         var assemblyAttribute = a.Length > 0 && a[0] == "--assembly-attribute";
         var assemblyIdentity = a.Length > 0 && a[0] == "--assembly-identity";
-        if (shape || tfm || assemblyAttribute || assemblyIdentity) a = a.Skip(1).ToArray();
+        var assemblyMetadata = a.Length > 0 && a[0] == "--assembly-metadata";
+        if (shape || tfm || assemblyAttribute || assemblyIdentity || assemblyMetadata) a = a.Skip(1).ToArray();
         var dll = System.IO.Path.GetFullPath(a[0]);
         // The TPA list is the runtime host's resolved platform set. Non-platform dependencies are explicit; never
         // turn the input assembly's parent directory into an implicit reference universe.
@@ -249,6 +252,15 @@ class P {
         paths.Add(dll);
         using var mlc = new MetadataLoadContext(new PathAssemblyResolver(paths.Distinct()));
         var asm = mlc.LoadFromAssemblyPath(dll);
+        if (assemblyMetadata) {
+            var values = asm.GetCustomAttributesData().Where(x =>
+                x.AttributeType.FullName == "System.Reflection.AssemblyMetadataAttribute" &&
+                x.ConstructorArguments.Count == 2 && (x.ConstructorArguments[0].Value as string) == a[1])
+                .Select(x => x.ConstructorArguments[1].Value as string).ToArray();
+            if (values is [var value] && value == a[2]) return 0;
+            Console.Error.WriteLine($"refcheck: metadata for {a[1]}: [{string.Join(", ", values)}]; expected one value '{a[2]}'");
+            return 1;
+        }
         if (assemblyIdentity) {
             string AttributeValue(string typeName) => asm.GetCustomAttributesData()
                 .Where(x => x.AttributeType.FullName == typeName && x.ConstructorArguments.Count == 1)
@@ -372,7 +384,7 @@ case_toolchain_assembly_identity() {
 		-d "$d"; then
 		fail toolchain-assembly-identity "the three CLR tool assemblies are not present at their shipping paths"; return
 	fi
-	local numeric="$VER_PREFIX.0" informational="$VER+kotlin-$KOTLIN_VER" failures="" missing="" tool dll
+	local failures="" missing="" tool dll
 	for tool in bir2cir ilemit dll2klib; do
 		dll="$d/tools/$tool/$tool.dll"
 		if [[ ! -f "$dll" ]]; then
@@ -380,7 +392,7 @@ case_toolchain_assembly_identity() {
 			continue
 		fi
 		if ! dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
-			"$dll" "$numeric" "$numeric" "$informational" >"$d/$tool.log" 2>&1; then
+			"$dll" "$DOTKT_ASSEMBLY_VERSION" "$DOTKT_FILE_VERSION" "$DOTKT_INFORMATIONAL_VERSION" >"$d/$tool.log" 2>&1; then
 			failures+="$tool: $(cat "$d/$tool.log")"$'\n'
 		fi
 	done
@@ -389,6 +401,27 @@ case_toolchain_assembly_identity() {
 	fi
 	if [[ -z "$failures" ]]; then pass toolchain-assembly-identity
 	else fail toolchain-assembly-identity "shipped CLR tool release identity mismatch" "$failures"; fi
+}
+
+# Inspect each actual shipped .dll without trying to execute the reference image.
+case_stdlib_assembly_identity() {
+	local d="$WS/stdlib-assembly-identity" dll
+	mkdir -p "$d"
+	if ! have_refcheck; then
+		fail stdlib-assembly-identity "the metadata verdict cannot be taken — refcheck did not build"; return
+	fi
+	if ! unzip -jq "$FEED/DotKt.Toolchain.$VER.nupkg" 'tools/stdlib/DotKt.Private.Stdlib.dll' -d "$d" ||
+	   ! unzip -jq "$FEED/DotKt.Stdlib.$VER.nupkg" 'lib/net10.0/DotKt.Stdlib.dll' -d "$d"; then
+		fail stdlib-assembly-identity "stdlib assemblies are missing from their shipping paths"; return
+	fi
+	for dll in "$d/DotKt.Private.Stdlib.dll" "$d/DotKt.Stdlib.dll"; do
+		if ! { dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
+			"$dll" "$DOTKT_ASSEMBLY_VERSION" "$DOTKT_FILE_VERSION" "$DOTKT_INFORMATIONAL_VERSION" &&
+			dotnet "$REFCHECK/bin/refcheck.dll" --assembly-metadata "$dll" KotlinVersion "$KOTLIN_VER"; } >"$dll.log" 2>&1; then
+			fail stdlib-assembly-identity "$(basename "$dll") release identity mismatch" "$(cat "$dll.log")"; return
+		fi
+	done
+	pass stdlib-assembly-identity
 }
 
 # ---------------------------------------------------------------------------------------------------------
@@ -445,6 +478,7 @@ fun nullableFromCall(): CharSequence? = nextBuilder()
 enum class PackagedEntries(val score: Int) { VALUE(7) }
 inline fun <reified E : Enum<E>> packagedEntries(): kotlin.enums.EnumEntries<E> = kotlin.enums.enumEntries<E>()
 fun main() {
+    checkStdlibVersion()
     checkUnsignedPlatformOptIn()
     check(a.One().value() + b.Two().value() + c.Three().value() == "ABC")
     val entries = packagedEntries<PackagedEntries>()
@@ -464,6 +498,16 @@ fun main() {
     check(nullableFromCall().toString() == "once")
     check(producerCalls == 1)
     println("packaged exe ok: " + (2 + 3))
+}
+EOF
+	local kotlin_major kotlin_minor kotlin_patch
+	IFS=. read -r kotlin_major kotlin_minor kotlin_patch <<< "$KOTLIN_VER"
+	cat > "$d/StdlibVersion.kt" <<EOF
+fun checkStdlibVersion() {
+    val current = KotlinVersion.CURRENT
+    check(current.toString() == "$KOTLIN_VER") { "Unexpected KotlinVersion.CURRENT: \$current" }
+    check(current.isAtLeast($kotlin_major, $kotlin_minor, $kotlin_patch))
+    check(!current.isAtLeast($kotlin_major, $kotlin_minor, $((kotlin_patch + 1))))
 }
 EOF
 	cp "$ROOT/tests/packaged-sdk/fixtures/UnsignedOptIn.kt" "$d/UnsignedOptIn.kt"
@@ -1538,6 +1582,7 @@ case_portable_pdb() {
 }
 
 case_toolchain_assembly_identity
+case_stdlib_assembly_identity
 case_exe
 if bash "$ROOT/tests/packaged-sdk/net11/run.sh" "$NUGET_CONFIG" "$VER" "$WS/net11" >"$WS/net11.log" 2>&1; then
 	pass net11
