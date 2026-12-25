@@ -99,26 +99,33 @@ sealed partial class InlineExpansion
             throw new InvalidOperationException("Virtual lambda forwarding lost its selected capture across enclosing carriers");
 
         // The ref slot is created inside a capture operand; a nested method parameter is a different binding.
-        var address = new BirVariable { Name = "address" };
-        var load = new BirByRefLoad { Ptr = new BirLocal { Name = "address" }, Elem = integer };
-        var store = new BirByRefStore { Ptr = new BirLocal { Name = "address" }, Elem = integer, Value = load };
+        var refType = new TypeNode.ByRef(integer);
+        var address = new BirVariable { Name = "address", Type = refType };
+        var valueSlot = new BirVariable { Name = "valueSlot", Type = integer };
+        var load = new BirByRefLoad { Ptr = new BirLocal { Name = "address", Sty = refType }, Elem = integer };
+        var store = new BirByRefStore { Ptr = new BirByRefOf { Inner = new BirLocal { Name = "valueSlot", Sty = integer } },
+            Elem = integer, Value = load };
         var shadow = new BirLocal { Name = "address" };
         var helper = new BirLocalFunction { Decl = new BirFunctionDeclaration {
             Params = new[] { new BirParameter { Name = "address" } },
             Body = new IBirStatement[] { new BirReturn { Value = shadow } },
         } };
-        var operand = new BirValueBlock { Stmts = new IBirStatement[] { address, helper }, Result = store };
+        var operand = new BirValueBlock { Stmts = new IBirStatement[] { address, valueSlot, helper }, Result = store };
         PrefixLocalsJoint("site$", new BirNewSuspendLambda { CapValues = new IBirExpression[] { operand },
             Captures = new[] { new BirCaptureDescriptor { Name = "result", Type = integer } } });
         if (address.Name.Value != "site$address" || load.Ptr.Value is not BirLocal { Name.Value: "site$address" }
-            || store.Ptr.Value is not BirLocal { Name.Value: "site$address" } || shadow.Name.Value != "address")
+            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "site$valueSlot" } }
+            || shadow.Name.Value != "address")
             throw new InvalidOperationException("Local rebinding lost a capture operand, ref edge or helper parameter");
         engine.RewriteLocalRefs(store, new Dictionary<string, IBirExpression> {
-            ["site$address"] = new BirLocal { Name = "caller" }, ["caller"] = new BirLocal { Name = "other" },
+            ["site$address"] = new BirLocal { Name = "callerAddress", Sty = refType },
+            ["site$valueSlot"] = new BirLocal { Name = "callerValue", Sty = integer },
+            ["callerAddress"] = new BirLocal { Name = "otherAddress", Sty = refType },
+            ["callerValue"] = new BirLocal { Name = "otherValue", Sty = integer },
         });
-        if (load.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "caller" } }
-            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "caller" } })
-            throw new InvalidOperationException("Indirect load/store did not keep the selected caller's location");
+        if (load.Ptr.Value is not BirLocal { Name.Value: "callerAddress", Sty.Value: TypeNode.ByRef }
+            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "callerValue" } })
+            throw new InvalidOperationException("Indirect load/store confused a read of the selected ref slot with the address of a value");
 
         var scopedBody = SourceScopeBinding.InlineBody(new IBirStatement[] {
             new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = true } },

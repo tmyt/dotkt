@@ -258,7 +258,7 @@ class ConstrainedNullableBoundTests {
             var otherLive by byref(other.Location<MarkedStream<*>>(second))
             check(live === first && otherLive === second)
             otherLive = otherNext
-            NativeResultProbe.Replace<MarkedStream<*>>(byref(live), next)
+            run { NativeResultProbe.Replace<MarkedStream<*>>(byref(live), next) }
             position += 3
             check(count == 21)
             check(probe.Read(0) === next && other.Read(0) === otherNext)
