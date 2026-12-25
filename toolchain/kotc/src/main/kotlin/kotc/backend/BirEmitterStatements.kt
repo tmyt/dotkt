@@ -153,7 +153,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	is IrSetValue -> listOf(if (isRefCell(node.symbol.owner))
 		BirSetField(refType(node.symbol.owner), refBase(node.symbol.owner), "v", expr(node.value),
 			sourceFieldId = refStorageId(node.symbol.owner))
-	else BirSetLocal(captureLocalName[node.symbol.owner] ?: localSlotName(node.symbol.owner), expr(node.value)))
+	else BirSetLocal(captureLocalName(node.symbol.owner) ?: localSlotName(node.symbol.owner), expr(node.value)))
 	is IrSetField -> {
 		val ownerClass = node.symbol.owner.parent as? IrClass
 		val projectedOwner = ownerClass?.let(::importedTypeHead)

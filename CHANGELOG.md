@@ -23,6 +23,9 @@ Kotlin list indexing and substring bounds failures now produce an
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Callable references to local functions now retain outer values used by
+the target and its omitted default arguments (#2737).
+
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
 
