@@ -1495,7 +1495,8 @@ class V:
                     continue
                 if key == "defaultBir":
                     if (not f.endswith(".bir.json") or not isinstance(val, dict)
-                            or set(val) != {"index", "body"}
+                            or not {"index", "body"} <= set(val) <= {"index", "body", "declarationOwned"}
+                            or ("declarationOwned" in val and val["declarationOwned"] is not True)
                             or type(val.get("index")) is not int or val["index"] < 0
                             or not isinstance(val.get("body"), dict)):
                         self.err(f, p, "defaultBir must be a source default with an argument index and body")

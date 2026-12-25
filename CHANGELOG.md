@@ -6,7 +6,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 ## Unreleased
 
 Imported default arguments retain access to their producer's restricted
-singletons, companion members, and callable references (#2723).
+singletons, companion members, and callable references. Defaults composed
+of public calls and bound inputs preserve the caller's type projections (#2723).
 
 Callable references to private nested types now retain their enclosing
 class's access when adapted to functions (#2722).

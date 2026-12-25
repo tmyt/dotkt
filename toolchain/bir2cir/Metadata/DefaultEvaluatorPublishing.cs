@@ -163,7 +163,7 @@ static class DefaultEvaluatorPublishing
                     Name = name, Generated = true, GeneratedNameCanMove = true, Static = !instance, Vis = "public",
                     Params = inputs.Select(input => input.Slot with { Type = ReframeType(input.Slot.Type.Value) }).ToArray(),
                     Ret = ReframeType(result),
-                    Body = SignatureValueTypes.IsUnitOrVoid(result)
+                    Body = BirTypeLowering.IsKotlinUnitToken(result)
                         ? new IBirStatement[] { new BirExpressionStatement { Expr = value }, new BirReturn() }
                         : new IBirStatement[] { new BirReturn { Value = value } },
                 };

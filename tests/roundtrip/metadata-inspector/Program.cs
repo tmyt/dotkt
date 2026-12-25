@@ -2201,10 +2201,13 @@ static void VerifyOwnershipLayerBoundary(string birPath, string cirPath)
         if (node is JsonObject obj)
         {
             yield return obj;
-            // A source default is frozen into metadata, not emitted as part of this executable graph.
-            // Its lexical declarations are independent copies that a consuming default splice will materialize.
-            foreach (var child in obj.Where(pair => pair.Key != "defaultBir").Select(pair => pair.Value))
+            // A declaration-owned default emits its lexical declarations in the producer's evaluator.
+            // A splice payload emits them only in the consuming executable graph.
+            foreach (var (key, child) in obj)
+            {
+                if (key == "defaultBir" && child?["declarationOwned"]?.GetValue<bool>() != true) continue;
                 foreach (var nested in Objects(child)) yield return nested;
+            }
         }
         else if (node is JsonArray array)
             foreach (var child in array)
