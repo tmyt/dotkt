@@ -284,6 +284,7 @@ public static class Bir2Cir
                 InlineExpansion.SelfTestHygiene();
                 PostInlineValueLoweringTests.SelfTest();
                 LocalFunctionLowering.SourceSelfTest();
+                LocalCallableOwnershipTests.SelfTest();
                 ObjectSlotRename.SelfTest();
                 DefaultBirCarrier.SelfTest();
                 ExecutableBirCodec.SelfTest();
@@ -642,6 +643,7 @@ sealed class Pipeline
         // The local index retains source spans; only outgoing opaque DLL carriers
         // hide them. Later declaration/body walks do not descend into these bytes;
         // the explicit opaque-carrier binder still owns classifier binding.
+        foreach (var source in captured) LocalCallableOwnership.AnchorShared(source);
         InlineBirStash.Reset();
         InlineBirStash.Stash(captured);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);

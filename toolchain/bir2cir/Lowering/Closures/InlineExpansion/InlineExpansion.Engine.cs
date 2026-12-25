@@ -54,6 +54,7 @@ sealed partial class InlineExpansion
         Frame = frame;
         try
         {
+            var firstHelper = Pass.PendingHelpers.Count;
             node.VisitChildSlots(slot => {
                 var childFrame = frame;
                 if (node is IBirTypeDeclaration owner)
@@ -86,15 +87,37 @@ sealed partial class InlineExpansion
             });
             Frame = frame;
             if (node is BirNewArrayInit array && array.Init.OrDefault() is BirInlineLambda literal)
-                occurrence.Replace(ExpandArray(array.Elem.Value, array.Size.Value, literal));
+            {
+                var shared = RetainNewlySharedCallables();
+                ReplaceExpanded(shared, ExpandArray(array.Elem.Value, array.Size.Value, literal));
+            }
             else if (node is BirNew creation && creation.Args.OrDefault() is [var size, BirInlineLambda initializer]
                 && ArrayConstructionLowering.ArrayElementOf(creation.Type.OrDefault()) is { } element)
-                occurrence.Replace(ExpandArray(element, size, initializer));
+            {
+                var shared = RetainNewlySharedCallables();
+                ReplaceExpanded(shared, ExpandArray(element, size, initializer));
+            }
             else if (node is BirCallInline { Pc.IsPresent: true } call)
             {
-                var replacement = ExpandInline(call);
-                occurrence.Replace((BirGraphValue)replacement);
+                var shared = RetainNewlySharedCallables();
+                ReplaceExpanded(shared, ExpandInline(call));
                 Visit(occurrence, frame with { Depth = frame.Depth + 1 });
+            }
+
+            BirValueBlock RetainNewlySharedCallables() =>
+                // Child expansion can detach helpers selected by this literal
+                // before its owner decides whether to clone or discard it.
+                Pass.PendingHelpers.Count == firstHelper ? null
+                    : LocalCallableOwnership.AnchorShared(node, Pass.PendingHelpers, firstHelper) as BirValueBlock;
+
+            void ReplaceExpanded(BirValueBlock shared, IBirExpression replacement)
+            {
+                if (shared == null) occurrence.Replace((BirGraphValue)replacement);
+                else
+                {
+                    shared.Result = OptionalField<IBirExpression>.Of(replacement);
+                    occurrence.Replace(shared);
+                }
             }
         }
         finally { Frame = previous; }
@@ -164,7 +187,7 @@ sealed partial class InlineExpansion
         var body = SourceScopeBinding.InlineBody(payload.Body.Value);
         if (!selected.SameModule)
         {
-            if (RehoistPayloadDelegates(payload, body) is { } error) Fail(error);
+            if (RehoistPayloadDelegates(payload, ref body) is { } error) Fail(error);
         }
         else LexicalDeclarationIds.Freshen(body);
         var extension = payload.Recv.OrDefault() == "extensionParam";

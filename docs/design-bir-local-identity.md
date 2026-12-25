@@ -67,6 +67,12 @@ to hide duplicate emission. Local functions keep their own call/reference
 identity; if the function itself is cloned, relink recursion and references as
 a group, independently of the captured locations.
 
+Before duplicating or dropping an inline literal, keep any local callable
+selected from outside that literal in the closest retained executable region.
+Move the selected declaration and its needed local callable dependencies, not
+any initializer or call. An executable payload and its carried lifts form one
+graph for this decision.
+
 ## Inventory and cutover order
 
 This is an order for changing the boundaries, not an invitation to ship a
