@@ -56,6 +56,7 @@ static partial class DeclarationSelectionCustody
         {
             var copy = (BirClassDefinition)definition.DeepClone();
             var empty = System.Collections.Immutable.ImmutableDictionary<string, string>.Empty;
+            var targets = new Dictionary<string, string>(StringComparer.Ordinal);
             int next = 0;
             foreach (var method in copy.Methods.OrEmpty()) Visit(method, empty);
             return copy;
@@ -65,8 +66,13 @@ static partial class DeclarationSelectionCustody
                 if (node == null || node is IBirExecutablePayload) return;
                 if (node is IBirTypeDeclaration or BirClosureDefinition) scope = empty;
                 string Read(string name) => scope.GetValueOrDefault(name) ?? "free:" + name;
+                string Target(string label) => targets[label] = "loop:" + next++;
                 switch (node)
                 {
+                    case BirForIn { Label.HasValue: true } loop: loop.Label = Target(loop.Label.Value); break;
+                    case BirForArray { Label.HasValue: true } loop: loop.Label = Target(loop.Label.Value); break;
+                    case BirBreak { Label.HasValue: true } jump when targets.TryGetValue(jump.Label.Value, out var id): jump.Label = id; break;
+                    case BirContinue { Label.HasValue: true } jump when targets.TryGetValue(jump.Label.Value, out var id): jump.Label = id; break;
                     case BirLocal { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                     case BirSetLocal { Name.HasValue: true } n: n.Name = Read(n.Name.Value); break;
                     case BirByRefLoad { Local.HasValue: true } n: n.Local = Read(n.Local.Value); break;
@@ -75,9 +81,17 @@ static partial class DeclarationSelectionCustody
                     case BirCaptureDescriptor { Name.HasValue: true } n when !n.Outer.OrDefault(): n.Name = Read(n.Name.Value); break;
                 }
 
-                // Captures, initializers and loop inputs see the enclosing
-                // scope. Only the statement region introduces its binders.
-                node.VisitSourceChildren(child => Visit(child.Value, scope), region => {
+                // The cursor is in scope after its initializer, including in
+                // hasNext and next. Only the body binds the element.
+                node.VisitSourceChildren(child => {
+                    Visit(child.Value, scope);
+                    if (node is BirForIn && child.Value is BirVariable cursor)
+                    {
+                        var slot = "slot:" + next++;
+                        scope = scope.SetItem(cursor.Name.Value, slot);
+                        cursor.Name = slot;
+                    }
+                }, region => {
                     var current = scope;
                     string Bind(string name)
                     {

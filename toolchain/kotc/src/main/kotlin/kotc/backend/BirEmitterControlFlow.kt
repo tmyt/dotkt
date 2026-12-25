@@ -170,19 +170,28 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 	if (iterVar == null || bodyBlock == null || loopVar == null) return null
 	val source = (iterVar.initializer as? IrCall)?.let { dispatchReceiver(it) ?: extensionReceiver(it) } ?: return null
 	val next = loopVar.initializer ?: return null
-	fun body() = sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } }
+	val target = "dotkt\$loop\$${cfgFresh()}"
+	fun body(): List<BirStatement> {
+		val previous = structuredTargets.put(whileLoop, target)
+		try {
+			return sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } } + hiddenSourcePoint
+		} finally {
+			if (previous == null) structuredTargets.remove(whileLoop) else structuredTargets[whileLoop] = previous
+		}
+	}
 	if (isArrayType(source.type))
-		return BirForArray(whileLoop.label, localSlotName(loopVar), expr(source), body())
+		return BirForArray(target, localSlotName(loopVar), expr(source), body())
 
 	// The selected iterator initializer owns the only occurrence of the source.
 	// Keep the resolved protocol, not a second CFG containing the same declarations.
-	val iterator = BirVariable(name = localSlotName(iterVar), type = birType(iterVar.type),
-		init = BirField.Value(coerceValue(iterVar.initializer!!, iterVar.type)))
+	// Rendering an anonymous receiver registers its captured type parameters.
+	val init = coerceValue(iterVar.initializer!!, iterVar.type)
+	val iterator = BirVariable(name = localSlotName(iterVar), type = birType(iterVar.type), init = BirField.Value(init))
 	val condition = expr(whileLoop.condition)
 	val hasNext = sourcePoint(whileLoop.condition)?.let {
 		sourceValueBlock(listOf(it), condition, type = birType(whileLoop.condition.type))
 	} ?: condition
-	return BirForIn(whileLoop.label, birType(source.type), iterator, hasNext,
+	return BirForIn(target, birType(source.type), iterator, hasNext,
 		coerceValue(next, loopVar.type), birType(loopVar.type), localSlotName(loopVar), body())
 }
 

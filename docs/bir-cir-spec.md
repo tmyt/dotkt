@@ -604,7 +604,9 @@ declaring type of an inherited iterator. The cursor is in scope for the
 protocol; the element is bound only after `next` and is in scope for the body.
 bir2cir may consume the direct receiver for a proven range or native loop.
 Otherwise it runs the selected protocol. There is no second executable copy
-of the source or body for an alternative lowering.
+of the source or body for an alternative lowering. Structured loop labels
+identify the selected IR loop even for unlabelled transfers. A splice freshens
+the targets it owns and leaves transfers to the caller's loops intact.
 
 ### Literal values
 
