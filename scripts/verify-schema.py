@@ -1211,7 +1211,6 @@ class V:
                     if not isinstance(captures, list):
                         self.err(f, path, "newSuspendLambda.captures must be an array")
                     else:
-                        capture_names = []
                         capture_bindings = []
                         outer_count = 0
                         for i, capture in enumerate(captures):
@@ -1221,8 +1220,6 @@ class V:
                             name = capture.get("name")
                             if not isinstance(name, str) or not name:
                                 self.err(f, path + f"/captures[{i}]", "suspend-lambda capture must carry a non-empty name")
-                            else:
-                                capture_names.append(name)
                             capture_type = capture.get("type")
                             if not isinstance(capture_type, dict) or not isinstance(capture_type.get("t"), str):
                                 self.err(f, path + f"/captures[{i}]", "suspend-lambda capture must carry a structured type")
@@ -1237,8 +1234,6 @@ class V:
                                 self.err(f, path + f"/captures[{i}]/binding", "suspend capture requires an owned local binding")
                             else:
                                 capture_bindings.append(capture["binding"])
-                        if len(capture_names) != len(set(capture_names)):
-                            self.err(f, path, "newSuspendLambda capture names must be unique")
                         if isinstance(ps, list):
                             bindings = capture_bindings + [p["binding"] for p in ps
                                 if isinstance(p, dict) and ordinal(p.get("binding"))]
