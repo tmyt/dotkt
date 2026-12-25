@@ -9,9 +9,9 @@ static partial class ForeignStarProjectionBinding
         if (node is not BirCallStatic call) return null;
         if (call.Args.OrDefault() is [_, BirClassReference, ..] && sourceHelpers?.SelectedCollectionSlot(call) is { } slot)
         {
-            if (slot.IsRead)
+            if (slot.HasFamily)
             {
-                if (ExactMutableViewDispatch.TryRead(call, refs, slot, out var read)) return read;
+                if (ExactMutableViewDispatch.TryFamilyOperation(call, refs, slot, out var operation)) return operation;
             }
             else if (ExactMutableViewDispatch.TryListMutation(call, refs, slot, out var mutation)) return mutation;
         }

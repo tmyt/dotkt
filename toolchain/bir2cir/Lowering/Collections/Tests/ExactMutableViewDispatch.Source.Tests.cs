@@ -28,7 +28,7 @@ static partial class ExactMutableViewDispatch
                 new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(family) } };
             if (read.HasIndex) args.Add(index);
             var call = new BirCallStatic { Args = args.ToArray(), Ret = read == ProjectedCollectionSlot.Empty ? Bool : integer };
-            Require(TryRead(call, refs, read, out var lowered) && lowered is BirValueBlock block
+            Require(TryFamilyOperation(call, refs, read, out var lowered) && lowered is BirValueBlock block
                 && block.Stmts.Value[0] is BirVariable recv && ReferenceEquals(recv.Init.Value, source)
                 && (!read.HasIndex || block.Stmts.Value[1] is BirVariable i && ReferenceEquals(i.Init.Value, index))
                 && block.Result.Value is BirConditional { Then.Value: BirCast cast }

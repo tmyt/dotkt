@@ -11,6 +11,10 @@
 package kotlin.collections
 
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
+import DotKt.Runtime.CompilerServices.mutationSelection
+import DotKt.Runtime.CompilerServices.mutationToken
+import DotKt.Runtime.CompilerServices.mutableParent
+import DotKt.Runtime.CompilerServices.removeFromView
 import DotKt.Runtime.CompilerServices.KotlinIteratorValueSlot
 import DotKt.Runtime.CompilerServices.KotlinListIteratorValueSlot
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionAddSlot
@@ -116,6 +120,16 @@ internal fun <P, T> viewContainsAll(source: Any, preferredView: Any?, family: In
         if (!queryContains<P>(source, preferredView, family, iterator.next(), exact)) return false
     } while (iterator.hasNext())
     return true
+}
+
+public fun <T> clrProjectedViewRemove(source: Any, preferredView: Any?, family: Int, element: Any?): Boolean =
+    viewRemove<Any?>(source, preferredView, family, element, null)
+
+@PublishedApi
+internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
+    val exact = mutationToken<P>(source, preferredView, family, physical)
+    val parent = if (exact == null) mutableParent(mutationSelection(source, preferredView, family).view!!) else null
+    return removeFromView<P>(source, parent, element, exact)
 }
 
 public fun <T> clrProjectedViewGet(source: Any, preferredView: Any?, family: Int, index: Int): T =

@@ -19,25 +19,26 @@ internal sealed record ProjectedCollectionSlot(string Helper, string Native, str
     internal static readonly ProjectedCollectionSlot ContainsAll = new("clrProjectedViewContainsAll", null, "viewContainsAll", null);
     internal static readonly ProjectedCollectionSlot IndexOf = new("clrProjectedViewIndexOf", null, "viewFindIndex", null);
     internal static readonly ProjectedCollectionSlot LastIndexOf = new("clrProjectedViewLastIndexOf", null, "viewFindIndex", null);
+    internal static readonly ProjectedCollectionSlot Remove = new("clrProjectedViewRemove", null, "viewRemove", null);
     internal static readonly ProjectedCollectionSlot Append = new("clrProjectedListAdd", "Add", "get_Count", KotlinCollectionSlotSynthesis.CollectionAddSlot);
     internal static readonly ProjectedCollectionSlot Insert = new("clrProjectedListAddAt", "Insert", null, null);
     internal static readonly ProjectedCollectionSlot Set = new("clrProjectedListSet", "set_Item", "get_Item", KotlinCollectionSlotSynthesis.ListSetSlot);
     internal static readonly ProjectedCollectionSlot RemoveAt = new("clrProjectedListRemoveAt", "RemoveAt", "get_Item", KotlinCollectionSlotSynthesis.ListRemoveAtSlot);
     internal static readonly ProjectedCollectionSlot[] All = [Count, Get, Empty, Iterator, Contains, ContainsAll, IndexOf, LastIndexOf,
-        Append, Insert, Set, RemoveAt];
+        Remove, Append, Insert, Set, RemoveAt];
 
     internal string Owner => this == Count ? "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" : "kotlin.collections.ClrCollectionDefaultsKt";
     internal int Arity => this == Count ? 0 : 1;
-    internal bool IsSearch => this == Contains || this == ContainsAll || this == IndexOf || this == LastIndexOf;
-    internal bool IsRead => this == Count || this == Get || this == Empty || this == Iterator || IsSearch;
+    internal bool IsElementQuery => this == Remove || this == Contains || this == ContainsAll || this == IndexOf || this == LastIndexOf;
+    internal bool HasFamily => this == Count || this == Get || this == Empty || this == Iterator || IsElementQuery;
     internal bool HasIndex => this == Get || this == Insert || this == Set || this == RemoveAt;
     internal bool HasElement => this == Append || this == Insert || this == Set;
 
     internal TypeNode[] Signature()
     {
         var parameters = new List<TypeNode> { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn(this == Count ? "object" : "kotlin.Any")) };
-        if (IsRead) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
-        if (IsSearch) parameters.Add(this == ContainsAll
+        if (HasFamily) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
+        if (IsElementQuery) parameters.Add(this == ContainsAll
             ? new TypeNode.Fqn("kotlin.collections.Collection", [new TypeNode.Tv("method", 0)])
             : new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")));
         if (HasIndex) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
@@ -222,7 +223,7 @@ static partial class MemberCallSubstitution
         };
         // List and Collection views count their mutable parent even when Kotlin inherits the
         // declaration from read-only Collection. The nominal MutableSet ABI has its own Count path.
-        if (family < 0 || family >= 4 && member is not ("contains" or "containsAll" or "isEmpty")
+        if (family < 0 || family >= 4 && member is not ("contains" or "containsAll" or "isEmpty" or "remove")
             && !(family is 5 or 6 && member == "size"))
             return null;
         var slot = (member, count) switch {
@@ -230,6 +231,7 @@ static partial class MemberCallSubstitution
             ("isEmpty", 0) when family != 2 => ProjectedCollectionSlot.Empty,
             ("get", 1) when family == 3 => ProjectedCollectionSlot.Get,
             ("iterator", 0) => ProjectedCollectionSlot.Iterator,
+            ("remove", 1) when family >= 4 => ProjectedCollectionSlot.Remove,
             ("contains", 1) when family != 2 => ProjectedCollectionSlot.Contains,
             ("containsAll", 1) when family != 2 => ProjectedCollectionSlot.ContainsAll,
             ("indexOf", 1) when family == 3 => ProjectedCollectionSlot.IndexOf,

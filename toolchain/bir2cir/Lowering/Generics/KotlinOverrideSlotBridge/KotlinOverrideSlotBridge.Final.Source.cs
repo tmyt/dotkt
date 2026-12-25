@@ -186,7 +186,7 @@ static partial class KotlinOverrideSlotBridge
                 inherited.Add(context.Views.Method(selected.Method), selected);
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
-        var bridges = new Dictionary<ForwarderKey, BirFunctionDeclaration>();
+        var bridges = new Dictionary<(ForwarderKey Target, bool RejectNullQuery), BirFunctionDeclaration>();
         var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
         var carrier = context.CarrierOf(definition);
         Def declaredFaces = null;
@@ -283,8 +283,28 @@ static partial class KotlinOverrideSlotBridge
             // Kotlin owner spelling differs from the selected constructed CLR declaring type.
             var faces = slot.IsInterface && slot.Referenced && carrier != null
                 && slot.DescriptorSpec.Name != carrier && BaseHas(slot.DescriptorSpec) ? Authored() : definition;
+            // ICollection<T>.Remove accepts a query, including null for CLR reference T.
+            // A Kotlin non-null implementation has a stricter domain. Check at the
+            // interface entry, without bypassing a derived reimplementation of Remove.
+            bool NonNullQueryDomain()
+            {
+                var parameter = implementation.Parameters[0];
+                if (parameter.NullableAnnotations is [2, ..]) return false;
+                var declared = selectedBody?.SelectionParameters[0] ?? parameter.KotlinType ?? parameter.Type;
+                if (declared is TypeNode.Tv variable)
+                    declared = ErasedElementValues.ErasedBound(variable, null, OwnerBounds(owner),
+                        type => type is TypeNode.Fqn named && (named.DeclarationAssembly == null && defs.TryGetValue(named.Name, out var local)
+                            ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames, isValue);
+                return declared is TypeNode.Fqn classifier ? classifier.Name != "object" && !isValue(classifier) : declared is TypeNode.Array or TypeNode.Fn;
+            }
+            var rejectNullQuery = slot.IsInterface && slot.Parameters.Length == 1
+                && (slot.Referenced
+                    ? slot.SelectedReferenceOverride is { Owner: TypeNode.Fqn { Name: "kotlin.collections.MutableCollection" },
+                        Member: "remove", Kind: "method", DeclarationId: not null }
+                    : slot.SemanticSpec.Name == "kotlin.collections.MutableCollection" && slot.IdentityName == "remove")
+                && NonNullQueryDomain();
             var reimplements = slot.IsInterface && definition.Kind == "class"
-                && (ReachesFromDeclaredInterface(faces, slot.SemanticSpec, defs, refs)
+                && (rejectNullQuery && selectedBody == null || ReachesFromDeclaredInterface(faces, slot.SemanticSpec, defs, refs)
                     || slot.Referenced && ReachesFromDeclaredPhysicalInterface(faces, slot.DescriptorSpec,
                         defs, refs, isValue, context.LocalNames));
             var inheritedDefault = slot.IsInterface && definition.Kind == "class" && !reimplements
@@ -355,7 +375,7 @@ static partial class KotlinOverrideSlotBridge
             if (fit == null) return;
             ApplyDeclarationEdits(implementation, ownArguments, slot.Parameters, slot.Return, fit,
                 Phase.PhysicalBridges, isValue, context.Annotation, slot.DeclaredReturn);
-            var needsSignature = fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
+            var needsSignature = rejectNullQuery || fit.Parameters.Contains(Fit.Bridge) || fit.Return == Fit.Bridge;
             if (!needsSignature && selectedBody is { IsDefault: false, MethodDefinition: not null } && reimplements
                 && slot.Referenced && definition.Base is {} parent
                 && (parent.DeclarationAssembly != null || !defs.ContainsKey(parent.Name))
@@ -436,7 +456,8 @@ static partial class KotlinOverrideSlotBridge
                 ? context.Physical(type) : BirTypeLowering.CanonicalPhysicalSlotType(type));
             var bridgeKey = slot.Forwarder(PhysicalKey, definition.Kind == "interface",
                 nativeMethodFrame == null ? null : MethodTypeParameterShapeKey(nativeMethodFrame, [], refs.WitnessConstraintKey));
-            if (!bridges.TryGetValue(bridgeKey,out var bridge))
+            var forwarding = (bridgeKey, rejectNullQuery);
+            if (!bridges.TryGetValue(forwarding,out var bridge))
             {
                 var name = $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}";
                 bridge = selectedBody == null
@@ -444,6 +465,15 @@ static partial class KotlinOverrideSlotBridge
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration))
                     : BuildBridgeSource(declaration,selectedBody,slot.Signature ?? slot.Parameters,slot.Return,name,isValue,refs,
                         unitValueReturn:slot.UnitValueReturn,physicalImplementation:true,nativeCursor:context.CursorDemand(declaration));
+                if (rejectNullQuery)
+                {
+                    var guard = new BirBranch {
+                        Cond = new BirBinaryOperation { Op = "===", Lhs = Local(bridge.Params.Value[0].Name.Value),
+                            Rhs = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), Value = new BirLiteral.NullLiteral() } },
+                        Body = new IBirStatement[] { Result(Flag(false)) }
+                    };
+                    bridge.Body = bridge.Body.Value.Prepend<IBirStatement>(new BirIf { Branches = new[] { guard } }).ToArray();
+                }
                 // The MethodImpl body implements the selected CLR slot, not
                 // the source snapshot of the method it forwards to. In
                 // particular, that snapshot precedes ref-like admission.
@@ -454,7 +484,7 @@ static partial class KotlinOverrideSlotBridge
                     RoundtripMetadata.AddSourceMethodIdentity(bridge,slot.IdentityName,implementation.DeclarationId);
                     if (definition.Kind == "interface" && implementation.DeclarationId is {} id) context.ExactSources[bridge] = id;
                 }
-                bridges[bridgeKey] = bridge;
+                bridges[forwarding] = bridge;
                 context.Append(declaration,bridge);
                 if (slot.PropertyAccessor != null)
                 {

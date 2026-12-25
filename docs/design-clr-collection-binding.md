@@ -100,6 +100,24 @@ Authored Kotlin `MutableCollection.add` results use a dedicated Boolean-returnin
 and projected calls. It does not share the bulk-mutation capability: an unrelated override must not acquire a new
 implementation obligation. Only native void `Add` needs before/after Count emulation.
 
+`MutableCollection.remove` accepts a Kotlin query, not an arbitrary CLR
+argument conversion. The selected `ICollection<T>.Remove` already returns
+the Boolean result, including for CLR reimplementations. A query checks the
+closed Collection parent of the selected List or Set, including nullability
+of the physical value type. An incompatible value misses before any write;
+neither reflection's primitive widening nor its null-to-default conversion
+is a valid match. A compatible call returns the selected implementation's
+Boolean and propagates its exceptions. When a Kotlin override takes a non-null
+reference, its CLR interface entry rejects a null query before entering the
+ordinary method. This applies also to overrides of an inherited implementation.
+Use the selected Kotlin parameter and its bound, not the physical erased
+parameter: an inherited nullable implementation must receive null. A forwarding
+body that checks the query domain cannot serve a slot without that check.
+The method's own non-null precondition and CLR interface dispatch are unchanged.
+An explicitly supplied invariant `ICollection<T>` is already the operation's
+contract, even for a dictionary's pair surface. This does not turn storage
+interfaces into Kotlin collection classifiers or candidates for a List or Set.
+
 Projected native mutable List append uses the same selected `IList<T>` family as indexed insertion. Its native `Add` and
 before/after `Count` come from that List's own `ICollection<T>` parent, not from unrelated collection faces on the
 receiver. An exact source preference wins when implemented; otherwise genuine ambiguity remains an error. A raw

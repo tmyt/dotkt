@@ -131,7 +131,68 @@ private fun <T> erasedCollectionQueryConsumer(values: Collection<T>, consume: (T
     return deferred()
 }
 
+private class ErasedBoundedRemoval<E : ErasedQueryBound> : MutableCollection<E> by mutableListOf() {
+    var calls = 0
+    override fun remove(element: E): Boolean { calls++; return element is ErasedQueryItem }
+}
+
+private open class ErasedRemovalBase<T> {
+    fun remove(element: T): Boolean = element == null
+}
+
+private class ErasedNullableRemoval : ErasedRemovalBase<Int?>(), MutableCollection<Int?> {
+    override val size get() = 0
+    override fun add(element: Int?) = false
+    override fun addAll(elements: Collection<Int?>) = false
+    override fun clear() {}
+    override fun iterator() = mutableListOf<Int?>().iterator()
+    override fun contains(element: Int?) = false
+    override fun containsAll(elements: Collection<Int?>) = false
+    override fun isEmpty() = true
+    override fun removeAll(elements: Collection<Int?>) = false
+    override fun retainAll(elements: Collection<Int?>) = false
+}
+
+private class ErasedCheckedRemoval : MutableCollection<String> by mutableListOf() {
+    var calls = 0
+    val failure = IllegalArgumentException("authored")
+    override fun remove(element: String): Boolean {
+        calls++
+        if (element == "throw") throw failure
+        return element == "accept"
+    }
+}
+
 class ErasedCollectionQueryTests {
+    @TestAttribute
+    fun removeRejectsIncompatibleQueriesBeforeInvokingTheSelectedSlot() {
+        val values = mutableListOf(0, 1, 2)
+        check(!values.remove("x" as Any?) && !values.remove(null as Any?))
+        check(!values.remove(1.toByte() as Any?) && values.remove(2 as Any?))
+        check(values == listOf(0, 1))
+        val nullable = mutableListOf<Int?>(null, 1)
+        check(nullable.remove(null as Any?) && nullable.single() == 1)
+        val inherited: MutableCollection<Int?> = ErasedNullableRemoval()
+        check(inherited.remove(null as Any?))
+        val checked = ErasedBoundedRemoval<ErasedQueryBound>()
+        val bounded: MutableCollection<ErasedQueryBound> = checked
+        check(!bounded.remove(null as Any?) && bounded.remove(ErasedQueryItem()) && checked.calls == 1)
+        val map = mutableMapOf(1 to "one")
+        check(!map.keys.remove("1" as Any?) && !map.values.remove(1 as Any?))
+        check(!map.entries.remove(null as Any?) && !map.entries.remove("x" as Any?))
+        check(map.entries.remove(map.entries.first() as Any?) && map.isEmpty())
+        val custom = ErasedCheckedRemoval()
+        val surface: MutableCollection<String> = custom
+        check(!surface.remove(null as Any?) && !surface.remove(1 as Any?) && custom.calls == 0)
+        check(surface.remove("accept" as Any?) && custom.calls == 1)
+        try {
+            surface.remove("throw" as Any?)
+            error("expected failure")
+        } catch (actual: IllegalArgumentException) {
+            check(actual === custom.failure && custom.calls == 2)
+        }
+    }
+
     @TestAttribute
     fun genericQueryValuesRemainErasedUntilAnActualTypedConsumer() {
         val integers = ErasedCollectionQuerySet(listOf(1))
