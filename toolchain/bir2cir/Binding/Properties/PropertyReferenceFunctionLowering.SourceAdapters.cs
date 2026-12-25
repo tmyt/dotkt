@@ -96,7 +96,9 @@ static partial class PropertyReferenceFunctionLowering
                 }, field) },
             };
             var adapter = new BirClassDefinition {
-                Name = name, SemanticOwner = owner, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,
+                // The adapter needs lexical access but has its own dense parameters,
+                // not a captured prefix of the enclosing generic declaration.
+                Name = name, NestedIn = owner, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,
                 Interfaces = Array.Empty<TypeNode>(), Fields = new[] { field }, Ctors = new[] { ctor }, Methods = new[] { invoke },
                 ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
             };
