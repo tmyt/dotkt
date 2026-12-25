@@ -182,6 +182,10 @@ static partial class InheritedMemberOwnerBinding
         TypeNode.Fqn f when f.Args is not null => f with { Args = f.Args.Select(a => SubstOwnerTvs(a, args)).ToArray() },
         TypeNode.Nullable n => SubstOwnerTvs(n.Of, args) switch {
             TypeNode.Nullable nullable => nullable,
+            // A captured argument denotes the projection that introduced it,
+            // not a concrete type to which the occurrence can add nullability.
+            TypeNode.Star star => star,
+            TypeNode.Projection projected => projected,
             var inner => new TypeNode.Nullable(inner),
         },
         TypeNode.Projection p => p with { Of = SubstOwnerTvs(p.Of, args) },
