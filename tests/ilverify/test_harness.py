@@ -13,8 +13,8 @@ STACK = "StackBufferTests::stackAllocationAndSpanInterop()"
 BYREF = "ByRefParameterTests::byrefOfAStackSlotEvaluatesItsIndexOnce()"
 OPERANDS = ("StackBufferTestsKt::stackOperandsOrdinary([S.P.CoreLib]System.Nullable`1<int32>)",
             "StackBufferTestsKt+StackBufferTestsKt_stackOperandsSuspend$sm::invokeSuspend(object)")
-SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:66([S.P.CoreLib]System.Span`1<int32>)"
-SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure190::invoke()"
+SPAN_INPUT = "NominalFunctionDelegateTests::dotkt:lambda:70([S.P.CoreLib]System.Span`1<int32>)"
+SPAN_HEAP = "NominalFunctionDelegateTests+dotkt$NominalFunctionDelegateTestsKt$Closure202::invoke()"
 SPAN_RETURNS = (SPAN_INPUT, SPAN_HEAP, "NominalFunctionDelegateTests::heapView(int32[])")
 
 

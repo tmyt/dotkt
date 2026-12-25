@@ -10,7 +10,8 @@ Hosts that use `Bir2Cir.Lower` directly should reference the shared assembly (#2
 
 Function references expose their Kotlin declaration name through `KCallable.name`.
 Recreating a reference to the same target and receiver can remove it from a
-listener list or unsubscribe it from a CLR event (#2711, #2727).
+listener list or unsubscribe it from a CLR event, including references with the
+same Kotlin argument or return adaptation (#2711, #2727).
 
 Imported default arguments retain access to their producer's restricted
 singletons, companion members, and callable references. Defaults composed

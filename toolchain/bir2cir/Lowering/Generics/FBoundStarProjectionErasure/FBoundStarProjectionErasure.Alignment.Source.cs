@@ -71,7 +71,7 @@ static partial class FBoundStarProjectionErasure
                 foreach (var statement in region.Statements)
                 {
                     Walk((BirGraphValue)statement, inner, returnType);
-                    if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
+                    if (statement is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable)
                         inner[variable.Binding.Value] = variable.Type.Value;
                 }
                 // Each statement region has its own child scope. In particular a

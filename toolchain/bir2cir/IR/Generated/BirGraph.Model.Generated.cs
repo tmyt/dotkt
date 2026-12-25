@@ -28140,6 +28140,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
     public OptionalField<string> SourceName { get; set; }
     public OptionalField<BirCallableReferenceTarget> Target { get; set; }
     public OptionalField<BirCallableReferenceBinding[]> Bound { get; set; }
+    public OptionalField<BirCallableReferenceAdaptation> Adaptation { get; set; }
     public OptionalField<bool> HasLexicalCaptures { get; set; }
     public OptionalField<IBirExpression> Invocation { get; set; }
     public override TypeNode? FunctionTypeStamp => FuncType.OrDefault();
@@ -28159,6 +28160,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(rewrite("funcType", BirGenericFrameRole.Lexical, FuncType.Value));
         if (Target.HasValue) { visit("target", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Target.Value!, replacement => Target = OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)replacement))); }
         if (Bound.HasValue) { for (var index0 = 0; index0 < Bound.Value.Length; index0++) { var at0 = index0; var child0 = Bound.Value[at0]; visit("bound", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Bound.Value[at0]!, replacement => Bound.Value[at0] = (BirCallableReferenceBinding)replacement)); } }
+        if (Adaptation.HasValue) { visit("adaptation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Adaptation.Value!, replacement => Adaptation = OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)replacement))); }
         if (Invocation.HasValue) { visit("invocation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Invocation.Value!, replacement => Invocation = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
     }
     public override void RewritePhysicalFieldsInPlace(
@@ -28169,6 +28171,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (FuncType.HasValue) FuncType = OptionalField<TypeNode>.Of(type("funcType", BirPhysicalTypeRole.Delegate, FuncType.Value));
         if (Target.HasValue) { child("target", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Target.Value!, replacement => Target = OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)replacement))); }
         if (Bound.HasValue) { for (var index0 = 0; index0 < Bound.Value.Length; index0++) { var at0 = index0; var child0 = Bound.Value[at0]; child("bound", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Bound.Value[at0]!, replacement => Bound.Value[at0] = (BirCallableReferenceBinding)replacement)); } }
+        if (Adaptation.HasValue) { child("adaptation", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Adaptation.Value!, replacement => Adaptation = OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)replacement))); }
         if (Invocation.HasValue) { child("invocation", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Invocation.Value!, replacement => Invocation = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
     }
     public override void VisitStringFields(Action<string> visit)
@@ -28184,12 +28187,14 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
     {
         if (Target.HasValue) { visit((BirGraphValue)Target.Value); }
         if (Bound.HasValue) { foreach (var item0 in Bound.Value) { visit((BirGraphValue)item0); } }
+        if (Adaptation.HasValue) { visit((BirGraphValue)Adaptation.Value); }
         if (Invocation.HasValue) { visit((BirGraphValue)Invocation.Value); }
     }
     public override void VisitChildSlots(Action<BirGraphSlot> visit)
     {
         if (Target.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Target.Value!, replacement => Target = OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)replacement))); }
         if (Bound.HasValue) { for (var index0 = 0; index0 < Bound.Value.Length; index0++) { var at0 = index0; var child0 = Bound.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Bound.Value[at0]!, replacement => Bound.Value[at0] = (BirCallableReferenceBinding)replacement)); } }
+        if (Adaptation.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Adaptation.Value!, replacement => Adaptation = OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)replacement))); }
         if (Invocation.HasValue) { visit(new BirGraphSlot(() => (BirGraphValue)Invocation.Value!, replacement => Invocation = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
     }
     public override void VisitOwnChildSlots(
@@ -28197,12 +28202,14 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
     {
         if (Target.HasValue) { visit("target", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Target.Value!, replacement => Target = OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)replacement))); }
         if (Bound.HasValue) { for (var index0 = 0; index0 < Bound.Value.Length; index0++) { var at0 = index0; var child0 = Bound.Value[at0]; visit("bound", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Bound.Value[at0]!, replacement => Bound.Value[at0] = (BirCallableReferenceBinding)replacement)); } }
+        if (Adaptation.HasValue) { visit("adaptation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Adaptation.Value!, replacement => Adaptation = OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)replacement))); }
         if (Invocation.HasValue) { visit("invocation", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Invocation.Value!, replacement => Invocation = OptionalField<IBirExpression>.Of((IBirExpression)replacement))); }
     }
     public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
     {
         Target = Target.HasValue ? OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)rewrite((BirGraphValue)Target.Value)) : Target,
         Bound = Bound.HasValue ? OptionalField<BirCallableReferenceBinding[]>.Of(Bound.Value.Select(item0 => (BirCallableReferenceBinding)rewrite((BirGraphValue)item0)).ToArray()) : Bound,
+        Adaptation = Adaptation.HasValue ? OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)rewrite((BirGraphValue)Adaptation.Value)) : Adaptation,
         Invocation = Invocation.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)rewrite((BirGraphValue)Invocation.Value)) : Invocation,
     };
     public override BirGraphValue DeepClone() => this with
@@ -28210,6 +28217,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FuncType.Value)) : FuncType,
         Target = Target.HasValue ? OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)((BirGraphValue)Target.Value).DeepClone()) : Target,
         Bound = Bound.HasValue ? OptionalField<BirCallableReferenceBinding[]>.Of(Bound.Value.Select(item0 => (BirCallableReferenceBinding)((BirGraphValue)item0).DeepClone()).ToArray()) : Bound,
+        Adaptation = Adaptation.HasValue ? OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)((BirGraphValue)Adaptation.Value).DeepClone()) : Adaptation,
         Invocation = Invocation.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)Invocation.Value).DeepClone()) : Invocation,
     };
     public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
@@ -28219,6 +28227,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
             FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(CopyType(FuncType.Value)) : FuncType,
             Target = Target.HasValue ? OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)((BirGraphValue)Target.Value).DeepClone(born)) : Target,
             Bound = Bound.HasValue ? OptionalField<BirCallableReferenceBinding[]>.Of(Bound.Value.Select(item0 => (BirCallableReferenceBinding)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Bound,
+            Adaptation = Adaptation.HasValue ? OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)((BirGraphValue)Adaptation.Value).DeepClone(born)) : Adaptation,
             Invocation = Invocation.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)Invocation.Value).DeepClone(born)) : Invocation,
         };
         born(this, result);
@@ -28235,6 +28244,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         FuncType = FuncType.HasValue ? OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FuncType.Value)) : FuncType,
         Target = Target.HasValue ? OptionalField<BirCallableReferenceTarget>.Of((BirCallableReferenceTarget)child(BirGenericFrameRole.Lexical, (BirGraphValue)Target.Value)) : Target,
         Bound = Bound.HasValue ? OptionalField<BirCallableReferenceBinding[]>.Of(Bound.Value.Select(item0 => (BirCallableReferenceBinding)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Bound,
+        Adaptation = Adaptation.HasValue ? OptionalField<BirCallableReferenceAdaptation>.Of((BirCallableReferenceAdaptation)child(BirGenericFrameRole.Lexical, (BirGraphValue)Adaptation.Value)) : Adaptation,
         Invocation = Invocation.HasValue ? OptionalField<IBirExpression>.Of((IBirExpression)child(BirGenericFrameRole.Lexical, (BirGraphValue)Invocation.Value)) : Invocation,
     };
     public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
@@ -28248,6 +28258,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (FuncType.HasValue) { type(BirGenericFrameRole.Lexical, (TypeNode)FuncType.Value); }
         if (Target.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Target.Value); }
         if (Bound.HasValue) { foreach (var item0 in Bound.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (Adaptation.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Adaptation.Value); }
         if (Invocation.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Invocation.Value); }
     }
     public override void RewriteGenericFrameInPlace(
@@ -28257,6 +28268,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, FuncType.Value)); }
         if (Target.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Target.Value); }
         if (Bound.HasValue) { foreach (var item0 in Bound.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+        if (Adaptation.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Adaptation.Value); }
         if (Invocation.HasValue) { child(BirGenericFrameRole.Lexical, (BirGraphValue)Invocation.Value); }
     }
     public override void RewriteRepresentationInPlace(
@@ -28266,6 +28278,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, FuncType.Value)); }
         if (Target.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Target.Value); }
         if (Bound.HasValue) { foreach (var item0 in Bound.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
+        if (Adaptation.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Adaptation.Value); }
         if (Invocation.HasValue) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)Invocation.Value); }
     }
     public override void RewriteOwnershipInPlace(
@@ -28275,6 +28288,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (FuncType.HasValue) { FuncType = OptionalField<TypeNode>.Of(type(BirOwnershipRole.Lexical, FuncType.Value)); }
         if (Target.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)Target.Value); }
         if (Bound.HasValue) { foreach (var item0 in Bound.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
+        if (Adaptation.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)Adaptation.Value); }
         if (Invocation.HasValue) { child(BirOwnershipRole.Lexical, (BirGraphValue)Invocation.Value); }
     }
     public override bool StructurallyEquals(BirGraphValue other)
@@ -28283,6 +28297,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
             && EqualField(SourceName, value.SourceName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Target, value.Target, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Bound, value.Bound, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(Adaptation, value.Adaptation, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(HasLexicalCaptures, value.HasLexicalCaptures, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Invocation, value.Invocation, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right));
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
@@ -28293,6 +28308,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         WriteOptional(writer, "sourceName", SourceName, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "target", Target, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "bound", Bound, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
+        WriteOptional(writer, "adaptation", Adaptation, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "hasLexicalCaptures", HasLexicalCaptures, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "invocation", Invocation, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         writer.WriteEndObject();
@@ -28305,6 +28321,7 @@ internal sealed record BirCallableReference : BirGraphNode, IBirExpression, IBir
         if (SourceName.IsPresent) result["sourceName"] = SourceName.IsNull ? null : JsonValue.Create(SourceName.Value);
         if (Target.IsPresent) result["target"] = Target.IsNull ? null : ((BirGraphValue)Target.Value).ToDom(bindings, projected);
         if (Bound.IsPresent) result["bound"] = Bound.IsNull ? null : new JsonArray(Bound.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
+        if (Adaptation.IsPresent) result["adaptation"] = Adaptation.IsNull ? null : ((BirGraphValue)Adaptation.Value).ToDom(bindings, projected);
         if (HasLexicalCaptures.IsPresent) result["hasLexicalCaptures"] = HasLexicalCaptures.IsNull ? null : JsonValue.Create(HasLexicalCaptures.Value);
         if (Invocation.IsPresent) result["invocation"] = Invocation.IsNull ? null : ((BirGraphValue)Invocation.Value).ToDom(bindings, projected);
         projected?.Invoke(this, result);
@@ -28606,6 +28623,348 @@ internal sealed record BirCallableReferenceBinding : BirGraphValue
         var result = new JsonObject();
         if (Position.IsPresent) result["position"] = Position.IsNull ? null : JsonValue.Create(Position.Value);
         if (Value.IsPresent) result["value"] = Value.IsNull ? null : ((BirGraphValue)Value.Value).ToDom(bindings, projected);
+        projected?.Invoke(this, result);
+        return result;
+    }
+}
+
+internal sealed record BirCallableReferenceAdaptation : BirGraphValue
+{
+    public OptionalField<BirCallableReferenceAdaptationArgument[]> Arguments { get; set; }
+    public OptionalField<bool> DiscardsResult { get; set; }
+    public OptionalField<bool> SuspendConversion { get; set; }
+    public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
+    {
+    }
+    public override void RewriteOwnTypeFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
+    {
+    }
+    public override void RewriteOwnFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+        if (Arguments.HasValue) { for (var index0 = 0; index0 < Arguments.Value.Length; index0++) { var at0 = index0; var child0 = Arguments.Value[at0]; visit("arguments", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Arguments.Value[at0]!, replacement => Arguments.Value[at0] = (BirCallableReferenceAdaptationArgument)replacement)); } }
+    }
+    public override void RewritePhysicalFieldsInPlace(
+        Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
+        Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
+        Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
+    {
+        if (Arguments.HasValue) { for (var index0 = 0; index0 < Arguments.Value.Length; index0++) { var at0 = index0; var child0 = Arguments.Value[at0]; child("arguments", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Arguments.Value[at0]!, replacement => Arguments.Value[at0] = (BirCallableReferenceAdaptationArgument)replacement)); } }
+    }
+    public override void VisitStringFields(Action<string> visit)
+    {
+    }
+    public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
+    {
+    }
+    public override void VisitChildren(Action<BirGraphValue> visit)
+    {
+        if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { visit((BirGraphValue)item0); } }
+    }
+    public override void VisitChildSlots(Action<BirGraphSlot> visit)
+    {
+        if (Arguments.HasValue) { for (var index0 = 0; index0 < Arguments.Value.Length; index0++) { var at0 = index0; var child0 = Arguments.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Arguments.Value[at0]!, replacement => Arguments.Value[at0] = (BirCallableReferenceAdaptationArgument)replacement)); } }
+    }
+    public override void VisitOwnChildSlots(
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+        if (Arguments.HasValue) { for (var index0 = 0; index0 < Arguments.Value.Length; index0++) { var at0 = index0; var child0 = Arguments.Value[at0]; visit("arguments", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Arguments.Value[at0]!, replacement => Arguments.Value[at0] = (BirCallableReferenceAdaptationArgument)replacement)); } }
+    }
+    public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
+    {
+        Arguments = Arguments.HasValue ? OptionalField<BirCallableReferenceAdaptationArgument[]>.Of(Arguments.Value.Select(item0 => (BirCallableReferenceAdaptationArgument)rewrite((BirGraphValue)item0)).ToArray()) : Arguments,
+    };
+    public override BirGraphValue DeepClone() => this with
+    {
+        Arguments = Arguments.HasValue ? OptionalField<BirCallableReferenceAdaptationArgument[]>.Of(Arguments.Value.Select(item0 => (BirCallableReferenceAdaptationArgument)((BirGraphValue)item0).DeepClone()).ToArray()) : Arguments,
+    };
+    public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
+    {
+        var result = this with
+        {
+            Arguments = Arguments.HasValue ? OptionalField<BirCallableReferenceAdaptationArgument[]>.Of(Arguments.Value.Select(item0 => (BirCallableReferenceAdaptationArgument)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Arguments,
+        };
+        born(this, result);
+        return result;
+    }
+    public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
+    {
+    };
+    public override BirGraphValue RewriteGenericFrame(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
+    {
+        Arguments = Arguments.HasValue ? OptionalField<BirCallableReferenceAdaptationArgument[]>.Of(Arguments.Value.Select(item0 => (BirCallableReferenceAdaptationArgument)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Arguments,
+    };
+    public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
+    {
+    }
+    public override void VisitGenericFrame(
+        Action<BirGenericFrameRole, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+        if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override void RewriteGenericFrameInPlace(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+        if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override void RewriteRepresentationInPlace(
+        Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
+    {
+        if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override void RewriteOwnershipInPlace(
+        Func<BirOwnershipRole, TypeNode, TypeNode> type,
+        Action<BirOwnershipRole, BirGraphValue> child)
+    {
+        if (Arguments.HasValue) { foreach (var item0 in Arguments.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override bool StructurallyEquals(BirGraphValue other)
+        => other is BirCallableReferenceAdaptation value
+            && EqualField(Arguments, value.Arguments, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
+            && EqualField(DiscardsResult, value.DiscardsResult, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(SuspendConversion, value.SuspendConversion, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
+    internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
+    {
+        writer.WriteStartObject();
+        WriteOptional(writer, "arguments", Arguments, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
+        WriteOptional(writer, "discardsResult", DiscardsResult, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "suspendConversion", SuspendConversion, (writer, value) => { writer.WriteBooleanValue(value); });
+        writer.WriteEndObject();
+    }
+    internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
+    {
+        var result = new JsonObject();
+        if (Arguments.IsPresent) result["arguments"] = Arguments.IsNull ? null : new JsonArray(Arguments.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
+        if (DiscardsResult.IsPresent) result["discardsResult"] = DiscardsResult.IsNull ? null : JsonValue.Create(DiscardsResult.Value);
+        if (SuspendConversion.IsPresent) result["suspendConversion"] = SuspendConversion.IsNull ? null : JsonValue.Create(SuspendConversion.Value);
+        projected?.Invoke(this, result);
+        return result;
+    }
+}
+
+internal sealed record BirCallableReferenceAdaptationArgument : BirGraphValue
+{
+    public OptionalField<int> Input { get; set; }
+    public OptionalField<BirCallableReferenceAdaptationElement[]> Vararg { get; set; }
+    public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
+    {
+    }
+    public override void RewriteOwnTypeFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
+    {
+    }
+    public override void RewriteOwnFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+        if (Vararg.HasValue) { for (var index0 = 0; index0 < Vararg.Value.Length; index0++) { var at0 = index0; var child0 = Vararg.Value[at0]; visit("vararg", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Vararg.Value[at0]!, replacement => Vararg.Value[at0] = (BirCallableReferenceAdaptationElement)replacement)); } }
+    }
+    public override void RewritePhysicalFieldsInPlace(
+        Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
+        Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
+        Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
+    {
+        if (Vararg.HasValue) { for (var index0 = 0; index0 < Vararg.Value.Length; index0++) { var at0 = index0; var child0 = Vararg.Value[at0]; child("vararg", BirPhysicalTypeRole.Structural, new BirGraphSlot(() => (BirGraphValue)Vararg.Value[at0]!, replacement => Vararg.Value[at0] = (BirCallableReferenceAdaptationElement)replacement)); } }
+    }
+    public override void VisitStringFields(Action<string> visit)
+    {
+    }
+    public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
+    {
+    }
+    public override void VisitChildren(Action<BirGraphValue> visit)
+    {
+        if (Vararg.HasValue) { foreach (var item0 in Vararg.Value) { visit((BirGraphValue)item0); } }
+    }
+    public override void VisitChildSlots(Action<BirGraphSlot> visit)
+    {
+        if (Vararg.HasValue) { for (var index0 = 0; index0 < Vararg.Value.Length; index0++) { var at0 = index0; var child0 = Vararg.Value[at0]; visit(new BirGraphSlot(() => (BirGraphValue)Vararg.Value[at0]!, replacement => Vararg.Value[at0] = (BirCallableReferenceAdaptationElement)replacement)); } }
+    }
+    public override void VisitOwnChildSlots(
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+        if (Vararg.HasValue) { for (var index0 = 0; index0 < Vararg.Value.Length; index0++) { var at0 = index0; var child0 = Vararg.Value[at0]; visit("vararg", BirGenericFrameRole.Lexical, new BirGraphSlot(() => (BirGraphValue)Vararg.Value[at0]!, replacement => Vararg.Value[at0] = (BirCallableReferenceAdaptationElement)replacement)); } }
+    }
+    public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
+    {
+        Vararg = Vararg.HasValue ? OptionalField<BirCallableReferenceAdaptationElement[]>.Of(Vararg.Value.Select(item0 => (BirCallableReferenceAdaptationElement)rewrite((BirGraphValue)item0)).ToArray()) : Vararg,
+    };
+    public override BirGraphValue DeepClone() => this with
+    {
+        Vararg = Vararg.HasValue ? OptionalField<BirCallableReferenceAdaptationElement[]>.Of(Vararg.Value.Select(item0 => (BirCallableReferenceAdaptationElement)((BirGraphValue)item0).DeepClone()).ToArray()) : Vararg,
+    };
+    public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
+    {
+        var result = this with
+        {
+            Vararg = Vararg.HasValue ? OptionalField<BirCallableReferenceAdaptationElement[]>.Of(Vararg.Value.Select(item0 => (BirCallableReferenceAdaptationElement)((BirGraphValue)item0).DeepClone(born)).ToArray()) : Vararg,
+        };
+        born(this, result);
+        return result;
+    }
+    public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
+    {
+    };
+    public override BirGraphValue RewriteGenericFrame(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
+    {
+        Vararg = Vararg.HasValue ? OptionalField<BirCallableReferenceAdaptationElement[]>.Of(Vararg.Value.Select(item0 => (BirCallableReferenceAdaptationElement)child(BirGenericFrameRole.Lexical, (BirGraphValue)item0)).ToArray()) : Vararg,
+    };
+    public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
+    {
+    }
+    public override void VisitGenericFrame(
+        Action<BirGenericFrameRole, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+        if (Vararg.HasValue) { foreach (var item0 in Vararg.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override void RewriteGenericFrameInPlace(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+        if (Vararg.HasValue) { foreach (var item0 in Vararg.Value) { child(BirGenericFrameRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override void RewriteRepresentationInPlace(
+        Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
+    {
+        if (Vararg.HasValue) { foreach (var item0 in Vararg.Value) { child(BirGenericFrameRole.Lexical, BirRepresentationRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override void RewriteOwnershipInPlace(
+        Func<BirOwnershipRole, TypeNode, TypeNode> type,
+        Action<BirOwnershipRole, BirGraphValue> child)
+    {
+        if (Vararg.HasValue) { foreach (var item0 in Vararg.Value) { child(BirOwnershipRole.Lexical, (BirGraphValue)item0); } }
+    }
+    public override bool StructurallyEquals(BirGraphValue other)
+        => other is BirCallableReferenceAdaptationArgument value
+            && EqualField(Input, value.Input, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(Vararg, value.Vararg, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)));
+    internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
+    {
+        writer.WriteStartObject();
+        WriteOptional(writer, "input", Input, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "vararg", Vararg, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
+        writer.WriteEndObject();
+    }
+    internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
+    {
+        var result = new JsonObject();
+        if (Input.IsPresent) result["input"] = Input.IsNull ? null : JsonValue.Create(Input.Value);
+        if (Vararg.IsPresent) result["vararg"] = Vararg.IsNull ? null : new JsonArray(Vararg.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
+        projected?.Invoke(this, result);
+        return result;
+    }
+}
+
+internal sealed record BirCallableReferenceAdaptationElement : BirGraphValue
+{
+    public OptionalField<int> Input { get; set; }
+    public OptionalField<bool> Spread { get; set; }
+    public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
+    {
+    }
+    public override void RewriteOwnTypeFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite)
+    {
+    }
+    public override void RewriteOwnFieldsInPlace(
+        Func<string, BirGenericFrameRole, TypeNode, TypeNode> rewrite,
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+    }
+    public override void RewritePhysicalFieldsInPlace(
+        Func<string, BirPhysicalTypeRole, TypeNode, TypeNode> type,
+        Func<string, BirPhysicalTypeRole, TypeNode[], TypeNode[]> vector,
+        Action<string, BirPhysicalTypeRole, BirGraphSlot> child)
+    {
+    }
+    public override void VisitStringFields(Action<string> visit)
+    {
+    }
+    public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
+    {
+    }
+    public override void VisitChildren(Action<BirGraphValue> visit)
+    {
+    }
+    public override void VisitChildSlots(Action<BirGraphSlot> visit)
+    {
+    }
+    public override void VisitOwnChildSlots(
+        Action<string, BirGenericFrameRole, BirGraphSlot> visit)
+    {
+    }
+    public override BirGraphValue RewriteChildren(Func<BirGraphValue, BirGraphValue> rewrite) => this with
+    {
+    };
+    public override BirGraphValue DeepClone() => this with
+    {
+    };
+    public override BirGraphValue DeepClone(Action<BirGraphValue, BirGraphValue> born)
+    {
+        var result = this with
+        {
+        };
+        born(this, result);
+        return result;
+    }
+    public override BirGraphValue RewriteTypeFields(Func<TypeNode, TypeNode> rewrite) => this with
+    {
+    };
+    public override BirGraphValue RewriteGenericFrame(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Func<BirGenericFrameRole, BirGraphValue, BirGraphValue> child) => this with
+    {
+    };
+    public override void RewriteTypeFieldsInPlace(Func<TypeNode, TypeNode> rewrite)
+    {
+    }
+    public override void VisitGenericFrame(
+        Action<BirGenericFrameRole, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+    }
+    public override void RewriteGenericFrameInPlace(
+        Func<BirGenericFrameRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirGraphValue> child)
+    {
+    }
+    public override void RewriteRepresentationInPlace(
+        Func<BirGenericFrameRole, BirRepresentationRole, TypeNode, TypeNode> type,
+        Action<BirGenericFrameRole, BirRepresentationRole, BirGraphValue> child)
+    {
+    }
+    public override void RewriteOwnershipInPlace(
+        Func<BirOwnershipRole, TypeNode, TypeNode> type,
+        Action<BirOwnershipRole, BirGraphValue> child)
+    {
+    }
+    public override bool StructurallyEquals(BirGraphValue other)
+        => other is BirCallableReferenceAdaptationElement value
+            && EqualField(Input, value.Input, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
+            && EqualField(Spread, value.Spread, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
+    internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
+    {
+        writer.WriteStartObject();
+        WriteOptional(writer, "input", Input, (writer, value) => { writer.WriteNumberValue(value); });
+        WriteOptional(writer, "spread", Spread, (writer, value) => { writer.WriteBooleanValue(value); });
+        writer.WriteEndObject();
+    }
+    internal override JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected)
+    {
+        var result = new JsonObject();
+        if (Input.IsPresent) result["input"] = Input.IsNull ? null : JsonValue.Create(Input.Value);
+        if (Spread.IsPresent) result["spread"] = Spread.IsNull ? null : JsonValue.Create(Spread.Value);
         projected?.Invoke(this, result);
         return result;
     }

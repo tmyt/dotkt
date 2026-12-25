@@ -60,7 +60,12 @@ class PortableTextTests {
     @TestAttribute fun repetitionUsesPortablePolicyForStringsAndCustomSequences() {
         check("ab".repeat(3) == "ababab")
         val repetition: (CharSequence, Int) -> String = CharSequence::repeat
+        val character: (CharSequence, Int) -> Char = CharSequence::get
+        val sameCharacter: (CharSequence, Int) -> Char = CharSequence::get
+        check(mutableListOf(character).remove(sameCharacter))
         fun verify(value: CharSequence) {
+            val slice: (Int, Int) -> CharSequence = value::subSequence
+            check(character(value, 1) == 'b' && slice(0, 1).toString() == "a")
             check(value.repeat(0) == "")
             check(value.repeat(1) == "ab")
             check(value.repeat(2) == "abab")
