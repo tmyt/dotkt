@@ -94,6 +94,9 @@ class ProjectedSetArgumentTests {
         check(count == 2)
         exact.add("c")
         check(view.size == 3 && view.contains("c"))
+        check(exact.addAll(listOf("c", "d")) && exact.removeAll(listOf("b")))
+        check(exact.retainAll(listOf("d")) && view.size == 1 && view.contains("d"))
+        check((source as Set<Int>).size == 3)
     }
 
     @TestAttribute fun unrelatedValueListDoesNotMakeTheSetAmbiguous() {

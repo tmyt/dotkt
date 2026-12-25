@@ -488,6 +488,12 @@ class CollectionKotlinSlotTests {
         val keep: MutableCollection<Int> = mutableListOf(1, 2, 2, 3)
         assertTrue(keep.retainAll(listOf(2)))
         assertEquals("[2, 2]", keep.toString())
+        // List<T>.Remove equates the two zeros; Kotlin membership does not.
+        val zeros = mutableListOf(0.0, -0.0, 0.0)
+        check(zeros.retainAll(listOf(0.0)))
+        check(zeros.size == 2 && zeros.all { it.toBits() == 0L })
+        zeros.add(-0.0)
+        check(zeros.removeAll(listOf(0.0)) && zeros.single().toBits() == (-0.0).toBits())
     }
 
     // ---- Kotlin implementers: the OVERRIDE must be the thing that runs -------------------------------------------
@@ -696,11 +702,8 @@ class CollectionKotlinSlotTests {
     }
 
     // ---- element types the dispatcher is instantiated at ----------------------------------------------------------
-    // NOT a witness of erasure: both call sites below instantiate the dispatcher at the concrete element
-    // (`clrCollRemoveAll<System.String>` / `clrCollRetainAll<System.Int32>`), because the dispatchers take an
-    // INVARIANT `ICollection<T>` receiver. What these pin is that a nullable reference element and a value-type
-    // element both reach the override — the shapes where a constructed capability test would have had to be
-    // re-argued. See the note on KotlinCollectionSlots.kt for why the slot surface is erased anyway.
+    // Both nullable references and values reach the same erased Kotlin capability.
+    // Native preferences must not override that decision.
 
 
     @TestAttribute

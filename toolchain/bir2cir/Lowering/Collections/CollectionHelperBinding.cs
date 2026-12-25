@@ -213,8 +213,8 @@ static partial class CollectionHelperBinding
         unknown["target"][DeclarationIdentityBinding.Key] = "unknown";
         var unknownIndex = body.Count;
         body.Add(unknown);
-        var methods = new JsonArray(Helper("clrProjectedViewListIterator"), Helper("clrProjectedCollAdd"));
-        foreach (var slot in new[] { ProjectedCollectionSlot.Empty, ProjectedCollectionSlot.Iterator,
+        var methods = new JsonArray(Helper("clrProjectedViewListIterator"));
+        foreach (var slot in new[] { ProjectedCollectionSlot.Add, ProjectedCollectionSlot.Empty, ProjectedCollectionSlot.Iterator,
             ProjectedCollectionSlot.Contains, ProjectedCollectionSlot.ContainsAll })
             methods.Add(Helper(slot.Helper, slot.Signature()));
         methods.Add(new JsonObject { ["name"] = "use", [DeclarationIdentityBinding.Key] = "use-collections",

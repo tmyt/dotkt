@@ -11,9 +11,16 @@
 package kotlin.collections
 
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
+import DotKt.Runtime.CompilerServices.MembershipParent
+import DotKt.Runtime.CompilerServices.ProjectedViewSelection
+import DotKt.Runtime.CompilerServices.indexedMutationView
+import DotKt.Runtime.CompilerServices.kotlinEnumBox
+import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.mutationSelection
 import DotKt.Runtime.CompilerServices.mutationToken
-import DotKt.Runtime.CompilerServices.mutableParent
+import DotKt.Runtime.CompilerServices.mutationParent
+import DotKt.Runtime.CompilerServices.selectedViewIterator
+import DotKt.Runtime.CompilerServices.addToView
 import DotKt.Runtime.CompilerServices.removeFromView
 import DotKt.Runtime.CompilerServices.KotlinIteratorValueSlot
 import DotKt.Runtime.CompilerServices.KotlinListIteratorValueSlot
@@ -24,14 +31,16 @@ import DotKt.Runtime.CompilerServices.KotlinMutableListSetSlot
 import DotKt.Runtime.CompilerServices.KotlinMutableListRemoveAtSlot
 import DotKt.Runtime.CompilerServices.KotlinCollectionDefaultSlots
 import DotKt.Runtime.CompilerServices.KotlinListDefaultSlots
-import DotKt.Runtime.CompilerServices.mutableCollectionAddErased
 import DotKt.Runtime.CompilerServices.mutableCollectionRemoveErased
 import DotKt.Runtime.CompilerServices.mutableCollectionReplaceErased
 import DotKt.Runtime.CompilerServices.mutableListGetErased
-import DotKt.Runtime.CompilerServices.mutableListInsertErased
+import DotKt.Runtime.CompilerServices.mutableListSelection
+import DotKt.Runtime.CompilerServices.selectedMutableListCount
+import DotKt.Runtime.CompilerServices.selectedMutableListGet
+import DotKt.Runtime.CompilerServices.selectedMutableListInsert
 import DotKt.Runtime.CompilerServices.mutableListAddErased
-import DotKt.Runtime.CompilerServices.mutableListRemoveAtErased
-import DotKt.Runtime.CompilerServices.mutableListSetErased
+import DotKt.Runtime.CompilerServices.selectedMutableListRemoveAt
+import DotKt.Runtime.CompilerServices.selectedMutableListSet
 import DotKt.Runtime.CompilerServices.projectedCollectionCountErased
 import DotKt.Runtime.CompilerServices.projectedListCountErased
 import DotKt.Runtime.CompilerServices.projectedMutableListCountErased
@@ -128,7 +137,7 @@ public fun <T> clrProjectedViewRemove(source: Any, preferredView: Any?, family: 
 @PublishedApi
 internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
     val exact = mutationToken<P>(source, preferredView, family, physical)
-    val parent = if (exact == null) mutableParent(mutationSelection(source, preferredView, family).view!!) else null
+    val parent = if (exact == null) mutationParent(mutationSelection(source, preferredView, family)) else null
     return removeFromView<P>(source, parent, element, exact)
 }
 
@@ -195,18 +204,20 @@ public fun <T> clrCollAdd(c: MutableCollection<T>, element: T): Boolean {
     return c.size != before
 }
 
-/** Projected `MutableCollection.add`; the receiver's exact invariant collection element is known only at runtime. */
-public fun <T> clrProjectedCollAdd(c: Any, element: T): Boolean = mutableCollectionAddErased(c, element)
+public fun <T> clrProjectedCollAdd(c: Any, view: Any?, family: Int, element: Any?): Boolean =
+    viewAdd<Any?>(c, view, family, element, null)
+
+@PublishedApi
+internal fun <P> viewAdd(c: Any, view: Any?, family: Int, element: Any?, physical: Any?): Boolean {
+    val slots = c as? KotlinMutableCollectionAddSlot
+    if (slots != null) return slots.dotktAdd(element)
+    val exact = mutationToken<P>(c, view, family, physical)
+    val parent = if (exact == null) mutationParent(mutationSelection(c, view, family)) else null
+    return addToView<P>(c, parent, element, exact)
+}
 
 public fun <T> clrProjectedListAdd(list: Any, sourceWitness: Any?, element: T): Boolean =
     mutableListAddErased(list, element, sourceWitness)
-
-private fun <T> clrProjectedCollSnapshot(source: Any): ArrayList<T> {
-    val out = ArrayList<T>()
-    val iterator = iteratorOverRawEnumerable(source)
-    while (iterator.hasNext()) out.add(iterator.next() as T)
-    return out
-}
 
 public fun <T> clrProjectedCollIsEmpty(c: Any): Boolean {
     val slots = c as? KotlinCollectionDefaultSlots
@@ -255,30 +266,83 @@ public fun <T> clrProjectedCollContainsAll(c: Any, elements: Collection<T>): Boo
     return true
 }
 
-public fun <T> clrProjectedCollAddAll(c: Any, elements: Collection<T>): Boolean {
+public fun <T> clrProjectedCollAddAll(c: Any, view: Any?, family: Int, elements: Collection<T>): Boolean =
+    viewAddAll<Any?, T>(c, view, family, elements, null)
+
+@PublishedApi
+internal fun <P, T> viewAddAll(c: Any, view: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionSlots
     if (slots != null) return slots.dotktAddAll(elements)
+    val values = clrCollSnapshot(elements)
+    if (values.isEmpty()) return false
+    val authored = c as? KotlinMutableCollectionAddSlot
+    val exact = mutationToken<P>(c, view, family, physical)
+    val parent = if (authored == null && exact == null) mutationParent(mutationSelection(c, view, family)) else null
     var changed = false
-    for (element in clrCollSnapshot(elements)) if (mutableCollectionAddErased(c, element)) changed = true
+    for (element in values) if (authored?.dotktAdd(element) ?: addToView<P>(c, parent, element, exact)) changed = true
     return changed
 }
 
-public fun <T> clrProjectedCollRemoveAll(c: Any, elements: Collection<T>): Boolean {
+public fun <T> clrProjectedCollRemoveAll(c: Any, view: Any?, family: Int, elements: Collection<T>): Boolean =
+    viewRemoveAll<Any?, T>(c, view, family, elements, null)
+
+@PublishedApi
+internal fun <P, T> viewRemoveAll(c: Any, view: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionSlots
     if (slots != null) return slots.dotktRemoveAll(elements)
-    var changed = false
-    for (element in clrCollSnapshot(elements)) while (mutableCollectionRemoveErased(c, element)) changed = true
-    return changed
+    val values = clrCollSnapshot(elements)
+    if (values.isEmpty()) return false
+    return filterView<P, T>(c, view, family, values, physical, retain = false)
 }
 
-public fun <T> clrProjectedCollRetainAll(c: Any, elements: Collection<T>): Boolean {
+public fun <T> clrProjectedCollRetainAll(c: Any, view: Any?, family: Int, elements: Collection<T>): Boolean =
+    viewRetainAll<Any?, T>(c, view, family, elements, null)
+
+@PublishedApi
+internal fun <P, T> viewRetainAll(c: Any, view: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionSlots
     if (slots != null) return slots.dotktRetainAll(elements)
-    val current = clrProjectedCollSnapshot<Any?>(c)
-    val keep = clrCollSnapshot(elements)
+    return filterView<P, T>(c, view, family, clrCollSnapshot(elements), physical, retain = true)
+}
+
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IList")
+private interface IndexedRemoval<P> {
+    @kotlin.clr.ClrIntrinsic("get_Item") fun get(index: Int): P
+    fun RemoveAt(index: Int)
+}
+
+// Keep the chosen List's positions: its native Remove(value) may equate
+// elements Kotlin distinguishes (for example, opposite signed zeros).
+private fun <P, T> filterView(c: Any, view: Any?, family: Int, values: ArrayList<T>, physical: Any?, retain: Boolean): Boolean {
+    val exact = mutationToken<P>(c, view, family, physical)
+    val selected = if (exact == null) mutationSelection(c, view, family) else null
+    val list = if (selected == null && family != 4) c as? IndexedRemoval<P> else null
+    val indexed = if (selected != null) indexedMutationView(c, selected) else null
+    val parent = if (selected == null || indexed != null) null else mutationParent(selected)
     var changed = false
-    for (element in current) if (!clrProjectedCollContains(keep, element)) {
-        while (mutableCollectionRemoveErased(c, element)) changed = true
+    if (list == null && indexed == null && !retain) {
+        for (element in values) while (removeFromView<P>(c, parent, element, exact)) changed = true
+        return changed
+    }
+    val current = ArrayList<Any?>()
+    if (list != null) {
+        val size = (c as MembershipParent<P>).count
+        for (i in 0 until size) current.add(kotlinEnumBox(boxPhysical(list.get(i)), exact as StarProjectionType))
+    } else if (indexed != null) {
+        val size = selectedMutableListCount(c, indexed)
+        for (i in 0 until size) current.add(selectedMutableListGet(c, i, indexed))
+    } else {
+        val iterator = if (selected != null) selectedViewIterator(c, selected) else iteratorOverExactView<P, Any?>(c, exact!!, family)
+        while (iterator.hasNext()) current.add(iterator.next())
+    }
+    var index = 0
+    for (element in current) {
+        if (clrProjectedCollContains(values, element) == retain) {
+            index++
+        } else if (indexed != null || list != null) {
+            if (list != null) list.RemoveAt(index) else selectedMutableListRemoveAt(c, index, indexed!!)
+            changed = true
+        } else if (removeFromView<P>(c, parent, element, exact)) changed = true
     }
     return changed
 }
@@ -286,12 +350,18 @@ public fun <T> clrProjectedCollRetainAll(c: Any, elements: Collection<T>): Boole
 public fun <T> clrProjectedListAddAllAt(list: Any, sourceWitness: Any?, index: Int, elements: Collection<T>): Boolean {
     val slots = list as? KotlinMutableListSlots
     if (slots != null) return slots.dotktAddAllAt(index, elements)
-    val size = projectedViewCountErased(list, sourceWitness, 6)
+    return insertAllAt(list, sourceWitness, index, elements, null)
+}
+
+private fun <T> insertAllAt(list: Any, sourceWitness: Any?, index: Int, elements: Collection<T>, slice: ClrProjectedMutableSubList<T>?): Boolean {
+    val selection = mutableListSelection(list, sourceWitness)
+    val size = selectedMutableListCount(list, selection)
     if (index < 0 || index > size) throw IndexOutOfBoundsException()
     var at = index
     var changed = false
     for (element in clrCollSnapshot(elements)) {
-        mutableListInsertErased(list, at, element, sourceWitness)
+        selectedMutableListInsert(list, at, element, selection)
+        slice?.resized(1)
         at++
         changed = true
     }
@@ -301,20 +371,22 @@ public fun <T> clrProjectedListAddAllAt(list: Any, sourceWitness: Any?, index: I
 public fun <T> clrProjectedListSet(list: Any, sourceWitness: Any?, index: Int, element: T): Any? {
     val slots = list as? KotlinMutableListSetSlot
     if (slots != null) return slots.dotktSet(index, element)
-    val old = mutableListGetErased(list, index, sourceWitness)
-    mutableListSetErased(list, index, element, sourceWitness)
+    val selection = mutableListSelection(list, sourceWitness)
+    val old = selectedMutableListGet(list, index, selection)
+    selectedMutableListSet(list, index, element, selection)
     return old
 }
 
 public fun <T> clrProjectedListAddAt(list: Any, sourceWitness: Any?, index: Int, element: T) {
-    mutableListInsertErased(list, index, element, sourceWitness)
+    selectedMutableListInsert(list, index, element, mutableListSelection(list, sourceWitness))
 }
 
 public fun <T> clrProjectedListRemoveAt(list: Any, sourceWitness: Any?, index: Int): Any? {
     val slots = list as? KotlinMutableListRemoveAtSlot
     if (slots != null) return slots.dotktRemoveAt(index)
-    val old = mutableListGetErased(list, index, sourceWitness)
-    mutableListRemoveAtErased(list, index, sourceWitness)
+    val selection = mutableListSelection(list, sourceWitness)
+    val old = selectedMutableListGet(list, index, selection)
+    selectedMutableListRemoveAt(list, index, selection)
     return old
 }
 
@@ -347,12 +419,12 @@ public fun <T> clrProjectedListLastIndexOf(list: Any, element: T): Int {
 //
 // Mutable `iterator` / `addAll` / `removeAll` / `retainAll` / `addAll(index, …)` are VIRTUAL Kotlin members of
 // `MutableIterable` / `MutableCollection` / `MutableList` with no matching slot on their BCL operational faces.
-// The dispatchers below are the ONE place where the two legitimate receiver categories are reconciled:
+// Interface dispatchers and the concrete alias defaults below share the following contract:
 //
 //   * a Kotlin implementer carries the matching compiler-authored [KotlinMutableIteratorSlots] /
 //     [KotlinMutableCollectionSlots] / [KotlinMutableListSlots] interface, so its (possibly overridden) member is
 //     reached through a real virtual slot;
-//   * a BCL-backed receiver has no Kotlin body, so the default below runs, written ONLY over members that do have a
+//   * a BCL-backed receiver has no Kotlin body. Its selected view supplies the operations that have a
 //     physical slot (`Remove`, `Insert`, `GetEnumerator`) plus the already-routed [clrCollAdd] / [clrCollContains].
 //
 // The capability test is on a NON-generic interface on purpose — see the notes on the slot interfaces:
@@ -654,16 +726,16 @@ private class ClrProjectedMutableListIterator<T>(
     override fun previousIndex(): Int = cursor - 1
     override fun remove() {
         if (last < 0) throw IllegalStateException()
-        mutableListRemoveAtErased(list, last, preferredView)
+        selectedMutableListRemoveAt(list, last, mutableListSelection(list, preferredView))
         if (last < cursor) cursor--
         last = -1
     }
     override fun set(element: T) {
         if (last < 0) throw IllegalStateException()
-        mutableListSetErased(list, last, element, preferredView)
+        selectedMutableListSet(list, last, element, mutableListSelection(list, preferredView))
     }
     override fun add(element: T) {
-        mutableListInsertErased(list, cursor, element, preferredView)
+        selectedMutableListInsert(list, cursor, element, mutableListSelection(list, preferredView))
         cursor++
         last = -1
     }
@@ -798,7 +870,7 @@ private class ClrProjectedMutableSubList<T>(
         if (index < 0 || index > size) throw IndexOutOfBoundsException()
     }
 
-    private fun resized(delta: Int) {
+    fun resized(delta: Int) {
         end += delta
         parent?.resized(delta)
     }
@@ -814,16 +886,19 @@ private class ClrProjectedMutableSubList<T>(
     override fun add(element: T): Boolean { add(size, element); return true }
     override fun add(index: Int, element: T) {
         checkPosition(index)
-        mutableListInsertErased(backing, start + index, element, preferredView)
+        selectedMutableListInsert(backing, start + index, element, mutableListSelection(backing, preferredView))
         resized(1)
     }
     override fun addAll(elements: Collection<T>): Boolean = addAll(size, elements)
     override fun addAll(index: Int, elements: Collection<T>): Boolean {
         checkPosition(index)
-        val added = elements.size
-        if (!clrProjectedListAddAllAt(backing, preferredView, start + index, elements)) return false
-        resized(added)
-        return true
+        if (backing is KotlinMutableListSlots) {
+            val count = elements.size
+            if (!backing.dotktAddAllAt(start + index, elements)) return false
+            resized(count)
+            return true
+        }
+        return insertAllAt(backing, preferredView, start + index, elements, this)
     }
     override fun removeAt(index: Int): T {
         checkElement(index)

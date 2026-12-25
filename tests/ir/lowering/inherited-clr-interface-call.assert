@@ -13,7 +13,7 @@
 # A selected one-argument call on concrete ArrayDeque owns the Boolean existential method, too.
 ?any(.[] | .. | objects | ir_call_operands; ir_matches({"ownerType":{"t":"fqn","name":"kotlin.collections.ArrayDeque$star","assembly":"DotKt.Stdlib"},"method":"$star$add$19","memberRef":{"assembly":"DotKt.Stdlib","declaringType":{"t":"fqn","name":"kotlin.collections.ArrayDeque$star"},"name":"$star$Add$19","genericArity":0,"returnType":{"t":"fqn","name":"System.Boolean"},"callingConvention":"instance","parameterTypes":[{"t":"fqn","name":"System.Object"}]}}))
 # A genuinely interface-typed receiver retains Kotlin Boolean dispatch through its projected collection contract.
-+"name":"clrProjectedCollAdd","genericArity":2,"returnType":{"t":"fqn","name":"System.Boolean"},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Object"},{"t":"fqn","name":"System.Object"}]
+?any(.[] | .. | objects; ir_matches({"k":"callStatic","memberRef":{"name":"viewAdd","returnType":{"name":"System.Boolean"}},"typeArgs":[{"name":"System.String"}]}) and .args[1].type.name == "System.Collections.Generic.ICollection`1" and .args[2].value.value == 5)
 
 # A local subclass with no declaration of its own still selects the inherited external interface slot.
 # Its opaque Kotlin collection receiver carries the selected open CLR method and reached construction.

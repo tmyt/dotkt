@@ -99,6 +99,8 @@ keep both alive.
 Authored Kotlin `MutableCollection.add` results use a dedicated Boolean-returning capability, including inherited
 and projected calls. It does not share the bulk-mutation capability: an unrelated override must not acquire a new
 implementation obligation. Only native void `Add` needs before/after Count emulation.
+The projected Collection and Set forms use their original view preference,
+including when the native object implements multiple Collection closures.
 
 `MutableCollection.remove` accepts a Kotlin query, not an arbitrary CLR
 argument conversion. The selected `ICollection<T>.Remove` already returns
@@ -117,6 +119,14 @@ The method's own non-null precondition and CLR interface dispatch are unchanged.
 An explicitly supplied invariant `ICollection<T>` is already the operation's
 contract, even for a dictionary's pair surface. This does not turn storage
 interfaces into Kotlin collection classifiers or candidates for a List or Set.
+
+For `addAll`, `removeAll` and `retainAll`, dispatch the Kotlin bulk slot first.
+Otherwise use one closed receiver view for the entire operation. List filtering
+reads by index and removes by index: native value equality and even enumeration
+order can differ. A Collection can use positions only through an IList with
+that very same Collection parent. For other views the selected Collection
+slot owns the write. Snapshot the inputs before writing so that an operand can alias the
+receiver. Empty additions and removals require no native receiver selection.
 
 Projected native mutable List append uses the same selected `IList<T>` family as indexed insertion. Its native `Add` and
 before/after `Count` come from that List's own `ICollection<T>` parent, not from unrelated collection faces on the
@@ -244,6 +254,11 @@ interface witnesses and Kotlin emptiness overrides remain authoritative.
 Projected indexed insertion, replacement and removal carry the source-selected exact List preference through
 the complete native operation, including the getter used to emulate a mutation's result. An absent preference
 still requires one eligible actual List; the inserted value does not select a view.
+The count and all inserts of an indexed bulk operation share that selection. Adapt
+function operands to the chosen slot and check each native write against the closed
+element type before invoking it. Reflection must not supply a default value for
+null or widen numbers. This is a per-write check, not an atomic bulk transaction.
+A live slice and its ancestors reflect each successful insert, even if the next fails.
 
 For-loops over opaque collection values consume the authored iterator operation and its static family selection.
 Exact BCL enumerable sources can use the CLR enumeration protocol directly. Kotlin iterator consumers receive

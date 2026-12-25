@@ -20,17 +20,22 @@ internal sealed record ProjectedCollectionSlot(string Helper, string Native, str
     internal static readonly ProjectedCollectionSlot IndexOf = new("clrProjectedViewIndexOf", null, "viewFindIndex", null);
     internal static readonly ProjectedCollectionSlot LastIndexOf = new("clrProjectedViewLastIndexOf", null, "viewFindIndex", null);
     internal static readonly ProjectedCollectionSlot Remove = new("clrProjectedViewRemove", null, "viewRemove", null);
+    internal static readonly ProjectedCollectionSlot Add = new("clrProjectedCollAdd", null, "viewAdd", null);
+    internal static readonly ProjectedCollectionSlot AddAll = new("clrProjectedCollAddAll", null, "viewAddAll", null);
+    internal static readonly ProjectedCollectionSlot RemoveAll = new("clrProjectedCollRemoveAll", null, "viewRemoveAll", null);
+    internal static readonly ProjectedCollectionSlot RetainAll = new("clrProjectedCollRetainAll", null, "viewRetainAll", null);
     internal static readonly ProjectedCollectionSlot Append = new("clrProjectedListAdd", "Add", "get_Count", KotlinCollectionSlotSynthesis.CollectionAddSlot);
     internal static readonly ProjectedCollectionSlot Insert = new("clrProjectedListAddAt", "Insert", null, null);
     internal static readonly ProjectedCollectionSlot Set = new("clrProjectedListSet", "set_Item", "get_Item", KotlinCollectionSlotSynthesis.ListSetSlot);
     internal static readonly ProjectedCollectionSlot RemoveAt = new("clrProjectedListRemoveAt", "RemoveAt", "get_Item", KotlinCollectionSlotSynthesis.ListRemoveAtSlot);
     internal static readonly ProjectedCollectionSlot[] All = [Count, Get, Empty, Iterator, Contains, ContainsAll, IndexOf, LastIndexOf,
-        Remove, Append, Insert, Set, RemoveAt];
+        Remove, Add, AddAll, RemoveAll, RetainAll, Append, Insert, Set, RemoveAt];
 
     internal string Owner => this == Count ? "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" : "kotlin.collections.ClrCollectionDefaultsKt";
     internal int Arity => this == Count ? 0 : 1;
-    internal bool IsElementQuery => this == Remove || this == Contains || this == ContainsAll || this == IndexOf || this == LastIndexOf;
-    internal bool HasFamily => this == Count || this == Get || this == Empty || this == Iterator || IsElementQuery;
+    internal bool CollectionOperand => this == ContainsAll || this == AddAll || this == RemoveAll || this == RetainAll;
+    internal bool TypedDispatcher => this == Add || this == Remove || this == Contains || CollectionOperand || this == IndexOf || this == LastIndexOf;
+    internal bool HasFamily => this == Count || this == Get || this == Empty || this == Iterator || TypedDispatcher;
     internal bool HasIndex => this == Get || this == Insert || this == Set || this == RemoveAt;
     internal bool HasElement => this == Append || this == Insert || this == Set;
 
@@ -38,7 +43,7 @@ internal sealed record ProjectedCollectionSlot(string Helper, string Native, str
     {
         var parameters = new List<TypeNode> { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn(this == Count ? "object" : "kotlin.Any")) };
         if (HasFamily) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
-        if (IsElementQuery) parameters.Add(this == ContainsAll
+        if (TypedDispatcher) parameters.Add(CollectionOperand
             ? new TypeNode.Fqn("kotlin.collections.Collection", [new TypeNode.Tv("method", 0)])
             : new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")));
         if (HasIndex) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
@@ -200,11 +205,9 @@ static partial class MemberCallSubstitution
         }
         if (owner.Name.StartsWith("kotlin.collections.", StringComparison.Ordinal) && CollectionSlotHelper(member, count, owner.Name) is { } helper)
         {
-            if (projected) helper = helper switch {
-                "clrCollAdd" => "clrProjectedCollAdd", "clrCollAddAll" => "clrProjectedCollAddAll",
-                "clrCollRemoveAll" => "clrProjectedCollRemoveAll", "clrCollRetainAll" => "clrProjectedCollRetainAll",
-                "clrListAddAllAt" => "clrProjectedListAddAllAt", _ => helper,
-            };
+            if (projected && member == "add")
+                return SelectStaticCollectionOperation(member, null, count, true, owner, element, preferred, projected: true);
+            if (projected && helper == "clrListAddAllAt") helper = "clrProjectedListAddAllAt";
             return Plan(helper, helper == "clrProjectedListAddAllAt");
         }
         if (owner.Name == "kotlin.collections.MutableList" && (member, count) is ("set", 2) or ("removeAt", 1))
@@ -214,7 +217,7 @@ static partial class MemberCallSubstitution
     }
 
     internal static CollectionOperationPlan SelectStaticCollectionOperation(string member, string property, int count,
-        bool hasReceiver, TypeNode.Fqn owner, TypeNode element, TypeNode.Fqn preferred)
+        bool hasReceiver, TypeNode.Fqn owner, TypeNode element, TypeNode.Fqn preferred, bool projected = false)
     {
         var family = owner.Name switch {
             "kotlin.collections.Collection" => 0, "kotlin.collections.Set" => 1, "kotlin.collections.Iterable" => 2,
@@ -223,7 +226,7 @@ static partial class MemberCallSubstitution
         };
         // List and Collection views count their mutable parent even when Kotlin inherits the
         // declaration from read-only Collection. The nominal MutableSet ABI has its own Count path.
-        if (family < 0 || family >= 4 && member is not ("contains" or "containsAll" or "isEmpty" or "remove")
+        if (family < 0 || family >= 4 && member is not ("contains" or "containsAll" or "isEmpty" or "remove" or "add" or "addAll" or "removeAll" or "retainAll")
             && !(family is 5 or 6 && member == "size"))
             return null;
         var slot = (member, count) switch {
@@ -232,6 +235,10 @@ static partial class MemberCallSubstitution
             ("get", 1) when family == 3 => ProjectedCollectionSlot.Get,
             ("iterator", 0) => ProjectedCollectionSlot.Iterator,
             ("remove", 1) when family >= 4 => ProjectedCollectionSlot.Remove,
+            ("add", 1) when projected && family is 4 or 5 => ProjectedCollectionSlot.Add,
+            ("addAll", 1) when family >= 4 => ProjectedCollectionSlot.AddAll,
+            ("removeAll", 1) when family >= 4 => ProjectedCollectionSlot.RemoveAll,
+            ("retainAll", 1) when family >= 4 => ProjectedCollectionSlot.RetainAll,
             ("contains", 1) when family != 2 => ProjectedCollectionSlot.Contains,
             ("containsAll", 1) when family != 2 => ProjectedCollectionSlot.ContainsAll,
             ("indexOf", 1) when family == 3 => ProjectedCollectionSlot.IndexOf,

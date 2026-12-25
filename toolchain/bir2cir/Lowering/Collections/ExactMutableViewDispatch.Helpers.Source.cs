@@ -11,13 +11,12 @@ static partial class ExactMutableViewDispatch
         if (call.Args.OrDefault() is not [_, BirClassReference { Type.Value: TypeNode.Fqn view },
                 BirConstant { Value.Value: BirLiteral.IntegerLiteral literal } familyOperand, ..] arguments) return false;
         var family = (int)literal.Value;
-        if (operation.IsElementQuery)
+        if (operation.TypedDispatcher)
         {
             if (view.Args is not [var physical] || HasProjection(physical)) return false;
-            // Query dispatch belongs inside the helper: evaluate operands before
-            // reading authored slots and do not probe an empty containsAll.
+            // Dispatch inside the helper, after operand evaluation. Authored
+            // slots and empty inputs may need no native view at all.
             var indexQuery = operation == ProjectedCollectionSlot.IndexOf || operation == ProjectedCollectionSlot.LastIndexOf;
-            var all = operation == ProjectedCollectionSlot.ContainsAll;
             var obj = new TypeNode.Fqn("System.Object");
             var i32 = new TypeNode.Fqn("System.Int32");
             var intType = new TypeNode.Fqn("kotlin.Int");
@@ -35,7 +34,9 @@ static partial class ExactMutableViewDispatch
             rewritten = LocalRuntimeStaticCalls.KotlinGenericCall(operation.Owner, operation.Query,
                 new TypeNode.Fn(false, indexQuery ? intType : Bool, sourceSignature.ToArray()),
                 new TypeNode.Fn(false, indexQuery ? i32 : boolean, nativeSignature.ToArray()),
-                all ? [physical, call.TypeArgs.Value.Single()] : [physical], call.Ret.Value, operands.ToArray());
+                // P precedes the original collection operand's entire frame.
+                // A snapshot can require storage and array-element slots for T.
+                operation.CollectionOperand ? [physical, .. call.TypeArgs.Value] : [physical], call.Ret.Value, operands.ToArray());
             return true;
         }
         if (operation == ProjectedCollectionSlot.Iterator)

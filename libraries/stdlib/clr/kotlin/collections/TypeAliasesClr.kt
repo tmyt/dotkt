@@ -68,8 +68,8 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     // Forward to that single implementation instead of restating the same algorithm here.
     actual override fun addAll(elements: Collection<E>): Boolean = clrCollAddAll(this, elements)
     actual override fun addAll(index: Int, elements: Collection<E>): Boolean = clrListAddAllAt(this, index, elements)
-    actual override fun removeAll(elements: Collection<E>): Boolean = clrCollRemoveAll(this, elements)
-    actual override fun retainAll(elements: Collection<E>): Boolean = clrCollRetainAll(this, elements)
+    actual override fun removeAll(elements: Collection<E>): Boolean = clrProjectedCollRemoveAll(this, null, 6, elements)
+    actual override fun retainAll(elements: Collection<E>): Boolean = clrProjectedCollRetainAll(this, null, 6, elements)
     @kotlin.clr.ClrIntrinsic("Clear")
     actual override fun clear() { TODO("clr binding should be implemented") }
 

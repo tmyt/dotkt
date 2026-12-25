@@ -80,9 +80,6 @@ static partial class MemberCallSubstitution
     static string CollectionSlotHelper(string member, int argCount, string ownerFqn) => (member, argCount) switch
     {
         ("add", 1) => "clrCollAdd",
-        ("addAll", 1) => "clrCollAddAll",
-        ("removeAll", 1) => "clrCollRemoveAll",
-        ("retainAll", 1) => "clrCollRetainAll",
         ("addAll", 2) when ownerFqn == "kotlin.collections.MutableList" => "clrListAddAllAt",
         _ => null,
     };
@@ -408,14 +405,9 @@ static partial class MemberCallSubstitution
             ("kotlin.collections.ClrIteratorBridgeKt", "iteratorOverEnumerable") => new[] { Gen("kotlin.collections.ClrEnumerable") },
             ("kotlin.collections.ClrIteratorBridgeKt", "iteratorOverEnumerator") => new[] { Gen("kotlin.collections.ClrEnumerator") },
             (_, "clrCollAdd") => new TypeNode[] { Gen("kotlin.collections.MutableCollection"), tv },
-            (_, "clrProjectedCollAdd") => new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), tv },
-            (_, "clrProjectedCollAddAll" or "clrProjectedCollRemoveAll" or "clrProjectedCollRetainAll") =>
-                new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), Gen("kotlin.collections.Collection") },
             (_, "clrProjectedListAddAllAt") => new TypeNode[]
                 { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),
                     new TypeNode.Fqn("kotlin.Int"), Gen("kotlin.collections.Collection") },
-            (_, "clrCollAddAll" or "clrCollRemoveAll" or "clrCollRetainAll") =>
-                new TypeNode[] { Gen("kotlin.collections.MutableCollection"), Gen("kotlin.collections.Collection") },
             (_, "clrListAddAllAt") => new TypeNode[]
                 { Gen("kotlin.collections.MutableList"), new TypeNode.Fqn("kotlin.Int"), Gen("kotlin.collections.Collection") },
             (_, "clrCollContains") => new TypeNode[] { Gen("kotlin.collections.Collection"), tv },
