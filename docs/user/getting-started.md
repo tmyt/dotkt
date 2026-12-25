@@ -82,7 +82,9 @@ in CI. Use the same Java selection settings when creating and using a lock.
 
 ## 2. Install
 
-DotKt ships five packages together. The optional Temurin packages have their own release cycle.
+DotKt ships five packages together. The optional
+[Temurin packages](https://github.com/tmyt/dotkt.build.jre) have their own
+release cycle.
 
 | Package | What it is |
 |---|---|

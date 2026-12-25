@@ -1,13 +1,10 @@
-# Test candidate runtime packages before adoption. This workflow has no publish step.
+# Test the SDK against a local fixture without distributing a Java runtime.
 name: verify-jre
 on:
   workflow_dispatch:
-  workflow_call:
   pull_request:
     paths:
       - .github/workflows/verify-jre.yml
-      - .github/workflows/release-jre.yml
-      - packaging/DotKt.Build.Jre/**
       - packaging/DotKt.Sdk/**
       - packaging/DotKt.Sdk.Mpp/**
       - packaging/DotKt.Templates/**
@@ -15,7 +12,6 @@ on:
       - scripts/pack-nuget.sh
       - toolchain/kotc/**
       - tests/packaged-sdk/bundled-jre.py
-      - tests/packaged-sdk/jre-release.py
 
 permissions:
   contents: read
@@ -33,22 +29,15 @@ jobs:
           distribution: temurin
           java-version: '21'
       - run: make pack
-      - run: |
-          packaging/DotKt.Build.Jre/pack.sh
-          packaging/DotKt.Build.Jre/pack.sh --sources
-          python3 packaging/DotKt.Build.Jre/release.py
-          python3 tests/packaged-sdk/jre-release.py
-          python3 tests/packaged-sdk/bundled-jre.py --write-linux-lock build/linux.lock.json
+      - run: python3 tests/packaged-sdk/bundled-jre.py --write-linux-lock build/linux.lock.json
       - uses: actions/upload-artifact@v4
         with:
           name: test-feeds
           path: |
             build/linux.lock.json
             build/nuget-feed/*.nupkg
-            build/jre/*/packages/*.nupkg
-            build/jre/*/sources/*.tar.gz
           compression-level: 0
-          retention-days: ${{ startsWith(github.ref, 'refs/tags/jre-v') && 30 || 1 }}
+          retention-days: 1
           if-no-files-found: error
 
   bundled-jre:
@@ -63,6 +52,10 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

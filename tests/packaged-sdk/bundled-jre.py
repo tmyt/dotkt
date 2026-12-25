@@ -1,4 +1,4 @@
-"""Run after make pack and packaging/DotKt.Build.Jre/pack.sh <host-rid>."""
+"""Run after make pack. Pass --jre-packages DIR to test a real host package."""
 import argparse
 import json
 import os
@@ -7,12 +7,10 @@ import shutil
 import subprocess
 import tempfile
 from xml.sax.saxutils import escape, quoteattr
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[2]
 FEED = ROOT / "build/nuget-feed"
-VERSION = json.loads((ROOT / "packaging/DotKt.Build.Jre/jre.json").read_text())["version"]
-JRE_FEED = ROOT / "build/jre" / VERSION / "packages"
 FLAG = "--use-bundled-jre"
 SETTING = "<DotKtUseBundledJre>true</DotKtUseBundledJre>"
 WINDOWS = os.name == "nt"
@@ -51,7 +49,16 @@ def isolate(work):
     assert not shutil.which("java")
 
 
-def check_template(work, template, expected):
+def fixture(feed, name, version):
+    # Keep the Linux lock portable between test jobs. No Java binaries enter the archive.
+    with ZipFile(feed / f"{name}.{version}.nupkg", "w") as package:
+        package.writestr(ZipInfo(f"{name}.nuspec"), f"""<package><metadata>
+<id>{name}</id><version>{version}</version><authors>test</authors>
+<description>Restore probe</description></metadata></package>""")
+        package.writestr(ZipInfo("jre/bin/java.exe" if WINDOWS else "jre/bin/java"), "placeholder")
+
+
+def check_template(work, template, expected, java):
     cache = work / (template + " cache")
     os.environ["NUGET_PACKAGES"] = str(cache)
     configure(work, FEED, JRE_FEED)
@@ -80,8 +87,11 @@ def check_template(work, template, expected):
     package = cache / ("dotkt.build.jre." + host)
     assert list(cache.glob("dotkt.build.jre.*")) == [package]
     home = package / VERSION / "jre"
-    for file in ("NOTICE", "legal/java.base/LICENSE", "release"):
-        assert (home / file).stat().st_size
+    if java:
+        # Populate only the isolated cache. The compiler must find this copy with no
+        # JAVA_HOME, no java on PATH and no access to the original package sources.
+        shutil.copytree(java, home, dirs_exist_ok=True, ignore=shutil.ignore_patterns("src.zip", "jmods"))
+    assert (home / "release").stat().st_size
     repair = not WINDOWS and template == "dotkt-mpp"
     if repair:
         (home / "bin/java").chmod(0o444)
@@ -134,11 +144,7 @@ def check_updates(work, project, host):
 
     configure(work, FEED, feed)
     for version in ("22.0.0", "21.0.0.1"):
-        with ZipFile(feed / f"{name}.{version}.nupkg", "w") as package:
-            package.writestr(f"{name}.nuspec", f"""<package><metadata>
-<id>{name}</id><version>{version}</version><authors>test</authors>
-<description>Restore probe</description></metadata></package>""")
-            package.writestr("jre/bin/java.exe" if WINDOWS else "jre/bin/java", "placeholder")
+        fixture(feed, name, version)
         if version == "22.0.0":
             error = dotnet(project, "restore", fail=True, NUGET_PACKAGES=str(cache))
             assert "NU1102" in error and name in error, error
@@ -247,8 +253,26 @@ def check_overrides(work, project, home):
 
 
 def main(work, args):
+    global JRE_FEED, VERSION
+    java = None
+    if not args.jre_packages and not args.write_linux_lock:
+        java_home = os.environ.get("JAVA_HOME")
+        java = Path(java_home) if java_home else Path(shutil.which("java")).resolve().parents[1]
     isolate(work)
     probe = restore_project(work)
+    configure(work, FEED)
+    host = dotnet(probe, "msbuild", "-getProperty:NETCoreSdkPortableRuntimeIdentifier",
+                  NUGET_PACKAGES=str(work / "cache"))
+    name = "DotKt.Build.Jre." + host
+    if args.jre_packages:
+        JRE_FEED = args.jre_packages.resolve()
+        (package,) = JRE_FEED.glob(f"{name}.*.nupkg")
+        VERSION = package.stem.removeprefix(name + ".")
+    else:
+        JRE_FEED = work / "fixtures"
+        JRE_FEED.mkdir()
+        VERSION = "21.0.0.2"
+        fixture(JRE_FEED, name, VERSION)
     if args.write_linux_lock:
         configure(work, FEED, JRE_FEED)
         dotnet(probe, "restore", "--use-lock-file", NUGET_PACKAGES=str(work / "cache"))
@@ -256,8 +280,8 @@ def main(work, args):
         shutil.copyfile(probe / "packages.lock.json", args.write_linux_lock)
         return
 
-    check_template(work, "dotkt-mpp", "Hello, World, from a DotKt multiplatform app on .NET!")
-    project, home, host = check_template(work, "dotkt-cli", "Hello, World, from DotKt — Kotlin on .NET!")
+    check_template(work, "dotkt-mpp", "Hello, World, from a DotKt multiplatform app on .NET!", java)
+    project, home, host = check_template(work, "dotkt-cli", "Hello, World, from DotKt — Kotlin on .NET!", java)
 
     check_updates(work, probe, host)
     check_lock(work, probe, host, args.check_linux_lock)
@@ -269,6 +293,7 @@ def main(work, args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--jre-packages", type=Path, help="Directory containing one real package per host")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--write-linux-lock", type=Path)
     mode.add_argument("--check-linux-lock", type=Path)
