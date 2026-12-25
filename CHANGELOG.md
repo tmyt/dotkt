@@ -21,6 +21,8 @@ Fixed captures of exception variables in suspending catch handlers (#2738).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Safe calls to CLR value getters now return null when the receiver is null (#2730).
+
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 

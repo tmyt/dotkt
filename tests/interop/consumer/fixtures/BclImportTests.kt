@@ -17,6 +17,7 @@ import NUnit.Framework.Legacy.ClassicAssert.IsTrue as assertTrue
 import NUnit.Framework.Legacy.ClassicAssert.IsFalse as assertFalse
 import System.Text.StringBuilder as SB          // il-alias — aliased .NET import
 import System.Text.StringBuilder                // il-dualrep — the raw .NET view (bare `StringBuilder` in this file)
+import System.Threading.AsyncLocal
 import System.Threading.ThreadLocal             // il-bclinject / il-tlvalint
 import System.Runtime.CompilerServices.RuntimeHelpers  // il-bclinject
 import System.Math                         // ktproj-import — façade-free raw BCL static type
@@ -33,6 +34,9 @@ private class BclImportPlatformIntSink : BclImportPlatformBoundSink<Int?> {
 private fun <T : BclImportPlatformBoundSink<Int?>> bclImportUsePlatformBound(
     sink: T, source: ThreadLocal<Int>
 ): String = sink.accept(source.Value)
+
+private fun bclImportSafeThreadLocalValue(local: ThreadLocal<Int>?): Int? = local?.Value
+private fun bclImportSafeAsyncLocalValue(local: AsyncLocal<Int>?): Int? = local?.Value
 
 class BclImportTests {
     // il-alias: `import System.Text.StringBuilder as SB` must inject the type AND bind the alias `SB`.
@@ -88,11 +92,21 @@ class BclImportTests {
         val e: Int = ti.Value ?: 99                    // elvis over a non-null bare value -> the value itself
         assertEquals(0, e)                             // 0
 
+        // The getter remains a bare int32; it is the safe-call join that can also produce null.
+        val ai = AsyncLocal<Int>()
+        assertTrue(bclImportSafeThreadLocalValue(null) == null)
+        assertTrue(bclImportSafeAsyncLocalValue(null) == null)
+        assertEquals(0, bclImportSafeThreadLocalValue(ti))
+        assertEquals(0, bclImportSafeAsyncLocalValue(ai))
+        ai.Value = 9
+        assertEquals(9, bclImportSafeAsyncLocalValue(ai))
+
         val ts = ThreadLocal<String>()
         assertTrue(ts.Value == null)                   // True — reference oblivious, unset -> null
 
         ti.Value = 5                                   // bare non-null value write
         assertEquals(5, ti.Value)                      // 5
+        assertEquals(5, bclImportSafeThreadLocalValue(ti))
         val q: Int? = 7                                // a genuine Kotlin Int? = Nullable<Int32>, holding a value
         ti.Value = q                                   // bir2cir unwraps the Nullable<Int32> to the bare int32 slot
         assertEquals(7, ti.Value)                      // 7
