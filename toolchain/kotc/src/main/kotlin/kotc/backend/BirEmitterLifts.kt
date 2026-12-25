@@ -787,6 +787,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	// references, whether their declaration is local or restored from a referenced DotKt assembly.
 	if (fn.isSuspend) return suspendFunctionRef(node, fn, dispatchIdx,
 		kotc.frontend.SelectedCallDeclarations.Selected(physicalIdentityDeclaration, selectedApplication))
+	val arrayOperator = selectedArrayOperator(physicalIdentityDeclaration)
 	val memberDeclarationIdentity = declarationIdForPhysicalAllocation(physicalIdentityDeclaration)
 	val flagsOperation = clrFlagsOperation(physicalIdentityDeclaration)
 	val externalMember = clrExternalMember(physicalIdentityDeclaration)
@@ -1047,9 +1048,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				sig = signature, typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes,
 				ret = resultType, sty = resultType, args = arguments)
 		}
-		val call = selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
-			BirFunctionInvoke(it, recv, arguments, sty = resultType)
-		} ?: primitiveOperation(declaration, recv, arguments)?.copy(sty = resultType)
+		val call = arrayOperator?.project(sourceReceiver.type, recv, arguments, selectedApplication)
+			?: selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
+				BirFunctionInvoke(it, recv, arguments, sty = resultType)
+			} ?: primitiveOperation(declaration, recv, arguments)?.copy(sty = resultType)
 			?: memberVisibilityStamped(if (externalDeclaration) declaration else fn, adapterCall())
 		val body = if (resolvedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 		val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams,
@@ -1058,8 +1060,9 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		return BirNewClosure(TypeNode.Fqn(cname), listOf(captureValue), "invoke", resolvedFuncType, synthClass, typeArgs = typeArgs)
 	}
 	// `Class::method` (UNbound) -> a lifted static `__mref(self, args) = self.method(args)`; the receiver
-	// becomes the delegate's first parameter. User classes only (`Func<UserType,…>` resolves via DelegateCtor).
-	if (dispatchIdx >= 0 && boundRecv == null && !hasExt && ownerClass != null && !isExternalNetType(ownerClass)) {
+	// becomes the delegate's first parameter. Kotlin members, including the built-in array operators.
+	if (dispatchIdx >= 0 && boundRecv == null && !hasExt && ownerClass != null &&
+		(arrayOperator != null || !isExternalNetType(ownerClass))) {
 		val effectiveIdentity = memberDeclarationIdentity
 		val ps = fn.parameters.filter { it.kind == IrParameterKind.Regular }
 		val lift = allocateLiftedCallable("mref")
@@ -1089,9 +1092,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val overrideFacts = if (projectedMethodKey != null) null
 				else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
 			val receiver = ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
-			val callE = selectedFunctionApplication(fn, target, receiver)?.let {
-				BirFunctionInvoke(it, self.read(), arguments, sty = resultType)
-			} ?: primitiveOperation(target, self.read(), arguments)?.copy(sty = resultType)
+			val callE = arrayOperator?.project(requireNotNull(receiver), self.read(), arguments, selectedApplication)
+				?: selectedFunctionApplication(fn, target, receiver)?.let {
+					BirFunctionInvoke(it, self.read(), arguments, sty = resultType)
+				} ?: primitiveOperation(target, self.read(), arguments)?.copy(sty = resultType)
 				?: BirCallInstance(instanceTarget(selectedOwner, effectiveIdentity, projectedMethodKey, overrideFacts,
 					externalMember, true.takeIf { isAnySlotMethod(fn) }),
 					virtual = virtual, recv = self.read(),
