@@ -228,13 +228,13 @@ static partial class MemberCallSubstitution
         // List and Collection views count their mutable parent even when Kotlin inherits the
         // declaration from read-only Collection. The nominal MutableSet ABI has its own Count path.
         if (family < 0 || family >= 4 && member is not ("iterator" or "contains" or "containsAll" or "isEmpty" or "remove" or "add" or "addAll" or "removeAll" or "retainAll")
-            && !(family is 5 or 6 && member == "size"))
+            && !(family is 5 or 6 && member == "size") && !(family == 6 && member == "get"))
             return null;
         var mutableCursor = family >= 4 || owner.Name == "kotlin.collections.MutableIterable";
         var slot = (member, count) switch {
             ("size", 0) when family != 2 && property == "get" => ProjectedCollectionSlot.Count,
             ("isEmpty", 0) when family != 2 => ProjectedCollectionSlot.Empty,
-            ("get", 1) when family == 3 => ProjectedCollectionSlot.Get,
+            ("get", 1) when family is 3 or 6 => ProjectedCollectionSlot.Get,
             ("iterator", 0) when !mutableCursor => ProjectedCollectionSlot.Iterator,
             ("remove", 1) when family >= 4 => ProjectedCollectionSlot.Remove,
             ("add", 1) when projected && family is 4 or 5 => ProjectedCollectionSlot.Add,

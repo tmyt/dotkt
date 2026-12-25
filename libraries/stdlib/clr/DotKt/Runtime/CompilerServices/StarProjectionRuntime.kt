@@ -1442,7 +1442,23 @@ internal fun projectedListGetErased(receiver: Any, index: Int): Any? = projected
 internal fun projectedListItemGetter(list: StarProjectionType): StarProjectionMethod =
     erasedProjectedMethod(list, "get_Item", 1)
 
+internal fun StarProjectionType.isArrayListStorage(): Boolean =
+    isGenericType && getGenericTypeDefinition() === System.Collections.Generic.List::class as StarProjectionType
+
+// Kotlin ArrayList shares its storage with BCL List. Only that exact type
+// guarantees Count belongs to this indexer and cannot invoke user code.
+@PublishedApi
+internal fun checkedListIndex(receiver: Any, index: Int, insertion: Boolean): Int {
+    if (receiver.starProjectionRuntimeType().isArrayListStorage()) {
+        val size = (receiver as StarProjectionRawList).count
+        if (insertion) AbstractList.checkPositionIndex(index, size)
+        else AbstractList.checkElementIndex(index, size)
+    }
+    return index
+}
+
 private fun projectedListItem(receiver: Any, selection: ProjectedViewSelection, index: Int): Any? = try {
+    checkedListIndex(receiver, index, false)
     val getter = selection.item()
     kotlinEnumBox(getter.invoke(receiver, arrayOf(index)), getter.returnType)
 } catch (failure: StarProjectionInvocationException) {
@@ -1647,6 +1663,7 @@ internal fun selectedMutableListInsert(receiver: Any, index: Int, element: Any?,
     }
     val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
     if (trySourceListInsert(receiver, list, index, element)) return
+    checkedListIndex(receiver, index, true)
     try {
         erasedProjectedMethod(list, "Insert", 2).invoke(receiver, arrayOf(index, writeOperand(list.getGenericArguments()[0], element)))
     } catch (failure: StarProjectionInvocationException) {

@@ -57,8 +57,8 @@ fun checkKotlinArrayListClassDispatch(raw: Any): Int {
     order = ""
     try {
         receiver().add(index(10), element())
-        error("expected native bounds check")
-    } catch (_: System.ArgumentOutOfRangeException) { check(order == "rie") }
+        error("expected Kotlin bounds check")
+    } catch (_: IndexOutOfBoundsException) { check(order == "rie") }
     order = ""
     val first = receiver()[index(0)]
     check(order == "ri")
