@@ -7,16 +7,28 @@ using DotKt.Cir;
 
 sealed partial class InlineExpansion
 {
-    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas)
+    BirGraphValue ForwardLambdaArgs(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas, BirInlineLambda host = null)
     {
         if (node == null) return null;
+        if (node is BirInlineLambda current) host = current;
         // kotc identifies inline forwards at the source call. A plain call is
         // not permission to search for and splice a same-name declaration.
         if (node is BirCallInline inline && inline.Args.HasValue)
             for (var index = 0; index < inline.Args.Value.Length; index++)
                 if (inline.Args.Value[index] is BirLocal { Name.HasValue: true } local && lambdas.TryGetValue(local.Name.Value, out var lambda))
-                    inline.Args.Value[index] = (BirInlineLambda)lambda.DeepClone();
-        node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas)));
+                {
+                    var forwarded = (BirInlineLambda)lambda.DeepClone();
+                    // Forwarding embeds a body just like an immediate invoke.
+                    // Its enclosing carrier now owns the captured values.
+                    if (host != null)
+                    {
+                        var renames = PropagateSplicedCaptures(lambda, host);
+                        foreach (var capture in forwarded.Captures.OrEmpty()) capture.Value = default;
+                        if (renames != null) RewriteLocalRefs(forwarded, renames);
+                    }
+                    inline.Args.Value[index] = forwarded;
+                }
+        node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas, host)));
         return node;
     }
 

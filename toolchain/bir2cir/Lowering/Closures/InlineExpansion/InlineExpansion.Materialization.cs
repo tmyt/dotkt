@@ -152,7 +152,7 @@ sealed partial class InlineExpansion
         if (node is BirLocal local && local.Name.HasValue && captures.TryGetValue(local.Name.Value, out var field))
             return ReadCapture(field, owner);
         if (outer != null && node is BirThis) return ReadCapture(outer, owner);
-        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteCapturesToFields(slot.Value, captures, outer, owner)));
+        VisitCaptureOperands(node, slot => slot.Replace(RewriteCapturesToFields(slot.Value, captures, outer, owner)));
         return node;
     }
 

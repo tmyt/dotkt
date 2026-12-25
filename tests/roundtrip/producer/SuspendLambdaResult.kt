@@ -1,5 +1,12 @@
 package roundtriptests.lambdaresult
 
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+
+class ResultSlot { var value: Any? = null }
+
+suspend inline fun withResultSlot(crossinline block: (ResultSlot) -> Unit): Unit =
+    suspendCoroutineUninterceptedOrReturn { val slot = ResultSlot(); block(slot); slot.value }
+
 class ResultBox<T>(private val value: T?) {
     fun get(): T? = value
     suspend fun load(): T? = value
