@@ -44,6 +44,13 @@ sealed partial class InlineExpansion
         foreach (var root in roots) Apply(root);
     }
 
+    static HashSet<string> LocalFunctionScope(BirFunctionDeclaration method)
+    {
+        var inner = method.Params.OrEmpty().Select(p => p.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
+        CollectDeclaredLocals(BodyGraph(method.Body), inner);
+        return inner;
+    }
+
     internal static void PrefixLocalsJoint(string prefix, params BirGraphValue[] roots)
     {
         string rename(string name) => prefix + name;
@@ -67,6 +74,8 @@ sealed partial class InlineExpansion
             switch (node)
             {
                 case BirVariable { Name.HasValue: true } value: declared.Add(value.Name.Value); break;
+                case BirFor { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
+                case BirForRange { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: declared.Add(value.Var.Value); break;
@@ -82,8 +91,7 @@ sealed partial class InlineExpansion
             if (node is BirLocalFunction { Decl.HasValue: true } local)
             {
                 var method = local.Decl.Value;
-                var inner = method.Params.OrEmpty().Select(p => p.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
-                CollectDeclaredLocals(BodyGraph(method.Body), inner);
+                var inner = LocalFunctionScope(method);
                 var captured = new HashSet<string>(names, StringComparer.Ordinal);
                 captured.ExceptWith(inner);
                 foreach (var statement in method.Body.OrEmpty()) Prefix((BirGraphValue)statement, captured);
@@ -124,6 +132,8 @@ sealed partial class InlineExpansion
                 case BirSetLocal { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;
                 case BirByRefLoad { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
                 case BirByRefStore { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
+                case BirFor { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
+                case BirForRange { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForArray { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirCatch { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
@@ -136,6 +146,8 @@ sealed partial class InlineExpansion
         IReadOnlyDictionary<string, IBirExpression> substitutions, Func<string, IBirExpression, IBirExpression> pin = null)
     {
         if (node == null || substitutions.Count == 0 || node is IBirExecutablePayload) return node;
+        if (node is BirLocalFunction { Decl.HasValue: true } function)
+            substitutions = NestedBindings(substitutions, LocalFunctionScope(function.Decl.Value), new(StringComparer.Ordinal));
         if (node is BirNewSuspendLambda suspend)
         {
             var inner = SuspendLambdaInnerScope(suspend);

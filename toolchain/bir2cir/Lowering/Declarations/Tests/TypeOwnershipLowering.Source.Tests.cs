@@ -47,9 +47,12 @@ static partial class TypeOwnershipLowering
             Body = new IBirStatement[] { Expr(denseRead), Expr(denseCall), Expr(nestedCall) } };
         var createDense = new BirNewClosure { SynthClass = dense, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 0) } };
         var samRead = new BirFieldGet { Name = "captured", Sty = Tv(0), MemberType = Tv(0) };
+        var contract = new TypeNode.Fqn("Contract", [Tv(0)]);
+        var selected = new BirOverride { Owner = contract, Member = "invoke" };
         var sam = new BirClassDefinition { Kind = "class", Name = "Sam", SemanticOwner = "LiveOwner", _syntheticFrameBound = true,
+            Interfaces = new TypeNode[] { contract },
             TypeParams = new[] { Parameter("M") }, Methods = new[] { new BirFunctionDeclaration {
-                Name = "invoke", Ret = Tv(0), Body = new IBirStatement[] { Expr(samRead) } } } };
+                Name = "invoke", Overrides = new[] { selected }, Ret = Tv(0), Body = new IBirStatement[] { Expr(samRead) } } } };
         var createSam = new BirNewSam { SynthClass = sam, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 0) } };
         var live = new BirFileDeclaration { FileClass = "LiveFile", Types = new IBirTypeDeclaration[] { liveOwner },
             Methods = new[] { new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { Expr(createDense), Expr(createSam) } } } };
@@ -61,8 +64,14 @@ static partial class TypeOwnershipLowering
             throw new InvalidOperationException("Synthetic owner remapping entered a foreign descriptor or nested declaration frame");
         if (denseCall.TypeArgs.Value[0] != Tv(2) || denseCall.Sig.Value[0] != Tv(0)
             || sam.Methods.Value[0].Ret.Value != Tv(2) || samRead.Sty.Value != Tv(2) || samRead.MemberType.Value != Tv(0)
+            || selected.Owner.Value != new TypeNode.Fqn("Contract", [Tv(1)])
+            || sam.Interfaces.Value[0] != new TypeNode.Fqn("Contract", [Tv(2)])
             || sam.OuterTypeParamCount.Value != 2 || createSam.TypeArgs.Value.Length != 3)
             throw new InvalidOperationException("Synthetic owner preparation lost SAM coverage or entered a foreign signature vector");
+        var edges = new SupertypeGraph.NullableEdgeProjections();
+        SupertypeGraph.AdmitSyntheticSlotOwner(sam, new Dictionary<string, SupertypeGraph.Def>(), edges);
+        if (edges.Physical("Sam", (TypeNode.Fqn)selected.Owner.Value) != sam.Interfaces.Value[0])
+            throw new InvalidOperationException("The SAM override and interface edge used different source frames");
 
         // All inline files finish before this continuation. The existing module
         // index must read the current actual owner, even from another file; it
