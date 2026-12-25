@@ -12,11 +12,8 @@ static class UnsafeCarrierInspector
     internal static MethodDefinitionHandle SelectStateQuery(string edge) =>
         (MethodDefinitionHandle)MetadataTokens.EntityHandle(Convert.ToInt32(edge.Split(':')[1], 16));
 
-    public static void Verify(string consumerPath, string producerPath)
+    public static void Verify(string producerPath)
     {
-        using var consumerStream = File.OpenRead(consumerPath);
-        using var consumerPe = new PEReader(consumerStream);
-        var consumer = MetadataAttributes.ReadImage(consumerPe);
         using var producerStream = File.OpenRead(producerPath);
         using var producerPe = new PEReader(producerStream);
         var producer = MetadataAttributes.ReadImage(producerPe);
@@ -72,13 +69,15 @@ static class UnsafeCarrierInspector
                 if (target.Kind != HandleKind.MemberReference) return false;
                 return Member(producer, (MemberReferenceHandle)target, Name(producer, source), originalName);
             }), ownerName + ": carrier MethodImpl does not forward to the private source member");
-            var uses = consumer.MethodDefinitions.SelectMany(handle =>
-                    Calls(consumerPe, consumer, consumer.GetMethodDefinition(handle)))
-                .Where(handle => handle.Kind == HandleKind.MemberReference)
-                .Select(handle => (MemberReferenceHandle)handle)
-                .Where(handle => Member(consumer, handle, Name(producer, carrier), slotName)).ToArray();
-            Require(uses.Length != 0, ownerName + ": consumer never calls the metadata-selected carrier slot");
-            foreach (var use in uses) VerifyStateSignature(consumer, consumer.GetMemberReference(use).Signature);
+            // The owning default no longer sends this query to its caller.
+            // The ordinary erased-receiver read still exercises the carrier.
+            var uses = producer.GetTypeDefinition(source).GetMethods().SelectMany(handle =>
+                    Calls(producerPe, producer, producer.GetMethodDefinition(handle)))
+                .Where(handle => handle == slotHandle || handle.Kind == HandleKind.MemberReference &&
+                    Member(producer, (MemberReferenceHandle)handle, Name(producer, carrier), slotName)).ToArray();
+            Require(uses.Length != 0, ownerName + ": erased receiver never uses its metadata-selected state slot");
+            foreach (var use in uses.Where(handle => handle.Kind == HandleKind.MemberReference))
+                VerifyStateSignature(producer, producer.GetMemberReference((MemberReferenceHandle)use).Signature);
             Require(producer.GetTypeDefinition(source).GetGenericParameters().Count == 2,
                 ownerName + ": original owner frame changed");
         }

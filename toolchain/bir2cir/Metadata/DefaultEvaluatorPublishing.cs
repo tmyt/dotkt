@@ -70,7 +70,7 @@ static class DefaultEvaluatorPublishing
                         lifts.Add(lift);
                     }
                 }
-                var inputs = new List<(TypeNode Type, IBirExpression Token, string Name)>();
+                var inputs = new List<(BirParameter Slot, IBirExpression Token)>();
                 var reads = new Dictionary<(string Kind, int Position), BirLocal>();
                 BirGraphValue BindInputs(BirGraphValue node)
                 {
@@ -84,14 +84,18 @@ static class DefaultEvaluatorPublishing
                     if (!reads.TryGetValue(key, out var local))
                     {
                         var name = "dotkt$defaultInput$" + inputs.Count;
-                        var type = key.Item1 switch {
-                            "argument" => parameters[key.Item2].Type.Value,
-                            "dispatch" when dispatch => ownerType,
-                            "extension" or "enclosing" => parameters[0].Type.Value,
+                        var selected = key.Item1 switch {
+                            "argument" => parameters[key.Item2],
+                            "extension" or "enclosing" => parameters[0],
+                            "dispatch" when dispatch => null,
                             _ => throw new InvalidOperationException($"invalid receiver of default evaluator: {key.Item1}"),
                         };
-                        inputs.Add((type, (IBirExpression)node, name));
-                        reads.Add(key, local = new BirLocal { Name = name, Sty = type });
+                        var type = selected?.Type.Value ?? ownerType;
+                        // The enclosing instance uses the constructor's exact lexical ABI,
+                        // including across a nested generic head that has an erased view.
+                        var outer = selected?.Outer ?? default;
+                        inputs.Add((new BirParameter { Name = name, Type = type, Outer = outer }, (IBirExpression)node));
+                        reads.Add(key, local = new BirLocal { Name = name, Sty = type, Outer = outer });
                     }
                     return local.DeepClone();
                 }
@@ -102,7 +106,7 @@ static class DefaultEvaluatorPublishing
                 var value = OptionalField<IBirExpression>.Of(body);
                 var evaluator = new BirFunctionDeclaration {
                     Name = name, Generated = true, GeneratedNameCanMove = true, Static = !instance, Vis = "public",
-                    Params = inputs.Select(input => new BirParameter { Name = input.Name, Type = input.Type }).ToArray(),
+                    Params = inputs.Select(input => input.Slot).ToArray(),
                     Ret = result,
                     Body = SignatureValueTypes.IsUnitOrVoid(result)
                         ? new IBirStatement[] { new BirExpressionStatement { Expr = value }, new BirReturn() }
@@ -112,7 +116,7 @@ static class DefaultEvaluatorPublishing
                 RoundtripMetadata.PublishPhysicalDeclaration(evaluator, evaluatorId);
                 if (typeParameters.Length != 0) evaluator.TypeParams = typeParameters.Select(type => (BirTypeParameter)type.DeepClone()).ToArray();
                 output.Add(evaluator);
-                var signature = inputs.Select(input => input.Type).ToArray();
+                var signature = inputs.Select(input => input.Slot.Type.Value).ToArray();
                 var arguments = inputs.Select(input => input.Token).ToArray();
                 if (instance)
                 {

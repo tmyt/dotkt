@@ -2530,7 +2530,7 @@ static void VerifyUnsafeAccessorDll(string path, string producerPath)
 
     // Declaration-owned defaults need no consumer-side access to their
     // private helpers. The independent lateinit carrier must still work.
-    UnsafeCarrierInspector.Verify(path, producerPath);
+    UnsafeCarrierInspector.Verify(producerPath);
     using var producerStream = File.OpenRead(producerPath);
     using var producerPe = new PEReader(producerStream);
     var producerMd = MetadataAttributes.ReadImage(producerPe);
