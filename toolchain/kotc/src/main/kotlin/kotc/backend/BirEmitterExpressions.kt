@@ -713,9 +713,9 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	// (so the merge keeps only the live branch's type, exactly like a throwExpr/returnExpr branch). Reuses existing
 	// ilemit nodes only (goto/break/throwExpr) — no new backend vocabulary.
 	is IrBreak -> breakContinueExpr(cfgLoopStack.lastOrNull { it.first === node.loop }
-		?.let { BirGoto(it.third) } ?: BirBreak(node.label))
+		?.let { BirGoto(it.third) } ?: BirBreak(structuredTargets[node.loop] ?: node.label))
 	is IrContinue -> breakContinueExpr(cfgLoopStack.lastOrNull { it.first === node.loop }
-		?.let { BirGoto(it.second) } ?: BirContinue(node.label))
+		?.let { BirGoto(it.second) } ?: BirContinue(structuredTargets[node.loop] ?: node.label))
 	is IrCall -> call(node)
 	// A callable reference to a property (`::x`/`obj::p`/`Type::p`) -> a lifted class implementing the real
 	// stdlib KProperty0/KMutableProperty0/KProperty1/KMutableProperty1 interface (#70); see `propertyRef`. The

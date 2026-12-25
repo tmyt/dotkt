@@ -1298,10 +1298,6 @@ static partial class TypedPhysicalValueCoercion
             case BirForArray loop:
                 if (loop.Array.HasValue) loop.Array = Expr(loop.Array.Value);
                 RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
-            case BirForIn loop:
-                if (loop.Src.HasValue) loop.Src = Expr(loop.Src.Value);
-                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index);
-                if (loop.Fallback.HasValue) Rewrite(loop.Fallback.Value, scope, index); return;
             default:
                 // A CLR ref operand names a location, not the Kotlin value
                 // read from it. Consult the selected signature before walking

@@ -69,6 +69,15 @@ static class ConstructorAdapterLocals
             write.Name = local.Name;
         var regions = Regions(node).ToArray();
         var handled = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
+        if (node is BirForIn loop)
+        {
+            // The cursor shadows after its initializer, before hasNext and next.
+            // The element binder below shadows only in the body.
+            var protocol = new Dictionary<string, IBirExpression>(replacements, StringComparer.Ordinal);
+            RewriteStatements([loop.Iterator.Value], protocol, freshName);
+            handled.Add(loop.Iterator.Value);
+            replacements = protocol;
+        }
         foreach (var region in regions)
         {
             foreach (var statement in region.Statements) handled.Add((BirGraphValue)statement);

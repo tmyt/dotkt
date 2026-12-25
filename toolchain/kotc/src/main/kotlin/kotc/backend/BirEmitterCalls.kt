@@ -2067,7 +2067,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	val ta = typeArguments(call)
 	// PLAIN Kotlin return type for the retType hint; a `suspend` callee is flagged by `sourceCallSuspension` on the node
 	// (the kickoff/Task/await lowering is a deferred downstream layer). kotc bakes no coroutine ABI here.
-	val effRet = birType(call.type)
+	// A receiver may register a captured generic frame while it is rendered.
+	fun effectiveReturn() = birType(call.type)
 	val recv = dispatchReceiver(call)
 	// Kotlin 2.4 KLIB metadata can carry a genuine static class member
 	// (Flags.IS_STATIC_FUNCTION). Preserve only the frontend facts here: the
@@ -2080,7 +2081,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		val ownerType = selectedOwner?.let(::birType) ?: classifierHead(staticOwner)
 		val signature = overloadSignature(callee)
 		return replacement(staticCall(declaration, ownerType = ownerType, method = name, sig = signature, typeArgs = ta,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() || selectedOwner != null }, args = regArgs))
+			ret = effectiveReturn().takeIf { !ta.isNullOrEmpty() || selectedOwner != null }, args = regArgs))
 	}
 	// #199 DESIGN B — TWO-AXIS top-level call encoding. `owner:null` is LOAD-BEARING BIR vocabulary meaning "this is
 	// a top-level call": bir2cir bindings such as @ClrIntrinsic/@ClrArrayFactory use that shape. A same-module top-level call KEEPS
@@ -2095,18 +2096,18 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (extRecv != null) {
 		val all = listOf(expr(extRecv)) + regArgs
 		if (recv != null) {
+			val receiver = expr(recv)
 			val ownerStr = memberOwner(recv)
 			val virtual = isVirtualInstanceCall(call, callee)
-			val receiver = expr(recv)
 			val signature = overloadSignature(selectedTarget)
 			val suspension = sourceCallSuspension(selectedTarget)
 			return CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = name,
-				sig = signature, typeArgs = ta, ret = effRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null },
+				sig = signature, typeArgs = ta, ret = effectiveReturn().takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null },
 				args = all, suspension = suspension, superCall = true.takeIf { call.superQualifierSymbol != null })
 		}
 		val signature = overloadSignature(callee)
 		return replacement(staticCall(declaration, owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = all))
+			ret = effectiveReturn().takeIf { !ta.isNullOrEmpty() }, args = all))
 	}
 	// Instance method on a user class, or a sibling top-level call.
 	return if (recv != null) {
@@ -2128,20 +2129,20 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		// (`sty`, then `ret`, then `dynRet` — bir-common/NodeType.cs owns that precedence), and downstream passes read
 		// it wherever a node has to state its own result. It was introduced to feed ilemit's runtime-reflection
 		// fallback, which no longer exists (#400); the stamp itself is ordinary frontend vocabulary and stays.
-		val dynRet = birType(call.type)
+		val dynRet = effectiveReturn()
 		val receiver = recvExpr(recv, ownerStr, declaringClass?.defaultType, renderedRecv)
 		val signature = overloadSignature(selectedTarget)
 		val suspension = sourceCallSuspension(selectedTarget)
 		val overrides = overrideDeclarations(selectedTarget)
 		CallRendering.Instance(ownerType = ownerStr, virtual = virtual, recv = receiver, method = mname,
 			sig = signature, typeArgs = ta, dynRet = dynRet,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null }, args = regArgs,
+			ret = dynRet.takeIf { !ta.isNullOrEmpty() || (ownerStr as? TypeNode.Fqn)?.args != null }, args = regArgs,
 			suspension = suspension, overrides = overrides, anySlot = anySlot,
 			superCall = true.takeIf { call.superQualifierSymbol != null })
 	} else {
 		val signature = overloadSignature(callee)
 		replacement(staticCall(declaration, owner = BirField.Null, method = name, sig = signature, typeArgs = ta,
-			ret = effRet.takeIf { !ta.isNullOrEmpty() }, args = regArgs, companionReceiver = companionReceiver))
+			ret = effectiveReturn().takeIf { !ta.isNullOrEmpty() }, args = regArgs, companionReceiver = companionReceiver))
 	}
 }
 

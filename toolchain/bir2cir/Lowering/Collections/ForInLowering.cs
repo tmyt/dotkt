@@ -19,8 +19,7 @@ static partial class ForInLowering
         Walk(root);
         return root;
 
-        // Preorder preserves outer-before-inner allocation and does not walk
-        // the fallback of a loop whose source has selected a different form.
+        // Preorder preserves outer-before-inner allocation.
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
@@ -34,23 +33,39 @@ static partial class ForInLowering
     static BirGraphValue Rewrite(BirForIn loop, bool stdlibBuild, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges,
         Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
+        // Only a direct initializer exposes its receiver as an independent
+        // range operand. Never discard a call's evaluation prelude.
+        if (loop.Iterator.Value.Init.OrDefault() is not BirCallInstance { Recv.HasValue: true } iterator)
+            return Protocol(loop);
         var type = loop.SrcType.OrDefault();
         if (type is TypeNode.Fqn owner && (owner.Name == IntRangeFqn || stdlibBuild && owner.Name == IntProgressionFqn))
         {
             var selected = stdlibBuild
                 ? owner.DeclarationAssembly == null && owner.ProducerRelative != true ? owner : null
                 : selectStdlibType(owner);
-            if (selected != null) return BuildForRange(loop, selected);
+            if (selected != null) return BuildForRange(loop, iterator.Recv, selected);
         }
-        if (!stdlibBuild && TryBuildDownTo(loop, selectsStdlibRanges, selectStdlibType) is { } descending) return descending;
-        return loop.Fallback.HasValue ? loop.Fallback.Value : loop;
+        if (!stdlibBuild && TryBuildDownTo(loop, iterator.Recv.Value, selectsStdlibRanges, selectStdlibType) is { } descending) return descending;
+        return Protocol(loop);
     }
 
-    static BirBlock TryBuildDownTo(BirForIn loop, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges, Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
+    internal static BirBlock Protocol(BirForIn loop) => new() {
+        Body = new IBirStatement[] {
+            loop.Iterator.Value,
+            new BirWhile {
+                Label = loop.Label, Cond = loop.HasNext,
+                Body = new IBirStatement[] {
+                    new BirVariable { Name = loop.Var, Type = loop.Elem, Init = loop.Next },
+                }.Concat(loop.Body.OrEmpty()).ToArray(),
+            },
+        },
+    };
+
+    static BirBlock TryBuildDownTo(BirForIn loop, IBirExpression receiver, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges, Func<TypeNode.Fqn, TypeNode.Fqn> selectStdlibType)
     {
         // The counter is Int32, so wider progressions keep their authored loop.
         if (loop.SrcType.OrDefault() is not TypeNode.Fqn { Name: IntProgressionFqn } owner || selectStdlibType(owner) == null
-            || loop.Src.OrDefault() is not BirCallStatic source
+            || receiver is not BirCallStatic source
             || source.Args.OrDefault() is not { Length: 2 } args
             || source.Sig.OrDefault() is not { Length: 2 } sig
             // The selected stdlib `downTo` decides the loop shape; a same-named extension is an ordinary call.
@@ -72,10 +87,10 @@ static partial class ForInLowering
         } };
     }
 
-    static BirForRange BuildForRange(BirForIn loop, TypeNode.Fqn selectedRange) => new() {
+    static BirForRange BuildForRange(BirForIn loop, OptionalField<IBirExpression> receiver, TypeNode.Fqn selectedRange) => new() {
         Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
         Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null,
-        Range = loop.Src.IsPresent ? loop.Src : OptionalField<IBirExpression>.Null,
+        Range = receiver,
         RangeType = selectedRange,
         Body = loop.Body.IsPresent ? loop.Body : OptionalField<IBirStatement[]>.Null,
     };
