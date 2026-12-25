@@ -195,5 +195,9 @@ class ListMutationResultTests {
         try { erased.addAll(0, listOf(null)); error("null inserted as zero") } catch (_: ClassCastException) {}
         check(ints.single() == 7)
         check(erased.set(0, 9) == 7 && ints.single() == 9)
+        val slice = erased.subList(0, 1)
+        val child = slice.subList(0, 1)
+        try { child.addAll(0, listOf(7, null)); error("null inserted") } catch (_: ClassCastException) {}
+        check(child.size == 2 && slice.size == 2 && ints == listOf(7, 9))
     }
 }

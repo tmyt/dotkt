@@ -11,6 +11,11 @@
 package kotlin.collections
 
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
+import DotKt.Runtime.CompilerServices.MembershipParent
+import DotKt.Runtime.CompilerServices.ProjectedViewSelection
+import DotKt.Runtime.CompilerServices.indexedMutationView
+import DotKt.Runtime.CompilerServices.kotlinEnumBox
+import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.mutationSelection
 import DotKt.Runtime.CompilerServices.mutationToken
 import DotKt.Runtime.CompilerServices.mutationParent
@@ -287,12 +292,7 @@ internal fun <P, T> viewRemoveAll(c: Any, view: Any?, family: Int, elements: Col
     if (slots != null) return slots.dotktRemoveAll(elements)
     val values = clrCollSnapshot(elements)
     if (values.isEmpty()) return false
-    if (family == 6) return filterView<P, T>(c, view, family, values, physical, retain = false)
-    val exact = mutationToken<P>(c, view, family, physical)
-    val parent = if (exact == null) mutationParent(mutationSelection(c, view, family)) else null
-    var changed = false
-    for (element in values) while (removeFromView<P>(c, parent, element, exact)) changed = true
-    return changed
+    return filterView<P, T>(c, view, family, values, physical, retain = false)
 }
 
 public fun <T> clrProjectedCollRetainAll(c: Any, view: Any?, family: Int, elements: Collection<T>): Boolean =
@@ -307,6 +307,7 @@ internal fun <P, T> viewRetainAll(c: Any, view: Any?, family: Int, elements: Col
 
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IList")
 private interface IndexedRemoval<P> {
+    @kotlin.clr.ClrIntrinsic("get_Item") fun get(index: Int): P
     fun RemoveAt(index: Int)
 }
 
@@ -315,18 +316,31 @@ private interface IndexedRemoval<P> {
 private fun <P, T> filterView(c: Any, view: Any?, family: Int, values: ArrayList<T>, physical: Any?, retain: Boolean): Boolean {
     val exact = mutationToken<P>(c, view, family, physical)
     val selected = if (exact == null) mutationSelection(c, view, family) else null
-    val parent = if (family != 6 && selected != null) mutationParent(selected) else null
-    val iterator = if (selected != null) selectedViewIterator(c, selected) else iteratorOverExactView<P, Any?>(c, exact!!, family)
-    val current = ArrayList<Any?>()
-    while (iterator.hasNext()) current.add(iterator.next())
+    val list = if (selected == null && family != 4) c as? IndexedRemoval<P> else null
+    val indexed = if (selected != null) indexedMutationView(c, selected) else null
+    val parent = if (selected == null || indexed != null) null else mutationParent(selected)
     var changed = false
+    if (list == null && indexed == null && !retain) {
+        for (element in values) while (removeFromView<P>(c, parent, element, exact)) changed = true
+        return changed
+    }
+    val current = ArrayList<Any?>()
+    if (list != null) {
+        val size = (c as MembershipParent<P>).count
+        for (i in 0 until size) current.add(kotlinEnumBox(boxPhysical(list.get(i)), exact as StarProjectionType))
+    } else if (indexed != null) {
+        val size = selectedMutableListCount(c, indexed)
+        for (i in 0 until size) current.add(selectedMutableListGet(c, i, indexed))
+    } else {
+        val iterator = if (selected != null) selectedViewIterator(c, selected) else iteratorOverExactView<P, Any?>(c, exact!!, family)
+        while (iterator.hasNext()) current.add(iterator.next())
+    }
     var index = 0
     for (element in current) {
         if (clrProjectedCollContains(values, element) == retain) {
             index++
-        } else if (family == 6) {
-            if (selected == null) (c as IndexedRemoval<P>).RemoveAt(index)
-            else selectedMutableListRemoveAt(c, index, selected)
+        } else if (indexed != null || list != null) {
+            if (list != null) list.RemoveAt(index) else selectedMutableListRemoveAt(c, index, indexed!!)
             changed = true
         } else if (removeFromView<P>(c, parent, element, exact)) changed = true
     }
@@ -336,6 +350,10 @@ private fun <P, T> filterView(c: Any, view: Any?, family: Int, values: ArrayList
 public fun <T> clrProjectedListAddAllAt(list: Any, sourceWitness: Any?, index: Int, elements: Collection<T>): Boolean {
     val slots = list as? KotlinMutableListSlots
     if (slots != null) return slots.dotktAddAllAt(index, elements)
+    return insertAllAt(list, sourceWitness, index, elements, null)
+}
+
+private fun <T> insertAllAt(list: Any, sourceWitness: Any?, index: Int, elements: Collection<T>, slice: ClrProjectedMutableSubList<T>?): Boolean {
     val selection = mutableListSelection(list, sourceWitness)
     val size = selectedMutableListCount(list, selection)
     if (index < 0 || index > size) throw IndexOutOfBoundsException()
@@ -343,6 +361,7 @@ public fun <T> clrProjectedListAddAllAt(list: Any, sourceWitness: Any?, index: I
     var changed = false
     for (element in clrCollSnapshot(elements)) {
         selectedMutableListInsert(list, at, element, selection)
+        slice?.resized(1)
         at++
         changed = true
     }
@@ -851,7 +870,7 @@ private class ClrProjectedMutableSubList<T>(
         if (index < 0 || index > size) throw IndexOutOfBoundsException()
     }
 
-    private fun resized(delta: Int) {
+    fun resized(delta: Int) {
         end += delta
         parent?.resized(delta)
     }
@@ -873,10 +892,13 @@ private class ClrProjectedMutableSubList<T>(
     override fun addAll(elements: Collection<T>): Boolean = addAll(size, elements)
     override fun addAll(index: Int, elements: Collection<T>): Boolean {
         checkPosition(index)
-        val added = elements.size
-        if (!clrProjectedListAddAllAt(backing, preferredView, start + index, elements)) return false
-        resized(added)
-        return true
+        if (backing is KotlinMutableListSlots) {
+            val count = elements.size
+            if (!backing.dotktAddAllAt(start + index, elements)) return false
+            resized(count)
+            return true
+        }
+        return insertAllAt(backing, preferredView, start + index, elements, this)
     }
     override fun removeAt(index: Int): T {
         checkElement(index)
