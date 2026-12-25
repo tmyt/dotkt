@@ -11,6 +11,7 @@ import roundtrip.ownership.sparseGenericLocalFunction
 import roundtrip.ownership.nestedGenericLocalFunction
 import roundtrip.ownership.defaultLambdaWithLocalFunction
 import roundtrip.ownership.defaultCapturingLambdaWithLocalFunction
+import roundtrip.ownership.defaultFromLiftedInlineLocal
 import roundtrip.ownership.localFunctionWithLocalClass
 import roundtrip.ownership.GenericInnerLocalOwner
 import roundtrip.ownership.GenericMemberDefaultOwner
@@ -43,6 +44,34 @@ private class GenericInlineOwnershipConsumer<A>(private val prefix: A) {
 private fun <T> invokeTwiceWithLocalFunction(value: T): Pair<T, T> = invokeTwice {
     fun read(): T = value
     read()
+}
+
+private interface InlineOwnedSlot<T> {
+    fun read(): T
+    fun reader(): () -> T
+    fun write(next: T)
+}
+
+private fun <T> invokeTwiceWithLiftedObject(first: T, second: T): Pair<InlineOwnedSlot<T>, InlineOwnedSlot<T>> {
+    var seed = first
+    return invokeTwice {
+        var value = seed
+        seed = second
+        fun current() = value
+        fun read(depth: Int): T = if (depth == 0) current() else read(depth - 1)
+        object : InlineOwnedSlot<T> {
+            override fun read(): T = read(2)
+            override fun reader(): () -> T = ::current
+            override fun write(next: T) { value = next }
+        }
+    }
+}
+
+private inline fun skipInlineLiteral(block: () -> Unit) = 19
+private fun skippedLocalFunction(): Int = skipInlineLiteral {
+    fun payload() = 23
+    val unused = object { fun value() = payload() }
+    error("never executed: ${unused.value()}")
 }
 
 private open class ReferencedInnerMiddle<T>(outer: T) : ReferencedInnerBase<T>(outer)
@@ -108,6 +137,13 @@ class NestedOwnershipRoundtripTests {
         val genericRepeatedLocal = invokeTwiceWithLocalFunction(55)
         ClassicAssert.AreEqual(55, genericRepeatedLocal.first)
         ClassicAssert.AreEqual(55, genericRepeatedLocal.second)
+        val (first, second) = invokeTwiceWithLiftedObject("first", "second")
+        val selected = first.reader()
+        check(first.read() == "first" && second.read() == "second")
+        first.write("changed")
+        check(first.read() == "changed" && selected() == "changed" && second.read() == "second")
+        check(skippedLocalFunction() == 19)
+        check(defaultFromLiftedInlineLocal(1) == 48 && defaultFromLiftedInlineLocal(2) == 49)
         ClassicAssert.AreEqual(17, OwnedRichEnum.FIRST.marker())
         val richContract: OwnedRichEnumContract = OwnedRichEnum.FIRST
         ClassicAssert.AreEqual(18, richContract.contractMarker())

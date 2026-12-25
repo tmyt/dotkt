@@ -164,7 +164,7 @@ sealed partial class InlineExpansion
         var body = SourceScopeBinding.InlineBody(payload.Body.Value);
         if (!selected.SameModule)
         {
-            if (RehoistPayloadDelegates(payload, body) is { } error) Fail(error);
+            if (RehoistPayloadDelegates(payload, ref body) is { } error) Fail(error);
         }
         else LexicalDeclarationIds.Freshen(body);
         var extension = payload.Recv.OrDefault() == "extensionParam";
