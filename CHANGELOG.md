@@ -18,6 +18,9 @@ as keys and values of the selected dictionary contract (#2783).
 
 Fixed captures of exception variables in suspending catch handlers (#2738).
 
+SAM conversions in local classes now preserve distinct enclosing receivers
+when the callback uses more than one `this` (#2831).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
