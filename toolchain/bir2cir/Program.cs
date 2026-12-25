@@ -792,8 +792,8 @@ sealed class Pipeline
                 AnySlotRebind.Apply(source, localReferenceTypes, refs);
                 KotlinEqualityLowering.Apply(source);
             }
-            // Preserve the selected Kotlin overload and logical suspend result
-            // before declaration erasure; function values consume erased slots.
+            // Preserve the source argument count and logical suspend result before
+            // erasure. The selected declaration, not the value slots, owns its signature.
             if (appBuild) callSignatures.Capture(source);
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
             BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);

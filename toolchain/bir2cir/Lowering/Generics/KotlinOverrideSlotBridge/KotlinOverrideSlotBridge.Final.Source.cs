@@ -187,6 +187,9 @@ static partial class KotlinOverrideSlotBridge
         var candidates = owner.Methods.Concat(inherited.Keys).ToArray();
         var signatures = inherited.ToDictionary(pair => pair.Key, pair => pair.Value.SelectionParameters);
         var bridges = new Dictionary<(ForwarderKey Target, bool RejectNullQuery), BirFunctionDeclaration>();
+        var covariantForwarders = declaration.Methods.OrEmpty()
+            .Where(method => method.OverrideAdapterGroup is OverrideAdapterOrigin { DirectCovariantTarget: not null })
+            .ToLookup(method => ((OverrideAdapterOrigin)method.OverrideAdapterGroup).DirectCovariantTarget);
         var claims = new Dictionary<(OverrideMethod Body, string Shape), List<SelectedSlot>>();
         var carrier = context.CarrierOf(definition);
         Def declaredFaces = null;
@@ -457,7 +460,38 @@ static partial class KotlinOverrideSlotBridge
             var bridgeKey = slot.Forwarder(PhysicalKey, definition.Kind == "interface",
                 nativeMethodFrame == null ? null : MethodTypeParameterShapeKey(nativeMethodFrame, [], refs.WitnessConstraintKey));
             var forwarding = (bridgeKey, rejectNullQuery);
-            if (!bridges.TryGetValue(forwarding,out var bridge))
+            // A covariant property getter may already forward this exact body for
+            // an interface slot. The class slot remains a distinct MethodImpl, but
+            // neither its identical forwarding body nor its CLR PropertyDef is new.
+            var bridge = definition.Kind == "class" && !slot.IsInterface && selectedBody == null && !rejectNullQuery
+                && slot.PropertyAccessor == "get" && fit.Return == Fit.Bridge
+                && fit.Parameters.All(value => value == Fit.Same)
+                && implementation.Source is { LocalMethodDefinition: { } target } getter
+                && getter.PropertyAssociation.OrDefault() is { } sourceProperty
+                    ? covariantForwarders[target].SingleOrDefault(candidate => CanReuseGetter(candidate, sourceProperty))
+                    : null;
+            bool CanReuseGetter(BirFunctionDeclaration candidate, string association)
+            {
+                if (candidate.ClrInterfaceSlotBridge.OrDefault() || candidate.ClrFinal.OrDefault()
+                    || candidate.PropertyAccessor.OrDefault() != slot.PropertyAccessor
+                    || candidate.PropertyName.OrDefault() != slot.IdentityName
+                    || candidate.KotlinPropertyAccessorCarrier.OrDefault()?.SourceAssociation.OrDefault() != association
+                    || candidate.DotktValueReturn.OrDefault() != slot.UnitValueReturn) return false;
+                bool SameType(TypeNode left, TypeNode right, bool returns) =>
+                    BirTypeLowering.SamePhysicalSlotType(left, right, context.SlotProjection, returnPosition: returns,
+                        leftReturnsValue: returns && slot.UnitValueReturn, compareSlotOwners: true);
+                TypeNode ConstraintType(TypeNode type) => ClrMemberResolution.MethodImplComparisonType(context.Physical(type), refs);
+                var parameters = slot.Signature ?? slot.Parameters;
+                var candidateParameters = candidate.Params.OrEmpty();
+                var candidateFrame = candidate.TypeParams.OrEmpty();
+                return candidateParameters.Length == parameters.Length
+                    && candidateParameters.Select(FunctionSignatureIdentity.SignatureType).Zip(parameters)
+                        .All(pair => SameType(pair.First, pair.Second, returns: false))
+                    && SameType(candidate.Ret.OrDefault(), slot.Return, returns: true)
+                    && SameMethodTypeParameterShape(candidateFrame, typeParameters, [], [], ConstraintType)
+                    && SameMethodTypeParameterShape(candidateFrame, nativeMethodFrame ?? implementation.TypeParameters, [], [], ConstraintType);
+            }
+            if (bridge == null && !bridges.TryGetValue(forwarding,out bridge))
             {
                 var name = $"dotkt$ovslot${SafeName(slot.IdentityName)}${ordinal++}";
                 bridge = selectedBody == null
