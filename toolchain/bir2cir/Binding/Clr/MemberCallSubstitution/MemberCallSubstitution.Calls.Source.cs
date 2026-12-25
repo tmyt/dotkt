@@ -145,6 +145,8 @@ static partial class MemberCallSubstitution
                 if (localIntrinsic == null && (!refs.TryDeclarationIdentity(id, out _, out _, out intrinsic, out byref)
                     || string.IsNullOrEmpty(intrinsic)))
                     throw new InvalidOperationException($"bir2cir: selected referenced declaration identity '{id}' lost its intrinsic binding");
+                if (intrinsic == "dotkt.boxPhysical")
+                    return new BirCast { E = OptionalField<IBirExpression>.Of(args.Single()), Type = new TypeNode.Fqn("System.Object"), BoxPhysical = true };
                 if (CompilerMetadataIntrinsicValue(intrinsic, refs) is { } metadata) return (BirGraphValue)metadata;
                 var dot = intrinsic.LastIndexOf('.');
                 if (dot > 0) return ClrCallNode(node, new TypeNode.Fqn(intrinsic[..dot]), intrinsic[(dot + 1)..],

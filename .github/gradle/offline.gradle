@@ -1,0 +1,2 @@
+// All Gradle invocations in downstream CI jobs use the prerequisite snapshot.
+gradle.startParameter.offline = true
