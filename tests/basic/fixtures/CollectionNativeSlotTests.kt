@@ -20,6 +20,11 @@ private open class Inherited : AbstractList<String>() {
     open fun IndexOf(element: String) = 99
 }
 
+private class Padded<T>(private val item: T) : AbstractList<T?>() {
+    override val size get() = 2
+    override fun get(index: Int): T? = if (index == 0) null else item
+}
+
 private open class Parent : MutableList<String> by arrayListOf("x", "y")
 private class Restated : Parent(), MutableList<String> {
     open fun IndexOf(element: String) = 99
@@ -32,6 +37,12 @@ private class NativeOverride : MutableCollection<Int> by arrayListOf(1, 2),
 }
 
 class CollectionNativeSlotTests {
+    @TestAttribute
+    fun nullableElementOverridesTheEmittedBaseIndexer() {
+        val base: AbstractList<Int?> = Padded(42)
+        check(base[0] == null && base[1] == 42)
+    }
+
     @TestAttribute
     @Suppress("UNCHECKED_CAST")
     fun nativeSlotsIgnoreUnrelatedKotlinVirtuals() {
