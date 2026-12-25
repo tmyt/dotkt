@@ -58,17 +58,9 @@ sealed partial class InlineExpansion
         void Collect(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload or BirLocalFunction) return;
-            if (node is BirNewSuspendLambda suspend)
+            if (node is BirNewSuspendLambda or BirInlineLambda)
             {
-                // Construction operands execute in this frame; invokeSuspend has its own.
-                foreach (var value in suspend.CapValues.OrEmpty()) Collect((BirGraphValue)value);
-                return;
-            }
-            if (node is BirInlineLambda lambda)
-            {
-                foreach (var capture in lambda.Captures.OrEmpty()) Collect((BirGraphValue)capture.Value.OrDefault());
-                foreach (var statement in lambda.Body.OrEmpty()) Collect((BirGraphValue)statement);
-                if (lambda.Result.HasValue) Collect((BirGraphValue)lambda.Result.Value);
+                node.VisitCurrentFrameSlots(slot => Collect(slot.Value));
                 return;
             }
             switch (node)
@@ -97,31 +89,9 @@ sealed partial class InlineExpansion
                 foreach (var statement in method.Body.OrEmpty()) Prefix((BirGraphValue)statement, captured);
                 return;
             }
-            if (node is BirNewSuspendLambda suspend)
+            if (node is BirNewSuspendLambda or BirInlineLambda)
             {
-                var inner = SuspendLambdaInnerScope(suspend);
-                foreach (var capture in suspend.Captures.OrEmpty())
-                    if (capture.Name.HasValue && names.Contains(capture.Name.Value) && !inner.Contains(capture.Name.Value)
-                        && !capture.Outer.OrDefault()) capture.Name = rename(capture.Name.Value);
-                var bodyNames = new HashSet<string>(names, StringComparer.Ordinal);
-                bodyNames.ExceptWith(inner);
-                foreach (var statement in suspend.Body.OrEmpty()) Prefix((BirGraphValue)statement, bodyNames);
-                foreach (var value in suspend.CapValues.OrEmpty()) if (value != null) Prefix((BirGraphValue)value, names);
-                return;
-            }
-            if (node is BirInlineLambda lambda)
-            {
-                var parameters = InlineLambdaParamNames(lambda);
-                foreach (var capture in lambda.Captures.OrEmpty())
-                {
-                    if (capture.Name.HasValue && names.Contains(capture.Name.Value) && !parameters.Contains(capture.Name.Value)
-                        && !capture.Outer.OrDefault()) capture.Name = rename(capture.Name.Value);
-                    if (capture.Value.HasValue) Prefix((BirGraphValue)capture.Value.Value, names);
-                }
-                var bodyNames = new HashSet<string>(names, StringComparer.Ordinal);
-                bodyNames.ExceptWith(parameters);
-                foreach (var statement in lambda.Body.OrEmpty()) Prefix((BirGraphValue)statement, bodyNames);
-                if (lambda.Result.HasValue) Prefix((BirGraphValue)lambda.Result.Value, bodyNames);
+                node.VisitCurrentFrameSlots(slot => Prefix(slot.Value, names));
                 return;
             }
             string Rename(string name) => name != null && names.Contains(name) ? rename(name) : name;
@@ -143,47 +113,20 @@ sealed partial class InlineExpansion
     }
 
     internal BirGraphValue RewriteLocalRefs(BirGraphValue node,
-        IReadOnlyDictionary<string, IBirExpression> substitutions, Func<string, IBirExpression, IBirExpression> pin = null)
+        IReadOnlyDictionary<string, IBirExpression> substitutions)
     {
         if (node == null || substitutions.Count == 0 || node is IBirExecutablePayload) return node;
         if (node is BirLocalFunction { Decl.HasValue: true } function)
-            substitutions = NestedBindings(substitutions, LocalFunctionScope(function.Decl.Value), new(StringComparer.Ordinal));
-        if (node is BirNewSuspendLambda suspend)
         {
-            var inner = SuspendLambdaInnerScope(suspend);
-            var repinned = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-            foreach (var capture in suspend.Captures.OrEmpty())
-                if (capture.Name.HasValue && !inner.Contains(capture.Name.Value) && !capture.Outer.OrDefault()
-                    && substitutions.TryGetValue(capture.Name.Value, out var bound))
-                    capture.Name = DescriptorName(capture.Name.Value, bound, pin, repinned, "a payload newSuspendLambda captures");
-            var bodySubstitutions = NestedBindings(substitutions, inner, repinned);
-            if (suspend.Body.HasValue)
-                for (var index = 0; index < suspend.Body.Value.Length; index++)
-                    suspend.Body.Value[index] = (IBirStatement)RewriteLocalRefs((BirGraphValue)suspend.Body.Value[index], bodySubstitutions, pin);
-            if (suspend.CapValues.HasValue)
-                for (var index = 0; index < suspend.CapValues.Value.Length; index++)
-                    if (suspend.CapValues.Value[index] is { } value)
-                        suspend.CapValues.Value[index] = (IBirExpression)RewriteLocalRefs((BirGraphValue)value, substitutions, pin);
-            return node;
+            var inner = LocalFunctionScope(function.Decl.Value);
+            substitutions = substitutions.Where(pair => !inner.Contains(pair.Key))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         }
-        if (node is BirInlineLambda lambda)
+        if (node is BirNewSuspendLambda or BirInlineLambda)
         {
-            var parameters = InlineLambdaParamNames(lambda);
-            var repinned = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-            foreach (var capture in lambda.Captures.OrEmpty())
-            {
-                if (capture.Name.HasValue && !parameters.Contains(capture.Name.Value) && !capture.Outer.OrDefault()
-                    && substitutions.TryGetValue(capture.Name.Value, out var bound))
-                    capture.Name = DescriptorName(capture.Name.Value, bound, pin, repinned, "a nested inlineLambda carrier captures");
-                if (capture.Value.HasValue)
-                    capture.Value = OptionalField<IBirExpression>.Of((IBirExpression)RewriteLocalRefs((BirGraphValue)capture.Value.Value, substitutions, pin));
-            }
-            var bodySubstitutions = NestedBindings(substitutions, parameters, repinned);
-            if (lambda.Body.HasValue)
-                for (var index = 0; index < lambda.Body.Value.Length; index++)
-                    lambda.Body.Value[index] = (IBirStatement)RewriteLocalRefs((BirGraphValue)lambda.Body.Value[index], bodySubstitutions, pin);
-            if (lambda.Result.HasValue)
-                lambda.Result = OptionalField<IBirExpression>.Of((IBirExpression)RewriteLocalRefs((BirGraphValue)lambda.Result.Value, bodySubstitutions, pin));
+            // A caller substitution reaches construction operands only. In
+            // particular an inner slot with the same spelling is not its target.
+            node.VisitCurrentFrameSlots(slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions)));
             return node;
         }
         IBirExpression Pointer(IBirExpression pointer) => pointer is BirLocal { Name.HasValue: true } local
@@ -191,33 +134,13 @@ sealed partial class InlineExpansion
             ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(HygieneClone(binding)) } : pointer;
         if (node is BirByRefLoad load && load.Ptr.HasValue) load.Ptr = OptionalField<IBirExpression>.Of(Pointer(load.Ptr.Value));
         if (node is BirByRefStore store && store.Ptr.HasValue) store.Ptr = OptionalField<IBirExpression>.Of(Pointer(store.Ptr.Value));
-        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions, pin)));
+        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions)));
         if (node is BirLocal { Name.HasValue: true } read && substitutions.TryGetValue(read.Name.Value, out var replacement))
             return (BirGraphValue)HygieneClone(replacement);
         if (node is BirSetLocal { Name.HasValue: true } write && substitutions.TryGetValue(write.Name.Value, out var target))
-            write.Name = DescriptorName(write.Name.Value, target, null, null, "the payload assigns to");
+            write.Name = target is BirLocal { Name.HasValue: true } local ? local.Name.Value
+                : throw new NotSupportedException($"inline splice: the payload assigns to '{write.Name.Value}' but its operand is not a local location");
         return node;
-    }
-
-    static IReadOnlyDictionary<string, IBirExpression> NestedBindings(IReadOnlyDictionary<string, IBirExpression> original,
-        HashSet<string> shadowed, Dictionary<string, IBirExpression> repinned)
-    {
-        if (shadowed.Count == 0 && repinned.Count == 0) return original;
-        var result = original.Where(pair => !shadowed.Contains(pair.Key))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        foreach (var pair in repinned) result[pair.Key] = pair.Value;
-        return result;
-    }
-
-    static string DescriptorName(string name, IBirExpression bound, Func<string, IBirExpression, IBirExpression> pin,
-        Dictionary<string, IBirExpression> repinned, string what)
-    {
-        if (bound is BirLocal { Name.HasValue: true } local) return local.Name.Value;
-        if (pin == null) throw new NotSupportedException(
-            $"inline splice: {what} '{name}' but the splice binds it to a non-local expression — a capture descriptor can only name a local/temp");
-        var pinned = pin(name, bound);
-        repinned?.Add(name, pinned);
-        return (pinned as BirLocal)?.Name.OrDefault();
     }
 
     internal HashSet<string> AssignedLocals(params BirGraphValue[] roots)
@@ -227,36 +150,36 @@ sealed partial class InlineExpansion
         {
             if (node == null || node is IBirExecutablePayload) return;
             if (node is BirSetLocal { Name.HasValue: true } write) found.Add(write.Name.Value);
-            WithoutSyntheticDeclarationSlots(node, slot => Walk(slot.Value));
+            VisitCaptureOperands(node, slot => Walk(slot.Value));
         }
         foreach (var root in roots) Walk(root);
         return found;
     }
 
-    internal BirGraphValue RewriteThis(BirGraphValue node, string thisTemp, TypeNode thisType)
+    internal BirGraphValue RewriteThis(BirGraphValue node, string thisTemp, TypeNode thisType) =>
+        RewriteReceiver(node, new BirLocal { Name = thisTemp, Sty = BirGraphValue.CopyType(thisType) }, thisType);
+
+    static BirGraphValue RewriteReceiver(BirGraphValue node, IBirExpression receiver, TypeNode receiverType)
     {
         if (node == null || node is IBirExecutablePayload) return node;
-        if (node is BirNewSuspendLambda suspend)
+        if (node is BirNewSuspendLambda or BirInlineLambda)
         {
-            if (suspend.CapValues.HasValue)
-                for (var index = 0; index < suspend.CapValues.Value.Length; index++)
-                    if (suspend.CapValues.Value[index] is { } value)
-                        suspend.CapValues.Value[index] = (IBirExpression)RewriteThis((BirGraphValue)value, thisTemp, thisType);
+            node.VisitCurrentFrameSlots(slot => slot.Replace(RewriteReceiver(slot.Value, receiver, receiverType)));
             return node;
         }
-        if (node is BirThis) return new BirLocal { Name = thisTemp, Sty = BirGraphValue.CopyType(thisType) };
-        if (node is BirNewClosure closure && thisType is TypeNode.Fqn { KotlinAssembly: not null })
+        if (node is BirThis) return (BirGraphValue)Copy(receiver);
+        if (node is BirNewClosure closure && receiverType is TypeNode.Fqn { KotlinAssembly: not null })
             RebindSplicedOuterCaptures(closure);
-        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteThis(slot.Value, thisTemp, thisType)));
-        if (node is BirCallEvaluation evaluation)
+        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteReceiver(slot.Value, receiver, receiverType)));
+        if (node is BirCallEvaluation evaluation && receiver is BirLocal { Name.HasValue: true } thisLocal)
             foreach (var binding in evaluation.Bindings.OrEmpty())
-                if (binding.Expr.OrDefault() is BirLocal local && local.Name.OrDefault() == thisTemp)
+                if (binding.Expr.OrDefault() is BirLocal local && local.Name.OrDefault() == thisLocal.Name.Value)
                 {
-                    binding.Type = BirGraphValue.CopyType(thisType);
+                    binding.Type = BirGraphValue.CopyType(receiverType);
                     void Stamp(BirGraphValue child)
                     {
                         if (child is BirBindingReference read && read.Id.OrDefault() == binding.Id.OrDefault())
-                            read.Sty = BirGraphValue.CopyType(thisType);
+                            read.Sty = BirGraphValue.CopyType(receiverType);
                         else child.VisitChildren(Stamp);
                     }
                     Stamp(evaluation);

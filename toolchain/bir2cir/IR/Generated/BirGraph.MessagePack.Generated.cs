@@ -18739,7 +18739,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         ulong seen = 0;
         OptionalField<int> field0 = default;
         OptionalField<BirCaptureDescriptor[]> field1 = default;
-        OptionalField<IBirExpression?[]> field2 = default;
+        OptionalField<IBirExpression[]> field2 = default;
         OptionalField<BirLambdaParameter[]> field3 = default;
         OptionalField<TypeNode> field4 = default;
         OptionalField<BirTypeParameter[]> field5 = default;
@@ -18767,7 +18767,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     break;
                 case "capValues":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray<IBirExpression?>(ref reader, (ref MessagePackReader reader) => reader.TryReadNil() ? null : ReadBirExpression(ref reader)));
+                    field2 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader)));
                     break;
                 case "params":
                     Seen(ref seen, 1UL << 3);
@@ -18880,11 +18880,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 writer.WriteArrayHeader(value.CapValues.Value.Length);
                 foreach (var item0 in value.CapValues.Value)
                 {
-                    if (item0 is null) writer.WriteNil();
-                    else
-                    {
-                        WriteBirExpression(ref writer, item0, depth + 1 + 1);
-                    }
+                    WriteBirExpression(ref writer, item0, depth + 1 + 1);
                 }
             }
         }

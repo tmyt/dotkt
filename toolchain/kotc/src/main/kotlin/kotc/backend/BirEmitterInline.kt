@@ -364,13 +364,14 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	data class CarrierCapture(
 		val declaration: IrValueDeclaration,
 		val name: String,
-		val value: BirExpression? = null,
+		val value: BirExpression,
 		val outer: Boolean = false,
+		val bindBody: Boolean = false,
 	)
 	val carrierCaptures = captured.map { d ->
 		val binding = selectValueBinding(d)
-		// Preserve the current wire's implicit local and dispatch inputs. A substituted
-		// expression (including a staged value) otherwise needs an explicit construction operand.
+		// A writable local remains an alias of its selected storage. A substituted
+		// expression gets a separate inner name; its enclosing operand is still explicit.
 		val slot = when (binding) {
 			is SelectedValueBinding.DeclaredLocal -> binding.operand
 			is SelectedValueBinding.CaptureOrReceiver -> (binding.operand as? BirLocal)
@@ -378,16 +379,16 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 			else -> null
 		}
 		when {
-			binding === SelectedValueBinding.DispatchReceiver -> CarrierCapture(d, "__outer", outer = true)
-			slot != null -> CarrierCapture(d, slot.name)
-			else -> CarrierCapture(d, freshFrameName("dotkt\$inlineCapture\$", fn), binding.operand)
+			binding === SelectedValueBinding.DispatchReceiver -> CarrierCapture(d, "__outer", binding.operand, outer = true)
+			slot != null -> CarrierCapture(d, slot.name, slot)
+			else -> CarrierCapture(d, freshFrameName("dotkt\$inlineCapture\$", fn), binding.operand, bindBody = true)
 		}
 	}
 	val savedCaptureSubst = java.util.IdentityHashMap<IrValueDeclaration, BirExpression?>()
-	for ((d, name, value) in carrierCaptures) {
-		if (value == null) continue
-		savedCaptureSubst[d] = captureSubst[d]
-		captureSubst[d] = BirLocal(name)
+	for (capture in carrierCaptures) {
+		if (!capture.bindBody) continue
+		savedCaptureSubst[capture.declaration] = captureSubst[capture.declaration]
+		captureSubst[capture.declaration] = BirLocal(capture.name)
 	}
 	// Allocated against the lambda's own frame, like every other minted frame name — the carrier's params sit in the
 	// same flat by-name namespace as the lambda's own, so an unchecked `__recvN` could alias one of them.
@@ -407,9 +408,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	}
 	val body = ArrayList<BirStatement>()
 	val result = spliceBodyWithReturns(fn, fn.returnType.isUnit(), body)
-	for ((d, _, value) in carrierCaptures) {
-		if (value == null) continue
-		val previous = savedCaptureSubst[d]
+	for ((d, previous) in savedCaptureSubst) {
 		if (previous != null) captureSubst[d] = previous else captureSubst.remove(d)
 	}
 	if (extParam != null) { if (hadSelf) selfSubst[extParam] = savedSelf!! else selfSubst.remove(extParam) }
@@ -422,7 +421,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		val sharedType = if (shared) refType(d) else null
 		val sharedParameters = if (shared) refTypeParameters(d) else null
 		if (outer)
-			BirInlineCapture("__outer", captureFieldType(d), outer = true)
+			BirInlineCapture("__outer", captureFieldType(d), value = value, outer = true)
 		else
 			BirInlineCapture(name, captureFieldType(d), value = value,
 				sharedCellType = sharedType, sharedCellTypeParams = sharedParameters,

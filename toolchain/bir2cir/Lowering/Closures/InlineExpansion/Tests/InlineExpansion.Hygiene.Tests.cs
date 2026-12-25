@@ -66,8 +66,31 @@ sealed partial class InlineExpansion
         };
         PrefixLocalsJoint("clone$", region);
         if (outer.Name.Value != "clone$x" || parameterRead.Name.Value != "x" || capturedRead.Name.Value != "clone$x"
-            || suspend.Captures.Value[0].Name.Value != "clone$x" || suspendRead.Name.Value != "clone$x" || constructionRead.Name.Value != "clone$x")
-            throw new InvalidOperationException("Inline local hygiene lost parameter shadowing or construction/capture agreement");
+            || suspend.Captures.Value[0].Name.Value != "x" || suspendRead.Name.Value != "x" || constructionRead.Name.Value != "clone$x")
+            throw new InvalidOperationException("Inline local hygiene crossed a capture's enclosing/body binding boundary");
+        engine.RewriteLocalRefs(region, new Dictionary<string, IBirExpression> {
+            ["clone$x"] = new BirLocal { Name = "actual" }, ["x"] = new BirLocal { Name = "unrelated" },
+        });
+        if (suspend.CapValues.Value[0] is not BirLocal { Name.Value: "actual" }
+            || nested.Captures.Value[0].Value.Value is not BirLocal { Name.Value: "actual" }
+            || suspend.Captures.Value[0].Name.Value != "x" || suspendRead.Name.Value != "x" || parameterRead.Name.Value != "x")
+            throw new InvalidOperationException("Caller substitution rewrote a same-spelled inner binding");
+
+        BirInlineLambda Carrier(string binding, string operand, IBirExpression body) => new() {
+            Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>(),
+            Captures = new[] { new BirInlineCapture { Name = binding, Type = integer, Value = new BirLocal { Name = operand } } },
+            Result = OptionalField<IBirExpression>.Of(body),
+        };
+        var callee = Carrier("captured", "location", new BirLocal { Name = "captured" });
+        var leaf = Carrier("innerCallback", "hostCallback", new BirFunctionInvoke {
+            Recv = new BirLocal { Name = "innerCallback" }, Args = Array.Empty<IBirExpression>(),
+        });
+        var host = Carrier("hostCallback", "outerCallback", leaf);
+        engine.SpliceLambdaInvokes(host, new Dictionary<string, BirInlineLambda> { ["outerCallback"] = callee });
+        if (host.Captures.Value is not [{ Name.Value: "captured", Value.Value: BirLocal { Name.Value: "location" } }]
+            || leaf.Captures.Value is not [{ Name.Value: "captured", Value.Value: BirLocal { Name.Value: "captured" } }]
+            || leaf.Result.Value is not BirValueBlock { Result.Value: BirLocal { Name.Value: "captured" } })
+            throw new InvalidOperationException("Virtual lambda forwarding lost its selected capture across enclosing carriers");
 
         // The ref slot is created inside a capture operand; a nested method parameter is a different binding.
         var address = new BirVariable { Name = "address" };
@@ -79,7 +102,8 @@ sealed partial class InlineExpansion
             Body = new IBirStatement[] { new BirReturn { Value = shadow } },
         } };
         var operand = new BirValueBlock { Stmts = new IBirStatement[] { address, helper }, Result = store };
-        PrefixLocalsJoint("site$", new BirNewSuspendLambda { CapValues = new IBirExpression[] { operand } });
+        PrefixLocalsJoint("site$", new BirNewSuspendLambda { CapValues = new IBirExpression[] { operand },
+            Captures = new[] { new BirCaptureDescriptor { Name = "result", Type = integer } } });
         if (address.Name.Value != "site$address" || load.Local.Value != address.Name.Value
             || store.Local.Value != address.Name.Value || shadow.Name.Value != "address")
             throw new InvalidOperationException("Local rebinding lost a capture operand, ref edge or helper parameter");
@@ -153,13 +177,8 @@ sealed partial class InlineExpansion
             new(StringComparer.Ordinal) { "storage" });
         var suspendCapture = new BirNewSuspendLambda {
             Captures = new[] { new BirCaptureDescriptor { Name = "storage", Type = cell } },
+            CapValues = new IBirExpression[] { new BirLocal { Name = "source" } },
         };
-        if (!MaterializedCaptureSources(suspendCapture, request).SequenceEqual(new[] { "storage" }))
-            throw new InvalidOperationException("Inline boxing lost an implicit suspend capture operand");
-        suspendCapture.CapValues = new IBirExpression[] { null };
-        if (!MaterializedCaptureSources(suspendCapture, request).SequenceEqual(new[] { "storage" }))
-            throw new InvalidOperationException("Inline boxing lost a null suspend capture operand");
-        suspendCapture.CapValues = new IBirExpression[] { new BirLocal { Name = "source" } };
         if (!MaterializedCaptureSources(suspendCapture, request).SequenceEqual(new[] { "source" }))
             throw new InvalidOperationException("Inline boxing ignored an explicit suspend capture's source");
         suspendCapture.CapValues = new IBirExpression[] { new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) } };

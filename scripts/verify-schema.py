@@ -1169,15 +1169,13 @@ class V:
                         if outer_count > 1:
                             self.err(f, path, "newSuspendLambda may carry at most one outer:true capture")
                         cap_values = o.get("capValues")
-                        if cap_values is not None:
-                            if not isinstance(cap_values, list) or len(cap_values) != len(captures):
-                                self.err(f, path, "newSuspendLambda.capValues must contain one entry per capture")
-                            else:
-                                for i, value in enumerate(cap_values):
-                                    if value is not None and (not isinstance(value, dict)
-                                                              or not isinstance(value.get("k"), str)):
-                                        self.err(f, path + f"/capValues[{i}]",
-                                                 "newSuspendLambda capValues entries must be expression nodes or null")
+                        if not isinstance(cap_values, list) or len(cap_values) != len(captures):
+                            self.err(f, path, "newSuspendLambda.capValues must contain one entry per capture")
+                        else:
+                            for i, value in enumerate(cap_values):
+                                if not isinstance(value, dict) or not isinstance(value.get("k"), str):
+                                    self.err(f, path + f"/capValues[{i}]",
+                                             "newSuspendLambda capValues entries must be expression nodes")
             if "inheritedClassMethods" in o:
                 facts = o["inheritedClassMethods"]
                 allowed = {"member", "propertyName", "propertyAccessor", "propertyAssociation", "params", "ret", "typeParams", "mods", "overrides", "inheritedImplementation"}

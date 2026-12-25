@@ -52,12 +52,11 @@ static partial class SuspendLiveness
                 foreach (var capture in sam.Captures.OrEmpty()) yield return SourceNode(capture);
                 break;
             case BirInlineLambda lambda:
-                foreach (var capture in lambda.Captures.OrEmpty()) yield return capture;
+                foreach (var capture in lambda.Captures.OrEmpty()) yield return SourceNode(capture.Value.Value);
                 break;
             case BirNewSuspendLambda lambda:
-                foreach (var capture in lambda.Captures.OrEmpty()) yield return capture;
                 foreach (var capture in lambda.CapValues.OrEmpty())
-                    if (capture != null) yield return SourceNode(capture);
+                    yield return SourceNode(capture);
                 break;
         }
     }
@@ -225,21 +224,10 @@ static partial class SuspendLiveness
                     foreach (var capture in sam.Captures.OrEmpty()) Read(SourceNode(capture));
                     break;
                 case BirInlineLambda lambda:
-                    foreach (var capture in lambda.Captures.OrEmpty()) Use(capture.Name.OrDefault());
+                    foreach (var capture in lambda.Captures.OrEmpty()) Read(SourceNode(capture.Value.Value));
                     break;
                 case BirNewSuspendLambda lambda:
-                    var overrides = lambda.CapValues.OrEmpty();
-                    if (!lambda.Captures.HasValue)
-                    {
-                        foreach (var capture in overrides) if (capture != null) Read(SourceNode(capture));
-                    }
-                    else
-                    {
-                        var captures = lambda.Captures.Value;
-                        for (var index = 0; index < captures.Length; index++)
-                            if (index < overrides.Length && overrides[index] is { } capture) Read(SourceNode(capture));
-                            else Use(captures[index].Name.OrDefault());
-                    }
+                    foreach (var capture in lambda.CapValues.Value) Read(SourceNode(capture));
                     break;
             }
         }

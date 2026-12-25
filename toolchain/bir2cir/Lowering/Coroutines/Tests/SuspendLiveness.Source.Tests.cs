@@ -80,9 +80,9 @@ static partial class SuspendLiveness
 
         var lambda = new BirNewSuspendLambda { Arity = 0,
             Captures = new[] { new BirCaptureDescriptor { Name = "overridden", Type = new TypeNode.Fqn("kotlin.Int") },
-                new BirCaptureDescriptor { Name = "captured", Type = new TypeNode.Fqn("kotlin.Int") } },
+                new BirCaptureDescriptor { Name = "inner", Type = new TypeNode.Fqn("kotlin.Int") } },
             CapValues = new IBirExpression[] { new BirValueBlock { Stmts = new IBirStatement[] { Declare("captureLocal") },
-                Result = Suspend("capture") }, null },
+                Result = Suspend("capture") }, Read("captured") },
             Params = Array.Empty<BirLambdaParameter>(), SuspendRet = new TypeNode.Fqn("kotlin.Int"),
             Body = new IBirStatement[] { Declare("foreignLocal"), Eval(Suspend("foreign")), Eval(Read("overridden")) } };
         var captured = Analyze(new IBirStatement[] { Declare("overridden"), Declare("captured"), Eval(lambda) });

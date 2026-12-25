@@ -25,12 +25,10 @@ sealed partial class InlineExpansion
         return name;
     }
 
-    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, string captureName, TypeNode cellType, TypeNode element)
+    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, IBirExpression operand, string captureName, TypeNode cellType, TypeNode element)
     {
-        var source = capture == null ? captureName : capture.Name.OrDefault();
-        if (capture?.Value.OrDefault() is { } value)
-            source = value is BirLocal local ? local.Name.OrDefault()
-                : throw new InvalidOperationException("a mutable inline capture must retain its source local location");
+        var source = operand is BirLocal { Name.HasValue: true } local ? local.Name.Value
+            : throw new InvalidOperationException("a mutable inline capture must retain its source local location");
         var refName = cellType is TypeNode.Fqn cell ? cell.Name
             : throw new InvalidOperationException("inline capture sharedCellType must name its cell declaration");
         LocalFieldDefinitions.SharedCellStorage storage;
@@ -220,14 +218,14 @@ sealed partial class InlineExpansion
     // bodies, or a state machine's body. Their construction operands stay live.
     static void VisitCaptureOperands(BirGraphValue node, Action<BirGraphSlot> visit)
     {
-        if (node is BirNewSuspendLambda) node.VisitCurrentFrameSlots(visit);
+        if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(visit);
         else WithoutSyntheticDeclarationSlots(node, visit);
     }
 
     static IBirExpression[] CaptureValues(BirGraphValue node) => node switch {
         BirNewClosure closure => closure.Captures.OrDefault(),
         BirNewSam sam => sam.Captures.OrDefault(),
-        BirNewSuspendLambda suspend => suspend.CapValues.OrDefault(),
+        BirNewSuspendLambda suspend => suspend.CapValues.Value,
         _ => null,
     };
 
@@ -250,7 +248,6 @@ sealed partial class InlineExpansion
                 {
                     var value = values != null && index < values.Length ? values[index] : null;
                     if (value is BirLocal { Name.HasValue: true } local) yield return local.Name.Value;
-                    else if (value == null && node is BirNewSuspendLambda) yield return name;
                 }
                 index++;
             }
@@ -271,16 +268,15 @@ sealed partial class InlineExpansion
                 if (!TypeNodeDataEquality.Equal(local.Type.OrDefault(), element))
                     reason = "a same-named local of a different type shadows it (type-ambiguous rewrite)";
             }
-            IEnumerable<(string Name, TypeNode Type)> descriptors = node switch {
-                BirInlineLambda lambda => lambda.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                BirClosureDefinition closure => closure.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                IBirTypeDeclaration type => type.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-                _ => Array.Empty<(string, TypeNode)>(),
+            IEnumerable<(IBirExpression Operand, TypeNode Type)> inputs = node switch {
+                BirInlineLambda lambda => lambda.Captures.OrEmpty().Select(value => (value.Value.Value, value.Type.OrDefault())),
+                BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select((descriptor, index) =>
+                    (suspend.CapValues.Value[index], descriptor.Type.OrDefault())),
+                _ => Array.Empty<(IBirExpression, TypeNode)>(),
             };
-            foreach (var descriptor in descriptors)
-                if (descriptor.Name == name && descriptor.Type != null
-                    && !(descriptor.Type is TypeNode.Fqn cell && cell.Name == refName))
+            foreach (var (operand, type) in inputs)
+                if (operand is BirLocal { Name.HasValue: true } source && source.Name.Value == name && type != null
+                    && !(type is TypeNode.Fqn cell && cell.Name == refName))
                     reason = "a second closure/suspend-lambda captures it (would receive the ref-cell where the plain value is expected)";
             VisitCaptureOperands(node, slot => Walk(slot.Value));
         }
@@ -330,7 +326,7 @@ sealed partial class InlineExpansion
             // A callLocal has no other executable child channel.
             return call;
         }
-        WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(BoxVarInBody(slot.Value, name, cell, element, storage)));
+        VisitCaptureOperands(node, slot => slot.Replace(BoxVarInBody(slot.Value, name, cell, element, storage)));
         return node;
     }
 

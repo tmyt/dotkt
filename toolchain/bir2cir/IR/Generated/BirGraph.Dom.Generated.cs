@@ -3407,7 +3407,7 @@ internal static class BirGraphDom
         {
             Arity = Field<int>(fields, "arity", value => value!.GetValue<int>()),
             Captures = Field<BirCaptureDescriptor[]>(fields, "captures", value => ((JsonArray)value!).Select(item0 => ReadBirCaptureDescriptor(item0!)).ToArray()),
-            CapValues = Field<IBirExpression?[]>(fields, "capValues", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!)).ToArray()),
+            CapValues = Field<IBirExpression[]>(fields, "capValues", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!)).ToArray()),
             Params = Field<BirLambdaParameter[]>(fields, "params", value => ((JsonArray)value!).Select(item0 => ReadBirLambdaParameter(item0!)).ToArray()),
             SuspendRet = Field<TypeNode>(fields, "suspendRet", value => TypeNode.Read(value) ?? throw new FormatException()),
             TypeParams = Field<BirTypeParameter[]>(fields, "typeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!)).ToArray()),

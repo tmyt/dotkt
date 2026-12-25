@@ -8152,7 +8152,7 @@ internal static partial class BirGraphJson
         ulong seen = 0;
         OptionalField<int> field0 = default;
         OptionalField<BirCaptureDescriptor[]> field1 = default;
-        OptionalField<IBirExpression?[]> field2 = default;
+        OptionalField<IBirExpression[]> field2 = default;
         OptionalField<BirLambdaParameter[]> field3 = default;
         OptionalField<TypeNode> field4 = default;
         OptionalField<BirTypeParameter[]> field5 = default;
@@ -8183,7 +8183,7 @@ internal static partial class BirGraphJson
                     break;
                 case "capValues":
                     Seen(ref seen, 1UL << 2);
-                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.TokenType == JsonTokenType.Null ? null : ReadBirExpression(ref reader)));
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirExpression(ref reader)));
                     break;
                 case "params":
                     Seen(ref seen, 1UL << 3);
