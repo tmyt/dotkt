@@ -30,3 +30,14 @@ application {
 tasks.test {
 	useJUnitPlatform()
 }
+
+// installDist resolves production artifacts only. Materialize both test
+// classpaths for CI's offline consumers without executing any tests here.
+tasks.register("resolveTestDependencies") {
+	val compile = configurations.testCompileClasspath
+	val runtime = configurations.testRuntimeClasspath
+	doLast {
+		compile.get().resolve()
+		runtime.get().resolve()
+	}
+}
