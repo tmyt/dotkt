@@ -110,6 +110,9 @@ class OperatorViewTests {
         check(Left() < Key(1))
         val compare: (StrictOrder, StrictOrder) -> Int = StrictOrder::compareTo
         check(compare(StrictOrder(4), StrictOrder(1)) > 0)
+        check(mutableListOf(compare).remove(StrictOrder::compareTo))
+        val compareGeneric: (PartialOrder<String>, PartialOrder<String>) -> Int = PartialOrder<String>::compareTo
+        check(compareGeneric(a, b) == -1 && mutableListOf(compareGeneric).remove(PartialOrder<String>::compareTo))
         ReadonlyOrder.Trace = ""
         check(ReadonlyOrder.Make(3).compareTo(ReadonlyOrder.Make(2)) == 1)
         check(ReadonlyOrder.Trace == "32<>")

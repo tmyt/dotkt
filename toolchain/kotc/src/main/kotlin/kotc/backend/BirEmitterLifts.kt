@@ -740,7 +740,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			local != null -> BirCallableReferenceTarget("local", local.id, typeArgs = typeArgs)
 			nativeKey != null && source is IrConstructor ->
 				BirCallableReferenceTarget("nativeConstructor", nativeKey = nativeKey, owner = requireNotNull(application), typeArgs = typeArgs)
-			nativeKey != null -> BirCallableReferenceTarget("nativeMethod", nativeKey = nativeKey, owner = requireNotNull(application), typeArgs = typeArgs)
+			nativeKey != null -> BirCallableReferenceTarget("nativeMethod", nativeKey = nativeKey, owner = requireNotNull(application),
+				typeArgs = typeArgs, externalMember = projection)
 			source is IrConstructor -> BirCallableReferenceTarget("kotlinConstructor", declarationId(declaration), owner = requireNotNull(application), typeArgs = typeArgs)
 			dispatch < 0 -> BirCallableReferenceTarget("kotlinStaticMethod", declarationId(declaration), owner = application, typeArgs = typeArgs)
 			else -> BirCallableReferenceTarget("kotlinMethod", declarationId(declaration), owner = application, typeArgs = typeArgs)

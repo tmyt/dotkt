@@ -1558,7 +1558,7 @@
       "oneOf": [
         { "properties": { "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod"] }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId"] },
         { "properties": { "kind": { "const": "kotlinConstructor" }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId", "owner"] },
-        { "properties": { "kind": { "const": "nativeMethod" }, "declarationId": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },
+        { "properties": { "kind": { "const": "nativeMethod" }, "declarationId": false, "operationRole": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },
         { "properties": { "kind": { "const": "nativeConstructor" }, "declarationId": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },
         { "properties": { "kind": { "const": "functionInvoke" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["owner"] },
         { "properties": { "kind": { "const": "flagsOperation" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": { "$ref": "#/$defs/birFlagsOperation/properties/op" }, "externalMember": false, "awaitProtocol": false }, "required": ["owner", "operationRole"] },

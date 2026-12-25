@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using DotKt.Toolchain;
 
 // The typed invocation and the reflection view are two representations of
 // the same produced Kotlin value. The existing invocation keeps its own
@@ -11,7 +12,7 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
-    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await }
+    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> localIntrinsics)
@@ -24,9 +25,13 @@ static class CallableReferenceLowering
             if (node is not BirCallableReference reference) return node;
             var invocation = reference.Invocation.Value;
             var shape = (TypeNode.Fn)reference.FuncType.Value;
-            var target = reference.Target.Value;
+            var target = ApplyNativeProjection(reference.Target.Value);
             var iterator = target.Kind.Value == "iterator" ? IteratorSlots(target, refs) : null;
             var token = reference.HasLexicalCaptures.OrDefault() ? Null() : target.Kind.Value switch {
+                "nativeMethod" when target.ExternalMember.OrDefault()?.PairedMethodKey.OrDefault() is { } paired =>
+                    ProtocolToken(ProtocolFamily.Comparison,
+                        [MethodToken(target, refs, localIntrinsics),
+                         MethodToken(target with { NativeKey = paired }, refs, localIntrinsics)]),
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(target, refs, localIntrinsics),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
@@ -89,6 +94,19 @@ static class CallableReferenceLowering
     static BirNewArray MethodProtocolToken(ProtocolFamily family, IEnumerable<System.Reflection.MethodInfo> methods,
         ReferenceMetadataIndex refs) =>
         ProtocolToken(family, methods.Select(method => (IBirExpression)RuntimeMethodDefinitions.SelectExternal(method, refs)));
+
+    static BirCallableReferenceTarget ApplyNativeProjection(BirCallableReferenceTarget target)
+    {
+        if (target.Kind.Value != "nativeMethod" || target.ExternalMember.OrDefault() is not { } projection) return target;
+        // Close the actual selected declaring frame while its Kotlin
+        // applications are still available. The receiver is a separate
+        // operand and can implement more than one such view.
+        if (RawSignatureTypeProvider<object>.MethodKeyIsInstance(target.NativeKey.Value))
+            return target with { Owner = NetInteropBinding.SelectedProjectedInstanceOwner(target.Owner.Value, projection) };
+        var arguments = target.TypeArgs.OrEmpty();
+        var (owner, methodArity) = NetInteropBinding.SelectedProjectedStaticFrame(projection, arguments);
+        return target with { Owner = owner, TypeArgs = arguments[..methodArity] };
+    }
 
     static ProjectedNativeIterator.Slot[] IteratorSlots(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
     {
@@ -161,6 +179,7 @@ static class CallableReferenceLowering
             }) : default(OptionalField<SourceDeclarationType>),
         Owner = default,
         TypeArgs = default,
+        ExternalMember = default,
     };
 
     internal static TypeNode.Fqn DeclaringOwner(BirCallableReferenceTarget target) =>
