@@ -1228,14 +1228,14 @@
       "properties": {
         "k": { "const": "newSuspendLambda" }, "arity": { "type": "integer" },
         "captures": { "type": "array", "items": { "$ref": "#/$defs/birCaptureDescriptor" } },
-        "capValues": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/birExpressionNode" }, { "type": "null" }] } },
+        "capValues": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },
         "params": { "type": "array", "items": { "$ref": "#/$defs/birLambdaParameter" } }, "suspendRet": { "$ref": "#/$defs/type" },
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }, "funcType": { "$ref": "#/$defs/type" },
         "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "$ref": "#/$defs/type" }
       },
-      "required": ["k", "arity", "captures", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false
+      "required": ["k", "arity", "captures", "capValues", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false
     },
     "birNativeEventBinding": {
       "type": "object", "x-dotkt-model": { "name": "BirNativeEventBinding", "domain": "birCoreValues" },
@@ -1299,7 +1299,7 @@
         "sharedCellStorageId": { "type": "string" },
         "sharedCellConstructorId": { "type": "string", "description": "The selected constructor of the shared cell, recorded by bir2cir with the cell's constructions so a consumer that allocates the producer's cell names it exactly." }
       },
-      "required": ["name", "type"], "additionalProperties": false
+      "required": ["name", "type", "value"], "additionalProperties": false
     },
     "birInlineLambda": {
       "type": "object", "x-dotkt-model": { "name": "BirInlineLambda", "domain": "birCore", "role": "expression", "executionFrame": ["captures"], "sourceRegions": [{ "statements": "body", "result": "result" }] },
@@ -1367,13 +1367,13 @@
     },
     "birByRefLoad": {
       "type": "object", "x-dotkt-model": { "name": "BirByRefLoad", "domain": "birCore", "role": "expression", "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" } } },
-      "properties": { "k": { "const": "byrefLoad" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "local": { "type": "string" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" } },
-      "required": ["k", "elem"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefLoad" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" } },
+      "required": ["k", "ptr", "elem"], "additionalProperties": false
     },
     "birByRefStore": {
       "type": "object", "x-dotkt-model": { "name": "BirByRefStore", "domain": "birCore", "role": "expression" },
-      "properties": { "k": { "const": "byrefStore" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "local": { "type": "string" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "value": { "$ref": "#/$defs/birExpressionNode" } },
-      "required": ["k", "elem", "value"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefStore" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "value": { "$ref": "#/$defs/birExpressionNode" } },
+      "required": ["k", "ptr", "elem", "value"], "additionalProperties": false
     },
     "birReturnExpression": {
       "type": "object", "x-dotkt-model": { "name": "BirReturnExpression", "domain": "birCore", "role": "expression" },
@@ -2797,8 +2797,8 @@
     },
     "cirByRefLoadNode": {
       "type": "object", "x-dotkt-model": { "name": "CirByRefLoad", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["_erasedValueVariable"] },
-      "properties": { "k": { "const": "byrefLoad" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "local": { "type": "string" }, "volatile": { "type": "boolean" } },
-      "required": ["k", "elem"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefLoad" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
+      "required": ["k", "elem", "ptr"], "additionalProperties": false
     },
     "cirByRefOfNode": {
       "type": "object", "x-dotkt-model": { "name": "CirByRefOf", "domain": "cirExecutable", "roles": ["expression"] },
@@ -2806,8 +2806,8 @@
     },
     "cirByRefStoreNode": {
       "type": "object", "x-dotkt-model": { "name": "CirByRefStore", "domain": "cirExecutable", "roles": ["expression"] },
-      "properties": { "k": { "const": "byrefStore" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "local": { "type": "string" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
-      "required": ["k", "elem", "value"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefStore" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
+      "required": ["k", "elem", "ptr", "value"], "additionalProperties": false
     },
     "cirEventAccessorNode": {
       "type": "object", "x-dotkt-model": { "name": "CirEventAccessorBody", "domain": "cirExecutable", "roles": ["statement"] },
@@ -3488,7 +3488,7 @@
               "items": {
                 "$ref": "#/$defs/node"
               },
-              "$comment": "OPTIONAL per-capture construction-value overrides (positional, aligned with `captures`; a null slot falls back to the descriptor-name synthesis). Set by SuspendColdLowering (GAP 2, an SM-vocabulary spill) and by InlineSplice 2B (an `__outer` rebound to the splice's receiver temp)."
+              "$comment": "Explicit enclosing-frame construction operands, positional with `captures`. Each operand is a non-null expression node. No captures is represented by an empty array."
             },
             "body": {
               "type": "array",
@@ -3503,6 +3503,7 @@
           },
           "required": [
             "arity",
+            "capValues",
             "funcType"
           ],
           "$comment": "suspendRet = the T of Continuation<T> (was `resultType`)"

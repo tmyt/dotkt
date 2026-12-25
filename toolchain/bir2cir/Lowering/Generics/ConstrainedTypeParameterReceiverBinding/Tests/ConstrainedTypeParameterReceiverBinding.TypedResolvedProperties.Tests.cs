@@ -81,8 +81,9 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var suspendBodyGet = Getter();
         var suspendBodyReceiver = suspendBodyGet.Recv.Value;
         var suspendBody = new IBirStatement[] { new BirExpressionStatement { Expr = suspendBodyGet } };
-        var captureValues = new IBirExpression[] { captureGet, null };
+        var captureValues = new IBirExpression[] { captureGet };
         var suspend = new BirNewSuspendLambda {
+            Captures = new[] { new BirCaptureDescriptor { Name = "capture", Type = integer } },
             Params = Array.Empty<BirLambdaParameter>(), CapValues = captureValues, Body = suspendBody,
         };
         method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = suspend } };
@@ -92,7 +93,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             || suspend.CapValues.Value[0] is not BirConstrainedCall captureAccess
             || !ReferenceEquals(captureAccess.MemberRef.Value, captureGet.MemberRef.Value)
             || !ReferenceEquals(captureAccess.Recv.Value, captureGet.Recv.Value)
-            || captureAccess.RecvType.Value != variable || suspend.CapValues.Value[1] != null
+            || captureAccess.RecvType.Value != variable
             || !ReferenceEquals(suspend.Body.Value, suspendBody)
             || !ReferenceEquals(((BirExpressionStatement)suspend.Body.Value[0]).Expr.Value, suspendBodyGet)
             || !ReferenceEquals(suspendBodyGet.Recv.Value, suspendBodyReceiver)

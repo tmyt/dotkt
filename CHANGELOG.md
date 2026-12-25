@@ -33,6 +33,9 @@ selects matching toolchain and standard library versions (#2808).
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
+Fixed property references returned by suspend lambdas when a generic
+call supplies the result of a function returning a function type (#2667).
+
 Fixed captures of exception variables in suspending catch handlers (#2738).
 
 Fixed calls to overloaded generic functions with `vararg` arguments from a
@@ -59,7 +62,8 @@ Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 
 Kotlin list indexing and substring bounds failures now produce an
-`IndexOutOfBoundsException` even when inspected as a value (#2710).
+`IndexOutOfBoundsException` even when inspected as a value. Explicit CLR calls
+that throw `ArgumentOutOfRangeException` no longer match that Kotlin catch (#2710).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
@@ -69,6 +73,9 @@ through a base class in another assembly (#2739).
 
 Fixed indexed compound assignment on stack buffers (#2744).
 
+Multiplatform builds no longer require an `expect` subclass to implement
+abstract members that only exist on its CLR `actual` base (#2745).
+
 Fixed receiver binding for anonymous extension functions used to implement
 Kotlin fun interfaces (#2834).
 
@@ -77,6 +84,9 @@ the target and its omitted default arguments (#2737).
 
 Fixed nested suspend lambdas capturing a later generic argument or both
 class and method type parameters across inline wrappers (#2742, #2668).
+
+Allowed `@ClrName` on open and abstract Kotlin slot declarations, including
+interface methods and accessors, while preserving override dispatch (#2778).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).

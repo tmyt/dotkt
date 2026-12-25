@@ -133,7 +133,7 @@ static partial class TypedPhysicalOperandNormalization
             new BirArrayGet { Array = Literal(0), Index = Literal(0), Elem = integer },
             new BirFieldGet { Member = "field" }, new BirFieldGet { Member = "accessor" },
             new BirPropertyGet { Member = "field" }, new BirPropertyGet { Member = "accessor" },
-            new BirByRefLoad { Local = "pointer", Elem = integer }, Literal(1)];
+            new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = integer }, Literal(1)];
         foreach (var value in locations)
             if (CallEvalLowering.IsLvalueFormer(value) != CallEvalLowering.IsLvalueFormer(value.ToDom()))
                 throw new InvalidOperationException("Typed/DOM location classifiers disagree");

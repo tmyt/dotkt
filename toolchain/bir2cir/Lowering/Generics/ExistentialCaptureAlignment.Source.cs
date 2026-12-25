@@ -194,9 +194,8 @@ static partial class ExistentialCaptureAlignment
             if (!capture.Name.HasValue || !capture.Type.HasValue) continue;
             var name = capture.Name.Value;
             var declared = capture.Type.Value;
-            var value = node.CapValues.HasValue && position < node.CapValues.Value.Length
-                ? node.CapValues.Value[position] as BirGraphValue : null;
-            var physical = value != null ? PhysicalType(value, outerVars) : outerVars.GetValueOrDefault(name);
+            var value = (BirGraphValue)node.CapValues.Value[position];
+            var physical = PhysicalType(value, outerVars);
             if (declared is TypeNode.Tv && physical != null && BirTypeLowering.SamePhysicalSlotType(physical,
                 new TypeNode.Fqn("object"),
                 new BirTypeLowering.PhysicalTypeContext(refs),
@@ -210,7 +209,7 @@ static partial class ExistentialCaptureAlignment
                 && declared is TypeNode.Fqn { Args.Length: > 0 } logical && logical.Name == semanticOwner)
             {
                 capture.Type = declared = carrier;
-                if (value != null) RetypeCaptureBoundary(value, semanticOwner, carrier);
+                RetypeCaptureBoundary(value, semanticOwner, carrier);
             }
             nested[name] = declared;
         }

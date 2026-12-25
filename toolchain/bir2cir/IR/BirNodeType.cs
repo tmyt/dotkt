@@ -136,7 +136,7 @@ static class BirNodeType
             (new BirConstructedMethodInfo { Ret = frame }, frame),
             (new BirFieldInfo { FromHandleRef = fieldHandle }, fieldInfo),
             (new BirByRefOf { Inner = leaf }, new TypeNode.ByRef(frame)),
-            (new BirByRefOf { Inner = new BirByRefLoad { Elem = frame } }, new TypeNode.ByRef(frame)),
+            (new BirByRefOf { Inner = new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = frame } }, new TypeNode.ByRef(frame)),
             (new BirByRefOf { Inner = new BirLocal { Sty = new TypeNode.ByRef(frame) } }, new TypeNode.ByRef(frame)),
             (new BirByRefOf { Inner = new BirLocal { Sty = new TypeNode.Mod(false, Text, new TypeNode.ByRef(frame)) } },
                 new TypeNode.Mod(false, Text, new TypeNode.ByRef(frame))),

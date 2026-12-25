@@ -1473,16 +1473,27 @@ EOF
 	cat > "$d/common/Greeter.kt" <<'EOF'
 package mpp.greeter
 expect class Greeter { fun say(): String }
+expect sealed class Base()
+expect class Leaf(value: Int) : Base
 EOF
 	cat > "$d/clr/Greeter.kt" <<'EOF'
 package mpp.greeter
 actual class Greeter { actual fun say(): String = "Hello from the CLR actual (packaged MPP SDK)" }
+actual sealed class Base actual constructor() {
+    abstract val payload: Int
+}
+actual class Leaf actual constructor(private val value: Int) : Base() {
+    override val payload: Int get() = value
+}
 EOF
 	cat > "$d/clr/Main.kt" <<'EOF'
 package mpp.greeter
-fun main() { println(Greeter().say()) }
+fun main() {
+    println(Greeter().say())
+    println(Leaf(7).payload)
+}
 EOF
-	local expected="Hello from the CLR actual (packaged MPP SDK)" actual rc=0
+	local expected=$'Hello from the CLR actual (packaged MPP SDK)\n7' actual rc=0
 	actual="$(run_project "$d" "$d/run.err" "" "$WS/sdk10-cli")" || rc=$?
 	if (( rc != 0 )); then fail mpp "run exit $rc" "$(printf -- '--- expected ---\n%s\n--- stdout ---\n%s\n--- stderr ---\n%s' "$expected" "$actual" "$(tail -30 "$d/run.err" 2>/dev/null)")"
 	elif [[ "$actual" == "$expected" ]]; then pass mpp

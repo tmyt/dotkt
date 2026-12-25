@@ -365,24 +365,8 @@ static partial class SuspendColdLowering
         }
         BirNewSuspendLambda RewriteSuspendLambdaNew(BirNewSuspendLambda lambda)
         {
-            var values = lambda.CapValues.OrEmpty(); var captures = lambda.Captures.OrEmpty();
-            var rewritten = new IBirExpression[captures.Length];
-            for (var index = 0; index < captures.Length; index++)
-                rewritten[index] = index < values.Length && values[index] is { } value ? RewriteNoSpill(value)
-                    : CaptureValueInSm(captures[index].Name.OrDefault(), captures[index].Outer.OrDefault());
-            lambda.CapValues = rewritten;
+            lambda.CapValues = lambda.CapValues.Value.Select(RewriteNoSpill).ToArray();
             return lambda;
-        }
-        IBirExpression CaptureValueInSm(string name, bool outer)
-        {
-            if (outer)
-            {
-                if (_isMember) return FieldOf(ThisField, _selfType);
-                if (HasFieldStorage(_extensionReceiverName)) return FieldOf(_extensionReceiverName, RequiredFieldType(_extensionReceiverName));
-                if (_isLambda && HasFieldStorage(_capturedOuterName)) return FieldOf(_capturedOuterName, RequiredFieldType(_capturedOuterName));
-                return new BirThis();
-            }
-            return HasFieldStorage(name) ? FieldOf(name, RequiredFieldType(name)) : Local(name);
         }
     }
 }

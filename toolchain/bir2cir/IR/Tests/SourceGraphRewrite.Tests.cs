@@ -222,6 +222,16 @@ static partial class SourceGraphRewrite
         Check("address bound twice with an unknown reader", true, PlanTwice("missing"));
         Check("held address that is only read", false, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefLoad { Ptr = Held(), Elem = integer })));
         Check("held address that is assigned", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(new BirByRefStore { Ptr = Held(), Elem = integer, Value = Read() })));
+        var pointee = Declare();
+        var held = Hold(new BirByRefOf { Inner = Read() });
+        var forwarded = Hold(Held()) with { Name = "forwarded" };
+        var indirect = Block(pointee, held, forwarded, Use(new BirByRefStore {
+            Ptr = new BirLocal { Name = "forwarded" }, Elem = integer, Value = Read(),
+        }));
+        var indirectWrites = new LocalWrites(indirect);
+        if (!indirectWrites.Assigns(pointee, indirect) || indirectWrites.Assigns(held, indirect)
+            || indirectWrites.Assigns(forwarded, indirect))
+            throw new InvalidOperationException("Indirect store did not reach the borrowed location, or replaced a pointer slot");
         Check("held address that is kept", true, Block(Hold(new BirByRefOf { Inner = Read() }), Use(Held())));
         Check("held address bound for a call", true, Block(Writer(), Hold(new BirByRefOf { Inner = Read() }), Plan("value", Held(), CallBound("set"))));
 

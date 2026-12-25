@@ -284,8 +284,7 @@ static partial class TypedPhysicalOperandNormalization
             if (firstIsReceiver && operands.Length > 0 && operands[0].Read() != null
                 && CallEvalLowering.ReceiverNeedsAddress(node, isValue))
                 present[0] = present[0] with { Location = true, Element = ReceiverType(node), Receiver = true };
-            return new(present, atEmpty && node is not BirEnumParse
-                && (node is not BirByRefStore store || store.Ptr.HasValue));
+            return new(present, atEmpty && node is not BirEnumParse);
         }
 
         Sequence Call(BirGraphValue node, bool atEmpty, Operand? receiver, IBirExpression[] arguments,
@@ -410,7 +409,7 @@ static partial class TypedPhysicalOperandNormalization
             }
             var name = Temporary("address");
             prefix.Add(new BirVariable { Name = name, Type = reference, Init = OptionalField<IBirExpression>.Of(address) });
-            return new BirByRefLoad { Local = name, Elem = reference is TypeNode.ByRef byref ? byref.Of : type };
+            return new BirByRefLoad { Ptr = new BirLocal { Name = name }, Elem = reference is TypeNode.ByRef byref ? byref.Of : type };
         }
 
         IBirExpression Spill(IBirExpression expression, List<IBirStatement> prefix,

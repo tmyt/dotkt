@@ -431,15 +431,9 @@ sealed partial class Emitter
             }
             case CirByRefLoad e:
             {
-                // Reading through a managed pointer yields the POINTEE; the address of that pointee is the pointer
-                // itself. A caller-side UnsafeAccessor field projection carries the pointer expression directly;
-                // a `var x by byref(...)` delegate read carries a named byref local. In either form, materializing the
-                // pointee into a temp would pass the temp's address and silently lose the callee's write.
-                if (e.Ptr.IsPresent) { EmitExpr(e.Ptr.Value); return; }
-                var bn = e.Local.Value;
-                if (_locals.TryGetValue(bn, out var bl) && bl.LocalType.IsByRef) { _il.Emit(OpCodes.Ldloc, bl); return; }
-                if (_args.TryGetValue(bn, out var ba) && _argTypes[bn].IsByRef) { _il.Emit(OpCodes.Ldarg, ba); return; }
-                break;
+                // The address of the pointee is the pointer itself, not the address of a value copy.
+                EmitExpr(e.Ptr);
+                return;
             }
             case CirThis:
                 _il.Emit(OpCodes.Ldarg_0);
