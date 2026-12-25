@@ -836,12 +836,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
 	internal class StackBufInfo(val ptrName: String, val lenName: String, val elemT: TypeNode)
 	internal val stackBufSubst = java.util.IdentityHashMap<IrValueDeclaration, StackBufInfo>()
-	// Active CFG loops: (loop, continueLabelId, breakLabelId). A break/continue is matched to its target by
-	// loop reference identity (so `break@outer` resolves), then emitted as `goto` the right label.
-	internal val cfgLoopStack = ArrayList<Triple<org.jetbrains.kotlin.ir.expressions.IrLoop, Int, Int>>()
-	// A structured loop remains a loop until bir2cir selects its implementation.
-	// Splicing may add an intervening loop even for a source-unlabelled jump.
-	internal val structuredTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, String>()
+	// A jump already identifies its loop, even across an inline lambda.
+	internal val loopTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, LoopTargets>()
 	/** Active `tailrec` self-tail-call rewrite for the function currently being emitted. `calls` = the set of
 	 *  self-calls the frontend validated as tail-recursive (identity-keyed); `startLabel` = the CFG label at the
 	 *  method's entry that a tail call jumps back to (see [tailrecJump]); `fn` = the function whose params are the
