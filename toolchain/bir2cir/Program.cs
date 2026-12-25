@@ -1571,6 +1571,7 @@ sealed class Pipeline
         // Interface obligations resolve against the complete final declaration
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
+        RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
         var delegateDeclarations = new PhysicalDelegateDeclarations();
         foreach (var (root, file) in physicalRoots)
         {

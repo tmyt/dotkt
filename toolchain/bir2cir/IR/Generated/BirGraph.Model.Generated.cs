@@ -8177,6 +8177,7 @@ internal sealed record BirCallInstance : BirGraphNode, IBirExpression, IBirAttri
     internal override IReadOnlyDictionary<int, TypeNode>? MaterialMethodArguments { get; set; }
     internal bool TaskBridgeColdInvocation { get; set; }
     internal IReadOnlyDictionary<int, TypeNode[]>? SelectedOwnerUppers { get; set; }
+    internal RuntimeMethodDefinitions.ForwarderGuard? ForwarderGuard { get; set; }
     public override string Tag => "callInstance";
     internal BirInstanceTarget Target { get; set; } = BirInstanceTarget.Lowered();
     public OptionalField<TypeNode> OwnerType { get => Target.OwnerType; private set => Target = Target.WithOwnerType(value); }
