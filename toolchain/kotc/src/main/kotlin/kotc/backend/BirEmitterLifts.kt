@@ -833,9 +833,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val ownerType = selectedOwner?.let(::birType)
 				?: classifierHead(ownerClass)
 			val callE = enumApiInvocation(physicalIdentityDeclaration) { arguments }
-				?: staticCall(physicalIdentityDeclaration, ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
-				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,
-				args = arguments)
+				?: memberVisibilityStamped(physicalIdentityDeclaration, staticCall(
+					physicalIdentityDeclaration, ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
+					typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,
+					args = arguments))
 			val body = if (fn.returnType.isUnit()) BirExpressionStatement(callE) else BirReturn(callE)
 			liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body), semanticOwner)
 		}
@@ -875,8 +876,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				val liftedRefTa = functionReferenceTypeArgs(node, fn)
 					?: error("validated top-level function reference lost its type arguments in its lifted method frame")
 				val call = enumApiInvocation(physicalIdentityDeclaration) { arguments }
-					?: staticCall(physicalIdentityDeclaration, owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
-					typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret, companionReceiver = companionReceiver)
+					?: memberVisibilityStamped(physicalIdentityDeclaration, staticCall(
+						physicalIdentityDeclaration, owner = BirField.Null, method = targetName, sig = overloadSignature(fn),
+						typeArgs = liftedRefTa.takeIf { it.isNotEmpty() }, args = arguments, ret = liftedFuncType.ret,
+						companionReceiver = companionReceiver))
 				val body = if (liftedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 				liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 			}

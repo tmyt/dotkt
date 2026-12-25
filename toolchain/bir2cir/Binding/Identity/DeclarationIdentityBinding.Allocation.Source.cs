@@ -10,7 +10,7 @@ static partial class DeclarationIdentityBinding
         string SourceName, string Sig, string ExplicitName, bool Generated, bool IndependentName,
         int MethodArity, int ParamCount, bool IsStatic, string Property, string Accessor,
         bool HasBaseSlot, bool HasInterfaceSlot, bool InterfaceOwner, string[] OverrideIds,
-        bool FixedGeneratedName, bool GeneratedPropertySurface);
+        bool FixedGeneratedName, bool GeneratedPropertySurface, bool GeneratedNameCanMove);
 
     internal static IReadOnlyDictionary<string, string> AllocatePhysicalNames(
         IReadOnlyList<BirFileDeclaration> physicalProjectionRoots,
@@ -41,8 +41,9 @@ static partial class DeclarationIdentityBinding
                         method.ClrInterfaceImpls.OrEmpty().Length != 0 || method.Overrides.OrEmpty().Length != 0,
                         ownerKind == "interface", method.SignatureOverrideDeclarations.OrEmpty(),
                         method.Generated.OrDefault() && !method.ExtensionWrapper.OrDefault() && !method.IndependentAliasSlot.OrDefault()
-                            && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()),
-                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault())));
+                            && !IsInheritedAwaitProjection(method.DeclarationId.OrDefault()) && !method.GeneratedNameCanMove,
+                        generatedOwner && (method.PropertyAccessor.HasValue || method.SpecialName.OrDefault()),
+                        method.GeneratedNameCanMove));
         }
         foreach (var root in physicalProjectionRoots)
         {
@@ -221,7 +222,7 @@ static partial class DeclarationIdentityBinding
                 var members = group.DistinctBy(d => d.Generated ? (d.Owner, d.Id, d.Name) : (d.Owner, d.Id, d.SourceName)).ToArray();
                 int Priority(NameAllocationRow d) => d.FixedGeneratedName || d.Id == null || d.HasBaseSlot || baseBound.Contains(d.Id)
                     || d.ExplicitName != null ? 2 : d.HasInterfaceSlot || d.GeneratedPropertySurface
-                        || d.Generated && SourceOf(d).Accessor != null ? 1 : 0;
+                        || d.Generated && SourceOf(d).Accessor != null ? 1 : d.GeneratedNameCanMove ? -1 : 0;
                 var ordered = members.OrderByDescending(Priority).ThenBy(d => d.Accessor != null)
                     .ThenBy(d => d.Id, StringComparer.Ordinal).ToArray();
                 foreach (var move in ordered.Skip(1))

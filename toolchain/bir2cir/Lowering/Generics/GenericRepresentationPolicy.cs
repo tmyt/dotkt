@@ -277,8 +277,7 @@ sealed partial class GenericRepresentationPolicy
                 if (_references?.IsNonPublicStorageType(named) == true) accessible = false;
                 return;
             }
-            for (var owner = named.Name; owner != null && _sourceVisibility.TryGetValue(owner, out var scope); owner = scope.Enclosing)
-                if (scope.Visibility is not (null or "public")) { accessible = false; break; }
+            if (PublishedApiTypeVisibilityLowering.IsNonPublicSourceType(named.Name, _sourceVisibility)) accessible = false;
         });
         return accessible;
     }

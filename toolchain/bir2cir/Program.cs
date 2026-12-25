@@ -464,6 +464,7 @@ sealed class Pipeline
         // Bind the live source before introducing physical carrier signatures.
         localClassifiers.Bind(inputsWithSources.Select(input => input.Source));
         SharedSyntheticSynthesis.SelectCellConstructions(inputsWithSources.Select(input => input.Source));
+        DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray(), refs, localClassifiers);
         for (var input = 0; input < inputsWithSources.Count; input++)
         {
             var (path, inputSource, _) = inputsWithSources[input];

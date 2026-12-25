@@ -18,8 +18,7 @@ sealed partial class GenericRepresentationPolicy
             {
                 if (declaration.Name.OrDefault() is not string name || !declaration.Kind.HasValue) continue;
                 policy._localOwners.Add(name);
-                policy._sourceVisibility[name] = (PublishedApiTypeVisibilityLowering.ResolveVisibility(declaration),
-                    declaration.SemanticOwner.OrDefault() ?? declaration.NestedIn.OrDefault());
+                policy._sourceVisibility[name] = PublishedApiTypeVisibilityLowering.SourceScope(declaration);
                 if (declaration is BirClassDefinition native && native.ClrClassAbi.OrDefault())
                 {
                     policy._localNativeSlotOwners.Add(name);

@@ -55,6 +55,42 @@ class NestedGenericPrivateDefaultOwner<T> {
 private fun privateTopLevelDefaultValue(): String = "top-level-private-default"
 fun privateTopLevelDefault(value: String = privateTopLevelDefaultValue()): String = value
 
+internal object InternalDefaultText { val text = "internal" }
+private object PrivateDefaultText { val text = "private" }
+internal class HiddenDefaultOwner {
+    object Nested { val text = "nested" }
+    val text = "constructed"
+}
+
+fun hiddenDefaultTexts(
+    internalText: String = InternalDefaultText.text,
+    privateText: String = PrivateDefaultText.text,
+    nestedText: String = HiddenDefaultOwner.Nested.text,
+    constructedText: String = HiddenDefaultOwner().text,
+): String = "$internalText/$privateText/$nestedText/$constructedText"
+
+internal fun defaultShout(text: String): String = text.uppercase()
+class DefaultSpeaker(val say: (String) -> String = ::defaultShout)
+
+class DefaultMarker(val id: Int) {
+    internal companion object {
+        internal val FIRST = DefaultMarker(42)
+    }
+}
+fun nextDefaultMarker(marker: DefaultMarker = DefaultMarker.FIRST): Int = marker.id + 1
+
+fun defaultsWithinProducer(): String =
+    "${hiddenDefaultTexts()}/${DefaultSpeaker().say("you")}/${nextDefaultMarker()}"
+
+open class HiddenDefaultHost<T>(private val value: T) {
+    open fun <U> label(extra: U, text: String = "${InternalDefaultText.text}:$value:$extra"): String = text
+    inner class Entry(extra: Int, val text: String = "${InternalDefaultText.text}:$value:$extra")
+}
+
+interface HiddenDefaultInterface {
+    fun label(text: String = InternalDefaultText.text): String
+}
+
 class PrivateCallableDefaultOwner {
     private fun secret(): String = "private-callable-default"
     fun reveal(callback: () -> String = this::secret): String = callback()

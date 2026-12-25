@@ -1970,11 +1970,11 @@ cross-module half of the rule kotc applies to same-module and external defaults.
 `fun <T> f(xs: MutableList<T> = mutableListOf())` omitted
 from a consumer as `f<String>()` builds a `MutableList<String>`, not a `MutableList<Any>` holding the right values.
 
-**#146 known gap (named, not silent):** a non-const default that references a PRIVATE/internal library symbol
-(`= privateHelper()`) is NOT poison-detected at stamp time — it is carried, then fails LOUDLY (imprecise) at the
-consumer's re-lower (the private symbol is absent from the public ref surface → an unresolved `callStatic`/`FindStatic`),
-not with a precise stamp-time diagnostic; a stamp-time IR-walk detection is a cheap later add. An authoring-time
-refusal, never a miscompile.
+An imported non-inline default that names a non-public CLR type evaluates in its producing assembly. Its
+carrier selects a compiler-generated evaluator and passes only the receivers and earlier arguments the
+expression reads. No hidden CLR type is needed in the caller's accessors. Other executable defaults remain
+spliced; a selected restricted member in a visible type can use the existing access lowering without widening
+the source declaration.
 
 ## 7a. A call value NOTHING reads is still evaluated — unless evaluating it is genuinely unobservable
 

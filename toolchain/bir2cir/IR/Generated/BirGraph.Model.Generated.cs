@@ -13909,6 +13909,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
 {
     internal SlotOccurrenceProof? SlotSourceOrigin { get; set; }
     internal object? OverrideAdapterGroup { get; set; }
+    internal bool GeneratedNameCanMove { get; set; }
     internal string? SelectedClrAccessorName { get; set; }
     internal string? NativeImportDefaultName { get; set; }
     internal (string Implementation, string Slot)? ProjectedTaskView { get; set; }
