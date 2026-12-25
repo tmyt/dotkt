@@ -164,6 +164,9 @@ private class BackedSet<E>(items: MutableSet<E>) : InheritedSet<String, E>, Muta
 private class SetItem<T>(val value: T)
 private interface NullableItems<E> : MutableCollection<E?>
 private class BackedItems(items: MutableCollection<Int?>) : NullableItems<Int>, MutableCollection<Int?> by items
+private class GenericItems<E>(items: MutableCollection<E?>) : NullableItems<E>, MutableCollection<E?> by items
+private interface ItemRows<E> : MutableCollection<SetItem<E>>
+private class BackedRows(items: MutableCollection<SetItem<Int>>) : ItemRows<Int>, MutableCollection<SetItem<Int>> by items
 class CollectionKotlinSlotDelegatingCollection<T>(backing: MutableCollection<T>) : MutableCollection<T> by backing
 class CollectionKotlinSlotDelegatingIterable<T>(backing: MutableIterable<T>) : MutableIterable<T> by backing
 open class CollectionKotlinSlotAnimal
@@ -213,6 +216,20 @@ class CollectionKotlinSlotTests {
         val projected: NullableItems<*> = BackedItems(values)
         projected.clear()
         assertTrue(values.isEmpty())
+
+        for (view in listOf<NullableItems<Int>>(BackedItems(values), GenericItems<Int>(values))) {
+            assertTrue(view.add(null))
+            assertTrue(view.add(42))
+            assertTrue(view.remove(null))
+            assertTrue(view.remove(42))
+            assertTrue(values.isEmpty())
+        }
+
+        val backing = mutableListOf(first)
+        val rows: ItemRows<Int> = BackedRows(backing)
+        assertTrue(rows.remove(first))
+        assertTrue(rows.add(first))
+        assertTrue(backing.single() === first)
     }
 
 

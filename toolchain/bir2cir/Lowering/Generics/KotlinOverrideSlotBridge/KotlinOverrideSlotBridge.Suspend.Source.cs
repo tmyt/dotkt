@@ -8,7 +8,6 @@ static partial class KotlinOverrideSlotBridge
     internal static void PrepareSuspendValueBridges(IReadOnlyList<BirFileDeclaration> roots, ValueTypeOracle isValue,
         ReferenceMetadataIndex refs, IReadOnlySet<string> localTypeNames, bool refBuild, GenericRepresentationPolicy representations,
         IReadOnlySet<CovariantInterfaceReturnBridge.SourceBridgedSlot> covariantBridgedSlots,
-        IReadOnlyDictionary<BirFunctionDeclaration, TypeNode[]> sourceParameters,
         Func<TypeNode, bool> hasClassifier,
         Action<BirFileDeclaration, IBirTypeDeclaration, BirFunctionDeclaration, BirGraphValue> onMaterialized = null,
         AliasDeclarationTransitions aliases = null, IReadOnlyDictionary<string, Def> originalHierarchy = null,
@@ -29,7 +28,6 @@ static partial class KotlinOverrideSlotBridge
         TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,
             new BirTypeLowering.PhysicalTypeContext(refs, refBuild: refBuild, isValue: isValue, localTypes: localTypeNames),
             typeArg: false);
-        var originals = sourceParameters?.ToDictionary(pair => views.Method(pair.Key), pair => pair.Value);
         foreach (var definition in index.Definitions.Values.Where(definition => definition.Kind is "class" or "interface").ToArray())
         {
             var owner = views.Owner(definition);
@@ -51,7 +49,7 @@ static partial class KotlinOverrideSlotBridge
                 refs, localViewEdges, OverrideLineageType, index.Definitions, includeBaseClasses: true);
             SelectSlots(owner, index.Definitions, views, candidates, ownArguments, isValue, refs,
                 Phase.SuspendValueBridges, refBuild, localTypeNames, mapping, representations, (_, _) => false,
-                Fill, signatures, originals, physicalSlotType: Physical,
+                Fill, signatures, physicalSlotType: Physical,
                 selectedInterfaceApplication: localViewProjection, selectedLocalViewApplication: localViewProjection,
                 sourceApplicationOrder: localViewEdges?.SourceOrder);
 

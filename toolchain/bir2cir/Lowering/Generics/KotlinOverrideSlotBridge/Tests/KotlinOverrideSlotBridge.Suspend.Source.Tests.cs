@@ -36,7 +36,6 @@ static partial class KotlinOverrideSlotBridge
         var descriptors = new List<BirMethodImpl>();
         PrepareSuspendValueBridges(new[] { file }, _ => false, refs,
             new HashSet<string>(new[] { "SuspendSlotA", "SuspendSlotB", "SuspendImplementation" }), true, policy, null,
-            new Dictionary<BirFunctionDeclaration, TypeNode[]>(ReferenceEqualityComparer.Instance) { [implementation] = [] },
             _ => false,
             (actualFile, actualOwner, method, descriptor) => {
                 if (!ReferenceEquals(actualFile, file) || !ReferenceEquals(actualOwner, owner))
@@ -75,7 +74,7 @@ static partial class KotlinOverrideSlotBridge
                 descriptor.Arity.Value, descriptor.Params.Value, descriptor.Ret.Value, refs, _ => false))).ToHashSet();
         var before = owner.Methods.Value;
         PrepareSuspendValueBridges(new[] { file }, _ => false, refs, null, true, policy, covariance,
-            new Dictionary<BirFunctionDeclaration, TypeNode[]>(ReferenceEqualityComparer.Instance) { [implementation] = [] }, _ => false);
+            _ => false);
         if (!ReferenceEquals(before, owner.Methods.Value))
             throw new InvalidOperationException("Suspend source preparation duplicated an exact covariant obligation");
         // The same erased shape must not merge separate selected implementations.
@@ -83,7 +82,7 @@ static partial class KotlinOverrideSlotBridge
         var right = Body("right-read", Edge("SuspendSlotB", "slot-b"));
         owner.Methods = new[] { left, right };
         PrepareSuspendValueBridges([file], _ => false, refs, null, true, policy, null,
-            new Dictionary<BirFunctionDeclaration, TypeNode[]>(ReferenceEqualityComparer.Instance) { [left] = [], [right] = [] }, _ => false);
+            _ => false);
         foreach (var (target, face) in new[] { (left, "SuspendSlotA"), (right, "SuspendSlotB") })
         {
             calls.Clear();
