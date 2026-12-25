@@ -99,7 +99,7 @@ static partial class KotlinOverrideSlotBridge
                             SupertypeGraph.SubstOwnerTvs(FunctionSignatureIdentity.SignatureType(parameter),arguments)).ToArray();
                         var result = SupertypeGraph.SubstOwnerTvs(source.Ret.OrDefault(),arguments);
                         Add(fact.Member.Value,null,spec,SelectedMethodHeader.FromSource(source),null,
-                            new[] { SourceImplDescriptor(spec,source.ExplicitClrName.OrDefault() ?? source.Name.OrDefault(),arity,
+                            new[] { SourceImplDescriptor(spec,context.PreferredName(source),arity,
                                 slotParameters,result,SubstituteParameters(source.TypeParams.OrDefault(),arguments),false,source.DeclarationId.OrDefault()) },arguments,[],false);
                         if (source.DeclarationId.HasValue)
                             foreach (var bridge in methods.Where(candidate => context.ExactSources.TryGetValue(candidate,out var identity)
@@ -305,7 +305,7 @@ static partial class KotlinOverrideSlotBridge
             FunctionSignatureIdentity.SignatureType(parameter.Type.Value,parameter.FunctionSignatureType.OrDefault()),sourceArguments)).ToArray();
         var result=SupertypeGraph.SubstOwnerTvs(source.Ret.Value,sourceArguments);
         var parameters=SubstituteParameters(source.TypeParams.OrDefault(),sourceArguments);
-        var member=source.ExplicitClrName.OrDefault() ?? source.Name.OrDefault();
+        var member=source.Source != null ? context.PreferredName(source.Source) : source.Name.OrDefault();
         if (callOwner.DeclarationAssembly == null && context.Index.Declarations.TryGetValue(callOwner.Name,out var target)
             && !target.Methods.OrEmpty().Any(method=>ReferenceEquals(method,source.Source)))
             throw new InvalidOperationException($"bir2cir: inherited-default call target {callOwner.Name}.{member} is absent from its declaring type");
@@ -316,7 +316,8 @@ static partial class KotlinOverrideSlotBridge
             var slotParameters=descriptor.Params.Value.Select(type=>type==null ? null : SupertypeGraph.SubstOwnerTvs(type,descriptorArguments)).ToArray();
             if (slotParameters.Any(type=>type==null)) continue;
             var slotReturn=SupertypeGraph.SubstOwnerTvs(descriptor.Ret.Value,descriptorArguments);
-            if (!HasFinalSourceCollision(definition,declaration,descriptor.Member.Value,descriptor.Arity.Value,slotParameters,slotReturn,context,true,
+            var slotName=context.PreferredName(descriptor.LocalOverrideTarget,descriptor.Member.Value);
+            if (!HasFinalSourceCollision(definition,declaration,slotName,descriptor.Arity.Value,slotParameters,slotReturn,context,true,
                     methodSignature:accessor==null)) continue;
             if (SupertypeGraph.SubstOwnerTvs(originalOwner,descriptorArguments) is not TypeNode.Fqn owner) continue;
             var slotTypeParameters=SubstituteParameters(descriptor.TypeParams.OrDefault(),descriptorArguments);
@@ -348,7 +349,7 @@ static partial class KotlinOverrideSlotBridge
                 bridges[key]=bridge;
                 context.Append(declaration,bridge);
             }
-            var projected=SourceImplDescriptor(owner,descriptor.Member.Value,descriptor.Arity.Value,
+            var projected=SourceImplDescriptor(owner,slotName,descriptor.Arity.Value,
                 slotParameters,slotReturn,slotTypeParameters,false);
             if (descriptor.MemberRef.HasValue) projected.MemberRef=(BirMemberReference)descriptor.MemberRef.Value.DeepClone();
             projected.LocalOverrideTarget = descriptor.LocalOverrideTarget;
@@ -371,7 +372,7 @@ static partial class KotlinOverrideSlotBridge
                 // only when the selected DIM is publicly callable, not beside a private-final body.
                 // CLR method collisions are physical: a property accessor can
                 // occupy the same name and signature as a normal method.
-                if (method.Static.OrDefault() || method.Name.OrDefault()!=member
+                if (method.Static.OrDefault() || context.PreferredName(method)!=member
                     || method.Vis.OrDefault() is not (null or "public") || method.TypeParams.OrEmpty().Length!=arity
                     || !method.Params.HasValue || method.Params.Value.Length!=parameters.Length || !method.Ret.HasValue
                     || !includeNonVirtual && !(method.Override.OrDefault() || method.Virtual.OrDefault() || method.Abstract.OrDefault()

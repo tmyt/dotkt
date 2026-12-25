@@ -20,14 +20,15 @@ sealed partial class InlineExpansion
 
     internal static void CollectDeclaredLocals(BirGraphValue node, HashSet<string> names)
     {
-        if (node == null || node is BirLocalFunction or BirInlineLambda or BirNewClosure or BirNewDelegate or BirNewSuspendLambda or BirNewSam) return;
+        if (node == null || node is BirLocalFunction or BirInlineLambda) return;
         var name = node switch {
             BirVariable value => value.Name.OrDefault(), BirForArray value => value.Var.OrDefault(),
-            BirForIn value => value.Var.OrDefault(),
+            BirForIn value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
+            BirForRange value => value.Var.OrDefault(),
             BirCatch value => value.Var.OrDefault(), _ => null,
         };
         if (name != null) names.Add(name);
-        node.VisitChildren(child => CollectDeclaredLocals(child, names));
+        VisitCaptureOperands(node, slot => CollectDeclaredLocals(slot.Value, names));
     }
 
     internal static HashSet<string> SuspendLambdaInnerScope(BirNewSuspendLambda lambda)
@@ -40,18 +41,18 @@ sealed partial class InlineExpansion
         return names;
     }
 
-    internal static string SuspendCaptureHazard(BirGraphValue node, bool refuseOuter)
+    internal static string SuspendCaptureHazard(BirGraphValue node)
     {
         if (node == null) return null;
         if (node is BirNewSuspendLambda lambda)
         {
             var inner = SuspendLambdaInnerScope(lambda);
             foreach (var capture in lambda.Captures.OrEmpty())
-                if (capture.Name.HasValue && (refuseOuter && capture.Outer.OrDefault() || inner.Contains(capture.Name.Value)))
+                if (capture.Name.HasValue && inner.Contains(capture.Name.Value))
                     return capture.Name.Value;
         }
         string result = null;
-        WithoutSyntheticDeclarationSlots(node, slot => result ??= SuspendCaptureHazard(slot.Value, refuseOuter));
+        WithoutSyntheticDeclarationSlots(node, slot => result ??= SuspendCaptureHazard(slot.Value));
         return result;
     }
 
@@ -59,25 +60,7 @@ sealed partial class InlineExpansion
     {
         if (node is BirThis) return true;
         var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasThisOutsideSynthClass(slot.Value));
-        return result;
-    }
-
-    internal static bool HasPayloadFrameThis(BirGraphValue node)
-    {
-        if (node == null || node is BirNewSuspendLambda) return false;
-        if (node is BirThis) return true;
-        var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasPayloadFrameThis(slot.Value));
-        return result;
-    }
-
-    internal static bool HasPayloadDispatchSuspendCapture(BirGraphValue node)
-    {
-        if (node is BirNewSuspendLambda lambda)
-            return lambda.CapValues.OrEmpty().Any(value => HasPayloadFrameThis((BirGraphValue)value));
-        var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasPayloadDispatchSuspendCapture(slot.Value));
+        VisitCaptureOperands(node, slot => result |= HasThisOutsideSynthClass(slot.Value));
         return result;
     }
 
@@ -85,16 +68,16 @@ sealed partial class InlineExpansion
     {
         if (node is BirLocal local) return local.Name.HasValue && !allowed.Contains(local.Name.Value);
         var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasStrayLocal(slot.Value, allowed));
+        VisitCaptureOperands(node, slot => result |= HasStrayLocal(slot.Value, allowed));
         return result;
     }
 
     bool HasUnmaterializableNested(BirGraphValue node)
     {
-        if (node is BirInlineLambda or BirNewSuspendLambda) return true;
+        if (node is BirInlineLambda) return true;
         if (node is BirNewDelegate target && !IsAppLocalDelegate(target)) return true;
         var result = false;
-        WithoutSyntheticDeclarationSlots(node, slot => result |= HasUnmaterializableNested(slot.Value));
+        VisitCaptureOperands(node, slot => result |= HasUnmaterializableNested(slot.Value));
         return result;
     }
 
@@ -109,42 +92,31 @@ sealed partial class InlineExpansion
     static void CollectWrittenCaptures(BirGraphValue node, HashSet<string> captures, HashSet<string> written)
     {
         if (node is BirSetLocal { Name.HasValue: true } write && captures.Contains(write.Name.Value)) written.Add(write.Name.Value);
-        WithoutSyntheticDeclarationSlots(node, slot => CollectWrittenCaptures(slot.Value, captures, written));
+        VisitCaptureOperands(node, slot => CollectWrittenCaptures(slot.Value, captures, written));
     }
 
-    static bool HasSetLocalIn(BirGraphValue node, string name)
+    static bool CarrierStillReferences(BirInlineLambda lambda, string name)
     {
-        if (node == null) return false;
-        if (node is BirSetLocal local && local.Name.OrDefault() == name) return true;
-        var result = false;
-        node.VisitChildren(child => result |= HasSetLocalIn(child, name));
-        return result;
+        bool Uses(BirGraphValue node)
+        {
+            if (node == null || node is IBirExecutablePayload) return false;
+            if (node switch {
+                BirLocal read => read.Name.OrDefault() == name,
+                BirSetLocal write => write.Name.OrDefault() == name,
+                _ => false,
+            }) return true;
+            var uses = false;
+            VisitCaptureOperands(node, slot => uses |= Uses(slot.Value));
+            return uses;
+        }
+        return Uses(BodyGraph(lambda.Body)) || Uses((BirGraphValue)lambda.Result.OrDefault());
     }
 
-    internal static bool HasCaptureDescIn(BirGraphValue node, string name)
+    static void PruneConsumedCarrierCaptures(BirInlineLambda carrier, Dictionary<string, BirInlineLambda> lambdas)
     {
-        if (node == null) return false;
-        if (node is BirInlineLambda lambda && lambda.Captures.OrEmpty().Any(value => value.Name.OrDefault() == name)
-            || node is BirNewSuspendLambda suspend && suspend.Captures.OrEmpty().Any(value => value.Name.OrDefault() == name)) return true;
-        var result = false;
-        node.VisitChildren(child => result |= HasCaptureDescIn(child, name));
-        return result;
-    }
-
-    static bool CarrierStillReferences(BirInlineLambda lambda, string name) =>
-        HasLocalIn(BodyGraph(lambda.Body), new[] { name }) || HasLocalIn((BirGraphValue)lambda.Result.OrDefault(), new[] { name })
-        || HasSetLocalIn(BodyGraph(lambda.Body), name) || HasSetLocalIn((BirGraphValue)lambda.Result.OrDefault(), name)
-        || HasCaptureDescIn(BodyGraph(lambda.Body), name) || HasCaptureDescIn((BirGraphValue)lambda.Result.OrDefault(), name);
-
-    internal static void PruneConsumedCarrierCaptures(BirGraphValue node, Dictionary<string, BirInlineLambda> lambdas)
-    {
-        if (node == null) return;
-        WithoutSyntheticDeclarationSlots(node, slot => PruneConsumedCarrierCaptures(slot.Value, lambdas));
-        if (node is not BirInlineLambda lambda || !lambda.Captures.HasValue) return;
-        var parameters = InlineLambdaParamNames(lambda);
-        lambda.Captures = lambda.Captures.Value.Where(capture => !capture.Name.HasValue
-            || !lambdas.ContainsKey(capture.Name.Value) || parameters.Contains(capture.Name.Value)
-            || capture.Outer.OrDefault() || CarrierStillReferences(lambda, capture.Name.Value)).ToArray();
+        if (lambdas.Count != 0)
+            carrier.Captures = carrier.Captures.Value.Where(capture => !lambdas.ContainsKey(capture.Name.Value)
+                || capture.Outer.OrDefault() || CarrierStillReferences(carrier, capture.Name.Value)).ToArray();
     }
 
     static IEnumerable<BirNewSuspendLambda> FirstLevelNestedSuspendLambdas(BirGraphValue node)
@@ -156,13 +128,4 @@ sealed partial class InlineExpansion
         foreach (var child in children) foreach (var nested in FirstLevelNestedSuspendLambdas(child)) yield return nested;
     }
 
-    static IEnumerable<BirNewSuspendLambda> CurrentFrameNestedSuspendLambdas(BirGraphValue node)
-    {
-        if (node == null) yield break;
-        if (node is BirNewSuspendLambda lambda) { yield return lambda; yield break; }
-        if (node is BirInlineLambda or BirNewClosure or BirNewSam or BirClosureDefinition) yield break;
-        var children = new List<BirGraphValue>();
-        node.VisitChildren(children.Add);
-        foreach (var child in children) foreach (var nested in CurrentFrameNestedSuspendLambdas(child)) yield return nested;
-    }
 }

@@ -24,7 +24,7 @@ static partial class SuspendLambdaLowering
                 foreach (var method in owner.Methods.OrEmpty()) WalkMethod(method, name, owner);
                 foreach (var constructor in owner.Ctors.OrEmpty())
                     // Delegation arguments and pre-statements share the constructor's lexical frame.
-                    Walk(constructor, name + "_ctor", owner, name, ExtensionReceiver(constructor), null);
+                    Walk(constructor, name + "_ctor", owner, name, null);
                 foreach (var field in owner.Fields.OrEmpty()) WalkField(field, name, owner);
             }
             if (appended.Count != 0)
@@ -38,38 +38,38 @@ static partial class SuspendLambdaLowering
             {
                 if (method.Body.HasValue)
                     WalkStatements(method.Body.Value, prefix + "_" + (method.Name.OrDefault() ?? "m"), owner, prefix,
-                        ExtensionReceiver(method), ConstrainedTypeParameterReceiverBinding.CloneMethodParametersWithErasedSourceBounds(method));
+                        ConstrainedTypeParameterReceiverBinding.CloneMethodParametersWithErasedSourceBounds(method));
             }
             void WalkField(BirFieldDeclaration field, string prefix, IBirTypeDeclaration owner)
             {
                 if (field.Init.HasValue) field.Init = OptionalField<IBirExpression>.Of((IBirExpression)Walk((BirGraphValue)field.Init.Value,
-                    prefix + "_" + (field.Name.OrDefault() ?? "f"), owner, prefix, null, null));
+                    prefix + "_" + (field.Name.OrDefault() ?? "f"), owner, prefix, null));
             }
             void WalkStatements(IBirStatement[] statements, string context, IBirTypeDeclaration owner,
-                string ownerName, string outerSelf, BirTypeParameter[] methodParameters)
+                string ownerName, BirTypeParameter[] methodParameters)
             {
                 for (var index = 0; index < statements.Length; index++)
-                    statements[index] = (IBirStatement)Walk((BirGraphValue)statements[index], context, owner, ownerName, outerSelf, methodParameters);
+                    statements[index] = (IBirStatement)Walk((BirGraphValue)statements[index], context, owner, ownerName, methodParameters);
             }
             BirGraphValue Walk(BirGraphValue node, string context, IBirTypeDeclaration owner,
-                string ownerName, string outerSelf, BirTypeParameter[] methodParameters)
+                string ownerName, BirTypeParameter[] methodParameters)
             {
                 if (node == null || node is IBirExecutablePayload) return node;
-                if (node is BirNewSuspendLambda lambda) return BuildLambda(lambda, context, owner, ownerName, outerSelf, methodParameters);
+                if (node is BirNewSuspendLambda lambda) return BuildLambda(lambda, context, owner, ownerName, methodParameters);
                 node.VisitSourceChildren((_, role, slot) => {
-                    if (!Foreign(role)) slot.Replace(Walk(slot.Value, context, owner, ownerName, outerSelf, methodParameters));
+                    if (!Foreign(role)) slot.Replace(Walk(slot.Value, context, owner, ownerName, methodParameters));
                 }, region => {
-                    WalkStatements(region.Statements, context, owner, ownerName, outerSelf, methodParameters);
-                    if (region.Result is { } result) result.Replace(Walk(result.Value, context, owner, ownerName, outerSelf, methodParameters));
+                    WalkStatements(region.Statements, context, owner, ownerName, methodParameters);
+                    if (region.Result is { } result) result.Replace(Walk(result.Value, context, owner, ownerName, methodParameters));
                 });
                 return node;
             }
             BirGraphValue BuildLambda(BirNewSuspendLambda lambda, string context, IBirTypeDeclaration owner,
-                string ownerName, string outerSelf, BirTypeParameter[] methodParameters)
+                string ownerName, BirTypeParameter[] methodParameters)
             {
                 var prefix = NormalizeOwnerCapturePrefix(lambda, ownerName, methodParameters, module);
                 var parameters = lambda.TypeParams.OrEmpty();
-                WalkStatements(lambda.Body.OrEmpty(), context, owner, ownerName, outerSelf, parameters.Skip(prefix).ToArray());
+                WalkStatements(lambda.Body.OrEmpty(), context, owner, ownerName, parameters.Skip(prefix).ToArray());
                 var captures = lambda.Captures.OrEmpty();
                 if (captures.Count(capture => capture.Outer.OrDefault()) > 1)
                     throw new NotSupportedException($"bir2cir: suspend-lambda lowering: `{context}` carries multiple enclosing-receiver captures; "
@@ -93,21 +93,18 @@ static partial class SuspendLambdaLowering
                 if (parameters.Length != 0 && !lambda.TypeArgs.HasValue)
                     throw new NotSupportedException($"bir2cir: suspend-lambda lowering: generic `{name}` has no construction `typeArgs`");
                 var application = new TypeNode.Fqn(name, parameters.Length == 0 ? null : CopyTypes(lambda.TypeArgs.Value));
-                if (lambda.CapValues.IsPresent && !lambda.CapValues.IsNull && lambda.CapValues.Value.Length != captures.Length)
+                var values = lambda.CapValues.Value;
+                if (values.Length != captures.Length)
                     throw new NotSupportedException($"bir2cir: suspend-lambda lowering: `{name}` carries a capValues vector that does not align with its capture descriptors");
-                var values = lambda.CapValues.OrDefault();
                 var arguments = new List<IBirExpression>();
                 var signature = new List<TypeNode>();
                 for (var index = 0; index < captures.Length; index++)
                 {
                     var capture = captures[index];
-                    var argument = values != null && values[index] != null ? values[index]
-                        : capture.Outer.OrDefault()
-                            ? outerSelf != null ? (IBirExpression)new BirLocal { Name = outerSelf } : new BirThis()
-                            : new BirLocal { Name = capture.Name.OrDefault() };
+                    var argument = values[index];
                     if (capture.Outer.OrDefault()) MarkOuter(argument);
                     // Construction operands run in the enclosing frame, not the lambda's body frame.
-                    arguments.Add((IBirExpression)Walk((BirGraphValue)argument, context, owner, ownerName, outerSelf, methodParameters));
+                    arguments.Add((IBirExpression)Walk((BirGraphValue)argument, context, owner, ownerName, methodParameters));
                     var parameter = TypedExecutableFrames.RewriteType(capture.Type.Value, variable => variable.Scope == "method"
                         ? new TypeNode.Tv("type", prefix + variable.I) : null);
                     if (application.Args is { } applied) parameter = SupertypeGraph.SubstOwnerTvs(parameter, applied);
@@ -125,14 +122,6 @@ static partial class SuspendLambdaLowering
         }
     }
 
-    static string ExtensionReceiver(BirGraphValue declaration)
-    {
-        var parameters = declaration switch {
-            BirFunctionDeclaration method => method.Params.OrEmpty(), BirConstructor constructor => constructor.Params.OrEmpty(), _ => Array.Empty<BirParameter>(),
-        };
-        return parameters.FirstOrDefault() is { } first && first.Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true
-            ? first.Name.OrDefault() : null;
-    }
     static bool Foreign(BirGenericFrameRole role) => role is BirGenericFrameRole.ReferencedDeclaration
         or BirGenericFrameRole.ResolvedDeclaration or BirGenericFrameRole.OverrideDeclaration
         or BirGenericFrameRole.FrozenSourceFact or BirGenericFrameRole.StorageSourceType;

@@ -210,7 +210,7 @@ internal fun <T> BirEmitter.inMemberDeclarationFrame(
 		val owner = target.parent as? org.jetbrains.kotlin.ir.declarations.IrClass
 		if (owner != null) {
 			val parameters = (innerEnclosingTypeParams(owner) + owner.typeParameters +
-				liftedTypeArgParams[owner].orEmpty()).distinct()
+				liftedTypeParameters(owner)).distinct()
 			parameters.forEachIndexed { index, parameter -> typeArgSubst[parameter] = TypeNode.Tv("type", index) }
 		}
 		(target as? org.jetbrains.kotlin.ir.declarations.IrFunction)?.typeParameters?.forEachIndexed { index, parameter ->
@@ -235,7 +235,7 @@ private fun BirEmitter.memberOwnerTypeParameters(
 	target: org.jetbrains.kotlin.ir.declarations.IrDeclarationWithVisibility,
 ): List<TypeParameterDeclaration>? {
 	val owner = target.parent as? org.jetbrains.kotlin.ir.declarations.IrClass ?: return null
-	val params = (innerEnclosingTypeParams(owner) + owner.typeParameters + liftedTypeArgParams[owner].orEmpty()).distinct()
+	val params = (innerEnclosingTypeParams(owner) + owner.typeParameters + liftedTypeParameters(owner)).distinct()
 	return params.takeIf { it.isNotEmpty() }?.let(::typeParameterDeclarations)
 }
 
@@ -615,7 +615,7 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 				listOfNotNull(declaredOuterSlot) + declaredCaptureTypes + regularMemberTypes
 			}
 			// `ownerSpec` names a lifted generic-capturing LOCAL CLASS as its CONSTRUCTED `L<T>` (own args from
-			// `node.type` + the enclosing captured params it recorded in `liftedTypeArgParams`), so a
+			// `node.type` + the enclosing captured params it recorded in `liftedClassFrames`), so a
 			// `fun <T> f(){ class L{ val x:T=t }; L() }` instantiates `L<T>` at each `new` site. A non-generic local
 			// class / any other type keeps the plain identity.
 			val identity = declarationIdForPhysicalAllocation(node.symbol.owner)

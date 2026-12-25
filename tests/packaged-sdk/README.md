@@ -8,6 +8,11 @@ scenario builds a packaged Kotlin producer and a separately compiled Kotlin cons
 These are shell scenarios because package restore, template installation, isolated NuGet state, and separate
 compilation are the behavior under test.
 
+The bundled JRE scenario checks both template switches and builds with a small launcher that
+records the SDK's Java selection and delegates to the installed JDK. It checks Windows launcher
+selection through MSBuild and verifies Unix permission repair and package isolation on Linux.
+The [JRE repository](https://github.com/tmyt/dotkt.build.jre) tests the real Temurin packages.
+
 The application-manifest scenario cross-builds `win-x64` Kotlin and same-target C# applications and reads
 `RT_MANIFEST/1/0` from the final native `.exe` as well as the managed DLL (ID 2 for Library). It compares the full manifest XML and exact DotKt payload bytes, including a BOM,
 checks build/publish, content changes, selection changes, clearing, true no-op builds and missing/unusable

@@ -128,7 +128,7 @@ static partial class CapturedGenericInvocation
         var arguments = Enumerable.Range(0, source.Arguments.Value.Length).Select(index => (IBirExpression)Cast(
             classFrame(CloseParameter(SignatureValueTypes.Of(source.Member.ParameterTypes.Value[index]))),
             new BirArrayGet { Array = new BirLocal { Name = "values" }, Index = Number(index + 1), Elem = Object })).ToArray();
-        var receiver = new BirByRefLoad { Local = "receiver", Elem = classFrame(liftedReceiver) };
+        var receiver = new BirByRefLoad { Ptr = new BirLocal { Name = "receiver" }, Elem = classFrame(liftedReceiver) };
         switch (invocation)
         {
             case BirGenericInstance value:

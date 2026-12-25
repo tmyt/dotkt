@@ -322,6 +322,11 @@ class InlineTests {
     @TestAttribute
     fun forwardedCarrierLocalFunctionIds() {
         assertEquals(Pair(73, 73), materializedLocalFunctionPair())
+        fun compute(x: Int): Int {
+            fun read() = x
+            return 7.let { x -> x + read() }
+        }
+        assertEquals(42, compute(35))
     }
 
     @TestAttribute

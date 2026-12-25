@@ -136,6 +136,9 @@ static partial class SuspendColdLowering
             // declaration/proof observer before any in-place instantiation.
             var body = invoke.Body.OrEmpty().Select(statement =>
                 (IBirStatement)_module.Transitions.CloneIndependent((BirGraphValue)statement)).ToArray();
+            // A copied block is a separate lexical frame, even when its
+            // producer used the same local slots as the receiving machine.
+            InlineExpansion.PrefixLocalsJoint(CallEvalLowering.FreshBindingId() + "$", body.Cast<BirGraphValue>().ToArray());
             if (declaration != null) InstantiateClosureBody(body, declaration, construction);
             else if (argument is BirNewDelegate lift && invoke.TypeParams.OrEmpty().Length is > 0 and var arity)
             {

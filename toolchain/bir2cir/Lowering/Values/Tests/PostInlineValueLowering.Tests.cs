@@ -27,6 +27,25 @@ static class PostInlineValueLoweringTests
             || !explicitNull.JoinNullBranch.IsNull)
             throw new InvalidOperationException("Typed join widening changed authored fact presence or constructed value/void rules");
 
+        var nullable = new TypeNode.Nullable(structure);
+        TypeNode.Oblivious Oblivious(TypeNode type) => new(type);
+        foreach (var (input, expected) in new (TypeNode, TypeNode)[] {
+            (Oblivious(structure), nullable),
+            (Oblivious(Oblivious(structure)), nullable),
+            (nullable, nullable),
+            (Oblivious(nullable), Oblivious(nullable)),
+            (Oblivious(new TypeNode.Fqn("kotlin.String")), Oblivious(new TypeNode.Fqn("kotlin.String"))),
+            (Oblivious(new TypeNode.Fqn("kotlin.Unit")), Oblivious(new TypeNode.Fqn("kotlin.Unit"))),
+            (Oblivious(new TypeNode.Tv("method", 0)), Oblivious(new TypeNode.Tv("method", 0))),
+        })
+        {
+            var join = new BirConditional { Type = input, JoinNullBranch = true };
+            ValueJoinNullWidening.Apply(join, isValue);
+            ValueJoinNullWidening.Apply(join, isValue);
+            if (join.Type.Value != expected || join.JoinNullBranch.IsPresent)
+                throw new InvalidOperationException($"Typed join widening produced {join.Type.Value} instead of {expected} for {input}");
+        }
+
         var nothing = new TypeNode.Fqn("kotlin.Nothing");
         BirCallStatic Bottom(string name) => new() {
             Method = name, Ret = nothing, Args = Array.Empty<IBirExpression>(),

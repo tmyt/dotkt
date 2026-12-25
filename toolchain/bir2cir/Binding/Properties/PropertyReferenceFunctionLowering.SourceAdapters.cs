@@ -53,7 +53,7 @@ static partial class PropertyReferenceFunctionLowering
             return call;
         }
 
-        BirNewClosure Adapt(IBirExpression construction, TypeNode.Fqn authoredIface, TypeNode.Fn target)
+        BirNewClosure Adapt(IBirExpression construction, TypeNode.Fqn authoredIface, TypeNode.Fn target, OptionalField<string> owner)
         {
             var plan = PlanAdapter(authoredIface, target);
             // Select the readonly capture interface once. Fields, constructors
@@ -96,7 +96,9 @@ static partial class PropertyReferenceFunctionLowering
                 }, field) },
             };
             var adapter = new BirClassDefinition {
-                Name = name, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,
+                // The adapter needs lexical access but has its own dense parameters,
+                // not a captured prefix of the enclosing generic declaration.
+                Name = name, NestedIn = owner, Kind = "class", Generated = true, Base = OptionalField<TypeNode>.Null,
                 Interfaces = Array.Empty<TypeNode>(), Fields = new[] { field }, Ctors = new[] { ctor }, Methods = new[] { invoke },
                 ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
             };
@@ -109,7 +111,7 @@ static partial class PropertyReferenceFunctionLowering
             adapters.Add(adapter);
 
             var captured = (BirGraphValue)((BirGraphValue)construction).DeepClone();
-            if (captured is BirNew original) original.PropertyFunction = default;
+            if (captured is BirNew original) ConsumePropertyFunction(original);
             var closure = new BirNewClosure {
                 ClosureType = plan.Actuals.Length == 0 ? self : new TypeNode.Fqn(name, plan.Actuals.Select(BirGraphValue.CopyType).ToArray()),
                 Captures = new[] { (IBirExpression)captured }, Method = "invoke", FuncType = BirGraphValue.CopyType(target),

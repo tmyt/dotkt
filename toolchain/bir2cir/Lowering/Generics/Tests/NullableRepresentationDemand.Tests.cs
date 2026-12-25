@@ -158,7 +158,9 @@ static partial class NullableRepresentationDemand
         });
         caller.Virtual = true;
         var arrayBody = Method("arrayBody", new TypeNode.Fqn("kotlin.Unit"), new BirNewArraySized { Elem = NullableTv("method") });
-        var refBody = Method("refBody", new TypeNode.Fqn("kotlin.Unit"), new BirByRefLoad { Elem = NullableTv("method") });
+        var refBody = Method("refBody", new TypeNode.Fqn("kotlin.Unit"), new BirByRefLoad {
+            Ptr = new BirLocal { Name = "pointer", Sty = new TypeNode.ByRef(NullableTv("method")) }, Elem = NullableTv("method"),
+        });
         var callFromCtor = Owner("BodyOnly", Tv());
         callFromCtor.Ctors = new[] { new BirConstructor {
             Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirExpressionStatement {

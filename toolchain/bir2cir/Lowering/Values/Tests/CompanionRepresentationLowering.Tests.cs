@@ -146,7 +146,7 @@ static class CompanionRepresentationLoweringTests
             KotlinType = new TypeNode.Fqn(Semantic) };
         var capturedValue = new BirLocal { Name = "captured", Sty = new TypeNode.Fqn(Semantic) };
         var suspend = new BirNewSuspendLambda { CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
-            Captures = new[] { descriptor }, CapValues = new IBirExpression[] { capturedValue, null } };
+            Captures = new[] { descriptor }, CapValues = new IBirExpression[] { capturedValue } };
         var markedClass = new BirClassDefinition { Name = "Probe.Synth", CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
             Fields = new[] { new BirFieldDeclaration { Name = "capture", Type = new TypeNode.Fqn(Semantic) } } };
         var markedNew = new BirNew { Type = new TypeNode.Fqn("Probe.Synth"), CompanionCaptureOwner = new TypeNode.Fqn(Semantic),
@@ -184,7 +184,7 @@ static class CompanionRepresentationLoweringTests
             || suspend.CompanionCaptureOwner.IsPresent || markedClass.CompanionCaptureOwner.IsPresent || markedNew.CompanionCaptureOwner.IsPresent
             || descriptor.Type.Value != new TypeNode.Nullable(new TypeNode.Fqn(Physical))
             || descriptor.KotlinType.Value != new TypeNode.Fqn(Semantic) // Opaque saved source facts are not rewritten.
-            || capturedValue.Sty.Value != new TypeNode.Fqn(Physical) || suspend.CapValues.Value[1] != null
+            || capturedValue.Sty.Value != new TypeNode.Fqn(Physical)
             || markedClass.Fields.Value[0].Type.Value != new TypeNode.Fqn(Physical)
             || markedNew.ArgTypes.Value[0] != new TypeNode.Fqn(Physical) || !Singleton(markedNew.Args.Value[0]))
             throw new InvalidOperationException("Typed companion use binding lost selected owners, capture slots, stores or owning identities");
@@ -219,7 +219,8 @@ static class CompanionRepresentationLoweringTests
         var captured = new BirLocal { Name = "captured", Sty = Ref(semantic) };
         // An imported companion capture carries its scoped classifier; the capture marker is a local association key.
         var suspend = new BirNewSuspendLambda {
-            Captures = new[] { descriptor }, CapValues = new IBirExpression[] { captured, RefValue(), null } };
+            Captures = new[] { descriptor, new BirCaptureDescriptor { Name = "singleton", Type = Ref(semantic) } },
+            CapValues = new IBirExpression[] { captured, RefValue() } };
         var sourceType = Ref(semantic, new TypeNode.Fqn("Ref.Argument"));
         var field = new BirFieldDeclaration { Name = "slot", Type = new TypeNode.Nullable(sourceType) };
         var nullField = new BirFieldDeclaration { Name = "null", Type = OptionalField<TypeNode>.Null };
@@ -243,7 +244,7 @@ static class CompanionRepresentationLoweringTests
             || !Singleton(forwarder.Recv.Value) || forwarder.OwnerType.Value != selectedCarrier
             || suspend.CompanionCaptureOwner.IsPresent || descriptor.Type.Value != selectedCarrier
             || captured.Sty.Value != selectedCarrier || !Singleton(suspend.CapValues.Value[1]!)
-            || suspend.CapValues.Value[2] != null || !nullField.Type.IsNull || absentField.Type.IsPresent
+            || !nullField.Type.IsNull || absentField.Type.IsPresent
             || field.Type.Value is not TypeNode.Nullable { Of: TypeNode.Fqn { Name: physical, KotlinAssembly: "companion", Args.Length: 1 } rewritten }
             || rewritten.Args[0] != new TypeNode.Fqn("Ref.Argument"))
             throw new InvalidOperationException("Typed external companion binding lost exact reference associations or capture/value facts");

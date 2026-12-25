@@ -11,7 +11,8 @@ using DotKt.Cir;
 static class SourceConstraintErasure
 {
     internal static BirGraphValue Apply(BirGraphValue root,
-        Func<TypeNode[], (TypeNode[] Retained, bool Changed)> rewrite, bool includeEmptyBounds)
+        Func<TypeNode[], (TypeNode[] Retained, bool Changed)> rewrite, bool includeEmptyBounds,
+        Func<BirGraphValue, bool> ownsConstraints = null)
     {
         BirGraphValue Walk(BirGraphValue node)
         {
@@ -28,7 +29,7 @@ static class SourceConstraintErasure
                 BirMethodImpl value => value.TypeParams,
                 _ => default,
             };
-            if (parameters.HasValue)
+            if (parameters.HasValue && ownsConstraints?.Invoke(node) != false)
             {
                 var bounds = new Dictionary<int, TypeNode[]>();
                 var changed = false;
@@ -54,7 +55,7 @@ static class SourceConstraintErasure
                         BirClosureDefinition value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         BirRefTypeDeclaration value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         BirInheritedClassMethod value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
-                        BirInheritedImplementation value => value with { TypeParams = rewritten, KotlinSupertypesPre = Merge(value.KotlinSupertypesPre) },
+                        BirInheritedImplementation value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         BirMethodImpl value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         _ => node,
                     };

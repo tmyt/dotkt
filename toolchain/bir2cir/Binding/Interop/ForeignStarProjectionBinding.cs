@@ -191,45 +191,6 @@ static partial class ForeignStarProjectionBinding
         return leftType == rightType;
     }
 
-    static TypeNode SubstituteProjectedOwnerSlots(TypeNode type, IReadOnlyList<TypeNode> arguments) => type switch
-    {
-        null => null,
-        TypeNode.Tv { Scope: "type" } tv when tv.I >= 0 && tv.I < arguments.Count => arguments[tv.I] switch
-        {
-            TypeNode.Star => AnyN,
-            TypeNode.Projection projection => ProjectionBound(projection.Of),
-            var argument => argument,
-        },
-        TypeNode.Fqn { Args: { } args } f => f with {
-            Args = args.Select(arg => SubstituteProjectedOwnerSlots(arg, arguments)).ToArray(),
-        },
-        TypeNode.Projection p => new TypeNode.Projection(p.Variance,
-            SubstituteProjectedOwnerSlots(p.Of, arguments)),
-        TypeNode.Nullable n => new TypeNode.Nullable(SubstituteProjectedOwnerSlots(n.Of, arguments)),
-        TypeNode.Oblivious o => new TypeNode.Oblivious(SubstituteProjectedOwnerSlots(o.Of, arguments)),
-        TypeNode.Array a => new TypeNode.Array(
-            SubstituteProjectedOwnerSlots(a.Elem, arguments), a.Rank, a.SzArray),
-        TypeNode.ByRef b => new TypeNode.ByRef(SubstituteProjectedOwnerSlots(b.Of, arguments)),
-        TypeNode.Ptr p => new TypeNode.Ptr(SubstituteProjectedOwnerSlots(p.Of, arguments)),
-        TypeNode.Mod m => new TypeNode.Mod(m.Req,
-            SubstituteProjectedOwnerSlots(m.M, arguments),
-            SubstituteProjectedOwnerSlots(m.Of, arguments)),
-        TypeNode.Fn function => new TypeNode.Fn(
-            function.Suspend,
-            SubstituteProjectedOwnerSlots(function.Ret, arguments),
-            function.Params?.Select(parameter => SubstituteProjectedOwnerSlots(parameter, arguments)).ToArray(),
-            function.Recv == null ? null : SubstituteProjectedOwnerSlots(function.Recv, arguments),
-            function.Clr,
-            function.Ctx?.Select(context => SubstituteProjectedOwnerSlots(context, arguments)).ToArray()),
-        _ => type,
-    };
-
-    static TypeNode ProjectionBound(TypeNode type) => type switch
-    {
-        TypeNode.Projection projection => ProjectionBound(projection.Of),
-        TypeNode.Oblivious oblivious => ProjectionBound(oblivious.Of),
-        _ => type,
-    };
 
     static TypeNode.Fqn ExactClosedView(TypeNode.Fqn starOwner, TypeNode initialType, TypeNode.Fqn inherited,
         ReferenceMetadataIndex refs)

@@ -1,2 +1,4 @@
-@ClrName on 'ClrNameAbstractInterface.member' cannot be applied independently
-declaration has no independent physical-name allocation
+@ClrName/@JvmName on overriding declaration '<get-member>'
+@ClrName/@JvmName on overriding declaration '<set-member>'
+@ClrName/@JvmName on overriding declaration 'toString'
+only the declaration introducing the slot may name it

@@ -25,6 +25,22 @@ until the task completes, and `count` comes from the Kotlin standard library.
 > releases. When upgrading, rebuild your Kotlin libraries and their consumers with
 > the same SDK. See the [changelog](CHANGELOG.md) for public API changes.
 
+## Quick start
+
+With the .NET 10 SDK and the [DotKt NuGet feed](docs/user/getting-started.md#2-install)
+configured, DotKt 0.9.43 and later can build a project without a separate Java installation.
+
+```sh
+dotnet new install DotKt.Templates
+dotnet new dotkt-cli --use-bundled-jre -o Hello
+cd Hello
+dotnet run
+```
+
+The switch also works with `dotkt-mpp`. It asks NuGet to restore a private
+Temurin 21 JRE for the compiler. Omit it to keep using your existing Java setup.
+The application itself only needs .NET.
+
 ## Run the example
 
 Use the .NET 10 SDK for this example. The compiler tools need the .NET 10 runtime
@@ -109,7 +125,8 @@ and [BIR/CIR specification](docs/bir-cir-spec.md) for details.
 ## Building DotKt from source
 
 To build the compiler, use the .NET 10 SDK, JDK 21, Bash, and Make.
-For `make verify`, also install the .NET 11 SDK, Python 3, `jq`, a C compiler
+Building the standard library and packages also requires Python 3.
+For `make verify`, also install the .NET 11 SDK, `jq`, a C compiler
 (`cc`), and [the version of ILVerify used by CI](.github/workflows/verify.yml).
 Application developers only need the published SDK and its
 [prerequisites](docs/user/getting-started.md#1-prerequisites).

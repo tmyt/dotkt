@@ -50,7 +50,7 @@ import org.jetbrains.kotlin.metadata.jvm.deserialization.JvmProtoBufUtil
 import org.jetbrains.kotlin.util.PerformanceManager
 import java.io.File
 
-object ClrMetadataConfigurationPipelinePhase : AbstractConfigurationPhase<K2MetadataCompilerArguments>(
+internal object ClrMetadataConfigurationPipelinePhase : AbstractConfigurationPhase<ClrCompilerArguments>(
 	name = "ClrMetadataConfigurationPipelinePhase",
 	postActions = setOf(CheckCompilationErrors.CheckDiagnosticCollector),
 	configurationUpdaters = listOf(ClrMetadataConfigurationUpdater),
@@ -58,13 +58,13 @@ object ClrMetadataConfigurationPipelinePhase : AbstractConfigurationPhase<K2Meta
 	override fun createMetadataVersion(versionArray: IntArray): BinaryVersion = MetadataVersion(*versionArray)
 }
 
-object ClrMetadataConfigurationUpdater : ConfigurationUpdater<K2MetadataCompilerArguments>() {
+internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompilerArguments>() {
 	@OptIn(org.jetbrains.kotlin.config.MessageCollectorAccess::class)
 	override fun fillConfiguration(
-		input: ArgumentsPipelineArtifact<K2MetadataCompilerArguments>,
+		input: ArgumentsPipelineArtifact<ClrCompilerArguments>,
 		configuration: CompilerConfiguration,
 	) {
-		val arguments = input.arguments
+		val arguments = input.arguments.metadata
 		val formatPrefix = "plugin:dotkt:bir-format="
 		val formatOptions = arguments.pluginOptions.orEmpty().filter { it.startsWith(formatPrefix) }
 		val formatName = formatOptions.singleOrNull()?.removePrefix(formatPrefix) ?: kotc.bir.BirFileFormat.MESSAGE_PACK.extension
@@ -202,17 +202,17 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
  * deserializers and frontend semantics remain upstream; the final backend emits BIR.
  * See [ClrAppFrontendPipelinePhase] and [prepareClrNativeSessions].
  */
-class ClrCliPipeline(
+internal class ClrCliPipeline(
 	override val defaultPerformanceManager: PerformanceManager,
-) : AbstractCliPipeline<K2MetadataCompilerArguments>() {
+) : AbstractCliPipeline<ClrCompilerArguments>() {
 	override fun createCompoundPhase(
-		arguments: K2MetadataCompilerArguments,
-	): CompilerPhase<PipelineContext, ArgumentsPipelineArtifact<K2MetadataCompilerArguments>, *> =
+		arguments: ClrCompilerArguments,
+	): CompilerPhase<PipelineContext, ArgumentsPipelineArtifact<ClrCompilerArguments>, *> =
 		when {
 			// Build the CLR frontend stdlib KLIB itself: common+clr fragment-actualized FIR -> Fir2Ir (for
 			// real constant folding) -> metadata klib. See ClrMetadataKlibPipeline.kt for why this needs its
 			// own serializer rather than the stock MetadataKlibSerializerPhase.
-			System.getenv("DOTKT_BUILD_KLIB") != null ->
+			arguments.metadataCompilation ->
 				ClrMetadataConfigurationPipelinePhase then
 					ClrStdlibFrontendPipelinePhase then
 					ClrMetadataKlibFir2IrPhase then
@@ -220,7 +220,7 @@ class ClrCliPipeline(
 			// Compiling the CLR stdlib ITSELF (`-Xstdlib-compilation`): the fragment-actualized common+clr source
 			// frontend (stdlib self-build needs real bodies the frontend klib does not carry). Checked AFTER the
 			// klib branch — `build-stdlib-klib.sh` also passes `-Xstdlib-compilation`, so the klib build must win.
-			arguments.stdlibCompilation ->
+			arguments.metadata.stdlibCompilation ->
 				ClrMetadataConfigurationPipelinePhase then
 					ClrStdlibFrontendPipelinePhase then
 					ClrCommonFir2IrPipelinePhase(publishDeclarations = false) then

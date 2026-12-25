@@ -384,6 +384,9 @@ static partial class NullableRepresentationMaterialization
     {
         var dispatchFrame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, storageIndices: new[] { 0 });
         var specialized = TestClass("SpecializedSam", TestParameter("P"), TestParameter("T"));
+        var implementation = TestMethod("run", TestType("kotlin.Unit"));
+        implementation.Overrides = new[] { new BirOverride { Owner = TestType("SourceContract", TestTv(0, "type")), Member = "run" } };
+        specialized.Methods = new[] { implementation };
         specialized.KotlinSupertypesPre = SourceTypeFacts.Empty.Merge(null,
             new TypeNode[] { TestType("SourceContract", TestTv(0, "type")) }, null).MergeNullableFrame(dispatchFrame);
         var specializedNode = new BirNewSam { SynthClass = specialized, TypeArgs = new TypeNode[] { TestType("object"), TestType("kotlin.String") } };
@@ -391,6 +394,7 @@ static partial class NullableRepresentationMaterialization
         var pruned = specializedNode;
         TestRequire(!pruned.SynthClass.Value.TypeParams.IsPresent && !pruned.TypeArgs.IsPresent
             && pruned.SynthClass.Value.KotlinSupertypesPre.Value.NullableFrame == null
+            && TestSame(implementation.Overrides.Value[0].Owner.Value, TestType("SourceContract", TestType("kotlin.String")))
             && TestSame(pruned.SynthClass.Value.KotlinSupertypesPre.Value.Interfaces[0], TestType("SourceContract", TestType("kotlin.String"))),
             "Closed synthetic specialization retained a frame or substituted a storage role into source facts");
         var source = TestMethod("run", TestType("kotlin.Unit")); source.DeclarationId = "storage-dispatch";

@@ -71,7 +71,8 @@ class BclInterfaceImplementationConstrainedDefaultImpl : BclInterfaceImplementat
 
 private interface NamedEntrySlot : IEntrySlot<MutableMap.MutableEntry<String, Int>> {
     @kotlin.clr.ClrName("Clash")
-    override fun Take(value: MutableMap.MutableEntry<String, Int>): Int = 1
+    fun takeNamed(value: MutableMap.MutableEntry<String, Int>): Int = 1
+    override fun Take(value: MutableMap.MutableEntry<String, Int>): Int = takeNamed(value)
 }
 private class EntrySlotCollision : EntrySlotBase<MutableMap.MutableEntry<String, Int>>(), NamedEntrySlot
 

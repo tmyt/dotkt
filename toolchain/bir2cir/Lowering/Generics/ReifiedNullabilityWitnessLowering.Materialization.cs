@@ -122,9 +122,8 @@ static partial class ReifiedNullabilityWitnessLowering
         var parameters = node.TypeParams.OrEmpty();
         if (dense && !node.TypeArgs.HasValue && parameters.Length == 0)
         {
-            if (node.CapValues.HasValue)
-                for (var index = 0; index < node.CapValues.Value.Length; index++)
-                    if (node.CapValues.Value[index] is { } value) node.CapValues.Value[index] = (IBirExpression)walk((BirGraphValue)value, caller);
+            for (var index = 0; index < node.CapValues.Value.Length; index++)
+                node.CapValues.Value[index] = (IBirExpression)walk((BirGraphValue)node.CapValues.Value[index], caller);
             SourceBody(node.Body, new(null, null), walk);
             return;
         }
@@ -134,8 +133,7 @@ static partial class ReifiedNullabilityWitnessLowering
         if (dense && parameters.Length != arguments.Length)
             throw new InvalidOperationException("bir2cir: dense suspend frame has inconsistent type parameter bindings");
         var captures = node.Captures.OrEmpty().ToList();
-        var capValues = node.CapValues.OrEmpty().Select(value => value == null ? null : (IBirExpression)walk((BirGraphValue)value, caller)).ToList();
-        while (capValues.Count < captures.Count) capValues.Add(null);
+        var capValues = node.CapValues.Value.Select(value => (IBirExpression)walk((BirGraphValue)value, caller)).ToList();
         var methodWitnesses = new Dictionary<int, IBirExpression>();
         var typeWitnesses = new Dictionary<int, IBirExpression>();
         var used = captures.Select(capture => capture.Name.OrDefault()).Where(name => name != null).ToHashSet(StringComparer.Ordinal);

@@ -205,6 +205,7 @@ public static class Bir2Cir
                 ProjectedCallableEntries.SelectedSlotRetirementSelfTest();
                 ClrMemberResolution.SelfTestTypedBaseConstructors();
                 ClrMemberResolution.TypedExactCallSelfTest();
+                RuntimeMethodDefinitions.ForwarderGuardSelfTest();
                 ClrMemberResolution.DeclarationBindingsSelfTest();
                 ClrMemberResolution.SourceDescriptorSelfTest();
                 ClrMemberResolution.SourceLocalDelegateTargetsSelfTest();
@@ -218,7 +219,6 @@ public static class Bir2Cir
                 ClrMemberResolution.NativeTemplatesSourceSelfTest();
                 ClrMemberResolution.TypedGenericParameterFactsSelfTest();
                 BirGraphNameFieldsTests.SelfTest();
-                CatchClauseWidening.SelfTestSource();
                 PrimitiveOperatorLowering.SelfTest();
                 SourceGraphRewrite.SelfTest();
                 ForInLowering.SelfTestTypedRangePrefix();
@@ -541,13 +541,15 @@ sealed class Pipeline
         SourceModuleIndex.Declaration? SelectedStdlibDeclaration(string id) => sourceIndex.DeclarationIds.Contains(id)
             ? sourceIndex.SelectedDeclaration(id)
             : refs.SelectedStdlibDeclaration(id);
+        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
+        for (var index = 0; index < captured.Length; index++)
+            captured[index] = NullableGenericErasure.EraseValueBounds(captured[index], sourceIsValue);
         // New physical-only forwarders are not source declarations. Keep the
         // original declaration membership while extending the owning prefix.
         InheritedClassInterfaceBridge.MaterializeEarlyDeclarations(captured, refs);
         // Resolve alias constructor expressions while source bodies are still
         // owning values. Signatures and declaration membership were captured
         // above; these rewrites change uses/bodies, not that source inventory.
-        ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
         var aliasConstructorDelegations = AliasConstructorDelegationExpansion.Collect(
             captured, refs, sourceIsValue, carryForReference: referenceBuild);
         if (!referenceBuild)
@@ -793,8 +795,8 @@ sealed class Pipeline
                 AnySlotRebind.Apply(source, localReferenceTypes, refs);
                 KotlinEqualityLowering.Apply(source);
             }
-            // Preserve the selected Kotlin overload and logical suspend result
-            // before declaration erasure; function values consume erased slots.
+            // Preserve the source argument count and logical suspend result before
+            // erasure. The selected declaration, not the value slots, owns its signature.
             if (appBuild) callSignatures.Capture(source);
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
             BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);
@@ -916,7 +918,6 @@ sealed class Pipeline
             // The private stdlib describes the Kotlin declarations before
             // substitution. Its links select the actual runtime value slots.
             if (!referenceBuild) LogicalText.Lower(source, refs, textSlotEdges);
-            if (!referenceBuild) CatchClauseWidening.Apply(source, refs);
             sourceUseViews[index] = null;
         }
         if (!referenceBuild) refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns);
@@ -1301,12 +1302,12 @@ sealed class Pipeline
         // producer-reported occurrences, not on a second source inventory.
         for (var index = 0; index < captured.Length; index++)
             NullableGenericOverloadCollision.Check(captured[index], OutputNameFor(inputsWithSources[index].Path));
-        var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs);
+        var names = new DeclarationIdentityBinding.PhysicalNamePlan(declarationCollisionSources, refs);
+        var declarationSignatures = DeclarationSignatureIdentity.Plan(declarationCollisionSources, refs, names.PreferredNames);
         DeclarationSignatureIdentity.ApplyAll(declarationCollisionSources, declarationSignatures, (_, _) => { });
         DeclarationSignatureIdentity.ApplyAll(captured, declarationSignatures, suspendTransitions.RetireTypes);
         var collisionDisplacements = new Dictionary<string, string>(StringComparer.Ordinal);
-        var declarationPhysicalNames = DeclarationIdentityBinding.AllocatePhysicalNames(
-            declarationCollisionSources, out var declarationSemanticCarrierIds, collisionDisplacements, refs);
+        var declarationPhysicalNames = names.Complete(out var declarationSemanticCarrierIds, collisionDisplacements);
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,
             suspendTransitions.PublishMethods, descriptor => currentDeclarations.GetSource(descriptor),
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
@@ -1573,6 +1574,7 @@ sealed class Pipeline
         // Interface obligations resolve against the complete final declaration
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
+        RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
         var delegateDeclarations = new PhysicalDelegateDeclarations();
         foreach (var (root, file) in physicalRoots)
         {

@@ -71,6 +71,7 @@ import org.jetbrains.kotlin.ir.expressions.IrBreak
 import org.jetbrains.kotlin.ir.expressions.IrContinue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.util.classId
+import org.jetbrains.kotlin.ir.util.isAnonymousObject
 import org.jetbrains.kotlin.name.CallableId
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.util.resolveFakeOverride
@@ -657,7 +658,13 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		// equals/hashCode/toString are inherited from Any into every Kotlin interface (fake overrides). On the CLR
 		// System.Object already provides Equals/GetHashCode/ToString, so emitting them as interface members creates
 		// abstract slots no implementer fills (the lowercase Kotlin name never binds Object's) -> TypeLoadException.
-		.filterNot { isAnySlotMethod(it) }
+		.filterNot {
+			if (!isAnySlotMethod(it)) false
+			else {
+				explicitClrNameValue(it) // An authored annotation on the elided override is still invalid.
+				true
+			}
+		}
 		// A `companion { }` member is a static of the interface, not an abstract slot: it carries a body and no
 		// implementer overrides it. Emitted below alongside the interface's static fields.
 		.filterNot { isKotlinStaticFunction(it) }
@@ -1415,7 +1422,7 @@ internal fun BirEmitter.innerEnclosingTypeParams(klass: IrClass): List<org.jetbr
 	val result = mutableListOf<org.jetbrains.kotlin.ir.declarations.IrTypeParameter>()
 	var p = klass.parent as? IrClass
 	while (p != null) {
-		result.addAll(0, p.typeParameters + liftedTypeArgParams[p].orEmpty())
+		result.addAll(0, p.typeParameters + liftedTypeParameters(p))
 		p = if (p.isInner) p.parent as? IrClass else null
 	}
 	return result
@@ -1446,7 +1453,7 @@ internal fun BirEmitter.innerTypeArguments(klass: IrClass, arguments: List<TypeN
 	var child = klass
 	while (child.isInner) {
 		val parent = child.parent as? IrClass ?: break
-		for (parameter in parent.typeParameters + liftedTypeArgParams[parent].orEmpty())
+		for (parameter in parent.typeParameters + liftedTypeParameters(parent))
 			enclosing.add(selected[parameter] ?: typeArgSubst[parameter] ?: tvOf(parameter))
 		child = parent
 	}
@@ -2207,6 +2214,32 @@ internal data class LiftedClassFrame(
 	val parameters: Set<IrTypeParameter>, val staticOwner: String?, val ownerCount: Int,
 )
 
+// A field, accessor or member reference can mention an anonymous classifier before
+// the object expression itself. Discover its declaration frame once, independently
+// of construction, and render the arguments in each use site's own context.
+internal fun BirEmitter.liftedTypeParameters(klass: IrClass): Set<IrTypeParameter> {
+	liftedClassFrames[klass]?.let { return it.parameters }
+	if (!klass.isAnonymousObject) return emptySet()
+	return declaredLiftedFrame(klass, capturedVarsForObject(klass)).parameters
+}
+
+private fun lexicalClassOwner(klass: IrClass): IrClass? {
+	var parent: Any? = klass.parent
+	while (parent is IrDeclaration) {
+		if (parent is IrClass) return parent
+		parent = parent.parent
+	}
+	return null
+}
+
+private fun BirEmitter.declaredLiftedFrame(klass: IrClass, captures: List<IrValueDeclaration>) =
+	liftedClassFrames.getOrPut(klass) {
+		// Only declaration discovery populates the cache. Recursive operand scans
+		// below are dependency queries and must not publish a partial child frame.
+		lexicalClassOwner(klass)?.let(::liftedTypeParameters)
+		withDefaultTypeFrame(DefaultTypeFrame()) { liftedClassFrame(klass, captures, ::bodyTypeOperands) }
+	}
+
 internal fun BirEmitter.liftedClassFrame(
 	klass: IrClass, captures: List<IrValueDeclaration>, operands: (IrFunction) -> List<IrType>,
 ): LiftedClassFrame {
@@ -2221,25 +2254,14 @@ internal fun BirEmitter.liftedClassFrame(
 	// bir2cir may choose CLR nesting, where a call moved back onto that owner still needs a valid constructed owner.
 	// The parameters remain after the implementation type's own parameters in BIR; outerTypeParamOffset below tells
 	// bir2cir where the semantic owner segment begins, without kotc choosing CLR generic-slot order.
-	fun lexicalClassOwner(): IrClass? {
-		var parent: Any? = klass.parent
-		while (parent != null) {
-			when (parent) {
-				is IrClass -> return parent
-				is IrDeclaration -> parent = parent.parent
-				else -> return null
-			}
-		}
-		return null
-	}
 	val staticSemanticOwner = staticSemanticTypeOwner(klass)
-	val lexicalOwner = lexicalClassOwner()
+	val lexicalOwner = lexicalClassOwner(klass)
 	val staticOwnerTps = if (staticSemanticOwner != null && lexicalOwner != null)
 		(innerEnclosingTypeParams(lexicalOwner) + lexicalOwner.typeParameters +
-			liftedTypeArgParams[lexicalOwner].orEmpty()).toSet()
+			liftedClassFrames[lexicalOwner]?.parameters.orEmpty()).toSet()
 	else emptySet()
 	val liftedOwnerTps = if (staticSemanticOwner == null) lexicalOwner?.let { owner ->
-		(innerEnclosingTypeParams(owner) + owner.typeParameters + liftedTypeArgParams[owner].orEmpty()).distinct()
+		(innerEnclosingTypeParams(owner) + owner.typeParameters + liftedClassFrames[owner]?.parameters.orEmpty()).distinct()
 	}.orEmpty() else emptyList()
 	run {
 		capturedTpParams.addAll(liftedOwnerTps)
@@ -2313,7 +2335,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		.firstOrNull { val k = it.classifierOrNull?.owner as? IrClass; k != null && k.kind == ClassKind.CLASS && k.fqNameWhenAvailable?.asString() != "kotlin.Any" }
 	val base = baseType?.classifierOrNull?.owner as? IrClass
 	val ownTps = innerEnclosingTypeParams(klass) + klass.typeParameters
-	val frame = if (captureEnclosingGenerics) liftedClassFrame(klass, captures.map { it.first }, ::bodyTypeOperands) else null
+	val frame = if (captureEnclosingGenerics) declaredLiftedFrame(klass, captures.map { it.first }) else null
 	val capturedTpParams = frame?.parameters.orEmpty()
 	val staticSemanticOwner = frame?.staticOwner
 	// Install the enclosing→own-generic-space remap for the captured params BEFORE any member is rendered.
@@ -2322,8 +2344,6 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		savedCaptureSubst[tp] = typeArgSubst[tp]
 		typeArgSubst[tp] = TypeNode.Tv("type", ownTps.size + i)
 	}
-	liftedTypeArgParams[klass] = capturedTpParams.toList()
-	liftedTypeArgNames[klass] = capturedTpParams.map { it.name.asString() }
 	// A capture read names the selected field in this class's own completed type
 	// frame. The enclosing frame still supplies the capture values at construction.
 	val savedClassCaptures = if (captureEnclosingGenerics && captures.isNotEmpty()) {
