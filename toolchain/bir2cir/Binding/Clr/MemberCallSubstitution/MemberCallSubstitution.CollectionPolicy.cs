@@ -10,21 +10,27 @@ using DotKt.Cir;
 internal sealed record ProjectedCollectionSlot(string Helper, string Native, string Query, string AuthoredSlot)
 {
     internal static readonly ProjectedCollectionSlot Count = new("projectedViewCountErased", "get_Count", null, null);
+    internal static readonly ProjectedCollectionSlot Get = new("clrProjectedViewGet", "get_Item", null,
+        "DotKt.Runtime.CompilerServices.KotlinListGetSource");
+    internal static readonly ProjectedCollectionSlot Empty = new("clrProjectedViewIsEmpty", "get_Count", null,
+        "DotKt.Runtime.CompilerServices.KotlinCollectionDefaultSlots");
     internal static readonly ProjectedCollectionSlot Append = new("clrProjectedListAdd", "Add", "get_Count", KotlinCollectionSlotSynthesis.CollectionAddSlot);
     internal static readonly ProjectedCollectionSlot Insert = new("clrProjectedListAddAt", "Insert", null, null);
     internal static readonly ProjectedCollectionSlot Set = new("clrProjectedListSet", "set_Item", "get_Item", KotlinCollectionSlotSynthesis.ListSetSlot);
     internal static readonly ProjectedCollectionSlot RemoveAt = new("clrProjectedListRemoveAt", "RemoveAt", "get_Item", KotlinCollectionSlotSynthesis.ListRemoveAtSlot);
-    internal static readonly ProjectedCollectionSlot[] All = [Count, Append, Insert, Set, RemoveAt];
+    internal static readonly ProjectedCollectionSlot[] All = [Count, Get, Empty, Append, Insert, Set, RemoveAt];
 
     internal string Owner => this == Count ? "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt" : "kotlin.collections.ClrCollectionDefaultsKt";
     internal int Arity => this == Count ? 0 : 1;
-    internal bool HasIndex => this != Append && this != Count;
+    internal bool IsRead => this == Count || this == Get || this == Empty;
+    internal bool HasIndex => this == Get || this == Insert || this == Set || this == RemoveAt;
     internal bool HasElement => this == Append || this == Insert || this == Set;
 
     internal TypeNode[] Signature()
     {
         var parameters = new List<TypeNode> { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn(this == Count ? "object" : "kotlin.Any")) };
-        if (HasIndex || this == Count) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
+        if (IsRead) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
+        if (HasIndex) parameters.Add(new TypeNode.Fqn("kotlin.Int"));
         if (HasElement) parameters.Add(new TypeNode.Tv("method", 0));
         return parameters.ToArray();
     }
@@ -209,19 +215,22 @@ static partial class MemberCallSubstitution
         if (family < 0 || family >= 4 && member is not ("contains" or "containsAll" or "isEmpty")
             && !(family is 5 or 6 && member == "size"))
             return null;
-        var helper = (member, count) switch {
-            ("size", 0) when family != 2 && property == "get" => ProjectedCollectionSlot.Count.Helper,
-            ("isEmpty", 0) when family != 2 => "clrProjectedViewIsEmpty",
+        var slot = (member, count) switch {
+            ("size", 0) when family != 2 && property == "get" => ProjectedCollectionSlot.Count,
+            ("isEmpty", 0) when family != 2 => ProjectedCollectionSlot.Empty,
+            ("get", 1) when family == 3 => ProjectedCollectionSlot.Get,
+            _ => null,
+        };
+        var helper = slot?.Helper ?? ((member, count) switch {
             ("contains", 1) when family != 2 => "clrProjectedViewContains",
             ("containsAll", 1) when family != 2 => "clrProjectedViewContainsAll",
             ("iterator", 0) => "clrProjectedViewIterator",
-            ("get", 1) when family == 3 => "clrProjectedViewGet",
             ("indexOf", 1) when family == 3 => "clrProjectedViewIndexOf",
             ("lastIndexOf", 1) when family == 3 => "clrProjectedViewLastIndexOf",
             ("listIterator", 0) when family == 3 => "clrProjectedViewListIterator",
             ("listIterator", 1) when family == 3 => "clrProjectedViewListIteratorAt",
             ("subList", 2) when family == 3 => "clrProjectedViewSubList", _ => null,
-        };
+        });
         if (helper == null || !hasReceiver) return null;
         var native = family switch {
             0 => "System.Collections.Generic.IReadOnlyCollection`1", 1 => "System.Collections.Generic.IReadOnlySet`1",
@@ -236,8 +245,7 @@ static partial class MemberCallSubstitution
             "get" => element, "indexOf" or "lastIndexOf" or "size" => new TypeNode.Fqn("kotlin.Int"),
             _ => new TypeNode.Fqn("kotlin.Boolean"),
         };
-        var slot = member == "size" ? ProjectedCollectionSlot.Count : null;
-        return new(slot?.Owner ?? "kotlin.collections.ClrCollectionDefaultsKt", helper, slot == null ? element : null,
+        return new(slot?.Owner ?? "kotlin.collections.ClrCollectionDefaultsKt", helper, slot == ProjectedCollectionSlot.Count ? null : element,
             family >= 4 ? preferred ?? owner : owner, native, family, Result: result, Direct: slot);
     }
 

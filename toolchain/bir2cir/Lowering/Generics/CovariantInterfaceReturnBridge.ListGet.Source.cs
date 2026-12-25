@@ -122,20 +122,7 @@ static partial class CovariantInterfaceReturnBridge
                     };
                     owner.Declaration.Fields = owner.Declaration.Fields.OrEmpty().Append(cache).ToArray();
                     BirFieldGet State() => LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = self, Recv = new BirThis(), Name = field }, cache);
-                    var function = BirTypeLowering.SelectedDelegateCarrier(descriptor.Ret.Value, descriptor.Params.Value, refs);
-                    var constructor = ClrMemberResolution.DelegateConstructorReference(physicalLocalTypes, refs, function);
-                    BirNewBoundDelegate Capture(bool actual) => new() {
-                        OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
-                        Recv = new BirThis(), Method = actual ? descriptor.Member.Value : selected.Target.Name.Value,
-                        Sig = actual ? descriptor.Params.Value : SourceParameterTypes(selected.Target),
-                        FuncType = function, DelegateCtorRef = (BirMemberReference)constructor.DeepClone(), Virtual = actual,
-                        LocalMethodDefinition = actual ? null : RuntimeMethodDefinitions.IdentityOf(selected.Target),
-                        MemberRef = actual ? RuntimeMethodDefinitions.SelectedInterfaceDelegateTarget(descriptor, physicalLocalTypes, refs) : default,
-                        // Both sides name native-ABI getters, not Kotlin function values.
-                        // A callback return adapter would change the target being compared.
-                        SourceClrBoundary = true,
-                    };
-                    var same = ClrMemberResolution.DelegateTargetEquals(physicalLocalTypes, refs, Capture(false), Capture(true));
+                    var same = RuntimeMethodDefinitions.UsesForwarder(self, descriptor, selected.Target, physicalLocalTypes, refs);
                     body.Add(new BirIf { Branches = new[] { new BirBranch {
                         // This body is born after source equality/type projection;
                         // compare the exact native type tokens with physical ceq.

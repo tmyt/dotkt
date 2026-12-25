@@ -29,7 +29,7 @@ private class RuntimeTypeViews public constructor() {
 
 /** What the operations of one static view select on one runtime type. */
 internal class ProjectedViewCell public constructor() {
-    // Families whose exact mutable view is decided, and those where it is allowed (canUseExactMutableView).
+    // Families whose exact view is decided, and those where it is allowed (canUseExactView).
     @kotlin.concurrent.Volatile
     var known: Int = 0
     var allowed: Int = 0

@@ -12,7 +12,27 @@ static partial class ExactMutableViewDispatch
             && constant.Type.OrDefault() == Bool && constant.Value.OrDefault() is BirLiteral.BooleanLiteral literal
             && literal.Value == expected;
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location], runtimeStdlibBuild: true);
-        refs.SetLocalEmittedTypes(new HashSet<string> { KotlinCollectionIdentitySynthesis.MutableSetIdentity });
+        refs.SetLocalEmittedTypes(new HashSet<string> { KotlinCollectionIdentitySynthesis.MutableSetIdentity,
+            ProjectedCollectionSlot.Get.AuthoredSlot, ProjectedCollectionSlot.Empty.AuthoredSlot });
+        var integer = new TypeNode.Fqn("System.Int32");
+        var list = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.Generic.IReadOnlyList`1"))
+            with { Args = [integer] };
+        foreach (var read in new[] { ProjectedCollectionSlot.Count, ProjectedCollectionSlot.Get, ProjectedCollectionSlot.Empty })
+        {
+            var source = new BirLocal { Name = "xs" };
+            var index = new BirLocal { Name = "i" };
+            var args = new List<IBirExpression> { source, new BirClassReference { Type = list },
+                new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(3) } };
+            if (read.HasIndex) args.Add(index);
+            var call = new BirCallStatic { Args = args.ToArray(), Ret = read == ProjectedCollectionSlot.Empty ? Bool : integer };
+            Require(TryRead(call, refs, read, out var lowered) && lowered is BirValueBlock block
+                && block.Stmts.Value[0] is BirVariable recv && ReferenceEquals(recv.Init.Value, source)
+                && (!read.HasIndex || block.Stmts.Value[1] is BirVariable i && ReferenceEquals(i.Init.Value, index))
+                && block.Result.Value is BirConditional { Then.Value: BirCast cast }
+                && (cast.E.Value is BirBinaryOperation comparison ? comparison.Lhs.Value : cast.E.Value)
+                    is BirCallInstance native && native.MemberRef.HasValue && native.Method.Value == read.Native,
+                "closed List read lost its selected native slot or evaluated an operand after eligibility");
+        }
         foreach (var family in new[] { 4, 5, 6 })
         foreach (var isVoid in new[] { false, true })
         {
@@ -32,7 +52,7 @@ static partial class ExactMutableViewDispatch
             // A throwing argument still occupies its original position AFTER
             // the cached guard and preceding argument. No executable is cloned.
             var second = new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "failure" }) };
-            var resultType = isVoid ? new TypeNode.Fqn("kotlin.Unit") : text;
+            var resultType = isVoid ? MemberRefNode.Void : text;
             BirCallStatic Branch(string name, BirLocal recv, IReadOnlyList<IBirExpression> args) => new() {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")), Method = name, Ret = resultType,
                 Args = new[] { (IBirExpression)recv }.Concat(args).ToArray(),
@@ -57,7 +77,7 @@ static partial class ExactMutableViewDispatch
                 && nonNullReceiver.Name.Value == receiverName && nullValue.Value.OrDefault() is (null or BirLiteral.NullLiteral)
                 && BooleanConstant(guardExpression.Else.Value, false)
                 && guardExpression.Then.Value is BirConditional eligibility
-                && eligibility.Type.Value == Bool && eligibility.Cond.Value is BirCallStatic { Method.Value: "canUseExactMutableView" }
+                && eligibility.Type.Value == Bool && eligibility.Cond.Value is BirCallStatic { Method.Value: "canUseExactView" }
                 && BooleanConstant(eligibility.Else.Value, false),
                 "native interface probing was not short-circuited behind null and metadata eligibility");
             var eligible = (BirConditional)guardExpression.Then.Value;

@@ -153,6 +153,30 @@ static class RuntimeMethodDefinitions
             Ret = ClrMemberReferences.MethodHandleResult(refs),
         };
 
+    // Compare the exact MethodImpl declaration on this receiver with the
+    // generated forwarder. Both delegates denote native ABI methods; a Kotlin
+    // callback adapter would change the target under test.
+    internal static BirCallInstance UsesForwarder(TypeNode.Fqn self, BirMethodImpl slot,
+        BirFunctionDeclaration forwarder, IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
+    {
+        var face = slot.Owner.Value;
+        // Both proofs run after physical lowering: Unit is a value here;
+        // only a physical void return selects an Action.
+        var function = BirTypeLowering.SelectedDelegateCarrier(SignatureValueTypes.Of(slot.Ret.Value),
+            slot.Params.Value.Select(SignatureValueTypes.Of).ToArray(), refs);
+        var ctor = ClrMemberResolution.DelegateConstructorReference(localTypes, refs, function);
+        BirNewBoundDelegate Capture(bool actual) => new() {
+            OwnerType = actual ? face : self, CalleeOwner = actual ? face : self,
+            Recv = new BirThis(), Method = actual ? slot.Member.Value : forwarder.Name.Value,
+            Sig = actual ? slot.Params.Value : forwarder.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+            FuncType = function, DelegateCtorRef = (BirMemberReference)ctor.DeepClone(), Virtual = actual,
+            LocalMethodDefinition = actual ? null : IdentityOf(forwarder),
+            MemberRef = actual ? SelectedInterfaceDelegateTarget(slot, localTypes, refs) : default,
+            SourceClrBoundary = true,
+        };
+        return ClrMemberResolution.DelegateTargetEquals(localTypes, refs, Capture(false), Capture(true));
+    }
+
     // A probe of an explicit slot is another use of the same interface
     // declaration. Keep the selection if the slot binder already made it.
     internal static OptionalField<BirMemberReference> SelectedInterfaceDelegateTarget(BirMethodImpl slot,

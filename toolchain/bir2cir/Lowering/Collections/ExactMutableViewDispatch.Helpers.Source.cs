@@ -4,25 +4,47 @@ using DotKt.Cir;
 
 static partial class ExactMutableViewDispatch
 {
-    internal static bool TryCount(BirCallStatic call, ReferenceMetadataIndex refs, out IBirExpression rewritten)
+    internal static bool TryRead(BirCallStatic call, ReferenceMetadataIndex refs, ProjectedCollectionSlot operation,
+        out IBirExpression rewritten)
     {
         rewritten = null;
-        if (call.Args.OrDefault() is not { Length: 3 } arguments
-            || arguments[1] is not BirClassReference { Type.Value: TypeNode.Fqn view }
-            || arguments[2] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }
-            || literal.Value is not (4 or 5 or 6) || !IsInvariant(view, refs)
-            || !refs.TrySelectAuthoredForeignViewMethod(view, ProjectedCollectionSlot.Count.Native, Array.Empty<TypeNode>(),
-                out var declaring, out var method)) return false;
-        var receiver = arguments[0];
+        if (call.Args.OrDefault() is not [_, BirClassReference { Type.Value: TypeNode.Fqn view },
+                BirConstant { Value.Value: BirLiteral.IntegerLiteral literal }, ..] arguments) return false;
+        var family = (int)literal.Value;
+        if (family == 3)
+        {
+            if (view.Args is not [var element] || HasProjection(element)) return false;
+        }
+        else if (operation != ProjectedCollectionSlot.Count || family is not (4 or 5 or 6) || !IsInvariant(view, refs))
+            return false;
+        var integer = new TypeNode.Fqn("System.Int32");
+        if (!refs.TrySelectAuthoredForeignViewMethod(view, operation.Native, operation.HasIndex ? [integer] : [],
+            out var declaring, out var method)) return false;
         var declaration = CloseDeclaring((TypeNode.Fqn)declaring, view.Args);
-        rewritten = Wrap(refs, receiver, view, (int)literal.Value, call.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Int"),
-            local => ClrMemberResolution.ExactInstanceCall(null, refs, method, declaration, local, Array.Empty<IBirExpression>()),
+        // The native view closes the CLR getter, not the whole expression.
+        // A Kotlin getter may return a value carried by a different storage type.
+        var result = operation.HasIndex ? call.Ret.Value : operation == ProjectedCollectionSlot.Empty ? Bool : integer;
+        var index = operation.HasIndex ? CallEvalLowering.FreshBindingId() : null;
+        var block = Wrap(refs, arguments[0], view, family, result,
             local => {
-                // Move the original receiver into Wrap's sole initializer;
-                // reuse this call only after replacing that owning child.
-                call.Args = new IBirExpression[] { local, arguments[1], arguments[2] };
+                var native = ClrMemberResolution.ExactInstanceCall(null, refs, method, declaration, local,
+                    index == null ? Array.Empty<IBirExpression>() : new IBirExpression[] { new BirLocal { Name = index } });
+                return operation == ProjectedCollectionSlot.Empty
+                    ? new BirBinaryOperation { Op = "==", Lhs = native,
+                        Rhs = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } }
+                    : native;
+            },
+            local => {
+                call.Args = index == null ? new IBirExpression[] { local, arguments[1], arguments[2] }
+                    : new IBirExpression[] { local, arguments[1], arguments[2], new BirLocal { Name = index } };
                 return call;
-            });
+            }, operation.AuthoredSlot == null ? null : refs.CompilerRuntimePhysicalDeclaration(operation.AuthoredSlot));
+        // Wrap captures the receiver first. Evaluate the index once before
+        // testing eligibility, including when the fallback is selected.
+        if (index != null)
+            block.Stmts = block.Stmts.Value.Append(new BirVariable { Name = index,
+                Type = integer, Init = OptionalField<IBirExpression>.Of(arguments[3]) }).ToArray();
+        rewritten = block;
         return true;
     }
 

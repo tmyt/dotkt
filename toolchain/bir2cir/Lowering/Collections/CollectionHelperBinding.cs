@@ -134,10 +134,10 @@ static partial class CollectionHelperBinding
         const string helperOwner = "kotlin.collections.ClrCollectionDefaultsKt";
         var variable = new TypeNode.Tv("method", 0);
         var boolType = new TypeNode.Fqn("kotlin.Boolean");
-        JsonObject Helper(string name) => new() {
+        JsonObject Helper(string name, TypeNode[] signature = null) => new() {
             ["name"] = name, [DeclarationIdentityBinding.Key] = name, ["static"] = true,
             ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }),
-            ["params"] = new JsonArray(MemberCallSubstitution.CollectionHelperTypes(helperOwner, name)
+            ["params"] = new JsonArray((signature ?? MemberCallSubstitution.CollectionHelperTypes(helperOwner, name))
                 .Select((type, index) => (JsonNode)new JsonObject { ["name"] = "p" + index, ["type"] = TypeJson.Write(type) }).ToArray()),
             ["ret"] = TypeJson.Write(boolType), ["body"] = new JsonArray(),
         };
@@ -213,9 +213,10 @@ static partial class CollectionHelperBinding
         unknown["target"][DeclarationIdentityBinding.Key] = "unknown";
         var unknownIndex = body.Count;
         body.Add(unknown);
-        var methods = new JsonArray(new[] { "clrProjectedViewIsEmpty", "clrProjectedViewIterator",
+        var methods = new JsonArray(new[] { "clrProjectedViewIterator",
                 "clrProjectedViewContains", "clrProjectedViewContainsAll", "clrProjectedViewListIterator", "clrProjectedCollAdd" }
             .Select(name => (JsonNode)Helper(name)).ToArray());
+        methods.Add(Helper(ProjectedCollectionSlot.Empty.Helper, ProjectedCollectionSlot.Empty.Signature()));
         methods.Add(new JsonObject { ["name"] = "use", [DeclarationIdentityBinding.Key] = "use-collections",
             ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }), ["params"] = new JsonArray(), ["ret"] = TypeJson.Write(boolType), ["body"] = body });
         var aliases = new Dictionary<string, string> {

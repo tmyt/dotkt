@@ -93,6 +93,14 @@ class CollectionCountViewTests {
             caught = true
         }
         check(caught)
+        // CLR covariance admits the String face, but neither face is exactly Any?.
+        val list = value as List<Any?>
+        var ambiguous = 0
+        try { list.size } catch (_: IllegalStateException) { ambiguous++ }
+        try { list.isEmpty() } catch (_: IllegalStateException) { ambiguous++ }
+        var index = 0
+        try { list[index++] } catch (_: IllegalStateException) { ambiguous++ }
+        check(ambiguous == 3 && index == 1)
     }
 
     @TestAttribute fun closedCollectionPreferencesDoNotPersistAfterStarWidening() {
