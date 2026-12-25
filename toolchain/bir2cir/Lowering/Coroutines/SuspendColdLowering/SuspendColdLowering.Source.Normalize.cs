@@ -12,6 +12,9 @@ static partial class SuspendColdLowering
     {
         static bool IsStructuredLoop(BirGraphValue node) => node is BirForArray or BirFor or BirForRange or BirWhile;
         static bool IsFlattenableLoop(BirGraphValue node) => node switch {
+            // A suspending hasNext must run on every backedge, even if next
+            // and the entire user body are synchronous.
+            BirWhile loop => HasOwnSuspensionSource(loop),
             BirForArray loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
             BirFor loop => HasOwnSuspensionSource(loop.Body.OrEmpty()),
             _ => false,
@@ -72,6 +75,7 @@ static partial class SuspendColdLowering
         void EmitFlatLoop(BirGraphValue node, List<IBirStatement> output)
         {
             var (variable, loopLabel, body) = node switch {
+                BirWhile loop => (null, loop.Label.OrDefault(), loop.Body.OrEmpty()),
                 BirFor loop => (loop.Var.OrDefault(), loop.Label.OrDefault(), loop.Body.OrEmpty()),
                 BirForArray loop => (loop.Var.OrDefault(), loop.Label.OrDefault(), loop.Body.OrEmpty()),
                 _ => throw new InvalidOperationException("Not a flattenable loop"),
@@ -79,6 +83,11 @@ static partial class SuspendColdLowering
             var cont = NextLabel(); var end = NextLabel(); var start = NextLabel();
             for (var index = 0; index < body.Length; index++)
                 body[index] = (IBirStatement)RewriteBreakContinue((BirGraphValue)body[index], loopLabel, cont, end, false);
+            if (node is BirWhile iterator)
+            {
+                output.Add(Label(cont)); output.Add(BrIf(iterator.Cond.Value, false, end));
+                output.AddRange(body); output.Add(Goto(cont)); output.Add(Label(end)); return;
+            }
             var count = ++_loopCounter;
             if (node is BirFor counted)
             {

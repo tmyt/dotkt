@@ -168,23 +168,22 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 	val bodyBlock = whileLoop?.body as? IrBlock
 	val loopVar = bodyBlock?.statements?.getOrNull(0) as? IrVariable
 	if (iterVar == null || bodyBlock == null || loopVar == null) return null
-	val source = (iterVar.initializer as? IrCall)?.let { dispatchReceiver(it) ?: extensionReceiver(it) }
-	val body = sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } }
-	// `for (x in array)` -> an indexed loop (avoids the kotlin iterator types). No `elem`: bir2cir derives the
-	// loop-variable element type off the array operand's (now faithful) type.
-	if (source != null && isArrayType(source.type))
-		return BirForArray(whileLoop.label, localSlotName(loopVar), expr(source), body)
-	// Non-array loops carry the source candidate, its type, the loop body,
-	// and the frontend's resolved iterator protocol. bir2cir may replace the
-	// loop only when it can prove the counted range or native iterator path.
-	//
-	// The frontend resolved the result of next(). The source object's own
-	// generic arguments need not describe that result.
-	val elem = birType(loopVar.type)
-	if (source != null)
-		return BirForIn(whileLoop.label, elem, expr(source), birType(source.type), localSlotName(loopVar),
-			body, BirBlock(block.statements.flatMap { stmt(it) }))
-	return null
+	val source = (iterVar.initializer as? IrCall)?.let { dispatchReceiver(it) ?: extensionReceiver(it) } ?: return null
+	val next = loopVar.initializer ?: return null
+	fun body() = sourceScopedStatements(bodyBlock) { bodyBlock.statements.drop(1).flatMap { stmt(it) } }
+	if (isArrayType(source.type))
+		return BirForArray(whileLoop.label, localSlotName(loopVar), expr(source), body())
+
+	// The selected iterator initializer owns the only occurrence of the source.
+	// Keep the resolved protocol, not a second CFG containing the same declarations.
+	val iterator = BirVariable(name = localSlotName(iterVar), type = birType(iterVar.type),
+		init = BirField.Value(coerceValue(iterVar.initializer!!, iterVar.type)))
+	val condition = expr(whileLoop.condition)
+	val hasNext = sourcePoint(whileLoop.condition)?.let {
+		sourceValueBlock(listOf(it), condition, type = birType(whileLoop.condition.type))
+	} ?: condition
+	return BirForIn(whileLoop.label, birType(source.type), iterator, hasNext,
+		coerceValue(next, loopVar.type), birType(loopVar.type), localSlotName(loopVar), body())
 }
 
 internal fun BirEmitter.tryStmt(node: IrTry): BirTry {

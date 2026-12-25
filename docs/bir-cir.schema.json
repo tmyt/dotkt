@@ -1607,8 +1607,15 @@
     },
     "birForIn": {
       "type": "object", "x-dotkt-model": { "name": "BirForIn", "domain": "birCore", "role": "statement" },
-      "properties": { "k": { "const": "forIn" }, "label": { "type": ["string", "null"] }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "src": { "$ref": "#/$defs/birExpressionNode" }, "srcType": { "$ref": "#/$defs/type" }, "var": { "type": "string", "x-dotkt-kotlin-name": "variable" }, "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }, "fallback": { "$ref": "#/$defs/birBlock" } },
-      "required": ["k", "label", "elem", "src", "srcType", "var", "body", "fallback"], "additionalProperties": false
+      "properties": {
+        "k": { "const": "forIn" }, "label": { "type": ["string", "null"] },
+        "srcType": { "$ref": "#/$defs/type" }, "iterator": { "$ref": "#/$defs/birVariable" },
+        "hasNext": { "$ref": "#/$defs/birExpressionNode" }, "next": { "$ref": "#/$defs/birExpressionNode" },
+        "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" },
+        "var": { "type": "string", "x-dotkt-kotlin-name": "variable" },
+        "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }
+      },
+      "required": ["k", "label", "srcType", "iterator", "hasNext", "next", "elem", "var", "body"], "additionalProperties": false
     },
     "birConditionalBranch": {
       "type": "object", "x-dotkt-model": { "name": "BirConditionalBranch", "domain": "birCoreValues", "interfaces": ["BirBranch"] },
