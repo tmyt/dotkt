@@ -17,6 +17,16 @@ private fun mutateUnselectedList(list: MutableList<in String>) { list.set(0, "do
 private fun removeFromUnselectedList(list: MutableList<*>) { list.removeAt(0) }
 
 class ProjectedListMutationWitnessTests {
+    @TestAttribute fun predicateRemovalKeepsTheIterableElementView() {
+        val source: Any = DualMutableList()
+        val ints = source as MutableList<Int>
+        val objects = source as MutableList<Any?>
+        check(ints.removeAll { it == 7 })
+        check(objects.retainAll { it == "b" })
+        check(ints.size == 1 && ints[0] == 9)
+        check(objects.size == 1 && objects[0] == "b")
+    }
+
     @TestAttribute fun projectedSetAndRemoveRetainTheExactObjectView() {
         val native = DualMutableList()
         val exact = (native as Any) as MutableList<Any?>

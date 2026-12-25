@@ -1303,7 +1303,8 @@ enumerator and cannot carry Kotlin's remove-capable `MutableIterator<E>`. DotKt 
   exact `ICollection<E>` interface through the existing star-projection reflection runtime, never by a source overload
   name.
 
-For mutable iteration, a BCL list uses the non-generic `IList` indexed adapter. This remains valid after
+For mutable iteration, a list uses the selected `IList<E>` for indexed access.
+Only the exact BCL `List<E>` and raw-only lists use the non-generic `IList` adapter. This remains valid after
 `MutableIterable<Derived>` widens to `MutableIterable<Base>` and removes the exact last-returned occurrence, including
 equal duplicate values. Other BCL mutable collections snapshot their enumeration and invoke their exact closed
 `ICollection<E>.Remove` slot. When an earlier equal occurrence would make value removal target the wrong element (for

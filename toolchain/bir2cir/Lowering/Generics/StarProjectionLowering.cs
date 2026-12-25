@@ -65,12 +65,6 @@ static partial class StarProjectionLowering
     };
     static bool HasConcreteTypeArguments(TypeNode type) => StripOuterWrappers(type) is TypeNode.Fqn { Args.Length: > 0 } named
         && !ContainsProjection(named);
-    static bool IsMutableStarCollection(TypeNode type)
-    {
-        while (type is TypeNode.Nullable nullable) type = nullable.Of;
-        while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;
-        return type is TypeNode.Fqn { Name: "kotlin.collections.MutableIterable" };
-    }
 
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, SourceGraphRewrite.LocalWrites writes,
         Func<string, SourceModuleIndex.Declaration?> selectedDeclaration)
@@ -102,15 +96,6 @@ static partial class StarProjectionLowering
                     if (call.Recv.OrDefault() is BirCast cast && IsIdentityCollection(cast.Type.OrDefault(), refs, out var castKind, out _)
                         && !HasConcreteTypeArguments(cast.Type.OrDefault()) && LowerIdentityMember(call, role, cast, castKind, refs, context) is { } identity)
                     { UsedRuntimeFallback = true; slot.Replace(identity); Children(identity, context); return; }
-                }
-                if (IsStarCollection(call.OwnerType.OrDefault(), refs, out _) && call.Recv.OrDefault() is BirCast receiver
-                    && IsStarCollection(receiver.Type.OrDefault(), refs, out var physical)
-                    && LowerIterableMember(role, receiver, physical, IsMutableStarCollection(call.OwnerType.OrDefault()), refs, context) is { } iterable)
-                {
-                    slot.Replace(iterable);
-                    // This branch's authored operands are final, as on the DOM path.
-                    iterable.VisitOwnChildSlots((field, _, child) => { if (field is "recv" or "args") Walk(child, context); });
-                    return;
                 }
             }
             if (ClassifierOperation.Admits(node))
@@ -182,8 +167,7 @@ static partial class StarProjectionLowering
                 _ => throw new InvalidOperationException("Unknown collection classifier"),
             }, new[] { Any }, Int, CopyExpression(receiver)),
             "isEmpty" => CollectionHelper(MemberCallSubstitution.ProjectedIsEmptyHelper(IdentityKind.Single(pair => pair.Value == kind).Key), Bool, refs, context, receiver),
-            "iterator" when kind is 2 or 4 or 5 => IteratorCall(true, receiver, refs, context),
-            "iterator" => IteratorCall(false, Cast(refs.PlatformTypeNode("System.Collections.IEnumerable"), receiver), refs, context), _ => null,
+            _ => null,
         };
     }
     static BirCallStatic LowerCollectionCount(BirCallInstance call, int kind, CollectionHelperBinding.CollectionSourceContext context)
@@ -209,23 +193,7 @@ static partial class StarProjectionLowering
             : kind == 4 ? Call("mutableListGetErased", new[] { Any, Int, AnyN }, AnyN, receiver, CopyExpression(call.Args.Value[0]), Null())
             : Call("projectedListGetErased", new[] { Any, Int }, AnyN, receiver, CopyExpression(call.Args.Value[0]));
     }
-    static BirCallStatic LowerIterableMember(string role, BirCast cast, string physical, bool mutable,
-        ReferenceMetadataIndex refs, CollectionHelperBinding.CollectionSourceContext context)
-        // Preserve the observable cast: enumerable storage alone must not make
-        // a rejected mutable collection cast succeed.
-        => role == "iterator"
-            ? IteratorCall(mutable, Cast(refs.PlatformTypeNode(mutable ? physical : "System.Collections.IEnumerable"), CopyExpression(cast.E.Value)), refs, context) : null;
-    static BirCallStatic IteratorCall(bool mutable, IBirExpression receiver, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context)
-    {
-        // Kotlin hasNext is idempotent; CLR MoveNext is not. The immutable raw
-        // enumerator therefore needs the bridge implementing Kotlin Iterator.
-        return MemberCallSubstitution.CreatePhysicalHelper(new(
-            mutable ? "kotlin.collections.ClrCollectionDefaultsKt" : "kotlin.collections.ClrIteratorBridgeKt",
-            mutable ? "clrMutableIteratorErased" : "iteratorOverRawEnumerable", [Any], [receiver],
-            new TypeNode.Fqn(mutable ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", [AnyN])),
-            refs, context, refs.IsValueType);
-    }
+
     static BirCallStatic CollectionHelper(string method, TypeNode result, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, params IBirExpression[] arguments)
     {
@@ -237,5 +205,4 @@ static partial class StarProjectionLowering
     static BirClassReference ClassRef(string type, ReferenceMetadataIndex refs) => new() { Type = refs.PlatformTypeNode(type) };
     static BirConstant ConstInt(int value) => new() { Type = Int, Value = new BirLiteral.IntegerLiteral(value) };
     static BirConstant Null() => new() { Type = AnyN, Value = new BirLiteral.NullLiteral() };
-    static BirCast Cast(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
 }

@@ -698,7 +698,7 @@ private class ClrRawMutableListIterator<T>(private val list: ClrRawMutableList) 
 
 // MutableIterable aliases covariant IEnumerable<T>, whose GetEnumerator return cannot represent Kotlin's
 // remove-capable MutableIterator<T>. Kotlin implementers carry a compiler-authored non-generic slot preserving their
-// exact override. BCL lists use the non-generic indexed face, so a widened element type remains valid. Other BCL
+// exact override. Use the selected indexed face, not an unrelated raw list. Other BCL
 // mutable collections snapshot enumeration; ordinary removals invoke their exact closed ICollection<T> view. If an
 // earlier equal occurrence would make Remove(value) target the wrong element, rebuild the collection from the snapshot
 // without the exact last-returned occurrence.
@@ -743,12 +743,6 @@ private class ClrErasedMutableCollectionIterator<T>(
     }
 }
 
-public fun <T> clrMutableIterator(iterable: Any): MutableIterator<T> =
-    clrMutableViewIterator(iterable, null, 5)
-
-public fun clrMutableIteratorErased(iterable: Any): MutableIterator<Any?> =
-    clrMutableIterator<Any?>(iterable)
-
 public fun <T> clrMutableViewIterator(iterable: Any, preferred: Any?, family: Int): MutableIterator<T> {
     val slots = iterable as? KotlinMutableIteratorSlots
     if (slots != null) return ClrErasedMutableIteratorAdapter(slots.dotktIterator())
@@ -757,19 +751,27 @@ public fun <T> clrMutableViewIterator(iterable: Any, preferred: Any?, family: In
     // An actual invariant ICollection<T> argument is already the contract,
     // including an explicitly supplied dictionary pair view.
     val token = preferred as StarProjectionType?
-    val selected = if (family == 5 && token != null && token.isInstanceOfType(iterable))
-        ProjectedViewSelection(family, token) else projectedViewSelection(iterable, token, family)
+    val supplied = when {
+        family == 5 && token != null && token.isInstanceOfType(iterable) -> ProjectedViewSelection(family, token)
+        family == 2 -> DotKt.Runtime.CompilerServices.mutableEnumerableParent(iterable, token, explicit = true)
+        else -> null
+    }
+    val selected = supplied ?: projectedViewSelection(iterable, token, family)
     val view = selected.view
     if (view == null && iterable is ClrRawMutableList && !selected.rawListIsStorage(iterable))
         return ClrRawMutableListIterator(iterable)
-    if (view != null) {
-        val list = indexedMutationView(iterable, selected)
+    // An Enumerable does not imply a Collection. Only its own element
+    // construction can provide indexed movement or a remove capability.
+    val writable = if (selected.family == 2)
+        DotKt.Runtime.CompilerServices.mutableEnumerableParent(iterable, view, explicit = false) else selected
+    if (writable?.view != null) {
+        val list = indexedMutationView(iterable, writable)
         if (list != null) return ClrProjectedMutableListIterator(iterable, list, 0)
     }
     val snapshot = ArrayList<Any?>()
     val source = selectedViewIterator(iterable, selected)
     while (source.hasNext()) snapshot.add(source.next())
-    return ClrErasedMutableCollectionIterator<T>(iterable, view?.let { mutableParent(it) }, snapshot)
+    return ClrErasedMutableCollectionIterator<T>(iterable, writable?.view?.let { mutableParent(it) }, snapshot)
 }
 
 public fun <T> clrMutableListListIterator(list: MutableList<T>, index: Int): MutableListIterator<T> =

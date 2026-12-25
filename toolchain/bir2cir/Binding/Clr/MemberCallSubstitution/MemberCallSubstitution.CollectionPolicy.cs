@@ -220,7 +220,8 @@ static partial class MemberCallSubstitution
         bool hasReceiver, TypeNode.Fqn owner, TypeNode element, TypeNode.Fqn preferred, bool projected = false)
     {
         var family = owner.Name switch {
-            "kotlin.collections.Collection" => 0, "kotlin.collections.Set" => 1, "kotlin.collections.Iterable" => 2,
+            "kotlin.collections.Collection" => 0, "kotlin.collections.Set" => 1,
+            "kotlin.collections.Iterable" or "kotlin.collections.MutableIterable" => 2,
             "kotlin.collections.List" => 3, "kotlin.collections.MutableSet" => 4,
             "kotlin.collections.MutableCollection" => 5, "kotlin.collections.MutableList" => 6, _ => -1,
         };
@@ -229,11 +230,12 @@ static partial class MemberCallSubstitution
         if (family < 0 || family >= 4 && member is not ("iterator" or "contains" or "containsAll" or "isEmpty" or "remove" or "add" or "addAll" or "removeAll" or "retainAll")
             && !(family is 5 or 6 && member == "size"))
             return null;
+        var mutableCursor = family >= 4 || owner.Name == "kotlin.collections.MutableIterable";
         var slot = (member, count) switch {
             ("size", 0) when family != 2 && property == "get" => ProjectedCollectionSlot.Count,
             ("isEmpty", 0) when family != 2 => ProjectedCollectionSlot.Empty,
             ("get", 1) when family == 3 => ProjectedCollectionSlot.Get,
-            ("iterator", 0) when family < 4 => ProjectedCollectionSlot.Iterator,
+            ("iterator", 0) when !mutableCursor => ProjectedCollectionSlot.Iterator,
             ("remove", 1) when family >= 4 => ProjectedCollectionSlot.Remove,
             ("add", 1) when projected && family is 4 or 5 => ProjectedCollectionSlot.Add,
             ("addAll", 1) when family >= 4 => ProjectedCollectionSlot.AddAll,
@@ -246,7 +248,7 @@ static partial class MemberCallSubstitution
             _ => null,
         };
         var helper = slot?.Helper ?? ((member, count) switch {
-            ("iterator", 0) when family >= 4 => "clrMutableViewIterator",
+            ("iterator", 0) when mutableCursor => "clrMutableViewIterator",
             ("listIterator", 0) when family == 3 => "clrProjectedViewListIterator",
             ("listIterator", 1) when family == 3 => "clrProjectedViewListIteratorAt",
             ("subList", 2) when family == 3 => "clrProjectedViewSubList", _ => null,
@@ -259,7 +261,7 @@ static partial class MemberCallSubstitution
             _ => "System.Collections.Generic.IEnumerable`1",
         };
         var result = member switch {
-            "iterator" => new TypeNode.Fqn(family >= 4 ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { element }),
+            "iterator" => new TypeNode.Fqn(mutableCursor ? "kotlin.collections.MutableIterator" : "kotlin.collections.Iterator", new[] { element }),
             "listIterator" => new TypeNode.Fqn("kotlin.collections.ListIterator", new[] { element }),
             "subList" => new TypeNode.Fqn("kotlin.collections.List", new[] { element }),
             "get" => element, "indexOf" or "lastIndexOf" or "size" => new TypeNode.Fqn("kotlin.Int"),
@@ -287,7 +289,6 @@ static partial class MemberCallSubstitution
         }
         if (member == "iterator" && count == 0)
         {
-            if (owner.Name == "kotlin.collections.MutableIterable") return Plan("clrMutableIterator");
             return projected ? Plan("clrProjectedIterator")
                 : Plan("iteratorOverEnumerable", helperOwner: "kotlin.collections.ClrIteratorBridgeKt");
         }

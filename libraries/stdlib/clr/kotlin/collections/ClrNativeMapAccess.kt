@@ -114,7 +114,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
     fun count(): Int = when {
         direct != null -> (source as DictionaryCollection<ClrAuthoredMapPair<K, V>>).count()
         raw != null -> (source as ClrRawCollection).count()
-        else -> projectedParentCollectionCount(source, view!!, "System.Collections.Generic.ICollection`1")
+        else -> projectedParentCollectionCount(source, view!!)
     }
 
     fun Contains(key: Any?): Boolean {
