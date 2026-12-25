@@ -11,6 +11,9 @@ bound to their original targets across inline expansion (#2747).
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
+The standard library now reports its upstream Kotlin version and stamps both
+assemblies with the DotKt release version (#2791).
+
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
 Native map access and equality now accept dynamically implemented interfaces

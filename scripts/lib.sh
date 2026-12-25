@@ -128,16 +128,13 @@ read_dotkt_release_versions() {
 	values="$(dotkt_release_properties | python3 -c '
 import json, sys
 props = json.load(sys.stdin)["Properties"]
-for name in ("DotKtVersionCore", "DotKtVersionSuffix", "DotKtKotlinVersion", "AssemblyVersion", "FileVersion", "InformationalVersion"):
+for name in ("DotKtVersionCore", "DotKtVersionSuffix", "DotKtKotlinVersion"):
     print(props[name])
 ')" || return $?
 	{
 		IFS= read -r DOTKT_RELEASE_CORE
 		IFS= read -r DOTKT_RELEASE_SUFFIX
 		IFS= read -r DOTKT_KOTLIN_VERSION
-		IFS= read -r DOTKT_ASSEMBLY_VERSION
-		IFS= read -r DOTKT_FILE_VERSION
-		IFS= read -r DOTKT_INFORMATIONAL_VERSION
 	} <<< "$values"
 }
 
@@ -245,7 +242,7 @@ collect_stdlib_sources() {
 	mapfile -t STDLIB_COMMON   < <(find "$ROOT/libraries/stdlib/common/src" -name '*.kt')
 	mapfile -t STDLIB_CLR_COMMON < <(find "$ROOT/libraries/stdlib/clr/common" -name '*.kt')
 	STDLIB_COMMON+=("${STDLIB_CLR_COMMON[@]}")
-	mapfile -t STDLIB_SRC      < <(find "$ROOT/libraries/stdlib/src" -name '*.kt' ! -path "$template")
+	mapfile -t STDLIB_SRC      < <(find "$ROOT/libraries/stdlib/src" -name '*.kt' ! -samefile "$template")
 	STDLIB_SRC+=("${version_files[0]}")
 	mapfile -t STDLIB_UNSIGNED < <(find "$ROOT/libraries/stdlib/unsigned/src" -name '*.kt')
 	mapfile -t STDLIB_CLR      < <(find "$ROOT/libraries/stdlib/clr" -name '*.kt' ! -path "$ROOT/libraries/stdlib/clr/common/*")

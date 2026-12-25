@@ -67,10 +67,12 @@ done
 # reference, the second library's PackageReference, and the MPP global.json all pin THIS version, so a
 # version skew between the props and the SDK's embedded DotKtVersion (the #131 class of bug) surfaces here as
 # a restore failure rather than a silent stale-toolchain pull.
-read_dotkt_release_versions
-VER="$DOTKT_RELEASE_CORE"
-[[ -n "$VER" ]] || die "could not evaluate DotKtVersionCore from packaging/DotKt.Versions.props"
-KOTLIN_VER="$DOTKT_KOTLIN_VERSION"
+# Derive the expected identity independently of the build's evaluated assembly options.
+VER_PREFIX="$(grep -oP '<DotKtVersionPrefix>\K[^<]+' "$ROOT/packaging/DotKt.Versions.props")"
+VER_SUFFIX="$(grep -oP '<DotKtVersionSuffix>\K[^<]*' "$ROOT/packaging/DotKt.Versions.props")"
+VER="$VER_PREFIX${VER_SUFFIX:+-$VER_SUFFIX}"
+[[ -n "$VER" ]] || die "could not read DotKtVersionPrefix from packaging/DotKt.Versions.props"
+KOTLIN_VER="$(grep -oP '<DotKtKotlinVersion>\K[^<]+' "$ROOT/packaging/DotKt.Versions.props")"
 [[ -n "$KOTLIN_VER" ]] || die "could not read DotKtKotlinVersion from packaging/DotKt.Versions.props"
 FEED="$ROOT/build/nuget-feed"
 
@@ -392,7 +394,7 @@ case_toolchain_assembly_identity() {
 			continue
 		fi
 		if ! dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
-			"$dll" "$DOTKT_ASSEMBLY_VERSION" "$DOTKT_FILE_VERSION" "$DOTKT_INFORMATIONAL_VERSION" >"$d/$tool.log" 2>&1; then
+			"$dll" "$VER_PREFIX.0" "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" >"$d/$tool.log" 2>&1; then
 			failures+="$tool: $(cat "$d/$tool.log")"$'\n'
 		fi
 	done
@@ -416,7 +418,7 @@ case_stdlib_assembly_identity() {
 	fi
 	for dll in "$d/DotKt.Private.Stdlib.dll" "$d/DotKt.Stdlib.dll"; do
 		if ! { dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
-			"$dll" "$DOTKT_ASSEMBLY_VERSION" "$DOTKT_FILE_VERSION" "$DOTKT_INFORMATIONAL_VERSION" &&
+			"$dll" "$VER_PREFIX.0" "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" &&
 			dotnet "$REFCHECK/bin/refcheck.dll" --assembly-metadata "$dll" KotlinVersion "$KOTLIN_VER"; } >"$dll.log" 2>&1; then
 			fail stdlib-assembly-identity "$(basename "$dll") release identity mismatch" "$(cat "$dll.log")"; return
 		fi
