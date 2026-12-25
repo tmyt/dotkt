@@ -184,6 +184,9 @@ internal interface StarProjectionType {
 
     @kotlin.clr.ClrIntrinsic("IsAssignableFrom")
     fun isAssignableFrom(other: StarProjectionType): Boolean
+
+    @kotlin.clr.ClrIntrinsic("IsInstanceOfType")
+    fun isInstanceOfType(value: Any): Boolean
 }
 
 @PublishedApi
@@ -1261,7 +1264,7 @@ internal fun <P> exactMembership(receiver: Any, family: Int, element: Any?, toke
 
 private fun membershipAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
     if (physical == null) starProjectionTypeAcceptsNull(parameter)
-    else parameter.isAssignableFrom(physical.starProjectionRuntimeType())
+    else parameter.isInstanceOfType(physical)
 
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Contains(`0)", System.Collections.Generic.IReadOnlySet::class)
