@@ -47,6 +47,8 @@ interface InheritedPropertySlot { val item: Value }
 abstract class InheritedPropertyBase : InheritedPropertySlot
 interface GenericInheritedPropertySlot<T : Value> { val item: T }
 abstract class GenericInheritedPropertyBase<T : Value> : GenericInheritedPropertySlot<T>
+interface BoxedInheritedPropertySlot { val item: Any }
+abstract class BoxedInheritedPropertyBase : BoxedInheritedPropertySlot
 
 abstract class BoundReturnBase { abstract fun value(): Value }
 abstract class BoxedReturnBase { abstract fun value(): Comparable<Int> }

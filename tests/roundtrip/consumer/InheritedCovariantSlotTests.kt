@@ -56,6 +56,13 @@ private class InheritedPropertyLeaf : NarrowInheritedProperty() {
 private class NarrowGenericInheritedProperty : GenericInheritedPropertyBase<Value>() {
     override val item: Narrow get() = Narrow("generic")
 }
+private class BoundedInheritedProperty<T : Value>(override val item: T) : InheritedPropertyBase()
+private class BoxedInheritedProperty : BoxedInheritedPropertyBase() {
+    override val item: Int get() = 7
+}
+private class UnavailableInheritedProperty : InheritedPropertyBase() {
+    override val item: Nothing get() = throw NoSuchElementException("no item")
+}
 
 class InheritedCovariantSlotTests {
     @TestAttribute
@@ -122,17 +129,30 @@ class InheritedCovariantSlotTests {
         val base: InheritedPropertyBase = narrow
         val face: InheritedPropertySlot = narrow
         check(narrow.item.text == "narrow" && base.item.text == "narrow" && face.item.text == "narrow")
-        val leaf: NarrowInheritedProperty = InheritedPropertyLeaf()
-        check(leaf.item.text == "leaf")
-        check((leaf as InheritedPropertyBase).item.text == "leaf")
-        check((leaf as InheritedPropertySlot).item.text == "leaf")
+        val propertyLeaf: NarrowInheritedProperty = InheritedPropertyLeaf()
+        check(propertyLeaf.item.text == "leaf")
+        check((propertyLeaf as InheritedPropertyBase).item.text == "leaf")
+        check((propertyLeaf as InheritedPropertySlot).item.text == "leaf")
         // Exercise the actual base-class CLR MethodDef, not just its Kotlin interface view.
         val baseClass = (narrow as System.Object).GetType().BaseType!!
-        check((baseClass.GetProperty("item")!!.GetValue(leaf) as Value).text == "leaf")
+        check((baseClass.GetProperty("item")!!.GetValue(propertyLeaf) as Value).text == "leaf")
         val generic = NarrowGenericInheritedProperty()
         val genericBase: GenericInheritedPropertyBase<Value> = generic
         val genericFace: GenericInheritedPropertySlot<Value> = generic
         check(generic.item.text == "generic" && genericBase.item.text == "generic" && genericFace.item.text == "generic")
+        val bounded = BoundedInheritedProperty(Narrow("bounded getter"))
+        check((bounded as InheritedPropertyBase).item === bounded.item)
+        check((bounded as InheritedPropertySlot).item === bounded.item)
+        val boxed = BoxedInheritedProperty()
+        check((boxed as BoxedInheritedPropertyBase).item == 7)
+        check((boxed as BoxedInheritedPropertySlot).item == 7)
+        val unavailable: InheritedPropertySlot = UnavailableInheritedProperty()
+        try {
+            unavailable.item
+            error("getter returned")
+        } catch (failure: NoSuchElementException) {
+            check(failure.message == "no item")
+        }
         val value = Narrow("bounded")
         val bounded: BoundReturnBase = ImportedBoundReturn(value)
         check(bounded.value() === value)

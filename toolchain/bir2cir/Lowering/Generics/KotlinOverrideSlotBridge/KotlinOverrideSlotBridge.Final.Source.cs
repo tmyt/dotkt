@@ -464,10 +464,10 @@ static partial class KotlinOverrideSlotBridge
             // an interface slot. The class slot remains a distinct MethodImpl, but
             // neither its identical forwarding body nor its CLR PropertyDef is new.
             var bridge = definition.Kind == "class" && !slot.IsInterface && selectedBody == null && !rejectNullQuery
-                && slot.PropertyAccessor == "get" && fit.Parameters.All(value => value == Fit.Same)
+                && slot.PropertyAccessor == "get" && fit.Return == Fit.Bridge
+                && fit.Parameters.All(value => value == Fit.Same)
                 && implementation.Source is { LocalMethodDefinition: { } target } getter
                 && getter.PropertyAssociation.OrDefault() is { } sourceProperty
-                && context.Assignable(context.Physical(implementation.Return), context.Physical(slot.Return))
                     ? covariantForwarders[target].SingleOrDefault(candidate => CanReuseGetter(candidate, sourceProperty))
                     : null;
             bool CanReuseGetter(BirFunctionDeclaration candidate, string association)
