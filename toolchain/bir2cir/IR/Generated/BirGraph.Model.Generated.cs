@@ -19931,6 +19931,7 @@ internal sealed record BirNewSam : BirGraphNode, IBirExpression, IBirAttributeVa
 
 internal sealed record BirSamConversion : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal bool KotlinSourceView { get; set; }
     public override string Tag => "samConvert";
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<TypeNode> FuncType { get; set; }

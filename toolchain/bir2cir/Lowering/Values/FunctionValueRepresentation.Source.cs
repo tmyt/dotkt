@@ -19,6 +19,8 @@ static partial class FunctionValueRepresentation
         if (node is BirSamConversion or BirNewClosure or BirNewDelegate or BirNewBoundDelegate or BirBoundClrDelegate or BirClrStaticDelegate
             && node.FunctionTypeStamp is TypeNode.Fn functionType)
         {
+            if (node is BirSamConversion sam && functionType.Clr == null)
+                sam.KotlinSourceView = true;
             node.SourceFunctionResult = ClrMemberResolution.ReturnedFunctionType(functionType);
             if (functionType.Ret is TypeNode.Fqn { Args: null } result)
                 node.ClosedCallbackResult ??= result;

@@ -45,11 +45,12 @@ static partial class ClrMemberResolution
             // A function-bounded source TV is a generic value, so the declared
             // function view is crossed explicitly before natural delegate storage.
             var captured = new BirCast { Type = function, E = conversion.E };
-            if (!metadataBuild && function.Clr == null)
+            if (!metadataBuild && conversion.KotlinSourceView)
             {
                 // SAM construction and late value-flow conversion publish the
                 // same CLR view of the evaluated Kotlin delegate. In particular
                 // re-creating a selected reference can remove its native handler.
+                // Its lowered CLR family no longer describes its source origin.
                 var selected = conversion.SourceFunctionResult is { } functionResult ? function with { Ret = functionResult } : function;
                 return (BirGraphValue)adapters.AdaptFunctionView(document, captured, selected, slot, function, nativeExport: true);
             }
