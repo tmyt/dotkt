@@ -267,7 +267,9 @@ For an indexed mutable cursor backed by a native list, compare the live count
 with the expected count on movement and edits. Only a successful edit through
 that cursor adjusts its expectation. This detects growth and shrinkage, not
 balanced external edits between checks: CLR lists expose no structural version.
-The Kotlin read-only view translates invalidation of the BCL List enumerator to
+Kotlin views of the exact BCL List use indexed movement to keep replacements
+live; subclasses retain their own enumeration. When a Kotlin view receives
+a BCL List enumerator, it translates invalidation to
 `ConcurrentModificationException`; an explicitly selected CLR enumeration
 and failures from arbitrary user enumerators retain their own exceptions.
 Exact BCL enumerable sources can use the CLR enumeration protocol directly. Kotlin iterator consumers receive

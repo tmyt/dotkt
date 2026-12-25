@@ -54,6 +54,8 @@ open class CollectionKotlinSlotCounting<E> : MutableCollection<E> {
     }
     open override fun removeAll(elements: Collection<E>): Boolean {
         removeAllCalls++
+        // Distinguish the caller's collection from a snapshot without modifying it mid-iteration.
+        if (elements === this) return false
         var changed = false
         for (e in elements) if (backing.remove(e)) changed = true
         return changed
@@ -729,13 +731,11 @@ class CollectionKotlinSlotTests {
     fun selfAliasOnASlotHoldingReceiverUsesTheOverride() {
         // The self-aliasing forms are defined by the BCL default only for a BCL-backed receiver. On a receiver that
         // carries the Kotlin slot the OVERRIDE decides, exactly as on any other platform.
-        // Asserted on the CALL COUNTERS only: once the override runs, the resulting contents are the override's own
-        // business (this one iterates the argument directly), and the compiler-defined snapshot semantics of the BCL
-        // default deliberately do NOT apply.
+        // This override declines self-removal. Passing it a snapshot would remove both elements.
         val k = CollectionKotlinSlotCounting<Int>()
         k.add(1); k.add(2)
         val c: MutableCollection<Int> = k
-        c.removeAll(c)
+        assertFalse(c.removeAll(c))
         assertEquals(1, k.removeAllCalls)
 
         val r = CollectionKotlinSlotCounting<Int>()

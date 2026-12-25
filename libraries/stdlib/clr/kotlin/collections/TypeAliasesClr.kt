@@ -104,17 +104,31 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
 private class ArrayListIterator<E>(private val list: ArrayList<E>, startIndex: Int, size: Int) :
     ClrListCursor(startIndex, size), MutableListIterator<E> {
     override fun hasNext(): Boolean = hasMore(list.size)
-    override fun next(): E = list[advance(list.size)]
+    override fun next(): E {
+        val i = nextPosition(list.size)
+        val value = list[i]
+        moved(i, i + 1)
+        return value
+    }
     override fun hasPrevious(): Boolean = cursor > 0
-    override fun previous(): E = list[retreat(list.size)]
+    override fun previous(): E {
+        val i = previousPosition(list.size)
+        val value = list[i]
+        moved(i, i)
+        return value
+    }
     override fun nextIndex(): Int = cursor
     override fun previousIndex(): Int = cursor - 1
     override fun remove() {
-        list.removeAt(currentIndex(list.size))
+        val i = currentIndex()
+        checkSize(list.size)
+        list.removeAt(i)
         removed()
     }
     override fun set(element: E) {
-        list[currentIndex(list.size)] = element
+        val i = currentIndex()
+        checkSize(list.size)
+        list[i] = element
     }
     override fun add(element: E) {
         checkSize(list.size)
@@ -139,6 +153,7 @@ private class ArrayListSubList<E>(
         AbstractList.checkPositionIndex(index, _size)
         list.add(fromIndex + index, element)
         _size++
+        modCount++
     }
     override fun get(index: Int): E {
         AbstractList.checkElementIndex(index, _size)
@@ -148,6 +163,7 @@ private class ArrayListSubList<E>(
         AbstractList.checkElementIndex(index, _size)
         val result = list.removeAt(fromIndex + index)
         _size--
+        modCount++
         return result
     }
     override fun set(index: Int, element: E): E {
