@@ -11,15 +11,15 @@ static partial class FBoundStarProjectionErasure
         ReferenceMetadataIndex refs)
     {
         var context = CarrierTypeContext.ForSource(demand.Preparation, refs);
-        Walk(root, new Dictionary<string, TypeNode>(StringComparer.Ordinal), null);
+        Walk(root, new Dictionary<BirLocalBinding, TypeNode>(), null);
 
-        void Walk(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> variables, TypeNode returnType)
+        void Walk(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> variables, TypeNode returnType)
         {
             if (node is IBirExecutablePayload) return;
             if (AlignmentCallable(node))
             {
-                var parameters = new Dictionary<string, TypeNode>(variables, StringComparer.Ordinal);
-                node.VisitSourceParameters((name, type) => parameters[name] = type);
+                var parameters = new Dictionary<BirLocalBinding, TypeNode>(variables);
+                node.VisitSourceParameterBindings((binding, type) => parameters[binding] = type);
                 variables = parameters;
                 // A callable frame reads ret only. An absent ret on a
                 // constructor, inline or suspend donor resets the return frame.
@@ -61,18 +61,18 @@ static partial class FBoundStarProjectionErasure
                 case BirVariable { Init.HasValue: true } variable:
                     variable.Init = OptionalField<IBirExpression>.Of(Align(variable.Init.Value, variable.Type.OrDefault()));
                     break;
-                case BirSetLocal { Value.HasValue: true, Name.HasValue: true } assignment
-                    when variables.TryGetValue(assignment.Name.Value, out var localType):
+                case BirSetLocal { Value.HasValue: true, Binding.HasValue: true } assignment
+                    when variables.TryGetValue(assignment.Binding.Value, out var localType):
                     assignment.Value = OptionalField<IBirExpression>.Of(Align(assignment.Value.Value, localType));
                     break;
             }
             node.VisitSourceChildren(child => Walk(child.Value, variables, returnType), region => {
-                var inner = new Dictionary<string, TypeNode>(variables, StringComparer.Ordinal);
+                var inner = new Dictionary<BirLocalBinding, TypeNode>(variables);
                 foreach (var statement in region.Statements)
                 {
                     Walk((BirGraphValue)statement, inner, returnType);
                     if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                        inner[variable.Name.Value] = variable.Type.Value;
+                        inner[variable.Binding.Value] = variable.Type.Value;
                 }
                 // Each statement region has its own child scope. In particular a
                 // valueBlock's statements do not export locals to this sibling.

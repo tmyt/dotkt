@@ -6,7 +6,7 @@ sealed class NumericTextOperands(SourceHelperBinder helpers)
     const string Owner = "DotKt.Runtime.CompilerServices.NumberRuntimeKt", Method = "invariantTextOperand";
     SourceHelperBinder.Selected selected;
 
-    internal IBirExpression Select(IBirExpression value, IReadOnlyDictionary<string, TypeNode> locals)
+    internal IBirExpression Select(IBirExpression value, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals)
     {
         var type = BirGraphStaticType.Surface(value, locals);
         if ((type is TypeNode.Nullable n ? n.Of : type) is TypeNode.Fqn {

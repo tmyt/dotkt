@@ -98,11 +98,12 @@ static partial class CovariantInterfaceReturnBridge
                 ? new ForwardingTarget.Exact(ClrMemberReferences.MemberRefOf(refs, localTypes,
                     external.Method, MemberRefNode.Kinds.Method, external.Method.DeclaringType, external.Owner.Args))
                 : null;
+            var faceInput = new BirParameter { Name = "face", Type = matchesInput };
             IBirExpression baseCall = baseTarget == null
                 ? new BirConstant { Type = matchesResult, Value = new BirLiteral.BooleanLiteral(false) }
-                : baseTarget.Call([matchesInput], [new BirLocal { Name = "face" }], matchesResult, false) with { Super = true };
+                : baseTarget.Call([matchesInput], [new BirLocal { Binding = faceInput.Binding }], matchesResult, false) with { Super = true };
             var matches = Method(Fresh("dotkt$listUsesSourceGet", owner.Methods.Select(m => m.Name.OrDefault())),
-                "face", matchesInput, matchesResult, new IBirStatement[] { new BirReturn { Value = E(baseCall) } });
+                faceInput, matchesResult, new IBirStatement[] { new BirReturn { Value = E(baseCall) } });
             if (!metadataBuild)
                 completions.Add(() => {
                 var self = new TypeNode.Fqn(owner.Name, owner.OwnArguments.Length == 0 ? null : owner.OwnArguments);
@@ -126,7 +127,7 @@ static partial class CovariantInterfaceReturnBridge
                     body.Add(new BirIf { Branches = new[] { new BirBranch {
                         // This body is born after source equality/type projection;
                         // compare the exact native type tokens with physical ceq.
-                        Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Name = "face" },
+                        Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Binding = faceInput.Binding },
                             Rhs = new BirClassReference { Type = face } },
                         Body = new IBirStatement[] {
                             new BirIf { Branches = new[] { new BirBranch {
@@ -145,13 +146,14 @@ static partial class CovariantInterfaceReturnBridge
                 body.AddRange(matches.Body.Value);
                 matches.Body = body.ToArray();
                 });
+            var indexInput = new BirParameter { Name = "index", Type = getInput };
             var value = metadataBuild ? (IBirExpression)new BirConstant {
                 Type = getResult, Value = new BirLiteral.NullLiteral(),
             } : ClrMemberResolution.LocalForwardingCall(sourceSelf, implementation, true,
-                [new BirLocal { Name = "index" }], implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
+                [new BirLocal { Binding = indexInput.Binding }], implementation.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
                 implementation.Ret.Value) with { DynRet = implementation.Ret, _exactExistentialBridgeOwnerCall = true };
             var get = Method(Fresh("dotkt$listGetValue", owner.Methods.Select(m => m.Name.OrDefault())),
-                "index", getInput, getResult, new IBirStatement[] { new BirReturn { Value = E(value) } });
+                indexInput, getResult, new IBirStatement[] { new BirReturn { Value = E(value) } });
             if (!owner.Declaration.Interfaces.OrEmpty().OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(contract, type)))
                 owner.Declaration.Interfaces = owner.Declaration.Interfaces.OrEmpty().Append(contract).ToArray();
             Publish(matches, matchesSlot, ListGetMatches, matchesInput, matchesResult);
@@ -179,11 +181,11 @@ static partial class CovariantInterfaceReturnBridge
         for (var index = 0; used.Contains(name); index++) name = prefix + "$" + index;
         return name;
     }
-    static BirFunctionDeclaration Method(string name, string parameter, TypeNode input, TypeNode result, IBirStatement[] body)
+    static BirFunctionDeclaration Method(string name, BirParameter parameter, TypeNode result, IBirStatement[] body)
         => MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
         Name = name, Static = false, Override = false, Virtual = true, Abstract = false,
         Vis = "protected", Generated = true, PhysicalSlotBridge = true, Attrs = Array.Empty<BirAttribute>(),
-        Params = new[] { new BirParameter { Name = parameter, Type = input } }, Ret = result, Body = body,
+        Params = new[] { parameter }, Ret = result, Body = body,
         ClrInterfaceImpls = Array.Empty<BirMethodImpl>(),
     });
 }

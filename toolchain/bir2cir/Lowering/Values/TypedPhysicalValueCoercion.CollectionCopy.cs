@@ -20,8 +20,9 @@ static partial class TypedPhysicalValueCoercion
             // The source-view selector preserves its exact GetEnumerator and
             // Current. Only a compiler-owned Kotlin cursor exposes an erased
             // payload independent of ordinary T; foreign cursors stay typed.
-            var temporary = ArrayNames.Next("$collectionCopy$");
-            BirLocal Read() => new() { Name = temporary, Sty = inputSlot };
+            var temporary = new BirVariable { Type = inputSlot,
+                Init = new BirCast { Type = inputSlot, E = OptionalField<IBirExpression>.Of(source) } };
+            BirLocal Read() => new() { Binding = temporary.Binding, Sty = inputSlot };
             var prepared = LocalRuntimeStaticCalls.Call(CollectionCopyRuntime, "collectionCopySource", Object,
                 [Object, Object], References?.OwnsStdlibRuntimeDeclaration(CollectionCopyRuntime) != true,
                 Read(), new BirClassReference { Type = target });
@@ -31,10 +32,7 @@ static partial class TypedPhysicalValueCoercion
             // Keep the selected constructor's own null and ICollection<E>
             // Count/CopyTo behavior. Array covariance follows the CLR's actual
             // interface test here; no generic-interface invariance is presumed.
-            return new() { Type = target, Stmts = new IBirStatement[] { new BirVariable {
-                Name = temporary, Type = inputSlot,
-                Init = new BirCast { Type = inputSlot, E = OptionalField<IBirExpression>.Of(source) },
-            } }, Result = new BirConditional { Type = target,
+            return new() { Type = target, Stmts = new IBirStatement[] { temporary }, Result = new BirConditional { Type = target,
                 Cond = new BirBinaryOperation { Op = "==", Lhs = Read(),
                     Rhs = new BirConstant { Type = Object, Value = new BirLiteral.NullLiteral() } },
                 Then = new BirCast { Type = target, E = Read() },

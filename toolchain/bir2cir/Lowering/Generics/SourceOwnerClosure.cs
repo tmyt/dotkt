@@ -55,19 +55,18 @@ static class SourceOwnerClosure
         BirTypeParameter[] owner, BirTypeParameter[] method)
     {
         if (!body.HasValue) return body;
-        var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var parameter in parameters) RecordLocal(locals, ambiguous, parameter.Name.OrDefault(), parameter.Type.OrDefault());
+        var locals = new Dictionary<BirLocalBinding, TypeNode>();
+        foreach (var parameter in parameters) RecordLocal(locals, parameter.Binding.OrDefault(), parameter.Type.OrDefault());
         foreach (var statement in body.Value)
             ((BirGraphValue)statement).Visit(value => {
-                if (value is BirVariable variable) RecordLocal(locals, ambiguous, variable.Name.OrDefault(), variable.Type.OrDefault());
+                if (value is BirVariable variable) RecordLocal(locals, variable.Binding.OrDefault(), variable.Type.OrDefault());
             });
 
         (TypeNode.Fqn Owner, bool Erased)? Select(TypeNode type, IBirExpression receiver)
         {
             if (type is not TypeNode.Fqn named || receiver == null) return null;
-            var receiverType = receiver is BirLocal local && local.Name.HasValue
-                && locals.TryGetValue(local.Name.Value, out var declared)
+            var receiverType = receiver is BirLocal local && local.Binding.HasValue
+                && locals.TryGetValue(local.Binding.Value, out var declared)
                 ? declared : BirGraphStaticType.Surface(receiver, locals);
             if (Peel(receiverType) is not TypeNode.Tv variable) return null;
             var matches = ConstraintDeclarations(variable, owner, method, static p =>

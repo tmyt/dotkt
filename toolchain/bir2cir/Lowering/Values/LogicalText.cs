@@ -46,7 +46,6 @@ static class LogicalText
 
     internal static void Lower(BirFileDeclaration file, ReferenceMetadataIndex refs, SupertypeGraph.NullableEdgeProjections edges)
     {
-        var names = new BirTemporaryNames(file);
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return node;
@@ -96,8 +95,8 @@ static class LogicalText
                         Type = component is TypeNode.Nullable n ? n.Of : component } } },
                     Result = E((IBirExpression)node)
                 };
-            if (operation) return Dispatch((BirCallInstance)node, refs, names);
-            if (IsLogical(check)) return Check(node, check, refs, names);
+            if (operation) return Dispatch((BirCallInstance)node, refs);
+            if (IsLogical(check)) return Check(node, check, refs);
             return node;
         }
         Walk(file);
@@ -105,7 +104,7 @@ static class LogicalText
 
     static OptionalField<IBirExpression> E(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
 
-    static BirGraphValue Dispatch(BirCallInstance call, ReferenceMetadataIndex refs, BirTemporaryNames names)
+    static BirGraphValue Dispatch(BirCallInstance call, ReferenceMetadataIndex refs)
     {
         var owner = (TypeNode.Fqn)call.OwnerType.Value;
         var args = call.Args.OrEmpty();
@@ -131,19 +130,18 @@ static class LogicalText
             };
         }
         if (helper == null) return call;
-        var name = names.Next("$textReceiver$");
-        var argNames = args.Select(_ => names.Next("$textArgument$")).ToArray();
-        BirLocal Read() => new() { Name = name, Sty = Object };
+        var receiver = new BirVariable { Type = Object, Init = call.Recv };
+        BirLocal Read() => new() { Binding = receiver.Binding, Sty = Object };
         var saves = new IBirStatement[args.Length + 1];
-        saves[0] = new BirVariable { Name = name, Type = Object, Init = call.Recv };
-        BirLocal ReadArg(int i) => new() { Name = argNames[i], Sty = parameters[i + 1] };
+        saves[0] = receiver;
         var nativeArgs = new IBirExpression[args.Length + 1];
         nativeArgs[0] = Read();
         for (int i = 0; i < args.Length; i++)
         {
-            saves[i + 1] = new BirVariable { Name = argNames[i], Type = parameters[i + 1], Init = E(args[i]) };
-            args[i] = ReadArg(i);
-            nativeArgs[i + 1] = ReadArg(i);
+            var argument = new BirVariable { Type = parameters[i + 1], Init = E(args[i]) };
+            saves[i + 1] = argument;
+            args[i] = new BirLocal { Binding = argument.Binding, Sty = argument.Type };
+            nativeArgs[i + 1] = new BirLocal { Binding = argument.Binding, Sty = argument.Type };
         }
         call.Recv = E(new BirCast { Type = owner, E = Read() });
         var native = LocalRuntimeStaticCalls.Call("DotKt.Runtime.CompilerServices.LogicalTextKt", helper, result,
@@ -156,7 +154,7 @@ static class LogicalText
         };
     }
 
-    internal static BirGraphValue Check(BirGraphValue node, TypeNode type, ReferenceMetadataIndex refs, BirTemporaryNames names)
+    internal static BirGraphValue Check(BirGraphValue node, TypeNode type, ReferenceMetadataIndex refs)
     {
         var input = node switch {
             BirIsInstance test => test.E,
@@ -167,8 +165,8 @@ static class LogicalText
         var owner = type is TypeNode.Nullable nullable ? nullable.Of : type;
         if (owner is TypeNode.Fqn item && TypedCharSequenceIdentity.IsKotlinCharSequence(item))
             owner = refs.CharSequenceRepresentation;
-        var name = names.Next("$textCheck$");
-        BirLocal Read() => new() { Name = name, Sty = Object };
+        var retained = new BirVariable { Type = Object, Init = input };
+        BirLocal Read() => new() { Binding = retained.Binding, Sty = Object };
         var boolean = new TypeNode.Fqn("System.Boolean");
         var result = node is BirIsInstance ? boolean : Object;
         IBirExpression Yes() => node is BirIsInstance ? new BirConstant { Type = boolean,
@@ -186,7 +184,6 @@ static class LogicalText
         if (node is BirIsInstance testNull && (testNull.NullMatches.OrDefault() || type is TypeNode.Nullable))
             no = new BirConditional { Type = boolean, Cond = new BirBinaryOperation { Op = "===", Lhs = Read(),
                 Rhs = new BirConstant { Type = Object, Value = new BirLiteral.NullLiteral() } }, Then = E(Yes()), Else = E(no) };
-        return new BirValueBlock { Type = result, Stmts = new IBirStatement[] {
-            new BirVariable { Name = name, Type = Object, Init = input } }, Result = E(no) };
+        return new BirValueBlock { Type = result, Stmts = new IBirStatement[] { retained }, Result = E(no) };
     }
 }

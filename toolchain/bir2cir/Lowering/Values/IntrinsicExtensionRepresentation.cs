@@ -21,7 +21,7 @@ static partial class IntrinsicExtensionRepresentation
             || ReferenceEquals(original, argument)
             || call.ArgTypes.Value[0] != storage || call.Ret.Value != storage)
             throw new InvalidOperationException("Intrinsic extension lost its ordinary/storage signature boundary");
-        var local = new BirLocal { Name = "x" };
+        var local = new BirLocal { Binding = new BirLocalBinding() };
         var unchanged = new BirNativeInstance { Args = new IBirExpression[] { local },
             ArgTypes = new TypeNode[] { ordinary }, Ret = new TypeNode.Fqn("kotlin.Unit") };
         if (!ReferenceEquals(Adapt(unchanged, new TypeNode[] { ordinary }, new TypeNode.Fqn("System.Void")), unchanged)

@@ -1,4 +1,5 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 
 // Each phase supplies its own constraint frame; only decisions about its scalar entries are shared.
 static class ConstrainedReceiverPolicy
@@ -90,11 +91,8 @@ static class ConstrainedReceiverPolicy
             ? selected with { Args = constraint.Args } : null;
     }
 
-    internal static void RecordLocal(Dictionary<string, TypeNode> locals, HashSet<string> ambiguous, string name, TypeNode type)
+    internal static void RecordLocal(Dictionary<BirLocalBinding, TypeNode> locals, BirLocalBinding binding, TypeNode type)
     {
-        if (name == null || type == null) return;
-        if (locals.TryGetValue(name, out var previous) && previous != type)
-        { ambiguous.Add(name); locals.Remove(name); }
-        else if (!ambiguous.Contains(name)) locals[name] = type;
+        if (binding != null && type != null) locals[binding] = type;
     }
 }

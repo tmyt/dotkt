@@ -22,12 +22,12 @@ static class PhysicalTypeKindTest
     // For a constrained call, evaluation snapshots a reference receiver but
     // preserves the original location of a value receiver across later arguments.
     internal static IBirExpression ReceiverAddress(TypeNode type, IBirExpression isValue, IBirExpression location,
-        IBirExpression read, string snapshot) => new BirConditional {
+        IBirExpression read, BirLocalBinding snapshot) => new BirConditional {
         Type = new TypeNode.ByRef(type), Cond = OptionalField<IBirExpression>.Of(isValue),
         Then = OptionalField<IBirExpression>.Of(location),
         Else = new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirSetLocal { Name = snapshot, Value = OptionalField<IBirExpression>.Of(read) } },
-            Result = new BirByRefOf { Inner = new BirLocal { Name = snapshot } },
+            Stmts = new IBirStatement[] { new BirSetLocal { Binding = snapshot, Value = OptionalField<IBirExpression>.Of(read) } },
+            Result = new BirByRefOf { Inner = new BirLocal { Binding = snapshot } },
         },
     };
 }
@@ -40,14 +40,12 @@ static partial class TypedPhysicalOperandNormalization
     internal static bool CanStayInSlot(IBirExpression value, bool laterMayWrite) =>
         value is BirConstant or BirThis || !laterMayWrite && value is BirLocal;
 
-    static int nextTemporary;
-
     internal static void Apply(BirGraphValue root, ValueTypeOracle isValue,
-        Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> typeOf,
+        Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> typeOf,
         ReferenceMetadataIndex references)
     {
         new Normalizer(isValue ?? (_ => false), typeOf, PhysicalTypeKindTest.Bind(references))
-            .Walk(root, new Dictionary<string, TypeNode>(StringComparer.Ordinal));
+            .Walk(root, new Dictionary<BirLocalBinding, TypeNode>());
     }
 
     readonly record struct Operand(Func<IBirExpression> Read, Action<IBirExpression> Write,
@@ -62,15 +60,14 @@ static partial class TypedPhysicalOperandNormalization
         new Operand(() => values[index], value => values[index] = value)).ToArray();
     static IBirExpression Copy(IBirExpression value)
         => (IBirExpression)((BirGraphValue)value).Rewrite(node => node);
-    static string Temporary(string role) => "dotkt$" + role + Interlocked.Increment(ref nextTemporary);
 
     sealed class Normalizer(ValueTypeOracle isValue,
-        Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> typeOf,
+        Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> typeOf,
         BirMemberReference isValueType)
     {
         // A list gets one private environment, with declarations becoming visible
         // only after their initializers. Sibling blocks never share mutable locals.
-        internal void Walk(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> outer)
+        internal void Walk(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
             if (node is IBirExecutablePayload) return;
             var scope = FrameScope(node, outer);
@@ -115,9 +112,9 @@ static partial class TypedPhysicalOperandNormalization
             }
         }
 
-        void WalkList(IBirStatement[] values, IReadOnlyDictionary<string, TypeNode> outer)
+        void WalkList(IBirStatement[] values, IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
-            var scope = new Dictionary<string, TypeNode>(outer, StringComparer.Ordinal);
+            var scope = new Dictionary<BirLocalBinding, TypeNode>(outer);
             foreach (var value in values)
             {
                 Walk((BirGraphValue)value, scope);
@@ -125,10 +122,10 @@ static partial class TypedPhysicalOperandNormalization
             }
         }
 
-        IBirStatement[] HoistList(IBirStatement[] values, IReadOnlyDictionary<string, TypeNode> outer)
+        IBirStatement[] HoistList(IBirStatement[] values, IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
             var result = new List<IBirStatement>();
-            var scope = new Dictionary<string, TypeNode>(outer, StringComparer.Ordinal);
+            var scope = new Dictionary<BirLocalBinding, TypeNode>(outer);
             foreach (var statement in values)
             {
                 var prefix = new List<IBirStatement>();
@@ -150,58 +147,58 @@ static partial class TypedPhysicalOperandNormalization
             return result.ToArray();
         }
 
-        static void Declare(IBirStatement statement, IDictionary<string, TypeNode> scope)
+        static void Declare(IBirStatement statement, IDictionary<BirLocalBinding, TypeNode> scope)
         {
-            if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                scope[variable.Name.Value] = variable.Type.Value;
+            if (statement is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable)
+                scope[variable.Binding.Value] = variable.Type.Value;
         }
 
-        static IReadOnlyDictionary<string, TypeNode> FrameScope(BirGraphValue node,
-            IReadOnlyDictionary<string, TypeNode> outer)
+        static IReadOnlyDictionary<BirLocalBinding, TypeNode> FrameScope(BirGraphValue node,
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
             var parameters = node switch
             {
-                BirFunctionDeclaration value => value.Params.OrEmpty().Select(p => (p.Name, p.Type)),
-                BirConstructor value => value.Params.OrEmpty().Select(p => (p.Name, p.Type)),
-                BirClosureDefinition value => value.Params.OrEmpty().Select(p => (p.Name, p.Type)),
-                BirNewSuspendLambda value => value.Params.OrEmpty().Select(p => (p.Name, p.Type)),
-                BirInlineLambda value => value.Params.OrEmpty().Select(p => (p.Name, p.Type)),
+                BirFunctionDeclaration value => value.Params.OrEmpty().Select(p => (p.Binding, p.Type)),
+                BirConstructor value => value.Params.OrEmpty().Select(p => (p.Binding, p.Type)),
+                BirClosureDefinition value => value.Params.OrEmpty().Select(p => (p.Binding, p.Type)),
+                BirNewSuspendLambda value => value.Params.OrEmpty().Select(p => (p.Binding, p.Type)),
+                BirInlineLambda value => value.Params.OrEmpty().Select(p => (p.Binding, p.Type)),
                 _ => null,
             };
             if (parameters == null) return outer;
-            var scope = new Dictionary<string, TypeNode>(outer, StringComparer.Ordinal);
+            var scope = new Dictionary<BirLocalBinding, TypeNode>(outer);
             foreach (var (name, type) in parameters)
                 if (name.HasValue && type.HasValue) scope[name.Value] = type.Value;
             return scope;
         }
 
-        static IReadOnlyDictionary<string, TypeNode> BodyScope(BirGraphValue node,
-            IReadOnlyDictionary<string, TypeNode> outer)
+        static IReadOnlyDictionary<BirLocalBinding, TypeNode> BodyScope(BirGraphValue node,
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
             var scope = outer;
             if (node is BirConstructor { PreStmts.HasValue: true } constructor)
             {
-                var prefix = new Dictionary<string, TypeNode>(outer, StringComparer.Ordinal);
+                var prefix = new Dictionary<BirLocalBinding, TypeNode>(outer);
                 foreach (var statement in constructor.PreStmts.Value) Declare(statement, prefix);
                 scope = prefix;
             }
             var (name, type) = node switch
             {
-                BirCatch value => (value.Var.OrDefault(), value.ExcType.OrDefault()),
-                BirForArray value => (value.Var.OrDefault(), value.Elem.OrDefault()),
-                BirFor value => (value.Var.OrDefault(), new TypeNode.Fqn("System.Int32")),
-                BirForRange value => (value.Var.OrDefault(), new TypeNode.Fqn("System.Int32")),
-                _ => ((string)null, (TypeNode)null),
+                BirCatch value => (value.Binding.OrDefault(), value.ExcType.OrDefault()),
+                BirForArray value => (value.Binding.OrDefault(), value.Elem.OrDefault()),
+                BirFor value => (value.Binding.OrDefault(), new TypeNode.Fqn("System.Int32")),
+                BirForRange value => (value.Binding.OrDefault(), new TypeNode.Fqn("System.Int32")),
+                _ => ((BirLocalBinding)null, (TypeNode)null),
             };
             if (name == null || type == null) return scope;
-            var body = new Dictionary<string, TypeNode>(scope, StringComparer.Ordinal) { [name] = type };
+            var body = new Dictionary<BirLocalBinding, TypeNode>(scope) { [name] = type };
             return body;
         }
 
-        static IReadOnlyDictionary<string, TypeNode> BlockScope(BirValueBlock block,
-            IReadOnlyDictionary<string, TypeNode> outer)
+        static IReadOnlyDictionary<BirLocalBinding, TypeNode> BlockScope(BirValueBlock block,
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
-            var scope = new Dictionary<string, TypeNode>(outer, StringComparer.Ordinal);
+            var scope = new Dictionary<BirLocalBinding, TypeNode>(outer);
             foreach (var statement in block.Stmts.OrEmpty()) Declare(statement, scope);
             return scope;
         }
@@ -227,7 +224,7 @@ static partial class TypedPhysicalOperandNormalization
         };
 
         void NormalizeDelegation(BirConstructor constructor, OptionalField<IBirExpression[]> arguments,
-            IReadOnlyDictionary<string, TypeNode> outer)
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> outer)
         {
             if (!arguments.HasValue) return;
             var signature = constructor.BaseCtorRef.OrDefault()?.ParameterTypes.OrDefault()
@@ -240,12 +237,12 @@ static partial class TypedPhysicalOperandNormalization
             if (prefix.Count != 0) constructor.PreStmts = constructor.PreStmts.OrEmpty().Concat(prefix).ToArray();
         }
 
-        void Child(Operand slot, List<IBirStatement> prefix, IReadOnlyDictionary<string, TypeNode> scope)
+        void Child(Operand slot, List<IBirStatement> prefix, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
         {
             if (slot.Read() is { } value) slot.Write(Hoist(value, prefix, true, scope));
         }
 
-        void AtSite(Operand slot, IReadOnlyDictionary<string, TypeNode> scope)
+        void AtSite(Operand slot, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
         {
             if (slot.Read() is not { } value) return;
             var prefix = new List<IBirStatement>();
@@ -255,7 +252,7 @@ static partial class TypedPhysicalOperandNormalization
         }
 
         IBirExpression Hoist(IBirExpression expression, List<IBirStatement> prefix, bool atEmpty,
-            IReadOnlyDictionary<string, TypeNode> scope)
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
         {
             if (expression == null) return null;
             var node = (BirGraphValue)expression;
@@ -370,7 +367,7 @@ static partial class TypedPhysicalOperandNormalization
             _ => null,
         };
 
-        void Ordered(Sequence sequence, List<IBirStatement> prefix, IReadOnlyDictionary<string, TypeNode> scope)
+        void Ordered(Sequence sequence, List<IBirStatement> prefix, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
         {
             var lastHoist = -1;
             var operands = sequence.Operands;
@@ -390,7 +387,7 @@ static partial class TypedPhysicalOperandNormalization
         }
 
         IBirExpression Address(IBirExpression location, TypeNode declaredType, List<IBirStatement> prefix,
-            IReadOnlyDictionary<string, TypeNode> scope, bool receiver)
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> scope, bool receiver)
         {
             var resolved = Hoist(location, prefix, true, scope);
             var type = typeOf((BirGraphValue)resolved, scope) ?? declaredType
@@ -402,18 +399,18 @@ static partial class TypedPhysicalOperandNormalization
             IBirExpression address = new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(Copy(resolved)) };
             if (receiver && type is TypeNode.Tv)
             {
-                var snapshot = Temporary("receiver");
-                prefix.Add(new BirVariable { Name = snapshot, Type = type });
+                var snapshot = new BirVariable { Type = type };
+                prefix.Add(snapshot);
                 address = PhysicalTypeKindTest.ReceiverAddress(type, PhysicalTypeKindTest.Read(type, isValueType),
-                    address, Copy(resolved), snapshot);
+                    address, Copy(resolved), snapshot.Binding.Value);
             }
-            var name = Temporary("address");
-            prefix.Add(new BirVariable { Name = name, Type = reference, Init = OptionalField<IBirExpression>.Of(address) });
-            return new BirByRefLoad { Ptr = new BirLocal { Name = name }, Elem = reference is TypeNode.ByRef byref ? byref.Of : type };
+            var pointer = new BirVariable { Type = reference, Init = OptionalField<IBirExpression>.Of(address) };
+            prefix.Add(pointer);
+            return new BirByRefLoad { Ptr = new BirLocal { Binding = pointer.Binding }, Elem = reference is TypeNode.ByRef byref ? byref.Of : type };
         }
 
         IBirExpression Spill(IBirExpression expression, List<IBirStatement> prefix,
-            IReadOnlyDictionary<string, TypeNode> scope)
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
         {
             if (CanStayInSlot(expression, laterMayWrite: true)) return expression;
             var node = (BirGraphValue)expression;
@@ -421,9 +418,9 @@ static partial class TypedPhysicalOperandNormalization
                 $"bir2cir: physical operand normalization: the `{(node as BirGraphNode)?.Tag ?? "?"}` operand moved across a stack boundary "
                 + "carries no static type, so the temporary that holds its value across the hoist would be untyped. "
                 + "An earlier lowering dropped the operand's type, or its node kind needs an arm in bir-common/NodeType.cs.");
-            var name = Temporary("hoist");
-            prefix.Add(new BirVariable { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(expression) });
-            return new BirLocal { Name = name, Sty = type };
+            var temporary = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(expression) };
+            prefix.Add(temporary);
+            return new BirLocal { Binding = temporary.Binding, Sty = type };
         }
 
         bool WillHoist(BirGraphValue node, bool atEmpty)

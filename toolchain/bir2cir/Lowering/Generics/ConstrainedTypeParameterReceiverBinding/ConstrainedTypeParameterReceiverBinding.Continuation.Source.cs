@@ -12,14 +12,15 @@ static partial class ConstrainedTypeParameterReceiverBinding
             facts?.Bounds, facts?.NullableFrame);
     }
 
-    static IEnumerable<(string Name, TypeNode Type)> ContinuationParameters(BirGraphValue body) => body switch {
-        BirFunctionDeclaration value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())),
-        BirConstructor value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())),
-        BirNewSuspendLambda value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())),
-        BirInlineLambda value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())),
-        BirClosureDefinition value => value.Params.OrEmpty().Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())),
-        _ => throw new InvalidOperationException("Unaccounted constrained body owner: " + body.GetType().Name),
-    };
+    static IEnumerable<(BirLocalBinding Binding, TypeNode Type)> ContinuationParameters(BirGraphValue body)
+    {
+        var slots = new List<(BirLocalBinding, TypeNode)>();
+        body.VisitSourceParameterBindings((binding, type) => slots.Add((binding, type)));
+        if (body is BirNewSuspendLambda suspend)
+            foreach (var capture in suspend.Captures.OrEmpty())
+                if (capture.Binding.HasValue && capture.Type.HasValue) slots.Add((capture.Binding.Value, capture.Type.Value));
+        return slots;
+    }
 
     static ConstraintSlot[] ContinuationMethodFrame(IReadOnlyList<BirTypeParameter> parameters)
         => parameters.Select(parameter => new ConstraintSlot(parameter?.Constraints.OrEmpty() ?? Array.Empty<TypeNode>(),

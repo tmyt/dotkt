@@ -96,8 +96,8 @@ foreach (var line in samples)
     Same(json, BirFileCodec.Decode(BirFileCodec.Encode(graph)), "C# MessagePack rewrite");
     binarySamples++;
 }
-if (binarySamples != 33) throw new Exception($"Expected 33 actual Kotlin binary files, got {binarySamples}");
-Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve literals, aliases, UTF16, source IDs, declaration scopes and generic frames");
+if (binarySamples != 34) throw new Exception($"Expected 34 actual Kotlin binary files, got {binarySamples}");
+Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve local bindings, literals, aliases, UTF16, source IDs, declaration scopes and generic frames");
 var nullReader = Reader("{\"k\":\"const\",\"value\":null}");
 if (BirGraphJson.ReadNode(ref nullReader) is not BirConstant { Value.HasValue: true, Value.Value: BirLiteral.NullLiteral })
     throw new Exception("A semantic null literal was decoded as an untyped null field");
@@ -110,30 +110,33 @@ if (BirLiteral.ReadJson(ref negativeZeroReader) is not BirLiteral.RealLiteral ze
 // Values are owned and rewrites are structural, including nested local function
 // declarations, nullable inline argument slots, and declaration-frame types.
 var frame = new TypeNode.Tv("method", 1);
+var beforeKey = new BirLocalBinding();
+var afterKey = new BirLocalBinding();
 var original = new BirCallInline {
-    Args = new IBirExpression?[] { null, new BirLocal { Name = "before", Sty = frame } },
+    Args = new IBirExpression?[] { null, new BirLocal { Binding = beforeKey, Sty = frame } },
     RetType = frame,
 };
 var rewritten = (BirCallInline)original.Rewrite(value => value is BirLocal local
-    ? local with { Name = "after" } : value);
+    ? local with { Binding = afterKey } : value);
 if (original.Args.Value[0] is not null || rewritten.Args.Value[0] is not null
-    || ((BirLocal)original.Args.Value[1]!).Name.Value != "before"
-    || ((BirLocal)rewritten.Args.Value[1]!).Name.Value != "after"
+    || ((BirLocal)original.Args.Value[1]!).Binding.Value != beforeKey
+    || ((BirLocal)rewritten.Args.Value[1]!).Binding.Value != afterKey
     || rewritten.RetType.Value != frame || ReferenceEquals(original.Args.Value, rewritten.Args.Value))
     throw new Exception("A typed rewrite lost a null slot/frame or mutated the input graph");
 var independent = (BirCallInline)original.DeepClone();
-((BirLocal)independent.Args.Value[1]!).Name = "independent";
+((BirLocal)independent.Args.Value[1]!).Binding = new BirLocalBinding();
 if (ReferenceEquals(original.Args.Value, independent.Args.Value)
     || ReferenceEquals(original.Args.Value[1], independent.Args.Value[1])
-    || ((BirLocal)original.Args.Value[1]!).Name.Value != "before")
+    || ((BirLocal)original.Args.Value[1]!).Binding.Value != beforeKey)
     throw new Exception("Independent executable mutation leaked through a shared child occurrence");
 var childSlots = new List<BirGraphSlot>();
 independent.VisitChildSlots(childSlots.Add);
-childSlots.Single().Replace(new BirLocal { Name = "slot-replacement", Sty = frame });
-if (((BirLocal)childSlots.Single().Value).Name.Value != "slot-replacement"
-    || ((BirLocal)independent.Args.Value[1]!).Name.Value != "slot-replacement"
+var replacement = new BirLocalBinding();
+childSlots.Single().Replace(new BirLocal { Binding = replacement, Sty = frame });
+if (((BirLocal)childSlots.Single().Value).Binding.Value != replacement
+    || ((BirLocal)independent.Args.Value[1]!).Binding.Value != replacement
     || original.Args.Value[0] != null || independent.Args.Value[0] != null
-    || ((BirLocal)original.Args.Value[1]!).Name.Value != "before" || independent.RetType.Value != frame)
+    || ((BirLocal)original.Args.Value[1]!).Binding.Value != beforeKey || independent.RetType.Value != frame)
     throw new Exception("Typed live child replacement lost its role, ownership, null slot or exact frame");
 
 var absent = BirGraphJson.ReadFile(Encoding.UTF8.GetBytes("{\"fileClass\":\"Probe\"}"));
@@ -276,12 +279,17 @@ JsonObject FindConstruction(JsonNode node, string kind)
 }
 foreach (var expression in new BirGraphNode[] {
     new BirNewSuspendLambda {
-        Params = Array.Empty<BirLambdaParameter>(), Captures = Array.Empty<BirCaptureDescriptor>(),
+        Params = Array.Empty<BirLambdaParameter>(), Captures = new[] { new BirCaptureDescriptor {
+            Name = "value", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("System.Int32"),
+        } },
         CapValues = new IBirExpression?[] { CallerReturn() }, Body = DeferredBody(), TypeFrame = "dense",
         _suspendDeclarationTypeArgs = new TypeNode[] { frame }, Sty = new TypeNode.Fn(true, frame, Array.Empty<TypeNode>()),
     },
     new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Body = DeferredBody(), Result = FrameNumber(0),
-        Captures = new[] { new BirInlineCapture { Name = "value", Value = OptionalField<IBirExpression>.Of(CallerReturn()) } } },
+        Captures = new[] { new BirInlineCapture {
+            Name = "value", Mode = "binding", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("System.Int32"),
+            Value = OptionalField<IBirExpression>.Of(CallerReturn()),
+        } } },
     new BirNewClosure { Captures = new[] { CallerReturn() }, SynthClass = new BirClosureDefinition {
         Params = Array.Empty<BirLambdaParameter>(), Ret = new TypeNode.Fqn("System.Int32"), Body = DeferredBody(),
     } },
@@ -355,7 +363,7 @@ var phaseFacts = new BirFileDeclaration {
         new BirExpressionStatement { Expr = new BirCallStatic { Target = BirStaticTarget.Kotlin("witness", owner: frame), NullableWitnessCount = 2 } },
         new BirExpressionStatement { Expr = new BirNewClr { MemberSignature = new TypeNode[] { frame } } },
         new BirExpressionStatement { Expr = new BirValueBlock { Sty = frame } },
-        new BirExpressionStatement { Expr = new BirLocal { Name = "logical", Sty = frame } },
+        new BirExpressionStatement { Expr = new BirLocal { Binding = new BirLocalBinding(), Sty = frame } },
         new BirExpressionStatement { Expr = new BirObjectMethod { Sty = frame } },
         new BirExpressionStatement { Expr = new BirThis { Outer = true } },
         new BirExpressionStatement { Expr = new BirNewClosure { DotktDelegateSlot = frame } },

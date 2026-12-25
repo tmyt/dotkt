@@ -144,9 +144,10 @@ static partial class ReifiedNullabilityWitnessLowering
                 throw new InvalidOperationException(dense ? $"bir2cir: dense suspend frame has no demanded type argument at index {index}"
                     : $"bir2cir: nullable-sensitive suspend lambda has no type argument at index {index}");
             var name = SourceWitnessName(index, used);
-            captures.Add(new() { Name = name, Type = BirGraphValue.CopyType(witnessType) });
+            var witness = new BirCaptureDescriptor { Name = name, Type = BirGraphValue.CopyType(witnessType), Binding = new BirLocalBinding() };
+            captures.Add(witness);
             capValues.Add(capture(index, arguments[index]));
-            var local = new BirLocal { Name = name };
+            var local = new BirLocal { Binding = witness.Binding };
             var declaration = declarations == null ? arguments[index] : declarations[index];
             if (dense)
             {
@@ -185,14 +186,15 @@ static partial class ReifiedNullabilityWitnessLowering
             throw new InvalidOperationException($"bir2cir: nullable-sensitive generated type '{name}' has no constructor");
         foreach (var ctor in constructors)
         {
-            ctor.Params = ctor.Params.OrEmpty().Append(new BirParameter { Name = field, Type = BirGraphValue.CopyType(storage.Type.Value) }).ToArray();
+            var witness = new BirParameter { Name = field, Type = BirGraphValue.CopyType(storage.Type.Value) };
+            ctor.Params = ctor.Params.OrEmpty().Append(witness).ToArray();
             if (ctor.ThisArgs.HasValue)
             {
-                ctor.ThisArgs = ctor.ThisArgs.Value.Append<IBirExpression>(new BirLocal { Name = field }).ToArray();
+                ctor.ThisArgs = ctor.ThisArgs.Value.Append<IBirExpression>(new BirLocal { Binding = witness.Binding }).ToArray();
                 ctor.DelegationSig = ctor.DelegationSig.OrEmpty().Append(BirGraphValue.CopyType(storage.Type.Value)).ToArray();
             }
             else ctor.Body = ctor.Body.OrEmpty().Append<IBirStatement>(LocalFieldDefinitions.Select(new BirSetField {
-                OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = field, Value = new BirLocal { Name = field },
+                OwnerType = new TypeNode.Fqn(name), Recv = new BirThis(), Name = field, Value = new BirLocal { Binding = witness.Binding },
             }, storage)).ToArray();
         }
     }

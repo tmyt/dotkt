@@ -13,7 +13,7 @@ static partial class CapturedGenericInvocation
         return [methodType, tokens, tokens, new TypeNode.Array(Int), new TypeNode.Array(Object)];
     }
 
-    internal static BirLocal Local(int index) => new() { Name = "p" + index };
+    static BirLocal Local(BirParameter parameter) => new() { Binding = parameter.Binding };
     static void ForgetReopenedMaterial(BirGraphValue call, Func<int, bool> reopened)
     {
         if (call.MaterialMethodArguments is not { } prior) return;
@@ -70,11 +70,16 @@ static partial class CapturedGenericInvocation
 
         internal static bool Admits(BirGraphValue node) => node is BirCallStatic or BirCallInstance or BirGenericStatic or BirGenericInstance;
 
-        internal BirGraphValue Forward(TypeNode.Fqn owner, int arity, TypeNode[] parameters, TypeNode result, bool local)
+        internal BirGraphValue Forward(TypeNode.Fqn owner, int arity, TypeNode[] parameters, TypeNode result, bool local,
+            BirParameter[] formals = null)
         {
             var copy = Node.DeepClone();
             var types = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
-            var arguments = parameters.Select((_, index) => (IBirExpression)Local(index + (Instance ? 1 : 0))).ToArray();
+            // Retargeting an existing call retains its actuals. An emitted
+            // forwarder instead reads its own explicitly declared formals.
+            var arguments = formals == null ? Arguments.OrEmpty()
+                : formals.Skip(Instance ? 1 : 0).Select(parameter => (IBirExpression)Local(parameter)).ToArray();
+            var receiver = formals == null ? Receiver : Instance ? Local(formals[0]) : null;
             switch (copy)
             {
                 case BirCallStatic value:
@@ -84,7 +89,7 @@ static partial class CapturedGenericInvocation
                     break;
                 case BirCallInstance value:
                     value._resolvedMethodTypeParams = default; value.Sty = default; value.DynRet = default; value.Target = value.Target.WithOwnerType(owner);
-                    value.TypeArgs = types; value.Ret = result; value.Args = arguments; value.Recv = Local(0);
+                    value.TypeArgs = types; value.Ret = result; value.Args = arguments; value.Recv = OptionalField<IBirExpression>.Of(receiver);
                     if (local) value.Sig = parameters; else { value.ResolvedMemberParams = default; value.ResolvedMemberReturn = result; }
                     break;
                 case BirGenericStatic value:
@@ -92,18 +97,18 @@ static partial class CapturedGenericInvocation
                     value.Ret = result; value.Args = arguments; value.ResolvedMemberParams = default; value.ResolvedMemberReturn = result; break;
                 case BirGenericInstance value:
                     value._resolvedMethodTypeParams = default; value.Sty = default; value.Type = owner; value.TypeArgs = types;
-                    value.Ret = result; value.Args = arguments; value.Recv = Local(0);
+                    value.Ret = result; value.Args = arguments; value.Recv = OptionalField<IBirExpression>.Of(receiver);
                     value.ResolvedMemberParams = default; value.ResolvedMemberReturn = result; break;
             }
             if (!local) new Invocation(copy).Member.DeclaringType = owner;
             return copy;
         }
 
-        internal BirGraphValue SuperForward(TypeNode[] parameters, TypeNode result, int arity, bool local)
+        internal BirGraphValue SuperForward(BirParameter[] parameters, TypeNode result, int arity, bool local)
         {
             var copy = Node.DeepClone();
             var types = Enumerable.Range(0, arity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
-            var arguments = parameters.Select((_, index) => (IBirExpression)Local(index)).ToArray();
+            var arguments = parameters.Select(parameter => (IBirExpression)Local(parameter)).ToArray();
             switch (copy)
             {
                 case BirCallInstance value:
@@ -119,7 +124,7 @@ static partial class CapturedGenericInvocation
     }
 
     internal static BirGraphValue AdapterForward(BirGraphValue forward, TypeNode.Fqn liftedReceiver,
-        Func<TypeNode, TypeNode> classFrame)
+        Func<TypeNode, TypeNode> classFrame, BirParameter receiverInput, BirParameter valueInputs)
     {
         var invocation = forward.DeepClone();
         var source = new Invocation(forward);
@@ -127,8 +132,8 @@ static partial class CapturedGenericInvocation
             ? liftedReceiver.Args?[variable.I] ?? throw new InvalidOperationException("Captured receiver has no owner frame") : variable);
         var arguments = Enumerable.Range(0, source.Arguments.Value.Length).Select(index => (IBirExpression)Cast(
             classFrame(CloseParameter(SignatureValueTypes.Of(source.Member.ParameterTypes.Value[index]))),
-            new BirArrayGet { Array = new BirLocal { Name = "values" }, Index = Number(index + 1), Elem = Object })).ToArray();
-        var receiver = new BirByRefLoad { Ptr = new BirLocal { Name = "receiver" }, Elem = classFrame(liftedReceiver) };
+            new BirArrayGet { Array = Local(valueInputs), Index = Number(index + 1), Elem = Object })).ToArray();
+        var receiver = new BirByRefLoad { Ptr = Local(receiverInput), Elem = classFrame(liftedReceiver) };
         switch (invocation)
         {
             case BirGenericInstance value:

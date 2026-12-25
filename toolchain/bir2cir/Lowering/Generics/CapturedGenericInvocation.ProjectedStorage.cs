@@ -100,21 +100,21 @@ static partial class CapturedGenericInvocation
         return site;
     }
 
-    static Dictionary<int,TypeNode> FixedAddresses(TypeNode[] signature, IBirExpression[] values, IReadOnlyDictionary<string, TypeNode> locations)
+    static Dictionary<int,TypeNode> FixedAddresses(TypeNode[] signature, IBirExpression[] values, IReadOnlyDictionary<BirLocalBinding, TypeNode> locations)
     {
         if (locations == null || values == null || signature.Length != values.Length) return null;
         Dictionary<int,TypeNode> result = null;
         for (int i = 0; i < values.Length; i++)
             if (SignatureValueTypes.Of(signature[i]) is TypeNode.ByRef { Of: TypeNode.Tv { Scope: "method" } }
                 && (values[i] is BirByRefOf r ? r.Inner.OrDefault() : values[i]) is BirLocal local
-                && locations.TryGetValue(local.Name.Value, out var storage)) (result ??= new()).Add(i, storage);
+                && locations.TryGetValue(local.Binding.Value, out var storage)) (result ??= new()).Add(i, storage);
         return result;
     }
 
     internal static BirGraphValue ProjectStorageCall(BirGraphValue call,
         CallableWitnessScope ownerScope, CallableWitnessScope methodScope,
         ReferenceMetadataIndex refs, Func<string,string> allocate, List<IBirTypeDeclaration> generated, IBirTypeDeclaration lexical,
-        List<BirFunctionDeclaration> lexicalMethods, IReadOnlyDictionary<string, TypeNode> locations)
+        List<BirFunctionDeclaration> lexicalMethods, IReadOnlyDictionary<BirLocalBinding, TypeNode> locations)
     {
         if (!Invocation.Admits(call)) return call;
         var site = SelectedInvocation(new Invocation(call), out var access);
@@ -140,13 +140,14 @@ static partial class CapturedGenericInvocation
             var frame = target.MethodFrame.Select(p => CloneParameter(p, Close)).ToArray();
             var signature = member.ParameterTypes.Value.Select(t => Close(SignatureValueTypes.Of(t))).ToArray();
             var ret = Close(SignatureValueTypes.Of(member.ReturnType.Value));
-            var forward = site.Instance ? site.SuperForward(signature, ret, frame.Length, false) :
-                site.Forward(owner, frame.Length, signature, ret, false);
             var number = lexicalMethods.Count;
             string lexicalName;
             do lexicalName = "dotkt$projectedCall$" + number++;
             while (lexical.Methods.OrEmpty().Concat(lexicalMethods).Any(m => m.Name.OrDefault() == lexicalName));
-            var method = Method(lexicalName, frame, signature, ret, Body(forward, unit, false), !site.Instance, typed ? "internal" : "private");
+            var method = Method(lexicalName, frame, signature, ret, [], !site.Instance, typed ? "internal" : "private");
+            var forward = site.Instance ? site.SuperForward(method.Params.Value, ret, frame.Length, false) :
+                site.Forward(owner, frame.Length, signature, ret, false, method.Params.Value);
+            method.Body = Body(forward, unit, false);
             lexicalMethods.Add(method);
             var ownerFrame = TypeParameterFrame.Declarations(lexical).ToArray();
             lexicalTarget = new(new TypeNode.Fqn(lexical.Name.Value, ownerFrame.Length == 0 ? null : Enumerable.Range(0, ownerFrame.Length)

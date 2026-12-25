@@ -352,7 +352,7 @@ static partial class NullableRepresentationDemand
             if ((args[i] is BirByRefOf address ? address.Inner.OrDefault() : args[i]) is BirArrayGet read &&
                 SignatureValueTypes.Of(sig[i]) is TypeNode.ByRef &&
                 (read.Elem.OrDefault() ?? ArrayConstructionLowering.ArrayElementOf(BirGraphStaticType.Surface(read.Array.OrDefault(),
-                    System.Collections.Immutable.ImmutableDictionary<string, TypeNode>.Empty))) is { } component)
+                    System.Collections.Immutable.ImmutableDictionary<BirLocalBinding, TypeNode>.Empty))) is { } component)
                 (result ??= new()).Add((read, component));
         return result;
     }
@@ -387,7 +387,7 @@ static partial class NullableRepresentationDemand
         var receiver = node is BirArraySet set && !set.Elem.HasValue ? set.Array.OrDefault() : null;
         if (receiver == null) return null;
         var element = ArrayConstructionLowering.ArrayElementOf(BirGraphStaticType.Surface(receiver,
-            System.Collections.Immutable.ImmutableDictionary<string, TypeNode>.Empty));
+            System.Collections.Immutable.ImmutableDictionary<BirLocalBinding, TypeNode>.Empty));
         return IsOpenArrayComponent(node, BirRepresentationRole.Element, element) ? element : null;
     }
 }

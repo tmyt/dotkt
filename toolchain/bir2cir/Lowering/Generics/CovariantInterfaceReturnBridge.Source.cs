@@ -388,7 +388,7 @@ static partial class CovariantInterfaceReturnBridge
         var ownerType = new TypeNode.Fqn(owner.Name, ownerArguments.Length == 0 ? null : ownerArguments);
         var call = ClrMemberResolution.LocalForwardingCall(
             ownerType, implementation, virtualDispatch: true,
-            bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+            bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
             source.Select(FunctionSignatureIdentity.SignatureType).ToArray(), BirGraphValue.CopyType(implementation.Ret.OrDefault())) with {
                 _exactExistentialBridgeOwnerCall = true, DynRet = BirGraphValue.CopyType(implementation.Ret.OrDefault()),
             };
@@ -468,7 +468,7 @@ static partial class CovariantInterfaceReturnBridge
             PublishSourceBridge(owner, helper, onMaterialized);
             return NullableBodyDispatch.SelectRepresentation(refs, slot.Representation, ordinary, result, chosen => {
                 var next = ClrMemberResolution.LocalForwardingCall(ownerType, helper, false,
-                    bridgeParameters.Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray(),
+                    bridgeParameters.Select(p => (IBirExpression)new BirLocal { Binding = p.Binding }).ToArray(),
                     bridgeParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray(), result);
                 next.TypeArgs = Enumerable.Range(0, arity + step).Select(i => (TypeNode)new TypeNode.Tv("method", i)).Append(chosen).ToArray();
                 if (SourceSuspend(implementation)) next.SuspendCall = true;

@@ -35,6 +35,7 @@ static partial class FBoundStarProjectionErasure
                 var stem = name + "$field$" + kind;
                 var physicalName = stem;
                 for (var ordinal = 1; !names.Add(physicalName); ordinal++) physicalName = stem + "$" + ordinal;
+                var setterValue = kind == "set" ? new BirParameter { Name = "value", Type = BirGraphValue.CopyType(type) } : null;
                 IBirExpression access = kind == "get"
                     ? field.Lateinit.OrDefault()
                         ? LocalFieldDefinitions.Select(new BirLateinitGet {
@@ -45,15 +46,14 @@ static partial class FBoundStarProjectionErasure
                         }, field)
                     : LocalFieldDefinitions.Select(new BirFieldSetExpression {
                         OwnerType = OwnerType(), Recv = new BirThis(), Name = name,
-                        Ret = BirGraphValue.CopyType(type), Value = new BirLocal { Name = "value" },
+                        Ret = BirGraphValue.CopyType(type), Value = new BirLocal { Binding = setterValue.Binding },
                     }, field);
                 var method = new BirFunctionDeclaration {
                     Name = physicalName, Static = false, Vis = "private", Generated = true,
                     Override = false, Virtual = false, Abstract = false,
                     PropertyName = name, PropertyAccessor = kind, PropertyAssociation = ownerName + ":field:" + name,
                     PhysicalSlotBridge = true,
-                    Params = kind == "get" ? Array.Empty<BirParameter>() : new[] {
-                        new BirParameter { Name = "value", Type = BirGraphValue.CopyType(type) } },
+                    Params = setterValue == null ? Array.Empty<BirParameter>() : new[] { setterValue },
                     Ret = kind == "get" ? BirGraphValue.CopyType(type) : new TypeNode.Fqn("kotlin.Unit"),
                     Body = kind == "get" ? new IBirStatement[] {
                         new BirReturn { Value = OptionalField<IBirExpression>.Of(access) } } : new IBirStatement[] {

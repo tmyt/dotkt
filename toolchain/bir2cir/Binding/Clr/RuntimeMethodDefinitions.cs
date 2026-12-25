@@ -84,7 +84,7 @@ static class RuntimeMethodDefinitions
     internal static T CloneForNewDefinitions<T>(T source, out IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration> copies)
         where T : BirGraphValue
     {
-        var result = (T)source.DeepClone();
+        var result = ExecutableLocalBindings.Instantiate(source);
         var owned = new Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration>();
         var events = new List<BirClrEventBacking>();
         var properties = new List<BirPropertyDeclaration>();

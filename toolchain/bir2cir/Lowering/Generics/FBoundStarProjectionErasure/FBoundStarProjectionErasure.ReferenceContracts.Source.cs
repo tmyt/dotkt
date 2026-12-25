@@ -148,13 +148,13 @@ static partial class FBoundStarProjectionErasure
         var arguments = new List<IBirExpression>();
         foreach (var parameter in slot.Params.Value)
         {
-            var parameterName = "p" + arguments.Count;
-            parameters.Add(new BirParameter { Name = parameterName, Type = BirGraphValue.CopyType(parameter.Type.Value) });
-            arguments.Add(new BirLocal { Name = parameterName });
+            var supplied = new BirParameter { Name = "p" + arguments.Count, Type = BirGraphValue.CopyType(parameter.Type.Value) };
+            parameters.Add(supplied);
+            arguments.Add(new BirLocal { Binding = supplied.Binding });
         }
         var receiver = new BirCast {
             Type = BirGraphValue.CopyType(owner), _exactBridgeCast = true,
-            E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "$receiver" }),
+            E = OptionalField<IBirExpression>.Of(new BirLocal { Binding = parameters[0].Binding }),
         };
         var call = ClrMemberResolution.SelectedPhysicalInstanceCall(owner, slot, receiver, arguments.ToArray(),
             slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), BirGraphValue.CopyType(slot.Ret.Value)) with {

@@ -30,7 +30,7 @@ static partial class FBoundStarProjectionErasure
         }
         var frame = indices.Select(i => CapturedGenericInvocation.CloneParameter(full[i], ForSlot)).ToArray();
         var parameters = ctor.Params.OrEmpty().Skip(1).Select(p => {
-            var copy = (BirParameter)p.DeepClone();
+            var copy = ExecutableLocalBindings.Instantiate(p);
             copy.RewriteTypeFieldsInPlace(ForSlot);
             return copy;
         }).ToArray();
@@ -83,7 +83,7 @@ static partial class FBoundStarProjectionErasure
             var args = new List<IBirExpression>{new BirThis()};
             for (int i=0; i < parameters.Length; i++)
             {
-                IBirExpression arg = new BirLocal { Name = slot.Params.Value[i].Name, Sty = parameters[i] };
+                IBirExpression arg = new BirLocal { Binding = bridge.Params.Value[i].Binding, Sty = parameters[i] };
                 var destination = SubstituteDeclarationTypeArguments(signature[i+1], Array.Empty<TypeNode>(), types);
                 if (destination is TypeNode.ByRef && parameters[i] != destination)
                     throw new InvalidOperationException("Projected inner factory does not have the selected constructor reference slot");

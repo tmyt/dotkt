@@ -66,7 +66,7 @@ static partial class KotlinOverrideSlotBridge
             // The selected slot owns the emitted signature. Its custom modifiers
             // do not change the value (or managed-reference location) forwarded.
             var incoming = SignatureValueTypes.Of(parameters[index]);
-            IBirExpression argument = new BirLocal { Name = parameterName };
+            IBirExpression argument = new BirLocal { Binding = bridge.Binding };
             if (physical != null && !SignatureValueTypes.Of(physical).Equals(incoming))
             {
                 bridge.NullableGeneric = BirGraphValue.CopyType(physical);

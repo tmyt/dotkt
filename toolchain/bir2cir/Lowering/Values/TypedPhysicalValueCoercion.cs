@@ -47,7 +47,7 @@ static partial class TypedPhysicalValueCoercion
         index.Boxes?.Publish();
     }
 
-    internal static Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> ResultTypeOracle(
+    internal static Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> ResultTypeOracle(
         IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex platformTypes = null)
     {
         var index = new Index(roots, () => throw new InvalidOperationException("Type lookup cannot materialize Unit"))
@@ -59,8 +59,8 @@ static partial class TypedPhysicalValueCoercion
                 return construction.TypeArgs.OrEmpty() is { Length: > 0 } args
                     ? new TypeNode.Fqn(implementation.Name, args) : implementation;
             return ConstructedReferenceType(node, fields, locals)
-                ?? ExprType(node, new Scope(locals: locals as Dictionary<string, TypeNode>
-                    ?? new(locals, StringComparer.Ordinal)), index);
+                ?? ExprType(node, new Scope(locals: locals as Dictionary<BirLocalBinding, TypeNode>
+                    ?? new(locals)), index);
         };
     }
 
@@ -242,32 +242,33 @@ static partial class TypedPhysicalValueCoercion
 
     sealed class Scope
     {
-        internal readonly Dictionary<string, TypeNode> Locals;
+        internal readonly Dictionary<BirLocalBinding, TypeNode> Locals;
         internal readonly TypeNode Return, Owner;
         internal bool NativeArrayReturn, ProjectedCallable;
         internal TypeNode.Fn NativeCallbackReturn;
         internal BirTypeParameter[] OwnerFrame, MethodFrame;
-        internal HashSet<string> ManagedAddresses = new(StringComparer.Ordinal);
-        internal readonly Dictionary<string, TypeNode> TemporaryFields, TemporaryLocals;
-        internal Scope(TypeNode owner = null, TypeNode ret = null, Dictionary<string, TypeNode> locals = null,
-            Dictionary<string, TypeNode> temporaryFields = null, Dictionary<string, TypeNode> temporaryLocals = null)
+        internal HashSet<BirLocalBinding> ManagedAddresses = new();
+        internal readonly Dictionary<string, TypeNode> TemporaryFields;
+        internal readonly Dictionary<BirLocalBinding, TypeNode> TemporaryLocals;
+        internal Scope(TypeNode owner = null, TypeNode ret = null, Dictionary<BirLocalBinding, TypeNode> locals = null,
+            Dictionary<string, TypeNode> temporaryFields = null, Dictionary<BirLocalBinding, TypeNode> temporaryLocals = null)
         {
             Owner = owner; Return = ret;
-            Locals = locals ?? new(StringComparer.Ordinal);
+            Locals = locals ?? new();
             TemporaryFields = temporaryFields ?? new(StringComparer.Ordinal);
-            TemporaryLocals = temporaryLocals ?? new(StringComparer.Ordinal);
+            TemporaryLocals = temporaryLocals ?? new();
         }
-        internal Scope Copy() => new(Owner, Return, new(Locals, StringComparer.Ordinal), TemporaryFields, TemporaryLocals)
-            { NativeArrayReturn = NativeArrayReturn, NativeCallbackReturn = NativeCallbackReturn, ProjectedCallable = ProjectedCallable, OwnerFrame = OwnerFrame, MethodFrame = MethodFrame, ManagedAddresses = new(ManagedAddresses, StringComparer.Ordinal) };
+        internal Scope Copy() => new(Owner, Return, new(Locals), TemporaryFields, TemporaryLocals)
+            { NativeArrayReturn = NativeArrayReturn, NativeCallbackReturn = NativeCallbackReturn, ProjectedCallable = ProjectedCallable, OwnerFrame = OwnerFrame, MethodFrame = MethodFrame, ManagedAddresses = new(ManagedAddresses) };
         internal static Scope Frame(BirParameter[] parameters, IEnumerable<BirGraphValue> parts, TypeNode owner, TypeNode ret,
             BirTypeParameter[] owners = null, BirTypeParameter[] methods = null)
         {
             var scope = new Scope(owner, ret) { OwnerFrame = owners, MethodFrame = methods };
             foreach (var parameter in parameters)
-                if (parameter.Name.HasValue && parameter.Type.HasValue)
+                if (parameter.Binding.HasValue && parameter.Type.HasValue)
                 {
-                    scope.Locals[parameter.Name.Value] = SignatureValueTypes.Of(parameter.Type.Value);
-                    if (scope.Locals[parameter.Name.Value] is TypeNode.ByRef) scope.ManagedAddresses.Add(parameter.Name.Value);
+                    scope.Locals[parameter.Binding.Value] = SignatureValueTypes.Of(parameter.Type.Value);
+                    if (scope.Locals[parameter.Binding.Value] is TypeNode.ByRef) scope.ManagedAddresses.Add(parameter.Binding.Value);
                 }
             var all = parts.ToArray();
             bool changed;
@@ -301,7 +302,7 @@ static partial class TypedPhysicalValueCoercion
                 var prefix = constructor.PreStmts.OrEmpty().ToList();
                 AllocateNativeLocals(constructor.PreStmts.OrEmpty().Cast<BirGraphValue>()
                     .Concat((constructor.ThisArgs.OrDefault() ?? constructor.BaseArgs.OrEmpty()).Cast<BirGraphValue>())
-                    .Concat(constructor.Body.OrEmpty().Cast<BirGraphValue>()), constructor.Params.OrEmpty(), prefix, index.ArrayNames);
+                    .Concat(constructor.Body.OrEmpty().Cast<BirGraphValue>()), constructor.Params.OrEmpty(), prefix);
                 if (constructor.PreStmts.IsPresent || prefix.Count != 0) constructor.PreStmts = prefix.ToArray();
             }
             var scope = Scope.Frame(constructor.Params.OrEmpty(),
@@ -342,7 +343,7 @@ static partial class TypedPhysicalValueCoercion
                 if (!index.ReferenceBuild)
                 {
                     var body = method.Body.Value.ToList();
-                    AllocateNativeLocals(method.Body.Value.Cast<BirGraphValue>(), method.Params.OrEmpty(), body, index.ArrayNames);
+                    AllocateNativeLocals(method.Body.Value.Cast<BirGraphValue>(), method.Params.OrEmpty(), body);
                     method.Body = body.ToArray();
                 }
                 RewriteStatements(method.Body.Value, scope, index);
@@ -355,8 +356,8 @@ static partial class TypedPhysicalValueCoercion
         foreach (ref var statement in statements.AsSpan())
         {
             statement = (IBirStatement)Rewrite((BirGraphValue)statement, scope, index);
-            if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                scope.Locals[variable.Name.Value] = variable.Type.Value;
+            if (statement is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable)
+                scope.Locals[variable.Binding.Value] = variable.Type.Value;
         }
     }
     static void RewriteExpressions(IBirExpression[] expressions, Scope scope, Index index)
@@ -414,9 +415,9 @@ static partial class TypedPhysicalValueCoercion
         if (value is BirByRefOf { Inner.Value: BirLocal local }) value = local;
         if (value is not BirLocal)
         {
-            var name = index.ArrayNames.Next("$fixedAddress$");
-            statements.Add(new BirVariable { Name = name, Type = from, Init = Field(value) });
-            value = new BirLocal { Name = name };
+            var held = new BirVariable { Type = from, Init = Field(value) };
+            statements.Add(held);
+            value = new BirLocal { Binding = held.Binding };
         }
         statements.Add(new BirIf { Branches = new[] { new BirBranch { Cond = mismatch, Body = new IBirStatement[] { fail } } } });
         var view = index.ReferenceView(from.Of, to.Of, value);
@@ -596,49 +597,42 @@ static partial class TypedPhysicalValueCoercion
         => FunctionValueRepresentation.RuntimeViewCall(Cast(operand, Object), arity, bindExternal: !index.LocalFunctionRuntime);
 
     internal static void AllocateNativeLocals(IEnumerable<BirGraphValue> body, BirParameter[] parameters,
-        List<IBirStatement> prologue, BirTemporaryNames arrayNames = null,
-        bool genericParametersOnly = false)
-        => AllocateNativeLocals(body, parameters.Cast<BirGraphValue>().ToArray(), prologue, arrayNames, genericParametersOnly);
+        List<IBirStatement> prologue, bool genericParametersOnly = false)
+        => AllocateNativeLocals(body, parameters.Cast<BirGraphValue>().ToArray(), prologue, genericParametersOnly);
 
     // Named functions and suspend lambdas supply their actual declarations to
     // the same storage decision; a lambda parameter is not a fabricated method parameter.
     internal static void AllocateNativeLocals(IEnumerable<BirGraphValue> body, IReadOnlyList<BirGraphValue> parameters,
-        List<IBirStatement> prologue, BirTemporaryNames arrayNames = null,
-        bool genericParametersOnly = false)
+        List<IBirStatement> prologue, bool genericParametersOnly = false)
     {
         var required = new Dictionary<BirGraphValue, TypeNode>(ReferenceEqualityComparer.Instance);
-        var uses = new Dictionary<BirGraphValue, List<BirGraphValue>>(ReferenceEqualityComparer.Instance);
-        var parameterSet = new HashSet<BirGraphValue>(parameters, ReferenceEqualityComparer.Instance);
-        var names = parameters.Select(NativeParameterName).ToHashSet(StringComparer.Ordinal);
-        void Visit(BirGraphValue node, Dictionary<string, BirGraphValue> declarations)
+        var uses = new Dictionary<BirLocalBinding, List<BirGraphValue>>();
+        var declarations = new Dictionary<BirLocalBinding, BirGraphValue>();
+        var statements = body.ToArray();
+        foreach (var parameter in parameters) declarations.Add(NativeParameterBinding(parameter), parameter);
+        void Walk(BirGraphValue node, Action<BirGraphValue> visit)
         {
-            if (node == null || node is BirFunctionDeclaration or BirConstructor or BirClosureDefinition) return;
-            var usedName = node switch { BirLocal local => local.Name.OrDefault(), BirSetLocal set => set.Name.OrDefault(),
-                BirVariable storage => storage.Name.OrDefault(), BirFieldGet field => field.Name.OrDefault(),
-                BirSetField field => field.Name.OrDefault(), BirStaticFieldGet field => field.Name.OrDefault(),
-                BirStaticFieldSet field => field.Name.OrDefault(), BirFieldSetExpression field => field.Name.OrDefault(),
-                BirLateinitGet field => field.Name.OrDefault(), BirPropertyGet property => property.Name.OrDefault(),
-                BirPropertySet property => property.Name.OrDefault(), BirMemberReference member => member.Name.OrDefault(),
-                _ => null };
-            if (usedName != null)
-            {
-                names.Add(usedName);
-                if (node is BirLocal or BirSetLocal && declarations.TryGetValue(usedName, out var declared))
-                {
-                    if (!uses.TryGetValue(declared, out var references)) uses[declared] = references = new();
+            if (node is null or IBirExecutablePayload or BirDefaultCarrier or BirDefaultBody
+                or BirFunctionDeclaration or BirConstructor or BirClosureDefinition) return;
+            visit(node);
+            node.VisitCurrentFrameSlots(child => Walk(child.Value, visit));
+        }
+        foreach (var statement in statements)
+            Walk(statement, node => {
+                if (node is BirVariable { Binding.HasValue: true } variable) declarations.Add(variable.Binding.Value, variable);
+            });
+        foreach (var statement in statements)
+            Walk(statement, node => {
+                node.VisitLocalBindings((role, binding) => {
+                    if (role != BirLocalBindingRole.Use || !declarations.ContainsKey(binding)) return;
+                    if (!uses.TryGetValue(binding, out var references)) uses[binding] = references = new();
                     references.Add(node);
-                }
-            }
-            if (node is BirBlock or BirConditional or BirTry or BirForRange or BirForArray or BirForIn
-                || node is BirValueBlock block && !block.TransparentScope.OrDefault())
-                declarations = new(declarations, StringComparer.Ordinal);
-            var physicalCall = node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance
-                or BirGenericStatic or BirGenericInstance or BirNew or BirNewClr;
-            var arguments = physicalCall ? Arguments(node) : null;
-            var callParameters = arguments != null ? ParameterTypes(node) : null;
-            var boundCall = arguments != null && callParameters != null && callParameters.Length == arguments.Length;
-            node.VisitChildren(child => Visit(child, declarations));
-            if (boundCall)
+                });
+                var physicalCall = node is BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance
+                    or BirGenericStatic or BirGenericInstance or BirNew or BirNewClr;
+                var arguments = physicalCall ? Arguments(node) : null;
+                var callParameters = arguments != null ? ParameterTypes(node) : null;
+                if (arguments == null || callParameters == null || callParameters.Length != arguments.Length) return;
                 for (var i = 0; i < callParameters.Length; i++)
                 {
                     if (node.LocationOperandFacts.OrDefault()?.Contains(i) == true) continue;
@@ -648,41 +642,33 @@ static partial class TypedPhysicalValueCoercion
                     // Allocate that declaration, not a temporary copy of its loaded value.
                     while (location is BirByRefLoad { Ptr.Value: BirByRefOf annotated })
                         location = annotated.Inner.OrDefault();
-                    if (location is not BirLocal { Name.HasValue: true } local
-                        || !declarations.TryGetValue(local.Name.Value, out var declaration)
+                    if (location is not BirLocal { Binding.HasValue: true } local
+                        || !declarations.TryGetValue(local.Binding.Value, out var declaration)
                         || !PhysicalValueCoercion.NativeLocalEligible(genericParametersOnly,
-                            parameterSet.Contains(declaration), reference.Of)
+                            declaration is not BirVariable, reference.Of)
                         || SignatureValueTypes.Of(StorageType(declaration)) is TypeNode.ByRef) continue;
                     var element = SignatureValueTypes.Of(reference.Of);
                     if (DifferentNullableStorage(StorageType(declaration), element)) continue;
                     if (required.TryGetValue(declaration, out var previous) && previous != element)
-                        throw new InvalidOperationException($"bir2cir: local '{local.Name.Value}' is required by distinct CLR managed-reference element types");
+                        throw new InvalidOperationException("bir2cir: one local is required by distinct CLR managed-reference element types");
                     required[declaration] = element;
                 }
-            if (node is BirVariable { Name.HasValue: true } variable) declarations[variable.Name.Value] = variable;
-        }
-        var declarations = new Dictionary<string, BirGraphValue>(StringComparer.Ordinal);
-        foreach (var parameter in parameters)
-            if (NativeParameterName(parameter) is { } name) declarations[name] = parameter;
-        foreach (var statement in body.ToArray()) Visit(statement, declarations);
+            });
         var prefix = new List<IBirStatement>();
         foreach (var (declaration, type) in required)
         {
-            if (!parameterSet.Contains(declaration)) { ((BirVariable)declaration).Type = type; continue; }
+            if (declaration is BirVariable variable) { variable.Type = type; continue; }
             if (SignatureValueTypes.Of(StorageType(declaration)) == type) continue;
-            var ordinal = 0;
-            string name;
-            do { name = "$nativeArgument$" + ordinal++; } while (!names.Add(name));
-            foreach (var reference in uses.GetValueOrDefault(declaration) ?? [])
-                switch (reference)
-                {
-                    case BirLocal local: local.Name = name; local.Sty = type; break;
-                    case BirSetLocal set: set.Name = name; break;
-                }
-            prefix.Add(new BirVariable { Name = name, Type = type,
-                Init = new BirLocal { Name = NativeParameterName(declaration) } });
+            var incoming = NativeParameterBinding(declaration);
+            var temporary = new BirVariable { Type = type, Init = new BirLocal { Binding = incoming } };
+            foreach (var use in uses.GetValueOrDefault(incoming) ?? [])
+            {
+                use.RewriteLocalBindingsInPlace((role, binding) => role == BirLocalBindingRole.Use && binding == incoming
+                    ? temporary.Binding.Value : binding);
+                if (use is BirLocal local) local.Sty = type;
+            }
+            prefix.Add(temporary);
         }
-        foreach (var statement in prefix) arrayNames?.Reserve((BirGraphValue)statement);
         prologue.InsertRange(0, prefix);
     }
 
@@ -707,7 +693,7 @@ static partial class TypedPhysicalValueCoercion
         BirConstant Int(int value) => new() { Type = NativeIndex, Value = new BirLiteral.IntegerLiteral(value) };
         BirVariable Var(string hint, TypeNode type, IBirExpression value) => new() {
             Name = index.ArrayNames.Next(hint), Type = type, Init = Field(value) };
-        BirLocal Read(BirVariable slot) => new() { Name = slot.Name, Sty = slot.Type };
+        BirLocal Read(BirVariable slot) => new() { Binding = slot.Binding, Sty = slot.Type };
         BirCast Register(IBirExpression size) => witness != null ? AllocateWithWitness(witness, target, size, index) :
             Cast(ArrayRuntimeCall("registerProjectedArray", index.NativeVector,
             [index.NativeVector], new BirNewArraySized { Elem = target.Elem, Size = Field(size) }), target);
@@ -732,13 +718,12 @@ static partial class TypedPhysicalValueCoercion
         var size = Var("$arraySize$", NativeIndex, init.Size.Value);
         var fn = Var("$arrayInit$", fnType, init.Init.Value);
         var storage = Var("$arrayStorage$", target, Register(Read(size)));
-        var ordinal = index.ArrayNames.Next("$arrayIndex$");
-        BirLocal Position() => new() { Name = ordinal, Sty = NativeIndex };
+        var loop = new BirFor { From = Int(0), To = Read(size), Cmp = "<", Step = 1 };
+        BirLocal Position() => new() { Binding = loop.Binding, Sty = NativeIndex };
         var element = new BirDelegateInvoke { FuncType = fnType, InvokeRef = invoke, Recv = Read(fn),
             Args = new IBirExpression[] { Cast(Position(), parameter) } };
-        return new BirValueBlock { Type = target, Stmts = new IBirStatement[] { size, fn, storage, new BirFor {
-            Var = ordinal, From = Int(0), To = Read(size), Cmp = "<", Step = 1,
-            Body = new IBirStatement[] { Store(storage, Position(), element) } } }, Result = Read(storage) };
+        loop.Body = new IBirStatement[] { Store(storage, Position(), element) };
+        return new BirValueBlock { Type = target, Stmts = new IBirStatement[] { size, fn, storage, loop }, Result = Read(storage) };
     }
 
     static BirGraphValue PackLogicalSpread(BirSpreadConcat spread, Scope scope, Index index, IBirExpression witness = null)
@@ -747,7 +732,7 @@ static partial class TypedPhysicalValueCoercion
         var vector = new TypeNode.Array(spread.Elem.Value);
         var builder = new BirVariable { Name = index.ArrayNames.Next("$spread$"), Type = Object,
             Init = Field(ArrayRuntimeCall("newProjectedSpread", Object, [])) };
-        BirLocal Local() => new() { Name = builder.Name, Sty = Object };
+        BirLocal Local() => new() { Binding = builder.Binding, Sty = Object };
         var statements = new List<IBirStatement> { builder };
         foreach (var part in spread.Parts.OrEmpty())
             statements.Add(new BirExpressionStatement { Expr = ArrayRuntimeCall("appendProjectedSpread", Void,
@@ -760,9 +745,9 @@ static partial class TypedPhysicalValueCoercion
         return new BirValueBlock { Type = vector, Stmts = statements.ToArray(), Result = Field(Cast(packed, vector)) };
     }
 
-    static string NativeParameterName(BirGraphValue declaration) => declaration switch {
-        BirParameter parameter => parameter.Name.OrDefault(),
-        BirLambdaParameter parameter => parameter.Name.OrDefault(),
+    static BirLocalBinding NativeParameterBinding(BirGraphValue declaration) => declaration switch {
+        BirParameter parameter => parameter.Binding.Value,
+        BirLambdaParameter parameter => parameter.Binding.Value,
         _ => throw new InvalidOperationException("Native parameter storage requires an actual parameter declaration"),
     };
 
@@ -790,8 +775,8 @@ static partial class TypedPhysicalValueCoercion
         {
             var frame = Scope.Frame([], closure.Body.OrEmpty().Cast<BirGraphValue>(), scope.Owner, closure.Ret.OrDefault(), scope.OwnerFrame, scope.MethodFrame);
             foreach (var parameter in closure.Params.OrEmpty())
-                if (parameter.Name.HasValue && parameter.Type.HasValue)
-                    frame.Locals[parameter.Name.Value] = SignatureValueTypes.Of(parameter.Type.Value);
+                if (parameter.Binding.HasValue && parameter.Type.HasValue)
+                    frame.Locals[parameter.Binding.Value] = SignatureValueTypes.Of(parameter.Type.Value);
             RewriteStatements(closure.Body.OrEmpty(), frame, index);
             return closure;
         }
@@ -833,7 +818,7 @@ static partial class TypedPhysicalValueCoercion
             ManagedAddress(alias.Init.OrDefault(), scope, index) is { } exact)
         {
             alias.Type = exact;
-            scope.ManagedAddresses.Add(alias.Name.Value);
+            scope.ManagedAddresses.Add(alias.Binding.Value);
         }
 
         var allocated = node switch { BirNewArray literal => literal.Elem.OrDefault(), BirNewArrayInit init => init.Elem.OrDefault(),
@@ -925,7 +910,7 @@ static partial class TypedPhysicalValueCoercion
             variable._callEvalTemporary = default;
             if (!index.ReferenceBuild && variable.Type.OrDefault() is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" })
             {
-                var constructed = variable.Name.HasValue && scope.TemporaryLocals.TryGetValue(variable.Name.Value, out var known)
+                var constructed = variable.Binding.HasValue && scope.TemporaryLocals.TryGetValue(variable.Binding.Value, out var known)
                     ? known : ConstructedReferenceType(Graph(variable.Init.OrDefault()), scope.TemporaryFields, scope.TemporaryLocals);
                 if (constructed is TypeNode.Fqn) variable.Type = constructed;
             }
@@ -1105,7 +1090,7 @@ static partial class TypedPhysicalValueCoercion
         {
             var slot = new BirVariable { Name = index.ArrayNames.Next("$nativeOperand$"), Type = type, Init = Field(value) };
             statements.Add(slot);
-            return new BirLocal { Name = slot.Name, Sty = type };
+            return new BirLocal { Binding = slot.Binding, Sty = type };
         }
         BirLocal Address(IBirExpression value, TypeNode.ByRef pointer) =>
             Retain(value is BirByRefOf ? value : new BirByRefOf { Inner = Field(value) }, pointer);
@@ -1132,10 +1117,10 @@ static partial class TypedPhysicalValueCoercion
             IBirExpression saved;
             if (receiver is not BirThis && location && receiverType is TypeNode.Tv && call is BirConstrainedCall)
             {
-                var snapshot = index.ArrayNames.Next("$virtualReceiver$");
-                statements.Add(new BirVariable { Name = snapshot, Type = receiverType });
+                var snapshot = new BirVariable { Type = receiverType };
+                statements.Add(snapshot);
                 var address = PhysicalTypeKindTest.ReceiverAddress(receiverType, index.IsValueType(receiverType),
-                    new BirByRefOf { Inner = Field(receiver) }, Expression(Graph(receiver).DeepClone()), snapshot);
+                    new BirByRefOf { Inner = Field(receiver) }, Expression(Graph(receiver).DeepClone()), snapshot.Binding.Value);
                 saved = new BirByRefLoad { Ptr = Retain(address, new TypeNode.ByRef(receiverType)), Elem = receiverType };
             }
             else saved = receiver is BirThis || !publishesReceiver && DirectLoad(receiver, -1) ? receiver
@@ -1279,7 +1264,7 @@ static partial class TypedPhysicalValueCoercion
                 foreach (var clause in statement.Catches.OrEmpty())
                 {
                     var inner = scope.Copy();
-                    if (clause.Var.HasValue && clause.ExcType.HasValue) inner.Locals[clause.Var.Value] = clause.ExcType.Value;
+                    if (clause.Binding.HasValue && clause.ExcType.HasValue) inner.Locals[clause.Binding.Value] = clause.ExcType.Value;
                     RewriteStatements(clause.Body.OrEmpty(), inner, index);
                 }
                 RewriteStatements(statement.Finally.OrEmpty(), scope, index); return;
@@ -1289,13 +1274,13 @@ static partial class TypedPhysicalValueCoercion
             case BirFor loop:
                 if (loop.From.HasValue) loop.From = Expr(loop.From.Value);
                 if (loop.To.HasValue) loop.To = Expr(loop.To.Value);
-                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), new TypeNode.Fqn("System.Int32"), scope), index); return;
+                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Binding.OrDefault(), new TypeNode.Fqn("System.Int32"), scope), index); return;
             case BirForRange loop:
                 if (loop.Range.HasValue) loop.Range = Expr(loop.Range.Value);
-                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), new TypeNode.Fqn("System.Int32"), scope), index); return;
+                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Binding.OrDefault(), new TypeNode.Fqn("System.Int32"), scope), index); return;
             case BirForArray loop:
                 if (loop.Array.HasValue) loop.Array = Expr(loop.Array.Value);
-                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Var.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
+                RewriteStatements(loop.Body.OrEmpty(), LoopScope(loop.Binding.OrDefault(), loop.Elem.OrDefault(), scope), index); return;
             default:
                 // A CLR ref operand names a location, not the Kotlin value
                 // read from it. Consult the selected signature before walking
@@ -1326,16 +1311,16 @@ static partial class TypedPhysicalValueCoercion
         }
     }
 
-    static Scope LoopScope(string variable, TypeNode type, Scope scope)
+    static Scope LoopScope(BirLocalBinding variable, TypeNode type, Scope scope)
     {
         if (variable == null || type == null) return scope;
         var child = scope.Copy(); child.Locals[variable] = type; return child;
     }
 
     static TypeNode ConstructedReferenceType(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> fields,
-        IReadOnlyDictionary<string, TypeNode> locals) => node switch {
+        IReadOnlyDictionary<BirLocalBinding, TypeNode> locals) => node switch {
         BirValueBlock block => ConstructedReferenceType(Graph(block.Result.OrDefault()), fields, locals),
-        BirLocal { Name.HasValue: true } local when locals.TryGetValue(local.Name.Value, out var type) => type,
+        BirLocal { Binding.HasValue: true } local when locals.TryGetValue(local.Binding.Value, out var type) => type,
         BirFieldGet field when TemporaryFieldKey(field) is { } key && fields.TryGetValue(key, out var retained) => retained,
         _ => null,
     };
@@ -1346,7 +1331,7 @@ static partial class TypedPhysicalValueCoercion
         _ => null,
     };
 
-    static bool CollectTemporaryValues(BirGraphValue node, Dictionary<string, TypeNode> fields, Dictionary<string, TypeNode> locals)
+    static bool CollectTemporaryValues(BirGraphValue node, Dictionary<string, TypeNode> fields, Dictionary<BirLocalBinding, TypeNode> locals)
     {
         if (node == null || node is BirFunctionDeclaration or BirConstructor or BirClosureDefinition) return false;
         var changed = false;
@@ -1354,10 +1339,10 @@ static partial class TypedPhysicalValueCoercion
             && TemporaryFieldKey(field) is { } key && !fields.ContainsKey(key)
             && ConstructedReferenceType(Graph(field.Value.OrDefault()), fields, locals) is { } type)
         { fields[key] = type; changed = true; }
-        if (node is BirVariable { _callEvalTemporary.HasValue: true, Name.HasValue: true } variable && variable._callEvalTemporary.Value
-            && !locals.ContainsKey(variable.Name.Value)
+        if (node is BirVariable { _callEvalTemporary.HasValue: true, Binding.HasValue: true } variable && variable._callEvalTemporary.Value
+            && !locals.ContainsKey(variable.Binding.Value)
             && ConstructedReferenceType(Graph(variable.Init.OrDefault()), fields, locals) is { } localType)
-        { locals[variable.Name.Value] = localType; changed = true; }
+        { locals[variable.Binding.Value] = localType; changed = true; }
         node.VisitChildren(child => changed |= CollectTemporaryValues(child, fields, locals));
         return changed;
     }
@@ -1385,7 +1370,7 @@ static partial class TypedPhysicalValueCoercion
             // An object- or interface-typed slot can hold the same vector.
             // Inspect it dynamically but retain the value and its declared type.
             var slot = new BirVariable { Name = index.ArrayNames.Next("$nativeResult$"), Type = target, Init = converted };
-            var local = new BirLocal { Name = slot.Name, Sty = target };
+            var local = new BirLocal { Binding = slot.Binding, Sty = target };
             return Field(new BirValueBlock { Type = target, Stmts = new IBirStatement[] { slot, new BirExpressionStatement {
                 Expr = ArrayRuntimeCall("exposeProjectedValue", Void, [Object],
                     target is TypeNode.Tv ? Cast(local.DeepClone(), Object) : (BirLocal)local.DeepClone()) } }, Result = local });
@@ -1465,7 +1450,7 @@ static partial class TypedPhysicalValueCoercion
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirVariable value: value.Init = C(value.Init, value.Type.OrDefault()); break;
             case BirSetLocal value:
-                if (value.Name.HasValue && scope.Locals.TryGetValue(value.Name.Value, out var type)) value.Value = C(value.Value, type); break;
+                if (value.Binding.HasValue && scope.Locals.TryGetValue(value.Binding.Value, out var type)) value.Value = C(value.Value, type); break;
             case BirSetField value: value.Value = FieldWrite(value.Value); break;
             case BirFieldSetExpression value: value.Value = FieldWrite(value.Value); break;
             case BirStaticFieldSet value: value.Value = FieldWrite(value.Value); break;
@@ -1648,7 +1633,7 @@ static partial class TypedPhysicalValueCoercion
     static TypeNode ExprType(BirGraphValue node, Scope scope, Index index)
     {
         if (node == null) return null;
-        if (node is BirLocal { Name.HasValue: true } local && scope.Locals.TryGetValue(local.Name.Value, out var type)) return type;
+        if (node is BirLocal { Binding.HasValue: true } local && scope.Locals.TryGetValue(local.Binding.Value, out var type)) return type;
         if (node is BirThis) return scope.Owner;
         var calleeRet = node switch { BirCallStatic call => call.CalleeRet.OrDefault(),
             BirCallInstance call => call.CalleeRet.OrDefault(), BirConstrainedCall call => call.CalleeRet.OrDefault(), _ => null };
@@ -1673,7 +1658,7 @@ static partial class TypedPhysicalValueCoercion
         BirByRefOf a when a.Inner.OrDefault() is BirGraphValue call && Member(call)?.ReturnType.OrDefault() is TypeNode.ByRef
             => PhysicalResult(call, scope, index) as TypeNode.ByRef,
         BirValueBlock block => ManagedAddress(block.Result.OrDefault(), scope, index),
-        BirLocal l when scope.ManagedAddresses.Contains(l.Name.OrDefault()) => ExprType(l, scope, index) as TypeNode.ByRef,
+        BirLocal l when l.Binding.HasValue && scope.ManagedAddresses.Contains(l.Binding.Value) => ExprType(l, scope, index) as TypeNode.ByRef,
         _ => null,
     };
 

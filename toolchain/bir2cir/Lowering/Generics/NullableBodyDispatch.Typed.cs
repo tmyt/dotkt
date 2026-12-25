@@ -79,7 +79,7 @@ static partial class NullableBodyDispatch
                     ? chosen : currentFrame.Variable(variable, requested);
                 var call = new SelectedKotlinInstance(ownerType, target.DeclarationId.Value, target.Name.Value)
                     .Call(new BirThis(), target.Params.Value.Select(parameter => parameter.Type.Value).ToArray(),
-                        current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+                        current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
                         virtualDispatch: false) with { TypeArgs = arguments, DynRet = current.Ret };
                 if (suspend) call.SuspendCall = true;
                 return call;

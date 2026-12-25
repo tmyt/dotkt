@@ -43,10 +43,13 @@ static partial class CapturedValueReceiverInvocation
         };
         // Only constructed owner/call-site types move to the adapter's class
         // frame. The selected native MemberRef parameter/return signature does not.
-        var invocation = CapturedGenericInvocation.AdapterForward(forward, liftedReceiver, ClassFrame);
+        var adapterInvoke = Method(ClassFrame(liftedReceiver), false, []);
+        var invocation = CapturedGenericInvocation.AdapterForward(forward, liftedReceiver, ClassFrame,
+            adapterInvoke.Params.Value[0], adapterInvoke.Params.Value[1]);
         IBirStatement[] adapterBody = returnsVoid
             ? new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)invocation) } }
             : new IBirStatement[] { new BirReturn { Value = CapturedGenericInvocation.Cast(Object, (IBirExpression)invocation) } };
+        adapterInvoke.Body = adapterBody;
         var adapter = new BirClassDefinition {
             Name = adapterName, Kind = "class", Generated = true, Vis = "internal", NestedIn = lexicalOwner,
             TypeParams = fullFrame.Select(parameter => CapturedGenericInvocation.CloneParameter(parameter, ClassFrame)).ToArray(),
@@ -55,7 +58,7 @@ static partial class CapturedValueReceiverInvocation
             Fields = System.Array.Empty<BirFieldDeclaration>(), Attrs = System.Array.Empty<BirAttribute>(),
             Ctors = new[] { new BirConstructor { Vis = "public", Params = System.Array.Empty<BirParameter>(),
                 BaseArgs = OptionalField<IBirExpression[]>.Null, Body = System.Array.Empty<IBirStatement>() } },
-            Methods = new[] { Method(ClassFrame(liftedReceiver), false, adapterBody) },
+            Methods = new[] { adapterInvoke },
         };
         var factoryBody = new IBirStatement[] { new BirReturn { Value = new BirNew {
             Type = new TypeNode.Fqn(adapterName, Enumerable.Range(0, fullFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray()),
@@ -67,28 +70,28 @@ static partial class CapturedValueReceiverInvocation
 
     internal static IBirExpression Invoke(Plan plan, IBirExpression receiver, IBirExpression factory, string prefix, int valueArgumentIndex)
     {
-        var pointer = prefix + "$address";
-        var values = prefix + "$values";
-        var helper = prefix + "$helper";
         var statements = new List<IBirStatement>();
         var location = (IBirExpression)((BirGraphValue)receiver).DeepClone();
         if (!TypedCallEvalLowering.IsLvalueFormer(location))
         {
             // An ordinary expression, even a ref-returning call consumed as a
             // value, snapshots before argument effects. Only a real lvalue keeps storage.
-            var value = prefix + "$receiver";
-            statements.Add(Variable(value, plan.Receiver, location));
+            var value = Variable(prefix + "$receiver", plan.Receiver, location);
+            statements.Add(value);
             location = Local(value);
         }
-        statements.Add(Variable(pointer, new TypeNode.ByRef(plan.Receiver), new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(location) }));
+        var pointer = Variable(prefix + "$address", new TypeNode.ByRef(plan.Receiver), new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(location) });
+        statements.Add(pointer);
         var factoryArguments = factory switch {
             BirNativeStatic call => call.Args.Value, BirCallStatic call => call.Args.Value,
             _ => throw new InvalidOperationException("Captured receiver factory is not the selected runtime helper"),
         };
         var valueArray = (IBirExpression)((BirGraphValue)factoryArguments[valueArgumentIndex]).DeepClone();
+        var values = Variable(prefix + "$values", Values, valueArray);
         factoryArguments[valueArgumentIndex] = Local(values);
-        statements.Add(Variable(values, Values, valueArray));
-        statements.Add(Variable(helper, plan.CallerContract, CapturedGenericInvocation.Cast(plan.CallerContract, factory)));
+        statements.Add(values);
+        var helper = Variable(prefix + "$helper", plan.CallerContract, CapturedGenericInvocation.Cast(plan.CallerContract, factory));
+        statements.Add(helper);
         return new BirValueBlock {
             Type = plan.Return, Stmts = statements.ToArray(),
             Result = ClrMemberResolution.SelectedPhysicalInstanceCall(plan.CallerContract, plan.ContractInvoke,
@@ -100,5 +103,5 @@ static partial class CapturedValueReceiverInvocation
     static BirVariable Variable(string name, TypeNode type, IBirExpression init) => new() {
         Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(init),
     };
-    static BirLocal Local(string name) => new() { Name = name };
+    static BirLocal Local(BirVariable variable) => new() { Binding = variable.Binding };
 }

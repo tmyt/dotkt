@@ -62,7 +62,7 @@ static partial class ExistentialCaptureAlignment
             returnPosition: false);
         TypeNode Current(CaptureUse use)
         {
-            var current = PhysicalType(use.Expression, new Dictionary<string, TypeNode>());
+            var current = PhysicalType(use.Expression, new Dictionary<BirLocalBinding, TypeNode>());
             return IsObject(current) || current is TypeNode.Fqn named && TrySemanticOwner(named, semanticByPhysical, refs, out _)
                 ? current : use.InitialType;
         }
@@ -93,7 +93,7 @@ static partial class ExistentialCaptureAlignment
             if (!raw && (!TrySemanticOwner(carrier, semanticByPhysical, refs, out semanticOwner)
                 || fieldType is not TypeNode.Fqn { Args.Length: > 0 } logical || logical.Name != semanticOwner)) continue;
             if (closure.Ctors.OrEmpty() is not [var constructor] || position >= constructor.Params.OrEmpty().Length
-                || constructor.Params.Value[position] is not { } parameter || parameter.Name.OrDefault() != fieldName)
+                || constructor.Params.Value[position] is not { } parameter)
                 throw new InvalidOperationException($"bir2cir: generated closure '{closureName}' capture '{fieldName}' has no exact constructor slot");
             field.Type = carrier;
             parameter.Type = carrier;
@@ -127,20 +127,20 @@ static partial class ExistentialCaptureAlignment
         var body = declaration switch { BirFunctionDeclaration method => method.Body.OrDefault(),
             BirConstructor constructor => constructor.Body.OrDefault(), _ => null };
         if (body == null) return;
-        var vars = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        declaration.VisitSourceParameters((name, type) => vars[name] = type);
+        var vars = new Dictionary<BirLocalBinding, TypeNode>();
+        declaration.VisitSourceParameterBindings((binding, type) => vars[binding] = type);
         VisitSequence(body, vars, enclosing, uses, semanticByPhysical, refs, prepareSuspend);
     }
 
-    static void VisitSequence(IEnumerable<IBirStatement> statements, IReadOnlyDictionary<string, TypeNode> vars, string enclosing,
+    static void VisitSequence(IEnumerable<IBirStatement> statements, IReadOnlyDictionary<BirLocalBinding, TypeNode> vars, string enclosing,
         Dictionary<(string Closure, int Position), List<CaptureUse>> uses,
         IReadOnlyDictionary<string, string> semanticByPhysical, ReferenceMetadataIndex refs, Action<BirNewSuspendLambda> prepareSuspend)
     {
-        var block = new Dictionary<string, TypeNode>(vars, StringComparer.Ordinal);
+        var block = new Dictionary<BirLocalBinding, TypeNode>(vars);
         foreach (var statement in statements) Visit((BirGraphValue)statement, block, enclosing, uses, semanticByPhysical, refs, prepareSuspend);
     }
 
-    static void Visit(BirGraphValue node, Dictionary<string, TypeNode> vars, string enclosing,
+    static void Visit(BirGraphValue node, Dictionary<BirLocalBinding, TypeNode> vars, string enclosing,
         Dictionary<(string Closure, int Position), List<CaptureUse>> uses,
         IReadOnlyDictionary<string, string> semanticByPhysical, ReferenceMetadataIndex refs, Action<BirNewSuspendLambda> prepareSuspend)
     {
@@ -148,7 +148,7 @@ static partial class ExistentialCaptureAlignment
         if (node is BirVariable variable)
         {
             if (variable.Init.HasValue) Visit((BirGraphValue)variable.Init.Value, vars, enclosing, uses, semanticByPhysical, refs, prepareSuspend);
-            if (variable.Name.HasValue && variable.Type.HasValue) vars[variable.Name.Value] = variable.Type.Value;
+            if (variable.Binding.HasValue && variable.Type.HasValue) vars[variable.Binding.Value] = variable.Type.Value;
             return;
         }
         if (node is BirNewSuspendLambda suspend)
@@ -182,17 +182,16 @@ static partial class ExistentialCaptureAlignment
         });
     }
 
-    static void AlignSuspendCaptures(BirNewSuspendLambda node, IReadOnlyDictionary<string, TypeNode> outerVars, string enclosing,
+    static void AlignSuspendCaptures(BirNewSuspendLambda node, IReadOnlyDictionary<BirLocalBinding, TypeNode> outerVars, string enclosing,
         Dictionary<(string Closure, int Position), List<CaptureUse>> uses,
         IReadOnlyDictionary<string, string> semanticByPhysical, ReferenceMetadataIndex refs, Action<BirNewSuspendLambda> prepareSuspend)
     {
-        var nested = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+        var nested = new Dictionary<BirLocalBinding, TypeNode>();
         var rawChanged = false;
         for (var position = 0; position < node.Captures.OrEmpty().Length; position++)
         {
             var capture = node.Captures.Value[position];
-            if (!capture.Name.HasValue || !capture.Type.HasValue) continue;
-            var name = capture.Name.Value;
+            if (!capture.Type.HasValue) continue;
             var declared = capture.Type.Value;
             var value = (BirGraphValue)node.CapValues.Value[position];
             var physical = PhysicalType(value, outerVars);
@@ -211,22 +210,22 @@ static partial class ExistentialCaptureAlignment
                 capture.Type = declared = carrier;
                 RetypeCaptureBoundary(value, semanticOwner, carrier);
             }
-            nested[name] = declared;
+            if (capture.Binding.HasValue) nested[capture.Binding.Value] = declared;
         }
         if (rawChanged) prepareSuspend(node);
         foreach (var parameter in node.Params.OrEmpty())
-            if (parameter.Name.HasValue && parameter.Type.HasValue) nested[parameter.Name.Value] = parameter.Type.Value;
+            if (parameter.Binding.HasValue && parameter.Type.HasValue) nested[parameter.Binding.Value] = parameter.Type.Value;
         if (node.Body.HasValue) VisitSequence(node.Body.Value, nested, enclosing, uses, semanticByPhysical, refs, prepareSuspend);
     }
 
-    static TypeNode PhysicalType(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> vars)
+    static TypeNode PhysicalType(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> vars)
     {
-        if (node is BirLocal local && local.Name.HasValue && vars.TryGetValue(local.Name.Value, out var type)) return type;
+        if (node is BirLocal local && local.Binding.HasValue && vars.TryGetValue(local.Binding.Value, out var type)) return type;
         if (node is BirValueBlock block)
         {
-            var nested = new Dictionary<string, TypeNode>(vars, StringComparer.Ordinal);
+            var nested = new Dictionary<BirLocalBinding, TypeNode>(vars);
             foreach (var statement in block.Stmts.OrEmpty())
-                if (statement is BirVariable variable && variable.Name.HasValue && variable.Type.HasValue) nested[variable.Name.Value] = variable.Type.Value;
+                if (statement is BirVariable variable && variable.Binding.HasValue && variable.Type.HasValue) nested[variable.Binding.Value] = variable.Type.Value;
             return PhysicalType(block.Result.OrDefault() as BirGraphValue, nested);
         }
         if (node is BirConditional conditional)

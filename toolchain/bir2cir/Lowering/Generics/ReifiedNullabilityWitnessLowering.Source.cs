@@ -95,8 +95,9 @@ static partial class ReifiedNullabilityWitnessLowering
                 foreach (var index in indices)
                 {
                     var name = SourceWitnessName(index, used);
-                    parameters.Add(new() { Name = name, Type = BirGraphValue.CopyType(WitnessType()) });
-                    var value = new BirLocal { Name = name };
+                    var witness = new BirParameter { Name = name, Type = BirGraphValue.CopyType(WitnessType()) };
+                    parameters.Add(witness);
+                    var value = new BirLocal { Binding = witness.Binding };
                     if (frame == null) witnesses[index] = value;
                     else for (var physical = 0; physical < frame.PhysicalArity; physical++)
                     {

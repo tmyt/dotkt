@@ -62,7 +62,7 @@ static partial class NullableTvErasureCallRealign
         var erased = new TypeNode.Fqn("object");
         var variable = new TypeNode.Tv("method", 0);
         var nullable = new TypeNode.Nullable(integer);
-        var value = new BirLocal { Name = "value", Sty = integer };
+        var value = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
         bool IsValue(TypeNode.Fqn type) => type.Name is "kotlin.Int" or "Value";
         IBirExpression Coerce(TypeNode source, TypeNode target, IBirExpression operand = null)
             => CoerceForFixedSlot(operand ?? value, source, target, IsValue, refs: null);
@@ -72,8 +72,9 @@ static partial class NullableTvErasureCallRealign
         }
 
         Require(Coerce(new TypeNode.Oblivious(integer), nullable) is BirNullableWrap {
-                Elem.Value: var wrapType, E.Value: BirLocal { Name.Value: "value" } wrapped,
-            } && wrapType == integer && !ReferenceEquals(wrapped, value), "nullable construction/operand ownership");
+                Elem.Value: var wrapType, E.Value: BirLocal wrapped,
+            } && wrapType == integer && wrapped.Binding.Value == value.Binding.Value && !ReferenceEquals(wrapped, value),
+            "nullable construction/operand ownership");
         Require(Coerce(nullable, new TypeNode.Oblivious(integer)) is BirNullableValue {
                 Elem.Value: var unwrapType,
             } && unwrapType == integer, "nullable extraction");

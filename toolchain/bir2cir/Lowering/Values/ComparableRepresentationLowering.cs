@@ -115,7 +115,9 @@ static class ComparableRepresentationLowering
         var enumFace = enumSlot.Owner;
         var generic = ClrMemberResolution.CoreOwner(references, "System.IComparable`1", new[] { Parameter });
         var nativeEnum = ClrMemberResolution.CoreOwner(references, "System.Enum");
-        BirLocal Read(string local) => new() { Name = local };
+        var receiver = new BirParameter { Name = "receiver", Type = Object };
+        var other = new BirParameter { Name = "other", Type = Parameter };
+        BirLocal Read(BirParameter parameter) => new() { Binding = parameter.Binding };
         BirCast Convert(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
         BirIsInstance Is(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
         BirConditional Choose(IBirExpression condition, IBirExpression yes, IBirExpression no) => new() {
@@ -123,17 +125,17 @@ static class ComparableRepresentationLowering
             Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no),
         };
         BirNativeInstance Compare(TypeNode owner, TypeNode argument) => new() {
-            Type = owner, Method = "CompareTo", Recv = Convert(owner, Read("receiver")),
+            Type = owner, Method = "CompareTo", Recv = Convert(owner, Read(receiver)),
             NativeMethodKey = ClrMemberResolution.AuthoredMethodKey(references, owner, "CompareTo",
                 instance: true, methodArity: 0, new[] { argument }),
-            ArgTypes = new[] { argument }, Args = new IBirExpression[] { Convert(argument, Read("other")) }, Ret = Result,
+            ArgTypes = new[] { argument }, Args = new IBirExpression[] { Convert(argument, Read(other)) }, Ret = Result,
         };
         BirCallStatic CompareNativeEnum() => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt",
             "kotlinEnumCompareTo", NativeEnumComparison, NativeResult, [NativeObject, NativeObject],
-            Convert(Object, Read("receiver")), Convert(Object, Read("other")));
+            Convert(Object, Read(receiver)), Convert(Object, Read(other)));
         BirCallStatic CompareErased() => LocalRuntimeStaticCalls.KotlinCall("kotlin.comparisons.ComparisonsKt",
             "clrErasedCompareTo", ErasedComparison, NativeResult, [NativeObject, NativeObject],
-            Convert(Object, Read("receiver")), Convert(new TypeNode.Nullable(Object), Read("other")));
+            Convert(Object, Read(receiver)), Convert(new TypeNode.Nullable(Object), Read(other)));
         BirCallStatic CompareStrings(IBirExpression left, IBirExpression right)
         {
             var text = new TypeNode.Fqn("kotlin.String");
@@ -145,20 +147,20 @@ static class ComparableRepresentationLowering
             IBirExpression otherwise)
         {
             var operand = new TypeNode.Fqn(type);
-            var comparison = compare(Convert(operand, Read("receiver")), Convert(operand, Convert(Object, Read("other"))));
+            var comparison = compare(Convert(operand, Read(receiver)), Convert(operand, Convert(Object, Read(other))));
             return Choose(new BirConditional {
                     Type = new TypeNode.Fqn("kotlin.Boolean"),
-                    Cond = Is(operand, Read("receiver")),
-                    Then = Is(operand, Convert(Object, Read("other"))),
+                    Cond = Is(operand, Read(receiver)),
+                    Then = Is(operand, Convert(Object, Read(other))),
                     Else = new BirConstant {
                         Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(false),
                     },
                 }, comparison with { Ret = Result, Sty = Result }, otherwise);
         }
-        var dispatch = Choose(Is(enumFace, Read("receiver")),
-            enumSlot.Call(Convert(enumFace, Read("receiver")), [Object], [Convert(Object, Read("other"))], Result),
-            Choose(Is(generic, Read("receiver")), Compare(generic, Parameter),
-            Choose(Is(nativeEnum, Read("receiver")), CompareNativeEnum(), CompareErased())));
+        var dispatch = Choose(Is(enumFace, Read(receiver)),
+            enumSlot.Call(Convert(enumFace, Read(receiver)), [Object], [Convert(Object, Read(other))], Result),
+            Choose(Is(generic, Read(receiver)), Compare(generic, Parameter),
+            Choose(Is(nativeEnum, Read(receiver)), CompareNativeEnum(), CompareErased())));
         // Both native comparison slots disagree with Kotlin for floating-point and
         // string pairs. Keep authored implementations and invalid arguments on the
         // existing dispatch paths by testing both operands.
@@ -170,7 +172,7 @@ static class ComparableRepresentationLowering
                 Attr = new TypeNode.Fqn("System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
                 Args = Array.Empty<IBirAttributeValue>(),
             } },
-            Params = new[] { new BirParameter { Name = "receiver", Type = Object }, new BirParameter { Name = "other", Type = Parameter } },
+            Params = new[] { receiver, other },
             Body = new IBirStatement[] { new BirReturn {
                 Value = KotlinComparison("kotlin.Double", (a, b) => FaithfulHints.FloatCall("clrDoubleCompare", a, b),
                     KotlinComparison("kotlin.Float", (a, b) => FaithfulHints.FloatCall("clrFloatCompare", a, b),

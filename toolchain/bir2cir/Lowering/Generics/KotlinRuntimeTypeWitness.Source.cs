@@ -15,17 +15,15 @@ static partial class KotlinRuntimeTypeWitness
             TypeNode.Array { Elem: TypeNode.Array nested } => CheckArray(nested, reified),
             _ => false,
         };
-        var names = ClassifierNames(root);
-        var next = 0;
         RewriteClassifierOperations(root, operation => {
             var target = operation.Type.OrDefault();
             while (target is TypeNode.Nullable or TypeNode.Oblivious)
                 target = target is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)target).Of;
             if (!operation.Classifier.HasValue && !CheckArray(target, operation.IsTest || operation.Reified.OrDefault()))
                 return operation.Node;
-            string name;
-            do name = "dotkt$runtimeClassifier$value$" + next++; while (!names.Add(name));
-            BirLocal Local() => new() { Name = name, Sty = BirGraphValue.CopyType(NullableAny) };
+            var input = new BirVariable { Type = NullableAny,
+                Init = operation.Operand.HasValue ? OptionalField<IBirExpression>.Of(CopyExpression(operation.Operand.Value)) : OptionalField<IBirExpression>.Null };
+            BirLocal Local() => new() { Binding = input.Binding, Sty = BirGraphValue.CopyType(NullableAny) };
             BirNativeInstance NativeCall(string owner, string method, IBirExpression receiver,
                 string[] parameters, params IBirExpression[] arguments)
                 => ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters, owner, false)
@@ -66,8 +64,7 @@ static partial class KotlinRuntimeTypeWitness
             var matches = dynamicTarget ? RuntimeMatches() : Choose(
                 new BirIsInstance { Type = refs.ArrayStorageType, E = Local() },
                 ComponentsAgree(new BirClassReference { Type = BirGraphValue.CopyType(target), KotlinClassifierRef = true }), BoolValue(true), Boolean);
-            var statements = new List<IBirStatement> { new BirVariable { Name = name, Type = NullableAny,
-                Init = operation.Operand.HasValue ? OptionalField<IBirExpression>.Of(CopyExpression(operation.Operand.Value)) : OptionalField<IBirExpression>.Null } };
+            var statements = new List<IBirStatement> { input };
             var physical = operation.CopyWithOperand(Local());
             IBirExpression result;
             if (operation.IsCast)

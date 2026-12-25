@@ -10,9 +10,9 @@ static partial class CapturedGenericInvocation
         readonly Dictionary<string, ContainerBinding> definitions;
         readonly Dictionary<string, string> metadataNames = new(StringComparer.Ordinal);
         readonly bool flattenMissingOwners;
-        readonly Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> physicalType;
+        readonly Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> physicalType;
         internal bool HasDeferredFixedCalls { get; private set; }
-        readonly Dictionary<BirGraphValue, (CallableWitnessScope Owner, CallableWitnessScope Method, IReadOnlyDictionary<string,TypeNode> Locations)> resultScopes =
+        readonly Dictionary<BirGraphValue, (CallableWitnessScope Owner, CallableWitnessScope Method, IReadOnlyDictionary<BirLocalBinding, TypeNode> Locations)> resultScopes =
             new(ReferenceEqualityComparer.Instance);
         readonly Func<TypeNode, TypeNode.Fqn> captureConstruction;
         readonly ExternalGenericConstraintValidation.Prepared constraintValidation;
@@ -21,7 +21,7 @@ static partial class CapturedGenericInvocation
 
         internal PreparedInvocation(Dictionary<MethodDefinitionIdentity, MethodBinding> declarations,
             Dictionary<string, ContainerBinding> definitions, bool flatten,
-            Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> physicalType, Func<TypeNode, TypeNode.Fqn> captureConstruction,
+            Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> physicalType, Func<TypeNode, TypeNode.Fqn> captureConstruction,
             ExternalGenericConstraintValidation.Prepared constraintValidation, Lazy<Dictionary<string, SupertypeGraph.Def>> classGraph,
             Func<BirStaticFieldGet> unitValue)
         { this.declarations = declarations; this.definitions = definitions; flattenMissingOwners = flatten; this.physicalType = physicalType;
@@ -43,7 +43,7 @@ static partial class CapturedGenericInvocation
             }
 
             void Walk(BirGraphSlot slot, BirTypeParameter[] ownerFrame, BirTypeParameter[] methodFrame,
-                string lexicalOwner, Dictionary<string, TypeNode> incoming, TypeNode lexicalReturn = null, bool resultFrame = false)
+                string lexicalOwner, Dictionary<BirLocalBinding, TypeNode> incoming, TypeNode lexicalReturn = null, bool resultFrame = false)
             {
                 var node = slot.Value;
                 if (node == null || node is IBirExecutablePayload) return;
@@ -68,9 +68,9 @@ static partial class CapturedGenericInvocation
                 };
                 if (parameters.Length != 0)
                 {
-                    scope = new(scope, StringComparer.Ordinal);
+                    scope = new(scope);
                     foreach (var parameter in parameters)
-                        if (parameter.Name.HasValue && parameter.Type.HasValue) scope[parameter.Name.Value] = parameter.Type.Value;
+                        if (parameter.Binding.HasValue && parameter.Type.HasValue) scope[parameter.Binding.Value] = parameter.Type.Value;
                 }
                 if (!resultFrame && node is (BirFunctionDeclaration or BirConstructor or BirBlock or BirBranch or BirValueBlock or BirCatch or BirTry or BirFor or BirForArray or
                     BirForRange or BirWhile))
@@ -146,7 +146,7 @@ static partial class CapturedGenericInvocation
                 }
                 if (node is BirValueBlock block)
                 {
-                    var inner = new Dictionary<string, TypeNode>(scope, StringComparer.Ordinal);
+                    var inner = new Dictionary<BirLocalBinding, TypeNode>(scope);
                     var statements = block.Stmts.OrEmpty();
                     for (var index = 0; index < statements.Length; index++)
                     {
@@ -165,14 +165,14 @@ static partial class CapturedGenericInvocation
                     // Each original owning vector has its own sequential scope.
                     var children = new List<(string Field, BirGraphSlot Slot)>();
                     node.VisitOwnChildSlots((field, _, child) => children.Add((field, child)));
-                    var scopes = new Dictionary<string, Dictionary<string, TypeNode>>(StringComparer.Ordinal);
+                    var scopes = new Dictionary<string, Dictionary<BirLocalBinding, TypeNode>>(StringComparer.Ordinal);
                     foreach (var (field, child) in children)
                     {
                         // The rest of this body belongs to the lexical continuation.
                         // Its captures must open there, in the extended method frame.
                         if (live?.Replacement != null && field == "body") continue;
                         if (!scopes.TryGetValue(field, out var inner)) scopes[field] = inner = field == "body" ?
-                            BodyScope(node, scope) : new(scope, StringComparer.Ordinal);
+                            BodyScope(node, scope) : new(scope);
                         Walk(child, ownerFrame, methodFrame, lexicalOwner, inner, lexicalReturn);
                         Declare(child.Value, inner);
                     }
@@ -314,7 +314,7 @@ static partial class CapturedGenericInvocation
             HashSet<string> emitted, List<IBirTypeDeclaration> generated, bool deferUntilOwnerShapesFixed = false,
             CallableWitnessScope classScope = default, CallableWitnessScope methodScope = default,
             Func<string,string> allocate = null, IBirTypeDeclaration lexicalDefinition = null, LiveResultUse resultUse = null,
-            bool projectingBody = false, IReadOnlyDictionary<string, TypeNode> locations = null, bool splitDependency = false,
+            bool projectingBody = false, IReadOnlyDictionary<BirLocalBinding, TypeNode> locations = null, bool splitDependency = false,
             BirFunctionDeclaration physicalTarget = null)
         {
             var occurrence = call.Node;
@@ -406,16 +406,17 @@ static partial class CapturedGenericInvocation
             string name;
             do { name = "dotkt$capturedSuper$" + _next++; }
             while (definition.Methods.OrEmpty().Any(method => method.Name.OrDefault() == name));
-            var forward = call.Instance ? call.SuperForward(parameters, result, frame.Length, local)
-                : call.Forward(target, frame.Length, parameters, result, local);
+            var method = Method(name, frame, parameters, result, [], isStatic: !call.Instance,
+                visibility: adapterAccess ? "internal" : "private");
+            var forward = call.Instance ? call.SuperForward(method.Params.Value, result, frame.Length, local)
+                : call.Forward(target, frame.Length, parameters, result, local, method.Params.Value);
             if (call.Instance && !local)
             {
                 new Invocation(forward).Member.DeclaringType = target;
                 if (forward is BirGenericInstance instance) instance.Type = target;
                 if (forward is BirCallInstance virtualCall) virtualCall.Target = virtualCall.Target.WithOwnerType(target);
             }
-            var method = Method(name, frame, parameters, result,
-                Body(forward, IsVoid(result), objectResult: false), isStatic: !call.Instance, visibility: adapterAccess ? "internal" : "private");
+            method.Body = Body(forward, IsVoid(result), objectResult: false);
             definition.Methods = definition.Methods.OrEmpty().Append(method).ToArray();
             return method;
         }
@@ -437,16 +438,16 @@ static partial class CapturedGenericInvocation
                 .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray()), ownerFrame, thunk);
         }
 
-        static void Declare(BirGraphValue node, Dictionary<string, TypeNode> scope)
-        { if (node is BirVariable { Name.HasValue: true, Type.HasValue: true } variable) scope[variable.Name.Value] = variable.Type.Value; }
+        static void Declare(BirGraphValue node, Dictionary<BirLocalBinding, TypeNode> scope)
+        { if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable) scope[variable.Binding.Value] = variable.Type.Value; }
 
-        static Dictionary<string, TypeNode> BodyScope(BirGraphValue owner, Dictionary<string, TypeNode> outer)
+        static Dictionary<BirLocalBinding, TypeNode> BodyScope(BirGraphValue owner, Dictionary<BirLocalBinding, TypeNode> outer)
         {
-            var inner = new Dictionary<string, TypeNode>(outer, StringComparer.Ordinal);
+            var inner = new Dictionary<BirLocalBinding, TypeNode>(outer);
             var (id, type) = owner switch {
-                BirCatch c => (c.Var.OrDefault(), c.ExcType.OrDefault()),
-                BirForArray f => (f.Var.OrDefault(), f.Elem.OrDefault()),
-                BirFor f => (f.Var.OrDefault(), Int), BirForRange f => (f.Var.OrDefault(), Int),
+                BirCatch c => (c.Binding.OrDefault(), c.ExcType.OrDefault()),
+                BirForArray f => (f.Binding.OrDefault(), f.Elem.OrDefault()),
+                BirFor f => (f.Binding.OrDefault(), Int), BirForRange f => (f.Binding.OrDefault(), Int),
                 _ => (null, null),
             };
             if (id != null && type != null) inner[id] = type;
@@ -503,7 +504,7 @@ static partial class CapturedGenericInvocation
 
         BirGraphValue Expand(Invocation call, CaptureFacts capture, TypeNode result,
             BirTypeParameter[] ownerFrame, BirTypeParameter[] methodFrame, string lexicalOwner,
-            Dictionary<string, TypeNode> scope, ReferenceMetadataIndex refs, HashSet<string> emitted, List<IBirTypeDeclaration> generated)
+            Dictionary<BirLocalBinding, TypeNode> scope, ReferenceMetadataIndex refs, HashSet<string> emitted, List<IBirTypeDeclaration> generated)
         {
             var captureIndices = capture.Arguments.Value.Select(value => value.Argument.Value).ToArray();
             var arguments = call.Arguments.Value;
@@ -651,7 +652,8 @@ static partial class CapturedGenericInvocation
                 if (receiverType == null) throw new InvalidOperationException("Captured invocation has no physical receiver type");
                 parameterTypes.Insert(0, LiftCaller(receiverType));
             }
-            var forwardCall = call.Forward(liftedOwner, arity, declarationParameters, CloseDeclaration(declaredReturn), local);
+            var formals = Parameters(parameterTypes);
+            var forwardCall = call.Forward(liftedOwner, arity, declarationParameters, CloseDeclaration(declaredReturn), local, formals);
             // These slots now bind to the actual CLR container's element,
             // not the erased Kotlin star at the original call site.
             ForgetReopenedMaterial(forwardCall, closedSlots.Contains);
@@ -664,10 +666,11 @@ static partial class CapturedGenericInvocation
             // Receiver-plan Invoke is a frame-closing factory; the live managed
             // address travels separately and must never enter object[].
             if (receiverPlan != null)
-            { parameterTypes[0] = Object; body = receiverPlan.FactoryBody; generated.Add(receiverPlan.Contract); generated.Add(receiverPlan.Adapter); }
+            { formals[0].Type = Object; body = receiverPlan.FactoryBody; generated.Add(receiverPlan.Contract); generated.Add(receiverPlan.Adapter); }
             // Nesting retains caller access, not an additional TypeDef frame.
-            var invokeMethod = Method("Invoke", fullFrame, parameterTypes.ToArray(),
-                returnsVoid && receiverPlan == null ? new TypeNode.Fqn("void") : Object, body, true, "public");
+            var invokeMethod = Method("Invoke", fullFrame, [], returnsVoid && receiverPlan == null ? new TypeNode.Fqn("void") : Object,
+                body, true, "public");
+            invokeMethod.Params = formals;
             // ldtoken selects this definition, but does not promise that a
             // reflective invocation stub will be compiled for it. Root exactly
             // this generated generic entry, independent of the caller's name.
@@ -753,7 +756,9 @@ static partial class CapturedGenericInvocation
     static BirFunctionDeclaration Method(string name, BirTypeParameter[] frame, TypeNode[] parameters, TypeNode result,
         IBirStatement[] body, bool isStatic, string visibility) => new() {
         Name = name, Vis = visibility, Static = isStatic, Override = false, Virtual = false, Abstract = false,
-        TypeParams = frame, Ret = result, Params = parameters.Select((type, index) => new BirParameter { Name = "p" + index, Type = type }).ToArray(),
+        TypeParams = frame, Ret = result, Params = Parameters(parameters),
         Attrs = Array.Empty<BirAttribute>(), Body = body,
     };
+    static BirParameter[] Parameters(IEnumerable<TypeNode> types)
+        => types.Select((type, index) => new BirParameter { Name = "p" + index, Type = type }).ToArray();
 }

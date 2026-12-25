@@ -91,9 +91,9 @@ static partial class FBoundStarProjectionErasure
             var statements = new List<IBirStatement>();
             BirLocal Save(IBirExpression input, TypeNode type)
             {
-                var name = names.Next("dotkt$dispatch");
-                statements.Add(new BirVariable { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(input) });
-                return new BirLocal { Name = name, Sty = type };
+                var retained = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(input) };
+                statements.Add(retained);
+                return new BirLocal { Binding = retained.Binding, Sty = type };
             }
             var recv = Save(receiver, erased);
             // Capture a managed location, not its current value. Other operands

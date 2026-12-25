@@ -268,7 +268,7 @@ static partial class FBoundStarProjectionErasure
                 var constructed = Instance("method");
                 var creation = new BirNew { Type = constructed, LocalCtorIndex = index,
                     ArgTypes = constructor.Params.OrEmpty().Select(p => SupertypeGraph.SubstOwnerTvs(p.Type.Value, constructed.Args)).ToArray(),
-                    Args = factory.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name, Sty = p.Type }).ToArray(),
+                    Args = factory.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Binding = p.Binding, Sty = p.Type }).ToArray(),
                 };
                 factory.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(creation) } };
             }

@@ -363,7 +363,7 @@ sealed partial class ProjectedCallableEntries
         if (c.SelectedGenericCallable != null) c.SelectedGenericCallable = physicalId;
         c.MemberRef = selected == null ? default(OptionalField<BirMemberReference>) :
             BirMemberReference.FromPhysical(ClrMemberResolution.MemberRefOf(null, references, selected, "method", selected.DeclaringType, instance.Args));
-        c.Args = bridge.Params.Value.Select(p => (IBirExpression)new BirLocal { Name = p.Name }).Append(continuation).ToArray();
+        c.Args = bridge.Params.Value.Select(p => (IBirExpression)new BirLocal { Binding = p.Binding }).Append(continuation).ToArray();
     }
 
     static BirFunctionDeclaration NewSlotForwarder(IBirTypeDeclaration owner, BirFunctionDeclaration target,
@@ -835,7 +835,7 @@ sealed partial class ProjectedCallableEntries
     }
 
     static IBirExpression[] ForwardArguments(BirFunctionDeclaration exact) =>
-        exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Name = p.Name }).ToArray();
+        exact.Params.OrEmpty().Select(p => (IBirExpression)new BirLocal { Binding = p.Binding }).ToArray();
 
     static IBirStatement[] ForwardBody(BirCallInstance call, BirFunctionDeclaration exact,
         TypeNode calleeResult, TypeNode[] arguments)
@@ -866,7 +866,7 @@ sealed partial class ProjectedCallableEntries
     {
         var ownerScope = new Scope(ownerParameters, ownerSlots, CapturedNullable: capturedNullable, CapturedNative: capturedNative, CapturedStorage: capturedStorage);
         var ownerMaterial = ownerSlots.Any(slot => slot.MaterialFormal != null) || capturedNative != null;
-        BirGraphValue Rewrite(BirGraphValue node, Scope methodScope, Dictionary<string, TypeNode> locations)
+        BirGraphValue Rewrite(BirGraphValue node, Scope methodScope, Dictionary<BirLocalBinding, TypeNode> locations)
         {
             if (node is IBirExecutablePayload or BirMemberReference) return node;
             if (node is BirFunctionDeclaration method) {
@@ -874,7 +874,7 @@ sealed partial class ProjectedCallableEntries
                 methodScope = entry != null ? new(entry.Plan.Parameters[..entry.Plan.PrimaryArity], entry.Plan.Facets,
                     entry.Representations, NativePlan: entry.Plan) : new(method.TypeParams.OrEmpty(), []);
                 locations = entry?.Plan.AddressOperands is { Length: > 0 } positions ? positions.ToDictionary(
-                    i => method.Params.Value[i].Name.Value, i => ((TypeNode.ByRef)method.Params.Value[i].Type.Value).Of) : null;
+                    i => method.Params.Value[i].Binding.Value, i => ((TypeNode.ByRef)method.Params.Value[i].Type.Value).Of) : null;
                 // The machine captures this method's lexical frame just like a lambda.
                 // Its constructor, local and invokeSuspend receiver must use one TypeSpec.
                 if (entry != null && method.ColdEntryMachine is { } machine)
@@ -1044,7 +1044,7 @@ sealed partial class ProjectedCallableEntries
     {
         if (method.FixedSlotFallback is not {} deferred) return;
         var target = owner.Methods.Value.Single(m => m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() == deferred.Target);
-        var locations = deferred.Locations.ToDictionary(i => method.Params.Value[i].Name.Value,
+        var locations = deferred.Locations.ToDictionary(i => method.Params.Value[i].Binding.Value,
             i => ((TypeNode.ByRef)SignatureValueTypes.Of(method.Params.Value[i].Type.Value)).Of);
         ((BirGraphValue)method.Body.Value[deferred.Statement]).VisitOwnChildSlots((_, _, slot) => {
             var call = (BirCallInstance)slot.Value;

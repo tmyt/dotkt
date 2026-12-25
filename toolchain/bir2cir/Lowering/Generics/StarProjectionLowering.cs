@@ -179,7 +179,7 @@ static partial class StarProjectionLowering
         // runtime-only erased helper would discard its selected interface.
         => call.Recv.HasValue && !HasConcreteTypeArguments(call.OwnerType.OrDefault())
             && !(call.Recv.Value is BirCast cast && HasConcreteTypeArguments(cast.Type.OrDefault()))
-            && !(call.Recv.Value is BirLocal { Name.HasValue: true } local && context.ClosedView(local.Name.Value) != null);
+            && !(call.Recv.Value is BirLocal { Binding.HasValue: true } local && context.ClosedView(local.Binding.Value) != null);
     static BirCallStatic CollectionHelper(string method, TypeNode result, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, params IBirExpression[] arguments)
     {

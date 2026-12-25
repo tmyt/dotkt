@@ -114,10 +114,10 @@ static partial class CompanionRepresentationLowering
         }, field);
         create.Args = new IBirExpression[] { storage };
         create.ArgTypes = new TypeNode[] { slot };
-        const string parameter = "dotkt$singleton";
-        ctor.Params = new[] { new BirParameter { Name = parameter, Type = slot } };
+        var parameter = new BirParameter { Name = "dotkt$singleton", Type = slot };
+        ctor.Params = new[] { parameter };
         ctor.Body = ctor.Body.OrEmpty().Prepend<IBirStatement>(new BirExpressionStatement {
-            Expr = new BirByRefStore { Ptr = new BirLocal { Name = parameter }, Elem = type, Value = new BirThis() },
+            Expr = new BirByRefStore { Ptr = new BirLocal { Binding = parameter.Binding }, Elem = type, Value = new BirThis() },
         }).ToArray();
     }
 
