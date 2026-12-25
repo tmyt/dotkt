@@ -194,7 +194,26 @@ class ReferencePropertyRwpTrace(var v: Int) : ReadWriteProperty<Any?, Int> {
 }
 class ReferencePropertyRwpBox { var n: Int by ReferencePropertyRwpTrace(0) }
 
+private class ReferenceAccessOwner<T> {
+    inner class Inner<E : T> {
+        fun adapt(property: KProperty0<String>): () -> String = property
+    }
+}
+
 class PrivateCallableReferenceTests {
+    private class Entry(val text: String) {
+        fun read(): String = text
+    }
+
+    @TestAttribute
+    fun referencesKeepPrivateNestedAccess() {
+        val rows = listOf("a", "b").map(::Entry)
+        assertEquals(listOf("a", "b"), rows.map(Entry::text))
+        assertEquals(listOf("a", "b"), rows.map(Entry::read))
+        val inner = ReferenceAccessOwner<Any>().Inner<String>()
+        assertEquals("a", inner.adapt(rows.first()::text)())
+    }
+
     // il-mrefpriv (#155): a bound ref to a PRIVATE method captured in a lifted closure over `this`.
     @TestAttribute
     fun privateBoundRefInClosure() {
