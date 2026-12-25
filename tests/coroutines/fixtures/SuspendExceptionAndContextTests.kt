@@ -40,6 +40,20 @@ suspend fun suspendContextCatchRecover(x: Int): Int =
         suspendContextCatchFallback(x)
     }
 
+private suspend fun readHandler(block: suspend () -> String) = block()
+
+private suspend fun captureHandler(): String =
+    try { error("failed") } catch (e: IllegalStateException) {
+        Task.Delay(1).await()
+        readHandler { e.message!! }
+    }
+
+private suspend fun rethrowIndexFailure(values: IntArray): Int =
+    try { values[10] } catch (e: IndexOutOfBoundsException) {
+        Task.Delay(1).await()
+        throw e
+    }
+
 suspend fun suspendContextCatchClassify(x: Int): Int =
     try {
         if (x == 1) throw IllegalStateException("a")
@@ -82,6 +96,9 @@ class SuspendContextCoroutineContextHolder(val tag: Int) {
 class SuspendExceptionAndContextTests {
     @TestAttribute
     fun hoistedSuspendingCatch() {
+        assertEquals("failed", blockOn { captureHandler() })
+        val thrown = runCatching { blockOn { rethrowIndexFailure(intArrayOf(1)) } }.exceptionOrNull()
+        check(thrown is IndexOutOfBoundsException)
         assertEquals(10, blockOn { suspendContextCatchRecover(5) })      // 10  (mayFail: 5*2)
         assertEquals(99, blockOn { suspendContextCatchRecover(-1) })     // 99  (mayFail throws -> fallback: 100 + (-1))
         assertEquals(103, blockOn { suspendContextCatchClassify(3) })    // 103 (no throw -> fallback: 100 + 3)

@@ -191,10 +191,23 @@ class ExceptionTests {
 
     @TestAttribute
     fun indexOutOfBounds() {
-        // Kotlin IndexOutOfBoundsException catches BOTH .NET out-of-range types (List -> ArgumentOutOfRangeException,
-        // array -> IndexOutOfRangeException); printStackTrace resolves through the override chain (no NRE).
-        val list = listOf(1, 2, 3)
-        val a = try { list[10]; "no" } catch (e: IndexOutOfBoundsException) { "caught-list" }
+        // The exception itself must have the Kotlin type, not just match a catch.
+        val items = mutableListOf("a")
+        val star: MutableList<*> = items
+        check(runCatching { items[7] }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { star.removeAt(-1) }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { items.add(2, "b") }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { items[1] = "b" }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { items.removeAt(1) }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(items.single() == "a")
+        check(runCatching { arrayListOf(1)[-1] }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { buildList { add(1) }[7] }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { "abc".substring(7) }.exceptionOrNull() is IndexOutOfBoundsException)
+        check(runCatching { "abc".substring(2, 1) }.exceptionOrNull() is IndexOutOfBoundsException)
+        val list: List<String> = items
+        val a = try { list[10]; "no" }
+            catch (e: IllegalArgumentException) { "wrong" }
+            catch (e: IndexOutOfBoundsException) { "caught-list" }
         assertEquals("caught-list", a)               // caught-list
         val arr = intArrayOf(1, 2, 3)
         val b = try { arr[10]; "no" } catch (e: IndexOutOfBoundsException) { "caught-arr" }

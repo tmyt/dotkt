@@ -156,7 +156,7 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	is IrSetValue -> listOf(if (isRefCell(node.symbol.owner))
 		BirSetField(refType(node.symbol.owner), refBase(node.symbol.owner), "v", expr(node.value),
 			sourceFieldId = refStorageId(node.symbol.owner))
-	else BirSetLocal(captureLocalName[node.symbol.owner] ?: localSlotName(node.symbol.owner), expr(node.value)))
+	else BirSetLocal(captureLocalName(node.symbol.owner) ?: localSlotName(node.symbol.owner), expr(node.value)))
 	is IrSetField -> {
 		val ownerClass = node.symbol.owner.parent as? IrClass
 		val projectedOwner = ownerClass?.let(::importedTypeHead)
@@ -234,9 +234,9 @@ private fun BirEmitter.stmtCore(node: org.jetbrains.kotlin.ir.IrElement): List<B
 	// A break/continue targeting a CFG loop (on the stack) -> `goto` its label; otherwise (a structured
 	// for-loop target) the structured node, which ilemit's loop stack resolves.
 	is IrBreak -> listOf(cfgLoopStack.lastOrNull { it.first === node.loop }?.let { BirGoto(it.third) }
-		?: BirBreak(node.label))
+		?: BirBreak(structuredTargets[node.loop] ?: node.label))
 	is IrContinue -> listOf(cfgLoopStack.lastOrNull { it.first === node.loop }?.let { BirGoto(it.second) }
-		?: BirContinue(node.label))
+		?: BirContinue(structuredTargets[node.loop] ?: node.label))
 	is IrWhen -> listOf(cfgWhen(node))
 	is IrTry -> listOf(tryStmt(node))
 	is IrThrow -> listOf(BirThrow(expr(node.value)))

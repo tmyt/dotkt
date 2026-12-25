@@ -757,10 +757,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val declaration = (expression as? IrGetValue)?.symbol?.owner ?: return false
 		return isExactOuterDeclaration(declaration)
 	}
-	// When captureSubst deliberately names a bare local slot, retain that slot as an identity fact. Consumers that emit
-	// movable carriers can reuse it without parsing JSON or guessing from a source name; field/other expression
-	// substitutions intentionally have no entry here.
-	internal val captureLocalName = java.util.IdentityHashMap<IrValueDeclaration, String>()
+	// A slot belongs to the current substitution, not to the outer frame in
+	// which the same declaration may have been a local before it was captured.
+	internal fun captureLocalName(d: IrValueDeclaration): String? =
+		(captureSubst[d] as? kotc.bir.BirLocal)?.takeIf { it.outer != true && it.sty == null }?.name
 	// An extension-function `__self` receiver -> the `__self` arg. Keyed by IDENTITY: in a MEMBER extension
 	// (`class C { fun T.f() }`) the extension receiver and the dispatch receiver BOTH have name "<this>", so a
 	// name-keyed map can't tell them apart (it would capture C's `this` too). The dispatch `<this>` then falls
@@ -841,6 +841,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// Active CFG loops: (loop, continueLabelId, breakLabelId). A break/continue is matched to its target by
 	// loop reference identity (so `break@outer` resolves), then emitted as `goto` the right label.
 	internal val cfgLoopStack = ArrayList<Triple<org.jetbrains.kotlin.ir.expressions.IrLoop, Int, Int>>()
+	// A structured loop remains a loop until bir2cir selects its implementation.
+	// Splicing may add an intervening loop even for a source-unlabelled jump.
+	internal val structuredTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, String>()
 	/** Active `tailrec` self-tail-call rewrite for the function currently being emitted. `calls` = the set of
 	 *  self-calls the frontend validated as tail-recursive (identity-keyed); `startLabel` = the CFG label at the
 	 *  method's entry that a tail call jumps back to (see [tailrecJump]); `fn` = the function whose params are the

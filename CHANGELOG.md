@@ -5,19 +5,30 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Fixed duplicate local functions in `for` loops and kept loop transfers
+bound to their original targets across inline expansion (#2747).
+
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 
+Fixed captures of exception variables in suspending catch handlers (#2738).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
+
+Kotlin list indexing and substring bounds failures now produce an
+`IndexOutOfBoundsException` even when inspected as a value (#2710).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
 Fixed indexed compound assignment on stack buffers (#2744).
+
+Callable references to local functions now retain outer values used by
+the target and its omitted default arguments (#2737).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).

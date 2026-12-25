@@ -36,15 +36,13 @@ static class ProjectedNativeIterator
             if (node is BirFunctionDeclaration method) lexicalMethod = method;
             // Only the authored iterator initializer owns the choice. Do not
             // inspect an iterator call in the body to select the outer loop.
-            if (node is BirForIn loop && SelectedLoopFallback(loop) is { } selected)
+            if (node is BirForIn loop && SelectedInitializer(loop) is { } selected)
             {
-                var (fallback, iterator, direct) = selected;
-                // A suspend-spanning body already has the owning CFG used by
-                // cold lowering. Keep that graph and bind its iterator call.
+                var (iterator, direct) = selected;
                 if (direct && !SuspendColdLowering.HasOwnSuspensionSource(loop.Body.OrEmpty()) &&
                     BindInvocation(iterator, Selection(iterator), refs, lexicalType, lexicalMethod) is { Core: true } binding)
                     return Walk(LowerLoop(loop, iterator, binding, refs, names), names, lexicalType, lexicalMethod);
-                return Walk(fallback, names, lexicalType, lexicalMethod);
+                return Walk(ForInLowering.Protocol(loop), names, lexicalType, lexicalMethod);
             }
             node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, names, lexicalType, lexicalMethod)));
             if (node is not BirCallInstance call || Selection(call) is not { } selection) return node;
@@ -54,14 +52,12 @@ static class ProjectedNativeIterator
         }
     }
 
-    static (BirBlock Fallback, BirCallInstance Iterator, bool Direct)? SelectedLoopFallback(BirForIn loop)
+    static (BirCallInstance Iterator, bool Direct)? SelectedInitializer(BirForIn loop)
     {
-        if (loop.Fallback.OrDefault() is not BirBlock fallback ||
-            fallback.Body.OrEmpty().FirstOrDefault() is not BirVariable variable) return null;
-        IBirExpression initializer = variable.Init.OrDefault();
+        IBirExpression initializer = loop.Iterator.Value.Init.OrDefault();
         var direct = initializer is BirCallInstance;
         while (initializer is BirCallEvaluation evaluation) initializer = evaluation.Expr.OrDefault();
-        return initializer is BirCallInstance call && Selection(call) != null ? (fallback, call, direct) : null;
+        return initializer is BirCallInstance call && Selection(call) != null ? (call, direct) : null;
     }
 
     internal sealed record Slot(MethodInfo Definition, TypeNode.Fqn Owner, MemberRefNode Reference, TypeNode Result)

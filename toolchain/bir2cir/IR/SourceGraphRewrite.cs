@@ -20,8 +20,14 @@ static partial class SourceGraphRewrite
             if (node == null || node is IBirExecutablePayload) return node;
             var childScope = scope;
             node.VisitSourceParameters((name, type) => childScope = childScope.SetItem(name, type));
-            node.VisitSourceChildren(slot => slot.Replace(Walk(slot.Value, childScope)), region => {
+            node.VisitSourceChildren(slot => {
+                slot.Replace(Walk(slot.Value, childScope));
+                if (node is BirForIn && slot.Value is BirVariable cursor)
+                    childScope = childScope.SetItem(cursor.Name.Value, cursor.Type.Value);
+            }, region => {
                 var current = childScope;
+                if (node is BirForIn { Var.HasValue: true, Elem.HasValue: true } loop)
+                    current = current.SetItem(loop.Var.Value, loop.Elem.Value);
                 var statements = region.Statements;
                 for (var index = 0; index < statements.Length; index++)
                 {
@@ -78,7 +84,7 @@ static partial class SourceGraphRewrite
             // A Kotlin composite is an ordered expression sequence, not a scope.
             if (node is BirValueBlock block && block.TransparentScope.OrDefault()) scope = current;
         });
-        return node is BirConstructor or BirFunctionDeclaration or BirInheritedClassMethod or BirClosureDefinition
+        return node is BirConstructor or BirFunctionDeclaration or BirInheritedClassMethod or BirClosureDefinition or BirForIn
             ? outer : scope;
 
         ImmutableDictionary<string, T> Statements(IBirStatement[] statements, ImmutableDictionary<string, T> current)

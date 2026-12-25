@@ -374,7 +374,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		val outer: Boolean = false,
 	)
 	val carrierCaptures = captured.map { d ->
-		val knownLocal = captureLocalName[d]
+		val knownLocal = captureLocalName(d)
 		val selfRef = selfSubst[d]
 		when {
 			knownLocal != null -> CarrierCapture(d, knownLocal)

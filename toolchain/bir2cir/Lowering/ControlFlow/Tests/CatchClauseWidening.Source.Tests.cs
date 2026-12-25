@@ -26,7 +26,7 @@ static partial class CatchClauseWidening
         if (clauses.Length != 3 || !ReferenceEquals(clauses[0], untouched)
             || clauses[1].ExcType.Value != refs.PlatformTypeNode(IndexOobNet[0])
             || clauses[2].ExcType.Value != refs.PlatformTypeNode(IndexOobNet[1])
-            || clauses[1].Var.Value != "outer" || clauses[2].Var.Value != "outer"
+            || clauses[1].Var.Value == clauses[2].Var.Value
             || ReferenceEquals(clauses[1].Body.Value, clauses[2].Body.Value)
             || ReferenceEquals(clauses[1].Body.Value[0], inner)
             || clauses.Skip(1).Any(clause => clause.Body.Value[0] is not BirTry { Catches.Value.Length: 2 })

@@ -274,16 +274,17 @@ public actual fun String.toCharArray(
     return destination
 }
 
-@kotlin.clr.ClrIntrinsic("Substring")
-public actual fun String.substring(startIndex: Int): String = TODO("clr binding should be implemented")
+public actual fun String.substring(startIndex: Int): String = substring(startIndex, length)
 
 // Thin wrapper: Kotlin substring(start, end) has an exclusive end index, while
 // .NET String.Substring(startIndex, length) takes a length. Adapt by subtracting.
 @kotlin.clr.ClrIntrinsic("Substring")
 private fun String.nativeSubstring(startIndex: Int, length: Int): String = TODO("@Clr System.String.Substring(int,int)")
 
-public actual fun String.substring(startIndex: Int, endIndex: Int): String =
-    nativeSubstring(startIndex, endIndex - startIndex)
+public actual fun String.substring(startIndex: Int, endIndex: Int): String {
+    if (startIndex < 0 || endIndex > length || startIndex > endIndex) throw IndexOutOfBoundsException()
+    return nativeSubstring(startIndex, endIndex - startIndex)
+}
 
 @Suppress("ACTUAL_FUNCTION_WITH_DEFAULT_ARGUMENTS")
 public actual fun String.startsWith(prefix: String, ignoreCase: Boolean = false): Boolean =
