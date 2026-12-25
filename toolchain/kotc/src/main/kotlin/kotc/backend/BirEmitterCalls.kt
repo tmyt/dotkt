@@ -1017,9 +1017,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// the ordinary suspend-lambda path (newSuspendLambda -> bir2cir's RestrictedSuspendLambda SM). kotc has NO
 	// knowledge of the `sequence`/`yield`/`yieldAll` symbols — the compiler no longer knows the builder exists.
 	// `stackBuffer(n) { … }` intrinsic -> scoped stack allocation (splice the block into the caller's frame).
-	// Matched by FULL name (`kotlin.clr.stackBuffer`, its CLR-intrinsic home) so a user function happening to be
-	// named `stackBuffer` is not mistaken for the intrinsic.
-	if (callee.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer")
+	// Recognize the intrinsic only on the selected stdlib declaration.
+	if (isStackBufferAllocation(callee))
 		return replacement(emitStackBuffer(call))
 	if (callee.isExpressionQuoteIntrinsic())
 		return replacement(emitExpressionQuote(call))
@@ -1105,7 +1104,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 			packedArgs = if (direct == null) argument?.let(::expr) else null))
 	}
 	// A `StackBuffer<T>` member access while its block is being spliced -> a stack op (ptr + index).
-	((dispatchReceiver(call) as? IrGetValue)?.symbol?.owner)?.let { stackBufSubst[it] }?.let { return replacement(emitStackBufferOp(call, callee, it)) }
+	stackBufferBinding(dispatchReceiver(call))?.let { return replacement(emitStackBufferOp(call, callee, it)) }
 	// `ClrRef<T>.value` is the callee-side view of a user-declared managed-reference parameter. ClrRef is compiler
 	// vocabulary rather than a materialized class, so its property access becomes an explicit BIR managed-reference
 	// load/store. kotc carries only that Kotlin/interop fact; bir2cir still chooses T's physical CLR representation.
