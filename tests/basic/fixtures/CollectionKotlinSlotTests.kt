@@ -159,6 +159,9 @@ class CollectionKotlinSlotCountingList : MutableList<Int> {
 // forwarders for every member including the four here, and the delegate is a plain `System.Collections.Generic.List`.
 class CollectionKotlinSlotDelegating(backing: MutableList<Int>) : MutableList<Int> by backing
 class CollectionKotlinSlotDelegatingSet<T>(backing: MutableSet<T>) : MutableSet<T> by backing
+private interface InheritedSet<E> : MutableSet<E>
+private class BackedSet<E>(items: MutableSet<E>) : InheritedSet<E>, MutableSet<E> by items
+private class SetItem<T>(val value: T)
 class CollectionKotlinSlotDelegatingCollection<T>(backing: MutableCollection<T>) : MutableCollection<T> by backing
 class CollectionKotlinSlotDelegatingIterable<T>(backing: MutableIterable<T>) : MutableIterable<T> by backing
 open class CollectionKotlinSlotAnimal
@@ -193,6 +196,18 @@ class CollectionKotlinSlotSubclass : CollectionKotlinSlotCounting<Int>() {
 }
 
 class CollectionKotlinSlotTests {
+    @TestAttribute
+    fun inheritedMutationsUseTheSelectedSetApplication() {
+        val first = SetItem(1)
+        val items = mutableSetOf(first, SetItem(2))
+        val set: InheritedSet<SetItem<Int>> = BackedSet(items)
+        assertTrue(set.remove(first))
+        assertFalse(set.remove(first))
+        assertEquals(1, items.size)
+        set.clear()
+        assertTrue(items.isEmpty())
+    }
+
 
     // ---- BCL-backed receivers: no Kotlin body exists at all, so the default must run ----------------------------
 

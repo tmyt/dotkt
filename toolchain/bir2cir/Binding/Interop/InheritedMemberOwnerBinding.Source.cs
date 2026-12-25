@@ -58,10 +58,11 @@ static partial class InheritedMemberOwnerBinding
             }
             if (node is BirCallInstance call && !HasSelectedPhysicalOwner(call) && call.Overrides.HasValue
                 && call.Overrides.Value.SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault()) is { } declaredEdge
-                && isPublishedDeclaration(declaredEdge, call.ApplicationTypeArguments.OrEmpty().Length))
+                && (isPublishedDeclaration(declaredEdge, call.ApplicationTypeArguments.OrEmpty().Length)
+                    || InheritsAliasContract(call, declaredEdge)))
             {
-                // A Kotlin declaration owns this slot. A CLR-backed family, in contrast,
-                // binds using the original static dispatch view, not its redeclaring parent.
+                // A Kotlin receiver inherits the selected declaration's ABI even
+                // when that declaration redeclares an intrinsic on a parent.
                 RequireDeclaredApplication(call, declaredEdge.Owner.Value, shapes, references);
                 call.Target = BirInstanceTarget.Kotlin(BirGraphValue.CopyType(declaredEdge.Owner.Value),
                     declaredEdge.DeclarationId, overrides: call.Overrides, anySlot: call.AnySlot);
@@ -75,6 +76,15 @@ static partial class InheritedMemberOwnerBinding
             node.VisitChildSlots(slot => Walk(slot.Value, enclosing));
         }
         foreach (var root in roots) Walk(root, null);
+
+        // An alias receiver already has a static dispatch view of its own.
+        // A Kotlin subtype without one must use the selected interface application.
+        bool InheritsAliasContract(BirCallInstance call, BirOverride edge) =>
+            call.Target.Kind.OrDefault() == "inherited" && edge.DeclarationId.HasValue
+            && call.OwnerType.OrDefault() is TypeNode.Fqn receiver
+            && edge.Owner.OrDefault() is TypeNode.Fqn declaring
+            && references != null && !references.TryResolveClrOwner(receiver, out _, out _)
+            && references.TryResolveClrOwner(declaring, out _, out var kind) && kind == "interface";
     }
 
     // An inherited CLR view need not have its own MethodDef. The override
