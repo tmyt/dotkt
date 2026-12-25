@@ -50,6 +50,9 @@ Kotlin list indexing and substring bounds failures now produce an
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
+Fixed covariant getters that narrow a property inherited from an interface
+through a base class in another assembly (#2739).
+
 Fixed indexed compound assignment on stack buffers (#2744).
 
 Fixed receiver binding for anonymous extension functions used to implement
