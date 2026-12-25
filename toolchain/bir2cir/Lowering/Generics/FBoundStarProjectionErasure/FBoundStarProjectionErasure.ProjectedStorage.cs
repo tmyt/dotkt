@@ -23,7 +23,7 @@ static partial class FBoundStarProjectionErasure
     static void RegisterProjectedStorage(Owner owner, IBirTypeDeclaration definition, BirInterfaceDefinition carrier,
         CarrierRealizationContext context)
     {
-        if (definition is not BirClassDefinition concrete || concrete.Abstract.OrDefault() || definition.Kind.OrDefault() != "class"
+        if (definition is not BirClassDefinition || definition.Kind.OrDefault() != "class"
             || context.Projection.StorageFrame(owner.Name) is not { } frame) return;
         var constructors = definition.Ctors.OrEmpty().Where(c => c.DeclarationId.HasValue).ToArray();
         if (constructors.Length == 0) return;
@@ -100,6 +100,9 @@ static partial class FBoundStarProjectionErasure
             storageOwners.Add(p.Exact, p with { Slots = slots, Entry = ProjectedConstructorPlan.From(frame, p.Entry.Captured, slots) });
         }
         var implementations = new Dictionary<string, BirClassDefinition>(StringComparer.Ordinal);
+        var baseEdges = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
+        var copiedStorage = new List<IBirTypeDeclaration>();
+        var copies = new Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>>(StringComparer.Ordinal);
         var witnessHierarchy = new Lazy<Dictionary<string, SupertypeGraph.Def>>(() => SupertypeGraph.CollectSource(documents));
         var innerFactories = new List<(ProjectedStorageOwner Plan, string Id, BirFunctionDeclaration Factory, int Prefix, int Original)>();
         foreach (var plan in storageOwners.Values)
@@ -108,13 +111,16 @@ static partial class FBoundStarProjectionErasure
             var carrier = declarations[plan.Carrier].Single().type;
             var exact = (BirClassDefinition)type;
             var storage = RuntimeMethodDefinitions.CloneForNewDefinitions(exact, out var copiedMethods);
+            copies.Add(plan.Exact, copiedMethods);
             foreach (var body in storage.Methods.OrEmpty())
                 if (body.RoundtripInvocationPlan is { } planPlacement)
                     body.RoundtripInvocationPlan = planPlacement with { Publish = false };
             implementations.Add(plan.Exact, storage);
             storage.Name = plan.Implementation;
             storage.Generated = true;
-            storage.Vis = "internal";
+            var inheritable = (exact.Mods.OrDefault()?.Open.OrDefault() == true || exact.Abstract.OrDefault()) &&
+                exact.Vis.OrDefault("public") is "public" or "protected" or "protectedInternal";
+            storage.Vis = inheritable ? exact.Vis.OrDefault("public") : "internal";
             storage.SemanticOwner = default;
             storage.RoundtripTypeHeaderPending = default;
             storage.RoundtripSupertypesPre = default;
@@ -169,7 +175,25 @@ static partial class FBoundStarProjectionErasure
             foreach (var field in storage.Fields.Value) field.DeclarationId = default;
             var count = fullFrame.Length;
             var exactParameters = TypeParameterFrame.Declarations(exact).ToArray();
-            var copiedStorage = new List<IBirTypeDeclaration> { storage };
+            if (storage.Base.OrDefault() is TypeNode.Fqn { Args: { } actual } parent)
+            {
+                var local = parent.DeclarationAssembly == null ? storageOwners.GetValueOrDefault(parent.Name) : null;
+                var entry = parent.DeclarationAssembly != null ? references.OwnerConstructorPlan(parent, nativeNames: true) : local?.Entry;
+                if (entry != null && callables.ForwardConstructor(entry, actual, new(exactParameters, plan.Slots), default) is { } closed)
+                {
+                    baseEdges.Add(plan.Exact, parent);
+                    if (local != null) storage.Base = new TypeNode.Fqn(local.Implementation, closed);
+                    else foreach (var ctor in storage.Ctors.OrEmpty().Where(c => c.SelectedBaseConstructor != null))
+                    {
+                        var selected = references.ProjectedBaseMember(ctor.SelectedBaseConstructor)
+                            ?? throw new InvalidOperationException("Selected projected superclass constructor has no implementation");
+                        storage.Base = references.ScopedTypeNode(selected.DeclaringType, closed);
+                        ctor.BaseCtorRef = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(references, emittedTypes,
+                            selected, MemberRefNode.Kinds.Ctor, selected.DeclaringType, closed));
+                    }
+                }
+            }
+            copiedStorage.Add(storage);
             TypeNode.Fqn Instance(string scope) => new(plan.Implementation,
                 Enumerable.Range(0, count).Select(i => (TypeNode)new TypeNode.Tv(scope, i)).ToArray());
             if (!referenceBuild)
@@ -204,20 +228,20 @@ static partial class FBoundStarProjectionErasure
                 // A self-receiver now belongs to the private implementation, not to
                 // an exact instantiation of the original Kotlin class. Other
                 // instances and unrelated calls keep their original physical owner.
-                var receiver = node switch {
-                    BirFieldGet read => read.Recv.OrDefault(), BirSetField write => write.Recv.OrDefault(),
-                    BirFieldSetExpression write => write.Recv.OrDefault(), BirLateinitGet read => read.Recv.OrDefault(),
-                    BirCallInstance call => call.Recv.OrDefault(), _ => null,
-                };
-                if (receiver is BirThis) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
+                if (UsesThis(node)) node.RewriteOwnTypeFieldsInPlace((field, _, t) =>
                     field == "ownerType" && t is TypeNode.Fqn { DeclarationAssembly: null } owner && owner.Name == plan.Exact
                         ? RuntimeMethodDefinitions.RelocateExecutableOwner(node, field, t, Instance("type"), copiedMethods) : t);
             });
-            LocalFieldDefinitions.BindProjectedCopies(copiedStorage);
             var slotAdapters = new List<IBirTypeDeclaration>();
             foreach (var method in storage.Methods.Value) callables.FinishFixedSlot(storage, method, emittedTypes, slotAdapters);
             if (slotAdapters.Count != 0) file.Types = file.Types.Value.Concat(slotAdapters).ToArray();
-            foreach (var method in storage.Methods.Value) method.RoundtripDeclarationIdentity = default;
+            foreach (var method in storage.Methods.Value)
+            {
+                if (inheritable && method.Vis.OrDefault("public") != "private" &&
+                    method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is { } original)
+                    RuntimeMethodDefinitions.IdentityOf(method).GeneratedFrom = (MethodRole.ProjectedBase, original);
+                method.RoundtripDeclarationIdentity = default;
+            }
             var ctors = storage.Ctors.OrEmpty();
             for (int index = 0; index < ctors.Length; index++)
             {
@@ -225,8 +249,18 @@ static partial class FBoundStarProjectionErasure
                 var id = constructor.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
                 constructor.RoundtripDeclarationIdentity = default;
                 if (id == null || !plan.Constructors.TryGetValue(id, out var factoryId)) continue;
-                constructor.Vis = "internal";
+                var exposed = inheritable && constructor.Vis.OrDefault("public") != "private";
+                constructor.Vis = exposed ? "protectedInternal" : "internal";
+                if (exposed) constructor.ProjectedFrom = id;
                 var factory = carrier.Methods.Value.Single(m => m.LocalMethodDefinition == factoryId);
+                // Abstract owners have no newobj entry. The lowered frame belongs
+                // to the protected base constructor, not to a callable factory.
+                if (exact.Abstract.OrDefault())
+                {
+                    carrier.Methods = carrier.Methods.Value.Where(m => m != factory).ToArray();
+                    if (exposed) constructor.ProjectedFrame = RoundtripMetadata.ConstructorFrame(plan.Entry);
+                    continue;
+                }
                 RoundtripMetadata.StampProjectedConstructor(factory, plan.Entry);
                 if (plan.Outer != null && carriers.ProjectedInnerFactories.ContainsKey(ProjectedInnerFactoryId(id)))
                     innerFactories.Add((plan,id,factory,prefix,exactParameters.Length));
@@ -241,6 +275,9 @@ static partial class FBoundStarProjectionErasure
             file.Types = file.Types.Value.Append(storage).ToArray();
             emittedTypes.Add(plan.Implementation);
         }
+        foreach (var name in baseEdges.Keys)
+            BindProjectedBaseMembers(name, implementations, baseEdges, copies, references, emittedTypes);
+        LocalFieldDefinitions.BindProjectedCopies(copiedStorage);
         // The lexical receiver supplies the outer frame. Both implementations
         // need their own bridge, independent of TypeDef traversal order.
         foreach (var (inner,id,factory,prefix,original) in innerFactories)
@@ -255,6 +292,67 @@ static partial class FBoundStarProjectionErasure
                     storageOwners[inner.Outer], referenceBuild);
         }
         callables.Finish(documents, emittedTypes);
+    }
+
+    static bool UsesThis(BirGraphValue node) => node switch {
+        BirCallInstance call => call.Recv.OrDefault(), BirFieldGet read => read.Recv.OrDefault(),
+        BirSetField write => write.Recv.OrDefault(), BirFieldSetExpression write => write.Recv.OrDefault(),
+        BirLateinitGet read => read.Recv.OrDefault(), _ => null,
+    } is BirThis;
+
+    // Each recorded base edge was actually split. Follow those edges only,
+    // after all local copies exist, so declaration order cannot affect dispatch.
+    static void BindProjectedBaseMembers(string name, Dictionary<string, BirClassDefinition> implementations,
+        Dictionary<string, TypeNode.Fqn> baseEdges,
+        Dictionary<string, IReadOnlyDictionary<MethodDefinitionIdentity, BirFunctionDeclaration>> copies,
+        ReferenceMetadataIndex references, HashSet<string> emittedTypes)
+    {
+        var storage = implementations[name];
+        var ancestors = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
+        var current = name;
+        var next = (TypeNode.Fqn)storage.Base.Value;
+        while (baseEdges.TryGetValue(current, out var original) && original.DeclarationAssembly == null)
+        {
+            ancestors.Add(original.Name, next);
+            current = original.Name;
+            if (!baseEdges.ContainsKey(current)) { next = null; break; }
+            next = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(implementations[current].Base.Value, next.Args);
+        }
+        storage.Visit(node => {
+            if (node is not BirMethodImpl && !UsesThis(node)) return;
+            var source = node is BirCallInstance c ? c.Target.SelectedBaseMethod : (node as BirMethodImpl)?.SelectedReferenceMethod;
+            if (next?.DeclarationAssembly != null && source?.DeclaringType.IsInterface == false &&
+                references.ProjectedBaseMember(source) is { } member)
+            {
+                var edge = references.MetadataInterfaceRoot(references.DefinitionOf(next), next.Args);
+                while (edge != null && edge.Definition != member.DeclaringType && edge.Definition != source.DeclaringType)
+                    edge = references.MetadataBaseOwner(edge);
+                if (edge == null) throw new InvalidOperationException("Projected method is not on the selected base chain");
+                // A concrete ancestor application can still use the original TypeDef.
+                if (edge.Definition == source.DeclaringType) return;
+                var operand = BirMemberReference.FromPhysical(ClrMemberReferences.MemberRefOf(references, emittedTypes,
+                    member, MemberRefNode.Kinds.Method, member.DeclaringType, edge.Owner.Args));
+                if (node is BirCallInstance call)
+                {
+                    call.Target = BirInstanceTarget.Lowered(edge.Owner);
+                    call.MemberRef = operand;
+                }
+                else if (node is BirMethodImpl impl)
+                {
+                    impl.Owner = edge.Owner;
+                    impl.SelectedReferenceMethod = member;
+                    impl.MemberRef = operand;
+                }
+                return;
+            }
+            node.RewriteOwnTypeFieldsInPlace((field, _, t) => {
+                if (field is not ("ownerType" or "owner") || t is not TypeNode.Fqn { DeclarationAssembly: null } owner ||
+                    !ancestors.TryGetValue(owner.Name, out var target)) return t;
+                if (node.LocalMethodDefinition is { } selected)
+                    node.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(copies[owner.Name][selected]);
+                return target;
+            });
+        });
     }
 
     // Closure placement has already captured the enclosing CLR frame. Its copy

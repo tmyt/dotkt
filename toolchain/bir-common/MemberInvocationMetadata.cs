@@ -33,7 +33,8 @@ internal abstract record MemberInvocationPlan(MemberPlanFacet[] Facets)
 
 internal static class MemberInvocationCodec
 {
-    internal static void Validate(MemberInnerFactory? inner, MemberInvocationPlan? plan, MemberPhysicalFrame? frame)
+    internal static void Validate(MemberInnerFactory? inner, MemberInvocationPlan? plan, MemberPhysicalFrame? frame,
+        MemberMetadataTarget target)
     {
         if (inner is null && plan is null) return;
         if (frame is not { MethodArity: >= 0, OperandCount: >= 0, OwnerArity: >= 0 } physical)
@@ -57,8 +58,10 @@ internal static class MemberInvocationCodec
                 CheckFacets(method.Facets, primary, physical.MethodArity, physical.OwnerArity);
                 break;
             case MemberInvocationPlan.Factory factory:
-                if (!physical.Static || factory.Captured < 0 || factory.Primary < factory.Captured ||
-                    factory.Primary > physical.MethodArity || factory.Facets.Length != physical.MethodArity - factory.Primary)
+                var constructor = target == MemberMetadataTarget.Constructor;
+                var width = constructor ? physical.OwnerArity : physical.MethodArity;
+                if (physical.Static == constructor || factory.Captured < 0 || factory.Primary < factory.Captured ||
+                    factory.Primary > width || factory.Facets.Length != width - factory.Primary)
                     throw new FormatException("invalid projected factory frame");
                 // Factory bounds use the constructed type's owner frame. The
                 // static MethodDef has the same primaries as generic arguments.

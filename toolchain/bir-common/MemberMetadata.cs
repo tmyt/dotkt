@@ -11,7 +11,7 @@ namespace DotKt.Bir;
 
 internal enum MemberMetadataTarget { Method, Constructor, Field }
 
-internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19, InheritedProjection = 21 }
+internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19, InheritedProjection = 21, ProjectedBase = 22 }
 internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Sources = null)
 {
     internal int Row(int index = 0) =>
@@ -111,7 +111,7 @@ internal static class MemberMetadataCodec
     internal const string AttributeName = CompilerCarrierCatalog.DotKtAbi;
     private const int Flags = 0, Visibility = 1, Origin = 2, Bounds = 3, SuspendResult = 4;
     private const int Accessor = 5, LateinitState = 7, CompanionExtension = 8;
-    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.InheritedProjection;
+    private const int InnerFactory = 10, InvocationPlan = 11, FieldSlot = 12, Callable = 20, Last = (int)MethodRole.ProjectedBase;
     private const MemberFlags SupportedFlags = MemberFlags.PhysicalParameterRoles | MemberFlags.NonPositionalSlots | MemberFlags.Suspend |
         MemberFlags.OmittedCompanionReceiver | MemberFlags.FacadeOpen | MemberFlags.FacadeAbstract |
         MemberFlags.InheritedPublicDeclaration | MemberFlags.TargetName;
@@ -221,7 +221,8 @@ internal static class MemberMetadataCodec
         if ((value.Flags & ~allowedFlags) != 0 || (target != MemberMetadataTarget.Method &&
             (value.Origin is not null || value.Bounds is not null || value.SuspendResult is not null ||
                 value.Accessor is not null || value.LateinitState is not null ||
-                value.InnerFactory is not null || value.InvocationPlan is not null)))
+                value.InnerFactory is not null || (value.InvocationPlan is not null &&
+                    !(target == MemberMetadataTarget.Constructor && value.InvocationPlan is MemberInvocationPlan.Factory)))))
             throw new FormatException("member facts on an unsupported target");
         if (value.Origin is { } origin &&
             (origin.Name is { Length: 0 } || origin.SourceDeclaration is { Length: 0 } ||
@@ -243,7 +244,7 @@ internal static class MemberMetadataCodec
                 _ => true,
             })))
             throw new FormatException("invalid companion extension facts");
-        MemberInvocationCodec.Validate(value.InnerFactory, value.InvocationPlan, physicalFrame);
+        MemberInvocationCodec.Validate(value.InnerFactory, value.InvocationPlan, physicalFrame, target);
     }
 
     private static void Write(ref MessagePackWriter writer, MemberMetadata value, DefinitionOperands? operands,

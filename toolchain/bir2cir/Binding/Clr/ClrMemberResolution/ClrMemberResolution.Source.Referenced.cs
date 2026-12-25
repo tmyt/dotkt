@@ -73,7 +73,7 @@ static partial class ClrMemberResolution
             var method = refs.CheckLinkedMethod(linked, identity, witness)
                 ?? throw new InvalidOperationException("bir2cir: existing member reference disagrees with the selected method");
             CheckNativeWitness(refs, method, witness);
-            BindExternalMethod(node, linked);
+            BindExternalMethod(node, linked, method);
             return null;
         }
         var applied = node switch {
@@ -112,14 +112,18 @@ static partial class ClrMemberResolution
 
     // Consume the source selection at the same transition that installs
     // the exact external operand. Generic lowering can retain its origin.
-    static void BindExternalMethod(BirGraphValue node, BirMemberReference reference)
+    static void BindExternalMethod(BirGraphValue node, BirMemberReference reference, System.Reflection.MethodInfo selected)
     {
         if (node.ApplicationTypeArguments.OrEmpty().Length != 0 && node.DeclarationIdentityFact.OrDefault() is string id)
             node.SelectedGenericCallable = id;
         switch (node)
         {
             case BirCallStatic c: c.Target = c.Target.Bound(reference); break;
-            case BirCallInstance c: c.MemberRef = reference; c.Target = BirInstanceTarget.Lowered(c.OwnerType); break;
+            case BirCallInstance c:
+                c.MemberRef = reference;
+                c.Target = BirInstanceTarget.Lowered(c.OwnerType) with {
+                    SelectedBaseMethod = c.Recv.OrDefault() is BirThis ? selected : null };
+                break;
             case BirConstrainedCall c: c.Target = c.Target.BindExternal(reference); break;
             case BirNewDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
             case BirNewBoundDelegate c: c.MemberRef = reference; c.DeclarationId = default; break;
@@ -149,7 +153,7 @@ static partial class ClrMemberResolution
                     break;
             }
         var signature = plan.Reference.ParameterTypes.Select(BirGraphValue.CopyType).ToArray();
-        BindExternalMethod(node, BirMemberReference.FromPhysical(plan.Reference));
+        BindExternalMethod(node, BirMemberReference.FromPhysical(plan.Reference), plan.Declaration);
         OptionalField<TypeNode> RetainCarrierResultScope(OptionalField<TypeNode> current)
         {
             // The call can still request a different logical result. Only an

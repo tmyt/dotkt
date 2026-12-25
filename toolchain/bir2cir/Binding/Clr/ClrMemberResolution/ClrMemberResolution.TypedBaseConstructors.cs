@@ -38,6 +38,7 @@ static partial class ClrMemberResolution
                     new TypeNode.Fqn(winner.DeclaringType.FullName, baseFqn.Args))
                     : MemberRefOf(localTypes, refs, winner, MemberRefNode.Kinds.Ctor, open, baseFqn.Args);
                 ctor.BaseCtorRef = BirMemberReference.FromPhysical(reference);
+                ctor.SelectedBaseConstructor = winner;
                 // The same selected signature supplies the callback slots.
                 // Close its owner frame without reading the parameter types again.
                 var ownerArguments = ((TypeNode.Fqn)reference.DeclaringType).Args ?? [];
