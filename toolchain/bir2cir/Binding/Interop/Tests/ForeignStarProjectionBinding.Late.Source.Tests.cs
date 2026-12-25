@@ -120,12 +120,13 @@ static partial class ForeignStarProjectionBinding
         const string countId = "selected-count";
         var helpers = new SourceHelperBinder(new[] { new BirFileDeclaration { FileClass = RuntimeOwner,
             Methods = new[] { new BirFunctionDeclaration { Name = count.Method.Value, Static = true, DeclarationId = countId,
-                Params = count.Sig.Value.Select(type => new BirParameter { Type = type }).ToArray(), Ret = Int } },
+                Params = ProjectedCollectionSlot.Count.Signature().Select(type => new BirParameter { Type = type }).ToArray(), Ret = Int } },
         } }, references: null);
         Need(RewriteSourceStaticHelper(count, refs, helpers) == null
             && RewriteSourceStaticHelper(count with { Target = count.Target.WithDeclarationId("another-declaration") }, refs, helpers) == null,
             "a name and invariant view manufactured a new Count selection without the actual compiler helper");
         count.Target = count.Target.WithDeclarationId(countId);
+        count.Method = "relocated";
         var statement = SourceStatement(count);
         var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Name = "calls", Body = projectedAccessors.Select(entry => (IBirStatement)entry.Statement).Prepend(statement).ToArray(),

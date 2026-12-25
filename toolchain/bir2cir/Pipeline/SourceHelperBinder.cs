@@ -77,16 +77,30 @@ sealed class SourceHelperBinder
             || references?.DeclarationIdentityReturn(id, owner, 0, isStatic: true) != null;
     }
 
-    // A late optimization can classify a selected compiler helper, but it
-    // cannot turn an owner and method spelling into a new helper selection.
-    internal bool SelectsCompilerHelper(BirCallStatic call, string owner)
+    // Only the compiler-owned contract selects a helper. A transported call
+    // already has an identity; its current spelling is not an input here.
+    Dictionary<string, ProjectedCollectionSlot> collectionSlots;
+
+    internal ProjectedCollectionSlot SelectedCollectionSlot(BirCallStatic call)
     {
-        if (call.DeclarationId.OrDefault() is not { } id) return false;
-        var name = call.Method.OrDefault();
-        if (!call.MemberRef.HasValue
-            && declarations.Any(method => method.Identity == id && method.Static
-                && method.Owner == owner && method.Name == name)) return true;
-        return references?.SelectsCompilerHelper(id, owner, name, call.MemberRef.OrDefault()) == true;
+        if (call.DeclarationId.OrDefault() is not { } id) return null;
+        collectionSlots ??= BindCollectionSlots();
+        return collectionSlots.TryGetValue(id, out var slot)
+            && (!call.MemberRef.HasValue || references?.MatchesSelectedHelper(id, call.MemberRef.Value) == true)
+                ? slot : null;
+    }
+
+    Dictionary<string, ProjectedCollectionSlot> BindCollectionSlots()
+    {
+        var slots = new Dictionary<string, ProjectedCollectionSlot>(StringComparer.Ordinal);
+        foreach (var slot in ProjectedCollectionSlot.All)
+        {
+            if ((references == null || references.OwnsStdlibRuntimeDeclaration(slot.Owner))
+                && !declarations.Any(method => method.Owner == slot.Owner && method.Name == slot.Helper)) continue;
+            var selected = Select(slot.Owner, slot.Helper, slot.Arity, slot.Signature());
+            slots.Add(selected.Identity, slot);
+        }
+        return slots;
     }
 
     internal BirCallStatic Create(SourceHelperCall request) => Create(request, out _);

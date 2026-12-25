@@ -33,6 +33,14 @@ a Set, and an unrelated List implemented by the same object does not supply that
 
 ### Static operation views
 
+For projected Count and single-element List mutations, bir2cir selects an
+operation contract with the source helper, native slot, required query and
+Kotlin result slot. The helper's declaration ID carries that operation through
+inline and default bodies. Late specialization uses the build's mapping from
+those selected IDs to contracts, not a call's current spelling. The preference
+and family remain actual operands. An already linked operand must still name
+the selected definition or its runtime twin; no additional DLL marker is used.
+
 Opaque values retain the raw reference, not a dynamically remembered originating view. Each operation selects
 from its static Kotlin view: a matching implemented closed preference wins, otherwise exactly one eligible actual
 family is required. A star supplies no closed preference. Merely transporting an ambiguous value does not open

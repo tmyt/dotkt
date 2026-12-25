@@ -864,13 +864,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return matches[0];
     }
 
-    internal bool SelectsCompilerHelper(string id, string owner, string name, BirMemberReference reference)
+    internal bool MatchesSelectedHelper(string id, BirMemberReference reference)
     {
-        if (!TryReadSourceMethod(id, out var binding) || !binding.IsStatic || binding.Owner != owner
-            || (binding.DeclarationSourceName ?? binding.Name) != name
-            || CompileStdlibName is not { } stdlib || binding.DeclaringReference?.AssemblyName != stdlib) return false;
-        if (reference == null) return true;
-        return SelectedReferenceMethod(binding) is { } selected && ResolveSelectedMethod(reference) is { } linked
+        return SelectedReferenceMethod(id) is { } selected && ResolveSelectedMethod(reference) is { } linked
             && (linked == selected || linked == PhysicalTwinOf(selected));
     }
 
