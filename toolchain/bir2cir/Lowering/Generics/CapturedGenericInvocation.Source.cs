@@ -668,6 +668,17 @@ static partial class CapturedGenericInvocation
             // Nesting retains caller access, not an additional TypeDef frame.
             var invokeMethod = Method("Invoke", fullFrame, parameterTypes.ToArray(),
                 returnsVoid && receiverPlan == null ? new TypeNode.Fqn("void") : Object, body, true, "public");
+            // ldtoken selects this definition, but does not promise that a
+            // reflective invocation stub will be compiled for it. Root exactly
+            // this generated generic entry, independent of the caller's name.
+            var text = new TypeNode.Fqn("System.String");
+            invokeMethod.Attrs = new[] { new BirAttribute {
+                Attr = new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute"),
+                AttrAssembly = "System.Runtime", AttrExternal = true, ArgTypes = new TypeNode[] { text },
+                Args = new IBirAttributeValue[] { new BirConstant {
+                    Type = text, Value = new BirLiteral.TextLiteral(invokeMethod.Name.Value + "``" + fullFrame.Length),
+                } },
+            } };
             generated.Add(new BirClassDefinition { Name = name, Kind = "class", Generated = true, Vis = "internal", NestedIn = lexicalOwner,
                 TypeParams = Array.Empty<BirTypeParameter>(), Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
                 Ctors = Array.Empty<BirConstructor>(), Attrs = Array.Empty<BirAttribute>(), Methods = new[] { invokeMethod } });

@@ -72,6 +72,9 @@ Both project templates now accept `--use-bundled-jre`. Set
 Temurin 21 JRE for the compiler. The default Java setup is unchanged,
 and an explicit `DotKtJavaHome` takes precedence (#2800).
 
+Retain the generated invocation entry for captured type arguments on NativeAOT,
+including operations on a `MutableList<*>` backed by strings (#2774).
+
 ## 0.9.42 (2026-12-25)
 
 This stable release includes the previews below with no compiler changes
