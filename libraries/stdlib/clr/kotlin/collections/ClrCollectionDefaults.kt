@@ -93,11 +93,10 @@ private fun <P> queryIterator(source: Any, preferredView: Any?, family: Int, phy
     if (physical == null) clrProjectedViewIterator<Any?>(source, preferredView, family)
     else iteratorOverExactView<P, Any?>(source, physical, family)
 
-@PublishedApi
-internal fun <P> viewContains(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
-    val slots = source as? KotlinCollectionDefaultSlots
-    if (slots != null) return slots.dotktContains(element)
-    val exact = physical?.takeIf { DotKt.Runtime.CompilerServices.canUseExactView(source, preferredView, family) }
+private fun queryToken(source: Any, preferredView: Any?, family: Int, physical: Any?): Any? =
+    if (physical != null && DotKt.Runtime.CompilerServices.canUseExactView(source, preferredView, family)) physical else null
+
+private fun <P> queryContains(source: Any, preferredView: Any?, family: Int, element: Any?, exact: Any?): Boolean {
     val native = if (exact == null) projectedMembershipContainsErased(source, preferredView, family, element)
         else DotKt.Runtime.CompilerServices.exactMembership<P>(source, family, element, exact)
     if (native != null) return native
@@ -106,15 +105,26 @@ internal fun <P> viewContains(source: Any, preferredView: Any?, family: Int, ele
     return false
 }
 
+@PublishedApi
+internal fun <P> viewContains(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
+    val slots = source as? KotlinCollectionDefaultSlots
+    if (slots != null) return slots.dotktContains(element)
+    return queryContains<P>(source, preferredView, family, element, queryToken(source, preferredView, family, physical))
+}
+
 public fun <T> clrProjectedViewContainsAll(source: Any, preferredView: Any?, family: Int, elements: Collection<T>): Boolean =
     viewContainsAll<Any?, T>(source, preferredView, family, elements, null)
 
 @PublishedApi
-internal fun <P, T> viewContainsAll(source: Any, preferredView: Any?, family: Int, values: Any, physical: Any?): Boolean {
-    val elements = values as Collection<T>
+internal fun <P, T> viewContainsAll(source: Any, preferredView: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = source as? KotlinCollectionDefaultSlots
     if (slots != null) return slots.dotktContainsAll(elements)
-    for (element in elements) if (!viewContains<P>(source, preferredView, family, element, physical)) return false
+    val iterator = elements.iterator()
+    if (!iterator.hasNext()) return true
+    val exact = queryToken(source, preferredView, family, physical)
+    do {
+        if (!queryContains<P>(source, preferredView, family, iterator.next(), exact)) return false
+    } while (iterator.hasNext())
     return true
 }
 
@@ -127,7 +137,7 @@ internal fun <P> viewFindIndex(source: Any, preferredView: Any?, family: Int, el
     if (slots != null) return if (last) slots.dotktLastIndexOf(element) else slots.dotktIndexOf(element)
     var found = -1
     var index = 0
-    val exact = physical?.takeIf { DotKt.Runtime.CompilerServices.canUseExactView(source, preferredView, family) }
+    val exact = queryToken(source, preferredView, family, physical)
     val iterator = queryIterator<P>(source, preferredView, family, exact)
     while (iterator.hasNext()) {
         if (iterator.next() == element) {
