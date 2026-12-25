@@ -1,5 +1,7 @@
 package kotc.backend
 
+import kotc.bir.BirArrayGet
+import kotc.bir.BirArraySet
 import kotc.bir.TypeNode
 import kotc.bir.BirExpression
 import kotc.bir.BirPrimitiveOperation
@@ -134,9 +136,37 @@ private val primitiveOperations = setOf(
 	"unaryMinus", "unaryPlus", "not", "inv", "inc", "dec", "rangeTo", "rangeUntil", "compareTo",
 )
 
+internal enum class ArrayOperator {
+	GET, SET;
+
+	fun project(array: BirExpression, args: List<BirExpression>): BirExpression = when (this) {
+		GET -> BirArrayGet(array, args.single())
+		SET -> BirArraySet(array, args[0], args[1])
+	}
+}
+
 class BirEmitter(internal val messageCollector: MessageCollector? = null, internal val irBuiltIns: IrBuiltIns? = null,
 	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
 	private val declarationModule: String? = null, private val compilerStdlibSource: Boolean = false) {
+
+	private val arrayOwners by lazy { irBuiltIns?.arrays.orEmpty().toSet() }
+
+	// Classify the declaration already selected by FIR/IR, not the receiver's type.
+	// The IR built-in owner identities include the generic, primitive and unsigned arrays.
+	internal fun selectedArrayOperator(fn: IrSimpleFunction): ArrayOperator? {
+		if (!fn.isOperator || fn.isFakeOverride) return null
+		val owner = fn.parent as? IrClass ?: return null
+		if (owner.symbol !in arrayOwners) return null
+		val params = fn.parameters
+		if (params.firstOrNull()?.kind != IrParameterKind.DispatchReceiver ||
+			params.getOrNull(1)?.type?.classifierOrNull != irBuiltIns?.intClass ||
+			params.drop(1).any { it.kind != IrParameterKind.Regular }) return null
+		return when (fn.name.asString()) {
+			"get" -> ArrayOperator.GET.takeIf { params.size == 2 }
+			"set" -> ArrayOperator.SET.takeIf { params.size == 3 && fn.returnType.isUnit() }
+			else -> null
+		}
+	}
 
 	internal val irOperations by lazy {
 		buildMap {

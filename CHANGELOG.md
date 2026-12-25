@@ -28,6 +28,9 @@ Fixed `crossinline` callbacks reading an imported generic member, such as
 
 Array constructor lambdas can suspend while initializing successive elements (#2740).
 
+Bound and unbound references to array indexing operators now read and write
+array elements just like direct indexing (#2865).
+
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 

@@ -1459,16 +1459,14 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// instance method. Kotlin collections lower to System.Collections.Generic.List<T>; these are instance calls,
 	// not collection extension ops (the real stdlib `map`/`filter`/`mapTo` bodies — which build an ArrayList via
 	// `.add(...)` — run on the BCL list).
-	// Array indexing `a[i]` / `a[i] = v` (the `get`/`set` operators on Array/primitive arrays).
+	// Array indexing shares the selected operator projection with callable-reference adapters.
+	selectedArrayOperator(declaration)?.let { operation ->
+		val recv = dispatchReceiver(call)
+			?: return replacement(invariantBroken(call, "a selected array operator has no receiver"))
+		return replacement(operation.project(expr(recv), regularArgs(call).map(::expr)))
+	}
 	if (callee.isOperator && (name == "get" || name == "set")) {
 		val recv = dispatchReceiver(call)
-		if (recv != null && isArrayType(recv.type)) {
-			// No `elem` field: bir2cir DERIVES the element off the array operand's (now faithful) type. kotc emits
-			// only the faithful get/set intrinsic + the array operand.
-			val a = regularArgs(call)
-			return replacement(if (name == "get") kotc.bir.BirArrayGet(array = expr(recv), index = expr(a[0]))
-			else kotc.bir.BirArraySet(array = expr(recv), index = expr(a[0]), value = expr(a[1])))
-		}
 		// String indexing `s[i]` is NOT lowered here: `kotlin.String.get(index)`
 		// carries @ClrIntrinsic("get_Chars") (runtime/stdlib/clr/builtins/String.kt); kotc emits the plain operator
 		// `get` member call on kotlin.String and bir2cir's MemberCallSubstitution rewrites it to
