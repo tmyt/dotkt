@@ -33,6 +33,11 @@ private fun projectedFieldWriteValue(): String {
     return "changed"
 }
 
+private fun checkProjectedStarFieldReferences(box: ProjectedFieldBox<*>) {
+    check(box::value.get() == box.value)
+    check(ProjectedFieldBox<*>::value.get(box) == box.value)
+}
+
 class ProjectedClrFieldTests {
     @TestAttribute fun starFieldReadsPreserveReferenceValueAndNull() {
         val text = ProjectedFieldBox("reference")
@@ -43,6 +48,8 @@ class ProjectedClrFieldTests {
         val nullableView: ProjectedFieldBox<*> = nullable
         check(textView === text && textView.value === text.value)
         check(numberView.value == 42 && nullableView.value == null)
+        checkProjectedStarFieldReferences(textView)
+        checkProjectedStarFieldReferences(numberView)
         nullable.value = 43
         check(nullableView.value == 43)
         val readonly: ProjectedReadonlyFieldBox<*> = ProjectedReadonlyFieldBox(44)

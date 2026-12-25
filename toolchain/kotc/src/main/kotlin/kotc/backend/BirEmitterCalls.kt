@@ -1394,7 +1394,9 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		return replacement(sourceValueBlock(
 			type = null,
 			stmts = listOf(nv.variable(birType(arg.type), init = BirField.Value(expr(arg)))),
-			result = nonNullResult(nvLoc, throwNpe),
+			// The successful branch has the Kotlin result type of `!!`, not the operand's flexible
+			// type. This also gives bir2cir the target when the operand carries a nullable value.
+			result = nonNullResult(nvLoc, throwNpe).copy(type = birType(call.type)),
 		))
 	}
 

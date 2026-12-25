@@ -780,15 +780,13 @@ ordinary MethodDef requires a bridge but the frontend-selected external implemen
 target. It must not be "fixed" by selecting a different default from names or hierarchy. DotKt-produced interfaces do not have this limitation because their public source
 accessor remains callable while the private exact bridge supplies only the declaration-side MethodImpl identity.
 
-`@kotlin.clr.ClrName("physicalName")` is the canonical source instruction for an independently allocatable function,
-getter, or setter; `@kotlin.jvm.JvmName` is accepted as a compatibility alias. kotc carries the selected constant
+`@kotlin.clr.ClrName("physicalName")` names the CLR slot introduced by a function, getter, or setter;
+`@kotlin.jvm.JvmName` is accepted as a compatibility alias. kotc carries the selected constant
 string as BIR-only `explicitClrName`. Identical values coalesce; malformed arguments or different values on the same
-declaration are errors. bir2cir applies that fact only after CLR type lowering and consumes it before CIR. An explicit
-name always applies, even without a collision. Open/override class families are rejected until the frontend can
-supply one slot-wide naming decision rather than letting bir2cir infer propagation from hierarchy or names. A
-concrete interface member carrying an explicit name is independently allocatable because it owns a default-interface
-MethodDef; kotc gives that explicitly named declaration an identity, and bir2cir binds each separately named derived
-implementation to the exact renamed interface slot with a MethodImpl rather than propagating the name by inference.
+declaration are errors. Open and abstract members, including interface slots, may introduce a name; an override
+cannot annotate it again. Accessor annotation eligibility follows the property's override relationship.
+bir2cir applies the name after CLR type lowering and consumes it before CIR. The selected class slot supplies the
+derived slot's spelling; separately named interface slots keep their exact MethodImpl mappings.
 Each BIR `overrides` edge to such a declaration carries its exact `declarationId`; synthesized cold and existential
 slots retain derived physical-only identities which bir2cir normalizes back to that source ID before accepting an
 implementation. Owner, source member, kind, and arity remain semantic routing facts, not a substitute for the exact

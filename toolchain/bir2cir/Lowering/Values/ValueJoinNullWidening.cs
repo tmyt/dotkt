@@ -53,11 +53,16 @@ static class ValueJoinNullWidening
         root.VisitChildren(child => Apply(child, isValue));
     }
 
-    // Constructed structs follow the same oracle as ordinary value types.
+    // Obliviousness does not change the concrete CLR value representation.
+    // The null branch widens the join, not the platform getter's own slot.
     // Unit/void and bottom joins never produce a slot that can hold null.
-    static TypeNode Widen(TypeNode type, ValueTypeOracle isValue) =>
-        type is TypeNode.Fqn named && isValue(named) && !IsVoidish(named)
+    static TypeNode Widen(TypeNode type, ValueTypeOracle isValue)
+    {
+        var concrete = type;
+        while (concrete is TypeNode.Oblivious oblivious) concrete = oblivious.Of;
+        return concrete is TypeNode.Fqn named && !IsVoidish(named) && isValue(named)
             ? new TypeNode.Nullable(named) : type;
+    }
 
     static bool IsVoidish(TypeNode.Fqn type) =>
         SignatureValueTypes.IsVoid(type) || type.Name is "kotlin.Unit" or "kotlin.Nothing";

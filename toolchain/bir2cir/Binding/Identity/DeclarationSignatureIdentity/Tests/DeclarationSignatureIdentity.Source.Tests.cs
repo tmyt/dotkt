@@ -17,6 +17,12 @@ static partial class DeclarationSignatureIdentity
         };
         static void ApplyPrivate(BirFileDeclaration file, SignatureAllocationPlan plan)
             => ApplyAll(new[] { file }, plan, (_, _) => { });
+        static SignatureAllocationPlan PlanForTest(BirFileDeclaration file)
+        {
+            var roots = new[] { file };
+            var names = new DeclarationIdentityBinding.PhysicalNamePlan(roots, null);
+            return Plan(roots, null, names.PreferredNames);
+        }
 
         TypeNode[] BoundSignature(bool referenceBuild)
         {
@@ -28,7 +34,7 @@ static partial class DeclarationSignatureIdentity
             }).ToArray();
             var files = Capture(new[] { new BirFileDeclaration { FileClass = "BoundSignature", Methods = methods } });
             var current = ComparableRepresentationLowering.ApplySelfTest(files, referenceBuild)[0];
-            var allocation = Plan(new[] { current });
+            var allocation = PlanForTest(current);
             Require(allocation.Parameters.Count == 2, "captured bounds no longer distinguish erased constraints");
             ApplyPrivate(current, allocation);
             return current.Methods.Value.Select(method => method.Params.Value[0].Type.Value).ToArray();
@@ -87,7 +93,7 @@ static partial class DeclarationSignatureIdentity
             "physical capture leaked into source carrier");
         foreach (var method in captured.Methods.Value.Take(2)) method.Params.Value[0].Type = obj;
         foreach (var constructor in constructors) constructor.Params.Value[0].Type = obj;
-        var plan = Plan(new[] { captured });
+        var plan = PlanForTest(captured);
         Require(plan.Parameters.Count == 4 && plan.Parameters.Values.All(types => types[0] is TypeNode.Mod), "nominal/constructor allocation missing");
         var receiver = new BirLocal { Name = "receiver" };
         var argument = new BirLocal { Name = "argument" };
@@ -154,7 +160,7 @@ static partial class DeclarationSignatureIdentity
             var contract = file.Types.Value[0]; var owner = file.Types.Value[1];
             foreach (var slot in contract.Methods.Value) slot.Params.Value[0].Type = ownerVariable;
             foreach (var implementation in owner.Methods.Value) implementation.Params.Value[0].Type = new TypeNode.Fqn("object");
-            var allocation = Plan(new[] { file });
+            var allocation = PlanForTest(file);
             Require(allocation.Parameters.Count == 4
                 && allocation.Parameters["body-left"][0] == SupertypeGraph.SubstOwnerTvs(allocation.Parameters["slot-left"][0], new TypeNode[] { obj }),
                 "allocated override did not inherit the selected closed signature");
@@ -196,7 +202,7 @@ static partial class DeclarationSignatureIdentity
                     Require(DescriptorKey(selected) == selected.ToDom().ToJsonString(), "selected metadata leaf hash bytes changed");
                 }
             first.Params.Value[0].Type = obj; second.Params.Value[0].Type = obj;
-            var selectedPlan = Plan(new[] { file });
+            var selectedPlan = PlanForTest(file);
             Require(selectedPlan.Parameters.Count == 2 && !selectedPlan.Parameters.ContainsKey("implicit-slot"), "body-only collision setup changed");
             ApplyPrivate(file, selectedPlan);
             var appended = new List<BirFunctionDeclaration>(); var admitted = new List<BirMethodImpl>(); var retired = new List<BirMethodImpl>();
