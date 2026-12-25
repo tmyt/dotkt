@@ -1332,7 +1332,7 @@ A binding is a plain object (not a `{k}` node):
 
 | field | meaning |
 |---|---|
-| `id` | the binding's name, and the `bindRef` key. NOT the name of the local it may lower to — see *Id namespaces* below |
+| `id` | the evaluation-plan key selected by `bindRef`. It does not identify a BIR local or a CIR slot (see *Id namespaces* below). |
 | `phase` | `recv` \| `arg` \| `default` — where the value comes from (documentation and diagnostics; the array order already carries the evaluation order) |
 | `kind` | `value` \| `address`. An `address` is a slot the physical operation consumes as an addressable location (a byref argument or a value-type/constrained receiver): an ordering marker, never pointer storage |
 | `stable` | may this value be READ more than once (a literal, an immutable local/parameter read)? Judged ONCE by the producer and consumed downstream, never re-derived |
@@ -1382,7 +1382,10 @@ as encounter ordinals relative to the standalone file or executable payload (inc
 lifts); every decode creates separate in-memory keys. An inline/default instantiation freshens the bindings it owns, not
 free uses. CIR reads and writes use `operand:{kind:"argument"|"local",index}`; a variable or loop declares `slot`, and a
 handler with a bound exception also declares `slot`. Argument indices refer to `params`, excluding implicit `this`.
-Debug/source names do not select storage.
+Constructor delegation operands and the body share one frame. Each static field initializer has its own frame,
+even when several initializers are emitted in the same `.cctor`. A slot selects an emitter local in that frame;
+it is not the index in the final IL locals signature, which may include emitter temporaries. Debug/source names
+do not select storage.
 
 **Inline capture inputs.** Every `inlineLambda.captures` entry carries a required expression `value` in the enclosing
 frame. In mode `free`, `binding` selects the same enclosing declaration as the body. In mode `binding`, it declares the
@@ -1459,8 +1462,9 @@ writable in a plain Kotlin identifier, so neither can alias a user name or the o
 its PRODUCER, which matters at the two points where a plan is CLONED into another document — an inline
 `[KotlinBody]` body spliced at a call site, a `@KotlinBody` carrier materialised into a reserved binding. Both
 re-mint the ids they carry (`CallEvalLowering.FreshenPlanIds`), so a plan spliced twice into one frame, or a
-consumer's own `bindRef` substituted into a producer's carrier, cannot collide. For the same reason a binding id is
-NOT the name of the local it lowers to: `CallEvalLowering` mints that name, in the frame that will hold it.
+consumer's own `bindRef` substituted into a producer's carrier, cannot collide. If an evaluation needs a temporary,
+`CallEvalLowering` declares a new local and gives each read its binding. Neither the plan id nor the temporary's
+display name selects that local.
 
 **Declaration-position call sites.** A constructor delegation (`: this(…)` / `: super(…)`, including a per-entry enum
 body's base call) has its arguments on the constructor DECLARATION, with no wrapping expression. Its plan rides the
