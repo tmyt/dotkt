@@ -253,6 +253,10 @@ interface witnesses and Kotlin emptiness overrides remain authoritative.
 Projected indexed insertion, replacement and removal carry the source-selected exact List preference through
 the complete native operation, including the getter used to emulate a mutation's result. An absent preference
 still requires one eligible actual List; the inserted value does not select a view.
+The count and all inserts of an indexed bulk operation share that selection. Adapt
+function operands to the chosen slot and check each native write against the closed
+element type before invoking it. Reflection must not supply a default value for
+null or widen numbers. This is a per-write check, not an atomic bulk transaction.
 
 For-loops over opaque collection values consume the authored iterator operation and its static family selection.
 Exact BCL enumerable sources can use the CLR enumeration protocol directly. Kotlin iterator consumers receive

@@ -29,10 +29,13 @@ import DotKt.Runtime.CompilerServices.KotlinListDefaultSlots
 import DotKt.Runtime.CompilerServices.mutableCollectionRemoveErased
 import DotKt.Runtime.CompilerServices.mutableCollectionReplaceErased
 import DotKt.Runtime.CompilerServices.mutableListGetErased
-import DotKt.Runtime.CompilerServices.mutableListInsertErased
+import DotKt.Runtime.CompilerServices.mutableListSelection
+import DotKt.Runtime.CompilerServices.selectedMutableListCount
+import DotKt.Runtime.CompilerServices.selectedMutableListGet
+import DotKt.Runtime.CompilerServices.selectedMutableListInsert
 import DotKt.Runtime.CompilerServices.mutableListAddErased
-import DotKt.Runtime.CompilerServices.mutableListRemoveAtErased
-import DotKt.Runtime.CompilerServices.mutableListSetErased
+import DotKt.Runtime.CompilerServices.selectedMutableListRemoveAt
+import DotKt.Runtime.CompilerServices.selectedMutableListSet
 import DotKt.Runtime.CompilerServices.projectedCollectionCountErased
 import DotKt.Runtime.CompilerServices.projectedListCountErased
 import DotKt.Runtime.CompilerServices.projectedMutableListCountErased
@@ -315,12 +318,13 @@ internal fun <P, T> viewRetainAll(c: Any, view: Any?, family: Int, elements: Col
 public fun <T> clrProjectedListAddAllAt(list: Any, sourceWitness: Any?, index: Int, elements: Collection<T>): Boolean {
     val slots = list as? KotlinMutableListSlots
     if (slots != null) return slots.dotktAddAllAt(index, elements)
-    val size = projectedViewCountErased(list, sourceWitness, 6)
+    val selection = mutableListSelection(list, sourceWitness)
+    val size = selectedMutableListCount(list, selection)
     if (index < 0 || index > size) throw IndexOutOfBoundsException()
     var at = index
     var changed = false
     for (element in clrCollSnapshot(elements)) {
-        mutableListInsertErased(list, at, element, sourceWitness)
+        selectedMutableListInsert(list, at, element, selection)
         at++
         changed = true
     }
@@ -330,20 +334,22 @@ public fun <T> clrProjectedListAddAllAt(list: Any, sourceWitness: Any?, index: I
 public fun <T> clrProjectedListSet(list: Any, sourceWitness: Any?, index: Int, element: T): Any? {
     val slots = list as? KotlinMutableListSetSlot
     if (slots != null) return slots.dotktSet(index, element)
-    val old = mutableListGetErased(list, index, sourceWitness)
-    mutableListSetErased(list, index, element, sourceWitness)
+    val selection = mutableListSelection(list, sourceWitness)
+    val old = selectedMutableListGet(list, index, selection)
+    selectedMutableListSet(list, index, element, selection)
     return old
 }
 
 public fun <T> clrProjectedListAddAt(list: Any, sourceWitness: Any?, index: Int, element: T) {
-    mutableListInsertErased(list, index, element, sourceWitness)
+    selectedMutableListInsert(list, index, element, mutableListSelection(list, sourceWitness))
 }
 
 public fun <T> clrProjectedListRemoveAt(list: Any, sourceWitness: Any?, index: Int): Any? {
     val slots = list as? KotlinMutableListRemoveAtSlot
     if (slots != null) return slots.dotktRemoveAt(index)
-    val old = mutableListGetErased(list, index, sourceWitness)
-    mutableListRemoveAtErased(list, index, sourceWitness)
+    val selection = mutableListSelection(list, sourceWitness)
+    val old = selectedMutableListGet(list, index, selection)
+    selectedMutableListRemoveAt(list, index, selection)
     return old
 }
 
@@ -683,16 +689,16 @@ private class ClrProjectedMutableListIterator<T>(
     override fun previousIndex(): Int = cursor - 1
     override fun remove() {
         if (last < 0) throw IllegalStateException()
-        mutableListRemoveAtErased(list, last, preferredView)
+        selectedMutableListRemoveAt(list, last, mutableListSelection(list, preferredView))
         if (last < cursor) cursor--
         last = -1
     }
     override fun set(element: T) {
         if (last < 0) throw IllegalStateException()
-        mutableListSetErased(list, last, element, preferredView)
+        selectedMutableListSet(list, last, element, mutableListSelection(list, preferredView))
     }
     override fun add(element: T) {
-        mutableListInsertErased(list, cursor, element, preferredView)
+        selectedMutableListInsert(list, cursor, element, mutableListSelection(list, preferredView))
         cursor++
         last = -1
     }
@@ -843,7 +849,7 @@ private class ClrProjectedMutableSubList<T>(
     override fun add(element: T): Boolean { add(size, element); return true }
     override fun add(index: Int, element: T) {
         checkPosition(index)
-        mutableListInsertErased(backing, start + index, element, preferredView)
+        selectedMutableListInsert(backing, start + index, element, mutableListSelection(backing, preferredView))
         resized(1)
     }
     override fun addAll(elements: Collection<T>): Boolean = addAll(size, elements)
