@@ -475,6 +475,8 @@ case_exe() {
   <Target Name="RecordBackendHostReferences" BeforeTargets="DotKtBir2Cir" DependsOnTargets="DotKtResolveReferenceSets">
     <WriteLinesToFile File="\$(IntermediateOutputPath)backend-host-refs.txt"
                       Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="\$(IntermediateOutputPath)backend-host-runtime-refs.txt"
+                      Lines="@(_DotKtRuntimeReference->'%(FullPath)')" Overwrite="true" />
   </Target>
 </Project>
 EOF
@@ -577,13 +579,19 @@ EOF
 	elif [[ "$actual" == "$expected" ]]; then pass exe
 	else fail exe "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
 
-	local tools="$WS/pkgs/dotkt.toolchain/$VER/tools"
+	local tools="$WS/pkgs/dotkt.toolchain/$VER/tools" hosted="$WS/backend-host/host"
+	local obj="$d/obj/Debug/net10.0" bin="$d/bin/Debug/net10.0"
 	if dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \
-		--artifacts-path "$WS/backend-host" \
+		--artifacts-path "$WS/backend-host-build" \
 		-p:DotKtBir2CirPath="$tools/bir2cir/bir2cir.dll" -p:DotKtIlEmitPath="$tools/ilemit/ilemit.dll" \
-		-- "$d/obj/Debug/net10.0/bir" "$d/obj/Debug/net10.0/backend-host-refs.txt" >"$d/backend-host.log" 2>&1; then
-		pass shared-cir-host
-	else fail shared-cir-host "host could not use a shared CIR object with both packaged CLIs" "$(tail -30 "$d/backend-host.log")"; fi
+		-- "$obj/bir" "$obj/backend-host-refs.txt" "$obj/backend-host-runtime-refs.txt" \
+			"$WS/backend-host" "$tools/ilemit/ilemit.dll" ".NETCoreApp,Version=v10.0" >"$d/backend-host.log" 2>&1 \
+		&& cp "$bin/DotKt.Stdlib.dll" "$hosted/" \
+		&& cp "$bin/App.runtimeconfig.json" "$hosted/HostedProbe.runtimeconfig.json" \
+		&& [[ "$(dotnet "$hosted/HostedProbe.dll" 2>>"$d/backend-host.log")" == "$expected" ]] \
+		&& bash "$ROOT/tests/run-ilverify.sh" "$hosted/HostedProbe.dll" >>"$d/backend-host.log" 2>&1; then
+		pass backend-host
+	else fail backend-host "hosted emission, runtime or IL verification failed for the packaged SDK" "$(tail -30 "$d/backend-host.log")"; fi
 
 	# Quiet output contains MSBuild's parsed events, not the compiler's raw stderr.
 	echo 'class C { override fun Post() {} }' > "$d/Broken.kt"

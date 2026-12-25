@@ -121,6 +121,55 @@ Use distinct basenames for output keys: recognized input suffixes are stripped
 and `.cir.json` is appended as a logical label, not a request to serialize CIR.
 Only the CLI writes intermediate files. SDK inspection JSON remains uncompressed.
 
+#### Hosting ilemit
+
+Reference `ilemit.dll` and `DotKt.Ir.dll` from the same toolchain as
+`bir2cir.dll`. Pass the entire result from `Bir2Cir.Lower`, including its
+synthetic files, to the same emitter used by the CLI:
+
+```csharp
+// compileReferences is the exact target reference set required by ilemit.
+// loweringReferences may also contain the compiler's compile-time stdlib twin.
+var cir = Bir2Cir.Lower(buffers, loweringReferences, release: true);
+IlEmit.Emit(cir, new IlEmitOptions
+{
+    OutputDirectory = outputDirectory,
+    AssemblyName = "Orders",
+    CompileReferences = compileReferences,
+    Library = true,
+    Deterministic = true,
+    ReferenceAssemblyPath = Path.Combine(outputDirectory, "ref", "Orders.dll"),
+    PortablePdbPath = Path.Combine(outputDirectory, "Orders.pdb"),
+});
+```
+
+The implementation path is `<OutputDirectory>/<AssemblyName>.dll`. The
+reference DLL and PDB are optional, must have distinct output paths, and
+use the same reference declarations and symbol generation as the CLI.
+The CLI's target framework/platform, runtime reference set, RID and RID
+graph, and JIT metadata options have direct equivalents on `IlEmitOptions`.
+An optional `AssemblyOptionsPath` takes the SDK's existing manifest (including
+assembly version and metadata, managed and native resources, output kind and
+determinism). With a manifest, its output kind and determinism take
+precedence over `Library` and `Deterministic`; without one, those flags
+default to false. Hosted emission does not create a runtime configuration
+or deploy application dependencies.
+
+The emitter borrows the inputs; keep the list, CIR graphs, and referenced
+files stable until the synchronous call returns. It does not mutate them or
+retain them between calls. The input order is preserved; names are
+diagnostic labels, not output paths or grouping keys. Calls to `Emit`
+may run concurrently if each call has distinct output files and does not
+write to another call's input files. Each call owns its metadata universe.
+
+Failures throw exceptions (body emission adds the declaration and source or
+logical input name to the message). `Diagnostic` optionally receives
+progress, information and warnings as the call runs, plus trace messages if `Trace` is
+enabled. The hosted emitter does not write to the console. Each output
+file is replaced atomically, but a later failure may leave earlier
+outputs in place. Hosts that need all-or-nothing publication should emit
+into a staging directory and publish only after success.
+
 ### CIR files
 
 `bir2cir --cir-format=json` emits `.cir.json` for inspection.

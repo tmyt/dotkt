@@ -153,10 +153,17 @@ diff -qr "$OUT/json-cir" "$OUT/mixed-cir"
 dotnet run --project "$ROOT/tests/ir/bir-graph/Probe.csproj" --no-launch-profile \
     -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs"
 tr ';' '\n' <<< "$refs" > "$OUT/backend-host-refs.txt"
+printf '%s\n' "$STDLIB_RT_DLL" > "$OUT/backend-host-runtime-refs.txt"
 dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \
-    --artifacts-path "$OUT/backend-host" \
+    --artifacts-path "$OUT/backend-host-build" \
     -p:DotKtBir2CirPath="$BIR2CIR_DLL" -p:DotKtIlEmitPath="$ILEMIT_DLL" \
-    -- "$OUT/obj/Release/net10.0/bir" "$OUT/backend-host-refs.txt"
+    -- "$OUT/obj/Release/net10.0/bir" "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" \
+        "$OUT/backend-host" "$ILEMIT_DLL" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
+hosted="$OUT/backend-host/host"
+cp "$STDLIB_RT_DLL" "$hosted/"
+write_runtimeconfig "$hosted" HostedProbe
+[[ "$(dotnet "$hosted/HostedProbe.dll")" == target-universe ]] || die "hosted executable differed from CLI"
+bash "$ROOT/tests/run-ilverify.sh" "$hosted/HostedProbe.dll"
 
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release -- \
     "$raw" "$ILEMIT_DLL"

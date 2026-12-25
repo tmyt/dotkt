@@ -23,6 +23,7 @@ sealed partial class Emitter
     void EmitCtorBody(TypeInfo ti, ConstructorBuilder cb, CirConstructor c)
     {
         _ctxType = ti.TB?.Name; _ctxMethod = ".ctor"; _ctxNode = null; _ctxPos = PosOf(c.Pos.OrDefault());
+        _ctxDefinition = c;
         var il = cb.GetILGenerator();
         if (EmitReferenceStub(il)) return;
         _methodRetType = Bcl("System.Void");
@@ -118,6 +119,7 @@ sealed partial class Emitter
         // bir2cir-bug class #84 targets) is attributed to THIS type, not the previously-emitted method. Refined to the
         // method name once resolved below.
         _ctxType = ti.TB?.Name; _ctxMethod = "?"; _ctxNode = null; _ctxPos = PosOf(m.Pos.OrDefault()); _curTi = ti;
+        _ctxDefinition = m;
         var mname = PhysicalMethodName(m);
         _ctxMethod = mname;
         var mb = ti.DeclaredMethods[m];
@@ -135,8 +137,9 @@ sealed partial class Emitter
             var hasBody = m.Body.HasValue && m.Body.Value.Length > 0;
             var flagAbstract = m.Abstract.OrDefault();
             if (hasBody || !flagAbstract)
-                Console.Error.WriteLine($"ilemit: WARNING: abstract-slot body invariant — '{ti.TB?.Name}.{mname}' is declared "
-                    + $"abstract but its CIR def {(hasBody ? "carries a body" : "lacks the abstract flag")}; skipping body emission because of an upstream bir2cir/kotc defect.");
+                _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Warning,
+                    $"ilemit: WARNING: abstract-slot body invariant — '{ti.TB?.Name}.{mname}' is declared "
+                    + $"abstract but its CIR def {(hasBody ? "carries a body" : "lacks the abstract flag")}; skipping body emission because of an upstream bir2cir/kotc defect."));
             return;
         }
         var il = mb.GetILGenerator();
