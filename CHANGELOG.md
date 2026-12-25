@@ -32,6 +32,9 @@ when the callback uses more than one `this` (#2831).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Fixed generic SAM implementations in inline calls such as `Flow.map` on a
+nullable element type inside a generic class (#2736).
+
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 

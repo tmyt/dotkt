@@ -41,14 +41,19 @@ static partial class TypeOwnershipLowering
     public static void PrepareSplicedOwnershipFacts(BirGraphValue root, PreparedFacts prepared) =>
         PrepareSyntheticOwnerCaptures(root, prepared.SourceTypes);
 
-    static void RewriteOwnership(BirGraphValue root, Func<TypeNode, TypeNode> rewrite, bool lexicalOnly, bool syntheticFrame = false)
+    static void RewriteOwnership(BirGraphValue root, Func<TypeNode, TypeNode> rewrite, bool lexicalOnly, CapturePlan capture = null)
     {
         if (root is IBirExecutablePayload) return;
+        // Override declarations keep source indices even when the owner has
+        // additional representation slots. Only executable uses shift by the
+        // physical prefix; an override moves with the declared supertype.
+        if (capture != null && root is BirOverride)
+            rewrite = type => RemapOwnerSlots(type, capture.SourceMap);
         bool Includes(BirOwnershipRole role) => role != BirOwnershipRole.FrozenFact
             && (!lexicalOnly || role != BirOwnershipRole.ForeignVector)
-            && (!syntheticFrame || role is not (BirOwnershipRole.MemberDescriptor or BirOwnershipRole.SyntheticDeclaration));
+            && (capture == null || role is not (BirOwnershipRole.MemberDescriptor or BirOwnershipRole.SyntheticDeclaration));
         root.RewriteOwnershipInPlace((role, type) => Includes(role) ? rewrite(type) : type,
-            (role, child) => { if (Includes(role)) RewriteOwnership(child, rewrite, lexicalOnly, syntheticFrame); });
+            (role, child) => { if (Includes(role)) RewriteOwnership(child, rewrite, lexicalOnly, capture); });
     }
 
     static void NormalizeOwnerCapturePrefixes(IReadOnlyList<BirFileDeclaration> roots, IReadOnlyDictionary<string, IBirTypeDeclaration> types)
@@ -161,8 +166,20 @@ static partial class TypeOwnershipLowering
                 if (ownerFrame.PhysicalArity != ownerParameters.Length || captureFrame.PhysicalArity != parameters.Length)
                     throw new InvalidOperationException($"Synthetic owner capture '{name}' has an incomplete declaration frame");
                 var plan = PlanCapture(arguments, ownerFrame, captureFrame);
-                if (ClosureSynthesis.HasPreboundFrame(synthetic) && plan.OldToNew.Where((value, index) => value != index).Any())
-                    RewriteOwnership(synthetic, type => RemapOwnerSlots(type, plan.OldToNew), lexicalOnly: true, syntheticFrame: true);
+                var bound = ClosureSynthesis.HasPreboundFrame(synthetic);
+                // A prefix can separate a source slot from its physical slot
+                // even when nullable lowering did not change the SAM's interface.
+                if (synthetic is BirClassDefinition sam && sam.Interfaces.OrEmpty() is [var contract]
+                    && facts?.Interfaces is not { Count: > 0 }
+                    && plan.SourceMap.Any(index => plan.Frame.SourcePosition(index) != index))
+                {
+                    var source = bound ? contract : TypedExecutableFrames.CaptureBinding(captureFrame.OrdinaryArguments(arguments))(contract);
+                    if (RemapOwnerSlots(source, plan.SourceMap) != RemapOwnerSlots(source, plan.SourceMap.Select(plan.Frame.SourcePosition).ToArray()))
+                        facts = (facts ?? SourceTypeFacts.Empty).Merge(null, [source], null);
+                }
+                if (bound && (plan.OldToNew.Where((value, index) => value != index).Any()
+                    || plan.SourceMap.Where((value, index) => value != index).Any()))
+                    RewriteOwnership(synthetic, type => RemapOwnerSlots(type, plan.OldToNew), lexicalOnly: true, capture: plan);
                 var remapped = NullableRepresentationViews.TypeParameters(synthetic).OrEmpty();
                 NullableRepresentationViews.SetTypeParameters(synthetic, ownerParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone())
                     .Concat(plan.Remaining.Select(index => (BirTypeParameter)remapped[index].DeepClone())).ToArray());
