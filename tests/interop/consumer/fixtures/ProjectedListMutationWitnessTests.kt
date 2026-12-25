@@ -28,6 +28,8 @@ class ProjectedListMutationWitnessTests {
         val integers = (native as Any) as MutableList<Int>
         check(native.Count == 2 && integers[0] == 7 && integers[1] == 9)
         check((projected as Any) === (native as Any))
+        check(exact.retainAll(listOf("b", "c")))
+        check(exact.size == 2 && exact[1] == "c" && native.Count == 2)
     }
 
     @TestAttribute fun starRemovalRetainsTheExactValueView() {

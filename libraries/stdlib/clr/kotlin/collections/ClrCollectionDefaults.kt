@@ -13,7 +13,7 @@ package kotlin.collections
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
 import DotKt.Runtime.CompilerServices.mutationSelection
 import DotKt.Runtime.CompilerServices.mutationToken
-import DotKt.Runtime.CompilerServices.mutableParent
+import DotKt.Runtime.CompilerServices.mutationParent
 import DotKt.Runtime.CompilerServices.selectedViewIterator
 import DotKt.Runtime.CompilerServices.addToView
 import DotKt.Runtime.CompilerServices.removeFromView
@@ -132,7 +132,7 @@ public fun <T> clrProjectedViewRemove(source: Any, preferredView: Any?, family: 
 @PublishedApi
 internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?): Boolean {
     val exact = mutationToken<P>(source, preferredView, family, physical)
-    val parent = if (exact == null) mutableParent(mutationSelection(source, preferredView, family).view!!) else null
+    val parent = if (exact == null) mutationParent(mutationSelection(source, preferredView, family)) else null
     return removeFromView<P>(source, parent, element, exact)
 }
 
@@ -207,7 +207,7 @@ internal fun <P> viewAdd(c: Any, view: Any?, family: Int, element: Any?, physica
     val slots = c as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
     val exact = mutationToken<P>(c, view, family, physical)
-    val parent = if (exact == null) mutableParent(mutationSelection(c, view, family).view!!) else null
+    val parent = if (exact == null) mutationParent(mutationSelection(c, view, family)) else null
     return addToView<P>(c, parent, element, exact)
 }
 
@@ -272,7 +272,7 @@ internal fun <P, T> viewAddAll(c: Any, view: Any?, family: Int, elements: Collec
     if (values.isEmpty()) return false
     val authored = c as? KotlinMutableCollectionAddSlot
     val exact = mutationToken<P>(c, view, family, physical)
-    val parent = if (authored == null && exact == null) mutableParent(mutationSelection(c, view, family).view!!) else null
+    val parent = if (authored == null && exact == null) mutationParent(mutationSelection(c, view, family)) else null
     var changed = false
     for (element in values) if (authored?.dotktAdd(element) ?: addToView<P>(c, parent, element, exact)) changed = true
     return changed
@@ -287,8 +287,9 @@ internal fun <P, T> viewRemoveAll(c: Any, view: Any?, family: Int, elements: Col
     if (slots != null) return slots.dotktRemoveAll(elements)
     val values = clrCollSnapshot(elements)
     if (values.isEmpty()) return false
+    if (family == 6) return filterView<P, T>(c, view, family, values, physical, retain = false)
     val exact = mutationToken<P>(c, view, family, physical)
-    val parent = if (exact == null) mutableParent(mutationSelection(c, view, family).view!!) else null
+    val parent = if (exact == null) mutationParent(mutationSelection(c, view, family)) else null
     var changed = false
     for (element in values) while (removeFromView<P>(c, parent, element, exact)) changed = true
     return changed
@@ -301,16 +302,33 @@ public fun <T> clrProjectedCollRetainAll(c: Any, view: Any?, family: Int, elemen
 internal fun <P, T> viewRetainAll(c: Any, view: Any?, family: Int, elements: Collection<T>, physical: Any?): Boolean {
     val slots = c as? KotlinMutableCollectionSlots
     if (slots != null) return slots.dotktRetainAll(elements)
+    return filterView<P, T>(c, view, family, clrCollSnapshot(elements), physical, retain = true)
+}
+
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.IList")
+private interface IndexedRemoval<P> {
+    fun RemoveAt(index: Int)
+}
+
+// Keep the chosen List's positions: its native Remove(value) may equate
+// elements Kotlin distinguishes (for example, opposite signed zeros).
+private fun <P, T> filterView(c: Any, view: Any?, family: Int, values: ArrayList<T>, physical: Any?, retain: Boolean): Boolean {
     val exact = mutationToken<P>(c, view, family, physical)
     val selected = if (exact == null) mutationSelection(c, view, family) else null
-    val parent = if (selected != null) mutableParent(selected.view!!) else null
+    val parent = if (family != 6 && selected != null) mutationParent(selected) else null
     val iterator = if (selected != null) selectedViewIterator(c, selected) else iteratorOverExactView<P, Any?>(c, exact!!, family)
     val current = ArrayList<Any?>()
     while (iterator.hasNext()) current.add(iterator.next())
-    val keep = clrCollSnapshot(elements)
     var changed = false
-    for (element in current) if (!clrProjectedCollContains(keep, element)) {
-        while (removeFromView<P>(c, parent, element, exact)) changed = true
+    var index = 0
+    for (element in current) {
+        if (clrProjectedCollContains(values, element) == retain) {
+            index++
+        } else if (family == 6) {
+            if (selected == null) (c as IndexedRemoval<P>).RemoveAt(index)
+            else selectedMutableListRemoveAt(c, index, selected)
+            changed = true
+        } else if (removeFromView<P>(c, parent, element, exact)) changed = true
     }
     return changed
 }
@@ -382,12 +400,12 @@ public fun <T> clrProjectedListLastIndexOf(list: Any, element: T): Int {
 //
 // Mutable `iterator` / `addAll` / `removeAll` / `retainAll` / `addAll(index, …)` are VIRTUAL Kotlin members of
 // `MutableIterable` / `MutableCollection` / `MutableList` with no matching slot on their BCL operational faces.
-// The dispatchers below are the ONE place where the two legitimate receiver categories are reconciled:
+// Interface dispatchers and the concrete alias defaults below share the following contract:
 //
 //   * a Kotlin implementer carries the matching compiler-authored [KotlinMutableIteratorSlots] /
 //     [KotlinMutableCollectionSlots] / [KotlinMutableListSlots] interface, so its (possibly overridden) member is
 //     reached through a real virtual slot;
-//   * a BCL-backed receiver has no Kotlin body, so the default below runs, written ONLY over members that do have a
+//   * a BCL-backed receiver has no Kotlin body. Its selected view supplies the operations that have a
 //     physical slot (`Remove`, `Insert`, `GetEnumerator`) plus the already-routed [clrCollAdd] / [clrCollContains].
 //
 // The capability test is on a NON-generic interface on purpose — see the notes on the slot interfaces:
