@@ -1365,13 +1365,13 @@
     },
     "birByRefLoad": {
       "type": "object", "x-dotkt-model": { "name": "BirByRefLoad", "domain": "birCore", "role": "expression", "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" } } },
-      "properties": { "k": { "const": "byrefLoad" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "local": { "type": "string" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" } },
-      "required": ["k", "elem"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefLoad" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" } },
+      "required": ["k", "ptr", "elem"], "additionalProperties": false
     },
     "birByRefStore": {
       "type": "object", "x-dotkt-model": { "name": "BirByRefStore", "domain": "birCore", "role": "expression" },
-      "properties": { "k": { "const": "byrefStore" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "local": { "type": "string" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "value": { "$ref": "#/$defs/birExpressionNode" } },
-      "required": ["k", "elem", "value"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefStore" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "value": { "$ref": "#/$defs/birExpressionNode" } },
+      "required": ["k", "ptr", "elem", "value"], "additionalProperties": false
     },
     "birReturnExpression": {
       "type": "object", "x-dotkt-model": { "name": "BirReturnExpression", "domain": "birCore", "role": "expression" },
@@ -2794,8 +2794,8 @@
     },
     "cirByRefLoadNode": {
       "type": "object", "x-dotkt-model": { "name": "CirByRefLoad", "domain": "cirExecutable", "roles": ["expression"], "sourceConsumed": ["_erasedValueVariable"] },
-      "properties": { "k": { "const": "byrefLoad" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "local": { "type": "string" }, "volatile": { "type": "boolean" } },
-      "required": ["k", "elem"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefLoad" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
+      "required": ["k", "elem", "ptr"], "additionalProperties": false
     },
     "cirByRefOfNode": {
       "type": "object", "x-dotkt-model": { "name": "CirByRefOf", "domain": "cirExecutable", "roles": ["expression"] },
@@ -2803,8 +2803,8 @@
     },
     "cirByRefStoreNode": {
       "type": "object", "x-dotkt-model": { "name": "CirByRefStore", "domain": "cirExecutable", "roles": ["expression"] },
-      "properties": { "k": { "const": "byrefStore" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "local": { "type": "string" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
-      "required": ["k", "elem", "value"], "additionalProperties": false
+      "properties": { "k": { "const": "byrefStore" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" }, "ptr": { "$ref": "#/$defs/cirExpressionNode" }, "value": { "$ref": "#/$defs/cirExpressionNode" }, "volatile": { "type": "boolean" } },
+      "required": ["k", "elem", "ptr", "value"], "additionalProperties": false
     },
     "cirEventAccessorNode": {
       "type": "object", "x-dotkt-model": { "name": "CirEventAccessorBody", "domain": "cirExecutable", "roles": ["statement"] },

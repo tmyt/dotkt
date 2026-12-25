@@ -103,8 +103,6 @@ sealed partial class InlineExpansion
             if (node switch {
                 BirLocal read => read.Name.OrDefault() == name,
                 BirSetLocal write => write.Name.OrDefault() == name,
-                BirByRefLoad read => read.Local.OrDefault() == name,
-                BirByRefStore write => write.Local.OrDefault() == name,
                 _ => false,
             }) return true;
             var uses = false;

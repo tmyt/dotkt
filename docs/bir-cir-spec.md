@@ -1400,6 +1400,8 @@ After materialization decisions, `LocalFunctionLowering` passes a remaining muta
 non-suspend local function as a CLR managed reference, with explicit `byrefLoad`/`byrefStore` operations. A call
 borrows the original location rather than taking a value snapshot. Suspend or callable-reference captures require
 storage that outlives a direct call and are represented by shared cells instead.
+Both BIR and CIR indirect operations evaluate a required `ptr` expression. A variable holding a managed reference
+supplies an ordinary local read of that pointer; a store through it changes the pointee, not the pointer slot.
 The enclosing variable, forwarding parameters, and materialized captures must agree on the same storage. The hint
 survives inline metadata and type substitution but is consumed before CIR; `ilemit` never decides capture sharing.
 

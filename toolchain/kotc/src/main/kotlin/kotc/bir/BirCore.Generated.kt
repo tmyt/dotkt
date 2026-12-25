@@ -4385,20 +4385,13 @@ data class BirByRefOf(
 }
 
 data class BirByRefLoad(
-    val elem: TypeNode,
-    val ptr: BirExpression? = null,
-    val local: String? = null
+    val ptr: BirExpression,
+    val elem: TypeNode
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"byrefLoad\"")
-        ptr?.let { value ->
-            output.append(",\"ptr\":")
-            value.writeJson(output)
-        }
-        local?.let { value ->
-            output.append(",\"local\":")
-            TypeNodeJson.writeString(value, output)
-        }
+        output.append(",\"ptr\":")
+        ptr.writeJson(output)
         output.append(",\"elem\":")
         elem.writeJson(output)
         output.append('}')
@@ -4406,21 +4399,14 @@ data class BirByRefLoad(
 }
 
 data class BirByRefStore(
+    val ptr: BirExpression,
     val elem: TypeNode,
-    val value: BirExpression,
-    val ptr: BirExpression? = null,
-    val local: String? = null
+    val value: BirExpression
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) {
         output.append("{\"k\":\"byrefStore\"")
-        ptr?.let { value ->
-            output.append(",\"ptr\":")
-            value.writeJson(output)
-        }
-        local?.let { value ->
-            output.append(",\"local\":")
-            TypeNodeJson.writeString(value, output)
-        }
+        output.append(",\"ptr\":")
+        ptr.writeJson(output)
         output.append(",\"elem\":")
         elem.writeJson(output)
         output.append(",\"value\":")

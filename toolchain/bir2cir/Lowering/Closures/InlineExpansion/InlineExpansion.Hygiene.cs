@@ -100,8 +100,6 @@ sealed partial class InlineExpansion
                 case BirVariable { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;
                 case BirLocal { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;
                 case BirSetLocal { Name.HasValue: true } value: value.Name = Rename(value.Name.Value); break;
-                case BirByRefLoad { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
-                case BirByRefStore { Local.HasValue: true } value: value.Local = Rename(value.Local.Value); break;
                 case BirFor { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForRange { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
                 case BirForIn { Var.HasValue: true } value: value.Var = Rename(value.Var.Value); break;
@@ -129,11 +127,18 @@ sealed partial class InlineExpansion
             node.VisitCurrentFrameSlots(slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions)));
             return node;
         }
-        IBirExpression Pointer(IBirExpression pointer) => pointer is BirLocal { Name.HasValue: true } local
-            && substitutions.TryGetValue(local.Name.Value, out var binding)
-            ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(HygieneClone(binding)) } : pointer;
-        if (node is BirByRefLoad load && load.Ptr.HasValue) load.Ptr = OptionalField<IBirExpression>.Of(Pointer(load.Ptr.Value));
-        if (node is BirByRefStore store && store.Ptr.HasValue) store.Ptr = OptionalField<IBirExpression>.Of(Pointer(store.Ptr.Value));
+        if (node is BirByRefLoad or BirByRefStore)
+        {
+            node.VisitOwnChildSlots((field, _, slot) => {
+                if (field == "ptr" && slot.Value is BirLocal { Name.HasValue: true } local
+                    && substitutions.TryGetValue(local.Name.Value, out var binding))
+                    // Substitution may supply a location or a slot already holding its address.
+                    // The selected caller operand must not be rewritten in the callee's frame.
+                    slot.Replace(new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(HygieneClone(binding)) });
+                else slot.Replace(RewriteLocalRefs(slot.Value, substitutions));
+            });
+            return node;
+        }
         WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions)));
         if (node is BirLocal { Name.HasValue: true } read && substitutions.TryGetValue(read.Name.Value, out var replacement))
             return (BirGraphValue)HygieneClone(replacement);

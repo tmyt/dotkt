@@ -94,8 +94,8 @@ sealed partial class InlineExpansion
 
         // The ref slot is created inside a capture operand; a nested method parameter is a different binding.
         var address = new BirVariable { Name = "address" };
-        var load = new BirByRefLoad { Local = "address" };
-        var store = new BirByRefStore { Local = "address", Value = load };
+        var load = new BirByRefLoad { Ptr = new BirLocal { Name = "address" }, Elem = integer };
+        var store = new BirByRefStore { Ptr = new BirLocal { Name = "address" }, Elem = integer, Value = load };
         var shadow = new BirLocal { Name = "address" };
         var helper = new BirLocalFunction { Decl = new BirFunctionDeclaration {
             Params = new[] { new BirParameter { Name = "address" } },
@@ -104,9 +104,15 @@ sealed partial class InlineExpansion
         var operand = new BirValueBlock { Stmts = new IBirStatement[] { address, helper }, Result = store };
         PrefixLocalsJoint("site$", new BirNewSuspendLambda { CapValues = new IBirExpression[] { operand },
             Captures = new[] { new BirCaptureDescriptor { Name = "result", Type = integer } } });
-        if (address.Name.Value != "site$address" || load.Local.Value != address.Name.Value
-            || store.Local.Value != address.Name.Value || shadow.Name.Value != "address")
+        if (address.Name.Value != "site$address" || load.Ptr.Value is not BirLocal { Name.Value: "site$address" }
+            || store.Ptr.Value is not BirLocal { Name.Value: "site$address" } || shadow.Name.Value != "address")
             throw new InvalidOperationException("Local rebinding lost a capture operand, ref edge or helper parameter");
+        engine.RewriteLocalRefs(store, new Dictionary<string, IBirExpression> {
+            ["site$address"] = new BirLocal { Name = "caller" }, ["caller"] = new BirLocal { Name = "other" },
+        });
+        if (load.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "caller" } }
+            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "caller" } })
+            throw new InvalidOperationException("Indirect load/store did not keep the selected caller's location");
 
         var scopedBody = SourceScopeBinding.InlineBody(new IBirStatement[] {
             new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = true } },

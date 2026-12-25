@@ -30,6 +30,7 @@ import roundtrip.constrainedbound.appendMarked
 import roundtrip.constrainedbound.keepNativeOwner
 import roundtrip.constrainedbound.keepNativeRelation
 import RoundtripDependentNative.IMarker
+import GenericValueInterop.GenericFrameApi
 import roundtrip.constrainedbound.CapturedBoundOwner
 import RoundtripDependentNative.Base
 import RoundtripDependentNative.Family.IMark
@@ -251,11 +252,15 @@ class ConstrainedNullableBoundTests {
                 if (probe.Read(0) === next) break
             }
             check(visits == 2)
+            var count = 18
+            var position by byref(GenericFrameApi.Reference(byref(count)))
             var live by byref(probe.Location<MarkedStream<*>>(first))
             var otherLive by byref(other.Location<MarkedStream<*>>(second))
             check(live === first && otherLive === second)
             otherLive = otherNext
             NativeResultProbe.Replace<MarkedStream<*>>(byref(live), next)
+            position += 3
+            check(count == 21)
             check(probe.Read(0) === next && other.Read(0) === otherNext)
             check(marker == expected)
             return result

@@ -2522,10 +2522,10 @@ private fun BirEmitter.localDelegateAccess(call: IrCall, property: IrLocalDelega
 	val delegate = property.delegate!!
 	if (birType(delegate.type) is TypeNode.ByRef) {
 		val elem = birType(property.getter.returnType)
-		val slot = localSlotName(delegate)
+		val pointer = selectValueBinding(delegate).operand
 		return if (accessor === property.setter)
-			BirByRefStore(local = slot, elem = elem, value = expr(regularArgs(call).single()))
-		else BirByRefLoad(local = slot, elem = elem)
+			BirByRefStore(ptr = pointer, elem = elem, value = expr(regularArgs(call).single()))
+		else BirByRefLoad(ptr = pointer, elem = elem)
 	}
 	val pre = mutableListOf<BirStatement>()
 	val parameter = if (accessor === property.setter) regularParams(accessor).single() else null

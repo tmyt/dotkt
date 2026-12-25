@@ -47,7 +47,7 @@ static partial class ErasedElementValues
         var pointer = new BirLocal { Name = "borrowedPointer", Sty = new TypeNode.ByRef(ObjectType) };
         var load = new BirByRefLoad { Ptr = pointer, Elem = ObjectType };
         var loaded = new BirVariable { Name = "loaded", Type = variable, Init = load };
-        var nativeLoad = new BirByRefLoad { Local = "nativePointer", Elem = variable };
+        var nativeLoad = new BirByRefLoad { Ptr = new BirLocal { Name = "nativePointer" }, Elem = variable };
         var invocation = new BirDelegateInvoke { FuncType = new TypeNode.Fn(false, ObjectType, Array.Empty<TypeNode>()),
             Recv = new BirLocal { Name = "callback" }, Args = Array.Empty<IBirExpression>() };
         var restored = new BirCast { Type = variable, _exactBridgeCast = true,

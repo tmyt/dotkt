@@ -24520,7 +24520,6 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
 {
     public override string Tag => "byrefLoad";
     public OptionalField<IBirExpression> Ptr { get; set; }
-    public OptionalField<string> Local { get; set; }
     public OptionalField<TypeNode> Elem { get; set; }
     public OptionalField<TypeNode> _erasedValueVariable { get; set; }
     public OptionalField<bool> Volatile { get; set; }
@@ -24555,7 +24554,6 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
     }
     public override void VisitStringFields(Action<string> visit)
     {
-        if (Local.HasValue) { visit((string)Local.Value); }
         if (Elem.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Elem.Value, visit); }
         if (_erasedValueVariable.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)_erasedValueVariable.Value, visit); }
     }
@@ -24651,7 +24649,6 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirByRefLoad value
             && EqualField(Ptr, value.Ptr, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(Local, value.Local, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Elem, value.Elem, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(_erasedValueVariable, value._erasedValueVariable, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
@@ -24660,7 +24657,6 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
         writer.WriteStartObject();
         writer.WriteString("k", "byrefLoad");
         WriteOptional(writer, "ptr", Ptr, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "local", Local, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "elem", Elem, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "_erasedValueVariable", _erasedValueVariable, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -24671,7 +24667,6 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
         var result = new JsonObject();
         result["k"] = "byrefLoad";
         if (Ptr.IsPresent) result["ptr"] = Ptr.IsNull ? null : ((BirGraphValue)Ptr.Value).ToDom(projected);
-        if (Local.IsPresent) result["local"] = Local.IsNull ? null : JsonValue.Create(Local.Value);
         if (Elem.IsPresent) result["elem"] = Elem.IsNull ? null : TypeNode.Write(Elem.Value);
         if (_erasedValueVariable.IsPresent) result["_erasedValueVariable"] = _erasedValueVariable.IsNull ? null : TypeNode.Write(_erasedValueVariable.Value);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);
@@ -24684,7 +24679,6 @@ internal sealed record BirByRefStore : BirGraphNode, IBirExpression, IBirAttribu
 {
     public override string Tag => "byrefStore";
     public OptionalField<IBirExpression> Ptr { get; set; }
-    public OptionalField<string> Local { get; set; }
     public OptionalField<TypeNode> Elem { get; set; }
     public OptionalField<IBirExpression> Value { get; set; }
     public OptionalField<bool> Volatile { get; set; }
@@ -24716,7 +24710,6 @@ internal sealed record BirByRefStore : BirGraphNode, IBirExpression, IBirAttribu
     }
     public override void VisitStringFields(Action<string> visit)
     {
-        if (Local.HasValue) { visit((string)Local.Value); }
         if (Elem.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Elem.Value, visit); }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
@@ -24812,7 +24805,6 @@ internal sealed record BirByRefStore : BirGraphNode, IBirExpression, IBirAttribu
     public override bool StructurallyEquals(BirGraphValue other)
         => other is BirByRefStore value
             && EqualField(Ptr, value.Ptr, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
-            && EqualField(Local, value.Local, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Elem, value.Elem, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Value, value.Value, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
@@ -24821,7 +24813,6 @@ internal sealed record BirByRefStore : BirGraphNode, IBirExpression, IBirAttribu
         writer.WriteStartObject();
         writer.WriteString("k", "byrefStore");
         WriteOptional(writer, "ptr", Ptr, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
-        WriteOptional(writer, "local", Local, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "elem", Elem, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "value", Value, (writer, value) => { ((BirGraphValue)value).WriteJson(writer); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -24832,7 +24823,6 @@ internal sealed record BirByRefStore : BirGraphNode, IBirExpression, IBirAttribu
         var result = new JsonObject();
         result["k"] = "byrefStore";
         if (Ptr.IsPresent) result["ptr"] = Ptr.IsNull ? null : ((BirGraphValue)Ptr.Value).ToDom(projected);
-        if (Local.IsPresent) result["local"] = Local.IsNull ? null : JsonValue.Create(Local.Value);
         if (Elem.IsPresent) result["elem"] = Elem.IsNull ? null : TypeNode.Write(Elem.Value);
         if (Value.IsPresent) result["value"] = Value.IsNull ? null : ((BirGraphValue)Value.Value).ToDom(projected);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);

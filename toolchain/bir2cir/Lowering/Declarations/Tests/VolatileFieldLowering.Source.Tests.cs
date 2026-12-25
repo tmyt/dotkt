@@ -24,11 +24,11 @@ static partial class VolatileFieldLowering
         var propertyWrite = new BirPropertySet { Type = owner, Name = "value", Recv = receiver, Value = argument };
         var address = new BirByRefOf { Inner = field };
         var pointer = new BirVariable { Name = "pointer", Type = new TypeNode.ByRef(integer), Init = address };
-        var load = new BirByRefLoad { Local = "pointer", Elem = integer };
-        var store = new BirByRefStore { Local = "pointer", Elem = integer, Value = argument };
+        var load = new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = integer };
+        var store = new BirByRefStore { Ptr = new BirLocal { Name = "pointer" }, Elem = integer, Value = argument };
         var plainField = new BirFieldGet { OwnerType = owner, Name = "plain", Recv = receiver,
             Volatile = OptionalField<bool>.Null };
-        var plainLoad = new BirByRefLoad { Local = "plainPointer", Elem = integer, Volatile = false };
+        var plainLoad = new BirByRefLoad { Ptr = new BirLocal { Name = "plainPointer" }, Elem = integer, Volatile = false };
         var body = new IBirStatement[] {
             pointer, new BirVariable { Name = "plainPointer", Type = new TypeNode.ByRef(integer),
                 Init = new BirByRefOf { Inner = plainField } },

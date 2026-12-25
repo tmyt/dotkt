@@ -215,7 +215,6 @@ STR_OK = {
                                                 # evaluation PHASE enum (recv/arg/default) and the source-level ROLE a
                                                 # storage diagnostic names the value by ("receiver of 'copy'"). The
                                                 # role travels onto the lowered `var`. Names/enums, not type slots.
-    "local",                                    # a byref*/delegate node's local-VARIABLE-NAME reference
     "semanticOwner", "staticSemanticOwner",     # #225 BIR-only Kotlin lexical owner identities; the latter marks a
                                                 # lifted implementation inside a Kotlin-static member (no owner T capture).
     "memberVisibility",                         # #225 BIR-only frontend visibility enum on a lexical member edge;

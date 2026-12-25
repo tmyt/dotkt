@@ -3424,34 +3424,22 @@ internal object BirMessagePack {
 
     private fun writeBirByRefLoad(value: BirByRefLoad, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.ptr == null) 0 else 1) + (if (value.local == null) 0 else 1))
+        packer.packMapHeader(3)
         packer.packString("k")
         packer.packString("byrefLoad")
-        value.ptr?.let { child ->
-            packer.packString("ptr")
-            write(child, packer, depth + 1)
-        }
-        value.local?.let { child ->
-            packer.packString("local")
-            MessagePackText.write(packer, child)
-        }
+        packer.packString("ptr")
+        write(value.ptr, packer, depth + 1)
         packer.packString("elem")
         writeType(value.elem, packer, depth + 1)
     }
 
     private fun writeBirByRefStore(value: BirByRefStore, packer: MessagePacker, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.ptr == null) 0 else 1) + (if (value.local == null) 0 else 1))
+        packer.packMapHeader(4)
         packer.packString("k")
         packer.packString("byrefStore")
-        value.ptr?.let { child ->
-            packer.packString("ptr")
-            write(child, packer, depth + 1)
-        }
-        value.local?.let { child ->
-            packer.packString("local")
-            MessagePackText.write(packer, child)
-        }
+        packer.packString("ptr")
+        write(value.ptr, packer, depth + 1)
         packer.packString("elem")
         writeType(value.elem, packer, depth + 1)
         packer.packString("value")

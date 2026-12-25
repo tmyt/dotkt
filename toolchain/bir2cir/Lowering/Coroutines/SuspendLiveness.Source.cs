@@ -148,8 +148,6 @@ static partial class SuspendLiveness
             switch (node)
             {
                 case BirLocal local: Use(local.Name.OrDefault()); return;
-                case BirByRefLoad load: Use(load.Local.OrDefault()); return;
-                case BirByRefStore store: Use(store.Local.OrDefault()); ReRead(SourceNode(store.Value.OrDefault())); return;
                 case BirConditional or BirIf when SourceHasSuspension(node, false): return;
                 case BirValueBlock block when SourceHasSuspension(block, false): ReRead(SourceNode(block.Result.OrDefault())); return;
                 default: ReReadOperands(node); return;
@@ -183,8 +181,6 @@ static partial class SuspendLiveness
                 case BirLocal local: Use(local.Name.OrDefault()); return;
                 case BirSetLocal store: Expression(SourceNode(store.Value.OrDefault())); Define(store.Name.OrDefault()); return;
                 case BirVariable variable: Expression(SourceNode(variable.Init.OrDefault())); Define(variable.Name.OrDefault()); return;
-                case BirByRefLoad load: Use(load.Local.OrDefault()); return;
-                case BirByRefStore store: Use(store.Local.OrDefault()); Expression(SourceNode(store.Value.OrDefault())); return;
                 case BirConditional conditional: Branch(conditional); return;
                 case BirIf conditional: IfChain(conditional); return;
                 case BirValueBlock block: Statements(block.Stmts.OrEmpty()); Expression(SourceNode(block.Result.OrDefault())); return;

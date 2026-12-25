@@ -3,6 +3,7 @@ package roundtrip.clrrefparameters
 import kotlin.clr.ClrRef
 import kotlin.clr.byref
 import RoundtripPropertyInterop.IGenericReferenceSlot
+import System.Runtime.InteropServices.MemoryMarshal
 
 fun incrementReferenced(slot: ClrRef<Int>, delta: Int): Int {
     slot.value = slot.value + delta
@@ -17,6 +18,12 @@ inline fun incrementReferencedInline(slot: ClrRef<Int>, delta: Int): Int {
 inline fun updateReferencedInline(slot: ClrRef<Int>, transform: (Int) -> Int): Int {
     slot.value = transform(slot.value)
     return slot.value
+}
+
+inline fun updateReferencedArraySlot(values: Array<String>, transform: (String) -> String): String {
+    var live by byref(MemoryMarshal.GetArrayDataReference<String>(values))
+    run { live = transform(live) }
+    return live
 }
 
 fun updateReferencedThroughSameModuleInline(slot: ClrRef<Int>): Int =

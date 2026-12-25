@@ -1960,26 +1960,21 @@ public sealed partial record CirByRefLoad : CirNode, ICirExpression
     [JsonIgnore] public override string Tag => "byrefLoad";
     [JsonPropertyName("elem"), JsonRequired]
     public required TypeNode Elem { get; init; }
-    [JsonPropertyName("ptr"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<ICirExpression> Ptr { get; init; }
-    [JsonPropertyName("local"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<string> Local { get; init; }
+    [JsonPropertyName("ptr"), JsonRequired]
+    public required ICirExpression Ptr { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
     public OptionalField<bool> Volatile { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get
         {
-            if (Ptr.HasValue)
-            {
-                yield return Ptr.Value;
-            }
+            yield return Ptr;
             yield break;
         }
     }
     public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
     {
-        Ptr = Ptr.HasValue ? OptionalField<ICirExpression>.Of((ICirExpression)rewrite(Ptr.Value)) : Ptr,
+        Ptr = (ICirExpression)rewrite(Ptr),
     };
 }
 
@@ -2007,10 +2002,8 @@ public sealed partial record CirByRefStore : CirNode, ICirExpression
     [JsonIgnore] public override string Tag => "byrefStore";
     [JsonPropertyName("elem"), JsonRequired]
     public required TypeNode Elem { get; init; }
-    [JsonPropertyName("ptr"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<ICirExpression> Ptr { get; init; }
-    [JsonPropertyName("local"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<string> Local { get; init; }
+    [JsonPropertyName("ptr"), JsonRequired]
+    public required ICirExpression Ptr { get; init; }
     [JsonPropertyName("value"), JsonRequired]
     public required ICirExpression Value { get; init; }
     [JsonPropertyName("volatile"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
@@ -2019,17 +2012,14 @@ public sealed partial record CirByRefStore : CirNode, ICirExpression
     {
         get
         {
-            if (Ptr.HasValue)
-            {
-                yield return Ptr.Value;
-            }
+            yield return Ptr;
             yield return Value;
             yield break;
         }
     }
     public override CirNode RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
     {
-        Ptr = Ptr.HasValue ? OptionalField<ICirExpression>.Of((ICirExpression)rewrite(Ptr.Value)) : Ptr,
+        Ptr = (ICirExpression)rewrite(Ptr),
         Value = (ICirExpression)rewrite(Value),
     };
 }
