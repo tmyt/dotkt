@@ -3,8 +3,6 @@ package kotc.backend
 import kotc.bir.TypeNode
 import kotc.bir.BirLocal
 import kotc.bir.BirThis
-import kotc.bir.BirBreak
-import kotc.bir.BirContinue
 import kotc.bir.BirGoto
 import kotc.bir.*
 import org.jetbrains.kotlin.descriptors.ClassKind
@@ -385,46 +383,52 @@ internal fun BirEmitter.anySlotSourceReceiver(receiver: IrExpression): IrExpress
 	return source
 }
 
-internal fun BirEmitter.readRefCellStorage(owner: IrValueDeclaration): kotc.bir.BirFieldGet =
-	kotc.bir.BirFieldGet(ownerType = refType(owner), recv = refBase(owner), name = "v", sourceFieldId = refStorageId(owner))
+// The current frame's operand, before use-site typing or dereferencing shared storage.
+internal sealed interface SelectedValueBinding {
+	val operand: BirExpression
+
+	class DeclaredLocal(override val operand: BirLocal) : SelectedValueBinding
+	data object DispatchReceiver : SelectedValueBinding { override val operand = BirThis() }
+	class CaptureOrReceiver(override val operand: BirExpression) : SelectedValueBinding
+	class StagedValue(override val operand: BirExpression) : SelectedValueBinding
+}
+
+internal fun isDispatchReceiverDeclaration(d: IrValueDeclaration): Boolean =
+	d is IrValueParameter && d.kind == IrParameterKind.DispatchReceiver
+
+internal fun BirEmitter.selectValueBinding(d: IrValueDeclaration): SelectedValueBinding {
+	captureSubst[d]?.let { return SelectedValueBinding.CaptureOrReceiver(it) }
+	selfSubst[d]?.let { return SelectedValueBinding.CaptureOrReceiver(it) }
+	valSubst[d]?.let { return SelectedValueBinding.StagedValue(it) }
+	return if (isDispatchReceiverDeclaration(d)) SelectedValueBinding.DispatchReceiver
+	else SelectedValueBinding.DeclaredLocal(BirLocal(localSlotName(d)))
+}
+
+internal fun BirEmitter.readRefCellStorage(
+	owner: IrValueDeclaration, storage: BirExpression = selectValueBinding(owner).operand,
+): BirFieldGet =
+	BirFieldGet(ownerType = refType(owner), recv = storage, name = "v", sourceFieldId = refStorageId(owner))
 
 private fun BirEmitter.readValue(node: IrGetValue, readType: IrType): BirExpression {
 	val owner = node.symbol.owner
-	val name = owner.name.asString()
-	return when {
-		// A ref-cell var read `x` -> `x.v` (the heap cell, reached via the capture field inside a closure). The cell
-		// field `v` holds the FULL element type (`owner.type`); when that is a value-type nullable (`Int?` = `Nullable<T>`)
-		// read at a use-site narrowed to the bare value (an inline-closure smart-cast `if (q != null) … q …`, whose
-		// IrGetValue.type is the bare `Int`), UNWRAP `Nullable<T>.Value` — mirroring the plain-local read arm below, and
-		// keyed on the cell element type `owner.type` (NOT the smart-cast-narrowed `node.type`, which alone would defeat
-		// the leaf coerceValue). Consumed as `Nullable<T>` (no narrowing) -> the raw field. (#36)
-		isRefCell(owner) -> {
-			val raw = readRefCellStorage(owner)
-			val vElem = nullableValueUnwrapElem(owner.type, readType)
-			if (vElem != null) kotc.bir.BirNullableValue(elem = vElem, e = raw) else raw
-		}
-		captureSubst.containsKey(owner) -> captureSubst[owner]!!
-		selfSubst.containsKey(owner) -> selfSubst[owner]!!   // extension `__self` (by identity, before name-based `<this>`)
-		valSubst.containsKey(owner) -> valSubst[owner]!!
-		name == "<this>" -> BirThis()
-		else -> {
-			val slot = localSlotName(owner)
-			val local = BirLocal(slot, outer = if (isExactOuterValue(node)) true else null)
-			// Smart-cast narrowing carried directly on the IrGetValue (no IMPLICIT_CAST node — e.g. the `&&`
-			// RHS / a compound condition: `x is Int && x > 10`): the use-site type is narrower than the
-			// declared type, so emit a cast (ilemit unboxes Any->Int / castclass for refs). Without it the
-			// value keeps its boxed/declared form and ops like `>` compare the wrong thing.
-			val ut = birType(readType); val dt = birType(owner.type)
-			// A value-type-nullable (`Int?` = `Nullable<T>`) narrowed to its non-null value (`if (n != null) { …n… }`)
-			// must UNWRAP `Nullable<T>.Value` — a bare `local` load of a `Nullable<int>` into an `int` context is
-			// invalid IL / reads garbage (the C1 smart-cast miscompile). This is the twin of the IMPLICIT_CAST path.
-			val vElem = nullableValueUnwrapElem(owner.type, readType)
-			// The declared type is the boxed Any token ("object" fallback, or "kotlin.Any" for an Any/Nothing source type).
-			if (vElem != null) kotc.bir.BirNullableValue(elem = vElem, e = local)
-			else if (ut != dt && dt == OBJ) kotc.bir.BirCast(type = ut, e = local)
-			else local
-		}
+	val binding = selectValueBinding(owner)
+	if (isRefCell(owner)) {
+		// A read consumes the cell's element, whereas a capture transports the selected cell itself.
+		// Unwrap nullable elements narrowed at the use, comparing against the declared cell element type.
+		val raw = readRefCellStorage(owner, binding.operand)
+		val vElem = nullableValueUnwrapElem(owner.type, readType)
+		return if (vElem != null) BirNullableValue(elem = vElem, e = raw) else raw
 	}
+	if (binding !is SelectedValueBinding.DeclaredLocal) return binding.operand
+	// An immutable alias of the exact enclosing instance is still a local, not the dispatch receiver.
+	val local = if (isExactOuterDeclaration(owner)) binding.operand.copy(outer = true) else binding.operand
+	// A smart cast carried on the use rather than on an IMPLICIT_CAST node may need an explicit
+	// unwrap of a value-type nullable or cast from boxed Any.
+	val ut = birType(readType); val dt = birType(owner.type)
+	val vElem = nullableValueUnwrapElem(owner.type, readType)
+	return if (vElem != null) BirNullableValue(elem = vElem, e = local)
+	else if (ut != dt && dt == OBJ) BirCast(type = ut, e = local)
+	else local
 }
 
 internal fun BirEmitter.localAddress(node: IrGetValue): BirExpression {
@@ -532,7 +536,14 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		// this call needs an evaluation plan `filledArgs` binds it as a recv-phase binding and the reader below renders
 		// that ONE binding's `bindRef` through the ordinary `expr()`, instead of a second emission of the expression
 		// (which would append a second copy of any lifted lambda in it).
-		val ctorArgs: List<BirExpression> = filledArgs(node, constructorParameters.size)
+		// Array constructors invoke a literal initializer inline. Keep the
+		// caller's return and suspension targets; an existing function value
+		// still follows ordinary argument evaluation and delegate invocation.
+		val arrayInit = if (isArrayType(node.type) && node.arguments.size == 2)
+			node.arguments[1] as? IrFunctionExpression else null
+		val ctorArgs: List<BirExpression> = if (arrayInit != null)
+			listOf(expr(node.arguments[0]!!), emitInlineLambdaCarrier(arrayInit))
+		else filledArgs(node, constructorParameters.size)
 		val outerArg: BirExpression? =
 			if ((node.symbol.owner.parent as? IrClass)?.isInner == true) dispatchReceiver(node)?.let { expr(it) } else null
 		val arrArgs = if (arrElem != null) ctorArgs else emptyList()
@@ -712,10 +723,8 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 	// is dead code, but it gives the valueBlock a well-formed result that never falls through to the cond merge point
 	// (so the merge keeps only the live branch's type, exactly like a throwExpr/returnExpr branch). Reuses existing
 	// ilemit nodes only (goto/break/throwExpr) — no new backend vocabulary.
-	is IrBreak -> breakContinueExpr(cfgLoopStack.lastOrNull { it.first === node.loop }
-		?.let { BirGoto(it.third) } ?: BirBreak(structuredTargets[node.loop] ?: node.label))
-	is IrContinue -> breakContinueExpr(cfgLoopStack.lastOrNull { it.first === node.loop }
-		?.let { BirGoto(it.second) } ?: BirContinue(structuredTargets[node.loop] ?: node.label))
+	is IrBreak -> breakContinueExpr(loopTargets.getValue(node.loop).onBreak)
+	is IrContinue -> breakContinueExpr(loopTargets.getValue(node.loop).onContinue)
 	is IrCall -> call(node)
 	// A callable reference to a property (`::x`/`obj::p`/`Type::p`) -> a lifted class implementing the real
 	// stdlib KProperty0/KMutableProperty0/KProperty1/KMutableProperty1 interface (#70); see `propertyRef`. The

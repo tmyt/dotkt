@@ -12,10 +12,17 @@ sealed partial class InlineExpansion
         if (node == null) return null;
         // kotc identifies inline forwards at the source call. A plain call is
         // not permission to search for and splice a same-name declaration.
+        IBirExpression Forward(IBirExpression value) =>
+            value is BirLocal { Name.HasValue: true } local && lambdas.TryGetValue(local.Name.Value, out var lambda)
+                ? (BirInlineLambda)lambda.DeepClone() : value;
         if (node is BirCallInline inline && inline.Args.HasValue)
             for (var index = 0; index < inline.Args.Value.Length; index++)
-                if (inline.Args.Value[index] is BirLocal { Name.HasValue: true } local && lambdas.TryGetValue(local.Name.Value, out var lambda))
-                    inline.Args.Value[index] = (BirInlineLambda)lambda.DeepClone();
+                inline.Args.Value[index] = Forward(inline.Args.Value[index]);
+        else if (node is BirNewArrayInit { Init.HasValue: true } array)
+            array.Init = OptionalField<IBirExpression>.Of(Forward(array.Init.Value));
+        else if (node is BirNew creation && creation.Args.OrDefault() is [_, var init]
+            && ArrayConstructionLowering.ArrayElementOf(creation.Type.OrDefault()) != null)
+            creation.Args.Value[1] = Forward(init);
         node.VisitChildSlots(slot => slot.Replace(ForwardLambdaArgs(slot.Value, lambdas)));
         return node;
     }
