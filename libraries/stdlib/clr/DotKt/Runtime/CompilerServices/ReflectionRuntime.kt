@@ -106,12 +106,14 @@ internal fun arrayBoundComponent(type: StarProjectionType): StarProjectionType {
 }
 
 @kotlin.clr.ClrTypeAlias("System.Array")
-private interface ReflectionArrayStorage
+internal interface ReflectionArrayStorage
 
 private enum class ReflectionKind { CLASS, CLASSIFIER, ANNOTATED, CONTAINER }
 
 private fun reflectionMatches(value: Any?, shape: String, kind: ReflectionKind): Boolean {
-    if (shape.length != 0) return value != null && reflectionArrayMatches(value.starProjectionRuntimeType(), shape, 0, kind)
+    if (shape.isNotEmpty()) return value != null && objectCarrierArrayMatches(value.starProjectionRuntimeType(), shape) {
+        reflectionComponentMatches(it, kind)
+    }
     if (value is NativeReflectionType) return true
     return when (kind) {
         ReflectionKind.CLASS -> value is KClassSlots
@@ -121,14 +123,20 @@ private fun reflectionMatches(value: Any?, shape: String, kind: ReflectionKind):
     }
 }
 
-private fun reflectionArrayMatches(type: StarProjectionType, shape: String, index: Int, kind: ReflectionKind): Boolean {
-    if (!type.isSzArray) return false
-    val component = type.getElementType()!!
-    if (index + 1 < shape.length) {
+internal inline fun objectCarrierArrayMatches(
+    type: StarProjectionType,
+    shape: String,
+    componentMatches: (StarProjectionType) -> Boolean,
+): Boolean {
+    var vector = type
+    for (index in shape.indices) {
+        if (!vector.isSzArray) return false
+        val component = vector.getElementType()!!
+        if (index == shape.lastIndex) return component == (Any::class as StarProjectionType) || componentMatches(component)
         if (shape[index + 1] == 'o' && component == (ReflectionArrayStorage::class as StarProjectionType)) return true
-        return reflectionArrayMatches(component, shape, index + 1, kind)
+        vector = component
     }
-    return component == (Any::class as StarProjectionType) || reflectionComponentMatches(component, kind)
+    return false
 }
 
 private fun reflectionComponentMatches(component: StarProjectionType, kind: ReflectionKind): Boolean {

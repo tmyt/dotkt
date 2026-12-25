@@ -459,6 +459,7 @@ sealed class Pipeline
         foreach (var (path, source) in inputs)
             inputsWithSources.Add((path, source, null));
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
+        if (!appBuild) CanonicalDelegateSynthesis.MaterializeCarrierTables(inputsWithSources.Select(input => input.Source), refs);
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
         // Bind the live source before introducing physical carrier signatures.

@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Function values now keep their identity when passed or cast to Kotlin's
+arity-independent `Function<R>` type (#2731).
+
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 

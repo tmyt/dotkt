@@ -137,7 +137,7 @@ static partial class FBoundStarProjectionErasure
         var unrelated = Method("initialize") with { DeclarationId = "other", SemanticOwner = "Arrays" };
         var occurrence = RuntimeMethodDefinitions.IdentityOf(initializerMethod);
         arrays.Methods = new[] { unrelated, initializerMethod };
-        var overloaded = PrepareDeclarationContinuation(new CurrentDeclarationBindings(new[] { arrays }));
+        var overloaded = PrepareDeclarationContinuation(new CurrentDeclarationBindings(new[] { arrays }), arrayValues);
         initializerMethod.SemanticOwner = default;
         var scoped = CarrierTypeContext.ForSource(overloaded, refs);
         BirNewArrayInit ArrayInit(IBirExpression target) => new() { Elem = Use("Invariant", any), Init = OptionalField<IBirExpression>.Of(target) };

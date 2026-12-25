@@ -31,6 +31,12 @@ class NominalFunctionDelegateTests {
         check(Callbacks.ReadSteps(Callbacks.Steps()) == 42)
         check(Callbacks.ReadChain(Callbacks.ChainSource()) == 42)
         check(Callbacks.SameReference(Callbacks.BoxedInput()))
+        val boxed = Callbacks.BoxedRoot()
+        check(boxed is Function1<*, *> && (boxed as? Function<*>) === boxed)
+        check(Callbacks.ByRefLikeRoot() is Function<*>)
+        check(Callbacks.NativeValueRoot() !is Function<*>)
+        check(Callbacks.NativeActionRoot() !is Function<*>)
+        check(Callbacks.NominalDelegateRoot() !is Function<*>)
     }
 
     @NUnit.Framework.TestAttribute

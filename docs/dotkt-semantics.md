@@ -2564,6 +2564,11 @@ boundary its delegate calls the selected `invoke` implementation. Converting the
 again preserves identity, including when it is viewed as `Any`. Writing `instance::invoke`
 instead creates an ordinary bound reference, distinct from the instance.
 
+`Function<R>` does not specify an arity. Its CLR storage is `object`; the Kotlin classifier recognizes
+nominal Function implementations (including suspend function objects) and the exact ordinary
+delegate carriers above. An arbitrary CLR delegate with a different family or signature is not
+thereby a Kotlin Function. Widening to this root preserves the callable's identity.
+
 `System.Func`/`Action` stop at 16 value parameters, so 17..22 is the band that needs a DotKt type — and 22 is where
 it stops, because each arity is one more pre-baked type in the stdlib (see the refusal below). Those six pairs are
 emitted **unconditionally into both stdlib twins** (`DotKt.Private.Stdlib.dll` and `DotKt.Stdlib.dll`, with

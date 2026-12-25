@@ -2,7 +2,7 @@ package DotKt.Runtime.CompilerServices
 
 /** Implemented by bir2cir for nominal classes with a Kotlin function supertype. */
 @PublishedApi
-internal interface KotlinFunctionSource {
+internal interface KotlinFunctionSource : KotlinFunctionMarker {
     fun dotktCreateFunctionView(arity: Int): FunctionDelegate?
 }
 

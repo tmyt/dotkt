@@ -23,6 +23,13 @@ public sealed class CallbackBox<T>(T initial) {
     public bool HoldsValue() => Accepts(Value);
 }
 public static class Callbacks {
+    private delegate object NominalRoot<T>(T value);
+    public static object BoxedRoot() => (Func<object, object>)(value => value);
+    public static object NativeValueRoot() => (Func<int, int>)(value => value);
+    public static object NativeActionRoot() => (Action)(() => { });
+    public static object NominalDelegateRoot() => (NominalRoot<object>)(value => value);
+    public static object ByRefLikeRoot() => (Func<Span<int>, object>)(values => values.Length);
+
     static readonly Func<object, int> boxedInput = value => (int)value + 1;
     public static Func<object, int> BoxedInput() => boxedInput;
     public static bool SameReference(Func<string, int> compatible) => ReferenceEquals(boxedInput, compatible);
