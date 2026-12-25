@@ -30,7 +30,11 @@ static partial class SuspendColdLowering
             }
             if (lambda)
             {
-                foreach (var (binding, name, captureType) in _captures) Capture(_spills[binding], name, captureType);
+                for (var index = 0; index < _captures.Length; index++)
+                {
+                    var field = _captureFields[index];
+                    Capture(field, _captures[index].Name.OrDefault(), field.Type.Value);
+                }
             }
             else
             {
@@ -121,8 +125,11 @@ static partial class SuspendColdLowering
         {
             var arguments = new List<IBirExpression>();
             var types = new List<TypeNode>();
-            foreach (var (binding, _, type) in _captures)
-            { arguments.Add(FieldOf(_spills[binding], type)); types.Add(BirGraphValue.CopyType(type)); }
+            foreach (var field in _captureFields)
+            {
+                var type = field.Type.Value;
+                arguments.Add(FieldOf(field, type)); types.Add(BirGraphValue.CopyType(type));
+            }
             arguments.Add(new BirCast { Type = ContAny(), E = Local(completion) }); types.Add(ContAny());
             return AllocateMachine(_smTypeInst, types.ToArray(), arguments.ToArray());
         }

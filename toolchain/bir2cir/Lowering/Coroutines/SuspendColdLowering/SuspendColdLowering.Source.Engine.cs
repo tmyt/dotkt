@@ -33,7 +33,7 @@ static partial class SuspendColdLowering
                 {
                     Console.Error.WriteLine($"bir2cir: WARNING suspend-lowering: suspend lambda '{_smType}' is not segmentable "
                         + $"({reason}) — emitting a call-time-throw SuspendLambda state machine. The lambda COMPILES; invoking it throws NotSupportedException.");
-                    foreach (var (binding, name, type) in _captures) Spill(binding, name, type, RoleCapture, outer: binding == _capturedOuter);
+                    AllocateLambdaCaptures();
                     foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, parameter.ValueType, RoleParam);
                     var stub = new List<IBirStatement> { new BirExpressionStatement { Expr = ThrowOnFailure() } };
                     stub.AddRange(UnsupportedThrowBody($"{_smType}: {reason} — this suspend lambda is not supported by bir2cir's cold-lowering."));
@@ -74,8 +74,7 @@ static partial class SuspendColdLowering
             var live = SuspendLiveness.Analyze(body);
             _stateField = AllocateField(StateLabelField, IntTn, RoleMachinery);
             if (_isMember) _receiverField = AllocateField(ThisField, _selfType, RoleMachinery, outer: true);
-            if (_isLambda)
-                foreach (var (binding, name, type) in _captures) Spill(binding, name, type, RoleCapture, outer: binding == _capturedOuter);
+            if (_isLambda) AllocateLambdaCaptures();
             foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, RequiredParamType(parameter), RoleParam);
             foreach (var (binding, name, type, role) in live.DeclaredVars)
             {
@@ -130,8 +129,24 @@ static partial class SuspendColdLowering
         }
         bool IsByRefLikeFqn(TypeNode.Fqn type) => _refs?.IsByRefLikeFqn(type) == true;
         void Spill(BirLocalBinding binding, string name, TypeNode type, string role, string across = null,
-            bool outer = false, bool roleNamesIt = false)
-            => _spills.Add(binding, AllocateField(name, type, role, across, outer, roleNamesIt));
+            bool roleNamesIt = false)
+            => _spills.Add(binding, AllocateField(name, type, role, across, roleNamesIt: roleNamesIt));
+
+        void AllocateLambdaCaptures()
+        {
+            // Capture operands and machine constructor fields share the descriptor order.
+            // The enclosing receiver has a selected field, but no local binding in the donor body.
+            _captureFields = new BirFieldDeclaration[_captures.Length];
+            for (var index = 0; index < _captures.Length; index++)
+            {
+                var capture = _captures[index];
+                var outer = capture.Outer.OrDefault();
+                var field = AllocateField(capture.Name.OrDefault(), capture.Type.OrDefault(), RoleCapture, outer: outer);
+                _captureFields[index] = field;
+                if (outer) _capturedOuter = field;
+                else _spills.Add(capture.Binding.Value, field);
+            }
+        }
 
         BirFieldDeclaration AllocateField(string name, TypeNode type, string role, string across = null,
             bool outer = false, bool roleNamesIt = false)
@@ -160,7 +175,8 @@ static partial class SuspendColdLowering
                     FieldLegality.SuspendAbiMessage(PositionPrefix, DiagOwner, role, name, type, offending, why));
             }
             foreach (var parameter in _params) Check(RoleParam, parameter.Name, RequiredParamType(parameter));
-            if (_captures != null) foreach (var (_, name, type) in _captures) Check(RoleCapture, name, type);
+            if (_captures != null)
+                foreach (var capture in _captures) Check(RoleCapture, capture.Name.OrDefault(), capture.Type.OrDefault());
             Check(RoleReturn, "<result>", _resultType);
         }
         TypeNode VarType(BirVariable variable) => variable.Type.OrDefault() ?? throw new NotSupportedException(
@@ -366,7 +382,7 @@ static partial class SuspendColdLowering
         IBirExpression CapturedOuterField()
         {
             if (!_isLambda) return null;
-            if (HasFieldStorage(_capturedOuter)) return FieldOf(_capturedOuter);
+            if (_capturedOuter != null) return FieldOf(_capturedOuter);
             throw new NotSupportedException($"bir2cir: suspend-lowering: lambda `{DiagOwner}` reads its enclosing receiver but carries no outer:true capture descriptor");
         }
     }

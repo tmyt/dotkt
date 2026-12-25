@@ -63,8 +63,9 @@ static partial class SuspendColdLowering
         readonly bool _memberAbstract, _memberOverride, _memberVirtual;
         readonly bool _isLambda, _restrictedBase;
         readonly int _arity;
-        readonly List<(BirLocalBinding binding, string name, TypeNode type)> _captures;
-        readonly BirLocalBinding _capturedOuter;
+        readonly BirCaptureDescriptor[] _captures;
+        BirFieldDeclaration[] _captureFields;
+        BirFieldDeclaration _capturedOuter;
         readonly string _smType, _coldName;
         readonly bool _resultNullable;
         readonly TypeNode _resultNullableGeneric;
@@ -153,11 +154,9 @@ static partial class SuspendColdLowering
                     .Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
                 _methodTypeParamDecls = lambda.DeclarationParameters.Skip(lambda.OwnerParameterCount)
                     .Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-                var captures = _lambda.Captures.OrEmpty();
-                var outer = captures.Where(capture => capture.Outer.OrDefault()).ToArray();
-                if (outer.Length > 1) throw new NotSupportedException($"suspend lambda '{_smType}' has multiple enclosing-receiver captures");
-                _capturedOuter = outer.FirstOrDefault()?.Binding.OrDefault();
-                _captures = captures.Select(capture => (capture.Binding.Value, capture.Name.OrDefault(), capture.Type.OrDefault())).ToList();
+                _captures = _lambda.Captures.OrEmpty();
+                if (_captures.Count(capture => capture.Outer.OrDefault()) > 1)
+                    throw new NotSupportedException($"suspend lambda '{_smType}' has multiple enclosing-receiver captures");
                 _params = _lambda.Params.OrEmpty().Select(parameter => new SourceParameter(parameter)).ToArray();
                 _resultNullable = _lambda.SuspendRet.OrDefault() is TypeNode.Nullable;
                 _resultType = ResultStorageTypeSource(_lambda.SuspendRet.OrDefault()) ?? VoidTn;

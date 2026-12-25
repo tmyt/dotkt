@@ -209,8 +209,9 @@ static partial class SuspendColdLowering
             : locals;
         if (node is BirNewSuspendLambda lambda)
             foreach (var capture in lambda.Captures.OrEmpty())
-                scope[capture.Binding.Value] = new(capture.Type.OrDefault() ?? throw new NotSupportedException(
-                    $"bir2cir: suspend-lambda lowering: the capture `{capture.Name.OrDefault()}` carries no type — an earlier lowering dropped it."), null);
+                if (capture.Binding.HasValue)
+                    scope[capture.Binding.Value] = new(capture.Type.OrDefault() ?? throw new NotSupportedException(
+                        $"bir2cir: suspend-lambda lowering: the capture `{capture.Name.OrDefault()}` carries no type — an earlier lowering dropped it."), null);
         node.VisitSourceParameterBindings((binding, type) => scope[binding] = new(type, null));
         var site = node is BirFunctionDeclaration method ? method.Name.OrDefault() ?? where : where;
         DeclareSourceOperandLocals(node, scope);
