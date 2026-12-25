@@ -111,9 +111,15 @@ class SetMembershipTests {
 
     @TestAttribute fun incompatibleCandidatesDoNotConvertToDefaultOrNumericValues() {
         val zero: Any = ZeroIntSet()
+        @Suppress("UNCHECKED_CAST")
+        val closed = zero as Set<Int>
+        check(closed.contains(0) && !closed.contains(null as Any?) && !closed.contains(0L as Any?))
         val nonNull = forward(zero as Set<*>)
         check(nonNull.contains(0) && !nonNull.contains(null) && !nonNull.contains(0L))
         val nullable: Any = NullableIntSet()
+        @Suppress("UNCHECKED_CAST")
+        val closedNullable = nullable as Set<Int?>
+        check(closedNullable.contains(null) && closedNullable.contains(2) && !closedNullable.contains(2L as Any?))
         val view = forward(nullable as Set<*>)
         check(view.contains(null) && view.contains(2) && !view.contains(2L))
         check(view.containsAll(listOf<Any?>(null, 2)))
