@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Callable references to private nested types now retain their enclosing
+class's access when adapted to functions (#2722).
+
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
@@ -29,6 +32,9 @@ when the callback uses more than one `this` (#2831).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Fixed generic SAM implementations in inline calls such as `Flow.map` on a
+nullable element type inside a generic class (#2736).
+
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
 
@@ -51,6 +57,11 @@ class and method type parameters across inline wrappers (#2742, #2668).
 
 Fixed calls such as `remove` through Kotlin interfaces that inherit
 `MutableSet`, including when the element uses a different generic slot (#2719).
+
+Both project templates now accept `--use-bundled-jre`. Set
+`DotKtUseBundledJre=true` in an existing project to restore a private
+Temurin 21 JRE for the compiler. The default Java setup is unchanged,
+and an explicit `DotKtJavaHome` takes precedence (#2800).
 
 ## 0.9.42 (2026-12-25)
 
