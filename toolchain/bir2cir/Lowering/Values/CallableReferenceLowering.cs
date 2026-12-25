@@ -11,7 +11,7 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
-    enum ProtocolFamily { Iterator, Await, Primitive }
+    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> localIntrinsics)
@@ -30,9 +30,8 @@ static class CallableReferenceLowering
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(target, refs, localIntrinsics),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
-                "flagsOperation" => FlagsProtocolToken(target.OperationRole.Value),
-                "enumOperation" => Number(EnumOperationKey(target.OperationRole.Value)
-                    ?? throw new InvalidOperationException("Unknown selected enum operation")),
+                "flagsOperation" => ProtocolToken(ProtocolFamily.Flags, [TextValue(target.OperationRole.Value)]),
+                "enumOperation" => ProtocolToken(ProtocolFamily.Enum, [TextValue(target.OperationRole.Value)]),
                 "primitiveOperation" => ProtocolToken(ProtocolFamily.Primitive, [TextValue(target.OperationRole.Value)]),
                 "iterator" => MethodProtocolToken(ProtocolFamily.Iterator, iterator.Select(slot => slot.Definition), refs),
                 "await" => MethodProtocolToken(ProtocolFamily.Await,
@@ -62,7 +61,7 @@ static class CallableReferenceLowering
                 new BirCast { Type = Object, E = OptionalField<IBirExpression>.Of(invocation) },
                 TextValue(reference.SourceName.Value),
                 Number(shape.DelegateParams.Length),
-                new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(shape.Suspend) }, token,
+                BooleanValue(shape.Suspend), token,
                 Vector(reflectionType, token is BirConstant { Value.Value: BirLiteral.NullLiteral } ? [] :
                     application.Select(type => type is null or TypeNode.Star
                         ? (IBirExpression)new BirConstant { Type = reflectionType, Value = new BirLiteral.NullLiteral() }
@@ -77,17 +76,9 @@ static class CallableReferenceLowering
     static BirConstant Null() => new() { Type = Object, Value = new BirLiteral.NullLiteral() };
     static BirConstant Number(int value) => new() { Type = Integer, Value = new BirLiteral.IntegerLiteral(value) };
     static BirConstant TextValue(string value) => new() { Type = Text, Value = new BirLiteral.TextLiteral(value) };
-    // These selected protocols have no MethodDef. Their disjoint nonpositive
-    // keys and exact applications cannot equal a private stdlib row token or
-    // a MethodBase. Function invocation uses 0..-3, flags -4..-8, enum -9..-11.
-    static BirConstant FunctionProtocolToken(TypeNode.Fn owner) =>
-        Number((owner.Suspend ? -2 : 0) + (owner.Reflective == true ? -1 : 0));
-    static BirConstant FlagsProtocolToken(string role) =>
-        Number(-4 - (ClrFlagsOperationLowering.OperationIndex(role)
-            ?? throw new InvalidOperationException($"Unknown callable flags operation '{role}'")));
-    static int? EnumOperationKey(string role) => role switch {
-        "enumValues" => -9, "enumParse" => -10, "enumEntries" => -11, _ => null,
-    };
+    static BirConstant BooleanValue(bool value) => new() { Type = Boolean, Value = new BirLiteral.BooleanLiteral(value) };
+    static BirNewArray FunctionProtocolToken(TypeNode.Fn owner) =>
+        ProtocolToken(ProtocolFamily.FunctionInvoke, [BooleanValue(owner.Suspend), BooleanValue(owner.Reflective == true)]);
 
     // A compound protocol token is disjoint from scalar keys and other
     // families. Its identities are selected CLR slots or an existing
