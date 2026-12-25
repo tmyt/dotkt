@@ -152,7 +152,9 @@ static partial class ClrMemberResolution
             Require(voidInvoke.Body.Value is [BirExpressionStatement, BirReturn { Value.IsPresent: false }],
                 "void-to-void SAM adapter returned a Unit value");
             var kotlinFunction = new TypeNode.Fn(false, objectType, []);
-            root = File(new BirSamConversion { Type = voidSlot, FuncType = kotlinFunction, E = samValue });
+            var evaluatedSam = new BirSamConversion { Type = voidSlot, FuncType = kotlinFunction, E = samValue };
+            root = (BirFileDeclaration)FunctionValueRepresentation.Apply(File(evaluatedSam), _ => false);
+            evaluatedSam.FuncType = func; // The physical family is not evidence of native origin.
             Apply(root);
             var cached = (BirValueBlock)Expression(root, 0);
             var calls = new List<string>();
