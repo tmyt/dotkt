@@ -1018,7 +1018,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// knowledge of the `sequence`/`yield`/`yieldAll` symbols — the compiler no longer knows the builder exists.
 	// `stackBuffer(n) { … }` intrinsic -> scoped stack allocation (splice the block into the caller's frame).
 	// Recognize the intrinsic only on the selected stdlib declaration.
-	if (callee.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer" && isStdlibCallable(callee))
+	if (isStackBufferAllocation(callee))
 		return replacement(emitStackBuffer(call))
 	if (callee.isExpressionQuoteIntrinsic())
 		return replacement(emitExpressionQuote(call))

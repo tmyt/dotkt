@@ -118,7 +118,6 @@ import java.security.MessageDigest
 private val CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS = setOf(
 	"kotlin.clr.byref",
 	"kotlin.clr.expr",
-	"kotlin.clr.stackBuffer",
 )
 
 internal val CLR_COMPILE_TIME_INTRINSIC_CLASSES = setOf(
@@ -231,6 +230,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 			?: (fn.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Function)?.fir
 		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
 	}
+
+	internal fun isStackBufferAllocation(fn: IrSimpleFunction): Boolean =
+		fn.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer" && isStdlibCallable(fn)
 
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
@@ -1237,6 +1239,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				it.ownsTopLevelImplementation() &&
 					!isExternalNetType(it) &&
 					it.fqNameWhenAvailable?.asString() !in CLR_COMPILE_TIME_INTRINSIC_FUNCTIONS &&
+					!isStackBufferAllocation(it) &&
 					!(it.fqNameWhenAvailable?.asString() == "kotlin.clr.clrEvent" &&
 						it.parameters.none(::isValueParameter))
 			}
