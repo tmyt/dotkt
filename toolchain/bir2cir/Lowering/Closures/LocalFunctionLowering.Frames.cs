@@ -88,7 +88,8 @@ static partial class LocalFunctionLowering
         && !TypeNodeDataEquality.Equal(parameter.Type.OrDefault(), parameter.SharedCellType.Value);
 
     static int[] PrepareCaptureLocations(BirFunctionDeclaration declaration,
-        HashSet<BirGraphValue> nativeLocations, NullableRepresentationFrame ownerFrame, Action projectValueSignature)
+        HashSet<BirGraphValue> nativeLocations, NullableRepresentationFrame ownerFrame,
+        GenericRepresentationPolicy representations, Action projectValueSignature)
     {
         var slots = new List<int>();
         var locations = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
@@ -114,10 +115,21 @@ static partial class LocalFunctionLowering
             if (!captures.Contains(parameter)) continue;
             var element = BirGraphValue.CopyType(parameter.Type.Value is TypeNode.ByRef reference
                 ? reference.Of : parameter.Type.Value);
+            // Borrow the Kotlin storage slot, not the constructed type that a
+            // CLR ref would require. All aliases with a native address already
+            // received their exact element above.
+            if (!nativeLocations.Contains(parameter))
+                element = Storage(element);
             locations.Add(parameter.Name.OrDefault(), element);
             parameter.Type = new TypeNode.ByRef(element);
             slots.Add(index);
         }
+        TypeNode Storage(TypeNode type) => type switch {
+            TypeNode.Nullable n => new TypeNode.Nullable(Storage(n.Of)),
+            TypeNode.Oblivious o => new TypeNode.Oblivious(Storage(o.Of)),
+            TypeNode.Fqn head => representations.ProjectArgumentHead(head, true, null),
+            _ => type,
+        };
         if (slots.Count == 0) return Array.Empty<int>();
         BirGraphValue Rewrite(BirGraphValue node)
         {
