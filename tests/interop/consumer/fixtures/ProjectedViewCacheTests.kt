@@ -128,8 +128,10 @@ class ProjectedViewCacheTests {
 
     @TestAttribute fun instanceDependentInterfacesAreAskedOnEveryRead() {
         val first = DynamicList()
-        val target: Any = mutableListOf<System.Collections.IList>()
-        val destination = target as MutableCollection<in Any?>
+        val elements = mutableListOf((first as Any) as System.Collections.IList)
+        val erased: MutableCollection<*> = elements
+        check(erased.remove(first as Any?) && elements.isEmpty())
+        val destination = (elements as Any) as MutableCollection<in Any?>
         check(destination.add(first) && destination.remove(first))
         val second = DynamicList()
         first.Size = 2
