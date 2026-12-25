@@ -348,13 +348,22 @@ static partial class FBoundStarProjectionErasure
                     || state.References.IsExistentialPhysicalOwner(constraint)))
                 return constraint;
         }
-        var nestedNative = witness && PreservesNestedNativeWitnessHead(argument, state.Projection)
+        var nestedNative = witness && PreservesNestedNativeWitnessHead(argument, state.Projection);
+        var exactArray = witness && StripSourceNullability(argument) is TypeNode.Array
+            && !ContainsExistentialProjection(argument);
+        var materialPrimary = nestedNative
             && (sourceId != null ? NeedsMaterialPrimary(index) : ClrMemberResolution.HasInvariantGenericUse(call, index, state.References));
-        var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: preserveArray || elementWitness,
-            preserveConstructedHead: nestedNative
+        var arrayDemand = !exactArray ? ArrayWitnessDemand.Value : sourceId != null
+            ? SelectedArrayWitnessDemand(selected, identity, index, state)
+            : ClrMemberResolution.HasInvariantGenericUse(call, index, state.References)
+                ? ArrayWitnessDemand.Exact : ArrayWitnessDemand.Value;
+        var arrayShape = preserveArray || arrayDemand != ArrayWitnessDemand.Value;
+        var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: arrayShape || elementWitness,
+            preserveConstructedHead: materialPrimary
                 || witness && !ContainsExistentialProjection(argument)
                 && (PreservesNativeWitnessHead(argument, state.Projection)
-                    || preserveArray && IsExactNativeArrayWitness(argument, state.Projection) || factory
+                    || (preserveArray || arrayDemand == ArrayWitnessDemand.Exact)
+                        && IsExactNativeArrayWitness(argument, state.Projection) || factory
                     || state.Demand.NativeProofs.ExactMethodArgument(source, sourceId, index)
                     || StripSourceNullability(argument) is TypeNode.Fqn alias && state.Projection.RequiresOpaqueVariantAlias(alias)
                         && !ContainsExistentialProjection(alias) && !state.Projection.ProjectionCanChangeConstruction(alias)));
@@ -444,6 +453,94 @@ static partial class FBoundStarProjectionErasure
             byIndex[index] = result;
         }
         return result;
+    }
+
+    enum ArrayWitnessDemand { Value, Shape, Exact }
+
+    static ArrayWitnessDemand SelectedArrayWitnessDemand(DeclarationBinding selected, string identity, int position,
+        SourceRewriteState state)
+    {
+        var projection = state.Projection;
+        var refs = state.References;
+        var demand = ArrayWitnessDemand.Value;
+
+        // Only an occurrence in the physical declaration can demand a
+        // MethodSpec shape. In particular, do not walk the erased element of
+        // a System.Array slot. The logical signature can identify the alias
+        // policy of a surviving CLR head, but cannot add an occurrence.
+        void Visit(TypeNode physical, TypeNode logical, int direction, ArrayWitnessDemand layout = ArrayWitnessDemand.Value)
+        {
+            if (demand == ArrayWitnessDemand.Exact) return;
+            var semantic = StripSourceNullability(logical);
+            switch (StripSourceNullability(physical))
+            {
+                case TypeNode.Tv { Scope: "method" } variable when variable.I == position && direction <= 0:
+                    if (layout > demand) demand = layout;
+                    break;
+                case TypeNode.ByRef reference:
+                    Visit(reference.Of, (semantic as TypeNode.ByRef)?.Of, 0, layout);
+                    break;
+                case TypeNode.Ptr pointer:
+                    Visit(pointer.Of, (semantic as TypeNode.Ptr)?.Of, 0, layout);
+                    break;
+                case TypeNode.Mod modifier:
+                    Visit(modifier.Of, semantic is TypeNode.Mod logicalMod ? logicalMod.Of : semantic, direction, layout);
+                    break;
+                case TypeNode.Array array:
+                    Visit(array.Elem, (semantic as TypeNode.Array)?.Elem, direction,
+                        layout == ArrayWitnessDemand.Value ? ArrayWitnessDemand.Shape : layout);
+                    break;
+                case TypeNode.Fqn { Args.Length: > 0 } head:
+                    var physicalHead = projection.NativeArgumentOwner(head);
+                    var logicalHead = projection.NativeArgumentOwner(semantic as TypeNode.Fqn);
+                    var sameOwner = logicalHead != null && (physicalHead == logicalHead ||
+                        refs.PhysicalOwnerDefinition(logicalHead) is { } definition && refs.PhysicalOwnerDefinition(physicalHead) == definition);
+                    var (native, exact) = projection.NativeArgumentLayout(sameOwner ? logicalHead : physicalHead);
+                    var logicalArgs = !sameOwner ? null : native && !exact
+                        ? refs.AliasTargetArguments(logicalHead) : logicalHead.Args;
+                    var logicalFrame = sameOwner && !native ? projection.ClassApplicationLayout(logicalHead) : null;
+                    var childLayout = native ? exact ? ArrayWitnessDemand.Exact : ArrayWitnessDemand.Shape
+                        : layout == ArrayWitnessDemand.Value ? ArrayWitnessDemand.Value : ArrayWitnessDemand.Shape;
+                    for (var i = 0; i < head.Args.Length; i++)
+                    {
+                        var sign = native ? refs.PhysicalOwnerTypeParameterVariance(physicalHead, head.Args.Length, i) switch {
+                            "out" => direction, "in" => -direction, _ => 0
+                        } : layout == ArrayWitnessDemand.Value ? direction : 0;
+                        var sourceIndex = logicalFrame?.PhysicalArity == head.Args.Length && logicalFrame.SourceArity == logicalArgs?.Length
+                            ? logicalFrame.PhysicalSlot(i).SourceIndex : i;
+                        Visit(head.Args[i], logicalArgs?.ElementAtOrDefault(sourceIndex), sign, childLayout);
+                    }
+                    break;
+            }
+        }
+
+        if (selected?.Source is BirFunctionDeclaration local)
+        {
+            // The selected source row may not have passed the body walk yet.
+            // Apply the same signature-slot projection before querying it.
+            var facts = SourceTypeSlotFacts(local, projection, false, state.LocalClrAliases);
+            TypeNode Project(TypeNode t, string field) => projection.Rewrite(t, BoundTypeSlot(facts, field),
+                preserveArrayShape: NativeArrayTypeSlot(facts, field));
+            foreach (var p in local.Params.OrEmpty())
+                Visit(Project(p.Type.OrDefault(), "params"), p.KotlinType.OrDefault() ?? p.Type.OrDefault(), 1);
+            Visit(Project(local.Ret.OrDefault(), "ret"), local.RetKotlinType.OrDefault() ?? local.Ret.OrDefault(), -1);
+            var parameters = local.TypeParams.OrEmpty();
+            for (var i = 0; i < parameters.Length; i++)
+                foreach (var bound in parameters[i].Constraints.OrEmpty())
+                    Visit(projection.Rewrite(bound, state.Demand.NativeProofs.IsPhysicalConstraint(selected, i, bound)), bound, 0);
+        }
+        else
+        {
+            var physical = refs.PhysicalDeclarationSignature(identity);
+            var logical = refs.KotlinValueSignature(identity);
+            for (var i = 0; i < physical.Parameters?.Length; i++)
+                Visit(physical.Parameters[i], logical.Parameters?.ElementAtOrDefault(i), 1);
+            Visit(physical.Return, logical.Return, -1);
+            foreach (var parameter in refs.PhysicalMethodTypeParametersInPhysicalFrame(identity) ?? [])
+                foreach (var bound in parameter.Constraints.OrEmpty())
+                    Visit(bound, null, 0);
+        }
+        return demand;
     }
 
     internal static TypeNode SourceSelectedOwner(BirGraphValue node) => node switch {

@@ -40,6 +40,9 @@ assemblies with the DotKt release version (#2791).
 
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
+Open Kotlin arrays now retain the shape required by the selected CLR generic
+signature or constraint without changing ordinary Kotlin array storage (#2847).
+
 Fixed DotKt SDK restore under NuGet Central Package Management. The SDK still
 selects matching toolchain and standard library versions (#2808).
 
