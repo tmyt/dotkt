@@ -21,6 +21,9 @@ including when a receiver exposes several element types (#2783).
 
 Fixed break and continue in loop conditions, including do-while conditions (#2743).
 
+Open Kotlin arrays now retain their exact element types when a selected
+invariant CLR generic call requires that array shape (#2847).
+
 Native map access and equality now accept dynamically implemented interfaces
 as keys and values of the selected dictionary contract (#2783).
 

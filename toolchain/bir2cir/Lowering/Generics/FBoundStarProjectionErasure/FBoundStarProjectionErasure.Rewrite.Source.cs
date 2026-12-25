@@ -348,13 +348,20 @@ static partial class FBoundStarProjectionErasure
                     || state.References.IsExistentialPhysicalOwner(constraint)))
                 return constraint;
         }
-        var nestedNative = witness && PreservesNestedNativeWitnessHead(argument, state.Projection)
+        var nestedNative = witness && PreservesNestedNativeWitnessHead(argument, state.Projection);
+        var exactArray = witness && StripSourceNullability(argument) is TypeNode.Array
+            && !ContainsExistentialProjection(argument);
+        var materialPrimary = (nestedNative || exactArray)
             && (sourceId != null ? NeedsMaterialPrimary(index) : ClrMemberResolution.HasInvariantGenericUse(call, index, state.References));
-        var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: preserveArray || elementWitness,
-            preserveConstructedHead: nestedNative
+        // A selected invariant CLR construction uses this MethodSpec argument
+        // as a type, not as a Kotlin value slot. Keep its exact array shape so
+        // closing the method and projecting its signature agree.
+        var nativeArrayShape = preserveArray || materialPrimary && exactArray;
+        var projected = state.Projection.Rewrite(argument, bound, preserveArrayShape: nativeArrayShape || elementWitness,
+            preserveConstructedHead: materialPrimary && nestedNative
                 || witness && !ContainsExistentialProjection(argument)
                 && (PreservesNativeWitnessHead(argument, state.Projection)
-                    || preserveArray && IsExactNativeArrayWitness(argument, state.Projection) || factory
+                    || nativeArrayShape && IsExactNativeArrayWitness(argument, state.Projection) || factory
                     || state.Demand.NativeProofs.ExactMethodArgument(source, sourceId, index)
                     || StripSourceNullability(argument) is TypeNode.Fqn alias && state.Projection.RequiresOpaqueVariantAlias(alias)
                         && !ContainsExistentialProjection(alias) && !state.Projection.ProjectionCanChangeConstruction(alias)));

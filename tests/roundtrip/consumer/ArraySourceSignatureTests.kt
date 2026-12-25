@@ -3,8 +3,15 @@
 package roundtriptests.arraysource
 
 import NUnit.Framework.TestAttribute
+import System.Collections.Generic.List as NativeList
 import roundtrip.arraysource.*
 import kotlin.coroutines.*
+
+private inline fun <reified T> pickImportedJagged(value: Any?): NativeList<Array<Array<T>>> =
+    pickNativeList<Array<Array<T>>>(value)
+
+private fun <T> countImportedArrayEntries(values: NativeList<Array<T>>): Int =
+    countNativeList<Array<T>>(values)
 
 class ArraySourceSignatureTests {
     @TestAttribute
@@ -62,6 +69,17 @@ class ArraySourceSignatureTests {
     @TestAttribute
     fun localArraySignaturesKeepSourceClassifiers() {
         checkLocalArraySources()
+    }
+
+    @TestAttribute
+    fun nativeGenericArgumentsKeepOpenArrayShapeAcrossDlls() {
+        val boxes = arrayOf(ArraySourceBox(42))
+        val native = pickNativeArrays<ArraySourceBox<Int>>(boxes)
+        check(native.Contains(boxes) && countImportedArrayEntries(native) == 1)
+        val jagged = arrayOf(arrayOf(47))
+        val nested = pickImportedJagged<Int>(jagged)
+        check(nested.Count == 1 && nested.Contains(jagged))
+        check(genericStarArray(boxes) === boxes)
     }
 
     @TestAttribute

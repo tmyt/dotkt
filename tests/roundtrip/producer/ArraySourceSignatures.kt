@@ -2,6 +2,8 @@
 
 package roundtrip.arraysource
 
+import System.Collections.Generic.List as NativeList
+
 class ArraySourceSurface(
     val generic: Array<Int>,
     val specialized: IntArray,
@@ -100,6 +102,16 @@ fun checkLocalStarArraySources() {
 }
 
 class ArraySourceBox<T>(val value: T)
+
+inline fun <reified T> pickNativeList(value: Any?): NativeList<T> {
+    val result = NativeList<T>()
+    if (value is T) result.Add(value)
+    return result
+}
+
+inline fun <reified T> pickNativeArrays(value: Any?): NativeList<Array<T>> = pickNativeList<Array<T>>(value)
+fun <T> countNativeList(values: NativeList<T>): Int = values.Count
+
 interface ArraySourceEdge<T> { fun value(): T }
 class IntArraySourceEdge(val items: Array<Int>) : ArraySourceEdge<Array<Int>> {
     override fun value(): Array<Int> = items
