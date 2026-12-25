@@ -30,12 +30,18 @@ sealed partial class AliasConstructorDelegationExpansion
         var protocol = new BirForIn { Iterator = cursor, HasNext = Read(cursor.Binding.Value), Next = Read(cursor.Binding.Value),
             Var = "argument" };
         protocol.Body = new IBirStatement[] { ReadStatement(protocol.Binding.Value) };
+        var helper = new BirLocalFunction { Id = "adapter-helper", Decl = new BirFunctionDeclaration {
+            Params = Array.Empty<BirParameter>(), Ret = actual.Type,
+            Body = new IBirStatement[] { new BirReturn { Value = Read(formal) } },
+        } };
+        var freeCall = new BirCallLocal { Id = "enclosing-helper", Args = Array.Empty<IBirExpression>() };
         var payload = Payload([formal], [actual.Type.Value], [
             ReadStatement(formal), new BirTry { Body = Array.Empty<IBirStatement>(), Catches = new[] { catchClause } }, loop,
             new BirExpressionStatement { Expr = new BirInlineLambda { Params = new[] { inner }, Captures = Array.Empty<BirInlineCapture>(),
                 Body = new IBirStatement[] { ReadStatement(inner.Binding.Value) }, Result = Read(inner.Binding.Value) } },
-            protocol,
-        ], [Read(formal, actual.Type.Value)], [actual.Type.Value]);
+            protocol, helper, new BirExpressionStatement { Expr = freeCall },
+        ], [Read(formal, actual.Type.Value), new BirCallLocal { Id = helper.Id, Args = Array.Empty<IBirExpression>() }],
+            [actual.Type.Value, actual.Type.Value]);
         var materialized = ConstructorAdapterLocals.Materialize(payload, [Read(actual.Binding.Value, actual.Type.Value)]);
         var second = ConstructorAdapterLocals.Materialize(payload, [Read(actual.Binding.Value, actual.Type.Value)]);
         var body = materialized.Statements.Value;
@@ -58,6 +64,15 @@ sealed partial class AliasConstructorDelegationExpansion
             || materialized.Arguments.Value[0] is not BirLocal argument || argument.Binding.Value != actual.Binding.Value
             || argument.Sty.Value != actual.Type.Value)
             throw new InvalidOperationException("Alias adapter instantiation lost selected formal, nested lexical binder or operand type");
+
+        var helperCopy = (BirLocalFunction)body[5];
+        var secondHelper = (BirLocalFunction)second.Statements.Value[5];
+        if (helperCopy.Id == helper.Id || helperCopy.Id == secondHelper.Id
+            || ((BirCallLocal)materialized.Arguments.Value[1]).Id != helperCopy.Id
+            || ((BirCallLocal)second.Arguments.Value[1]).Id != secondHelper.Id
+            || ((BirCallLocal)((BirExpressionStatement)body[6]).Expr.Value).Id != freeCall.Id
+            || ((BirLocal)((BirReturn)helperCopy.Decl.Value.Body.Value.Single()).Value.Value).Binding != actual.Binding)
+            throw new InvalidOperationException("Alias adapter instantiation split owned callable declarations from their uses");
 
         var nested = new BirVariable { Name = "argument", Type = text, Init = Constant("argument") };
         var incoming = new BirValueBlock { Stmts = new IBirStatement[] { nested }, Result = Read(nested.Binding.Value) };

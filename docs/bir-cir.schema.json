@@ -1556,6 +1556,7 @@
         "sourceName": { "type": "string", "description": "Kotlin reflection name, never used to select or identify a declaration." },
         "target": { "$ref": "#/$defs/birCallableReferenceTarget" },
         "bound": { "type": "array", "items": { "$ref": "#/$defs/birCallableReferenceBinding" } },
+        "adaptation": { "$ref": "#/$defs/birCallableReferenceAdaptation" },
         "hasLexicalCaptures": { "const": true, "description": "The invocation also binds lexical storage, not just the listed reference inputs." },
         "invocation": { "$ref": "#/$defs/birExpressionNode" }
       },
@@ -1598,6 +1599,34 @@
         "value": { "$ref": "#/$defs/birExpressionNode" }
       },
       "required": ["position", "value"], "additionalProperties": false
+    },
+    "birCallableReferenceAdaptation": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceAdaptation", "domain": "birCoreValues" },
+      "description": "The FIR-selected forwarding recipe, separate from the invocation body. Adapted values are nonreflective.",
+      "properties": {
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/birCallableReferenceAdaptationArgument" } },
+        "discardsResult": { "const": true },
+        "suspendConversion": { "const": true }
+      },
+      "required": ["arguments"], "additionalProperties": false
+    },
+    "birCallableReferenceAdaptationArgument": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceAdaptationArgument", "domain": "birCoreValues" },
+      "description": "One argument of the selected declaration, forwarded from an adapter input, assembled as a vararg, or omitted.",
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "vararg": { "type": "array", "items": { "$ref": "#/$defs/birCallableReferenceAdaptationElement" } }
+      },
+      "required": [], "additionalProperties": false,
+      "not": { "required": ["input", "vararg"] }
+    },
+    "birCallableReferenceAdaptationElement": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceAdaptationElement", "domain": "birCoreValues" },
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "spread": { "const": true }
+      },
+      "required": ["input"], "additionalProperties": false
     },
     "birValueBlock": {
       "type": "object", "x-dotkt-model": { "name": "BirValueBlock", "domain": "birCore", "role": "expression", "sourceRegions": [{ "statements": "stmts", "result": "result" }], "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "sourceScopeContinuation": { "const": true, "$comment": "Physical prefix lifting already emitted this scope's entry; close it only after evaluating this result." } } },

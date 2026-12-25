@@ -104,6 +104,35 @@ static partial class TypedPhysicalOperandNormalization
             || genericCall.Recv.Value is not BirByRefLoad)
             throw new InvalidOperationException("Typed generic receiver lost its reference/value address split");
 
+        var enclosing = new BirLocalBinding();
+        var snapshot = new BirLocalBinding();
+        var owned = new BirVariable { Type = variable, Init = new BirLocal { Binding = enclosing } };
+        var receiverBlock = new BirValueBlock {
+            Stmts = new IBirStatement[] { owned, new BirBranchIf {
+                Id = 9, On = true, Cond = new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(false) },
+            }, new BirGoto { Id = 2 }, new BirLabel { Id = 2 } },
+            Result = new BirLocal { Binding = owned.Binding }, Type = variable,
+        };
+        var location = new BirFieldGet { Name = "field", Recv = receiverBlock };
+        var labelFrame = new ExecutableLabelBindings.Frame(new BirConstructor {
+            PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = location } },
+            Body = new IBirStatement[] { new BirLabel { Id = 9 }, new BirLabel { Id = 17 } },
+        });
+        var twoBranches = (BirConditional)PhysicalTypeKindTest.ReceiverAddress(variable,
+            PhysicalTypeKindTest.Read(variable, getter), location, snapshot, labelFrame);
+        if (twoBranches.Then.Value is not BirByRefOf { Inner.Value: BirFieldGet addressLeg } || !ReferenceEquals(addressLeg, location)
+            || twoBranches.Else.Value is not BirValueBlock {
+                Stmts.Value: [BirSetLocal { Value.Value: BirFieldGet { Recv.Value: BirValueBlock copiedBlock } } write],
+                Result.Value: BirByRefOf { Inner.Value: BirLocal saved },
+            }
+            || copiedBlock.Stmts.Value is not [BirVariable { Init.Value: BirLocal freeRead } copied,
+                BirBranchIf { Id.Value: 9 }, BirGoto { Id.Value: var copiedJump }, BirLabel { Id.Value: var copiedLabel }]
+            || copied.Binding == owned.Binding || freeRead.Binding.Value != enclosing
+            || copiedJump != copiedLabel || copiedLabel <= 17
+            || copiedBlock.Result.Value is not BirLocal copiedRead || copiedRead.Binding != copied.Binding
+            || write.Binding.Value != snapshot || saved.Binding.Value != snapshot)
+            throw new InvalidOperationException("Receiver address staging split a free binding or reused a branch-owned declaration");
+
         var constructorCall = Boundary(integer);
         var constructorInput = new BirVariable { Name = "value", Type = integer, Init = Literal(2) };
         var constructor = new BirConstructor

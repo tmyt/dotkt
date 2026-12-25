@@ -23420,13 +23420,14 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<string> field1 = default;
         OptionalField<BirCallableReferenceTarget> field2 = default;
         OptionalField<BirCallableReferenceBinding[]> field3 = default;
-        OptionalField<bool> field4 = default;
-        OptionalField<IBirExpression> field5 = default;
+        OptionalField<BirCallableReferenceAdaptation> field4 = default;
+        OptionalField<bool> field5 = default;
+        OptionalField<IBirExpression> field6 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 6); if (IrMessagePack.ReadString(ref reader) != "callableReference") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 7); if (IrMessagePack.ReadString(ref reader) != "callableReference") throw new FormatException(); break;
                 case "funcType":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
@@ -23443,13 +23444,17 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<BirCallableReferenceBinding[]>.Null : OptionalField<BirCallableReferenceBinding[]>.Of(ReadArray<BirCallableReferenceBinding>(ref reader, (ref MessagePackReader reader) => ReadBirCallableReferenceBinding(ref reader, bindings)));
                     break;
-                case "hasLexicalCaptures":
+                case "adaptation":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field4 = reader.TryReadNil() ? OptionalField<BirCallableReferenceAdaptation>.Null : OptionalField<BirCallableReferenceAdaptation>.Of(ReadBirCallableReferenceAdaptation(ref reader, bindings));
+                    break;
+                case "hasLexicalCaptures":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "invocation":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader, bindings));
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader, bindings));
                     break;
                 default: throw new FormatException();
             }
@@ -23461,8 +23466,9 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             SourceName = field1,
             Target = field2,
             Bound = field3,
-            HasLexicalCaptures = field4,
-            Invocation = field5,
+            Adaptation = field4,
+            HasLexicalCaptures = field5,
+            Invocation = field6,
         };
     }
 
@@ -23470,7 +23476,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirCallableReference(ref MessagePackWriter writer, BirCallableReference value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Target.IsPresent ? 1 : 0) + (value.Bound.IsPresent ? 1 : 0) + (value.HasLexicalCaptures.IsPresent ? 1 : 0) + (value.Invocation.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.FuncType.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Target.IsPresent ? 1 : 0) + (value.Bound.IsPresent ? 1 : 0) + (value.Adaptation.IsPresent ? 1 : 0) + (value.HasLexicalCaptures.IsPresent ? 1 : 0) + (value.Invocation.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("callableReference");
         if (value.FuncType.IsPresent)
@@ -23512,6 +23518,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                 {
                     WriteBirCallableReferenceBinding(ref writer, item0, depth + 1 + 1, bindings);
                 }
+            }
+        }
+        if (value.Adaptation.IsPresent)
+        {
+            writer.Write("adaptation");
+            if (value.Adaptation.IsNull) writer.WriteNil();
+            else
+            {
+                WriteBirCallableReferenceAdaptation(ref writer, value.Adaptation.Value, depth + 1, bindings);
             }
         }
         if (value.HasLexicalCaptures.IsPresent)
@@ -23750,6 +23765,196 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteBirExpression(ref writer, value.Value.Value, depth + 1, bindings);
+            }
+        }
+    }
+
+    internal BirCallableReferenceAdaptation ReadBirCallableReferenceAdaptation(ref MessagePackReader reader) => ReadBirCallableReferenceAdaptation(ref reader, new BirLocalBindings.Reader());
+    BirCallableReferenceAdaptation ReadBirCallableReferenceAdaptation(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<BirCallableReferenceAdaptationArgument[]> field0 = default;
+        OptionalField<bool> field1 = default;
+        OptionalField<bool> field2 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "arguments":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<BirCallableReferenceAdaptationArgument[]>.Null : OptionalField<BirCallableReferenceAdaptationArgument[]>.Of(ReadArray<BirCallableReferenceAdaptationArgument>(ref reader, (ref MessagePackReader reader) => ReadBirCallableReferenceAdaptationArgument(ref reader, bindings)));
+                    break;
+                case "discardsResult":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "suspendConversion":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirCallableReferenceAdaptation
+        {
+            Arguments = field0,
+            DiscardsResult = field1,
+            SuspendConversion = field2,
+        };
+    }
+
+    internal void WriteBirCallableReferenceAdaptation(ref MessagePackWriter writer, BirCallableReferenceAdaptation value, int depth) => WriteBirCallableReferenceAdaptation(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirCallableReferenceAdaptation(ref MessagePackWriter writer, BirCallableReferenceAdaptation value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Arguments.IsPresent ? 1 : 0) + (value.DiscardsResult.IsPresent ? 1 : 0) + (value.SuspendConversion.IsPresent ? 1 : 0));
+        if (value.Arguments.IsPresent)
+        {
+            writer.Write("arguments");
+            if (value.Arguments.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Arguments.Value.Length);
+                foreach (var item0 in value.Arguments.Value)
+                {
+                    WriteBirCallableReferenceAdaptationArgument(ref writer, item0, depth + 1 + 1, bindings);
+                }
+            }
+        }
+        if (value.DiscardsResult.IsPresent)
+        {
+            writer.Write("discardsResult");
+            if (value.DiscardsResult.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.DiscardsResult.Value);
+            }
+        }
+        if (value.SuspendConversion.IsPresent)
+        {
+            writer.Write("suspendConversion");
+            if (value.SuspendConversion.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.SuspendConversion.Value);
+            }
+        }
+    }
+
+    internal BirCallableReferenceAdaptationArgument ReadBirCallableReferenceAdaptationArgument(ref MessagePackReader reader) => ReadBirCallableReferenceAdaptationArgument(ref reader, new BirLocalBindings.Reader());
+    BirCallableReferenceAdaptationArgument ReadBirCallableReferenceAdaptationArgument(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<int> field0 = default;
+        OptionalField<BirCallableReferenceAdaptationElement[]> field1 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "input":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "vararg":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<BirCallableReferenceAdaptationElement[]>.Null : OptionalField<BirCallableReferenceAdaptationElement[]>.Of(ReadArray<BirCallableReferenceAdaptationElement>(ref reader, (ref MessagePackReader reader) => ReadBirCallableReferenceAdaptationElement(ref reader, bindings)));
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirCallableReferenceAdaptationArgument
+        {
+            Input = field0,
+            Vararg = field1,
+        };
+    }
+
+    internal void WriteBirCallableReferenceAdaptationArgument(ref MessagePackWriter writer, BirCallableReferenceAdaptationArgument value, int depth) => WriteBirCallableReferenceAdaptationArgument(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirCallableReferenceAdaptationArgument(ref MessagePackWriter writer, BirCallableReferenceAdaptationArgument value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Input.IsPresent ? 1 : 0) + (value.Vararg.IsPresent ? 1 : 0));
+        if (value.Input.IsPresent)
+        {
+            writer.Write("input");
+            if (value.Input.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.Input.Value);
+            }
+        }
+        if (value.Vararg.IsPresent)
+        {
+            writer.Write("vararg");
+            if (value.Vararg.IsNull) writer.WriteNil();
+            else
+            {
+                CheckDepth(depth + 1);
+                writer.WriteArrayHeader(value.Vararg.Value.Length);
+                foreach (var item0 in value.Vararg.Value)
+                {
+                    WriteBirCallableReferenceAdaptationElement(ref writer, item0, depth + 1 + 1, bindings);
+                }
+            }
+        }
+    }
+
+    internal BirCallableReferenceAdaptationElement ReadBirCallableReferenceAdaptationElement(ref MessagePackReader reader) => ReadBirCallableReferenceAdaptationElement(ref reader, new BirLocalBindings.Reader());
+    BirCallableReferenceAdaptationElement ReadBirCallableReferenceAdaptationElement(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
+    {
+        var count = ReadMap(ref reader);
+        ulong seen = 0;
+        OptionalField<int> field0 = default;
+        OptionalField<bool> field1 = default;
+        for (var index = 0; index < count; index++)
+        {
+            switch (IrMessagePack.ReadString(ref reader))
+            {
+                case "input":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "spread":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                default: throw new FormatException();
+            }
+        }
+        reader.Depth--;
+        return new BirCallableReferenceAdaptationElement
+        {
+            Input = field0,
+            Spread = field1,
+        };
+    }
+
+    internal void WriteBirCallableReferenceAdaptationElement(ref MessagePackWriter writer, BirCallableReferenceAdaptationElement value, int depth) => WriteBirCallableReferenceAdaptationElement(ref writer, value, depth, new BirLocalBindings.Writer());
+    void WriteBirCallableReferenceAdaptationElement(ref MessagePackWriter writer, BirCallableReferenceAdaptationElement value, int depth, BirLocalBindings.Writer bindings)
+    {
+        CheckDepth(depth);
+        writer.WriteMapHeader(0 + (value.Input.IsPresent ? 1 : 0) + (value.Spread.IsPresent ? 1 : 0));
+        if (value.Input.IsPresent)
+        {
+            writer.Write("input");
+            if (value.Input.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.Input.Value);
+            }
+        }
+        if (value.Spread.IsPresent)
+        {
+            writer.Write("spread");
+            if (value.Spread.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.Spread.Value);
             }
         }
     }

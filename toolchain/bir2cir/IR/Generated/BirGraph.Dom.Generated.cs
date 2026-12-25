@@ -4524,6 +4524,7 @@ internal static class BirGraphDom
                 case "sourceName": break;
                 case "target": break;
                 case "bound": break;
+                case "adaptation": break;
                 case "hasLexicalCaptures": break;
                 case "invocation": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirCallableReference at {source.GetPath()}");
@@ -4534,6 +4535,7 @@ internal static class BirGraphDom
             SourceName = Field<string>(fields, "sourceName", value => value!.GetValue<string>()),
             Target = Field<BirCallableReferenceTarget>(fields, "target", value => ReadBirCallableReferenceTarget(value!, bindings)),
             Bound = Field<BirCallableReferenceBinding[]>(fields, "bound", value => ((JsonArray)value!).Select(item0 => ReadBirCallableReferenceBinding(item0!, bindings)).ToArray()),
+            Adaptation = Field<BirCallableReferenceAdaptation>(fields, "adaptation", value => ReadBirCallableReferenceAdaptation(value!, bindings)),
             HasLexicalCaptures = Field<bool>(fields, "hasLexicalCaptures", value => value!.GetValue<bool>()),
             Invocation = Field<IBirExpression>(fields, "invocation", value => ReadBirExpression(value!, bindings)),
         };
@@ -4586,6 +4588,62 @@ internal static class BirGraphDom
         {
             Position = Field<int>(fields, "position", value => value!.GetValue<int>()),
             Value = Field<IBirExpression>(fields, "value", value => ReadBirExpression(value!, bindings)),
+        };
+    }
+
+    internal static BirCallableReferenceAdaptation ReadBirCallableReferenceAdaptation(JsonNode source) => ReadBirCallableReferenceAdaptation(source, new BirLocalBindings.Reader());
+    static BirCallableReferenceAdaptation ReadBirCallableReferenceAdaptation(JsonNode source, BirLocalBindings.Reader bindings)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "arguments": break;
+                case "discardsResult": break;
+                case "suspendConversion": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirCallableReferenceAdaptation at {source.GetPath()}");
+            }
+        return new BirCallableReferenceAdaptation
+        {
+            Arguments = Field<BirCallableReferenceAdaptationArgument[]>(fields, "arguments", value => ((JsonArray)value!).Select(item0 => ReadBirCallableReferenceAdaptationArgument(item0!, bindings)).ToArray()),
+            DiscardsResult = Field<bool>(fields, "discardsResult", value => value!.GetValue<bool>()),
+            SuspendConversion = Field<bool>(fields, "suspendConversion", value => value!.GetValue<bool>()),
+        };
+    }
+
+    internal static BirCallableReferenceAdaptationArgument ReadBirCallableReferenceAdaptationArgument(JsonNode source) => ReadBirCallableReferenceAdaptationArgument(source, new BirLocalBindings.Reader());
+    static BirCallableReferenceAdaptationArgument ReadBirCallableReferenceAdaptationArgument(JsonNode source, BirLocalBindings.Reader bindings)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "input": break;
+                case "vararg": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirCallableReferenceAdaptationArgument at {source.GetPath()}");
+            }
+        return new BirCallableReferenceAdaptationArgument
+        {
+            Input = Field<int>(fields, "input", value => value!.GetValue<int>()),
+            Vararg = Field<BirCallableReferenceAdaptationElement[]>(fields, "vararg", value => ((JsonArray)value!).Select(item0 => ReadBirCallableReferenceAdaptationElement(item0!, bindings)).ToArray()),
+        };
+    }
+
+    internal static BirCallableReferenceAdaptationElement ReadBirCallableReferenceAdaptationElement(JsonNode source) => ReadBirCallableReferenceAdaptationElement(source, new BirLocalBindings.Reader());
+    static BirCallableReferenceAdaptationElement ReadBirCallableReferenceAdaptationElement(JsonNode source, BirLocalBindings.Reader bindings)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "input": break;
+                case "spread": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirCallableReferenceAdaptationElement at {source.GetPath()}");
+            }
+        return new BirCallableReferenceAdaptationElement
+        {
+            Input = Field<int>(fields, "input", value => value!.GetValue<int>()),
+            Spread = Field<bool>(fields, "spread", value => value!.GetValue<bool>()),
         };
     }
 

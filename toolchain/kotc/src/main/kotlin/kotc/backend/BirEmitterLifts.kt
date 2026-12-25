@@ -652,9 +652,12 @@ private fun BirEmitter.newSam(
  * [suspendFunctionRef] handles direct suspend targets; [adapterRef] emits FIR's adapter body via [suspendLambda].
  */
 internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
-	val referenced = node.symbol.owner
-	val adapter = referenced is IrSimpleFunction && isFunctionReferenceAdapter(referenced)
-	val selected = if (referenced is IrSimpleFunction && !adapter) functionReferenceSelection(node, referenced) else null
+	val adapter = (node.symbol.owner as? IrSimpleFunction)?.takeIf(::isFunctionReferenceAdapter)
+	val adaptation = adapter?.let(node::adaptedReferenceSelection)
+	val selectionSite = adaptation?.reference ?: node
+	val referenced = selectionSite.symbol.owner
+	val selected = if (referenced is IrSimpleFunction && (adapter == null || adaptation != null))
+		functionReferenceSelection(selectionSite, referenced) else null
 	val operation: SelectedReferenceOperation? = selected?.declaration?.let { declaration ->
 		selectEnumOperation(declaration) ?: clrFlagsOperation(declaration)?.let(::SelectedFlagsOperation)
 			?: selectPrimitiveOperation(declaration)
@@ -664,13 +667,13 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	fun invocation() = functionReferenceInvocation(node, selected, operation, projection, suspension)
 	val source = node.reflectionTarget?.owner ?: return invocation()
 	val function = birType(node.type) as? TypeNode.Fn ?: return invocation()
-	if (adapter) return invocation()
+	if (adapter != null && adaptation == null) return invocation()
 	val declaration = selected?.declaration ?: source
 	val dispatch = referenced.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver }
 	val local = (declaration as? IrSimpleFunction)?.let(localFns::get)
 	val selectedOwner = declaration.parent as? IrClass
 	val receiver = if (dispatch >= 0)
-		node.arguments.getOrNull(dispatch)?.type
+		selectionSite.arguments.getOrNull(dispatch)?.type ?: adaptation?.call?.arguments?.getOrNull(dispatch)?.type
 			?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
 	else null
 	val protocol = if (receiver != null && referenced is IrSimpleFunction && declaration is IrSimpleFunction)
@@ -680,11 +683,11 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		projection?.iteratorProtocol != null -> selectedMemberOwner(requireNotNull(selectedOwner),
 			requireNotNull(receiver), selected?.paths.orEmpty())
 		declaration is IrConstructor -> {
-			val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
+			val result = adaptation?.call?.type ?: ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
 			ownerSpec(selectedOwner, result)
 		}
 		selectedOwner != null && dispatch < 0 && referenced is IrSimpleFunction ->
-			functionReferenceStaticOwner(node, referenced, selectedOwner)
+			functionReferenceStaticOwner(selectionSite, referenced, selectedOwner)
 		selectedOwner != null -> ownerSpec(selectedOwner, receiver?.let {
 			// A receiver already typed as the selected owner supplies its actual
 			// application; an inherited FIR path may still describe the open head.
@@ -698,10 +701,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		else -> nativeDeclarationKey(declaration, "methodKey")
 	}
 	val typeArgs = if (local != null && declaration is IrSimpleFunction)
-		localFunctionTypeArgs(local, declaration, node.typeArguments)
-	else node.typeArguments.takeIf { it.isNotEmpty() && it.all { arg -> arg != null } }?.filterNotNull()?.map(::birType)
+		localFunctionTypeArgs(local, declaration, selectionSite.typeArguments)
+	else selectionSite.typeArguments.takeIf { it.isNotEmpty() && it.all { arg -> arg != null } }?.filterNotNull()?.map(::birType)
 	val (plan, reference) = withCallPlan(node) {
-		val bound = node.arguments.mapIndexedNotNull { index, input ->
+		val bound = selectionSite.arguments.mapIndexedNotNull { index, input ->
 			input ?: return@mapIndexedNotNull null
 			val receiver = referenced.parameters[index].kind in listOf(IrParameterKind.DispatchReceiver, IrParameterKind.ExtensionReceiver)
 			BirCallableReferenceBinding(index, callPlan(node).bindValue(input, if (receiver) "recv" else "arg", "callable reference binding"))
@@ -729,6 +732,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			else -> BirCallableReferenceTarget("kotlinMethod", declarationId(declaration), owner = application, typeArgs = typeArgs)
 		}
 		BirCallableReference(function, source.name.asString(), target, bound, invoke,
+			adaptation = adaptation?.recipe,
 			hasLexicalCaptures = true.takeIf {
 				local?.captures?.isNotEmpty() == true ||
 					source is IrConstructor && selectedOwner?.let { localClassCaptures[it]?.isNotEmpty() } == true

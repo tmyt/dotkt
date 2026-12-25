@@ -7,6 +7,9 @@ static class ConstructorAdapterLocals
     internal static BirConstructorAdapterPayload Materialize(BirConstructorAdapterPayload source, BirLocal[] arguments)
     {
         var instance = ExecutableLocalBindings.Instantiate(source);
+        // A terminal argument may call a helper declared in the preamble.
+        LexicalDeclarationIds.Freshen(instance.Statements.Value.Cast<BirGraphValue>()
+            .Concat(instance.Arguments.Value.Cast<BirGraphValue>()).ToArray());
         var inputs = instance.Parameters.Value.Zip(arguments).ToDictionary(pair => pair.First, pair => pair.Second);
         return Rewrite(instance, inputs);
     }

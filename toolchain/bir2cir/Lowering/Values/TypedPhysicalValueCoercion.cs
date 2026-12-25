@@ -245,6 +245,7 @@ static partial class TypedPhysicalValueCoercion
         internal bool NativeArrayReturn, ProjectedCallable;
         internal TypeNode.Fn NativeCallbackReturn;
         internal BirTypeParameter[] OwnerFrame, MethodFrame;
+        internal ExecutableLabelBindings.Frame Labels;
         internal HashSet<BirLocalBinding> ManagedAddresses = new();
         internal readonly Dictionary<string, TypeNode> TemporaryFields;
         internal readonly Dictionary<BirLocalBinding, TypeNode> TemporaryLocals;
@@ -257,11 +258,11 @@ static partial class TypedPhysicalValueCoercion
             TemporaryLocals = temporaryLocals ?? new();
         }
         internal Scope Copy() => new(Owner, Return, new(Locals), TemporaryFields, TemporaryLocals)
-            { NativeArrayReturn = NativeArrayReturn, NativeCallbackReturn = NativeCallbackReturn, ProjectedCallable = ProjectedCallable, OwnerFrame = OwnerFrame, MethodFrame = MethodFrame, ManagedAddresses = new(ManagedAddresses) };
-        internal static Scope Frame(BirParameter[] parameters, IEnumerable<BirGraphValue> parts, TypeNode owner, TypeNode ret,
+            { NativeArrayReturn = NativeArrayReturn, NativeCallbackReturn = NativeCallbackReturn, ProjectedCallable = ProjectedCallable, OwnerFrame = OwnerFrame, MethodFrame = MethodFrame, Labels = Labels, ManagedAddresses = new(ManagedAddresses) };
+        internal static Scope Frame(BirGraphValue executable, BirParameter[] parameters, IEnumerable<BirGraphValue> parts, TypeNode owner, TypeNode ret,
             BirTypeParameter[] owners = null, BirTypeParameter[] methods = null)
         {
-            var scope = new Scope(owner, ret) { OwnerFrame = owners, MethodFrame = methods };
+            var scope = new Scope(owner, ret) { OwnerFrame = owners, MethodFrame = methods, Labels = new(executable) };
             foreach (var parameter in parameters)
                 if (parameter.Binding.HasValue && parameter.Type.HasValue)
                 {
@@ -289,7 +290,7 @@ static partial class TypedPhysicalValueCoercion
         foreach (var field in fields)
             if (field.Init.HasValue && field.Type.HasValue)
             {
-                var scope = new Scope(owner) { OwnerFrame = ownerFrame };
+                var scope = new Scope(owner) { OwnerFrame = ownerFrame, Labels = new(field) };
                 var value = Rewrite(Graph(field.Init.Value), scope, index);
                 field.Init = Field(Expression(index.ReferenceBuild ? value : Coerce(value, field.Type.Value, scope, index)));
             }
@@ -303,7 +304,7 @@ static partial class TypedPhysicalValueCoercion
                     .Concat(constructor.Body.OrEmpty().Cast<BirGraphValue>()), constructor.Params.OrEmpty(), prefix);
                 if (constructor.PreStmts.IsPresent || prefix.Count != 0) constructor.PreStmts = prefix.ToArray();
             }
-            var scope = Scope.Frame(constructor.Params.OrEmpty(),
+            var scope = Scope.Frame(constructor, constructor.Params.OrEmpty(),
                 constructor.PreStmts.OrEmpty().Cast<BirGraphValue>().Concat(constructor.Body.OrEmpty().Cast<BirGraphValue>()), owner, Void, ownerFrame);
             RewriteStatements(constructor.PreStmts.OrEmpty(), scope, index);
             var arguments = constructor.ThisArgs.OrDefault() ?? constructor.BaseArgs.OrDefault();
@@ -322,7 +323,7 @@ static partial class TypedPhysicalValueCoercion
         }
         foreach (var method in methods)
         {
-            var scope = Scope.Frame(method.Params.OrEmpty(), method.Body.OrEmpty().Cast<BirGraphValue>(), owner, method.Ret.OrDefault(),
+            var scope = Scope.Frame(method, method.Params.OrEmpty(), method.Body.OrEmpty().Cast<BirGraphValue>(), owner, method.Ret.OrDefault(),
                 ownerFrame, method.TypeParams.OrEmpty());
             scope.ProjectedCallable = method.HasProjectedAddressFrame ||
                 method.RoundtripInvocationPlan is { Coerce: true, Plan: MemberInvocationPlan.Method };
@@ -756,6 +757,7 @@ static partial class TypedPhysicalValueCoercion
     static BirGraphValue Rewrite(BirGraphValue node, Scope scope, Index index, bool resultUsed = true, bool location = false)
     {
         if (node == null) return null;
+        scope.Labels?.Observe(node);
         // Store and subscription expressions consume their operands but leave no CLR
         // stack value. In value position perform the effect once, then yield Kotlin Unit.
         if (resultUsed && !index.ReferenceBuild && node is BirArraySet or BirStackSet or BirByRefStore
@@ -764,13 +766,13 @@ static partial class TypedPhysicalValueCoercion
         // Deferred declarations never inherit the caller's locals or return slot.
         if (node is BirFunctionDeclaration method)
         {
-            RewriteStatements(method.Body.OrEmpty(), Scope.Frame(method.Params.OrEmpty(),
+            RewriteStatements(method.Body.OrEmpty(), Scope.Frame(method, method.Params.OrEmpty(),
                 method.Body.OrEmpty().Cast<BirGraphValue>(), scope.Owner, method.Ret.OrDefault(), scope.OwnerFrame, method.TypeParams.OrEmpty()), index);
             return method;
         }
         if (node is BirClosureDefinition closure)
         {
-            var frame = Scope.Frame([], closure.Body.OrEmpty().Cast<BirGraphValue>(), scope.Owner, closure.Ret.OrDefault(), scope.OwnerFrame, scope.MethodFrame);
+            var frame = Scope.Frame(closure, [], closure.Body.OrEmpty().Cast<BirGraphValue>(), scope.Owner, closure.Ret.OrDefault(), scope.OwnerFrame, scope.MethodFrame);
             foreach (var parameter in closure.Params.OrEmpty())
                 if (parameter.Binding.HasValue && parameter.Type.HasValue)
                     frame.Locals[parameter.Binding.Value] = SignatureValueTypes.Of(parameter.Type.Value);
@@ -1117,7 +1119,7 @@ static partial class TypedPhysicalValueCoercion
                 var snapshot = new BirVariable { Type = receiverType };
                 statements.Add(snapshot);
                 var address = PhysicalTypeKindTest.ReceiverAddress(receiverType, index.IsValueType(receiverType),
-                    new BirByRefOf { Inner = Field(receiver) }, Expression(Graph(receiver).DeepClone()), snapshot.Binding.Value);
+                    receiver, snapshot.Binding.Value, scope.Labels);
                 saved = new BirByRefLoad { Ptr = Retain(address, new TypeNode.ByRef(receiverType)), Elem = receiverType };
             }
             else saved = receiver is BirThis || !publishesReceiver && DirectLoad(receiver, -1) ? receiver
