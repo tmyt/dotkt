@@ -44,6 +44,9 @@ Fixed captures of exception variables in suspending catch handlers (#2738).
 Fixed calls to overloaded generic functions with `vararg` arguments from a
 different assembly (#2718).
 
+Fixed the type of a generic anonymous object stored in an inferred
+property before its initializer is emitted (#2741).
+
 SAM conversions in local classes now preserve distinct enclosing receivers
 when the callback uses more than one `this` (#2831).
 
