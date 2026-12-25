@@ -10249,6 +10249,151 @@ internal static partial class BirGraphJson
         };
     }
 
+    internal static BirCallableReference ReadBirCallableReference(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<TypeNode> field0 = default;
+        OptionalField<string> field1 = default;
+        OptionalField<BirCallableReferenceTarget> field2 = default;
+        OptionalField<BirCallableReferenceBinding[]> field3 = default;
+        OptionalField<bool> field4 = default;
+        OptionalField<IBirExpression> field5 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "k": Seen(ref seen, 1UL << 6); if (ReadString(ref reader) != "callableReference") throw new FormatException(); break;
+                case "funcType":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                case "sourceName":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "target":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCallableReferenceTarget>.Null : OptionalField<BirCallableReferenceTarget>.Of(ReadBirCallableReferenceTarget(ref reader));
+                    break;
+                case "bound":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCallableReferenceBinding[]>.Null : OptionalField<BirCallableReferenceBinding[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirCallableReferenceBinding(ref reader)));
+                    break;
+                case "hasLexicalCaptures":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "invocation":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirCallableReference
+        {
+            FuncType = field0,
+            SourceName = field1,
+            Target = field2,
+            Bound = field3,
+            HasLexicalCaptures = field4,
+            Invocation = field5,
+        };
+    }
+
+    internal static BirCallableReferenceTarget ReadBirCallableReferenceTarget(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<string> field0 = default;
+        OptionalField<string> field1 = default;
+        OptionalField<string> field2 = default;
+        OptionalField<TypeNode> field3 = default;
+        OptionalField<TypeNode[]> field4 = default;
+        OptionalField<SourceDeclarationType> field5 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "kind":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "declarationId":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "nativeKey":
+                    Seen(ref seen, 1UL << 2);
+                    field2 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "owner":
+                    Seen(ref seen, 1UL << 3);
+                    field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    break;
+                case "typeArgs":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
+                    break;
+                case "declarationOwner":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.Read(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirCallableReferenceTarget
+        {
+            Kind = field0,
+            DeclarationId = field1,
+            NativeKey = field2,
+            Owner = field3,
+            TypeArgs = field4,
+            DeclarationOwner = field5,
+        };
+    }
+
+    internal static BirCallableReferenceBinding ReadBirCallableReferenceBinding(ref Utf8JsonReader reader)
+    {
+        Require(reader, JsonTokenType.StartObject);
+        ulong seen = 0;
+        OptionalField<int> field0 = default;
+        OptionalField<IBirExpression> field1 = default;
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
+        {
+            Require(reader, JsonTokenType.PropertyName);
+            var key = reader.GetString();
+            if (!reader.Read()) throw new FormatException();
+            switch (key)
+            {
+                case "position":
+                    Seen(ref seen, 1UL << 0);
+                    field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    break;
+                case "value":
+                    Seen(ref seen, 1UL << 1);
+                    field1 = reader.TokenType == JsonTokenType.Null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(ReadBirExpression(ref reader));
+                    break;
+                default: throw new FormatException($"Unknown lowering field {key}");
+            }
+        }
+        Require(reader, JsonTokenType.EndObject);
+        return new BirCallableReferenceBinding
+        {
+            Position = field0,
+            Value = field1,
+        };
+    }
+
     internal static BirValueBlock ReadBirValueBlock(ref Utf8JsonReader reader)
     {
         Require(reader, JsonTokenType.StartObject);
@@ -11824,6 +11969,7 @@ internal static partial class BirGraphJson
         OptionalField<MemberRefNode> field1 = default;
         OptionalField<TypeNode> field2 = default;
         OptionalField<int> field3 = default;
+        OptionalField<BirCallableReferenceTarget> field4 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -11831,7 +11977,7 @@ internal static partial class BirGraphJson
             if (!reader.Read()) throw new FormatException();
             switch (key)
             {
-                case "k": Seen(ref seen, 1UL << 4); if (ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 5); if (ReadString(ref reader) != "methodDefinition") throw new FormatException(); break;
                 case "memberRef":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<MemberRefNode>.Null : OptionalField<MemberRefNode>.Of(PhysicalMemberReferenceCodec.Read(ref reader));
@@ -11848,6 +11994,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
+                case "pendingCallableTarget":
+                    Seen(ref seen, 1UL << 4);
+                    field4 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCallableReferenceTarget>.Null : OptionalField<BirCallableReferenceTarget>.Of(ReadBirCallableReferenceTarget(ref reader));
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -11858,6 +12008,7 @@ internal static partial class BirGraphJson
             FromHandleRef = field1,
             Ret = field2,
             LocalMethodDefinitionSlot = field3,
+            PendingCallableTarget = field4,
         };
     }
 
@@ -13966,6 +14117,7 @@ internal static partial class BirGraphJson
         OptionalField<MemberRefNode> field3 = default;
         OptionalField<TypeNode> field4 = default;
         OptionalField<string> field5 = default;
+        OptionalField<BirCallableReferenceTarget> field6 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -13973,7 +14125,7 @@ internal static partial class BirGraphJson
             if (!reader.Read()) throw new FormatException();
             switch (key)
             {
-                case "k": Seen(ref seen, 1UL << 6); if (ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 7); if (ReadString(ref reader) != "constructorDefinition") throw new FormatException(); break;
                 case "owner":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
@@ -13998,6 +14150,10 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 5);
                     field5 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
+                case "pendingCallableTarget":
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCallableReferenceTarget>.Null : OptionalField<BirCallableReferenceTarget>.Of(ReadBirCallableReferenceTarget(ref reader));
+                    break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
         }
@@ -14010,6 +14166,7 @@ internal static partial class BirGraphJson
             FromHandleRef = field3,
             Ret = field4,
             ConstructorDeclarationId = field5,
+            PendingCallableTarget = field6,
         };
     }
 
@@ -14477,6 +14634,7 @@ internal static partial class BirGraphJson
         "defaultArgReceiver" => ReadBirDefaultReceiver(ref reader),
         "bindRef" => ReadBirBindingReference(ref reader),
         "localFunRef" => ReadBirLocalFunctionReference(ref reader),
+        "callableReference" => ReadBirCallableReference(ref reader),
         "valueBlock" => ReadBirValueBlock(ref reader),
         "new" => ReadBirNew(ref reader),
         "throw" => ReadBirThrow(ref reader),

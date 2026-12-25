@@ -920,6 +920,8 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 			requireNotNull(receiver) { "Selected external instance member has no receiver" }, use.paths)
 		node.superCall == true && node.anySlot == true && selectedTarget.isFakeOverride ->
 			(declaration.parent as? IrClass)?.let { ownerSpec(it, receiver) } ?: node.ownerType
+		receiver != null && functionClassifierOperand(receiver)?.reflective == true ->
+			compilerStdlibType("kotlin.reflect.KFunction", listOf((birType(receiver) as TypeNode.Fn).ret))
 		else -> node.ownerType
 	}
 	// FIR can copy an ancestor's identity annotation onto an imported fake override.

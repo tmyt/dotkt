@@ -140,6 +140,9 @@ internal object BirMessagePack {
             is BirDefaultReceiver -> writeBirDefaultReceiver(value, packer, depth)
             is BirBindingReference -> writeBirBindingReference(value, packer, depth)
             is BirLocalFunctionReference -> writeBirLocalFunctionReference(value, packer, depth)
+            is BirCallableReference -> writeBirCallableReference(value, packer, depth)
+            is BirCallableReferenceTarget -> writeBirCallableReferenceTarget(value, packer, depth)
+            is BirCallableReferenceBinding -> writeBirCallableReferenceBinding(value, packer, depth)
             is BirValueBlock -> writeBirValueBlock(value, packer, depth)
             is BirNew -> writeBirNew(value, packer, depth)
             is BirThrow -> writeBirThrow(value, packer, depth)
@@ -3753,6 +3756,67 @@ internal object BirMessagePack {
                 writeType(item0, packer, depth + 1 + 1)
             }
         }
+    }
+
+    private fun writeBirCallableReference(value: BirCallableReference, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(6 + (if (value.hasLexicalCaptures == null) 0 else 1))
+        packer.packString("k")
+        packer.packString("callableReference")
+        packer.packString("funcType")
+        writeType(value.funcType, packer, depth + 1)
+        packer.packString("sourceName")
+        MessagePackText.write(packer, value.sourceName)
+        packer.packString("target")
+        writeBirCallableReferenceTarget(value.target, packer, depth + 1)
+        packer.packString("bound")
+        checkDepth(depth + 1)
+        packer.packArrayHeader(value.bound.size)
+        for (item0 in value.bound) {
+            writeBirCallableReferenceBinding(item0, packer, depth + 1 + 1)
+        }
+        value.hasLexicalCaptures?.let { child ->
+            packer.packString("hasLexicalCaptures")
+            packer.packBoolean(child)
+        }
+        packer.packString("invocation")
+        write(value.invocation, packer, depth + 1)
+    }
+
+    private fun writeBirCallableReferenceTarget(value: BirCallableReferenceTarget, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
+        packer.packString("kind")
+        MessagePackText.write(packer, value.kind)
+        value.declarationId?.let { child ->
+            packer.packString("declarationId")
+            MessagePackText.write(packer, child)
+        }
+        value.nativeKey?.let { child ->
+            packer.packString("nativeKey")
+            MessagePackText.write(packer, child)
+        }
+        value.owner?.let { child ->
+            packer.packString("owner")
+            writeType(child, packer, depth + 1)
+        }
+        value.typeArgs?.let { child ->
+            packer.packString("typeArgs")
+            checkDepth(depth + 1)
+            packer.packArrayHeader(child.size)
+            for (item0 in child) {
+                writeType(item0, packer, depth + 1 + 1)
+            }
+        }
+    }
+
+    private fun writeBirCallableReferenceBinding(value: BirCallableReferenceBinding, packer: MessagePacker, depth: Int) {
+        checkDepth(depth)
+        packer.packMapHeader(2)
+        packer.packString("position")
+        packer.packInt(value.position)
+        packer.packString("value")
+        write(value.value, packer, depth + 1)
     }
 
     private fun writeBirValueBlock(value: BirValueBlock, packer: MessagePacker, depth: Int) {

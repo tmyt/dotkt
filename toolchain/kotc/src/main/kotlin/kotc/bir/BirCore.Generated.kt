@@ -4809,6 +4809,91 @@ data class BirLocalFunctionReference(
     }
 }
 
+data class BirCallableReference(
+    val funcType: TypeNode,
+    val sourceName: String,
+    val target: BirCallableReferenceTarget,
+    val bound: List<BirCallableReferenceBinding>,
+    val invocation: BirExpression,
+    val hasLexicalCaptures: Boolean? = null
+) : BirExpression() {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{\"k\":\"callableReference\"")
+        output.append(",\"funcType\":")
+        funcType.writeJson(output)
+        output.append(",\"sourceName\":")
+        TypeNodeJson.writeString(sourceName, output)
+        output.append(",\"target\":")
+        target.writeJson(output)
+        output.append(",\"bound\":")
+        output.append('[')
+        bound.forEachIndexed { index0, item0 ->
+            if (index0 > 0) output.append(',')
+            item0.writeJson(output)
+        }
+        output.append(']')
+        hasLexicalCaptures?.let { value ->
+            output.append(",\"hasLexicalCaptures\":")
+            output.append(value)
+        }
+        output.append(",\"invocation\":")
+        invocation.writeJson(output)
+        output.append('}')
+    }
+}
+
+data class BirCallableReferenceTarget(
+    val kind: String,
+    val declarationId: String? = null,
+    val nativeKey: String? = null,
+    val owner: TypeNode? = null,
+    val typeArgs: List<TypeNode>? = null
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"kind\":")
+        TypeNodeJson.writeString(kind, output)
+        declarationId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        nativeKey?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"nativeKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        owner?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
+            value.writeJson(output)
+        }
+        typeArgs?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"typeArgs\":")
+            output.append('[')
+            value.forEachIndexed { index0, item0 ->
+                if (index0 > 0) output.append(',')
+                item0.writeJson(output)
+            }
+            output.append(']')
+        }
+        output.append('}')
+    }
+}
+
+data class BirCallableReferenceBinding(
+    val position: Int,
+    val value: BirExpression
+) : BirValue {
+    override fun writeJson(output: StringBuilder) {
+        output.append("{")
+        var hasField = false
+        if (hasField) output.append(','); hasField = true; output.append("\"position\":")
+        output.append(position)
+        if (hasField) output.append(','); hasField = true; output.append("\"value\":")
+        value.writeJson(output)
+        output.append('}')
+    }
+}
+
 data class BirValueBlock(
     val stmts: List<BirStatement>,
     val result: BirExpression,

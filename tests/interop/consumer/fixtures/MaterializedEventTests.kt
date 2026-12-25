@@ -52,6 +52,13 @@ private class RenamedEventOverride : RenamedEventBase() {
 
 private class DelegatingSignal(delegate: ISignal<String>) : ISignal<String> by delegate
 
+private class ReferenceListener(val factor: Int) {
+    var total = 0
+    fun record(value: Int) { total += value * factor }
+    override fun equals(other: Any?): Boolean = other is ReferenceListener
+    override fun hashCode(): Int = 1
+}
+
 class MaterializedEventTests {
     @TestAttribute
     fun directAndDelegatedHandlesKeepTheSelectedConstructedEventSlot() {
@@ -88,6 +95,24 @@ class MaterializedEventTests {
         assertEquals(1, reads)
         assertEquals(1, source.RemoveCount)
         assertTrue(source.AddedHandler === source.RemovedHandler)
+
+        val direct = Source()
+        val first = ReferenceListener(3)
+        val equalButDistinct = ReferenceListener(7)
+        val stored: (Int) -> Unit = first::record
+        direct.AddHandler(stored)
+        System.GC.Collect()
+        direct.RemoveHandler(equalButDistinct::record)
+        check(!direct.LastHandlersMatch())
+        direct.Fire(2)
+        check(first.total == 6 && equalButDistinct.total == 0)
+        direct.RemoveHandler(first::record)
+        check(direct.LastHandlersMatch())
+        direct.Fire(100)
+        check(first.total == 6)
+        direct.AddHandler(first::record)
+        direct.RemoveHandler(stored)
+        check(direct.LastHandlersMatch())
     }
 
     @TestAttribute

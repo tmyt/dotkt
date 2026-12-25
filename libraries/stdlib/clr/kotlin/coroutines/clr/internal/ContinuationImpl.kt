@@ -29,6 +29,8 @@
 
 package kotlin.coroutines.clr.internal
 
+import DotKt.Runtime.CompilerServices.kotlinSuspendInvocation
+
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -206,13 +208,13 @@ public fun throwOnFailure(result: Any?) {
  * captured into the completion — `startCoroutineUninterceptedOrReturn` semantics).
  */
 public fun <T> startSuspendUninterceptedOrReturn(fn: Any?, completion: Continuation<T>): Any? {
-    val sm = fn as? BaseContinuationImpl ?: notAStateMachine("startCoroutineUninterceptedOrReturn")
+    val sm = coldStateMachine(fn, "startCoroutineUninterceptedOrReturn")
     return (sm.create(completion) as BaseContinuationImpl).invokeSuspend(Unit)
 }
 
 /** The receiver (arity-1) form of [startSuspendUninterceptedOrReturn]. */
 public fun <R, T> startSuspendUninterceptedOrReturn(fn: Any?, receiver: R, completion: Continuation<T>): Any? {
-    val sm = fn as? BaseContinuationImpl ?: notAStateMachine("startCoroutineUninterceptedOrReturn")
+    val sm = coldStateMachine(fn, "startCoroutineUninterceptedOrReturn")
     return (sm.create(receiver, completion) as BaseContinuationImpl).invokeSuspend(Unit)
 }
 
@@ -222,7 +224,7 @@ public fun <R, T> startSuspendUninterceptedOrReturn(fn: Any?, receiver: R, compl
  * param fields; this starts the created SM to its first suspension exactly like the arity 0/1 helpers.
  */
 public fun <T> startSuspendUninterceptedOrReturnN(fn: Any?, args: Array<Any?>, completion: Continuation<T>): Any? {
-    val sm = fn as? BaseContinuationImpl ?: notAStateMachine("startCoroutineUninterceptedOrReturn")
+    val sm = coldStateMachine(fn, "startCoroutineUninterceptedOrReturn")
     return (sm.create(args, completion) as BaseContinuationImpl).invokeSuspend(Unit)
 }
 
@@ -246,3 +248,6 @@ internal fun notAStateMachine(who: String): Nothing =
         "$who: the suspend function value is not a coroutine state machine " +
         "(non-SM suspend values — fun references, adapted CLR delegates — arrive with bundle-6 P3)"
     )
+
+internal fun coldStateMachine(value: Any?, entry: String): BaseContinuationImpl =
+    kotlinSuspendInvocation(value) as? BaseContinuationImpl ?: notAStateMachine(entry)

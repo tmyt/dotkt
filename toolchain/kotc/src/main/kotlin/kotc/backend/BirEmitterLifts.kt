@@ -675,6 +675,99 @@ private fun BirEmitter.newSam(
  * [suspendFunctionRef] handles direct suspend targets; [adapterRef] emits FIR's adapter body via [suspendLambda].
  */
 internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
+	val referenced = node.symbol.owner
+	val adapter = referenced is IrSimpleFunction && isFunctionReferenceAdapter(referenced)
+	val selected = if (referenced is IrSimpleFunction && !adapter) functionReferenceSelection(node, referenced) else null
+	fun invocation() = functionReferenceInvocation(node, selected)
+	val source = node.reflectionTarget?.owner ?: return invocation()
+	val function = birType(node.type) as? TypeNode.Fn ?: return invocation()
+	if (adapter) return invocation()
+	val declaration = selected?.declaration ?: source
+	val dispatch = referenced.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver }
+	val local = (declaration as? IrSimpleFunction)?.let(localFns::get)
+	val selectedOwner = declaration.parent as? IrClass
+	val receiver = if (dispatch >= 0)
+		node.arguments.getOrNull(dispatch)?.type
+			?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+	else null
+	val protocol = if (receiver != null && referenced is IrSimpleFunction && declaration is IrSimpleFunction)
+		selectedFunctionApplication(referenced, declaration, receiver) else null
+	val application = when {
+		local != null -> null
+		declaration is IrConstructor -> {
+			val result = ((node.type as? IrSimpleType)?.arguments?.lastOrNull() as? IrTypeProjection)?.type
+			ownerSpec(selectedOwner, result)
+		}
+		selectedOwner != null && dispatch < 0 && referenced is IrSimpleFunction ->
+			functionReferenceStaticOwner(node, referenced, selectedOwner)
+		selectedOwner != null -> ownerSpec(selectedOwner, receiver?.let {
+			// A receiver already typed as the selected owner supplies its actual
+			// application; an inherited FIR path may still describe the open head.
+			if (it.classifierOrNull?.owner === selectedOwner) it
+			else selectedMemberOwnerType(selectedOwner, it, selected?.paths.orEmpty())
+		})
+		else -> calleeOwnerType(declaration)
+	}
+	val nativeKey = when (declaration) {
+		is IrConstructor -> nativeConstructorKey(declaration)
+		else -> nativeDeclarationKey(declaration, "methodKey")
+	}
+	val typeArgs = if (local != null && declaration is IrSimpleFunction)
+		localFunctionTypeArgs(local, declaration, node.typeArguments)
+	else node.typeArguments.takeIf { it.isNotEmpty() && it.all { arg -> arg != null } }?.filterNotNull()?.map(::birType)
+	val (plan, reference) = withCallPlan(node) {
+		val bound = node.arguments.mapIndexedNotNull { index, input ->
+			input ?: return@mapIndexedNotNull null
+			val receiver = referenced.parameters[index].kind in listOf(IrParameterKind.DispatchReceiver, IrParameterKind.ExtensionReceiver)
+			BirCallableReferenceBinding(index, callPlan(node).bindValue(input, if (receiver) "recv" else "arg", "callable reference binding"))
+		}
+		val invoke = invocation()
+		val target = when {
+			protocol != null -> BirCallableReferenceTarget("functionInvoke", owner = protocol)
+			local != null -> BirCallableReferenceTarget("local", local.id, typeArgs = typeArgs)
+			nativeKey != null && source is IrConstructor ->
+				BirCallableReferenceTarget("nativeConstructor", nativeKey = nativeKey, owner = requireNotNull(application), typeArgs = typeArgs)
+			nativeKey != null -> BirCallableReferenceTarget("nativeMethod", nativeKey = nativeKey, owner = requireNotNull(application), typeArgs = typeArgs)
+			source is IrConstructor -> BirCallableReferenceTarget("kotlinConstructor", declarationId(declaration), owner = requireNotNull(application), typeArgs = typeArgs)
+			dispatch < 0 -> BirCallableReferenceTarget("kotlinStaticMethod", declarationId(declaration), owner = application, typeArgs = typeArgs)
+			else -> BirCallableReferenceTarget("kotlinMethod", declarationId(declaration), owner = application, typeArgs = typeArgs)
+		}
+		BirCallableReference(function, source.name.asString(), target, bound, invoke,
+			hasLexicalCaptures = true.takeIf {
+				local?.captures?.isNotEmpty() == true ||
+					source is IrConstructor && selectedOwner?.let { localClassCaptures[it]?.isNotEmpty() } == true
+			})
+	}
+	return plan.wrap(reference, function)
+}
+
+private fun isFunctionReferenceAdapter(fn: IrSimpleFunction): Boolean = fn.body != null && when (fn.origin) {
+	IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE,
+	IrDeclarationOrigin.ADAPTER_FOR_SUSPEND_CONVERSION,
+	IrDeclarationOrigin.ADAPTER_FOR_FUN_INTERFACE_CONSTRUCTOR -> true
+	else -> false
+}
+
+private fun BirEmitter.functionReferenceSelection(node: IrFunctionReference, fn: IrSimpleFunction):
+	kotc.frontend.SelectedCallDeclarations.Selected {
+	val selected = kotc.frontend.SelectedCallDeclarations.forReference(
+		sourcePathOf(node), node.endOffset, fn.name.asString())?.target
+	val semantic = selected?.declaration ?: (node.reflectionTarget?.owner as? IrSimpleFunction) ?: fn
+	// A Kotlin companion-block reference may expose the semantic companion as
+	// reflectionTarget. Its receiverless symbol owns the actual static selection.
+	val receiverlessStatic = fn.parameters.none { it.kind == IrParameterKind.DispatchReceiver } && isKotlinStaticFunction(fn)
+	val physical = callableDeclaration(if (receiverlessStatic) fn else semantic)
+	return kotc.frontend.SelectedCallDeclarations.Selected(physical, selected?.paths.orEmpty())
+}
+
+private fun BirEmitter.functionReferenceStaticOwner(node: IrFunctionReference, fn: IrSimpleFunction, owner: IrClass): TypeNode =
+	kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
+		?.let(::birType) ?: classifierHead(owner)
+
+private fun BirEmitter.functionReferenceInvocation(
+	node: IrFunctionReference,
+	selection: kotc.frontend.SelectedCallDeclarations.Selected?,
+): BirExpression {
 	if (node.symbol.owner.isExpressionQuoteIntrinsic())
 		return unsupported(node, "a callable reference to expr", "call expr with a literal lambda")
 	// `::Ctor` (constructor reference) -> a lifted static factory `__ctorref_N(args) = new T(args)`, bound as a
@@ -753,17 +846,10 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	}
 	val fn = node.symbol.owner as? IrSimpleFunction
 		?: return unsupported(node, "this function reference", "only references to plain (simple) functions are supported")
-	val selected = kotc.frontend.SelectedCallDeclarations.forReference(
-		sourcePathOf(node), node.endOffset, fn.name.asString(),
-	)?.target
-	val selectedDeclaration = selected?.declaration
-	val selectedApplication = selected?.paths.orEmpty()
 	// Forward the compiler's adapter body, including conversions and omitted arguments.
-	if (fn.body != null) when (fn.origin) {
-			IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE,
-			IrDeclarationOrigin.ADAPTER_FOR_SUSPEND_CONVERSION,
-			IrDeclarationOrigin.ADAPTER_FOR_FUN_INTERFACE_CONSTRUCTOR -> return adapterRef(node, fn)
-	}
+	if (isFunctionReferenceAdapter(fn)) return adapterRef(node, fn)
+	val selected = checkNotNull(selection)
+	val selectedApplication = selected.paths
 	val referenceTypeArgs = functionReferenceTypeArgs(node, fn)
 		?: return unsupported(node, "this generic function reference",
 			"its FIR-resolved call-site type arguments are incomplete")
@@ -773,24 +859,16 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	val dispatchIdx = fn.parameters.indexOfFirst { it.kind == IrParameterKind.DispatchReceiver }
 	val hasExt = (extensionReceiverParam(fn) != null)
 	val ownerClass = fn.parent as? IrClass
-	// The callable-reference symbol may be a use-site-substituted wrapper. Its reflection target is the
-	// frontend-selected declaration and is therefore the authoritative source of the identity. Keep using `fn`
-	// for the substituted callable shape below; only the declaration fingerprint comes from here. Unlike a MethodDef
-	// emission decision, a use site always fingerprints the selected Kotlin declaration; bir2cir decides whether that
-	// identity has a physical carrier in the current/reference module.
-	val reflection = selectedDeclaration ?: (node.reflectionTarget?.owner as? IrSimpleFunction) ?: fn
-	// Kotlin static/companion-block references expose the semantic companion member as reflectionTarget, while the
-	// receiverless callable symbol is the class-owned declaration that kotc actually emits. The former deliberately
-	// has no independent CLR allocation; use the emitted declaration's identity in that representation only.
-	val physicalIdentityDeclaration = callableDeclaration(if (dispatchIdx < 0 && isKotlinStaticFunction(fn)) fn else reflection)
+	// The reference's invocation and reflective identity share this selected
+	// declaration; fn still supplies the substituted callable shape.
+	val physicalIdentityDeclaration = selected.declaration
 	// A suspend function reference (`::suspendFn`, typed KSuspendFunctionN) -> a `newSuspendLambda` ADAPTER: the
 	// suspend lambda `{ args -> target(args) }` whose body is a suspendCall to the target. A plain `newDelegate`
 	// cannot carry the cold-suspend protocol (bir2cir has no suspend-delegate lowering; it DOES build a SuspendLambda
 	// SM from `newSuspendLambda`). kotc emits ONLY the pure suspend FACTS (the `sfunc:`/suspend-`fn` funcType +
 	// `suspendCall:true` on the inner call); bir2cir owns the SM transform. Covers top-level, member, and extension
 	// references, whether their declaration is local or restored from a referenced DotKt assembly.
-	if (fn.isSuspend) return suspendFunctionRef(node, fn, dispatchIdx,
-		kotc.frontend.SelectedCallDeclarations.Selected(physicalIdentityDeclaration, selectedApplication))
+	if (fn.isSuspend) return suspendFunctionRef(node, fn, dispatchIdx, selected)
 	val memberDeclarationIdentity = declarationIdForPhysicalAllocation(physicalIdentityDeclaration)
 	val flagsOperation = clrFlagsOperation(physicalIdentityDeclaration)
 	val externalMember = clrExternalMember(physicalIdentityDeclaration)
@@ -827,9 +905,7 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			val argTypes = regs.map { birType(it.type) }
 			val liftedReferenceTypeArgs = functionReferenceTypeArgs(node, fn)
 				?: error("validated static function reference lost its type arguments in its lifted method frame")
-			val selectedOwner = kotc.frontend.ClrStaticOwners.at(sourcePathOf(node), node.endOffset, fn.name.asString(), "call")
-			val ownerType = selectedOwner?.let(::birType)
-				?: classifierHead(ownerClass)
+			val ownerType = functionReferenceStaticOwner(node, fn, ownerClass)
 			val callE = enumApiInvocation(physicalIdentityDeclaration) { arguments }
 				?: staticCall(physicalIdentityDeclaration, ownerType = ownerType, method = fn.name.asString(), sig = overloadSignature(fn),
 				typeArgs = liftedReferenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes, ret = liftedFuncType.ret,

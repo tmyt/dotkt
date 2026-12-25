@@ -278,6 +278,35 @@ class LambdaTests {
         assertEquals("v=1,v=2,v=3", listOf(1, 2, 3).joinToString(",", transform = render))
         assertEquals("n=4,n=5", listOf(4, 5).joinToString(",", transform = ::functionReferenceRender))
         assertEquals("g=6,g=7", functionReferenceJoinRendered(listOf(6, 7)) { n -> "g=$n" })
+        selectedCallableIdentity()
+    }
+
+    private fun selectedCallableIdentity() {
+        fun name(value: kotlin.reflect.KCallable<*>): String = value.name
+        var evaluations = 0
+        val first = FunctionReferenceCalc(10)
+        val second = FunctionReferenceCalc(40)
+        fun receiver(value: FunctionReferenceCalc): FunctionReferenceCalc {
+            evaluations++
+            return value
+        }
+        val bound: () -> String = receiver(first)::label
+        val repeated: () -> String = receiver(first)::label
+        val distinct: () -> String = receiver(second)::label
+        check(evaluations == 3)
+        val callbacks = mutableListOf(bound)
+        check(!callbacks.remove(distinct) && callbacks.remove(repeated))
+        check(bound() == "calc10" && distinct() == "calc40" && evaluations == 3)
+        check(receiver(first)::label.name == "label" && evaluations == 4)
+        val original: Any = bound
+        check(original is kotlin.reflect.KFunction<*> && name(original) == "label")
+        check((original as () -> String)() == "calc10")
+        val lambda: Any = { "ordinary" }
+        check(lambda !is kotlin.reflect.KFunction<*>)
+        val constructor = ::FunctionReferenceCalc
+        check(name(constructor) == "<init>" && constructor(17).base == 17)
+        val constructors = mutableListOf<(Int) -> FunctionReferenceCalc>(constructor)
+        check(constructors.remove(::FunctionReferenceCalc))
     }
 
     @TestAttribute

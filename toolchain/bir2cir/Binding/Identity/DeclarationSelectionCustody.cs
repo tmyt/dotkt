@@ -270,6 +270,28 @@ static partial class DeclarationSelectionCustody
                     Require("function reference", reference.CalleeOwner.OrDefault(), reference.Method.OrDefault(),
                         reference.DeclarationId.HasValue || reference.MemberRef.HasValue || LocalCarrier(node));
                     break;
+                case BirCallableReference reference:
+                    var target = reference.Target.OrDefault();
+                    var targetOwner = target?.Owner.OrDefault();
+                    var selected = target?.Kind.OrDefault() switch {
+                        "kotlinMethod" or "kotlinStaticMethod" => target.DeclarationId.OrDefault() is { Length: > 0 }
+                            && !target.NativeKey.IsPresent && !target.Owner.IsNull,
+                        "kotlinConstructor" => target.DeclarationId.OrDefault() is { Length: > 0 }
+                            && !target.NativeKey.IsPresent && targetOwner is TypeNode.Fqn,
+                        "nativeMethod" or "nativeConstructor" => target.NativeKey.OrDefault() is { Length: > 0 }
+                            && !target.DeclarationId.IsPresent && targetOwner is TypeNode.Fqn { Assembly: not null },
+                        "local" => target.DeclarationId.OrDefault() is { Length: > 0 }
+                            && !target.NativeKey.IsPresent && !target.Owner.IsPresent,
+                        "functionInvoke" => targetOwner is TypeNode.Fn { Clr: null }
+                            && !target.DeclarationId.IsPresent && !target.NativeKey.IsPresent && !target.TypeArgs.IsPresent,
+                        _ => false,
+                    };
+                    if (!selected || reference.FuncType.OrDefault() is not TypeNode.Fn || !reference.Invocation.HasValue
+                        || !reference.SourceName.HasValue || !reference.Bound.HasValue
+                        || reference.Bound.Value.Any(bound => !bound.Position.HasValue || bound.Position.Value < 0 || !bound.Value.HasValue)
+                        || reference.Bound.Value.Select(bound => bound.Position.Value).Distinct().Count() != reference.Bound.Value.Length)
+                        throw new InvalidOperationException($"bir2cir: {path}: invalid callable reference selection");
+                    break;
                 case BirNewBoundDelegate reference:
                     RequireCall("bound function reference", reference.CalleeOwner.OrDefault() ?? reference.OwnerType.OrDefault(),
                         reference.Method.OrDefault(), 0,

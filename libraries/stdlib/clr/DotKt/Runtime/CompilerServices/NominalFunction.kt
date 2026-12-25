@@ -1,5 +1,8 @@
 package DotKt.Runtime.CompilerServices
 
+import kotlin.clr.ClrRef
+import kotlin.clr.byref
+
 /** Implemented by bir2cir for nominal classes with a Kotlin function supertype. */
 @PublishedApi
 internal interface KotlinFunctionSource : KotlinFunctionMarker {
@@ -10,6 +13,7 @@ internal interface KotlinFunctionSource : KotlinFunctionMarker {
 private class FunctionViewTable<K : Any, V : Any> {
     constructor()
     @kotlin.clr.ClrIntrinsic("GetOrCreateValue") fun cell(key: K): V = error("CLR binding")
+    @kotlin.clr.ClrIntrinsic("TryGetValue") fun find(key: K, value: ClrRef<V?>): Boolean = error("CLR binding")
 }
 
 // An object has one view per implemented arity, nearly always a single one. Converting a function
@@ -19,6 +23,107 @@ private class FunctionViews public constructor() {
     var first: PublishedFunctionView? = null
 }
 private val functionViews = FunctionViewTable<KotlinFunctionSource, FunctionViews>()
+
+// Unlike an ordinary nominal invoke adapter, a callable reference already has
+// an invocation value. Only the producer can associate that value with the
+// Kotlin declaration's reflective view.
+private class CallableReflectionCell public constructor() { var record: CallableReferenceRecord? = null }
+private val callableReflections = FunctionViewTable<Any, CallableReflectionCell>()
+private fun callableReflection(value: Any): Any? {
+    var cell: CallableReflectionCell? = null
+    if (!callableReflections.find(value, byref(cell))) return null
+    val entry = cell ?: return null
+    enterFunctionViews(entry)
+    try { return entry.record?.view } finally { exitFunctionViews(entry) }
+}
+
+private class CallableReferenceRecord(
+    val view: CallableReflection<*>,
+    val selected: Any?,
+    val signature: Array<StarProjectionType?>,
+    val positions: IntArray,
+    val bindings: Array<Any?>,
+) {
+    val value: Any get() = if (view.suspending) view else view.invocation
+    val valueType: StarProjectionType get() = value.starProjectionRuntimeType()
+
+    fun matches(candidate: CallableReferenceRecord): Boolean =
+        selected == candidate.selected &&
+            valueType == candidate.valueType &&
+            signature.contentEquals(candidate.signature) && positions.contentEquals(candidate.positions) &&
+            bindings.size == candidate.bindings.size &&
+            bindings.indices.all { bindings[it] === candidate.bindings[it] }
+}
+
+@kotlin.clr.ClrTypeAlias("System.WeakReference")
+private class WeakCallableReference<T : Any> {
+    constructor(value: T)
+    @kotlin.clr.ClrIntrinsic("TryGetTarget") fun tryGetTarget(value: ClrRef<T?>): Boolean = error("CLR binding")
+}
+
+private class CallableReferenceCache public constructor() {
+    val entries = mutableListOf<WeakCallableReference<CallableReferenceRecord>>()
+}
+
+// Sharing uses the actual receiver object whenever one is bound. Entries are
+// weak even for a long-lived receiver (or a statically bound null): neither an
+// arbitrary applied declaration nor another bound operand becomes a GC root.
+private val callableReferences = FunctionViewTable<Any, CallableReferenceCache>()
+
+private class CallableReflection<out R>(
+    override val name: String,
+    val invocation: Any,
+    val arity: Int,
+    val suspending: Boolean,
+) : kotlin.reflect.KFunction<R>, KotlinFunctionSource {
+    override val annotations: List<Annotation> get() = emptyList()
+    override fun dotktCreateFunctionView(arity: Int): FunctionDelegate? =
+        if (arity == this.arity) invocation as? FunctionDelegate else null
+}
+
+// Suspend function storage is already Object. The reflection object can be
+// the value itself; only the cold invocation protocol needs its selected SM.
+internal fun kotlinSuspendInvocation(value: Any?): Any? =
+    if (value is CallableReflection<*> && value.suspending) value.invocation else value
+
+private fun publishCallableReference(record: CallableReferenceRecord): Any {
+    val cell = callableReflections.cell(record.view.invocation)
+    enterFunctionViews(cell)
+    try {
+        if (cell.record == null) cell.record = record
+        return cell.record!!.value
+    } finally { exitFunctionViews(cell) }
+}
+
+@PublishedApi
+internal fun <R> kotlinCallableReference(
+    invocation: Any, name: String, arity: Int, suspending: Boolean, selected: Any?,
+    signature: Array<StarProjectionType?>, positions: IntArray, bindings: Array<Any?>,
+): Any {
+    val candidate = CallableReferenceRecord(
+        CallableReflection<R>(name, invocation, arity, suspending), selected, signature, positions, bindings,
+    )
+    if (selected == null) return publishCallableReference(candidate)
+    val key = bindings.firstOrNull() ?: candidate.valueType
+    val cache = callableReferences.cell(key)
+    enterFunctionViews(cache)
+    try {
+        val entries = cache.entries
+        var index = 0
+        while (index < entries.size) {
+            var record: CallableReferenceRecord? = null
+            if (!entries[index].tryGetTarget(byref(record)) || record == null) {
+                entries.removeAt(index)
+            } else {
+                if (record!!.matches(candidate)) return record!!.value
+                index++
+            }
+        }
+        val view = publishCallableReference(candidate)
+        entries.add(WeakCallableReference(candidate))
+        return view
+    } finally { exitFunctionViews(cache) }
+}
 
 @kotlin.clr.ClrIntrinsic("System.Threading.Monitor.Enter")
 private fun enterFunctionViews(cell: Any): Unit = error("CLR binding")
@@ -74,15 +179,20 @@ internal abstract class FunctionDelegate {
     @kotlin.clr.ClrIntrinsic("GetInvocationList") abstract fun invocationList(): Array<FunctionDelegate>
 }
 
-// Only compiler-published views represent their receiver. A user-created bound
-// callable reference, even to the very same receiver, remains a distinct value.
+// Only compiler-published views acquire nominal function identity. A callable
+// reference restores its reflection object, never the object it happens to bind.
 @PublishedApi
 internal fun kotlinFunctionObject(value: Any?): Any? {
+    if (value is FunctionDelegate || value is KotlinFunctionMarker) {
+        // The weak relation is by delegate instance, never by Delegate.Equals.
+        callableReflection(value)?.let { return it }
+    }
     var entry = value as? FunctionDelegate ?: return value
     var receiver = entry.boundTarget()
     while (receiver is KotlinCallbackEntry) {
         if (!entry.hasSingleTarget()) return value
         entry = receiver.dotktKotlinEntry() as? FunctionDelegate ?: return value
+        callableReflection(entry)?.let { return it }
         receiver = entry.boundTarget()
     }
     val target = receiver as? KotlinFunctionSource ?: return value

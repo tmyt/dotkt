@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Function references expose their Kotlin declaration name through `KCallable.name`.
+Recreating a reference to the same target and receiver can remove it from a
+listener list or unsubscribe it from a CLR event (#2711, #2727).
+
 Function values now keep their identity when passed or cast to Kotlin's
 arity-independent `Function<R>` type (#2731).
 

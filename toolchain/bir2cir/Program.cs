@@ -670,6 +670,7 @@ sealed class Pipeline
             LocalFunctionLowering.Apply(source, refs, genericRepresentations, scalarSlots.ProjectMethod);
             CompanionRepresentationLowering.BindUses(source, companionRepresentations, refs, bindExternal: appBuild);
             ClrFlagsOperationLowering.Apply(source, refs);
+            CallableReferenceLowering.MaterializeViews(source, refs, localIntrinsics);
             TypedCallEvalLowering.Apply(source, isValueFqn);
             NothingValueTermination.Apply(source);
         }
@@ -1512,6 +1513,8 @@ sealed class Pipeline
         var boundOwners = DeclarationSelectionCustody.LocalOwners.Of(emittedLocalTypes);
         foreach (var (root, name) in physicalRoots)
             DeclarationSelectionCustody.Validate(root, DeclarationSelectionCustody.Boundary.Binder, name, boundOwners);
+        foreach (var root in physicalDocuments)
+            CallableReferenceLowering.BindReferencedTargets(root, refs);
         foreach (var root in physicalDocuments)
             ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);

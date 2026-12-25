@@ -2805,6 +2805,40 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return SelectedReferenceMethod(declaration);
     }
 
+    internal MethodInfo SelectedCallableReferenceMethod(TypeNode.Fqn owner, string identity, bool isStatic)
+    {
+        if (isStatic)
+        {
+            // The Kotlin class identifies the static declaration, but the
+            // exact MethodDef may belong to its published static carrier.
+            if (SelectedStaticOwner(identity, owner) == null) return null;
+            return SelectedReferenceMethod(identity) is { IsStatic: true } selected ? selected : null;
+        }
+        return owner == null ? SelectedReferenceMethod(identity)
+            : TrySelectedMethodInDeclaringFrame(owner, identity, out var selectedMethod) ? SelectedReferenceMethod(selectedMethod) : null;
+    }
+
+    internal ConstructorInfo SelectedCallableReferenceConstructor(TypeNode.Fqn owner, string identity)
+    {
+        RequireAvailableSourceMethod(identity);
+        if (!_constructorOwnerById.TryGetValue(identity, out var declaring)) return null;
+        if (_conflictingConstructorOwners.Contains(identity))
+            throw new InvalidOperationException($"Conflicting owners for selected referenced constructor '{identity}'");
+        var definition = ResolveRefTypeIn(declaring.MetadataName, declaring.AssemblyName);
+        if (definition == null || definition.Module.ModuleVersionId != declaring.ModuleVersionId) return null;
+        if (owner.DeclarationAssembly != null && !ScopeDenotes(owner, definition)) return null;
+        return SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(definition), identity);
+    }
+
+    internal int? ErasedStdlibCallableRow(MethodBase declaration)
+    {
+        if (declaration == null || CompileStdlibName is not { } name) return null;
+        var reference = _universe.Assemblies.SingleOrDefault(assembly => assembly.GetName().Name == name);
+        if (reference == null || reference == _universe.PhysicalStdlib || declaration.Module != reference.ManifestModule)
+            return null;
+        return declaration.MetadataToken;
+    }
+
     internal MethodInfo SelectedReferenceMethod(MemberBinding declaration)
     {
         var owner = ResolveDeclarationOwner(declaration);

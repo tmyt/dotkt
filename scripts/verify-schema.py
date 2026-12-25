@@ -325,7 +325,7 @@ VIS = {"public", "private", "protected", "internal", "protectedInternal"}
 BIR_KINDS = {
     # --- core expr/stmt (kotc emit) ---
     "local", "const", "this", "var", "setLocal", "field", "setField", "staticField",
-    "callInstance", "callStatic", "callLocal", "localFunRef", "objMethod", "functionInvoke", "irOperation", "primitiveOperation", "flagsOperation", "delegateInvoke",
+    "callInstance", "callStatic", "callLocal", "localFunRef", "callableReference", "objMethod", "functionInvoke", "irOperation", "primitiveOperation", "flagsOperation", "delegateInvoke",
     "binOp", "unaryOp", "conv", "cast", "samConvert", "isInst", "isInstRef", "objEq", "concat", "cond",
     "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
     "newClosure", "newDelegate", "newSam", "newSuspendLambda",

@@ -1003,6 +1003,8 @@ sealed partial class TypedCirProjection
 
     internal CirMethodDefinition ProjectCirMethodDefinition(BirMethodDefinition value)
     {
+        if (value.PendingCallableTarget.IsPresent)
+            throw new InvalidOperationException("Unconsumed lowering fact on BirMethodDefinition");
         return new CirMethodDefinition
         {
             MemberRef = ProjectOptional(value.MemberRef, item => item, allowNull: false),
@@ -1744,7 +1746,7 @@ sealed partial class TypedCirProjection
 
     internal CirConstructorDefinition ProjectCirConstructorDefinition(BirConstructorDefinition value)
     {
-        if (value.ConstructorDeclarationId.IsPresent)
+        if (value.ConstructorDeclarationId.IsPresent || value.PendingCallableTarget.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirConstructorDefinition");
         return new CirConstructorDefinition
         {
