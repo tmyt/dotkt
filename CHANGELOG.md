@@ -5,8 +5,16 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Callable references to private nested types now retain their enclosing
+class's access when adapted to functions (#2722).
+
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
+
+Preserved captures and local bindings when a `crossinline` argument is
+forwarded, creates a suspended callback or binds a method reference (#2734).
+
+Array constructor lambdas can suspend while initializing successive elements (#2740).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
@@ -18,8 +26,14 @@ as keys and values of the selected dictionary contract (#2783).
 
 Fixed captures of exception variables in suspending catch handlers (#2738).
 
+SAM conversions in local classes now preserve distinct enclosing receivers
+when the callback uses more than one `this` (#2831).
+
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
+
+Fixed generic SAM implementations in inline calls such as `Flow.map` on a
+nullable element type inside a generic class (#2736).
 
 Safe calls to CLR value getters now return null when the receiver is null (#2730).
 
@@ -33,6 +47,9 @@ Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
 Fixed indexed compound assignment on stack buffers (#2744).
+
+Fixed receiver binding for anonymous extension functions used to implement
+Kotlin fun interfaces (#2834).
 
 Callable references to local functions now retain outer values used by
 the target and its omitted default arguments (#2737).
