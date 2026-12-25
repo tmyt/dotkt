@@ -137,7 +137,7 @@ static partial class SuspendColdLowering
             method.Overrides = markers;
             // Each entry implements the corresponding entry of the selected source
             // declaration. A generated carrier forwarder is not another source override.
-            if (_m.SourceCallableVirtual && _typeParams.Count != 0
+            if (_m.SourceCallableVirtual && !_physicalSlotBridge && _m.ExistentialCallable != ExistentialCallableRole.Forwarder
                 || DeclarationIdentityBinding.IsInheritedAwaitProjection(_declarationId))
             {
                 method.SignatureOverrideDeclarations = markers.Where(edge => edge.DeclarationId.HasValue)

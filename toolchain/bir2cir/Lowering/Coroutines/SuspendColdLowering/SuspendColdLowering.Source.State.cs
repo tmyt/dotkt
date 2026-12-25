@@ -63,7 +63,6 @@ static partial class SuspendColdLowering
         readonly bool _resultNullable;
         readonly TypeNode _resultNullableGeneric;
         readonly SourceParameter[] _params;
-        readonly string _extensionReceiverName;
         readonly BirOverride[] _overrideMarkers;
         readonly bool _physicalSlotBridge, _taskOnlySlotBridge, _clrInterfaceSlotBridge;
         readonly string _physicalSlotVisibility;
@@ -163,8 +162,6 @@ static partial class SuspendColdLowering
             _selfType = _ownerClass == null ? null : new TypeNode.Fqn(_ownerClass,
                 _ownerTypeParams.Count == 0 ? null : TypeTvsSource(_ownerTypeParams.Count));
             _smTypeInst = new TypeNode.Fqn(_smType, _smAllTps.Count == 0 ? null : TypeTvsSource(_smAllTps.Count));
-            _extensionReceiverName = !_isLambda && _params.FirstOrDefault() is { } first
-                && first.Modifiers?.ExtensionReceiver.OrDefault() == true ? first.Name : null;
         }
 
         static TypeNode[] TypeTvsSource(int count) => Enumerable.Range(0, count).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();

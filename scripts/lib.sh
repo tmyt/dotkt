@@ -112,6 +112,31 @@ build_tool() { # <name> — UNCONDITIONAL build (the verify gates use this: they
 KOTC_INSTALL_DIR="$ROOT/toolchain/kotc/build/install/kotc"
 STDLIB_SRC_DIR="$ROOT/libraries/stdlib"
 STDLIB_BUILD_LIB="$ROOT/scripts/lib.sh"
+DOTKT_VERSIONS_PROPS="$ROOT/packaging/DotKt.Versions.props"
+STDLIB_VERSION_GENERATOR="$ROOT/scripts/build-stdlib-version.py"
+STDLIB_BUILD_INPUTS=("$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$DOTKT_VERSIONS_PROPS" "$STDLIB_VERSION_GENERATOR")
+
+# Use the same evaluated properties as the pack projects, without restoring or
+# building one. Bare props evaluation keeps this usable in standalone builds.
+dotkt_release_properties() {
+	(cd "$ROOT" && dotnet msbuild "$DOTKT_VERSIONS_PROPS" -nologo \
+		-getProperty:DotKtVersionCore,DotKtVersionSuffix,DotKtKotlinVersion,AssemblyVersion,FileVersion,InformationalVersion)
+}
+
+read_dotkt_release_versions() {
+	local values
+	values="$(dotkt_release_properties | python3 -c '
+import json, sys
+props = json.load(sys.stdin)["Properties"]
+for name in ("DotKtVersionCore", "DotKtVersionSuffix", "DotKtKotlinVersion"):
+    print(props[name])
+')" || return $?
+	{
+		IFS= read -r DOTKT_RELEASE_CORE
+		IFS= read -r DOTKT_RELEASE_SUFFIX
+		IFS= read -r DOTKT_KOTLIN_VERSION
+	} <<< "$values"
+}
 
 # _toolstamp <path>... — fingerprint the given input files/dirs. Missing paths contribute nothing (a build
 # that truly lacks an input fails loudly on its own). Sort the NUL-delimited absolute paths, hash each file,
@@ -145,9 +170,9 @@ _toolstamp_with_configuration() {
 	{ stdlib_build_configuration; _toolstamp_with_stdlib_references "$@"; } \
 		| sha256sum | awk '{print $1}'
 }
-_toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-klib.sh"; }
-_toolstamp_ref()  { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-ref.sh"; }
-_toolstamp_rt()   { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$STDLIB_SRC_DIR" "$STDLIB_BUILD_LIB" "$ROOT/scripts/build-stdlib-rt.sh"; }
+_toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-klib.sh"; }
+_toolstamp_ref()  { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-ref.sh"; }
+_toolstamp_rt()   { _toolstamp_with_configuration "$KOTC_INSTALL_DIR" "$BIR2CIR_DLL" "$ILEMIT_DLL" "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-rt.sh"; }
 # _stamp_fresh <artifact> <fingerprint>: true iff the artifact exists AND its sidecar records this fingerprint.
 _stamp_fresh() { [[ -e "$1" && -f "$1.toolstamp" && "$(cat "$1.toolstamp" 2>/dev/null)" == "$2" ]]; }
 
@@ -205,13 +230,20 @@ stdlib_reference_args() {
 	STDLIB_REFERENCE_ARGS=(-classpath "$(IFS=:; echo "${klibs[*]}")")
 }
 
-# Sets the arrays STDLIB_COMMON/STDLIB_SRC/STDLIB_UNSIGNED/STDLIB_CLR and STDLIB_COMMON_CSV.
+# Sets the source arrays, STDLIB_COMMON_CSV and STDLIB_ASSEMBLY_OPTIONS.
 # Common = the multiplatform expect/impl source; Platform(CLR) = the clr/ actuals (NOT common sources).
 collect_stdlib_sources() {
+	local template="$STDLIB_SRC_DIR/src/kotlin/util/KotlinVersion.kt" generated
+	local -a version_files
+	generated="$(dotkt_release_properties | python3 "$STDLIB_VERSION_GENERATOR" "$template" \
+		"$ROOT/build/clr-stdlib-version")" || die "could not prepare stdlib version inputs"
+	mapfile -t version_files <<< "$generated"
+	STDLIB_ASSEMBLY_OPTIONS="${version_files[1]}"
 	mapfile -t STDLIB_COMMON   < <(find "$ROOT/libraries/stdlib/common/src" -name '*.kt')
 	mapfile -t STDLIB_CLR_COMMON < <(find "$ROOT/libraries/stdlib/clr/common" -name '*.kt')
 	STDLIB_COMMON+=("${STDLIB_CLR_COMMON[@]}")
-	mapfile -t STDLIB_SRC      < <(find "$ROOT/libraries/stdlib/src" -name '*.kt')
+	mapfile -t STDLIB_SRC      < <(find "$ROOT/libraries/stdlib/src" -name '*.kt' ! -samefile "$template")
+	STDLIB_SRC+=("${version_files[0]}")
 	mapfile -t STDLIB_UNSIGNED < <(find "$ROOT/libraries/stdlib/unsigned/src" -name '*.kt')
 	mapfile -t STDLIB_CLR      < <(find "$ROOT/libraries/stdlib/clr" -name '*.kt' ! -path "$ROOT/libraries/stdlib/clr/common/*")
 	local all=("${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}")

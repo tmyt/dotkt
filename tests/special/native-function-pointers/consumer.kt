@@ -47,7 +47,9 @@ class CallbackOverride : CallbackBase() {
 
 private interface CdeclDefault : ICdeclSlot {
     @kotlin.clr.ClrName("ExplicitCdeclEcho")
-    override fun Echo(value: ClrFunctionPointer<Cdecl, (Int) -> Int>): ClrFunctionPointer<Cdecl, (Int) -> Int> = value
+    fun echoNamed(value: ClrFunctionPointer<Cdecl, (Int) -> Int>): ClrFunctionPointer<Cdecl, (Int) -> Int> = value
+    override fun Echo(value: ClrFunctionPointer<Cdecl, (Int) -> Int>): ClrFunctionPointer<Cdecl, (Int) -> Int> =
+        echoNamed(value)
 }
 private class CdeclSlot : CdeclDefault
 

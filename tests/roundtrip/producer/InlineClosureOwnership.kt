@@ -1,5 +1,10 @@
 package roundtrip.inlineclosureownership
 
+inline fun withForwardedCapture(block: () -> Int): Int = run {
+    val n = 10
+    n + block()
+}
+
 fun interface ClosureSupplier<T> { fun read(): T }
 
 interface Handler { fun handle(): Int }

@@ -11,7 +11,6 @@ abstract class NumericRoot : Number()
 open class AuthoredNumber(private val value: Int) : NumericRoot() {
     override fun toByte(): Byte = value.toByte()
     override fun toShort(): Short = value.toShort()
-    @kotlin.clr.ClrName("NumericInt")
     override fun toInt(): Int = value
     override fun toLong(): Long = value.toLong()
     override fun toFloat(): Float = value.toFloat()

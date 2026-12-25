@@ -152,15 +152,19 @@ public actual class StringBuilder : Appendable, CharSequence {
     public actual fun insert(index: Int, value: Double): StringBuilder = insert(index, value.toString())
 
     @SinceKotlin("1.4")
-    @kotlin.clr.ClrIntrinsic("Insert")
-    public actual fun insert(index: Int, value: Char): StringBuilder = TODO("clr binding should be implemented")
+    public actual fun insert(index: Int, value: Char): StringBuilder {
+        AbstractList.checkPositionIndex(index, length)
+        return nativeInsertChar(index, value)
+    }
 
     @SinceKotlin("1.4")
-    @kotlin.clr.ClrIntrinsic("Insert")
-    public actual fun insert(index: Int, value: CharArray): StringBuilder = TODO("clr binding should be implemented")
+    public actual fun insert(index: Int, value: CharArray): StringBuilder {
+        AbstractList.checkPositionIndex(index, length)
+        return nativeInsertArray(index, value)
+    }
 
     // No 1:1 BCL overload (.NET StringBuilder has no Insert(int, CharSequence)); insert the string form,
-    // mirroring append(CharSequence?) above. Delegates to the @ClrIntrinsic Insert(int, String?) overload.
+    // mirroring append(CharSequence?) above. Its Kotlin overload owns the position check.
     @SinceKotlin("1.4")
     public actual fun insert(index: Int, value: CharSequence?): StringBuilder =
         insert(index, (value ?: "null").toString())
@@ -169,7 +173,18 @@ public actual class StringBuilder : Appendable, CharSequence {
     public actual fun insert(index: Int, value: Any?): StringBuilder = insert(index, value.toString())
 
     @SinceKotlin("1.4")
-    public actual fun insert(index: Int, value: String?): StringBuilder = nativeInsertString(index, value ?: "null")
+    public actual fun insert(index: Int, value: String?): StringBuilder {
+        AbstractList.checkPositionIndex(index, length)
+        return nativeInsertString(index, value ?: "null")
+    }
+
+    @kotlin.clr.ClrIntrinsic("Insert")
+    private fun nativeInsertChar(index: Int, value: Char): StringBuilder =
+        TODO("@Clr System.Text.StringBuilder.Insert(int,char)")
+
+    @kotlin.clr.ClrIntrinsic("Insert")
+    private fun nativeInsertArray(index: Int, value: CharArray): StringBuilder =
+        TODO("@Clr System.Text.StringBuilder.Insert(int,char[])")
 
     @kotlin.clr.ClrIntrinsic("Insert")
     private fun nativeInsertString(index: Int, value: String): StringBuilder =
@@ -226,9 +241,13 @@ public actual inline fun StringBuilder.insert(index: Int, value: Short): StringB
 @SinceKotlin("1.3")
 public actual fun StringBuilder.clear(): StringBuilder = apply { setLength(0) }
 
-@kotlin.internal.InlineOnly
 @kotlin.clr.ClrIntrinsic("set_Chars")
-public actual operator fun StringBuilder.set(index: Int, value: Char): Unit = TODO("clr binding should be implemented")
+private fun StringBuilder.nativeSetChar(index: Int, value: Char): Unit = TODO("@Clr System.Text.StringBuilder.set_Chars(int,char)")
+
+public actual operator fun StringBuilder.set(index: Int, value: Char) {
+    AbstractList.checkElementIndex(index, length)
+    nativeSetChar(index, value)
+}
 
 @SinceKotlin("1.4")
 @kotlin.internal.InlineOnly

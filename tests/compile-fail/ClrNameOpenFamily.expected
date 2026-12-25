@@ -1,3 +1,2 @@
-@ClrName on 'ClrNameOpenBase.member' cannot be applied independently
-open/override family
-slot-wide explicit-name propagation is not supported
+@ClrName/@JvmName on overriding declaration 'member'
+only the declaration introducing the slot may name it

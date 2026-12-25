@@ -30,7 +30,10 @@ files carry the `actual`s" — a source-set tag, not a compilation boundary or a
 
 ## 2. The mechanism — `metadataCompilationMode = !hasCommonSources`
 
-The whole feature is one parameterized literal in kotc's app frontend.
+The app frontend selects a single FIR session or a common/platform split
+independently of its analysis flags. CLR BIR compilation is platform compilation
+even when it emits a Kotlin metadata header; the dedicated frontend KLIB build
+retains metadata-only analysis mode.
 
 The stock public API `prepareMetadataSessions` hardcodes `metadataCompilationMode = true`, which forces
 `SessionConstructionUtils.prepareSessions` down its `createSingleSession` branch. In that branch common + platform

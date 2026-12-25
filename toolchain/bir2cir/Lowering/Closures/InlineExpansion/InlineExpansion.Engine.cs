@@ -193,10 +193,10 @@ sealed partial class InlineExpansion
         var extension = payload.Recv.OrDefault() == "extensionParam";
         var dispatch = payload.Recv.OrDefault() == "dispatch";
         var isStatic = payload.Static.OrDefault();
-        if (SuspendCaptureHazard(body, !(extension || dispatch)) is { } hazard)
-            Fail($"payload newSuspendLambda capture '{hazard}' cannot be splice-rewritten: it captures an enclosing receiver or collides with the SM's own scope");
+        if (SuspendCaptureHazard(body) is { } hazard)
+            Fail($"payload newSuspendLambda capture '{hazard}' collides with the SM's own scope");
         var receivers = call.Recvs.OrDefault();
-        var readsDispatch = HasPayloadFrameThis(body) || HasPayloadDispatchSuspendCapture(body);
+        var readsDispatch = HasThisOutsideSynthClass(body);
         var coBind = extension && !isStatic && receivers?.Dispatch.HasValue == true && readsDispatch;
         if (extension && !coBind && readsDispatch)
             Fail(isStatic
@@ -325,14 +325,12 @@ sealed partial class InlineExpansion
         }
         foreach (var assigned in AssignedLocals(body, (BirGraphValue)result))
             if (substitutions.TryGetValue(assigned, out var value) && value is not BirLocal) substitutions[assigned] = Pin(assigned, value);
-        body = (BirValueBlock)RewriteLocalRefs(body, substitutions, Pin);
-        result = (IBirExpression)RewriteLocalRefs((BirGraphValue)result, substitutions, Pin);
+        body = (BirValueBlock)RewriteLocalRefs(body, substitutions);
+        result = (IBirExpression)RewriteLocalRefs((BirGraphValue)result, substitutions);
         body = (BirValueBlock)SpliceLambdaInvokes(body, lambdas);
         result = (IBirExpression)SpliceLambdaInvokes((BirGraphValue)result, lambdas);
         body = (BirValueBlock)ForwardLambdaArgs(body, lambdas);
         result = (IBirExpression)ForwardLambdaArgs((BirGraphValue)result, lambdas);
-        PruneConsumedCarrierCaptures(body, lambdas);
-        PruneConsumedCarrierCaptures((BirGraphValue)result, lambdas);
         foreach (var (local, carrier) in lambdas.ToArray())
         {
             if (!HasLocalIn(body, new[] { local }) && !HasLocalIn((BirGraphValue)result, new[] { local })) continue;
@@ -345,8 +343,6 @@ sealed partial class InlineExpansion
         }
         if (HasLocalIn(body, lambdas.Keys) || HasLocalIn((BirGraphValue)result, lambdas.Keys))
             Fail("lambda param aliased to a non-invoke position (not directly invoked) could not be materialized");
-        if (lambdas.Keys.Any(local => HasCaptureDescIn(body, local) || HasCaptureDescIn((BirGraphValue)result, local)))
-            Fail("lambda param survives only as a nested carrier's capture descriptor after its invoke sites were consumed and its captures rebound");
         statements.AddRange(body.Stmts.Value.Select(statement => (IBirStatement)((BirGraphValue)statement).DeepClone()));
         if (NodeType.IsNothing(returnType))
         {

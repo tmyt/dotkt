@@ -1,6 +1,12 @@
 import NUnit.Framework.TestAttribute
 import roundtrip.inlineclosureownership.ClosureOwner
 import roundtrip.inlineclosureownership.Handler
+import roundtrip.inlineclosureownership.withForwardedCapture
+
+private fun checkForwardedCapture(): Int {
+    val n = 35
+    return withForwardedCapture { n }
+}
 
 private fun <T> importedGenericClosure(value: T): T = ClosureOwner(value).invokeBlock { value }
 
@@ -22,6 +28,7 @@ private class ClosureConsumer<A : CharSequence, B>(val label: A, val value: B) {
 class InlineClosureOwnershipRoundtripTests {
     @TestAttribute
     fun importedClosuresSpecializeConcreteAndMethodFrames() {
+        check(checkForwardedCapture() == 45)
         check(ClosureOwner(0).invokeBlock { 41 } == 41)
         check(ClosureOwner("").invokeBlock { "text" } == "text")
         check(importedGenericClosure(19) == 19)

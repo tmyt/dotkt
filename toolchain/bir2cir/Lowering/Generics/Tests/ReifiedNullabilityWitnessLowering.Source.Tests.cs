@@ -321,18 +321,19 @@ static partial class ReifiedNullabilityWitnessLowering
     {
         var test = SourceTest(new TypeNode.Tv("type", 0));
         var existing = new BirCaptureDescriptor { Name = Prefix + "0", Type = new TypeNode.Fqn("kotlin.String") };
+        var existingValue = new BirLocal { Name = "capturedAtSite" };
         var lambda = new BirNewSuspendLambda {
             TypeFrame = "dense", TypeParams = new[] { SourceParameter("U") }, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) },
             _suspendDeclarationTypeArgs = new TypeNode[] { new TypeNode.Tv("type", 0) },
-            Captures = new[] { existing }, CapValues = Array.Empty<IBirExpression>(), Body = new[] { SourceReturn(test) },
+            Captures = new[] { existing }, CapValues = new IBirExpression[] { existingValue }, Body = new[] { SourceReturn(test) },
         };
         var caller = SourceMethod("caller", "witness:suspend", new[] { SourceParameter("A"), SourceParameter("B") }, SourceReturn(lambda));
         var file = SourceFile(caller);
         SourceRun(file, refs);
         SourceCheck(ReferenceEquals(((BirReturn)caller.Body.Value[0]).Value.Value, lambda)
             && ReferenceEquals(lambda.Captures.Value[0], existing) && lambda.Captures.Value.Length == 2
-            && lambda.CapValues.Value.Length == 2 && lambda.CapValues.Value[0] == null
-            && lambda.Captures.Value[1].Name.Value == Prefix + "0$", "dense suspend positional capture padding and identity");
+            && lambda.CapValues.Value.Length == 2 && ReferenceEquals(lambda.CapValues.Value[0], existingValue)
+            && lambda.Captures.Value[1].Name.Value == Prefix + "0$", "dense suspend positional capture extension and identity");
         SourceCheck(caller.NullableWitnessIndices.Value.SequenceEqual(new[] { 1 })
             && ((BirFieldGet)test.KotlinTypeWitness.Value).Recv.Value is BirLocal { Name.Value: "dotkt$nullableWitness$0$" }
             && lambda.CapValues.Value[1] is BirLocal { Name.Value: "dotkt$nullableWitness$1" }, "dense suspend source/type and caller/method index spaces");
