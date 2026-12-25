@@ -101,8 +101,8 @@ static partial class KotlinMapStorageSynthesis
         Check(call.Method.Value == "allocated" && !call.DeclarationId.IsPresent
             && ReferenceEquals(call.LocalMethodDefinition, selected.LocalMethodDefinition) && sibling.LocalMethodDefinition == null,
             "post-allocation map storage call selected a namesake instead of the metadata twin's exact declaration");
-        var left = new BirLocal { Name = "left" };
-        var right = new BirLocal { Name = "right" };
+        var left = new BirLocal { Binding = new BirLocalBinding() };
+        var right = new BirLocal { Binding = new BirLocalBinding() };
         var compare = ComparePairValue(refs, left, right);
         var equals = compare.MemberRef.Value;
         Check(compare.Recv.Value is BirCallStatic defaultComparer

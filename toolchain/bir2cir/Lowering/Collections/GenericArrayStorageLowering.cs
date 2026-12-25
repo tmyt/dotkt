@@ -37,7 +37,7 @@ static partial class GenericArrayStorageLowering
 
     internal static void SelfTest()
     {
-        FreshNamesSelfTest();
+        SelectedSlotsSelfTest();
         var openComponents = new TypeNode[] {
             new TypeNode.Star(), new TypeNode.Tv("method", 0),
             new TypeNode.Projection("out", new TypeNode.Fqn("kotlin.Any")),
@@ -54,12 +54,12 @@ static partial class GenericArrayStorageLowering
         var component = new TypeNode.Fqn("OpaqueComponent", new TypeNode[] { new TypeNode.Fqn("kotlin.Int") });
         var classifier = new BirConstant { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(false) };
         var operation = new BirCast { Type = new TypeNode.Array(component),
-            E = new BirLocal { Name = "array", Sty = new TypeNode.Fqn("System.Object") } };
+            E = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("System.Object") } };
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var check = LowerTypeOperation(operation, operation.Type.Value, null, null, refs,
             _ => new TypeNode.Fqn("System.Object"), _ => false,
             expected => expected == component,
-            new BirTemporaryNames(operation), (expected, _) => expected == component ? classifier : null);
+            (expected, _) => expected == component ? classifier : null);
         var exact = false;
         check.Visit(node => {
             if (node is BirConditional { Cond.Value: BirObjectEquals {

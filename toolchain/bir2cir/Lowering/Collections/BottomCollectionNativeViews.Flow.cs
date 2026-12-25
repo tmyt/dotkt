@@ -6,22 +6,21 @@ static partial class BottomCollectionNativeViews
 {
     // A recovery helper consumes one object value, not every call occurring
     // under its operand. Follow only result edges and expression-owned locals.
-    // The local map binds actual declarations/reads in their lexical vectors;
-    // it is not a source declaration catalog or a generated-name convention.
+    // Track just the declarations owned by the operand and their actual uses;
+    // transparent prefixes belong to whatever surrounding scope executes them.
     static void PlanOpaqueCollectionOperand(ReferenceMetadataIndex refs, BirGraphValue operand)
     {
-        var bindings = new Dictionary<BirLocal, BirVariable>(ReferenceEqualityComparer.Instance);
-        var uses = new Dictionary<BirVariable, List<(BirGraphValue Node, BirGraphValue Parent)>>(ReferenceEqualityComparer.Instance);
+        var owned = new Dictionary<BirLocalBinding, BirVariable>();
+        var uses = new Dictionary<BirLocalBinding, List<(BirGraphValue Node, BirGraphValue Parent)>>();
         var variables = new HashSet<BirVariable>(ReferenceEqualityComparer.Instance);
         var results = new HashSet<BirLocal>(ReferenceEqualityComparer.Instance);
         var containers = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         var native = new Dictionary<BirGraphValue, TypeNode>(ReferenceEqualityComparer.Instance);
         var cache = new Dictionary<BirGraphValue, bool>(ReferenceEqualityComparer.Instance);
-        var owned = new HashSet<BirVariable>(ReferenceEqualityComparer.Instance);
-        Scan(operand, new(StringComparer.Ordinal), null, false);
+        Scan(operand, null, false);
         if (!Result(operand)) return;
         foreach (var variable in variables)
-            foreach (var (use, parent) in uses.GetValueOrDefault(variable) ?? [])
+            foreach (var (use, parent) in uses.GetValueOrDefault(variable.Binding.Value) ?? [])
                 if (use is not BirLocal local || !results.Contains(local) && !NullTest(parent, local)) return;
 
         foreach (var container in containers)
@@ -33,7 +32,7 @@ static partial class BottomCollectionNativeViews
         foreach (var variable in variables)
         {
             variable.Type = Obj;
-            foreach (var (use, _) in uses.GetValueOrDefault(variable) ?? [])
+            foreach (var (use, _) in uses.GetValueOrDefault(variable.Binding.Value) ?? [])
                 use.RewriteOwnTypeFieldsInPlace((field, _, type) => field == "sty" ? Obj : type);
         }
         foreach (var (node, physical) in native)
@@ -42,43 +41,20 @@ static partial class BottomCollectionNativeViews
             node.OpaqueCollectionResult = physical;
         }
 
-        void Scan(BirGraphValue node, Dictionary<string, BirVariable> scope, BirGraphValue parent, bool ownsScope)
+        void Scan(BirGraphValue node, BirGraphValue parent, bool ownsScope)
         {
             if (node is null or IBirExecutablePayload or BirFunctionDeclaration or BirConstructor or IBirTypeDeclaration) return;
-            if (node is BirLocal { Name.HasValue: true } read && scope.TryGetValue(read.Name.Value, out var declaration))
-            {
-                bindings[read] = declaration;
-                Use(declaration, read, parent);
-            }
-            if (node is BirSetLocal { Name.HasValue: true } write && scope.TryGetValue(write.Name.Value, out var stored))
-                Use(stored, write, parent);
-            if (node is BirVariable variable)
-            {
-                Scan(variable.Init.OrDefault() as BirGraphValue, scope, variable, ownsScope);
-                if (variable.Name.HasValue) scope[variable.Name.Value] = variable;
-                if (ownsScope) owned.Add(variable);
-                return;
-            }
-            if (node is BirValueBlock block)
-            {
-                var nested = block.TransparentScope.OrDefault() ? scope : new(scope, StringComparer.Ordinal);
-                var nestedOwnsScope = ownsScope || !block.TransparentScope.OrDefault();
-                foreach (var statement in block.Stmts.OrEmpty()) Scan((BirGraphValue)statement, nested, block, nestedOwnsScope);
-                Scan(block.Result.OrDefault() as BirGraphValue, nested, block, nestedOwnsScope);
-                return;
-            }
-            var fields = new Dictionary<string, Dictionary<string, BirVariable>>(StringComparer.Ordinal);
-            node.VisitOwnChildSlots((field, role, child) => {
-                if (role != BirGenericFrameRole.Lexical) return;
-                if (!fields.TryGetValue(field, out var nested)) fields[field] = nested = new(scope, StringComparer.Ordinal);
-                Scan(child.Value, nested, node, ownsScope);
+            node.VisitLocalBindings((role, binding) => {
+                if (role == BirLocalBindingRole.Binder && ownsScope && node is BirVariable variable)
+                    owned[binding] = variable;
+                if (role != BirLocalBindingRole.Use) return;
+                if (!uses.TryGetValue(binding, out var list)) uses[binding] = list = [];
+                list.Add((node, parent));
             });
-        }
-
-        void Use(BirVariable variable, BirGraphValue use, BirGraphValue parent)
-        {
-            if (!uses.TryGetValue(variable, out var list)) uses[variable] = list = [];
-            list.Add((use, parent));
+            var nestedOwnsScope = ownsScope || node is BirValueBlock block && !block.TransparentScope.OrDefault();
+            node.VisitOwnChildSlots((_, role, child) => {
+                if (role == BirGenericFrameRole.Lexical) Scan(child.Value, node, nestedOwnsScope);
+            });
         }
 
         bool Result(BirGraphValue node)
@@ -90,7 +66,7 @@ static partial class BottomCollectionNativeViews
                 // A transparent prefix belongs to its enclosing lexical scope.
                 // Outside reads are not visible to this operand-only plan, so
                 // it may change storage only under an actual scope it owns.
-                if (!bindings.TryGetValue(local, out var variable) || !owned.Contains(variable)
+                if (!local.Binding.HasValue || !owned.TryGetValue(local.Binding.Value, out var variable)
                     || !Result(variable.Init.OrDefault() as BirGraphValue)) return false;
                 variables.Add(variable);
                 return true;

@@ -17,7 +17,7 @@ static partial class TypedPhysicalValueCoercion
         var document = new BirFileDeclaration { FileClass = CollectionCopyRuntime };
         references.SetLocalEmittedTypes(new HashSet<string> { CollectionCopyRuntime });
         var index = new Index(Array.Empty<BirFileDeclaration>(), () => throw new InvalidOperationException("Unexpected Unit")) {
-            References = references, Document = document, Declarations = new PhysicalDelegateDeclarations(), ArrayNames = new BirTemporaryNames(document),
+            References = references, Document = document, Declarations = new PhysicalDelegateDeclarations(),
         };
         var sourceKey = new BirLocalBinding();
         var scope = new Scope(locals: new Dictionary<BirLocalBinding, TypeNode> { [sourceKey] = Object });

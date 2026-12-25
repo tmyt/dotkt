@@ -289,9 +289,10 @@ static partial class KotlinCollectionSlotSynthesis
             var source = new TypeNode.Fqn(Collection, new[] { element });
             var physical = new TypeNode.Fqn("kotlin.Any");
             var parameter = SelectedParameterHeader.FromSource(new BirParameter { Type = physical, KotlinType = source });
+            var input = new BirParameter { Name = "collection", Type = physical };
             var forwarded = SourceCollectionArgument(Slots.Single(slot => slot.SlotMember == "dotktContainsAll"),
-                parameter, physical, "collection");
-            if (forwarded.Name.OrDefault() != "collection")
+                parameter, physical, input);
+            if (forwarded.Binding.Value != input.Binding.Value)
                 throw new InvalidOperationException("Collection slot changed an opaque argument's identity");
         }
         Console.WriteLine("[collection slot values] self-test OK (reference/value elements, owner variables, projections, nested source types)");

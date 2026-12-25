@@ -13,9 +13,12 @@ static partial class KotlinCollectionClassifierLowering
             && OpaqueTestType(new TypeNode.Oblivious(alias)) == new TypeNode.Oblivious(any), "opaque targets must retain source nullability");
         var refs = ReferenceMetadataIndex.CollectionClassifierTestIndex();
         var variable = new TypeNode.Tv("method", 0);
-        var ordinary = new BirCast { Type = variable, ReifiedTypeOperand = false, E = new BirLocal { Name = "value" } };
-        var array = new BirIsInstance { Type = new TypeNode.Array(variable), E = new BirLocal { Name = "array" } };
-        var plain = new BirCast { Type = any, ReifiedTypeOperand = true, E = new BirLocal { Name = "plain" } };
+        var value = new BirParameter { Name = "value", Type = any };
+        var arrayValue = new BirParameter { Name = "array", Type = any };
+        var plainValue = new BirParameter { Name = "plain", Type = any };
+        var ordinary = new BirCast { Type = variable, ReifiedTypeOperand = false, E = new BirLocal { Binding = value.Binding } };
+        var array = new BirIsInstance { Type = new TypeNode.Array(variable), E = new BirLocal { Binding = arrayValue.Binding } };
+        var plain = new BirCast { Type = any, ReifiedTypeOperand = true, E = new BirLocal { Binding = plainValue.Binding } };
         var listType = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.collections.MutableList", new TypeNode[] { any }));
         var cast = new BirCast { Type = listType, Sty = listType, ReifiedTypeOperand = false,
             E = new BirCallStatic { Method = "castEffect" } };
@@ -27,8 +30,8 @@ static partial class KotlinCollectionClassifierLowering
             new BirExpressionStatement { Expr = plain }, new BirExpressionStatement { Expr = cast },
             new BirExpressionStatement { Expr = test }, new BirExpressionStatement { Expr = safe },
         };
-        var method = new BirFunctionDeclaration { Name = "probe", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = body };
-        var root = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "dotkt$collectionClassifier$value$0" } }, Methods = new[] { method } };
+        var method = new BirFunctionDeclaration { Name = "probe", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Params = new[] { value, arrayValue, plainValue }, Body = body };
+        var root = new BirFileDeclaration { Methods = new[] { method } };
         Apply(root, refs, externalRuntime: true);
         Check(ReferenceEquals(method.Body.Value, body) && ordinary.ReifiedTypeOperand.Value == false && !plain.ReifiedTypeOperand.IsPresent
             && ReferenceEquals(((BirExpressionStatement)body[0]).Expr.Value, ordinary) && ReferenceEquals(((BirExpressionStatement)body[1]).Expr.Value, array),
@@ -49,10 +52,15 @@ static partial class KotlinCollectionClassifierLowering
             "cast candidate nesting must preserve storage order, original effect and opaque physical nullability");
         var testBlock = (BirValueBlock)((BirExpressionStatement)body[4]).Expr.Value;
         var safeBlock = (BirValueBlock)((BirExpressionStatement)body[5]).Expr.Value;
-        Check(((BirVariable)testBlock.Stmts.Value[0]).Name.Value == "dotkt$collectionClassifier$value$1"
-            && ((BirVariable)safeBlock.Stmts.Value[0]).Name.Value == "dotkt$collectionClassifier$value$2"
+        var testBinding = ((BirVariable)testBlock.Stmts.Value[0]).Binding.Value;
+        var safeBinding = ((BirVariable)safeBlock.Stmts.Value[0]).Binding.Value;
+        Check(testBinding != safeBinding
+            && ((BirConditional)testBlock.Result.Value).Then.Value is BirIsInstance { E.Value: BirLocal testRead }
+            && testRead.Binding.Value == testBinding
+            && ((BirConditional)safeBlock.Result.Value).Then.Value is BirInstanceOrNull { E.Value: BirLocal safeRead }
+            && safeRead.Binding.Value == safeBinding
             && ((BirConditional)safeBlock.Result.Value).Type.Value == new TypeNode.Fqn("object"),
-            "test allocators must avoid names and nullable generic safe casts must use boxed result storage");
+            "classifier checks must read their own operand and nullable generic safe casts must use boxed result storage");
         var nodes = new List<BirGraphValue>(); root.Visit(nodes.Add);
         Check(nodes.OfType<BirCallStatic>().Count(call => call.Method.OrDefault() == "testEffect") == 1
             && nodes.OfType<BirCallStatic>().Count(call => call.Method.OrDefault() == "safeEffect") == 1

@@ -19,15 +19,15 @@ static partial class CollectionHelperBinding
         var root = JsonNode.Parse("""
         {"fileClass":"kotlin.collections.ClrMapDefaultsKt","methods":[
           {"name":"clrMapKeys","declarationId":"map-keys","static":true,"typeParams":[{"name":"K"},{"name":"V"}],
-           "params":[{"name":"m","type":{"t":"fqn","name":"kotlin.Any"}},
-                     {"name":"view","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}}}],
+           "params":[{"name":"m","binding":0,"type":{"t":"fqn","name":"kotlin.Any"}},
+                     {"name":"view","binding":1,"type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}}}],
            "ret":{"t":"fqn","name":"kotlin.collections.Set","args":[{"t":"tv","scope":"method","i":0}]},"body":[]},
-          {"name":"use","declarationId":"map-use","static":true,"typeParams":[{"name":"A"},{"name":"B"}],"params":[],
+          {"name":"use","declarationId":"map-use","static":true,"typeParams":[{"name":"A"},{"name":"B"}],"params":[{"name":"map","binding":2,"type":{"t":"fqn","name":"kotlin.Any"}}],
            "ret":{"t":"fqn","name":"kotlin.Unit"},"body":[
             {"k":"callInstance","target":{"kind":"kotlin","declarationId":"map.keys","ownerType":{"t":"fqn","name":"kotlin.collections.Map","args":[
               {"t":"projection","variance":"out","of":{"t":"tv","scope":"method","i":1}},
               {"t":"tv","scope":"method","i":0}]}},
-             "method":"keys","prop":"get","recv":{"k":"local","name":"map"},"args":[],
+             "method":"keys","prop":"get","recv":{"k":"local","binding":2},"args":[],
              "sty":{"t":"fqn","name":"kotlin.collections.Set","args":[{"t":"tv","scope":"method","i":1}]}}]}]}
         """)!.AsObject();
         var aliases = new Dictionary<string, string> {
@@ -59,9 +59,10 @@ static partial class CollectionHelperBinding
         using var framework = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var variable = new TypeNode.Tv("method", 0);
         var collection = new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { variable });
+        var actual = new BirParameter { Name = "value", Type = collection };
         var caller = new BirFunctionDeclaration {
             Name = "render", DeclarationId = "render-caller", Static = true,
-            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Params = Array.Empty<BirParameter>(),
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Params = new[] { actual },
             Ret = new TypeNode.Fqn("kotlin.String"), Body = Array.Empty<IBirStatement>(),
         };
         var source = new BirFileDeclaration {
@@ -88,12 +89,12 @@ static partial class CollectionHelperBinding
                 Ret = new TypeNode.Fqn("kotlin.String"), Body = Array.Empty<IBirStatement>(),
             } },
         };
-        BirLocal Operand() => new() { Name = "value", Sty = collection };
+        BirLocal Operand() => new() { Binding = actual.Binding, Sty = collection };
         BirExpressionStatement Statement(IBirExpression expression) => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
-        var typedArguments = new IBirExpression[] { new BirLocal { Name = "value" } };
+        var typedArguments = new IBirExpression[] { new BirLocal { Binding = actual.Binding } };
         var captured = new SourceCollectionInputs(new[] { source, description }, null);
         Func<SourceHelperCall, BirCallStatic> create = captured.Helpers.Create;
-        BirCallStatic Render() => FaithfulHints.ValueDescription(new BirLocal { Name = "value" },
+        BirCallStatic Render() => FaithfulHints.ValueDescription(new BirLocal { Binding = actual.Binding },
             FaithfulHints.CollKind.Coll, collection, create, framework);
         BirCallStatic Generic() => create(new SourceHelperCall("kotlin.collections.ClrCollectionDefaultsKt",
             "clrCollIsEmpty", [collection], typedArguments, null, [variable]));
@@ -134,11 +135,12 @@ static partial class CollectionHelperBinding
         const string helperOwner = "kotlin.collections.ClrCollectionDefaultsKt";
         var variable = new TypeNode.Tv("method", 0);
         var boolType = new TypeNode.Fqn("kotlin.Boolean");
+        var nextFormal = 3;
         JsonObject Helper(string name, TypeNode[] signature = null) => new() {
             ["name"] = name, [DeclarationIdentityBinding.Key] = name, ["static"] = true,
             ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }),
             ["params"] = new JsonArray((signature ?? MemberCallSubstitution.CollectionHelperTypes(helperOwner, name))
-                .Select((type, index) => (JsonNode)new JsonObject { ["name"] = "p" + index, ["type"] = TypeJson.Write(type) }).ToArray()),
+                .Select((type, index) => (JsonNode)new JsonObject { ["name"] = "p" + index, ["binding"] = nextFormal++, ["type"] = TypeJson.Write(type) }).ToArray()),
             ["ret"] = TypeJson.Write(boolType), ["body"] = new JsonArray(),
         };
         var slots = new Dictionary<string, SourceModuleIndex.Declaration?> {
@@ -159,31 +161,31 @@ static partial class CollectionHelperBinding
         JsonObject Call(string owner, TypeNode element, string member, params JsonNode[] arguments) => new() {
             ["k"] = "callInstance", ["target"] = Target(owner, element, member, arguments.Length),
             ["method"] = member, ["args"] = new JsonArray(arguments),
-            ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "receiver" }, ["sty"] = TypeJson.Write(boolType),
+            ["recv"] = new JsonObject { ["k"] = "local", ["binding"] = 0 }, ["sty"] = TypeJson.Write(boolType),
         };
         var body = new JsonArray(
             Call("kotlin.collections.Collection", variable, "isEmpty"),
             Call("kotlin.collections.Collection", new TypeNode.Star(), "isEmpty"),
             Call("kotlin.collections.List", variable, "listIterator"),
             Call("kotlin.collections.MutableCollection", new TypeNode.Projection("in", variable), "add",
-                new JsonObject { ["k"] = "local", ["name"] = "value" }));
+                new JsonObject { ["k"] = "local", ["binding"] = 1 }));
         var bound = Call("kotlin.collections.Collection", variable, "isEmpty");
         bound["clrOwnerResolved"] = true;
         body.Add(bound);
         body.Add(Call("kotlin.collections.Set", new TypeNode.Star(), "iterator"));
         body.Add(Call("kotlin.collections.Iterable", variable, "iterator"));
         body.Add(Call("kotlin.collections.Set", variable, "contains",
-            new JsonObject { ["k"] = "local", ["name"] = "value" }));
+            new JsonObject { ["k"] = "local", ["binding"] = 1 }));
         body.Add(Call("kotlin.collections.Collection", variable, "containsAll",
-            new JsonObject { ["k"] = "local", ["name"] = "values" }));
+            new JsonObject { ["k"] = "local", ["binding"] = 2 }));
         body.Add(Call("kotlin.collections.MutableSet", variable, "contains",
-            new JsonObject { ["k"] = "local", ["name"] = "value" }));
+            new JsonObject { ["k"] = "local", ["binding"] = 1 }));
         body.Add(Call("kotlin.collections.MutableCollection", new TypeNode.Star(), "containsAll",
-            new JsonObject { ["k"] = "local", ["name"] = "values" }));
+            new JsonObject { ["k"] = "local", ["binding"] = 2 }));
         body.Add(Call("kotlin.collections.MutableList", new TypeNode.Projection("out", variable), "contains",
-            new JsonObject { ["k"] = "local", ["name"] = "value" }));
+            new JsonObject { ["k"] = "local", ["binding"] = 1 }));
         var inheritedQuery = Call("probe.QueryOwner", variable, "contains",
-            new JsonObject { ["k"] = "local", ["name"] = "value" });
+            new JsonObject { ["k"] = "local", ["binding"] = 1 });
         inheritedQuery["target"]["overrides"] = new JsonArray(new JsonObject {
             ["owner"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Collection",
                 new TypeNode[] { new TypeNode.Tv("type", 0) })),
@@ -205,7 +207,7 @@ static partial class CollectionHelperBinding
         body.Add(new JsonObject {
             ["k"] = "callInstance", ["method"] = "iterator", ["target"] = new JsonObject { ["kind"] = "kotlin", [DeclarationIdentityBinding.Key] = "selected-iterator",
             ["ownerType"] = TypeJson.Write(new TypeNode.Fqn("probe.IndirectReceiver", [variable])) },
-            ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "receiver" },
+            ["recv"] = new JsonObject { ["k"] = "local", ["binding"] = 0 },
             ["args"] = new JsonArray(),
             ["sty"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Iterator", [variable])),
         });
@@ -218,7 +220,10 @@ static partial class CollectionHelperBinding
             ProjectedCollectionSlot.Contains, ProjectedCollectionSlot.ContainsAll })
             methods.Add(Helper(slot.Helper, slot.Signature()));
         methods.Add(new JsonObject { ["name"] = "use", [DeclarationIdentityBinding.Key] = "use-collections",
-            ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }), ["params"] = new JsonArray(), ["ret"] = TypeJson.Write(boolType), ["body"] = body });
+            ["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" }),
+            ["params"] = new JsonArray(new[] { "receiver", "value", "values" }.Select((label, binding) => (JsonNode)new JsonObject {
+                ["name"] = label, ["binding"] = binding, ["type"] = TypeJson.Fqn("kotlin.Any"),
+            }).ToArray()), ["ret"] = TypeJson.Write(boolType), ["body"] = body });
         var aliases = new Dictionary<string, string> {
             ["kotlin.collections.Collection"] = "System.Collections.Generic.IReadOnlyCollection",
             ["kotlin.collections.List"] = "System.Collections.Generic.IReadOnlyList",
@@ -289,7 +294,7 @@ static partial class CollectionHelperBinding
         // pass must not mistake that for an implicit CLR iterator request.
         var iteratorUse = (BirExpressionStatement)materialized.Methods.Value[^1].Body.Value[selectedIteratorIndex];
         var late = new BirFileDeclaration { FileClass = "probe.IteratorConsumer", Methods = new[] {
-            new BirFunctionDeclaration { Name = "call", Body = new IBirStatement[] { iteratorUse } }
+            new BirFunctionDeclaration { Name = "call", Params = materialized.Methods.Value[^1].Params, Body = new IBirStatement[] { iteratorUse } }
         } };
         MemberCallSubstitution.Apply(late, framework, null, null, null, null, null, null, framework.SelectedStdlibDeclaration);
         if (iteratorUse.Expr.Value is not BirCallInstance { DeclarationId.Value: "selected-iterator" })
@@ -326,12 +331,14 @@ static partial class CollectionHelperBinding
         var source = ReadFixture(root);
         Apply(new[] { source }, references, aliases, captured, selectedDeclaration: selectedDeclaration);
         var methods = root["methods"].AsArray();
-        for (var method = 0; method < source.Methods.Value.Length; method++)
+        var lowered = source.ToDom()["methods"].AsArray();
+        for (var method = 0; method < lowered.Count; method++)
         {
+            methods[method]["params"] = lowered[method]["params"]?.DeepClone();
             if (methods[method]?["body"] is not JsonArray body) continue;
-            var statements = source.Methods.Value[method].Body.OrEmpty();
-            for (var index = 0; index < statements.Length; index++)
-                body[index] = ((BirGraphValue)((BirExpressionStatement)statements[index]).Expr.Value).ToDom();
+            var statements = lowered[method]["body"].AsArray();
+            for (var index = 0; index < statements.Count; index++)
+                body[index] = statements[index]["expr"].DeepClone();
         }
     }
 

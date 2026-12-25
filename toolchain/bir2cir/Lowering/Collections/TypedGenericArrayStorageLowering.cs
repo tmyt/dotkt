@@ -13,11 +13,9 @@ static class TypedGenericArrayStorageLowering
     // from their already-established source bindings.
     static IBirExpression UseOperand(IBirExpression expression) => expression is BirLocal local
         ? (IBirExpression)local.Rewrite(value => value) : expression;
-    static BirLocal Local(string name, TypeNode type) => new() { Name = name, Sty = type };
+    static BirLocal Local(BirLocalBinding binding, TypeNode type) => new() { Binding = binding, Sty = type };
     static BirConstant Int(int value) => new() { Type = Type("System.Int32"), Value = new BirLiteral.IntegerLiteral(value) };
-    static BirVariable Var(string name, TypeNode type, IBirExpression value) => new() {
-        Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(value),
-    };
+    static BirVariable Var(TypeNode type, IBirExpression value) => new() { Type = type, Init = OptionalField<IBirExpression>.Of(value) };
     static BirNativeInstance Call(ReferenceMetadataIndex refs, string method, IBirExpression receiver,
         string[] parameters, params IBirExpression[] arguments) =>
         ClrMemberResolution.PlanArrayStorageCall(null, refs, method, parameters)
@@ -42,14 +40,14 @@ static class TypedGenericArrayStorageLowering
     // need logical storage, even when the static Base is locally declared.
     // Evaluate all Kotlin operands before inspecting the runtime vector.
     internal static BirValueBlock PlainClassAccess(IBirExpression receiver, IBirExpression offset,
-        IBirExpression value, TypeNode component, BirTemporaryNames names, ReferenceMetadataIndex refs)
+        IBirExpression value, TypeNode component, ReferenceMetadataIndex refs)
     {
         var vector = new TypeNode.Array(component);
         var storage = refs.ArrayStorageType;
-        var array = Var(names.Next("$plainArray$"), storage, receiver);
-        var position = Var(names.Next("$plainIndex$"), Type("System.Int32"), offset);
+        var array = Var(storage, receiver);
+        var position = Var(Type("System.Int32"), offset);
         var statements = new List<IBirStatement> { array, position };
-        BirLocal ReadVar(BirVariable v) => Local(v.Name.Value, v.Type.Value);
+        BirLocal ReadVar(BirVariable v) => Local(v.Binding.Value, v.Type.Value);
         BirCast ExactVector() => new() { Type = vector, E = ReadVar(array) };
         IBirExpression direct, projected;
         if (value == null)
@@ -59,7 +57,7 @@ static class TypedGenericArrayStorageLowering
         }
         else
         {
-            var item = Var(names.Next("$plainValue$"), Type("System.Object"), value);
+            var item = Var(Type("System.Object"), value);
             statements.Add(item);
             direct = new BirArraySet { Array = ExactVector(), Index = ReadVar(position), Elem = component,
                 Value = new BirCast { Type = component, E = ReadVar(item) } };
@@ -75,7 +73,7 @@ static class TypedGenericArrayStorageLowering
     }
 
     internal static BirGraphValue LowerOperation(BirGraphValue node, ReferenceMetadataIndex refs,
-        BirTemporaryNames names, TypeNode receiverType = null)
+        TypeNode receiverType = null)
     {
         if (node is BirArrayGet { SourceClrBoundary: true }) return node;
         var receiver = node switch {
@@ -100,29 +98,25 @@ static class TypedGenericArrayStorageLowering
             BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value, refs),
             BirArraySet value => Store(value, value.Value.Value, refs),
             BirArrayLength => Call(refs, "get_Length", receiver, []),
-            BirForArray value => Loop(value, receiver, refs, names, (a, i) => Read(a, i, value.Elem.Value, refs)),
+            BirForArray value => Loop(value, receiver, refs, (a, i) => Read(a, i, value.Elem.Value, refs)),
             _ => node,
         };
     }
 
-    internal static BirBlock Loop(BirForArray loop, IBirExpression receiver, ReferenceMetadataIndex refs, BirTemporaryNames names,
+    internal static BirBlock Loop(BirForArray loop, IBirExpression receiver, ReferenceMetadataIndex refs,
         Func<IBirExpression, IBirExpression, IBirExpression> readElement)
     {
-        var arrayName = names.Next("$arrayStorage$");
-        var indexName = names.Next("$arrayIndex$");
-        var lengthName = names.Next("$arrayLength$");
         var arrayType = refs.ArrayStorageType;
         var intType = Type("System.Int32");
-        var body = new IBirStatement[] {
-            Var(loop.Var.Value, loop.Elem.Value,
-                readElement(Local(arrayName, arrayType), Local(indexName, intType))),
+        var array = Var(arrayType, UseOperand(receiver));
+        var length = Var(intType, Call(refs, "get_Length", Local(array.Binding.Value, arrayType), []));
+        var counted = new BirFor { Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
+            From = Int(0), To = Local(length.Binding.Value, intType), Cmp = "<", Step = 1 };
+        counted.Body = new IBirStatement[] {
+            new BirVariable { Name = loop.Var, Binding = loop.Binding, Type = loop.Elem,
+                Init = OptionalField<IBirExpression>.Of(readElement(Local(array.Binding.Value, arrayType), Local(counted.Binding.Value, intType))) },
         }.Concat(loop.Body.OrEmpty()).ToArray();
-        return new BirBlock { Body = new IBirStatement[] {
-            Var(arrayName, arrayType, UseOperand(receiver)),
-            Var(lengthName, intType, Call(refs, "get_Length", Local(arrayName, arrayType), [])),
-            new BirFor { Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
-                Var = indexName, From = Int(0), To = Local(lengthName, intType), Cmp = "<", Step = 1, Body = body },
-        } };
+        return new BirBlock { Body = new IBirStatement[] { array, length, counted } };
     }
 
     internal static void SelfTest(ReferenceMetadataIndex refs)
@@ -134,13 +128,15 @@ static class TypedGenericArrayStorageLowering
             || ClrMemberResolution.PlanArrayStorageCall(null, refs, "GetValue", new[] { "System.Int32" }).Dispatch != "call"
             || ClrMemberResolution.PlanArrayStorageCall(null, refs, "GetElementType", Array.Empty<string>(), "System.Type").Dispatch != "callvirt")
             throw new InvalidOperationException("Array storage calls lost their selected nonvirtual/virtual dispatch");
+        var vectorKey = new BirLocalBinding();
+        var input = new BirForArray { Array = Local(vectorKey, array), Var = "element", Elem = element };
+        input.Body = new IBirStatement[] { new BirExpressionStatement { Expr = Local(input.Binding.Value, element) } };
         var source = new BirGraphValue[] {
-            new BirArrayGet { Array = Local("array", array), Index = Int(2), Elem = element },
-            new BirArraySet { Array = Local("receiverEffect", array), Index = Local("indexEffect", integer),
-                Value = Local("valueEffect", element), Elem = element },
-            new BirArrayLength { Array = Local("array", array) },
-            new BirForArray { Array = Local("array", array), Var = "element", Elem = element,
-                Body = new IBirStatement[] { new BirExpressionStatement { Expr = Local("element", element) } } },
+            new BirArrayGet { Array = Local(vectorKey, array), Index = Int(2), Elem = element },
+            new BirArraySet { Array = Local(vectorKey, array), Index = Local(new BirLocalBinding(), integer),
+                Value = Local(new BirLocalBinding(), element), Elem = element },
+            new BirArrayLength { Array = Local(vectorKey, array) },
+            input,
         };
         static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Typed array storage: " + message); }
@@ -162,27 +158,27 @@ static class TypedGenericArrayStorageLowering
             return call;
         }
         var get = (BirArrayGet)source[0];
-        Require(ReferenceEquals(get, LowerOperation(get, refs, new BirTemporaryNames(get), array with { Assembly = "Namesake" })),
+        Require(ReferenceEquals(get, LowerOperation(get, refs, array with { Assembly = "Namesake" })),
             "a same-named CLR declaration acquired the array storage protocol");
-        Require(ReferenceEquals(get, LowerOperation(get, refs, new BirTemporaryNames(get), new TypeNode.Fqn(array.Name))),
+        Require(ReferenceEquals(get, LowerOperation(get, refs, new TypeNode.Fqn(array.Name))),
             "a missing reference scope acquired the array storage protocol");
-        var read = (BirCast)LowerOperation(get, refs, new BirTemporaryNames(get));
+        var read = (BirCast)LowerOperation(get, refs);
         Require(read.Type.Value == element && read.Sty.Value == element && read.E.Value is BirCallStatic
             { Method.Value: "readProjectedArray", Args.Value: [var vector, var position] }
             && ReferenceEquals(vector, get.Array.Value) && ReferenceEquals(position, get.Index.Value), "lost read operands or element cast");
         var store = (BirArraySet)source[1];
-        var write = (BirCallStatic)LowerOperation(store, refs, new BirTemporaryNames(store));
+        var write = (BirCallStatic)LowerOperation(store, refs);
         Require(write.Method.Value == "writeProjectedArray" && write.Args.Value is [var target, var offset, var operand]
             && ReferenceEquals(target, store.Array.Value) && ReferenceEquals(offset, store.Index.Value)
             && ReferenceEquals(operand, store.Value.Value), "lost ordered store operands");
 
         var length = (BirArrayLength)source[2];
-        var lengthCall = Instance((IBirExpression)LowerOperation(length, refs, new BirTemporaryNames(length)),
+        var lengthCall = Instance((IBirExpression)LowerOperation(length, refs),
             "System.Array", "get_Length", "System.Int32", "call");
-        Require(lengthCall.Recv.Value is BirLocal { Name.Value: "array" } && lengthCall.Args.Value.Length == 0,
+        Require(lengthCall.Recv.Value is BirLocal lengthInput && lengthInput.Binding.Value == vectorKey && lengthCall.Args.Value.Length == 0,
             "length lost its exact receiver/empty argument vector");
         var loop = (BirForArray)source[3];
-        var loweredLoop = (BirBlock)LowerOperation(loop, refs, new BirTemporaryNames(loop));
+        var loweredLoop = (BirBlock)LowerOperation(loop, refs);
         Require(loweredLoop.Body.Value is [BirVariable { Type.Value: var receiverType }, BirVariable { Type.Value: var lengthType },
             BirFor { Cmp.Value: "<", Step.Value: 1, From.Value: BirConstant { Value.Value: BirLiteral.IntegerLiteral { Value: 0 } } }]
             && receiverType == array && lengthType == integer, "array loop lost counted receiver/length layout");
@@ -190,39 +186,18 @@ static class TypedGenericArrayStorageLowering
         var loopLength = (BirVariable)loweredLoop.Body.Value[1];
         _ = Instance(loopLength.Init.Value, "System.Array", "get_Length", "System.Int32", "call");
         Require(counted.Label.IsPresent && !counted.Label.HasValue
-            && ((BirLocal)counted.To.Value).Name.Value == loopLength.Name.Value
-            && counted.Body.Value[0] is BirVariable { Name.Value: "element", Type.Value: var itemType,
-                Init.Value: BirCast { Type.Value: var castType } } && itemType == element && castType == element
+            && ((BirLocal)counted.To.Value).Binding.Value == loopLength.Binding.Value
+            && counted.Body.Value[0] is BirVariable { Name.Value: "element", Binding.Value: var itemBinding, Type.Value: var itemType,
+                Init.Value: BirCast { Type.Value: var castType } } && itemBinding == loop.Binding.Value && itemType == element && castType == element
             && ReferenceEquals(counted.Body.Value[1], loop.Body.Value.Single()), "loop lost label, element binding or original body ownership");
         var loopRead = (BirCallStatic)((BirCast)((BirVariable)counted.Body.Value[0]).Init.Value).E.Value;
         Require(loopRead.Method.Value == "readProjectedArray" && loopRead.Args.Value is [BirLocal vectorRead, BirLocal indexRead]
-            && vectorRead.Name.Value == ((BirVariable)loweredLoop.Body.Value[0]).Name.Value && indexRead.Name.Value == counted.Var.Value,
+            && vectorRead.Binding.Value == ((BirVariable)loweredLoop.Body.Value[0]).Binding.Value && indexRead.Binding.Value == counted.Binding.Value,
             "loop element read lost its captured array/index");
-        var labelled = new BirForArray { Array = Local("array", array), Var = "element", Elem = element,
+        var labelled = new BirForArray { Array = Local(vectorKey, array), Var = "element", Elem = element,
             Label = "outer", Body = Array.Empty<IBirStatement>() };
-        Require(((BirFor)((BirBlock)LowerOperation(labelled, refs, new BirTemporaryNames(labelled))).Body.Value[2]).Label.Value == "outer",
+        Require(((BirFor)((BirBlock)LowerOperation(labelled, refs)).Body.Value[2]).Label.Value == "outer",
             "loop label was not retained");
-        var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
-            Name = "later", Params = new[] { new BirParameter { Name = "$arrayStorage$0", Type = array } },
-            Body = new IBirStatement[] { new BirForArray { Var = "$arrayIndex$0" } },
-        } } };
-        var names = new BirTemporaryNames(file);
-        if (names.Next("$arrayStorage$") != "$arrayStorage$1" || names.Next("$arrayIndex$") != "$arrayIndex$1")
-            throw new InvalidOperationException("Typed array names missed a later parameter/loop declaration");
-        names.Reserve(new BirLocal { Name = "$arrayStorage$2" });
-        if (names.Next("$arrayStorage$") != "$arrayStorage$3"
-            || new BirTemporaryNames(new BirFileDeclaration()).Next("$arrayStorage$") != "$arrayStorage$0")
-            throw new InvalidOperationException("Typed array reservation leaked between rewrite/file lifetimes");
-        var lazy = new BirFileDeclaration();
-        var lazyNames = new BirTemporaryNames(lazy);
-        lazy.Fields = new[] { new BirFieldDeclaration { Name = "$arrayValue$0", Type = element } };
-        if (lazyNames.Next("$arrayValue$") != "$arrayValue$1")
-            throw new InvalidOperationException("Typed array names seeded before their first allocation");
-        var structural = new BirVariable { Name = "declared", Type = new TypeNode.Fqn("$arrayStorage$0"),
-            Init = new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn("$arrayStorage$1")),
-                E = new BirLocal { Name = "$arrayStorage$2" } } };
-        if (new BirTemporaryNames(structural).Next("$arrayStorage$") != "$arrayStorage$3")
-            throw new InvalidOperationException("Array allocation names omitted a structured type/name field");
         var callables = new List<BirFunctionDeclaration>();
         BirValueBlock Operand(TypeNode type)
         {
@@ -231,7 +206,7 @@ static class TypedGenericArrayStorageLowering
             callables.Add(callable);
             return new BirValueBlock { Type = type,
                 Stmts = new IBirStatement[] { new BirLocalFunction { Id = callable.Name.Value, Decl = callable } },
-                Result = Local("operand", type) };
+                Result = Local(new BirLocalBinding(), type) };
         }
         var operands = new BirGraphValue[] {
             new BirArrayGet { Array = Operand(array), Index = Operand(integer), Elem = element },
@@ -242,12 +217,12 @@ static class TypedGenericArrayStorageLowering
         };
         var observed = new List<BirFunctionDeclaration>();
         foreach (var operation in operands)
-            LowerOperation(operation, refs, new BirTemporaryNames(operation), array).Visit(node => {
+            LowerOperation(operation, refs, array).Visit(node => {
                 if (node is BirFunctionDeclaration callable) observed.Add(callable);
             });
         if (observed.Count != callables.Count || callables.Any(callable =>
                 observed.Count(actual => ReferenceEquals(actual, callable)) != 1))
             throw new InvalidOperationException("Typed array lowering copied or lost an owning callable operand/body");
-        Console.WriteLine("[typed array operations] self-test OK (exact signatures, names, storage checks, ordered values, owning bodies)");
+        Console.WriteLine("[typed array operations] self-test OK (exact signatures, selected slots, storage checks, ordered values, owning bodies)");
     }
 }

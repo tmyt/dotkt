@@ -37,7 +37,6 @@ static partial class TypedPhysicalValueCoercion
         foreach (var root in roots)
         {
             index.Document = root;
-            index.ArrayNames = new BirTemporaryNames(root);
             RewriteMembers(root.Fields.OrEmpty(), [], root.Methods.OrEmpty(),
                 root.FileClass.HasValue ? new TypeNode.Fqn(root.FileClass.Value) : null, index);
             // Adapters appended by a constructor also have a native result
@@ -117,7 +116,6 @@ static partial class TypedPhysicalValueCoercion
         internal IReadOnlyDictionary<string, string> LocalCarriers;
         internal IReadOnlySet<string> LocalTypes;
         internal BirFileDeclaration Document;
-        internal BirTemporaryNames ArrayNames;
         internal TypedPhysicalDelegateAdapter DelegateAdapters;
 
         internal Index(IReadOnlyList<BirFileDeclaration> roots, Func<IBirExpression> unitValue)
@@ -691,8 +689,7 @@ static partial class TypedPhysicalValueCoercion
         IBirExpression witness = null)
     {
         BirConstant Int(int value) => new() { Type = NativeIndex, Value = new BirLiteral.IntegerLiteral(value) };
-        BirVariable Var(string hint, TypeNode type, IBirExpression value) => new() {
-            Name = index.ArrayNames.Next(hint), Type = type, Init = Field(value) };
+        BirVariable Var(TypeNode type, IBirExpression value) => new() { Type = type, Init = Field(value) };
         BirLocal Read(BirVariable slot) => new() { Binding = slot.Binding, Sty = slot.Type };
         BirCast Register(IBirExpression size) => witness != null ? AllocateWithWitness(witness, target, size, index) :
             Cast(ArrayRuntimeCall("registerProjectedArray", index.NativeVector,
@@ -705,7 +702,7 @@ static partial class TypedPhysicalValueCoercion
         if (allocation is BirNewArray literal)
         {
             var elements = literal.Elems.OrEmpty();
-            var array = Var("$arrayStorage$", target, Register(Int(elements.Length)));
+            var array = Var(target, Register(Int(elements.Length)));
             var statements = new List<IBirStatement> { array };
             for (var i = 0; i < elements.Length; i++) statements.Add(Store(array, Int(i), elements[i]));
             return new BirValueBlock { Type = target, Stmts = statements.ToArray(), Result = Read(array) };
@@ -715,9 +712,9 @@ static partial class TypedPhysicalValueCoercion
         var invoke = init.InvokeRef.Value;
         var fnType = init.FuncType.OrDefault() ?? ExprType(Graph(init.Init.Value), scope, index);
         var parameter = Close(invoke.ParameterTypes.Value.Single(), OwnerArgs(invoke), []);
-        var size = Var("$arraySize$", NativeIndex, init.Size.Value);
-        var fn = Var("$arrayInit$", fnType, init.Init.Value);
-        var storage = Var("$arrayStorage$", target, Register(Read(size)));
+        var size = Var(NativeIndex, init.Size.Value);
+        var fn = Var(fnType, init.Init.Value);
+        var storage = Var(target, Register(Read(size)));
         var loop = new BirFor { From = Int(0), To = Read(size), Cmp = "<", Step = 1 };
         BirLocal Position() => new() { Binding = loop.Binding, Sty = NativeIndex };
         var element = new BirDelegateInvoke { FuncType = fnType, InvokeRef = invoke, Recv = Read(fn),
@@ -730,7 +727,7 @@ static partial class TypedPhysicalValueCoercion
     {
         var flag = new TypeNode.Fqn("System.Boolean");
         var vector = new TypeNode.Array(spread.Elem.Value);
-        var builder = new BirVariable { Name = index.ArrayNames.Next("$spread$"), Type = Object,
+        var builder = new BirVariable { Type = Object,
             Init = Field(ArrayRuntimeCall("newProjectedSpread", Object, [])) };
         BirLocal Local() => new() { Binding = builder.Binding, Sty = Object };
         var statements = new List<IBirStatement> { builder };
@@ -849,20 +846,20 @@ static partial class TypedPhysicalValueCoercion
             {
                 var plain = index.PlainLocalClass(element);
                 IBirExpression ReadAt(IBirExpression vector, IBirExpression position) => plain
-                    ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.ArrayNames, index.References)
+                    ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.References)
                     : TypedGenericArrayStorageLowering.Read(vector, position, element, index.References);
                 switch (node)
                 {
                     case BirArrayGet read: return Graph(ReadAt(array, read.Index.Value));
                     case BirArraySet write: return plain
                         ? TypedGenericArrayStorageLowering.PlainClassAccess(array, write.Index.Value, write.Value.Value,
-                            element, index.ArrayNames, index.References)
+                            element, index.References)
                         : TypedGenericArrayStorageLowering.Store(write, CoerceExpression(write.Value.Value, Object, scope, index), index.References);
-                    case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, index.ArrayNames, ReadAt);
+                    case BirForArray loop: return TypedGenericArrayStorageLowering.Loop(loop, array, index.References, ReadAt);
                 }
             }
             var rewritten = TypedGenericArrayStorageLowering.LowerOperation(node, index.References,
-                index.ArrayNames, ExprType(Graph(array), scope, index));
+                ExprType(Graph(array), scope, index));
             if (!ReferenceEquals(rewritten, node)) return Rewrite(rewritten, scope, index, resultUsed);
         }
         if (node.LocationOperandFacts.OrDefault() is { } positions)
@@ -1088,7 +1085,7 @@ static partial class TypedPhysicalValueCoercion
         var dynamicValue = false;
         BirLocal Retain(IBirExpression value, TypeNode type)
         {
-            var slot = new BirVariable { Name = index.ArrayNames.Next("$nativeOperand$"), Type = type, Init = Field(value) };
+            var slot = new BirVariable { Type = type, Init = Field(value) };
             statements.Add(slot);
             return new BirLocal { Binding = slot.Binding, Sty = type };
         }
@@ -1369,7 +1366,7 @@ static partial class TypedPhysicalValueCoercion
                 return Field(Cast(ArrayRuntimeCall("exposeProjectedArray", index.NativeVector, [index.NativeVector], converted.Value), target));
             // An object- or interface-typed slot can hold the same vector.
             // Inspect it dynamically but retain the value and its declared type.
-            var slot = new BirVariable { Name = index.ArrayNames.Next("$nativeResult$"), Type = target, Init = converted };
+            var slot = new BirVariable { Type = target, Init = converted };
             var local = new BirLocal { Binding = slot.Binding, Sty = target };
             return Field(new BirValueBlock { Type = target, Stmts = new IBirStatement[] { slot, new BirExpressionStatement {
                 Expr = ArrayRuntimeCall("exposeProjectedValue", Void, [Object],

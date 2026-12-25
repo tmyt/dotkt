@@ -51,10 +51,10 @@ sealed class KotlinIteratorValueBinding
         var member = previous ? "dotktPreviousValue" : "dotktNextValue";
         var slot = _references.CompilerRuntimeInstanceSlot("DotKt.Runtime.CompilerServices."
             + (previous ? "KotlinListIteratorValueSlot" : "KotlinIteratorValueSlot"), member, 0);
-        var name = CallEvalLowering.FreshBindingId();
-        BirLocal Local() => new() { Name = name };
         var receiver = read.Recv.HasValue ? read.Recv.Value
             : throw new InvalidOperationException("Iterator value read has no receiver");
+        var captured = new BirVariable { Type = ObjectType, Init = OptionalField<IBirExpression>.Of(receiver) };
+        BirLocal Local() => new() { Binding = captured.Binding };
         // The caller's flow plan still owns nested reads in this exact receiver.
         // Move it into one binding, never clone it into both conditional arms.
         read.Recv = default;
@@ -62,8 +62,7 @@ sealed class KotlinIteratorValueBinding
         direct.Recv = Local();
         direct.Sty = ObjectType;
         return new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = ObjectType,
-                Init = OptionalField<IBirExpression>.Of(receiver) } },
+            Stmts = new IBirStatement[] { captured },
             Result = new BirConditional {
                 Type = ObjectType, Cond = new BirIsInstance { Type = BirGraphValue.CopyType(slot.Owner), E = Local() },
                 Then = slot.Call(Local(), [], [], new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))),

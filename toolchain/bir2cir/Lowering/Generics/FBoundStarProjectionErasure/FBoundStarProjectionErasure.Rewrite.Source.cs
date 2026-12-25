@@ -30,10 +30,9 @@ static partial class FBoundStarProjectionErasure
         var state = new SourceRewriteState(context, componentPredicate);
         foreach (var root in roots)
         {
-            var names = new BirTemporaryNames(root);
             RewriteSource(new BirGraphSlot(() => root, replacement => {
                 if (!ReferenceEquals(replacement, root)) throw new InvalidOperationException("Carrier rewriting replaced a file declaration");
-            }), new(), state, names, typesOnly: false);
+            }), new(), state, typesOnly: false);
         }
         NormalizeSourceFixedPoint(roots, state, cells);
         state.ClearProjectionFacts();
@@ -52,7 +51,7 @@ static partial class FBoundStarProjectionErasure
         foreach (var type in types)
             RewriteSource(new BirGraphSlot(() => type, replacement => {
                 if (!ReferenceEquals(replacement, type)) throw new InvalidOperationException("Late carrier projection replaced a type declaration");
-            }), new(), state, null, typesOnly: true);
+            }), new(), state, typesOnly: true);
     }
 
     static SourceBodyScope SourceChildScope(BirGraphValue node, SourceBodyScope scope, SourceRewriteState state,
@@ -106,8 +105,7 @@ static partial class FBoundStarProjectionErasure
         return result.Count == 0 ? null : result;
     }
 
-    static void RewriteSource(BirGraphSlot slot, SourceBodyScope scope, SourceRewriteState state,
-        BirTemporaryNames names, bool typesOnly)
+    static void RewriteSource(BirGraphSlot slot, SourceBodyScope scope, SourceRewriteState state, bool typesOnly)
     {
         var node = slot.Value;
         if (node is null or IBirExecutablePayload or BirMethodWitness) return;
@@ -150,7 +148,7 @@ static partial class FBoundStarProjectionErasure
             }
             var exactDispatch = PrepareConstructedDispatch(node, state);
             node = BindInheritedStarMemberSource(node, state);
-            if (exactDispatch != null) node = exactDispatch(node, names);
+            if (exactDispatch != null) node = exactDispatch(node);
             if (!projectedRead) node = BindProjectedArrayReadSource(node, state);
             node = BindProjectedArrayGenericCallSource(node, state);
             RewriteSourceVariantArrays(node, writable, writableSemantic, writablePhysical, state);
@@ -162,7 +160,7 @@ static partial class FBoundStarProjectionErasure
         if (earlyOperand)
             // The early operand walk enters the ordinary array-shape frame,
             // while retaining the enclosing declaration/bound scope.
-            RewriteSource(SourceRuntimeOperandSlot(node), childScope with { ArrayShape = false }, state, names, typesOnly: false);
+            RewriteSource(SourceRuntimeOperandSlot(node), childScope with { ArrayShape = false }, state, typesOnly: false);
         if (!typesOnly) RewriteSourceRuntimeClassifier(node, scope.ThisType, state);
         var positions = new Dictionary<string, int>(StringComparer.Ordinal);
         node.RewriteOwnFieldsInPlace((field, _, type) => {
@@ -258,7 +256,7 @@ static partial class FBoundStarProjectionErasure
                 if (state.Demand.Preparation.Bindings.TryGetCapturedSource(node, out var binding))
                     next = next with { ParameterOwner = binding, ParameterIndex = index };
             }
-            RewriteSource(child, next, state, names, typesOnly);
+            RewriteSource(child, next, state, typesOnly);
         });
         if (typesOnly) return;
         node = BindProjectedArrayReadSource(node, state);
@@ -274,8 +272,8 @@ static partial class FBoundStarProjectionErasure
                 type => StripSourceNullability(type) is TypeNode.Fqn named && (named.DeclarationAssembly == null
                     && state.Definition(named.Name) is { } definition
                         ? definition.Kind.OrDefault() == "interface" : state.References.IsInterfaceType(named)),
-                state.Projection.RequiresOpaqueVariantAlias, names, state.ComponentPredicate);
-        node = TypedGenericArrayStorageLowering.LowerOperation(node, state.References, names);
+                state.Projection.RequiresOpaqueVariantAlias, state.ComponentPredicate);
+        node = TypedGenericArrayStorageLowering.LowerOperation(node, state.References);
         if (node is BirNewArray or BirNewArrayInit or BirNewArraySized or BirSpreadConcat &&
             SourceArrayElement(node) is TypeNode.Tv variable &&
             (variable.Scope == "method" ? childScope.MethodFrame : childScope.OwnerFrame)?.Frame is { } frame &&

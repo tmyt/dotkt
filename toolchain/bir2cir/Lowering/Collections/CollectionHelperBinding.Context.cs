@@ -8,11 +8,11 @@ using DotKt.Cir;
 
 static partial class CollectionHelperBinding
 {
-    // A local hides all facts of the previous binding, not just its type.
+    // Representation facts belong to the selected source declaration.
     internal sealed record CollectionSourceContext
     {
         readonly record struct LocalFact(TypeNode Type, bool Projected = false, TypeNode.Fqn View = null);
-        ImmutableDictionary<string, LocalFact> Locals { get; set; } = ImmutableDictionary.Create<string, LocalFact>(StringComparer.Ordinal);
+        ImmutableDictionary<BirLocalBinding, LocalFact> Locals { get; set; } = ImmutableDictionary<BirLocalBinding, LocalFact>.Empty;
         internal Dictionary<string, List<TypeNode>> Constraints { get; init; } = new(StringComparer.Ordinal);
         internal NullableRepresentationFrame OwnerFrame;
         internal NullableRepresentationFrame MethodFrame;
@@ -20,13 +20,13 @@ static partial class CollectionHelperBinding
         internal CollectionSourceContext(Func<string, SourceModuleIndex.Declaration?> selectedDeclaration = null)
             => this.selectedDeclaration = selectedDeclaration;
 
-        internal TypeNode LocalType(string name) => name == null ? null : Locals.GetValueOrDefault(name).Type;
-        internal bool IsProjected(string name) => Locals.GetValueOrDefault(name).Projected;
-        internal TypeNode.Fqn ClosedView(string name) => Locals.GetValueOrDefault(name).View;
+        internal TypeNode LocalType(BirLocalBinding binding) => binding == null ? null : Locals.GetValueOrDefault(binding).Type;
+        internal bool IsProjected(BirLocalBinding binding) => binding != null && Locals.GetValueOrDefault(binding).Projected;
+        internal TypeNode.Fqn ClosedView(BirLocalBinding binding) => binding == null ? null : Locals.GetValueOrDefault(binding).View;
 
         internal TypeNode.Fqn PreferredView(IBirExpression receiver, TypeNode.Fqn owner, ReferenceMetadataIndex refs)
-            => receiver is BirLocal { Name.HasValue: true } local
-                && ClosedView(local.Name.Value) is { } view && refs.SameNominalTypeDefinition(owner, view) ? view : null;
+            => receiver is BirLocal { Binding.HasValue: true } local
+                && ClosedView(local.Binding.Value) is { } view && refs.SameNominalTypeDefinition(owner, view) ? view : null;
 
         // The receiver determines the representation (e.g. MutableList); the
         // selected declaration, possibly inherited from List, owns the operation.
@@ -102,7 +102,7 @@ static partial class CollectionHelperBinding
             var frame = ExtendFrame(node);
             Locals = SourceGraphRewrite.VisitChildren(node, Locals, (slot, scope) => {
                 var current = frame with { Locals = scope };
-                if (slot.Value is BirVariable { Name.HasValue: true } variable)
+                if (slot.Value is BirVariable { Binding.HasValue: true } variable)
                 {
                     // Read the authored initializer before rewriting consumes its markers.
                     // Only the following statement sees the resulting declaration.
@@ -112,7 +112,7 @@ static partial class CollectionHelperBinding
                         MemberCallSubstitution.CollectionVariableType(variable.Type.OrDefault()),
                         ProducesProjectedCollection(variable.Init.OrDefault() as BirGraphValue), view);
                     visit(slot, current);
-                    return current.Locals.SetItem(variable.Name.Value, fact);
+                    return current.Locals.SetItem(variable.Binding.Value, fact);
                 }
                 visit(slot, current);
                 return current.Locals;
@@ -151,7 +151,7 @@ static partial class CollectionHelperBinding
                 BirArrayGet value => value.Elem.OrDefault(), BirCast value => value.Type.OrDefault(), _ => null,
             };
             return MemberCallSubstitution.CollectionReceiverType(node.Tag, stamp,
-                expression is BirLocal local ? LocalType(local.Name.OrDefault()) : null, fallback, allowExprShapes);
+                expression is BirLocal local ? LocalType(local.Binding.OrDefault()) : null, fallback, allowExprShapes);
         }
     }
 }

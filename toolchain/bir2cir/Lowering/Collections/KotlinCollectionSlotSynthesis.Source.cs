@@ -198,11 +198,11 @@ static partial class KotlinCollectionSlotSynthesis
                 : BirGraphValue.CopyType(slotType));
             callSignature.Add(BirGraphValue.CopyType(physical));
             callArguments.Add(carrier switch {
-                ParameterCarrier.Exact => SourceLocal(name),
+                ParameterCarrier.Exact => SourceLocal(parameter),
                 ParameterCarrier.ErasedValue or ParameterCarrier.ErasedInput or ParameterCarrier.MapRemapping
-                    => new BirCast { Type = BirGraphValue.CopyType(physical), E = SourceLocal(name),
+                    => new BirCast { Type = BirGraphValue.CopyType(physical), E = SourceLocal(parameter),
                         _exactBridgeCast = true, _physicalDeclarationSignature = true },
-                ParameterCarrier.ErasedCollection => SourceCollectionArgument(slot, parameters[index], physical, name),
+                ParameterCarrier.ErasedCollection => SourceCollectionArgument(slot, parameters[index], physical, parameter),
                 _ => throw new InvalidOperationException($"bir2cir: unknown collection slot carrier {carrier}"),
             });
         }
@@ -234,8 +234,8 @@ static partial class KotlinCollectionSlotSynthesis
         for (var index = declared.Length - 1; index >= 0; index--)
             if (slot.Parameters[index] == ParameterCarrier.ErasedValue)
                 forwarded = new BirConditional { Type = BirGraphValue.CopyType(slotReturn),
-                    Cond = SourceErasedValueCompatible(QueryGuard(index), "p" + index, refs),
-                    Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot)) };
+                    Cond = SourceErasedValueCompatible(QueryGuard(index), bridgeParameters[index], refs),
+                    Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot, bridgeParameters)) };
         var bridge = new BirFunctionDeclaration { Name = slot.Bridge, Static = false, Override = false, Virtual = true,
             Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
             Ret = BirGraphValue.CopyType(slotReturn), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(forwarded) } },
@@ -249,13 +249,13 @@ static partial class KotlinCollectionSlotSynthesis
         return (MaterializedExecutable.NormalizeSource(bridge), contract);
     }
 
-    static BirLocal SourceLocal(string name) => new() { Name = name };
+    static BirLocal SourceLocal(BirParameter parameter) => new() { Binding = parameter.Binding };
     static BirConstant SourceBool(bool value) => new() { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(value) };
     static BirConstant SourceNull() => new() { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), Value = new BirLiteral.NullLiteral() };
 
-    static BirConditional SourceErasedValueCompatible(TypeNode declared, string name, ReferenceMetadataIndex refs) => new() {
-        Type = new TypeNode.Fqn("kotlin.Boolean"), Cond = new BirBinaryOperation { Op = "===", Lhs = SourceLocal(name), Rhs = SourceNull() },
-        Then = OptionalField<IBirExpression>.Of(SourceNullFits(declared, refs)), Else = new BirIsInstance { Type = BirGraphValue.CopyType(declared), E = SourceLocal(name) },
+    static BirConditional SourceErasedValueCompatible(TypeNode declared, BirParameter parameter, ReferenceMetadataIndex refs) => new() {
+        Type = new TypeNode.Fqn("kotlin.Boolean"), Cond = new BirBinaryOperation { Op = "===", Lhs = SourceLocal(parameter), Rhs = SourceNull() },
+        Then = OptionalField<IBirExpression>.Of(SourceNullFits(declared, refs)), Else = new BirIsInstance { Type = BirGraphValue.CopyType(declared), E = SourceLocal(parameter) },
     };
 
     static IBirExpression SourceNullFits(TypeNode declared, ReferenceMetadataIndex refs) => declared switch {
@@ -266,17 +266,17 @@ static partial class KotlinCollectionSlotSynthesis
         _ => SourceBool(false),
     };
 
-    static IBirExpression SourceErasedQueryMiss(Slot slot) => slot.SlotMember switch {
+    static IBirExpression SourceErasedQueryMiss(Slot slot, IReadOnlyList<BirParameter> parameters) => slot.SlotMember switch {
         "dotktContains" or "dotktMapContainsKey" or "dotktMapContainsValue" or "dotktMapRemoveEntry" or "dotktMapReplaceEntry" => SourceBool(false),
         "dotktMapGet" or "dotktMapRemove" or "dotktMapReplace" => SourceNull(),
-        "dotktMapGetOrDefault" => SourceLocal("p1"),
+        "dotktMapGetOrDefault" => SourceLocal(parameters[1]),
         "dotktIndexOf" or "dotktLastIndexOf" => new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(-1) },
         _ => throw new InvalidOperationException($"bir2cir: erased-value slot '{slot.SlotInterface}.{slot.SlotMember}' has no query-miss value"),
     };
 
-    static BirLocal SourceCollectionArgument(Slot slot, SelectedParameterHeader parameter, TypeNode declared, string name)
+    static BirLocal SourceCollectionArgument(Slot slot, SelectedParameterHeader parameter, TypeNode declared, BirParameter input)
     {
         ValidateCollectionArgument(slot, parameter.KotlinType.OrDefault() ?? parameter.NullableGeneric.OrDefault() ?? parameter.Type.OrDefault(), declared);
-        return SourceLocal(name);
+        return SourceLocal(input);
     }
 }

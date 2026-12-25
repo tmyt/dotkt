@@ -13,21 +13,21 @@ static partial class ArrayConstructionLowering
         var intArray = new TypeNode.Array(integer);
         var textArray = new TypeNode.Array(text);
         var matrixType = new TypeNode.Oblivious(new TypeNode.Array(intArray));
-        var sourceRead = Get("row");
-        var bodyRead = Get("row");
-        var afterRead = Get("row");
+        var row = new BirParameter { Name = "row", Type = textArray };
+        var matrix = new BirParameter { Name = "matrix", Type = matrixType };
+        var sourceRead = Get(row.Binding);
+        var afterRead = Get(row.Binding);
         // The source expression reads the outer row. The loop's row shadows it
         // only in the body; the original array type is known before rewriting.
         var array = new BirValueBlock {
             Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = sourceRead } },
-            Result = new BirLocal { Name = "matrix" },
+            Result = new BirLocal { Binding = matrix.Binding },
         };
+        var loop = new BirForArray { Var = "row", Array = array };
+        var bodyRead = Get(loop.Binding);
         var loopBody = new IBirStatement[] { new BirExpressionStatement { Expr = bodyRead } };
-        var loop = new BirForArray { Var = "row", Array = array, Body = loopBody };
-        var file = File(new[] {
-            new BirParameter { Name = "row", Type = textArray },
-            new BirParameter { Name = "matrix", Type = matrixType },
-        }, loop, new BirExpressionStatement { Expr = afterRead });
+        loop.Body = loopBody;
+        var file = File(new[] { row, matrix }, loop, new BirExpressionStatement { Expr = afterRead });
         var method = file.Methods.Value[0];
         var methods = file.Methods.Value;
         var statements = method.Body.Value;
@@ -42,26 +42,27 @@ static partial class ArrayConstructionLowering
 
         // Lexical statement declarations apply to following siblings, not to a
         // different region or the outer function's next statement.
-        var localWrite = new BirArraySet { Array = new BirLocal { Name = "row" }, Index = Number(0), Value = Number(7) };
-        var scopedRead = Get("row");
-        var outsideRead = Get("row");
+        var outer = new BirParameter { Name = "row", Type = textArray };
         var local = new BirVariable { Name = "row", Type = new TypeNode.Fqn("kotlin.IntArray"),
             Init = new BirNew { Type = new TypeNode.Fqn("kotlin.IntArray"), Args = new IBirExpression[] { Number(2) },
                 ArgTypes = new TypeNode[] { integer } } };
+        var localWrite = new BirArraySet { Array = new BirLocal { Binding = local.Binding }, Index = Number(0), Value = Number(7) };
+        var scopedRead = Get(local.Binding);
+        var outsideRead = Get(outer.Binding);
         var localBlock = new BirBlock { Body = new IBirStatement[] {
             local, new BirExpressionStatement { Expr = localWrite }, new BirExpressionStatement { Expr = scopedRead },
         } };
-        Apply(File(new[] { new BirParameter { Name = "row", Type = textArray } },
+        Apply(File(new[] { outer },
             localBlock, new BirExpressionStatement { Expr = outsideRead }));
         if (local.Init.Value is not BirNewArraySized { Elem.Value: TypeNode.Fqn { Name: "kotlin.Int" } }
             || localWrite.Elem.Value is not TypeNode.Fqn { Name: "kotlin.Int" }
             || scopedRead.Elem.Value is not TypeNode.Fqn { Name: "kotlin.Int" }
             || outsideRead.Elem.Value is not TypeNode.Fqn { Name: "kotlin.String" })
             throw new InvalidOperationException("Array declaration scope leaked or lost an indexed write's element");
-        var resultRead = Get("items");
+        var items = new BirVariable { Name = "items", Type = intArray, Init = new BirNewArraySized { Elem = integer, Size = Number(1) } };
+        var resultRead = Get(items.Binding);
         var valueBlock = new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirVariable { Name = "items", Type = intArray,
-                Init = new BirNewArraySized { Elem = integer, Size = Number(1) } } },
+            Stmts = new IBirStatement[] { items },
             Result = resultRead,
         };
         Apply(File(Array.Empty<BirParameter>(), new BirExpressionStatement { Expr = valueBlock }));
@@ -75,21 +76,22 @@ static partial class ArrayConstructionLowering
         var size = new BirCallStatic {
             Target = BirStaticTarget.Lowered(OptionalField<TypeNode>.Null),
             Method = "size", Args = Array.Empty<IBirExpression>() };
-        var initializer = new BirLocal { Name = "initializer", Sty = wider };
+        var initParameter = new BirParameter { Name = "initializer", Type = wider };
+        var untyped = new BirParameter { Name = "untyped", Type = declared };
+        var initializer = new BirLocal { Binding = initParameter.Binding, Sty = wider };
         var construction = new BirExpressionStatement { Expr = new BirNew {
             Type = new TypeNode.Fqn("kotlin.IntArray"), Args = new IBirExpression[] { size, initializer },
             ArgTypes = new TypeNode[] { integer, declared },
         } };
-        var existing = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = initializer,
+        var existing = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = initializer with { },
             FuncType = OptionalField<TypeNode>.Null };
-        var nullFact = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = new BirLocal { Name = "untyped" },
+        var nullFact = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = new BirLocal { Binding = untyped.Binding },
             FuncType = OptionalField<TypeNode>.Null };
-        var absentFact = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = new BirLocal { Name = "untyped" } };
+        var absentFact = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = new BirLocal { Binding = untyped.Binding } };
         var initializerFunctionType = new BirNewDelegate { FuncType = declared,
             CalleeOwner = new TypeNode.Fqn("InitializerTargets"), Method = "initialize", Sig = new TypeNode[] { integer } };
         var fromFunctionFact = new BirNewArrayInit { Elem = integer, Size = Number(1), Init = initializerFunctionType };
-        Apply(File(new[] { new BirParameter { Name = "initializer", Type = wider },
-                new BirParameter { Name = "untyped", Type = declared } },
+        Apply(File(new[] { initParameter, untyped },
             construction, new BirExpressionStatement { Expr = existing },
             new BirExpressionStatement { Expr = nullFact }, new BirExpressionStatement { Expr = absentFact },
             new BirExpressionStatement { Expr = fromFunctionFact }));
@@ -110,21 +112,21 @@ static partial class ArrayConstructionLowering
             if (!ReferenceEquals(use.Expr.Value, call) || ArrayElementOf(foreign) != null
                 || NodeType.ElementOf(foreign, BirTypeLowering.PrimitiveArrayElement) != null
                 || MemberCallSubstitution.TransformStorageField(new BirFieldGet { Name = "storage",
-                    OwnerType = foreign with { Name = "kotlin.UIntArray" }, Recv = new BirLocal { Name = "x" } }) != null)
+                    OwnerType = foreign with { Name = "kotlin.UIntArray" }, Recv = new BirLocal { Binding = new BirLocalBinding() } }) != null)
                 throw new InvalidOperationException("An external namesake was consumed as an array recipe");
         }
         var wrapped = new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"),
-            Args = new IBirExpression[] { new BirLocal { Name = "storage", Sty = backing } },
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = backing } },
             ArgTypes = new TypeNode[] { backing } };
         var wrapStatement = new BirExpressionStatement { Expr = wrapped };
         var sized = new BirExpressionStatement { Expr = new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"),
             Args = new IBirExpression[] { Number(3) }, ArgTypes = new TypeNode[] { integer } } };
-        var nullableRead = Get("platformArray");
         var nullableElement = new TypeNode.Nullable(text);
-        var preserved = Get("platformArray");
+        var platformArray = new BirParameter { Name = "platformArray", Type = new TypeNode.Oblivious(new TypeNode.Nullable(new TypeNode.Array(nullableElement))) };
+        var nullableRead = Get(platformArray.Binding);
+        var preserved = Get(platformArray.Binding);
         preserved.Elem = nullableElement;
-        Apply(File(new[] { new BirParameter { Name = "platformArray",
-                Type = new TypeNode.Oblivious(new TypeNode.Nullable(new TypeNode.Array(nullableElement))) } },
+        Apply(File(new[] { platformArray },
             wrapStatement, sized, new BirExpressionStatement { Expr = nullableRead }, new BirExpressionStatement { Expr = preserved }));
         if (!ReferenceEquals(wrapStatement.Expr.Value, wrapped)
             || sized.Expr.Value is not BirNewArraySized { Elem.Value: TypeNode.Fqn { Name: "kotlin.UInt" } }
@@ -135,7 +137,7 @@ static partial class ArrayConstructionLowering
         Console.WriteLine("[typed array construction] self-test OK (loop timing, lexical slots, initializer authority, ownership and presence)");
     }
 
-    static BirArrayGet Get(string name) => new() { Array = new BirLocal { Name = name }, Index = Number(0) };
+    static BirArrayGet Get(OptionalField<BirLocalBinding> binding) => new() { Array = new BirLocal { Binding = binding }, Index = Number(0) };
     static BirConstant Number(long value) => new() { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(value) };
     static BirFileDeclaration File(BirParameter[] parameters, params IBirStatement[] body) => new() {
         FileClass = "ArrayConstructionProbe", Methods = new[] { new BirFunctionDeclaration {

@@ -9,7 +9,6 @@ using DotKt.Cir;
 // declared slot types, not a reconstructed static type.
 static class RangeMembershipLowering
 {
-    static int _counter;
     static readonly HashSet<string> RangeOwners = new(System.StringComparer.Ordinal)
     { "kotlin.ranges.IntRange", "kotlin.ranges.LongRange", "kotlin.ranges.CharRange" };
     public static BirFileDeclaration Apply(BirFileDeclaration root, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibMember,
@@ -29,11 +28,10 @@ static class RangeMembershipLowering
             || ExtractBounds(call.Recv.OrDefault(), selectsStdlibMember) is not { } bounds)
             return node;
         var statements = new List<IBirStatement>();
-        var site = System.Threading.Interlocked.Increment(ref _counter);
-        var lo = Bind(bounds.Lo, bounds.LoType, "lo", site, statements);
-        var hi = Bind(bounds.Hi, bounds.HiType, "hi", site, statements);
+        var lo = Bind(bounds.Lo, bounds.LoType, statements);
+        var hi = Bind(bounds.Hi, bounds.HiType, statements);
         var subjectType = call.Sig.OrDefault() is { Length: > 0 } signature ? signature[0] : null;
-        var subject = Bind(args[0], subjectType, "in", site, statements);
+        var subject = Bind(args[0], subjectType, statements);
         // Incomplete current source remains with its validation/resolution owner.
         if (lo == null || hi == null || subject == null) return node;
         var core = new BirConditional {
@@ -48,16 +46,14 @@ static class RangeMembershipLowering
         };
     }
 
-    static IBirExpression Bind(IBirExpression value, TypeNode slotType, string role, int site,
-        List<IBirStatement> statements)
+    static IBirExpression Bind(IBirExpression value, TypeNode slotType, List<IBirStatement> statements)
     {
         if (ValueStability.IsReReadable(((BirGraphNode)value).Tag,
             value is BirEnumValue { Underlying.HasValue: true, PhysicalValue.HasValue: true })) return value;
         if (slotType == null) return null;
-        var name = "__range" + role + "$" + site;
-        statements.Add(new BirVariable { Name = name, Type = OptionalField<TypeNode>.Of(slotType),
-            Init = OptionalField<IBirExpression>.Of(value) });
-        return new BirLocal { Name = name };
+        var local = new BirVariable { Type = slotType, Init = OptionalField<IBirExpression>.Of(value) };
+        statements.Add(local);
+        return new BirLocal { Binding = local.Binding };
     }
 
     readonly record struct Bounds(IBirExpression Lo, IBirExpression Hi, TypeNode LoType, TypeNode HiType, string Comparison);

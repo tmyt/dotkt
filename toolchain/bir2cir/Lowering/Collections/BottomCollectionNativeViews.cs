@@ -30,7 +30,8 @@ static partial class BottomCollectionNativeViews
     static readonly TypeNode Int = new TypeNode.Fqn("System.Int32");
     static readonly TypeNode Bool = new TypeNode.Fqn("System.Boolean");
     static TypeNode.Fqn Face(string name, TypeNode element = null) => new(name, element == null ? null : [element]);
-    static CirLocal Read(string name) => new() { Name = name };
+    static CirLocal Input() => new() { Operand = new CirStorageOperand { Kind = CirStorageKind.Argument, Index = 0 } };
+    static CirLocal SavedSource() => new() { Operand = new CirStorageOperand { Kind = CirStorageKind.Local, Index = 0 } };
     static CirCast Cast(TypeNode type, ICirExpression value) => new() { Type = type, E = value };
     static CirReturn Return(ICirExpression value) => new() { Value = OptionalField<ICirExpression>.Of(value) };
     static CirIf When(ICirExpression condition, params ICirStatement[] statements) => new() {
@@ -176,7 +177,7 @@ static partial class BottomCollectionNativeViews
             Fields = new[] { field },
             Ctors = new[] { new CirConstructor { Vis = "public", Params = [Parameter("source", field.Type)], BaseArgs = Array.Empty<ICirExpression>(), BaseCtorRef = baseCtor,
                 Body = [new CirFieldStore { OwnerType = Face(name, tv), Name = field.Name, LocalFieldDefinitionSlot = field.LocalFieldDefinitionSlot,
-                    Recv = new CirThis(), Value = Read("source") }] } },
+                    Recv = new CirThis(), Value = Input() }] } },
             Methods = methods,
         };
         CirFieldRead Field(string owner, CirField field) => new() {
@@ -205,7 +206,7 @@ static partial class BottomCollectionNativeViews
                 Method("rawEnumerator", Face(RawEnumerator), [], [Return(IteratorView())], Face(RawEnumerable), "GetEnumerator"),
             };
             if (list) methods.Add(Method("get_Item", tv, [Parameter("index", Int)], [Return(Cast(tv,
-                Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), (Int, Read("index")))))], Face(List, tv)));
+                Call(Face(List, Obj), "get_Item", Obj, Cast(Face(List, Obj), Source()), (Int, Input()))))], Face(List, tv)));
             types.Add(Carrier(owner, viewField, [Face(Capability), Face(list ? List : Collection, tv), Face(Enumerable, tv), Face(RawEnumerable)], methods.ToArray()));
 
             // A nullable value is never object, so these two closed faces
@@ -233,9 +234,9 @@ static partial class BottomCollectionNativeViews
             if (list)
             {
                 storageMethods.Add(Method("get_Item", Obj, [Parameter("index", Int)], [Return(Call(Face(List, Obj), "get_Item", Obj,
-                    Cast(Face(List, Obj), StoredSource()), (Int, Read("index"))))], Face(List, Obj)));
+                    Cast(Face(List, Obj), StoredSource()), (Int, Input())))], Face(List, Obj)));
                 storageMethods.Add(Method("nativeItem", nullable, [Parameter("index", Int)], [Return(Cast(nullable, Call(Face(List, Obj), "get_Item", Obj,
-                    Cast(Face(List, Obj), StoredSource()), (Int, Read("index")))))], Face(List, nullable), "get_Item"));
+                    Cast(Face(List, Obj), StoredSource()), (Int, Input()))))], Face(List, nullable), "get_Item"));
             }
             types.Add(Carrier(storage, storageField, [Face(Capability), Face(list ? List : Collection, Obj), Face(Enumerable, Obj),
                 Face(list ? List : Collection, nullable), Face(Enumerable, nullable), Face(RawEnumerable)], storageMethods.ToArray()) with {
@@ -255,8 +256,8 @@ static partial class BottomCollectionNativeViews
         ]));
 
         var recovery = PublishExport(Method("Source", Obj, [Parameter("value", Obj)], [
-                When(new CirIsInstance { Type = Face(Capability), E = Read("value") }, Return(SourceCall(Read("value")))),
-                Return(Read("value")),
+                When(new CirIsInstance { Type = Face(Capability), E = Input() }, Return(SourceCall(Input()))),
+                Return(Input()),
             ]));
         CirCallStatic Recover(ICirExpression value) => new() {
             Owner = Face(Runtime), Method = recovery.Name, Ret = recovery.Ret, Sig = new[] { Obj }, Args = [value],
@@ -275,16 +276,16 @@ static partial class BottomCollectionNativeViews
                 exports.Add(Method(safe ? "Try" + helper : helper, target, [Parameter("value", Obj)], [
                     // Preserve compatible native objects verbatim, including a view
                     // already transported through object or another native module.
-                    When(new CirIsInstance { Type = target, E = Read("value") }, Return(Cast(target, Read("value")))),
-                    new CirVariable { Name = "source", Type = Obj, Init = OptionalField<ICirExpression>.Of(Recover(Read("value"))) },
+                    When(new CirIsInstance { Type = target, E = Input() }, Return(Cast(target, Input()))),
+                    new CirVariable { Slot = 0, Type = Obj, Init = OptionalField<ICirExpression>.Of(Recover(Input())) },
                     // A CLR marker inherited from a readonly base cannot revoke
                     // a derived declaration's actual mutable source contract.
-                    When(new CirIsInstance { Type = Face(KotlinCollectionIdentitySynthesis.MutableIterableIdentity), E = Read("source") },
-                        Return(safe ? new CirDefault { Type = target } : Cast(target, Read("value")))),
-                    When(new CirIsInstance { Type = Face(marker), E = Read("source") }, Return(new CirNew {
-                        Type = Face(adapter, mtv), Args = [Read("source")], ArgTypes = new[] { Obj }, LocalCtorIndex = 0,
+                    When(new CirIsInstance { Type = Face(KotlinCollectionIdentitySynthesis.MutableIterableIdentity), E = SavedSource() },
+                        Return(safe ? new CirDefault { Type = target } : Cast(target, Input()))),
+                    When(new CirIsInstance { Type = Face(marker), E = SavedSource() }, Return(new CirNew {
+                        Type = Face(adapter, mtv), Args = [SavedSource()], ArgTypes = new[] { Obj }, LocalCtorIndex = 0,
                     })),
-                    Return(safe ? new CirDefault { Type = target } : Cast(target, Read("value"))),
+                    Return(safe ? new CirDefault { Type = target } : Cast(target, Input())),
                 ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T" } } });
             }
             var sourceTarget = Face(faceName, Obj);
@@ -292,18 +293,18 @@ static partial class BottomCollectionNativeViews
             var nullableTarget = Face(faceName, Face("System.Nullable`1", mtv));
             foreach (var sourceSafe in new[] { false, true })
             exports.Add(Method((sourceSafe ? "TrySource" : "Source") + helper, sourceTarget, [Parameter("value", Obj)], [
-                When(new CirIsInstance { Type = nullableTarget, E = Read("value") },
-                    When(new CirIsInstance { Type = sourceTarget, E = Read("value") }, Return(Cast(sourceTarget, Read("value"))))),
-                new CirVariable { Name = "source", Type = Obj, Init = Recover(Read("value")) },
-                When(new CirIsInstance { Type = Face(KotlinCollectionIdentitySynthesis.MutableIterableIdentity), E = Read("source") },
-                    Return(sourceSafe ? new CirIsInstanceReference { Type = sourceTarget, E = Read("value") } : Cast(sourceTarget, Read("value")))),
-                When(new CirIsInstance { Type = Face(marker), E = Read("source") }, Return(new CirNew {
-                    Type = storageType, Args = [Read("source")], ArgTypes = new TypeNode[] { Obj }, LocalCtorIndex = 0,
+                When(new CirIsInstance { Type = nullableTarget, E = Input() },
+                    When(new CirIsInstance { Type = sourceTarget, E = Input() }, Return(Cast(sourceTarget, Input())))),
+                new CirVariable { Slot = 0, Type = Obj, Init = Recover(Input()) },
+                When(new CirIsInstance { Type = Face(KotlinCollectionIdentitySynthesis.MutableIterableIdentity), E = SavedSource() },
+                    Return(sourceSafe ? new CirIsInstanceReference { Type = sourceTarget, E = Input() } : Cast(sourceTarget, Input()))),
+                When(new CirIsInstance { Type = Face(marker), E = SavedSource() }, Return(new CirNew {
+                    Type = storageType, Args = [SavedSource()], ArgTypes = new TypeNode[] { Obj }, LocalCtorIndex = 0,
                 })),
                 // Preserve canonical Kotlin source casts and their identity.
                 // This is not proof of an exact native face: a later actual
                 // CLR export still goes through AsX<Nullable<T>> above.
-                Return(sourceSafe ? new CirIsInstanceReference { Type = sourceTarget, E = Read("value") } : Cast(sourceTarget, Read("value"))),
+                Return(sourceSafe ? new CirIsInstanceReference { Type = sourceTarget, E = Input() } : Cast(sourceTarget, Input())),
             ]) with { TypeParams = new[] { new CirTypeParameter { Name = "T", SpecialConstraints = new[] { "struct", "new" },
                 Constraints = new TypeNode[] { Face("System.ValueType") } } } });
         }

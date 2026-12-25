@@ -82,11 +82,11 @@ static partial class ExactMutableViewDispatch
         // The native view closes the CLR getter, not the whole expression.
         // A Kotlin getter may return a value carried by a different storage type.
         var result = operation.HasIndex ? call.Ret.Value : operation == ProjectedCollectionSlot.Empty ? Bool : integer;
-        var index = operation.HasIndex ? CallEvalLowering.FreshBindingId() : null;
+        var index = operation.HasIndex ? new BirVariable { Type = integer, Init = OptionalField<IBirExpression>.Of(arguments[3]) } : null;
         var block = Wrap(refs, arguments[0], view, family, result,
             local => {
                 var native = ClrMemberResolution.ExactInstanceCall(null, refs, method, declaration, local,
-                    index == null ? Array.Empty<IBirExpression>() : new IBirExpression[] { CheckedIndex(local, new BirLocal { Name = index }) });
+                    index == null ? Array.Empty<IBirExpression>() : new IBirExpression[] { CheckedIndex(local, new BirLocal { Binding = index.Binding }) });
                 return operation == ProjectedCollectionSlot.Empty
                     ? new BirBinaryOperation { Op = "==", Lhs = native,
                         Rhs = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) } }
@@ -94,14 +94,13 @@ static partial class ExactMutableViewDispatch
             },
             local => {
                 call.Args = index == null ? new IBirExpression[] { local, arguments[1], arguments[2] }
-                    : new IBirExpression[] { local, arguments[1], arguments[2], new BirLocal { Name = index } };
+                    : new IBirExpression[] { local, arguments[1], arguments[2], new BirLocal { Binding = index.Binding } };
                 return call;
             }, operation.AuthoredSlot == null ? null : refs.CompilerRuntimePhysicalDeclaration(operation.AuthoredSlot));
         // Wrap captures the receiver first. Evaluate the index once before
         // testing eligibility, including when the fallback is selected.
         if (index != null)
-            block.Stmts = block.Stmts.Value.Append(new BirVariable { Name = index,
-                Type = integer, Init = OptionalField<IBirExpression>.Of(arguments[3]) }).ToArray();
+            block.Stmts = block.Stmts.Value.Append(index).ToArray();
         rewritten = block;
         return true;
     }
@@ -152,10 +151,9 @@ static partial class ExactMutableViewDispatch
         for (var index = 0; index < arguments.Length; index++)
         {
             if (index == 1) continue; // immutable compiler-owned closed classRef.
-            var name = CallEvalLowering.FreshBindingId();
-            statements.Add(new BirVariable { Name = name, Type = HelperSlot(call.Sig.Value[index]),
-                Init = E(arguments[index]) });
-            captured[index] = new BirLocal { Name = name };
+            var variable = new BirVariable { Type = HelperSlot(call.Sig.Value[index]), Init = E(arguments[index]) };
+            statements.Add(variable);
+            captured[index] = new BirLocal { Binding = variable.Binding };
         }
         IBirExpression[] NativeArguments() => operation == ProjectedCollectionSlot.Insert
             ? [CheckedIndex(captured[0], CloneRead(captured[2]), insertion: true), CloneRead(captured[3])]
@@ -183,15 +181,15 @@ static partial class ExactMutableViewDispatch
                             Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(native) } } },
                     } } }, Result = E(ClrMemberResolution.RequestUnitSingleton()) };
                 }
-                var old = CallEvalLowering.FreshBindingId();
                 var isAppend = operation == ProjectedCollectionSlot.Append;
+                var old = new BirVariable { Type = isAppend ? indexType : new TypeNode.Nullable(Any),
+                    Init = E(Query(CloneRead(receiver))) };
                 return new BirValueBlock { Stmts = new IBirStatement[] {
-                    new BirVariable { Name = old, Type = isAppend ? indexType : new TypeNode.Nullable(Any),
-                        Init = E(Query(CloneRead(receiver))) },
+                    old,
                     new BirExpressionStatement { Expr = E(native) },
                 }, Result = E(isAppend
-                    ? new BirBinaryOperation { Op = "!=", Lhs = E(Query(CloneRead(receiver))), Rhs = E(new BirLocal { Name = old }) }
-                    : new BirLocal { Name = old }) };
+                    ? new BirBinaryOperation { Op = "!=", Lhs = E(Query(CloneRead(receiver))), Rhs = E(new BirLocal { Binding = old.Binding }) }
+                    : new BirLocal { Binding = old.Binding }) };
             }, receiver => {
                 var fallback = captured.Select(CloneRead).ToArray();
                 fallback[0] = receiver;

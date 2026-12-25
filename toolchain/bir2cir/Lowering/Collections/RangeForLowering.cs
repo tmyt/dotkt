@@ -9,7 +9,6 @@ internal sealed record LocalRangeAccessors(TypeNode.Fqn Owner, MethodDefinitionI
 // IntRange values become a counter loop over one captured range expression.
 static class RangeForLowering
 {
-    static int _tmp;
     internal static LocalRangeAccessors SelectLocalAccessors(IReadOnlyList<BirFileDeclaration> roots)
     {
         var declaration = roots.SelectMany(root => root.Types.OrEmpty())
@@ -46,17 +45,14 @@ static class RangeForLowering
     static BirBlock AppForm(BirForRange loop,
         System.Func<string, ReferenceMetadataIndex.RuntimeInstanceSlot> selectProgressionGetter)
     {
-        var name = "__rng$" + System.Threading.Interlocked.Increment(ref _tmp);
+        var range = new BirVariable { Type = loop.RangeType.IsPresent ? loop.RangeType : OptionalField<TypeNode>.Null, Init = loop.Range };
         IBirExpression Access(string property) =>
-            selectProgressionGetter(property).Call(new BirLocal { Name = name }, [], []);
+            selectProgressionGetter(property).Call(new BirLocal { Binding = range.Binding }, [], []);
         return new BirBlock { Body = new IBirStatement[] {
-            new BirVariable {
-                Name = name, Type = loop.RangeType.IsPresent ? loop.RangeType : OptionalField<TypeNode>.Null,
-                Init = loop.Range,
-            },
+            range,
             new BirFor {
                 Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
-                Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null,
+                Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null, Binding = loop.Binding,
                 From = OptionalField<IBirExpression>.Of(Access("first")),
                 To = OptionalField<IBirExpression>.Of(Access("last")), Cmp = "<=", Step = 1,
                 Body = loop.Body.HasValue ? loop.Body : OptionalField<IBirStatement[]>.Of(System.Array.Empty<IBirStatement>()),

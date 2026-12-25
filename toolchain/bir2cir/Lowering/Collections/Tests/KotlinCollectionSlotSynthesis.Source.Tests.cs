@@ -71,7 +71,8 @@ static partial class KotlinCollectionSlotSynthesis
         Require(guard.Then.Value is BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: false } }
             && guard.Else.Value is BirIsInstance { Type.Value: TypeNode.Fqn { Name: "System.Int32" } }
             && query.Else.Value is BirConstant { Value.Value: BirLiteral.BooleanLiteral { Value: false } }
-            && target.Args.Value.Single() is BirCast { Type.Value: TypeNode.Fqn { Name: "System.Int32" }, E.Value: BirLocal { Name.Value: "p0" } },
+            && target.Args.Value.Single() is BirCast { Type.Value: TypeNode.Fqn { Name: "System.Int32" }, E.Value: BirLocal queryInput }
+            && queryInput.Binding.Value == queryBridge.Params.Value[0].Binding.Value,
             "query compatibility must precede the typed argument cast and return the declared miss value");
         Require(target.Method.Value == "physicalContains" && target.DeclarationId.Value == contains.DeclarationId.Value
             && target.LocalMethodDefinition != null && ReferenceEquals(target.LocalMethodDefinition, contains.LocalMethodDefinition)
@@ -82,9 +83,12 @@ static partial class KotlinCollectionSlotSynthesis
             && queryBridge.ClrInterfaceImpls.Value.Single().LocalOverrideTarget == SlotId(CollectionDefaultSlots, "dotktContains"),
             "selected identity, complete captured/own frame or exact descriptor changed");
         var indexedBridge = Bridge(queryOwner, "dotkt$slot$addAllAt");
-        Require(Forward(Bridge(queryOwner, "dotkt$slot$containsAll")).Args.Value.Single() is BirLocal { Name.Value: "p0" }
+        var allBridge = Bridge(queryOwner, "dotkt$slot$containsAll");
+        Require(Forward(allBridge).Args.Value.Single() is BirLocal allInput && allInput.Binding.Value == allBridge.Params.Value[0].Binding.Value
             && indexedBridge.Params.Value[0].Type.Value == integer && indexedBridge.Params.Value[1].Type.Value == any
-            && Forward(indexedBridge).Args.Value is [BirLocal { Name.Value: "p0" }, BirLocal { Name.Value: "p1" }],
+            && Forward(indexedBridge).Args.Value is [BirLocal firstInput, BirLocal secondInput]
+            && firstInput.Binding.Value == indexedBridge.Params.Value[0].Binding.Value
+            && secondInput.Binding.Value == indexedBridge.Params.Value[1].Binding.Value,
             "opaque collection values or the exact leading index acquired an unnecessary cast");
         var methods = queryOwner.Methods.Value;
         ApplyAll(new[] { file }, refs, _ => false, null, (_, _) => publications++);
@@ -116,16 +120,18 @@ static partial class KotlinCollectionSlotSynthesis
         var mergeBridge = Bridge(maps, "dotkt$slot$dotktMapMerge");
         Require(mergeBridge.ClrInterfaceSlotBridge.Value && TypeNodeDataEquality.Equal(mergeBridge.Params.Value[2].FunctionSignatureType.Value, remapping)
             && mergeBridge.ClrInterfaceImpls.Value.Single().Params.Value[2] is TypeNode.Mod { Req: false }
-            && Forward(mergeBridge).Args.Value[2] is BirCast { E.Value: BirLocal { Name.Value: "p2" } },
+            && Forward(mergeBridge).Args.Value[2] is BirCast { E.Value: BirLocal mergeInput }
+            && mergeInput.Binding.Value == mergeBridge.Params.Value[2].Binding.Value,
             "map remapping lost its callable discriminator or declaration-owned input cast");
         var getterCall = Forward(Bridge(maps, "dotkt$slot$dotktMapEntries"));
         Require(getterCall.Method.Value == "entries" && getterCall.Prop.Value == "get"
             && getterCall.PropertyName.Value == "entries" && getterCall.PropertyAccessor.Value == "get",
             "map accessor forwarding lost its semantic property identity");
+        var defaultBridge = Bridge(maps, "dotkt$slot$dotktMapGetOrDefault");
         Require(((BirConditional)((BirReturn)Bridge(maps, "dotkt$slot$dotktMapGet").Body.Value[0]).Value.Value).Else.Value
                 is BirConstant { Value.Value: BirLiteral.NullLiteral }
-            && ((BirConditional)((BirReturn)Bridge(maps, "dotkt$slot$dotktMapGetOrDefault").Body.Value[0]).Value.Value).Else.Value
-                is BirLocal { Name.Value: "p1" }, "map query miss values lost null/default operand selection");
+            && ((BirConditional)((BirReturn)defaultBridge.Body.Value[0]).Value.Value).Else.Value is BirLocal defaultInput
+            && defaultInput.Binding.Value == defaultBridge.Params.Value[1].Binding.Value, "map query miss values lost null/default operand selection");
 
         var sourceSize = Method(List, "size", "allocatedSize", "getter", integer);
         sourceSize.PropertyName = "size"; sourceSize.PropertyAccessor = "get";

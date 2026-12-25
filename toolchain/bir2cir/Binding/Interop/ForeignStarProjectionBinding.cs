@@ -210,15 +210,13 @@ static partial class ForeignStarProjectionBinding
     // this distinguishes `I<X>` and `I<Y>` implemented by the same CLR object without wrapping the value. Mutable
     // locals are deliberately excluded: a compile-time hint would become stale after an assignment.
     //
-    // The view belongs to the declaration, not to its name: one source declaration can be emitted several times
-    // with different types, lowering numbers its temporaries per file or per function, and inlined bodies bring
-    // the names of the module that produced them. `owner` is the node whose statements include the declaration;
-    // `inherited` is the view of the local that initializes this one, if a local does.
+    // The view belongs to the selected declaration. `owner` encloses the declaration's statement,
+    // and `inherited` finds an existing view when the initializer reads another local.
     internal static TypeNode.Fqn DeclaredClosedView(BirVariable variable, BirGraphValue owner, SourceGraphRewrite.LocalWrites writes,
-        Func<string, TypeNode.Fqn> inherited, ReferenceMetadataIndex refs)
+        Func<BirLocalBinding, TypeNode.Fqn> inherited, ReferenceMetadataIndex refs)
         => refs != null && variable.Init.HasValue && TryForeignStarOwner(variable.Type.OrDefault(), refs, out var star, out _)
             && ExactClosedView(star, BirNodeType.Of(variable.Init.Value as BirGraphNode),
-                variable.Init.Value is BirLocal { Name.HasValue: true } local ? inherited(local.Name.Value) : null, refs) is { } exact
+                variable.Init.Value is BirLocal { Binding.HasValue: true } local ? inherited(local.Binding.Value) : null, refs) is { } exact
             && !writes.Assigns(variable, owner) ? exact : null;
 
     // Substitute only a DIRECT readable owner slot. If a projected slot occurs inside another reified construction,

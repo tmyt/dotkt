@@ -75,7 +75,7 @@ static partial class ReadOnlyCollectionStorageSynthesis
     }
 
     static TypeNode SourceType(TypeNode type) => BirGraphValue.CopyType(type);
-    static BirLocal SourceLocal(string name) => new() { Name = name };
+    static BirLocal SourceLocal(BirParameter parameter) => new() { Binding = parameter.Binding };
     static BirReturn SourceReturn(IBirExpression value) => new() { Value = OptionalField<IBirExpression>.Of(value) };
     static BirParameter SourceParameter(string name, TypeNode type) => new() { Name = name, Type = SourceType(type) };
     static BirFunctionDeclaration SourceMethod(ReferenceMetadataIndex refs, TypeNode.Fqn face, string slot,
@@ -96,20 +96,22 @@ static partial class ReadOnlyCollectionStorageSynthesis
     };
     static BirCallStatic StorageHelperSource(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType,
         string name, string sourceCollection, TypeNode element,
-        TypeNode result, IBirExpression receiver)
+        TypeNode result, IBirExpression receiver, BirParameter input)
     {
         var plan = PlanStorageHelper(refs, name, sourceCollection, element, projectReferencedValueType);
         return new() { Target = BirStaticTarget.Kotlin(plan.DeclarationId, owner: new TypeNode.Fqn("kotlin.collections.ClrCollectionDefaultsKt")),
         Method = name,
             TypeArgs = plan.TypeArguments.Select(SourceType).ToArray(),
             Sig = plan.Signature.Select(SourceType).ToArray(), Ret = SourceType(result),
-            Args = new IBirExpression[] { receiver, SourceLocal("element") } };
+            Args = new IBirExpression[] { receiver, SourceLocal(input) } };
     }
 
     static BirFunctionDeclaration[] CollectionMethods(ReferenceMetadataIndex refs, Func<TypeNode, TypeNode> projectReferencedValueType, TypeNode element)
     {
         var face = CoreFace(refs, CollectionViewFaces.ICollection, element);
         var readOnly = CoreFace(refs, CollectionViewFaces.IReadOnlyCollection, element);
+        var input = SourceParameter("element", element);
+        var copyParameters = CollectionBclSlotSynthesis.CopyToParameters(element);
         BirFunctionDeclaration Slot(string name, TypeNode result, BirParameter[] parameters, IBirStatement[] body) =>
             SourceMethod(refs, face, name, result, parameters, body);
         return new[] {
@@ -118,10 +120,10 @@ static partial class ReadOnlyCollectionStorageSynthesis
             Slot("get_IsReadOnly", Bool, Array.Empty<BirParameter>(), new IBirStatement[] { SourceReturn(new BirConstant {
                 Type = SourceType(Bool), Value = new BirLiteral.BooleanLiteral(true),
             }) }),
-            Slot("Contains", Bool, new[] { SourceParameter("element", element) }, new IBirStatement[] {
-                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrCollStorageContains", "kotlin.collections.Collection", element, Bool, ReadOnlySelfSource(readOnly))) }),
-            Slot("CopyTo", Void, CollectionBclSlotSynthesis.CopyToParameters(element),
-                CollectionBclSlotSynthesis.CopyToBody(refs, element)),
+            Slot("Contains", Bool, new[] { input }, new IBirStatement[] {
+                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrCollStorageContains", "kotlin.collections.Collection", element, Bool, ReadOnlySelfSource(readOnly), input)) }),
+            Slot("CopyTo", Void, copyParameters,
+                CollectionBclSlotSynthesis.CopyToBody(refs, element, copyParameters)),
             Slot("Add", Void, new[] { SourceParameter("element", element) }, UnsupportedSource(refs)),
             Slot("Remove", Bool, new[] { SourceParameter("element", element) }, UnsupportedSource(refs)),
             Slot("Clear", Void, Array.Empty<BirParameter>(), UnsupportedSource(refs)),
@@ -132,14 +134,16 @@ static partial class ReadOnlyCollectionStorageSynthesis
     {
         var face = CoreFace(refs, CollectionViewFaces.IList, element);
         var readOnly = CoreFace(refs, CollectionViewFaces.IReadOnlyList, element);
+        var index = SourceParameter("index", Int);
+        var input = SourceParameter("element", element);
         BirFunctionDeclaration Slot(string name, TypeNode result, BirParameter[] parameters, IBirStatement[] body) =>
             SourceMethod(refs, face, name, result, parameters, body);
         return new[] {
-            Slot("get_Item", element, [SourceParameter("index", Int)], [SourceReturn(
+            Slot("get_Item", element, [index], [SourceReturn(
                 ClrMemberResolution.CompilerCoreInstanceCall(refs, readOnly,
-                    "get_Item", ReadOnlySelfSource(readOnly), [refs.CoreType("System.Int32")], [SourceLocal("index")]))]),
-            Slot("IndexOf", Int, new[] { SourceParameter("element", element) }, new IBirStatement[] {
-                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrListStorageIndexOf", "kotlin.collections.List", element, Int, ReadOnlySelfSource(readOnly))) }),
+                    "get_Item", ReadOnlySelfSource(readOnly), [refs.CoreType("System.Int32")], [SourceLocal(index)]))]),
+            Slot("IndexOf", Int, new[] { input }, new IBirStatement[] {
+                SourceReturn(StorageHelperSource(refs, projectReferencedValueType, "clrListStorageIndexOf", "kotlin.collections.List", element, Int, ReadOnlySelfSource(readOnly), input)) }),
             Slot("set_Item", Void, new[] { SourceParameter("index", Int), SourceParameter("value", element) }, UnsupportedSource(refs)),
             Slot("Insert", Void, new[] { SourceParameter("index", Int), SourceParameter("element", element) }, UnsupportedSource(refs)),
             Slot("RemoveAt", Void, new[] { SourceParameter("index", Int) }, UnsupportedSource(refs)),
