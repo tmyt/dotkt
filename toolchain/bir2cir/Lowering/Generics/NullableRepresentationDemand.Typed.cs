@@ -17,7 +17,7 @@ static partial class NullableRepresentationDemand
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
             storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
-                nonNullElementIndices: Indices(RepresentationRole.NonNullElement));
+                nonNullElementIndices: Indices(RepresentationRole.NonNullElement), nonNullIndices: Indices(RepresentationRole.NonNull));
     }
 
     internal sealed record SourceOwnerDemand(OwnerView View, Variables Signature, Variables Body, List<SourceMethodDemand> Methods)
@@ -37,7 +37,7 @@ static partial class NullableRepresentationDemand
                 var frame = new NullableRepresentationFrame(View.Parameters.OrEmpty().Length, Indices(RepresentationRole.Nullable),
                     storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                     elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
-                    nonNullElementIndices: Indices(RepresentationRole.NonNullElement));
+                    nonNullElementIndices: Indices(RepresentationRole.NonNullElement), nonNullIndices: Indices(RepresentationRole.NonNull));
                 return enclosing == null ? frame : frame.WithEnclosingPrefix(enclosing, CaptureOffset);
             }
         }
@@ -288,12 +288,9 @@ static partial class NullableRepresentationDemand
     {
         if (node is IBirExecutablePayload) return;
         var application = node.ApplicationTypeArguments.OrDefault();
-        if (witnesses?.ArrayApplications(node, application) is { } reifiedArrays)
-            foreach (var index in reifiedArrays)
-                OpenArrayComponents(application[index], component => {
-                    RequireRepresentation(component, RepresentationRole.Element, result);
-                    return component;
-                });
+        if (witnesses?.QualifiedReifiedArguments(node, application) is { } qualified)
+            foreach (var index in qualified)
+                RequireRepresentation(application[index], RepresentationRole.NonNull, result);
         if (locals.TryGetValue(node, out var localFrame))
         {
             var arguments = node is BirLocalFunction local ? local.Decl.Value._syntheticTypeArgs.OrDefault() : node.ApplicationTypeArguments.OrDefault();
@@ -380,8 +377,7 @@ static partial class NullableRepresentationDemand
     {
         if (role != BirRepresentationRole.ValueType || !(node switch {
             BirIsInstance => true, BirCast cast => cast.ReifiedTypeOperand.OrDefault(),
-            BirInstanceOrNull test => test.ReifiedTypeOperand.OrDefault(),
-            BirClassReference token => token.ReifiedLiteral.OrDefault(), _ => false,
+            BirInstanceOrNull test => test.ReifiedTypeOperand.OrDefault(), _ => false,
         })) return null;
         return OpenArrayComponents(type, component);
     }

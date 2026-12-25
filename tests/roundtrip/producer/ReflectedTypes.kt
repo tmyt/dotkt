@@ -16,6 +16,12 @@ inline fun <reified T> reflectedLiteralAndType(): Pair<KClass<*>, KType> = T::cl
 @PublishedApi
 internal inline fun <reified T : Any> reflectedQualified(witness: T?): Pair<KClass<*>, KType> = reflectedLiteralAndType<T>()
 inline fun <reified T> reflectedDefinitelyNonNull(witness: T): Pair<KClass<*>, KType> = reflectedQualified(witness)
+@PublishedApi
+internal inline fun <reified T : Any> reflectedQualifiedArray(witness: T?): KType = typeOf<Array<T>>()
+inline fun <reified T> reflectedArrayAfter(witness: T, block: () -> Unit): Pair<KType, KType> {
+    block()
+    return typeOf<Array<T?>>() to reflectedQualifiedArray(witness)
+}
 fun <T> List<T>.reflected(): Int = size
 inline fun <reified T> reflectedList(): KType = reflected<List<T?>>()
 inline fun <reified T> reflectedInLambda(): () -> KType = { typeOf<List<T?>>() }

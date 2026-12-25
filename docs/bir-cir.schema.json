@@ -34,6 +34,7 @@
         "element": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "nullableElement": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "nonNullElement": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "nonNull": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
         "order": { "type": "array", "items": { "type": "integer", "minimum": 0 } }
       },
       "required": ["sourceArity", "nullable", "storage", "nullableStorage", "order"], "additionalProperties": false

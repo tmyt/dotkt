@@ -10,7 +10,7 @@ static partial class NullableRepresentationDemand
 {
     static readonly RepresentationRole[] CompanionRoles = {
         RepresentationRole.Nullable, RepresentationRole.Storage, RepresentationRole.NullableStorage, RepresentationRole.Element, RepresentationRole.NullableElement,
-        RepresentationRole.NonNullElement,
+        RepresentationRole.NonNullElement, RepresentationRole.NonNull,
     };
 
     internal sealed class Variables

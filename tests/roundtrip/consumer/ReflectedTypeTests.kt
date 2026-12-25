@@ -11,6 +11,7 @@ import kotlin.reflect.KVariance
 import kotlin.reflect.typeOf
 import roundtrip.reflectedtypes.reflected
 import roundtrip.reflectedtypes.reflectedDefinitelyNonNull
+import roundtrip.reflectedtypes.reflectedArrayAfter
 import roundtrip.reflectedtypes.reflectedLiteralAndType
 import roundtrip.reflectedtypes.reflectedList
 import roundtrip.reflectedtypes.reflectedInLambda
@@ -119,6 +120,9 @@ class ReflectedTypeTests {
         check(classifier == List::class)
         check(qualified == typeOf<List<Int?>>())
         check(!qualified.isMarkedNullable && qualified.arguments.single().type == typeOf<Int?>())
+        var visits = 0
+        val (nullableArray, qualifiedArray) = reflectedArrayAfter<Int?>(42) { visits++ }
+        check(visits == 1 && nullableArray == typeOf<Array<Int?>>() && qualifiedArray == typeOf<Array<Int>>())
 
         val star = reflected<Box<*>?>()
         check(star.isMarkedNullable && star.classifier == Box::class)

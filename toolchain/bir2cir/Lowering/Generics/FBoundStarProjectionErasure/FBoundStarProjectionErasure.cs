@@ -700,7 +700,7 @@ static partial class FBoundStarProjectionErasure
             var physical = application.Args.Select((argument, index) =>
             {
                 var role = frame?.PhysicalSlot(index).Representation;
-                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
+                var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
                 var element = NullableRepresentationFrame.IsElement(role);
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application, index) == true;

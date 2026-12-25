@@ -191,7 +191,8 @@ static partial class NullableRepresentationMaterialization
                         || method.Body.For("method", NullableRepresentationFrame.Role.NullableStorage).Except(methodFrame.NullableStorageIndices).Any()
                         || method.Body.For("method", NullableRepresentationFrame.Role.Element).Except(methodFrame.ElementIndices).Any()
                         || method.Body.For("method", NullableRepresentationFrame.Role.NullableElement).Except(methodFrame.NullableElementIndices).Any()
-                        || method.Body.For("method", NullableRepresentationFrame.Role.NonNullElement).Except(methodFrame.NonNullElementIndices).Any();
+                        || method.Body.For("method", NullableRepresentationFrame.Role.NonNullElement).Except(methodFrame.NonNullElementIndices).Any()
+                        || method.Body.For("method", NullableRepresentationFrame.Role.NonNull).Except(methodFrame.NonNullIndices).Any();
                     var entry = method.View.Function;
                     BirFunctionDeclaration source = null;
                     if (split)

@@ -334,7 +334,7 @@ static partial class FBoundStarProjectionErasure
         if (elementWitness)
             argument = NullableRepresentationTypes.FinalizeElementStorage(argument, () => state.References.ArrayStorageType);
         var witness = frame == null || role
-            is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable;
+            is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
         var factory = call switch { BirCallInstance value => value._innerFactoryArguments.OrDefault(),
             BirCallStatic value => value._innerFactoryArguments.OrDefault(), _ => false };
         // Nothing has no runtime instances. Its ordinary object representation

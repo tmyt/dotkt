@@ -213,10 +213,11 @@ sealed partial class InlineExpansion
         var canonical = new NullableRepresentationFrame(sources.Count, Indices(NullableRepresentationFrame.Role.Nullable),
             storageIndices: Indices(NullableRepresentationFrame.Role.Storage), nullableStorageIndices: Indices(NullableRepresentationFrame.Role.NullableStorage),
             elementIndices: Indices(NullableRepresentationFrame.Role.Element), nullableElementIndices: Indices(NullableRepresentationFrame.Role.NullableElement),
-            nonNullElementIndices: Indices(NullableRepresentationFrame.Role.NonNullElement));
+            nonNullElementIndices: Indices(NullableRepresentationFrame.Role.NonNullElement), nonNullIndices: Indices(NullableRepresentationFrame.Role.NonNull));
         return new NullableRepresentationFrame(sources.Count, canonical.NullableIndices,
             slots.Select(slot => canonical.Variable(new TypeNode.Tv("type", slot.SourceIndex), slot.Representation).I),
-            canonical.StorageIndices, canonical.NullableStorageIndices, canonical.ElementIndices, canonical.NullableElementIndices, canonical.NonNullElementIndices);
+            canonical.StorageIndices, canonical.NullableStorageIndices, canonical.ElementIndices, canonical.NullableElementIndices,
+            canonical.NonNullElementIndices, canonical.NonNullIndices);
     }
 
     static Dictionary<(string scope, int i), List<TypeNode>> SharedCaptureConstraints(BirInlineLambda carrier)
