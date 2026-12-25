@@ -170,12 +170,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
     readonly Dictionary<string, DeclaringReference> _constructorOwnerById = new(StringComparer.Ordinal);
     readonly HashSet<string> _conflictingConstructorOwners = new(StringComparer.Ordinal);
-    readonly Dictionary<(string Owner, string SourceName, int MethodArity, bool IsStatic, int ParamCount), int>
-        _declarationFamilyCounts = new();
-
-    static (string Owner, string SourceName, int MethodArity, bool IsStatic, int ParamCount)
-        DeclarationFamilyOf(MemberBinding binding) =>
-        (binding.Owner, binding.DeclarationSourceName, binding.MethodArity, binding.IsStatic, binding.ParamCount);
 
     internal string SelectedSourceMemberName(string id, string owner) =>
         TryReadSourceMethod(id, out var binding) && binding.Owner == owner
@@ -658,25 +652,12 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ?? ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
     }
 
-    // Resolve the exact MethodDef named by the frontend-selected Kotlin declaration identity. The identity selects;
-    // the semantic call signature only validates that the selected declaration still has the physical ABI this use
-    // expects after every representation pass. A failed validation is not permission to search sibling overloads.
-    public bool TryDeclarationIdentityMethod(
-        IReadOnlySet<string> localTypes,
-        string id,
-        int methodArity,
-        bool isStatic,
-        IReadOnlyList<TypeNode> callSignature,
-        Type callOwner,
-        TypeNode[] ownerArguments,
-        out TypeNode[] declarationSignature,
-        out MethodInfo declaration,
-        out Type declaringOwner,
-        out string failure)
+    // A use-site value can be erased or already instantiated. The selected
+    // module and MethodDef own the physical signature, regardless of siblings.
+    public bool TryDeclarationIdentityMethod(string id, int methodArity, bool isStatic, int argumentCount,
+        Type callOwner, out MethodInfo declaration, out string failure)
     {
-        declarationSignature = null;
         declaration = null;
-        declaringOwner = null;
         failure = null;
         if (id == null || (!TryReadSourceMethod(id, out var binding)
             && !TryPublishedMethodDefinition(callOwner, id, out binding)))
@@ -685,24 +666,21 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return false;
         }
         var nullableWitnessCount = binding.NullableWitnessTypeParameterIndices?.Length ?? 0;
-        var missingNullableWitnesses = binding.ParamCount - callSignature.Count;
+        var missingNullableWitnesses = binding.ParamCount - argumentCount;
         var completesWithNullableWitnesses = missingNullableWitnesses == nullableWitnessCount
             && missingNullableWitnesses > 0;
         if (binding.MethodArity != methodArity || binding.IsStatic != isStatic
-            || (binding.ParamCount != callSignature.Count && !completesWithNullableWitnesses))
+            || (binding.ParamCount != argumentCount && !completesWithNullableWitnesses))
         {
             failure = $"selects {binding.Owner}.{binding.Name}`{binding.MethodArity} "
                 + $"({(binding.IsStatic ? "static" : "instance")}, {binding.ParamCount} parameter(s)), but the call "
                 + $"states arity {methodArity}, {(isStatic ? "static" : "instance")}, "
-                + $"{callSignature.Count} parameter(s)";
+                + $"{argumentCount} parameter(s)";
             return false;
         }
-        var completedCallSignature = completesWithNullableWitnesses
-            ? callSignature.Concat(Enumerable.Repeat<TypeNode>(KotlinRuntimeTypeWitness.StorageType(this),
-                missingNullableWitnesses)).ToArray()
-            : callSignature.ToArray();
         var physicalOwner = binding.DeclarationPhysicalOwner ?? binding.Owner;
-        var owner = ResolveDeclarationOwner(binding);
+        var selected = SelectedReferenceMethod(binding);
+        var owner = selected?.DeclaringType;
         if (owner == null)
         {
             failure = $"selects physical owner '{physicalOwner}', which is absent from the compile-reference universe";
@@ -723,116 +701,9 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             return false;
         }
 
-        List<MethodInfo> matches;
-        try
-        {
-            matches = owner.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static
-                    | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                .Where(method => method.MetadataToken == binding.MetadataToken)
-                .ToList();
-        }
-        catch (Exception ex)
-        {
-            failure = $"cannot inspect selected physical owner '{physicalOwner}': {ex.GetType().Name}: {ex.Message}";
-            return false;
-        }
-        if (matches.Count != 1)
-        {
-            failure = $"selects metadata token 0x{binding.MetadataToken:x8} on '{physicalOwner}', but that token "
-                + $"resolved to {matches.Count} MethodDef(s)";
-            return false;
-        }
-
-        var selected = matches[0];
-        // Link with the selected MethodDef's complete signature. A call can
-        // also state only a value type, which carries no signature modifiers.
-        var selectedSignature = EmittedMethodSignature(selected).Parameters;
-        TypeNode[] selectedValues = null;
-        TypeNode[] Values() => selectedValues ??= selectedSignature.Select(SignatureValueTypes.Of).ToArray();
-        bool MatchesSlots(TypeNode declarationSlot, TypeNode useSlot, bool valueShape) =>
-            ClrMemberResolution.SelectedPhysicalSlotKey(declarationSlot, this, linkedDefinition: true, valueShape)
-                == ClrMemberResolution.SelectedPhysicalSlotKey(useSlot, this, linkedDefinition: true, valueShape)
-            || DeclarationDescribesCallCore(declarationSlot, useSlot, true, CompatibleDeclarationScopes);
-        bool PhysicalSlotMatches(TypeNode declarationSlot, TypeNode useSlot) => MatchesSlots(declarationSlot, useSlot, valueShape: false);
-        bool ValueSlotMatches(TypeNode declarationSlot, TypeNode useSlot) =>
-            TypeNodeDataEquality.Equal(useSlot, SignatureValueTypes.Of(useSlot))
-                && MatchesSlots(declarationSlot, useSlot, valueShape: true);
-        bool SelectedSlotMatches(int index) => PhysicalSlotMatches(selectedSignature[index], completedCallSignature[index])
-            || ValueSlotMatches(Values()[index], completedCallSignature[index]);
-        // A scalar identity already resolves a sole declaration completely. Parameter-shape validation is needed
-        // only where a same-source-name declaration family actually has a sibling of the same callable shape; that
-        // is the boundary at which falling back to structural overload selection could bind the wrong MethodDef.
-        // Requiring semantic reconstruction for every sole declaration would reject intentional physical erasures
-        // such as a suspend-function value represented by object.
-        var requiresParameterValidation = _declarationFamilyCounts.TryGetValue(
-            DeclarationFamilyOf(binding), out var familyCount) && familyCount > 1;
-        // A selected carrier slot also admits its recorded source classifier's construction. Other parameters
-        // still validate in the exact physical frame; do not turn different generic positions into wildcards.
-        var physicalMatches = selectedSignature.All(type => type != null)
-            && selectedSignature.Select((type, index) =>
-                SelectedSlotMatches(index)
-                || IsExistentialValueParameter(type)
-                    && SemanticDeclarationDescribesCall(type, completedCallSignature[index])).All(matchesCall => matchesCall);
-        // A super call can carry the selected declaration's constructed signature rather than its open
-        // descriptor. Validate that exact instantiation through the same inheritance projection used by the
-        // emitted memberRef; a type variable is not a wildcard and must not select another overload.
-        if (!physicalMatches && selectedSignature.All(type => type != null)
-            && ClrMemberReferences.DeclaringTypeRef(this, localTypes, selected, callOwner, ownerArguments) is TypeNode.Fqn constructed)
-            physicalMatches = ConstructedDeclarationDescribesCall(selectedSignature, completedCallSignature,
-                constructed.Args ?? Array.Empty<TypeNode>(), PhysicalSlotMatches)
-                || ConstructedDeclarationDescribesCall(Values(), completedCallSignature,
-                    constructed.Args ?? Array.Empty<TypeNode>(), ValueSlotMatches);
-        // Reified declarations may have compiler-owned physical parameters that are intentionally absent from the
-        // Kotlin semantic signature. Such a carrier can still identify the declaration, but it is not a complete
-        // validator for this physical call shape.
-        // Generated cold entries retain each parameter's trusted type carrier, including suspend
-        // function shapes whose CLR value slot is object. Validate those authored facts too;
-        // do not treat object as a wildcard for a function or search a sibling overload.
-        // A call can already project its scalar slots while retaining function carriers.
-        // Validate each position against that exact MethodDef's physical or semantic slot.
-        bool ParameterCarriersMatch() => binding.KotlinParameterTypes?.Length == callSignature.Count
-            && binding.KotlinParameterTypes.Select((type, index) =>
-                SemanticDeclarationDescribesCall(type, callSignature[index])
-                || selectedSignature[index] != null && SelectedSlotMatches(index))
-                .All(matchesCall => matchesCall);
-        // The source descriptor and this call's selected-declaration signature can
-        // sit on opposite sides of frame materialization. Project the preserved
-        // descriptor only when no exact physical or retained carrier proof applies.
-        bool SemanticMatches() => binding.DeclarationSemanticParams?.Length == callSignature.Count
-            && (binding.DeclarationSemanticParams.Select((type, index) =>
-                    SemanticDeclarationDescribesCall(type, callSignature[index])).All(matchesCall => matchesCall)
-                || MaterializedDeclarationDescribesCall(binding, callSignature));
-        var signatureMatches = !requiresParameterValidation || physicalMatches || ParameterCarriersMatch() || SemanticMatches();
-        if (selectedSignature.Any(type => type == null) || !signatureMatches)
-        {
-            var semanticText = binding.DeclarationSemanticParams == null ? "absent"
-                : $"({string.Join(",", binding.DeclarationSemanticParams.Select(TypeNode.ToJson))})";
-            failure = $"selects '{physicalOwner}.{selected.Name}' but neither its semantic parameter signature "
-                + $"{semanticText} nor its physical parameter signature "
-                + $"({string.Join(",", selectedSignature.Select(type => type == null ? "<unresolved>" : TypeNode.ToJson(type)))}) "
-                + $"validates the call signature ({string.Join(",", callSignature.Select(TypeNode.ToJson))})";
-            return false;
-        }
-
-        declarationSignature = selectedSignature;
         declaration = selected;
-        declaringOwner = owner;
         return true;
     }
-    bool MaterializedDeclarationDescribesCall(MemberBinding binding, IReadOnlyList<TypeNode> signature)
-    {
-        var policy = new GenericRepresentationPolicy(Vocabulary.Aliases, this);
-        var types = new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
-            Vocabulary.NullableFrames, IsValueType, policy: policy,
-            nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)));
-        return binding.DeclarationSemanticParams.Length == signature.Count
-            && binding.DeclarationSemanticParams.Select((type, index) =>
-                SemanticDeclarationDescribesCall(types.Slot(type), signature[index])).All(matches => matches);
-    }
-    static bool ConstructedDeclarationDescribesCall(IReadOnlyList<TypeNode> declaration,
-        IReadOnlyList<TypeNode> call, TypeNode[] ownerArguments, Func<TypeNode, TypeNode, bool> describes = null) => declaration.Count == call.Count
-        && declaration.Select((type, index) => (describes ?? DeclarationDescribesCall)(
-            SupertypeGraph.SubstOwnerTvs(type, ownerArguments), call[index])).All(matches => matches);
     public int[] NullableWitnessTypeParameterIndices(string id) =>
         id != null && TryReadSourceMethod(id, out var binding)
             ? binding.NullableWitnessTypeParameterIndices
@@ -1137,9 +1008,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                             + $"'{prior.Owner}.{prior.Name}' and '{m.Owner}.{m.Name}'");
                     }
                     _declarationAssemblyById[declarationId] = asm.Name;
-                    var family = DeclarationFamilyOf(m);
-                    _declarationFamilyCounts[family] = _declarationFamilyCounts.TryGetValue(family, out var count)
-                        ? count + 1 : 1;
                 }
                 if (m.PublishedPhysicalId is { } published && m.DeclaringReference is { } physicalDeclaring)
                 {
@@ -4949,29 +4817,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                     Array.Empty<BirTypeParameter>(), Array.Empty<TypeNode>(), out _, propertyAccessor: "get"))
                 throw new InvalidOperationException("A selected getter was not found by its own declaration ID, or another ID selected it");
         }
-        {
-            var index = Build(Array.Empty<string>());
-            var source = new TypeNode.Tv("method", 0);
-            var value = new TypeNode.Fqn("kotlin.String");
-            var frame = new NullableRepresentationFrame(1, Array.Empty<int>(),
-                physicalOrder: new[] { 1, 0 }, storageIndices: new[] { 0 });
-            var binding = new MemberBinding("FrameCalls", "select", 3, null, false, true,
-                DeclarationSemanticParams: new TypeNode[] {
-                    new TypeNode.Array(new TypeNode.Fn(false, value, new TypeNode[] { source })),
-                    new TypeNode.Array(source), new TypeNode.ByRef(source),
-                }, NullableFrame: frame);
-            TypeNode[] Call(TypeNode functionArgument, TypeNode referent) => new TypeNode[] {
-                new TypeNode.Array(new TypeNode.Fn(false, value, new[] { functionArgument })),
-                new TypeNode.Array(new TypeNode.Tv("method", 1)), new TypeNode.ByRef(referent),
-            };
-            if (!index.MaterializedDeclarationDescribesCall(binding,
-                    Call(new TypeNode.Tv("method", 0), new TypeNode.Tv("method", 1)))
-                || index.MaterializedDeclarationDescribesCall(binding,
-                    Call(new TypeNode.Tv("method", 1), new TypeNode.Tv("method", 1)))
-                || index.MaterializedDeclarationDescribesCall(binding,
-                    Call(new TypeNode.Tv("method", 0), new TypeNode.Tv("method", 0))))
-                throw new InvalidOperationException("Selected declaration validation lost exact value/native frame roles");
-        }
+
         var sourceCharSequenceFunction = new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.CharSequence"),
             new TypeNode[] { new TypeNode.Fqn("kotlin.Int") });
         var physicalCharSequenceFunction = new TypeNode.Fn(false, new TypeNode.Fqn(SharedSyntheticSynthesis.CharSeq),
@@ -4983,12 +4829,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             || SourceDeclarationDescribesCall(sourceCharSequenceFunction,
                 new TypeNode.Fn(false, physicalCharSequenceFunction.Ret, new TypeNode[] { new TypeNode.Fqn("System.String") })))
             throw new InvalidOperationException("CharSequence representation changed exact function signature identity");
-        var ownerSlot = new TypeNode.Tv("type", 0);
-        var stringSlot = new TypeNode.Fqn("System.String");
-        var intSlot = new TypeNode.Fqn("System.Int32");
-        if (!ConstructedDeclarationDescribesCall(new[] { ownerSlot }, new TypeNode[] { stringSlot }, new TypeNode[] { stringSlot })
-            || ConstructedDeclarationDescribesCall(new[] { ownerSlot }, new TypeNode[] { intSlot }, new TypeNode[] { stringSlot }))
-            throw new InvalidOperationException("Constructed declaration validation lost exact owner substitution");
+
         {
             var carrierIndex = Build(Array.Empty<string>());
             var source = new TypeNode.Tv("method", 0);

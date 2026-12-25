@@ -19,6 +19,9 @@ Fixed captures of exception variables in suspending catch handlers (#2738).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Fixed calls to overloaded generic functions with `vararg` arguments from a
+different assembly (#2718).
+
 Kotlin list indexing and substring bounds failures now produce an
 `IndexOutOfBoundsException` even when inspected as a value (#2710).
 
