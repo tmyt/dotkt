@@ -66,6 +66,8 @@ public static class ByRefLikeApi
     // projected metadata record — the one byref-like spelling that cannot come from the metadata flag.
     public static Span<int> MakeSpan(int[] a) => a.AsSpan();
     public static int SpanLength(Span<int> s) => s.Length;
+    public static Span<T> MakeGenericSpan<T>(T[] values) => values.AsSpan();
+    public static int GenericSpanLength<T>(Span<T> span) => span.Length;
 }
 
 public interface IRelayValue { int Read(); }

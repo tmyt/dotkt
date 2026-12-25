@@ -2,6 +2,9 @@
 
 package roundtrip.arraysource
 
+import System.Collections.Generic.List as NativeList
+import kotlin.clr.ClrRef
+
 class ArraySourceSurface(
     val generic: Array<Int>,
     val specialized: IntArray,
@@ -103,6 +106,23 @@ fun checkLocalStarArraySources() {
 }
 
 class ArraySourceBox<T>(val value: T)
+
+inline fun <reified T> pickNativeList(value: Any?): NativeList<T> {
+    val result = NativeList<T>()
+    if (value is T) result.Add(value)
+    return result
+}
+
+inline fun <reified T> pickNativeArrays(value: Any?): NativeList<Array<T>> = pickNativeList<Array<T>>(value)
+fun <T> countNativeList(values: NativeList<T>): Int = values.Count
+fun <T, L : NativeList<T>> countNativeListBound(values: L): Int = values.Count
+fun <T> singletonArraySet(value: T): HashSet<T> = hashSetOf(value)
+fun <T> replaceWithMarker(marker: Array<NativeList<T>>?, target: ClrRef<T>, value: T) {
+    check(marker == null)
+    target.value = value
+}
+fun <T> readArrayLocation(target: ClrRef<T>): T = target.value
+
 interface ArraySourceEdge<T> { fun value(): T }
 class IntArraySourceEdge(val items: Array<Int>) : ArraySourceEdge<Array<Int>> {
     override fun value(): Array<Int> = items

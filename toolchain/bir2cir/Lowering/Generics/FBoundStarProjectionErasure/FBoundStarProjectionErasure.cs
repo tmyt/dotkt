@@ -693,10 +693,7 @@ static partial class FBoundStarProjectionErasure
         var localClrAliases = context.LocalClrAliases;
         TypeNode[] Arguments(TypeNode.Fqn application)
         {
-            var nativeOwner = context.UsesNativeOwner(application);
-            // Imported native arguments are exact CLR witnesses. A trusted Kotlin binding alias instead
-            // owns its storage projection, even when its physical head is a native generic definition.
-            var nativeArguments = nativeOwner && !context.IsBindingAlias(application);
+            var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(context.NativeArgumentOwner(application));
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,
