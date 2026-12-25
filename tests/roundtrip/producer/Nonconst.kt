@@ -28,13 +28,11 @@ fun generatedDefault(value: GeneratedDefaultValue = object : GeneratedDefaultVal
 class Rect(val w: Int, val h: Int = w * 2, val tag: String = "r") { val area: Int get() = w * h }
 class Tri(val a: Int, val b: Int = a + 1, val c: Int = a * 100 + b)
 class Bag(val items: List<String> = emptyList(), val n: Int = 1) { val size: Int get() = items.size * 10 + n }
-// A default expression keeps lexical access to a private member when it is materialized in a consuming assembly.
-// The consumer emits its own private UnsafeAccessor; the producer declaration remains private.
+// A declaration-owned default keeps lexical access to its private member without exposing that member to callers.
 class PrivateDefaultOwner(private val secret: String) {
     fun reveal(value: String = secret): String = value
 }
-// The same lexical edge through a generic owner uses its source-associated carrier getter while the actual
-// declaration stays private. Lexically exact accesses still use correctly framed caller-side UnsafeAccessors.
+// An erased generic receiver still dispatches evaluation in its actual owner's frame.
 class GenericPrivateDefaultOwner<T>(private val secret: T) {
     fun reveal(value: T = secret): T = value
 }

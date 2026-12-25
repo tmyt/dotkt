@@ -80,25 +80,20 @@ static partial class FBoundStarProjectionErasure
         // IsBoundDeclarationType(parameter, "type") is always false. Their
         // explicit outer fact still owns the exact lexical constructed head.
         var projected = context.Rewrite(type.Value, preserveConstructedHead: outer);
-        var capturedInner = context.IsCapturedInner(type.Value);
-        var bindPhysicalSlot = outer && capturedInner && method?.DeclarationId.HasValue == true;
         if (ordinary)
         {
             var valueSlot = context.ProjectOrdinaryParameter(projected);
-            bindPhysicalSlot |= valueSlot != projected;
+            if (valueSlot != projected && physicalParameterIndices != null)
+            {
+                var identity = method.DeclarationId.Value;
+                physicalParameterIndices[identity] =
+                    (physicalParameterIndices.TryGetValue(identity, out var prior) ? prior : Array.Empty<int>())
+                    .Append(index).Distinct().ToArray();
+            }
             projected = valueSlot;
         }
-        // The selected declaration may keep an exact lexical slot even when
-        // the argument was evaluated into an erased carrier in the caller.
-        if (bindPhysicalSlot && physicalParameterIndices != null)
-        {
-            var identity = method.DeclarationId.Value;
-            physicalParameterIndices[identity] =
-                (physicalParameterIndices.TryGetValue(identity, out var prior) ? prior : Array.Empty<int>())
-                .Append(index).Distinct().ToArray();
-        }
         var projectedOverride = ProjectedNativeOverride(method, context) && UsesProjectedValueCarrier(type.Value, projected, context);
-        if (!(ordinary || projectedOverride || capturedInner || SignatureValueTypes.Of(type.Value) is TypeNode.ByRef)
+        if (!(ordinary || projectedOverride || context.IsCapturedInner(type.Value) || SignatureValueTypes.Of(type.Value) is TypeNode.ByRef)
             || projected == type.Value) return;
 
         // Frozen source facts must not share mutable nested argument vectors

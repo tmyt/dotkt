@@ -21,43 +21,89 @@ static class DefaultEvaluatorPublishing
         if (facade == null) return;
         var lifts = new List<BirFunctionDeclaration>();
         var fileMethods = new List<BirFunctionDeclaration>();
+        var additions = new Dictionary<IBirTypeDeclaration, List<BirFunctionDeclaration>>(ReferenceEqualityComparer.Instance);
+        var types = file.Types.OrEmpty();
+        var lexicalOwners = types.Where(type => type.Name.HasValue)
+            .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
         foreach (var method in file.Methods.OrEmpty())
-            AddMethodEvaluators(null, method, fileMethods);
-        foreach (var type in file.Types.OrEmpty())
+            AddMethodEvaluators(null, method);
+        foreach (var type in types)
         {
-            var methods = new List<BirFunctionDeclaration>();
             foreach (var method in type.Methods.OrEmpty())
-                AddMethodEvaluators(type, method, methods);
+                AddMethodEvaluators(type, method);
             foreach (var constructor in type.Ctors.OrEmpty())
                 if (constructor.DeclarationId.OrDefault() is { } identity)
-                    AddEvaluators(type, identity, constructor.Params.OrEmpty(), [], false, false, methods);
-            if (methods.Count != 0) type.Methods = type.Methods.OrEmpty().Concat(methods).ToArray();
+                    AddEvaluators(type, identity, constructor.Params.OrEmpty(), [], false, false,
+                        inner: type.Mods.OrDefault()?.Inner.OrDefault() == true);
         }
+        foreach (var (owner, methods) in additions)
+            owner.Methods = owner.Methods.OrEmpty().Concat(methods).ToArray();
         if (fileMethods.Count != 0 || lifts.Count != 0)
             file.Methods = file.Methods.OrEmpty().Concat(fileMethods).Concat(lifts).ToArray();
 
-        void AddMethodEvaluators(IBirTypeDeclaration owner, BirFunctionDeclaration method, List<BirFunctionDeclaration> output)
+        void AddMethodEvaluators(IBirTypeDeclaration owner, BirFunctionDeclaration method)
         {
             if (method.DeclarationId.OrDefault() is not { } identity) return;
             AddEvaluators(owner, identity, method.Params.OrEmpty(), method.TypeParams.OrEmpty(), !method.Static.OrDefault(),
-                method.KotlinStatic.OrDefault(), output);
+                method.KotlinStatic.OrDefault());
         }
 
         void AddEvaluators(IBirTypeDeclaration owner, string identity, BirParameter[] parameters,
-            BirTypeParameter[] typeParameters, bool dispatch, bool kotlinStatic, List<BirFunctionDeclaration> output)
+            BirTypeParameter[] typeParameters, bool dispatch, bool kotlinStatic, bool inner = false)
         {
-            // Keep a class member's real lexical `this` in its original
-            // frame. An ordinary parameter could acquire an erased view
-            // where a private field or enclosing-instance read needs `this`.
-            var instance = dispatch && owner is BirClassDefinition;
+            if (!parameters.Any(parameter => parameter.DefaultBir.OrDefault()?.DeclarationOwned.OrDefault() == true)) return;
+
+            var evaluatorOwner = owner;
+            var receiver = dispatch && owner is BirClassDefinition ? "dispatch" : null;
+            var ownerArity = owner == null || kotlinStatic ? 0 : TypeParameterFrame.Count(owner);
+            var ownerType = new TypeNode.Fqn(owner?.Name.Value ?? facade,
+                ownerArity == 0 ? null : Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+            ownerType = ownerType with { Args = order.SemanticArguments(ownerType) };
+            var methodArguments = Enumerable.Range(0, typeParameters.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
+            TypeNode[] evaluatorFrame = null;
+            if (inner)
+            {
+                // The actual enclosing object owns the captured frame, just
+                // as for projected inner construction. Do not pass it to a
+                // static evaluator closed over the caller's requested view.
+                receiver = "enclosing";
+                var outer = parameters.Single(parameter => parameter.Outer.OrDefault());
+                if (owner.SemanticOwner.OrDefault() is not { } lexicalOwner ||
+                    !lexicalOwners.TryGetValue(lexicalOwner, out evaluatorOwner))
+                    throw new InvalidOperationException("An inner default evaluator has no selected lexical owner");
+                ownerType = new TypeNode.Fqn(lexicalOwner, ((TypeNode.Fqn)outer.Type.Value).Args);
+                var declaration = TypeParameterFrame.Declarations(owner).ToArray();
+                var captures = order.DeclarationArguments(ownerType) ?? [];
+                if (captures.Length != TypeParameterFrame.Count(evaluatorOwner))
+                    throw new InvalidOperationException("An inner default evaluator has an incomplete enclosing frame");
+                evaluatorFrame = new TypeNode[declaration.Length];
+                for (var i = 0; i < captures.Length; i++)
+                {
+                    if (captures[i] is not TypeNode.Tv { Scope: "type", I: var original } ||
+                        original < 0 || original >= declaration.Length || evaluatorFrame[original] != null)
+                        throw new InvalidOperationException("An inner default evaluator has an invalid selected capture");
+                    evaluatorFrame[original] = new TypeNode.Tv("type", i);
+                }
+                var own = Enumerable.Range(0, declaration.Length).Where(i => evaluatorFrame[i] == null).ToArray();
+                for (var i = 0; i < own.Length; i++) evaluatorFrame[own[i]] = new TypeNode.Tv("method", i);
+                methodArguments = own.Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray();
+                typeParameters = own.Select(i => (BirTypeParameter)declaration[i].DeepClone()).ToArray();
+                foreach (var parameter in typeParameters)
+                {
+                    parameter.Variance = default;
+                    parameter.RewriteTypeFieldsInPlace(ReframeType);
+                }
+            }
+            TypeNode ReframeType(TypeNode type) => evaluatorFrame == null ? type :
+                TypedExecutableFrames.SubstituteType(type, [], 0, evaluatorFrame, typeScope: true);
+
+            var output = fileMethods;
+            if (evaluatorOwner != null && !additions.TryGetValue(evaluatorOwner, out output))
+                additions.Add(evaluatorOwner, output = new());
+            var instance = receiver != null;
             foreach (var parameter in parameters)
             {
                 if (parameter.DefaultBir.OrDefault() is not { DeclarationOwned.HasValue: true, DeclarationOwned.Value: true } source) continue;
-                var ownerArity = owner == null || kotlinStatic ? 0 : TypeParameterFrame.Count(owner);
-                var ownerType = new TypeNode.Fqn(owner?.Name.Value ?? facade,
-                    ownerArity == 0 ? null : Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
-                ownerType = ownerType with { Args = order.SemanticArguments(ownerType) };
-                var methodArguments = Enumerable.Range(0, typeParameters.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
                 var body = source.Body.Value;
                 if (body is BirDefaultCarrier carrier)
                 {
@@ -80,34 +126,40 @@ static class DefaultEvaluatorPublishing
                         _ => default,
                     };
                     if (key.Item1 == null) return node.RewriteChildren(BindInputs);
-                    if (key.Item1 == "dispatch" && instance) return new BirThis();
+                    if (key.Item1 == receiver) return new BirThis();
                     if (!reads.TryGetValue(key, out var local))
                     {
                         var name = "dotkt$defaultInput$" + inputs.Count;
                         var selected = key.Item1 switch {
                             "argument" => parameters[key.Item2],
-                            "extension" or "enclosing" => parameters[0],
+                            "extension" => parameters[0],
                             "dispatch" when dispatch => null,
                             _ => throw new InvalidOperationException($"invalid receiver of default evaluator: {key.Item1}"),
                         };
                         var type = selected?.Type.Value ?? ownerType;
-                        // The enclosing instance uses the constructor's exact lexical ABI,
-                        // including across a nested generic head that has an erased view.
-                        var outer = selected?.Outer ?? default;
-                        inputs.Add((new BirParameter { Name = name, Type = type, Outer = outer }, (IBirExpression)node));
-                        reads.Add(key, local = new BirLocal { Name = name, Sty = type, Outer = outer });
+                        inputs.Add((new BirParameter { Name = name, Type = type }, (IBirExpression)node));
+                        reads.Add(key, local = new BirLocal { Name = name, Sty = type });
                     }
                     return local.DeepClone();
                 }
                 body = (IBirExpression)BindInputs((BirGraphValue)body);
+                if (evaluatorFrame != null)
+                {
+                    // Owning move: keep identities, but captured synthetic
+                    // declarations have the evaluator's actual lexical owner.
+                    var moved = InlineExpansion.RehomeOwnedSyntheticTypes((BirGraphValue)body, suffix: null,
+                        semanticOwner: evaluatorOwner.Name.Value);
+                    body = (IBirExpression)TypedExecutableFrames.Substitute(TypedExecutableFrames.Prebind(moved),
+                        [], 0, evaluatorFrame);
+                }
                 var result = parameter.Type.Value;
                 var evaluatorId = "dotkt-default-evaluator-v1:" + identity + ":" + source.Index.Value;
                 var name = "dotkt$default$" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evaluatorId)))[..16];
                 var value = OptionalField<IBirExpression>.Of(body);
                 var evaluator = new BirFunctionDeclaration {
                     Name = name, Generated = true, GeneratedNameCanMove = true, Static = !instance, Vis = "public",
-                    Params = inputs.Select(input => input.Slot).ToArray(),
-                    Ret = result,
+                    Params = inputs.Select(input => input.Slot with { Type = ReframeType(input.Slot.Type.Value) }).ToArray(),
+                    Ret = ReframeType(result),
                     Body = SignatureValueTypes.IsUnitOrVoid(result)
                         ? new IBirStatement[] { new BirExpressionStatement { Expr = value }, new BirReturn() }
                         : new IBirStatement[] { new BirReturn { Value = value } },
@@ -116,14 +168,17 @@ static class DefaultEvaluatorPublishing
                 RoundtripMetadata.PublishPhysicalDeclaration(evaluator, evaluatorId);
                 if (typeParameters.Length != 0) evaluator.TypeParams = typeParameters.Select(type => (BirTypeParameter)type.DeepClone()).ToArray();
                 output.Add(evaluator);
-                var signature = inputs.Select(input => input.Slot.Type.Value).ToArray();
+                // This descriptor is open in the selected evaluator's frame.
+                // Its application arguments (and the result at the use) still
+                // belong to the original constructor default's scope.
+                var signature = evaluator.Params.Value.Select(input => input.Type.Value).ToArray();
                 var arguments = inputs.Select(input => input.Token).ToArray();
                 if (instance)
                 {
                     var use = new BirCallInstance {
                         Target = BirInstanceTarget.Kotlin(ownerType, evaluatorId), Method = name, Virtual = false,
                         Sig = signature, Ret = result, Sty = result, Args = arguments,
-                        Recv = new BirDefaultReceiver { Kind = "dispatch" },
+                        Recv = new BirDefaultReceiver { Kind = receiver },
                     };
                     if (methodArguments.Length != 0) use.TypeArgs = methodArguments;
                     source.Body = use;

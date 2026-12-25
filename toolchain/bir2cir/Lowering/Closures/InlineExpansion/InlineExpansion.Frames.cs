@@ -110,7 +110,8 @@ sealed partial class InlineExpansion
             var name = owned switch {
                 BirClosureDefinition value => value.Name.OrDefault(), BirClassDefinition value => value.Name.OrDefault(), _ => null,
             };
-            if (name != null && !name.EndsWith(suffix, StringComparison.Ordinal)
+            // An owning move can reparent without creating another declaration.
+            if (suffix != null && name != null && !name.EndsWith(suffix, StringComparison.Ordinal)
                 && (declarations ??= new(ReferenceEqualityComparer.Instance)).Add(owned))
                 (names ??= new(StringComparer.Ordinal)).TryAdd(name, name + suffix);
         });

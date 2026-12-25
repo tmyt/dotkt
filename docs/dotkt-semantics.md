@@ -1866,7 +1866,9 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   call-plan value: an instance-call receiver, an extension argument, or an inner constructor's hidden enclosing
   argument. Ordinary `{"k":"this"}` inside a carried closure/SAM/suspend-lambda remains that synthesized object's own
   receiver and is never rebound. For a SAME-MODULE call kotc has the real default IR. For a declaration-owned
-  default it emits the same omitted slot; inline and local-only defaults can still expand directly. A
+  default it emits the same omitted slot; inline and local-only defaults can still expand directly.
+  An inner constructor evaluates its declaration-owned default on the actual enclosing instance, which owns
+  its captured generic arguments even when the caller sees a star-projected view. A
   **C#** consumer sees a required parameter and passes it explicitly. A function with ≥1 Tier-2 parameter carries
   `@KotlinDefault` on ALL its defaulted parameters, so a run of omitted params that interleaves Tier-1 and Tier-2 fills
   contiguously from one source. Example — `Iterable.joinToString`: `limit: Int = -1` is Tier 1;
@@ -1874,7 +1876,7 @@ default-omission works **everywhere** — trailing, named-middle, reordered, and
   `list.joinToString("-") { … }` fills the omitted CharSequence defaults by positional splice (kcc) — keeping the
   trailing `transform` lambda in its own slot — or requires them (C#).
 
-A SAME-MODULE default that references the callee's own scope — an earlier VALUE parameter (`b: Int = a * 10`, a
+A directly expanded SAME-MODULE default that references the callee's own scope — an earlier VALUE parameter (`b: Int = a * 10`, a
 constructor's `h: Int = w * 2`), the RECEIVER (`= this`), or an ENCLOSING INSTANCE
 (`inner class In(val x: Int = outerProp)`, also from a member of an inner class) — is inlined at the omitting call
 with each such read **bound by symbol** to THIS call's expression for that value: the filled argument for a parameter,
