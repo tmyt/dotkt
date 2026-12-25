@@ -131,6 +131,28 @@ private fun <T> erasedCollectionQueryConsumer(values: Collection<T>, consume: (T
     return deferred()
 }
 
+private class ErasedBoundedRemoval<E : ErasedQueryBound> : MutableCollection<E> by mutableListOf() {
+    var calls = 0
+    override fun remove(element: E): Boolean { calls++; return element is ErasedQueryItem }
+}
+
+private open class ErasedRemovalBase<T> {
+    fun remove(element: T): Boolean = element == null
+}
+
+private class ErasedNullableRemoval : ErasedRemovalBase<Int?>(), MutableCollection<Int?> {
+    override val size get() = 0
+    override fun add(element: Int?) = false
+    override fun addAll(elements: Collection<Int?>) = false
+    override fun clear() {}
+    override fun iterator() = mutableListOf<Int?>().iterator()
+    override fun contains(element: Int?) = false
+    override fun containsAll(elements: Collection<Int?>) = false
+    override fun isEmpty() = true
+    override fun removeAll(elements: Collection<Int?>) = false
+    override fun retainAll(elements: Collection<Int?>) = false
+}
+
 private class ErasedCheckedRemoval : MutableCollection<String> by mutableListOf() {
     var calls = 0
     val failure = IllegalArgumentException("authored")
@@ -150,6 +172,11 @@ class ErasedCollectionQueryTests {
         check(values == listOf(0, 1))
         val nullable = mutableListOf<Int?>(null, 1)
         check(nullable.remove(null as Any?) && nullable.single() == 1)
+        val inherited: MutableCollection<Int?> = ErasedNullableRemoval()
+        check(inherited.remove(null as Any?))
+        val checked = ErasedBoundedRemoval<ErasedQueryBound>()
+        val bounded: MutableCollection<ErasedQueryBound> = checked
+        check(!bounded.remove(null as Any?) && bounded.remove(ErasedQueryItem()) && checked.calls == 1)
         val map = mutableMapOf(1 to "one")
         check(!map.keys.remove("1" as Any?) && !map.values.remove(1 as Any?))
         check(!map.entries.remove(null as Any?) && !map.entries.remove("x" as Any?))

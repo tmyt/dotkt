@@ -1516,7 +1516,7 @@ internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
 
 // Follow the selected IList/ISet to its own ICollection, never a different
 // ICollection implemented by the same object.
-private fun mutableParent(view: StarProjectionType): StarProjectionType {
+internal fun mutableParent(view: StarProjectionType): StarProjectionType {
     val definition = "System.Collections.Generic.ICollection`1"
     if (view.getGenericTypeDefinition().fullName == definition) return view
     val parameter = view.getGenericArguments()[0]
@@ -1527,15 +1527,26 @@ private fun mutableParent(view: StarProjectionType): StarProjectionType {
     throw IllegalStateException("Missing mutable collection parent")
 }
 
+// A statically supplied invariant ICollection<P> is itself the contract.
+// Do not apply discovery exclusions (e.g. dictionary storage) to that slot.
+@Suppress("UNCHECKED_CAST")
+internal fun <P> mutationToken(receiver: Any, preferred: Any?, family: Int, physical: Any?): Any? {
+    if (physical == null) return null
+    val exact = if (family == 5) (receiver as? MembershipParent<P>) != null
+        else canUseExactView(receiver, preferred, family)
+    return if (exact) physical else null
+}
+
+internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int): ProjectedViewSelection {
+    val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
+    val selection = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind)
+    if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
+    return selection
+}
+
 @Suppress("UNCHECKED_CAST")
 @kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
-internal fun <P> removeFromView(receiver: Any, sourceWitness: Any?, family: Int, element: Any?, exact: Any?): Boolean {
-    val selected = if (exact != null) null else {
-        val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
-        val view = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind).view
-            ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
-        mutableParent(view)
-    }
+internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinFunctionSlot(element, parameter)
     if (!membershipAccepts(parameter, physical)) return false
@@ -1547,9 +1558,10 @@ internal fun <P> removeFromView(receiver: Any, sourceWitness: Any?, family: Int,
     }
 }
 
-@PublishedApi
+// The iterator obtained the value from this collection. Use the same
+// storage view for single deletion and for rebuilding after duplicates.
 internal fun mutableCollectionRemoveErased(receiver: Any, element: Any?): Boolean =
-    kotlin.collections.clrProjectedViewRemove<Any?>(receiver, null, 5, element)
+    removeFromView<Any?>(receiver, erasedMutableCollectionView(receiver), element, null)
 
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Clear()", System.Collections.Generic.ICollection::class)
