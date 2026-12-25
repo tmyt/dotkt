@@ -257,7 +257,12 @@ def main(work, args):
     java = None
     if not args.jre_packages and not args.write_linux_lock:
         java_home = os.environ.get("JAVA_HOME")
-        java = Path(java_home) if java_home else Path(shutil.which("java")).resolve().parents[1]
+        if not java_home:
+            raise SystemExit("Set JAVA_HOME to a Java 21 installation or pass --jre-packages DIR.")
+        java = Path(java_home).resolve()
+        launcher = java / "bin" / ("java.exe" if WINDOWS else "java")
+        if not launcher.is_file() or not (java / "release").is_file() or not (java / "lib/modules").is_file():
+            raise SystemExit(f"Invalid JAVA_HOME for the test fixture: {java}")
     isolate(work)
     probe = restore_project(work)
     configure(work, FEED)
