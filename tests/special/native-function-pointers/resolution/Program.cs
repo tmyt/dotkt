@@ -33,7 +33,7 @@ Console.WriteLine("Exact native nominal names: PASS");
 
 // Exercise the actual resolver with a real C# reference DLL. This does not
 // substitute a fake reflection type for the selected InterfaceImpl TypeSpec.
-var compiler = typeof(TypeNode).Assembly;
+var compiler = typeof(Bir2Cir).Assembly;
 var indexType = compiler.GetType("ReferenceMetadataIndex", true)!;
 var inputs = File.ReadAllLines(args[1]);
 var buildIndex = indexType.GetMethod("Build", BindingFlags.Static | BindingFlags.Public)!;

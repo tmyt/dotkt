@@ -24,4 +24,5 @@ metadata authority, namespaces, or pipeline order. Program.cs remains the orches
 Families with eight or more files have one existing-family-named directory; smaller families stay together
 within their category. Separate existing tests live in the family's or category's Tests directory, still
 compiled into the same project. Embedded SelfTest methods stay with their original implementation file.
-Shared sources in bir-common, cir-common and ref-common keep their existing owners and linked paths.
+The shared CIR model, signature types, and codecs in bir-common and cir-common compile into
+DotKt.Ir. Tool-specific code from these directories and ref-common is linked into the tools that use it.

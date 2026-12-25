@@ -39,6 +39,7 @@
     <Compile Include="../bir-common/MemberInvocationMetadata.cs" Link="MemberInvocationMetadata.cs" />
     <Compile Include="../cir-common/AttributeSelfTest.cs" Link="AttributeSelfTest.cs" />
     <Compile Include="../cir-common/CountedLoopStep.cs" Link="CountedLoopStep.cs" />
+    <Compile Include="../cir-common/DeclarationEmission.cs" Link="DeclarationEmission.cs" />
     <Compile Include="../cir-common/DefinitionRows.cs" Link="DefinitionRows.cs" />
     <Compile Include="../cir-common/ExecutableSelfTest.cs" Link="ExecutableSelfTest.cs" />
     <Compile Include="../cir-common/MessagePackSelfTest.cs" Link="MessagePackSelfTest.cs" />

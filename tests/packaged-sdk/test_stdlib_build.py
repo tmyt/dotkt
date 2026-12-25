@@ -473,6 +473,33 @@ class StdlibBuildTests(unittest.TestCase):
                 self.assertEqual([c for c in self.calls() if ":" in c], ["refs:dll2klib", *STAGES])
                 self.trace.unlink()
 
+    def test_each_tool_local_ir_dll_is_an_independent_stdlib_input(self):
+        # Query stdlib freshness directly: packing correctly rejects differing copies of DotKt.Ir.
+        command = 'export DOTKT_BUILD_CONFIGURATION=Release; source scripts/lib.sh; need_fe_klib && need_stdlib_rt'
+        result = self.run_bash("bash scripts/pack-nuget.sh")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for tool in ("bir2cir", "ilemit", "dll2klib"):
+            with self.subTest(tool=tool):
+                self.trace.unlink(missing_ok=True)
+                path = self.root / f"build/{tool}-bin/DotKt.Ir.dll"
+                previous = path.stat()
+                path.write_text(f"changed {tool} shared IR content\n")
+                os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+
+                expected = ["refs:dll2klib", *STAGES] if tool == "dll2klib" else [
+                    stage for stage in STAGES if not stage.startswith("klib:")
+                ]
+                result = self.run_bash(command)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([c for c in self.calls() if ":" in c], expected)
+                stamps = {p: p.stat().st_mtime_ns for p in (self.root / "build").rglob("*.toolstamp")}
+
+                self.trace.unlink()
+                result = self.run_bash(command)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual([c for c in self.calls() if ":" in c], [])
+                self.assertEqual({p: p.stat().st_mtime_ns for p in stamps}, stamps)
+
     def test_parallel_frontend_and_reference_builds_do_not_delete_active_projection(self):
         started = self.root / "projection-started"
         release = self.root / "projection-release"

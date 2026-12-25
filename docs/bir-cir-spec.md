@@ -90,7 +90,9 @@ the enclosing file format.
 
 #### Hosting bir2cir
 
-Reference the matching toolchain's `bir2cir.dll`. Replace each former
+Reference the matching toolchain's `bir2cir.dll` and `DotKt.Ir.dll`.
+`Bir2Cir.Lower` returns CIR model types defined in `DotKt.Ir.dll`.
+Replace each former
 `(Name, Content)` tuple with a `BirBuffer` specifying the actual bytes.
 Inputs can mix formats in one application module; neither the name nor the
 `release` argument selects a decoder.
@@ -1663,8 +1665,9 @@ ONE type read/write per language, used by EVERY site. No other code parses/build
 `birType(IrType): TypeNode` produces the node; nothing emits a type string.
 
 **C# (bir2cir / ilemit / dll2klib)** — the shared, generated `DotKt.Bir.TypeNode` record hierarchy plus
-`ReadJson(ref Utf8JsonReader)` / `WriteJson(Utf8JsonWriter, TypeNode)` boundary codecs linked into all three
-tools. `Parse(string)` and `ToJson(TypeNode)` use these codecs directly, without constructing a JSON DOM.
+`ReadJson(ref Utf8JsonReader)` / `WriteJson(Utf8JsonWriter, TypeNode)` boundary codecs are defined in
+`DotKt.Ir.dll`, referenced by all three tools. `Parse(string)` and `ToJson(TypeNode)` use these codecs
+directly, without constructing a JSON DOM.
 The `Read(JsonElement)` / `Read(JsonNode?)` / `Write(TypeNode)` DOM adapters remain for passes and consumers
 not yet migrated to typed documents; they are not a serialization/reparse handoff between typed passes.
 Physical CLR fields and variants belong only to the C# model: `Fn.Clr` is absent in kotc

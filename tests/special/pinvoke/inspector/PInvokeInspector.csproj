@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../../../toolchain/dll2klib/dll2klib.csproj" />
+    <ProjectReference Include="../../../../toolchain/ir/DotKt.Ir.csproj" GlobalPropertiesToRemove="OutputPath" />
   </ItemGroup>
 </Project>

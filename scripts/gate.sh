@@ -141,6 +141,9 @@ classify() { # <path>
 			reason "$p -> all shared ILVerify consumers, including packaged SDK" ;;
 		tests/ir/run-schema.sh) want schema; reason "$p -> verify-schema" ;;
 		tests/ir/run-sanity.sh) want sanity; reason "$p -> verify-sanity" ;;
+		tests/ir/backend-host|tests/ir/backend-host/*)
+			want targetuniverse; want packagedsdk
+			reason "$p -> shared backend host consumers: target-universe + packaged SDK" ;;
 		tests/msbuild/*) want msbuild; reason "$p -> stateful MSBuild tests" ;;
 		tests/packaged-sdk/*) want packagedsdk; reason "$p -> packaged SDK tests" ;;
 		tests/gate-selection/*) want gate_selection; reason "$p -> gate selector policy tests" ;;

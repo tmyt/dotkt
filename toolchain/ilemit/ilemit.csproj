@@ -18,6 +18,7 @@
     <!-- Shared atomic (temp+rename) file writer so an emitted dll is never observed mid-write by a concurrent reader (#52). -->
     <Compile Include="../ref-common/AtomicFile.cs" Link="AtomicFile.cs" />
     <Compile Include="../cir-common/CountedLoopStep.cs" Link="CountedLoopStep.cs" />
+    <Compile Include="../cir-common/DeclarationEmission.cs" Link="DeclarationEmission.cs" />
     <Compile Include="../cir-common/DefinitionRows.cs" Link="DefinitionRows.cs" />
     <Compile Include="../bir-common/NativeSignatureReader.cs" Link="NativeSignatureReader.cs" />
   </ItemGroup>

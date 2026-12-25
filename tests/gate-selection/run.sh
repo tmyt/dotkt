@@ -48,6 +48,7 @@ assert_suites stdlib-snapshot-test tests/stdlib-common-upstream/upstream-v2.5.0.
 assert_suites source-owned-array-test tests/stdlib-source-array/SourceArrayProbe.kt stdlib_source_array
 assert_suites ilverify-harness tests/ilverify/test_harness.py compiler_tests
 assert_suites trimmed-flow-driver tests/ilverify/trimmed-control-flow/Program.cs targetuniverse
+assert_suites shared-backend-host tests/ir/backend-host/BackendHost.csproj 'targetuniverse packagedsdk'
 for path in tests/support/nunit/cohort.sh tests/support/nunit/record-ir.targets tests/run-nunit-tests.sh; do
 	assert_suites nunit-cohort "$path" 'compiler_tests schema sanity'
 done
