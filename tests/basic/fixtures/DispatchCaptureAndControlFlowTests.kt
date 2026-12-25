@@ -44,15 +44,7 @@ fun dispatchCaptureFirstEven(): String {
 }
 
 // ---- il-inner : inner class captures the enclosing instance -----------------------------------------------------
-fun interface DispatchCaptureSum { fun read(): Int }
-
 class DispatchCaptureOuter(val base: Int) {
-    fun reader(step: Int): DispatchCaptureSum {
-        class Local(val delta: Int) {
-            fun bind() = DispatchCaptureSum { base + delta }
-        }
-        return Local(step).bind()
-    }
     private val tag = "T"
     inner class Counter(val step: Int) {
         var n = 0
@@ -65,7 +57,15 @@ class DispatchCaptureOuter(val base: Int) {
 // #555: an inherited inner constructor's hidden outer slot is declared as the immediate enclosing class, even when
 // the value supplied for it is a transitively-derived `this`. Keep overload selection exact while projecting a
 // generic derived receiver through the selected inner class's enclosing owner.
+fun interface DispatchCaptureReader { fun read(): String }
+
 open class DispatchCaptureInnerBase<T>(private val outer: T) {
+    fun reader(step: Int): DispatchCaptureReader {
+        class Local(val delta: Int) {
+            fun bind() = DispatchCaptureReader { outer.toString() + ":" + delta }
+        }
+        return Local(step).bind()
+    }
     inner class Entry {
         private val inner: String
         constructor(value: Int) { inner = "i$value" }
@@ -296,7 +296,7 @@ class NestedAndLocalClassTests {
     @TestAttribute
     fun innerClassCapture() {
         val o = DispatchCaptureOuter(100)
-        assertEquals(110, o.reader(10).read())
+        assertEquals("outer:10", DispatchCaptureInnerBase("outer").reader(10).read())
         val c = o.newCounter(10)
         assertEquals(110, c.tick())        // 110
         assertEquals(120, c.tick())        // 120
