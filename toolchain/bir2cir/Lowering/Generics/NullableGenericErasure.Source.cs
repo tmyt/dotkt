@@ -9,11 +9,17 @@ static partial class NullableGenericErasure
     // that constraint row and keep the full Kotlin bounds in their source frame.
     internal static BirFileDeclaration EraseValueBounds(BirFileDeclaration root, ValueTypeOracle isValue) =>
         (BirFileDeclaration)SourceConstraintErasure.Apply(root, constraints => {
-            var retained = constraints.Where(bound =>
-                bound is not TypeNode.Nullable { Of: TypeNode.Fqn value } || !isValue(value)).ToArray();
-            return (retained, retained.Length != constraints.Length);
+            var retained = PhysicalValueBounds(constraints, isValue);
+            return (retained, !ReferenceEquals(retained, constraints));
         }, includeEmptyBounds: false,
         ownsConstraints: node => node is not (BirMethodImpl or BirInheritedImplementation { NativeMethodKey.HasValue: true }));
+
+    internal static TypeNode[] PhysicalValueBounds(TypeNode[] constraints, ValueTypeOracle isValue)
+    {
+        bool IsUnrepresentable(TypeNode bound) => bound is TypeNode.Nullable { Of: TypeNode.Fqn value } && isValue(value);
+        return constraints.Any(IsUnrepresentable)
+            ? constraints.Where(bound => !IsUnrepresentable(bound)).ToArray() : constraints;
+    }
 
     // Capture source carriers before declaration slots are erased.
     internal static void Apply(BirFileDeclaration root, ValueTypeOracle isValue,

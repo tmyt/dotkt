@@ -55,7 +55,7 @@ static class SourceConstraintErasure
                         BirClosureDefinition value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         BirRefTypeDeclaration value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         BirInheritedClassMethod value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
-                        BirInheritedImplementation value => value with { TypeParams = rewritten, KotlinSupertypesPre = Merge(value.KotlinSupertypesPre) },
+                        BirInheritedImplementation value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         BirMethodImpl value => value with { TypeParams = rewritten, MethodTypeParameterBoundsPre = MethodBounds(value.MethodTypeParameterBoundsPre) },
                         _ => node,
                     };
