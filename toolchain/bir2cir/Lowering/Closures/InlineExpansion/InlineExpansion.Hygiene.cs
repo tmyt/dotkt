@@ -127,18 +127,8 @@ sealed partial class InlineExpansion
             node.VisitCurrentFrameSlots(slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions)));
             return node;
         }
-        if (node is BirByRefLoad or BirByRefStore)
-        {
-            node.VisitOwnChildSlots((field, _, slot) => {
-                if (field == "ptr" && slot.Value is BirLocal { Name.HasValue: true } local
-                    && substitutions.TryGetValue(local.Name.Value, out var binding))
-                    // Substitution may supply a location or a slot already holding its address.
-                    // The selected caller operand must not be rewritten in the callee's frame.
-                    slot.Replace(new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(HygieneClone(binding)) });
-                else slot.Replace(RewriteLocalRefs(slot.Value, substitutions));
-            });
-            return node;
-        }
+        // A byref load/store already owns a pointer operand. A read of a
+        // ref-holding slot stays a read; an address of a value is an explicit BirByRefOf.
         WithoutSyntheticDeclarationSlots(node, slot => slot.Replace(RewriteLocalRefs(slot.Value, substitutions)));
         if (node is BirLocal { Name.HasValue: true } read && substitutions.TryGetValue(read.Name.Value, out var replacement))
             return (BirGraphValue)HygieneClone(replacement);

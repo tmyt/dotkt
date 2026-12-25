@@ -43,15 +43,15 @@ static partial class SuspendLiveness
         var deferred = Analyze(new IBirStatement[] { Declare("operand"),
             Eval(new BirBinaryOperation { Op = "+", Lhs = Read("operand"), Rhs = Suspend("rhs") }) });
         Check(deferred.FirstSuspensionAcross("operand") == "rhs", "the residual post-resume expression lost its local read");
-        var indirect = Analyze(new IBirStatement[] { Declare("loadTarget"), Declare("storeTarget"),
+        var indirect = Analyze(new IBirStatement[] { Declare("loadTarget"),
             Eval(Suspend("beforeLoad")), Eval(new BirByRefLoad {
                 Ptr = new BirByRefOf { Inner = Read("loadTarget") }, Elem = new TypeNode.Fqn("kotlin.Int"),
-            }), Eval(new BirByRefStore {
+            }), Declare("storeTarget"), Eval(new BirByRefStore {
                 Ptr = new BirByRefOf { Inner = Read("storeTarget") }, Elem = new TypeNode.Fqn("kotlin.Int"), Value = Suspend("storeValue"),
             }),
         });
         Check(indirect.FirstSuspensionAcross("loadTarget") == "beforeLoad"
-            && indirect.LivesAcrossSuspension("storeTarget"), "an indirect load or store lost the reads in its pointer expression");
+            && indirect.FirstSuspensionAcross("storeTarget") == "storeValue", "an indirect load or store lost the reads in its pointer expression");
         var nested = Analyze(new IBirStatement[] { Declare("argument"), Eval(new BirCallStatic {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Tests.Suspend")),
             Method = "outer", Ret = new TypeNode.Fqn("kotlin.Int"), SuspendCall = true,

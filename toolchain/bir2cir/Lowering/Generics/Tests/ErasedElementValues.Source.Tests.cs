@@ -47,7 +47,8 @@ static partial class ErasedElementValues
         var pointer = new BirLocal { Name = "borrowedPointer", Sty = new TypeNode.ByRef(ObjectType) };
         var load = new BirByRefLoad { Ptr = pointer, Elem = ObjectType };
         var loaded = new BirVariable { Name = "loaded", Type = variable, Init = load };
-        var nativeLoad = new BirByRefLoad { Ptr = new BirLocal { Name = "nativePointer" }, Elem = variable };
+        var nativePointer = new BirLocal { Name = "nativePointer", Sty = new TypeNode.ByRef(variable) };
+        var nativeLoad = new BirByRefLoad { Ptr = nativePointer, Elem = variable };
         var invocation = new BirDelegateInvoke { FuncType = new TypeNode.Fn(false, ObjectType, Array.Empty<TypeNode>()),
             Recv = new BirLocal { Name = "callback" }, Args = Array.Empty<IBirExpression>() };
         var restored = new BirCast { Type = variable, _exactBridgeCast = true,
@@ -92,7 +93,8 @@ static partial class ErasedElementValues
             || borrowedCast.Type.Value != new TypeNode.Nullable(new TypeNode.Fqn("Bound"))
             || pointer.Sty.Value != new TypeNode.ByRef(ObjectType)
             || load.Elem.Value != ObjectType || load.ErasedValueVariableFact.OrDefault() != variable
-            || nativeLoad.Elem.Value != variable || nativeLoad.Ptr.IsPresent || nativeLoad.ErasedValueVariableFact.IsPresent
+            || nativeLoad.Elem.Value != variable || !ReferenceEquals(nativeLoad.Ptr.Value, nativePointer)
+            || nativePointer.Sty.Value != new TypeNode.ByRef(variable) || nativeLoad.ErasedValueVariableFact.IsPresent
             || restored.Type.Value != ObjectType || restored.ErasedValueVariableFact.OrDefault() != variable
             || callbackValue.Type.Value != ObjectType || !ReferenceEquals(restored.E.Value, invocation)
             || read.ErasedValueVariableFact.OrDefault() != variable

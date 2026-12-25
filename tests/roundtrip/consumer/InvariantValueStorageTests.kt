@@ -312,7 +312,7 @@ class InvariantValueStorageTests {
         check(try { NativeBoxContainer<Any>(retained); false } catch (_: ClassCastException) { true })
         check(try { roundtrip.parameterslots.takeRef(byref(retained[0]), forwardedNativeBox()); false } catch (_: ClassCastException) { true })
         var arrayLocation by byref(NativeBoxApi.ArrayLocation())
-        check(try { arrayLocation = retained; false } catch (_: ClassCastException) { true })
+        check(try { run { arrayLocation = retained }; false } catch (_: ClassCastException) { true })
         val source = object : GenericValueInterop.NativeBoxArraySource {
             override fun Read(): Array<Box<String>> = retained
         }
