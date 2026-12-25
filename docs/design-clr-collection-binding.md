@@ -99,6 +99,8 @@ keep both alive.
 Authored Kotlin `MutableCollection.add` results use a dedicated Boolean-returning capability, including inherited
 and projected calls. It does not share the bulk-mutation capability: an unrelated override must not acquire a new
 implementation obligation. Only native void `Add` needs before/after Count emulation.
+The projected Collection and Set forms use their original view preference,
+including when the native object implements multiple Collection closures.
 
 `MutableCollection.remove` accepts a Kotlin query, not an arbitrary CLR
 argument conversion. The selected `ICollection<T>.Remove` already returns
@@ -111,6 +113,13 @@ Boolean and propagates its exceptions. When a Kotlin override takes a non-null
 reference, its CLR interface entry rejects a null query before entering the
 ordinary method. This applies also to overrides of an inherited implementation.
 The method's own non-null precondition and CLR interface dispatch are unchanged.
+
+For `addAll`, `removeAll` and `retainAll`, dispatch the Kotlin bulk slot first.
+Otherwise use one closed receiver view for the entire operation, including
+the enumeration of the receiver in `retainAll`. A List's or Set's Collection
+parent owns the writes, not any other Collection implemented by the same
+object. Snapshot the inputs before writing so that an operand can alias the
+receiver. Empty additions and removals require no native receiver selection.
 
 Projected native mutable List append uses the same selected `IList<T>` family as indexed insertion. Its native `Add` and
 before/after `Count` come from that List's own `ICollection<T>` parent, not from unrelated collection faces on the

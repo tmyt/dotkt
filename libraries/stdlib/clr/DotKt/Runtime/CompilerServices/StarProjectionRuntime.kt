@@ -1243,6 +1243,9 @@ private interface ExactMutableSet<P>
 private interface MembershipParent<P> {
     fun Contains(value: P): Boolean
     fun Remove(value: P): Boolean
+    fun Add(value: P)
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Count")
+    val count: Int
 }
 
 // Only a Set supplies native membership. In particular, an IList<T>.Contains
@@ -1359,6 +1362,10 @@ internal fun projectedViewIterator(receiver: Any, preferredView: Any?, family: I
         if (family == 1) throw UnsupportedOperationException("Projected receiver has no CLR Set surface")
         return null
     }
+    return selectedViewIterator(receiver, selection)
+}
+
+internal fun selectedViewIterator(receiver: Any, selection: ProjectedViewSelection): Iterator<Any?> {
     val cursor = projectedViewEnumerator(receiver, selection)
     return kotlin.collections.KotlinIteratorOverRawEnumerator(cursor as kotlin.collections.ClrRawEnumerator,
         projectedEnumeratorCurrent(cursor, selection.enumerator()))
@@ -1488,35 +1495,9 @@ internal fun projectedMutableCollectionCountErased(receiver: Any): Int {
     return projectedViewCount(receiver, selection)
 }
 
-@PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionCountErased(receiver: Any): Int = try {
-    erasedMutableCollectionMethod(receiver, "get_Count", 0)
-        .invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-} catch (failure: StarProjectionInvocationException) {
-    throw (failure.innerException ?: failure)
-}
-
-@PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
-@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
-internal fun mutableCollectionAddErased(receiver: Any, element: Any?): Boolean {
-    val slots = receiver as? KotlinMutableCollectionAddSlot
-    if (slots != null) return slots.dotktAdd(element)
-    return try {
-        val count = erasedMutableCollectionMethod(receiver, "get_Count", 0)
-        val add = erasedMutableCollectionMethod(receiver, "Add", 1)
-        val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invokeOperands(receiver, arrayOf(element))
-        (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
-    } catch (failure: StarProjectionInvocationException) {
-        throw (failure.innerException ?: failure)
-    }
-}
-
 // Follow the selected IList/ISet to its own ICollection, never a different
 // ICollection implemented by the same object.
-private fun mutableParent(view: StarProjectionType): StarProjectionType {
+internal fun mutableParent(view: StarProjectionType): StarProjectionType {
     val definition = "System.Collections.Generic.ICollection`1"
     if (view.getGenericTypeDefinition().fullName == definition) return view
     val parameter = view.getGenericArguments()[0]
@@ -1527,15 +1508,16 @@ private fun mutableParent(view: StarProjectionType): StarProjectionType {
     throw IllegalStateException("Missing mutable collection parent")
 }
 
+internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int): ProjectedViewSelection {
+    val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
+    val selection = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind)
+    if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
+    return selection
+}
+
 @Suppress("UNCHECKED_CAST")
 @kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
-internal fun <P> removeFromView(receiver: Any, sourceWitness: Any?, family: Int, element: Any?, exact: Any?): Boolean {
-    val selected = if (exact != null) null else {
-        val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
-        val view = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind).view
-            ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
-        mutableParent(view)
-    }
+internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinFunctionSlot(element, parameter)
     if (!membershipAccepts(parameter, physical)) return false
@@ -1592,8 +1574,6 @@ internal fun mutableListSetErased(receiver: Any, index: Int, element: Any?, sour
 }
 
 @PublishedApi
-@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
-@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: Any?): Boolean {
     val slots = receiver as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
@@ -1604,12 +1584,27 @@ internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: A
         return receiver.count != before
     }
     val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
-    val selected = mutableParent(list)
+    return addToView<Any?>(receiver, mutableParent(list), element, null)
+}
+
+@Suppress("UNCHECKED_CAST")
+@kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
+@kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
+internal fun <P> addToView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
+    val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
+    val physical = kotlinFunctionSlot(element, parameter)
+    if (!membershipAccepts(parameter, physical)) throw ClassCastException()
+    if (selected == null) {
+        val collection = receiver as MembershipParent<P>
+        val before = collection.count
+        collection.Add(physical as P)
+        return collection.count != before
+    }
     try {
         val count = erasedProjectedMethod(selected, "get_Count", 0)
         val add = erasedProjectedMethod(selected, "Add", 1)
         val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invokeOperands(receiver, arrayOf(element))
+        add.invoke(receiver, arrayOf(physical))
         return (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
     } catch (failure: StarProjectionInvocationException) {
         throw (failure.innerException ?: failure)

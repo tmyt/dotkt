@@ -38,6 +38,16 @@ class ProjectedListMutationWitnessTests {
         check(exact.size == 1 && exact[0] == 9 && native.Count == 1)
         val objects = (native as Any) as MutableList<Any?>
         check(objects.size == 3 && objects[0] == "a")
+        val collection: MutableCollection<Int> = exact
+        val widened: MutableCollection<in Int> = collection
+        check(widened.add(11))
+        val sink: MutableList<in Int> = exact
+        check(sink.addAll(listOf(11)))
+        check(sink.removeAll(listOf(11)))
+        check(!sink.removeAll(listOf(11)))
+        check(sink.addAll(listOf(13)))
+        check(sink.retainAll(listOf(9)))
+        check(native.Count == 1 && exact[0] == 9 && objects.size == 3)
     }
 
     @TestAttribute fun genericCallerAndClosureKeepTheSelectedMutationView() {
