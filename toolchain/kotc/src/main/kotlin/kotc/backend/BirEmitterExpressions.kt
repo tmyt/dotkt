@@ -530,7 +530,14 @@ internal fun BirEmitter.exprInner(node: IrExpression): BirExpression = when (nod
 		// this call needs an evaluation plan `filledArgs` binds it as a recv-phase binding and the reader below renders
 		// that ONE binding's `bindRef` through the ordinary `expr()`, instead of a second emission of the expression
 		// (which would append a second copy of any lifted lambda in it).
-		val ctorArgs: List<BirExpression> = filledArgs(node, constructorParameters.size)
+		// Array constructors invoke a literal initializer inline. Keep the
+		// caller's return and suspension targets; an existing function value
+		// still follows ordinary argument evaluation and delegate invocation.
+		val arrayInit = if (isArrayType(node.type) && node.arguments.size == 2)
+			node.arguments[1] as? IrFunctionExpression else null
+		val ctorArgs: List<BirExpression> = if (arrayInit != null)
+			listOf(expr(node.arguments[0]!!), emitInlineLambdaCarrier(arrayInit))
+		else filledArgs(node, constructorParameters.size)
 		val outerArg: BirExpression? =
 			if ((node.symbol.owner.parent as? IrClass)?.isInner == true) dispatchReceiver(node)?.let { expr(it) } else null
 		val arrArgs = if (arrElem != null) ctorArgs else emptyList()
