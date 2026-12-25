@@ -16,7 +16,7 @@ static partial class DeclarationSignatureIdentity
 
     sealed record SignatureParameter(TypeNode Type, TypeNode[] Bounds, TypeNode Nominal);
     sealed record SignatureDeclaration(string Owner, string Name, string Identity, bool Generated,
-        int Arity, TypeNode Return, SignatureParameter[] Parameters, string[] Overrides,
+        bool GeneratedNameCanMove, int Arity, TypeNode Return, SignatureParameter[] Parameters, string[] Overrides,
         IReadOnlyList<(string Id, TypeNode.Fqn Owner)> Constructions = null);
 
     internal static SignatureAllocationPlan Plan(IReadOnlyList<BirFileDeclaration> roots,
@@ -29,13 +29,15 @@ static partial class DeclarationSignatureIdentity
             foreach (var method in methods)
             {
                 var id = method.DeclarationId.OrDefault();
+                var generated = method.Generated.OrDefault();
                 rows.Add(new(owner, id == null ? method.Name.OrDefault() : preferredNames[id],
-                    id, method.Generated.OrDefault(), method.TypeParams.OrEmpty().Length,
+                    id, generated, generated && method.GeneratedNameCanMove && id != null && !method.ExplicitClrName.HasValue,
+                    method.TypeParams.OrEmpty().Length,
                     method.Ret.OrDefault(), ReadParameters(method.Params.OrEmpty()), method.SignatureOverrideDeclarations.OrEmpty(),
                     method.ConstructedOverrideOwners));
             }
             foreach (var constructor in constructors)
-                rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), false, 0, null,
+                rows.Add(new(owner, ".ctor", constructor.DeclarationId.OrDefault(), false, false, 0, null,
                     ReadParameters(constructor.Params.OrEmpty()), Array.Empty<string>()));
             foreach (var type in types)
                 Collect(type.Name.OrDefault(), type.Methods.OrEmpty(), type.Ctors.OrEmpty(), Array.Empty<IBirTypeDeclaration>());
@@ -65,7 +67,9 @@ static partial class DeclarationSignatureIdentity
                      Signature: DeclarationIdentityBinding.PhysicalSignature(item.Arity,
                          item.Parameters.Select(parameter => parameter.Type), item.Return, refs))))
         {
-            var candidates = group.ToArray();
+            // A generated declaration whose name can move does not own this signature family.
+            // Leave its signature unchanged; final name allocation still sees the whole group.
+            var candidates = group.Where(item => !item.GeneratedNameCanMove || Eligible(item)).ToArray();
             if (candidates.Length < 2 || candidates.Any(item => !Eligible(item))) continue;
             var projected = candidates.Select(item => (Method: item, Parameters: Project(item.Parameters))).ToArray();
             if (projected.Select(item => PhysicalParameters(item.Parameters)).Distinct(StringComparer.Ordinal).Count() != candidates.Length)

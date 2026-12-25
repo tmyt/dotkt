@@ -41,6 +41,14 @@ static class DefaultEvaluatorPublishing
         if (fileMethods.Count != 0 || lifts.Count != 0)
             file.Methods = file.Methods.OrEmpty().Concat(fileMethods).Concat(lifts).ToArray();
 
+        List<BirFunctionDeclaration> AddedMethods(IBirTypeDeclaration owner)
+        {
+            if (owner == null) return fileMethods;
+            if (!additions.TryGetValue(owner, out var methods))
+                additions.Add(owner, methods = new());
+            return methods;
+        }
+
         void AddMethodEvaluators(IBirTypeDeclaration owner, BirFunctionDeclaration method)
         {
             if (method.DeclarationId.OrDefault() is not { } identity) return;
@@ -59,19 +67,21 @@ static class DefaultEvaluatorPublishing
             var ownerType = new TypeNode.Fqn(owner?.Name.Value ?? facade,
                 ownerArity == 0 ? null : Enumerable.Range(0, ownerArity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
             ownerType = ownerType with { Args = order.SemanticArguments(ownerType) };
+            var sourceOwnerType = ownerType;
             var methodArguments = Enumerable.Range(0, typeParameters.Length).Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             TypeNode[] evaluatorFrame = null;
+            BirParameter enclosing = null;
             if (inner)
             {
                 // The actual enclosing object owns the captured frame, just
                 // as for projected inner construction. Do not pass it to a
                 // static evaluator closed over the caller's requested view.
                 receiver = "enclosing";
-                var outer = parameters.Single(parameter => parameter.Outer.OrDefault());
+                enclosing = parameters.Single(parameter => parameter.Outer.OrDefault());
                 if (owner.SemanticOwner.OrDefault() is not { } lexicalOwner ||
                     !lexicalOwners.TryGetValue(lexicalOwner, out evaluatorOwner))
                     throw new InvalidOperationException("An inner default evaluator has no selected lexical owner");
-                ownerType = new TypeNode.Fqn(lexicalOwner, ((TypeNode.Fqn)outer.Type.Value).Args);
+                ownerType = new TypeNode.Fqn(lexicalOwner, ((TypeNode.Fqn)enclosing.Type.Value).Args);
                 var declaration = TypeParameterFrame.Declarations(owner).ToArray();
                 var captures = order.DeclarationArguments(ownerType) ?? [];
                 if (captures.Length != TypeParameterFrame.Count(evaluatorOwner))
@@ -97,9 +107,7 @@ static class DefaultEvaluatorPublishing
             TypeNode ReframeType(TypeNode type) => evaluatorFrame == null ? type :
                 TypedExecutableFrames.SubstituteType(type, [], 0, evaluatorFrame, typeScope: true);
 
-            var output = fileMethods;
-            if (evaluatorOwner != null && !additions.TryGetValue(evaluatorOwner, out output))
-                additions.Add(evaluatorOwner, output = new());
+            var output = AddedMethods(evaluatorOwner);
             var instance = receiver != null;
             // Interface evaluators need their own dispatch slot, including on
             // the projected carrier, so this is the actual closed receiver.
@@ -129,7 +137,7 @@ static class DefaultEvaluatorPublishing
                         _ => default,
                     };
                     if (key.Item1 == null) return node.RewriteChildren(BindInputs);
-                    if (key.Item1 == receiver) return new BirThis();
+                    if (!inner && key.Item1 == receiver) return new BirThis();
                     if (!reads.TryGetValue(key, out var local))
                     {
                         var name = "dotkt$defaultInput$" + inputs.Count;
@@ -137,35 +145,67 @@ static class DefaultEvaluatorPublishing
                             "argument" => parameters[key.Item2],
                             "extension" => parameters[0],
                             "dispatch" when dispatch => null,
+                            "enclosing" when inner => enclosing,
                             _ => throw new InvalidOperationException($"invalid receiver of default evaluator: {key.Item1}"),
                         };
                         var type = selected?.Type.Value ?? ownerType;
-                        inputs.Add((new BirParameter { Name = name, Type = type }, (IBirExpression)node));
-                        reads.Add(key, local = new BirLocal { Name = name, Sty = type });
+                        // Preserve the selected enclosing slot's exact lexical application.
+                        // It is a value argument, but must not be projected to the star carrier.
+                        var outer = selected?.Outer ?? default;
+                        inputs.Add((new BirParameter { Name = name, Type = type, Outer = outer }, (IBirExpression)node));
+                        reads.Add(key, local = new BirLocal { Name = name, Sty = type, Outer = outer });
                     }
                     return local.DeepClone();
                 }
                 body = (IBirExpression)BindInputs((BirGraphValue)body);
-                if (evaluatorFrame != null)
-                {
-                    // Owning move: keep identities, but captured synthetic
-                    // declarations have the evaluator's actual lexical owner.
-                    var moved = InlineExpansion.RehomeOwnedSyntheticTypes((BirGraphValue)body, suffix: null,
-                        semanticOwner: evaluatorOwner.Name.Value);
-                    body = (IBirExpression)TypedExecutableFrames.Substitute(TypedExecutableFrames.Prebind(moved),
-                        [], 0, evaluatorFrame);
-                }
                 var result = parameter.Type.Value;
+                IBirStatement[] ReturnDefault(IBirExpression expression)
+                {
+                    var value = OptionalField<IBirExpression>.Of(expression);
+                    return BirTypeLowering.IsKotlinUnitToken(result)
+                        ? new IBirStatement[] { new BirExpressionStatement { Expr = value }, new BirReturn() }
+                        : new IBirStatement[] { new BirReturn { Value = value } };
+                }
                 var evaluatorId = "dotkt-default-evaluator-v1:" + identity + ":" + source.Index.Value;
                 var name = "dotkt$default$" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(evaluatorId)))[..16];
-                var value = OptionalField<IBirExpression>.Of(body);
+                var entryParameters = new List<BirParameter>();
+                var entryArguments = new List<IBirExpression>();
+                var forwardingArguments = inner ? new List<IBirExpression>() : null;
+                foreach (var (slot, token) in inputs)
+                {
+                    if (inner && token is BirDefaultReceiver read && read.Kind.Value == receiver)
+                    {
+                        forwardingArguments.Add(new BirThis { Outer = slot.Outer });
+                        continue;
+                    }
+                    var entry = inner ? new BirParameter { Name = slot.Name, Type = ReframeType(slot.Type.Value), Outer = slot.Outer } : slot;
+                    entryParameters.Add(entry);
+                    entryArguments.Add(token);
+                    forwardingArguments?.Add(new BirLocal { Name = entry.Name, Sty = entry.Type, Outer = entry.Outer });
+                }
+                if (inner)
+                {
+                    // The dispatch entry owns the enclosing application's
+                    // actual generic frame, but only the inner type owns
+                    // the default's lexical access (e.g. to a base family).
+                    var bodyId = evaluatorId + ":body";
+                    var bodyName = name + "$body";
+                    AddedMethods(owner).Add(new BirFunctionDeclaration {
+                        Name = bodyName, DeclarationId = bodyId, Generated = true, GeneratedNameCanMove = true,
+                        Static = true, Vis = "internal", Params = inputs.Select(input => input.Slot).ToArray(),
+                        Ret = result, Body = ReturnDefault(body),
+                    });
+                    body = new BirCallStatic {
+                        Target = BirStaticTarget.Kotlin(bodyId, ownerType: ReframeType(sourceOwnerType)),
+                        Method = bodyName, Sig = inputs.Select(input => input.Slot.Type.Value).ToArray(),
+                        Ret = ReframeType(result), Sty = ReframeType(result),
+                        Args = forwardingArguments.ToArray(),
+                    };
+                }
                 var evaluator = new BirFunctionDeclaration {
                     Name = name, Generated = true, GeneratedNameCanMove = true, Static = !instance, Vis = "public",
-                    Params = inputs.Select(input => input.Slot with { Type = ReframeType(input.Slot.Type.Value) }).ToArray(),
-                    Ret = ReframeType(result),
-                    Body = BirTypeLowering.IsKotlinUnitToken(result)
-                        ? new IBirStatement[] { new BirExpressionStatement { Expr = value }, new BirReturn() }
-                        : new IBirStatement[] { new BirReturn { Value = value } },
+                    Params = entryParameters.ToArray(),
+                    Ret = ReframeType(result), Body = ReturnDefault(body),
                 };
                 if (interfaceSlot)
                 {
@@ -180,7 +220,7 @@ static class DefaultEvaluatorPublishing
                 // Its application arguments (and the result at the use) still
                 // belong to the original constructor default's scope.
                 var signature = evaluator.Params.Value.Select(input => input.Type.Value).ToArray();
-                var arguments = inputs.Select(input => input.Token).ToArray();
+                var arguments = entryArguments.ToArray();
                 if (instance)
                 {
                     var use = new BirCallInstance {
