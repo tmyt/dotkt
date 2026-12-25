@@ -67,10 +67,13 @@ class NativeComparableOperatorTests {
         check(InheritedExplicitOrder(3) < OtherOrder(9))
         check(ExplicitOrder(2) > null)
         check(ExplicitOrder(2).CompareTo(4) == 2004)
-        val bound: (OtherOrder?) -> Int = ExplicitOrder(2)::compareTo
+        val explicit = ExplicitOrder(2)
+        val bound: (OtherOrder?) -> Int = explicit::compareTo
         check(bound(OtherOrder(8)) < 0)
+        check(mutableListOf(bound).remove(explicit::compareTo))
         val unbound: (KotlinExplicitOrder, OtherOrder?) -> Int = KotlinExplicitOrder::compareTo
         check(unbound(KotlinExplicitOrder(2), OtherOrder(8)) < 0)
+        check(mutableListOf(unbound).remove(KotlinExplicitOrder::compareTo))
     }
 
     @Test
@@ -81,6 +84,12 @@ class NativeComparableOperatorTests {
         check(value < 10)
         check(value > 2)
         check(value.CompareTo("native API") == 3000)
+        val text: (String) -> Int = value::compareTo
+        val number: (Int) -> Int = value::compareTo
+        val sameText: (String) -> Int = value::compareTo
+        val comparisons = mutableListOf<Any>(text)
+        check(text("long") < 0 && number(10) < 0)
+        check(!comparisons.remove(number) && comparisons.remove(sameText))
     }
 
     @Test

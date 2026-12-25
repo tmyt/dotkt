@@ -66,10 +66,9 @@ static partial class NetInteropBinding
         return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result) };
     }
 
-    static void BindProjectedStaticFrame(SourceCall call)
+    internal static (TypeNode.Fqn Owner, int MethodArity) SelectedProjectedStaticFrame(
+        BirExternalMemberBinding binding, TypeNode[] arguments)
     {
-        var binding = call.ExternalMember.Value;
-        var arguments = call.TypeArguments.OrEmpty();
         if (binding.Owner.Value.Type is not TypeNode.Fqn open)
             throw new InvalidOperationException("Projected static member requires a named declaring type");
         var ownerParameters = open.Args ?? [];
@@ -77,9 +76,17 @@ static partial class NetInteropBinding
         if (methodArity < 0 || !ownerParameters.Select((argument, index) => argument is TypeNode.Tv { Scope: "method" } tv
                 && tv.I == methodArity + index).All(match => match))
             throw new InvalidOperationException("Projected static member owner does not match its declared argument frame");
+        return ((TypeNode.Fqn)FBoundStarProjectionErasure.SubstituteMethodTypeArguments(open, arguments), methodArity);
+    }
+
+    static void BindProjectedStaticFrame(SourceCall call)
+    {
+        var binding = call.ExternalMember.Value;
+        var arguments = call.TypeArguments.OrEmpty();
+        var (owner, methodArity) = SelectedProjectedStaticFrame(binding, arguments);
         var nativeFrame = arguments.Select((_, index) => (TypeNode)(index < methodArity
             ? new TypeNode.Tv("method", index) : new TypeNode.Tv("type", index - methodArity))).ToArray();
-        call.Owner = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(open, arguments);
+        call.Owner = owner;
         call.Method = binding.Member;
         call.TypeArguments = methodArity == 0 ? default : arguments[..methodArity];
         if (call.Shapes.HasValue) call.Shapes = call.Shapes.Value.Select(shape =>
