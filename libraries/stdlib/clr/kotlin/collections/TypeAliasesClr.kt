@@ -41,7 +41,12 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     actual override fun contains(element: E): Boolean = TODO("clr binding should be implemented")
     actual override fun containsAll(elements: Collection<E>): Boolean = clrCollContainsAll(this, elements)
     @kotlin.clr.ClrIntrinsic("get_Item")
-    actual override operator fun get(index: Int): E = TODO("clr binding should be implemented")
+    private fun nativeGet(index: Int): E = TODO("clr binding should be implemented")
+    actual override operator fun get(index: Int): E = try {
+        nativeGet(index)
+    } catch (_: System.ArgumentOutOfRangeException) {
+        throw IndexOutOfBoundsException()
+    }
     @kotlin.clr.ClrIntrinsic("IndexOf")
     actual override fun indexOf(element: E): Int = TODO("clr binding should be implemented")
     @kotlin.clr.ClrIntrinsic("LastIndexOf")
@@ -84,7 +89,12 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     }
 
     @kotlin.clr.ClrIntrinsic("Insert")
-    actual override fun add(index: Int, element: E) { TODO("clr binding should be implemented") }
+    private fun nativeInsert(index: Int, element: E) { TODO("clr binding should be implemented") }
+    actual override fun add(index: Int, element: E): Unit = try {
+        nativeInsert(index, element)
+    } catch (_: System.ArgumentOutOfRangeException) {
+        throw IndexOutOfBoundsException()
+    }
 
     // removeAt(index): the BCL `RemoveAt` is void, but Kotlin returns the REMOVED element. Same split as `set`.
     @kotlin.clr.ClrIntrinsic("RemoveAt")

@@ -13,6 +13,7 @@ package kotlin.collections
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
+import DotKt.Runtime.CompilerServices.isArrayListStorage
 import DotKt.Runtime.CompilerServices.kotlinEnumBox
 import DotKt.Runtime.CompilerServices.MembershipParent
 import DotKt.Runtime.CompilerServices.indexedMutationView
@@ -144,7 +145,8 @@ internal fun <P> viewRemove(source: Any, preferredView: Any?, family: Int, eleme
 }
 
 public fun <T> clrProjectedViewGet(source: Any, preferredView: Any?, family: Int, index: Int): T =
-    projectedListViewGetErased(source, preferredView, index) as T
+    (if (family == 6) mutableListGetErased(source, index, preferredView)
+    else projectedListViewGetErased(source, preferredView, index)) as T
 
 @PublishedApi
 internal fun <P> viewFindIndex(source: Any, preferredView: Any?, family: Int, element: Any?, physical: Any?, last: Boolean): Int {
@@ -621,9 +623,6 @@ internal abstract class ClrListCursor(start: Int, private var expectedSize: Int)
 // BCL List invalidates its enumerator even on replacement. Its exact type
 // guarantees that the indexed view is the same sequence. Never substitute
 // an indexer for a derived class's own enumeration implementation.
-private fun StarProjectionType.isArrayListStorage(): Boolean =
-    isGenericType && getGenericTypeDefinition() == System.Collections.Generic.List::class as StarProjectionType
-
 internal fun <T> arrayListReadCursor(source: Any): Iterator<T>? {
     val type = source.starProjectionRuntimeType()
     if (!type.isArrayListStorage()) return null

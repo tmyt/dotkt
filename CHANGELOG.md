@@ -14,6 +14,9 @@ as keys and values of the selected dictionary contract (#2783).
 Fixed non-terminating list iteration after external growth and report detected
 size changes as `ConcurrentModificationException` (#2714).
 
+Kotlin list indexing and substring bounds failures now produce an
+`IndexOutOfBoundsException` even when inspected as a value (#2710).
+
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
 
