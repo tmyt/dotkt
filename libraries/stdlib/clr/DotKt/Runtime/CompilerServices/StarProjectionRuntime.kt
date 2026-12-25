@@ -184,6 +184,9 @@ internal interface StarProjectionType {
 
     @kotlin.clr.ClrIntrinsic("IsAssignableFrom")
     fun isAssignableFrom(other: StarProjectionType): Boolean
+
+    @kotlin.clr.ClrIntrinsic("IsInstanceOfType")
+    fun isInstanceOfType(value: Any): Boolean
 }
 
 @PublishedApi
@@ -367,6 +370,7 @@ private interface StarProjectionRawList {
     @kotlin.clr.ClrIntrinsic("set_Item") fun set(index: Int, element: Any?)
     @kotlin.clr.ClrIntrinsic("Insert") fun insert(index: Int, element: Any?)
     @kotlin.clr.ClrIntrinsic("Add") fun add(element: Any?): Int
+    @kotlin.clr.ClrIntrinsic("Remove") fun remove(element: Any?)
     @kotlin.clr.ClrIntrinsic("RemoveAt") fun removeAt(index: Int)
 }
 
@@ -1264,7 +1268,7 @@ internal fun <P> exactMembership(receiver: Any, family: Int, element: Any?, toke
 
 private fun membershipAccepts(parameter: StarProjectionType, physical: Any?): Boolean =
     if (physical == null) starProjectionTypeAcceptsNull(parameter)
-    else parameter.isAssignableFrom(physical.starProjectionRuntimeType())
+    else parameter.isInstanceOfType(physical)
 
 @PublishedApi
 @kotlin.clr.ClrRetainMethodMetadata("Contains(`0)", System.Collections.Generic.IReadOnlySet::class)
@@ -1366,6 +1370,7 @@ internal fun projectedViewIterator(receiver: Any, preferredView: Any?, family: I
 }
 
 internal fun selectedViewIterator(receiver: Any, selection: ProjectedViewSelection): Iterator<Any?> {
+    if (selection.view == null) return kotlin.collections.iteratorOverRawEnumerable(receiver)
     val cursor = projectedViewEnumerator(receiver, selection)
     return kotlin.collections.KotlinIteratorOverRawEnumerator(cursor as kotlin.collections.ClrRawEnumerator,
         projectedEnumeratorCurrent(cursor, selection.enumerator()))
@@ -1520,9 +1525,16 @@ internal fun <P> mutationToken(receiver: Any, preferred: Any?, family: Int, phys
     return if (exact) physical else null
 }
 
+// Only a validated raw IList has no generic parent. Ambiguous generic
+// views have already failed before reaching this point.
+internal fun mutationParent(selection: ProjectedViewSelection): StarProjectionType? =
+    selection.view?.let { mutableParent(it) }
+
 internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int): ProjectedViewSelection {
     val kind = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
     val selection = projectedViewSelection(receiver, sourceWitness as StarProjectionType?, kind)
+    if (selection.view == null && family == 6 && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver))
+        return selection
     if (selection.view == null) throw UnsupportedOperationException("Projected receiver has no mutable CLR collection surface")
     return selection
 }
@@ -1530,6 +1542,12 @@ internal fun mutationSelection(receiver: Any, sourceWitness: Any?, family: Int):
 @Suppress("UNCHECKED_CAST")
 @kotlin.clr.ClrRetainMethodMetadata("Remove(`0)", System.Collections.Generic.ICollection::class)
 internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
+    if (selected == null && exact == null) {
+        val raw = receiver as StarProjectionRawList
+        val before = raw.count
+        raw.remove(element)
+        return before != raw.count
+    }
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinFunctionSlot(element, parameter)
     if (!membershipAccepts(parameter, physical)) return false
@@ -1590,20 +1608,19 @@ internal fun selectedMutableListSet(receiver: Any, index: Int, element: Any?, se
 internal fun mutableListAddErased(receiver: Any, element: Any?, sourceWitness: Any?): Boolean {
     val slots = receiver as? KotlinMutableCollectionAddSlot
     if (slots != null) return slots.dotktAdd(element)
-    val selection = mutableListSelection(receiver, sourceWitness)
-    if (selection.view == null && receiver is StarProjectionRawList && !selection.rawListIsStorage(receiver)) {
-        val before = receiver.count
-        receiver.add(element)
-        return receiver.count != before
-    }
-    val list = selection.view ?: throw UnsupportedOperationException("Projected receiver has no mutable CLR List surface")
-    return addToView<Any?>(receiver, mutableParent(list), element, null)
+    return addToView<Any?>(receiver, mutationParent(mutationSelection(receiver, sourceWitness, 6)), element, null)
 }
 
 @Suppress("UNCHECKED_CAST")
 @kotlin.clr.ClrRetainMethodMetadata("get_Count()", System.Collections.Generic.ICollection::class)
 @kotlin.clr.ClrRetainMethodMetadata("Add(`0)", System.Collections.Generic.ICollection::class)
 internal fun <P> addToView(receiver: Any, selected: StarProjectionType?, element: Any?, exact: Any?): Boolean {
+    if (selected == null && exact == null) {
+        val raw = receiver as StarProjectionRawList
+        val before = raw.count
+        raw.add(element)
+        return before != raw.count
+    }
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = writeOperand(parameter, element)
     if (selected == null) {
