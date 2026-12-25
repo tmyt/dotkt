@@ -10,14 +10,22 @@ sealed partial class InlineExpansion
     internal void FreshenLabelsJoint(params BirGraphValue[] roots)
     {
         var labels = new Dictionary<int, int>();
+        var loops = new Dictionary<string, string>(StringComparer.Ordinal);
         void Collect(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
             if (node is BirLabel { Id.HasValue: true } label) labels.TryAdd(label.Id.Value, 0);
+            // Freshen only loops owned by this copy. An inline argument can
+            // transfer to an enclosing loop that is not part of the splice.
+            var target = node switch {
+                BirForIn loop => loop.Label.OrDefault(), BirForArray loop => loop.Label.OrDefault(), _ => null,
+            };
+            if (target != null) loops.TryAdd(target, null);
             WithoutSyntheticDeclarationSlots(node, slot => Collect(slot.Value));
         }
         foreach (var root in roots) Collect(root);
         foreach (var label in labels.Keys.ToArray()) labels[label] = Pass.NextLabel();
+        foreach (var loop in loops.Keys.ToArray()) loops[loop] = "inline$loop$" + Pass.NextLabel();
         void Apply(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
@@ -26,6 +34,10 @@ sealed partial class InlineExpansion
                 case BirLabel { Id.HasValue: true } value when labels.TryGetValue(value.Id.Value, out var next): value.Id = next; break;
                 case BirGoto { Id.HasValue: true } value when labels.TryGetValue(value.Id.Value, out var next): value.Id = next; break;
                 case BirBranchIf { Id.HasValue: true } value when labels.TryGetValue(value.Id.Value, out var next): value.Id = next; break;
+                case BirForIn { Label.HasValue: true } loop: loop.Label = loops[loop.Label.Value]; break;
+                case BirForArray { Label.HasValue: true } loop: loop.Label = loops[loop.Label.Value]; break;
+                case BirBreak { Label.HasValue: true } jump when loops.TryGetValue(jump.Label.Value, out var next): jump.Label = next; break;
+                case BirContinue { Label.HasValue: true } jump when loops.TryGetValue(jump.Label.Value, out var next): jump.Label = next; break;
             }
             WithoutSyntheticDeclarationSlots(node, slot => Apply(slot.Value));
         }

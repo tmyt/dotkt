@@ -839,6 +839,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// Active CFG loops: (loop, continueLabelId, breakLabelId). A break/continue is matched to its target by
 	// loop reference identity (so `break@outer` resolves), then emitted as `goto` the right label.
 	internal val cfgLoopStack = ArrayList<Triple<org.jetbrains.kotlin.ir.expressions.IrLoop, Int, Int>>()
+	// A structured loop remains a loop until bir2cir selects its implementation.
+	// Splicing may add an intervening loop even for a source-unlabelled jump.
+	internal val structuredTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, String>()
 	/** Active `tailrec` self-tail-call rewrite for the function currently being emitted. `calls` = the set of
 	 *  self-calls the frontend validated as tail-recursive (identity-keyed); `startLabel` = the CFG label at the
 	 *  method's entry that a tail call jumps back to (see [tailrecJump]); `fn` = the function whose params are the

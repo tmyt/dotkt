@@ -16,6 +16,19 @@ suspend fun suspendLoopAwaitDouble(x: Int): Int {
 
 class SuspendLoopCounter(var value: Int)
 
+private class SuspendLoopCursor {
+    private var position = 0
+    operator fun iterator() = this
+    suspend operator fun hasNext(): Boolean {
+        Task.Delay(1).await()
+        return position < 3
+    }
+    operator fun next(): Int {
+        check(position < 3)
+        return ++position
+    }
+}
+
 suspend fun suspendLoopAwaitCount(counter: SuspendLoopCounter) {
     Task.Delay(1).await()
     counter.value++
@@ -135,6 +148,21 @@ class SuspendLoopTests {
         })
         assertEquals(12, blockOn { suspendLoopSumArray(intArrayOf(1, 2, 3)) })            // 12  (2 + 4 + 6)
         assertEquals(18, blockOn { suspendLoopSumList(listOf(4, 5)) })                    // 18  (8 + 10)
+        assertEquals(6, blockOn {
+            var total = 0
+            for (x in SuspendLoopCursor()) total += x
+            total
+        })
+        assertEquals(6, blockOn {
+            var total = 0
+            for (x in listOf(1, 0, 2, -1, 9)) {
+                val doubled = suspendLoopAwaitDouble(x)
+                if (doubled == 0) continue
+                if (doubled < 0) break
+                total += doubled
+            }
+            total
+        })
         assertEquals(6, blockOn { suspendLoopSumUntilNeg(intArrayOf(1, 0, 2, -1, 9)) })   // 6   (2 + skip + 4 + break)
         assertEquals(3, blockOn { suspendLoopCountRangeSuspensions() })
         assertEquals(12, blockOn { suspendLoopSumRange() })

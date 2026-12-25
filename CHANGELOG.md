@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+Fixed duplicate local functions in `for` loops and kept loop transfers
+bound to their original targets across inline expansion (#2747).
+
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
 
@@ -16,6 +19,9 @@ size changes as `ConcurrentModificationException` (#2714).
 
 Local functions now borrow the Kotlin storage of captured variables without
 casting them to a specific generic instantiation unless a CLR address requires it (#2726).
+
+Kotlin list indexing and substring bounds failures now produce an
+`IndexOutOfBoundsException` even when inspected as a value (#2710).
 
 Fixed nullable generic overrides of renamed standard library members,
 including the indexer on `AbstractList<T?>` (#2720).
