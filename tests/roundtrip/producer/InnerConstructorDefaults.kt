@@ -27,3 +27,16 @@ class GenericInnerDefaultOuter<T>(val seed: T) {
         }
     }
 }
+
+open class InnerDefaultFamilyBase {
+    protected class Detail(val value: Int)
+}
+
+class InnerFamilyDefaultOuter<T>(val seed: T) {
+    inner class Entry<U>(
+        val own: U,
+        val value: Int = InnerDefaultFamilyBase.Detail(seed.hashCode()).value,
+    ) : InnerDefaultFamilyBase() {
+        constructor(own: U, delegate: Boolean) : this(own)
+    }
+}

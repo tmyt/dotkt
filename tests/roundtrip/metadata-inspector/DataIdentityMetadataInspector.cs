@@ -28,9 +28,10 @@ static class DataIdentityMetadataInspector
                 && md.GetString(type.Name) == "UnsafeAccessorAttribute";
         }
         var accessors = md.MethodDefinitions.Count(handle => md.GetMethodDefinition(handle).GetCustomAttributes().Any(IsUnsafeAccessor));
-        // Secret.value is private. All other generated-copy defaults select public
-        // getters or the public ClrField and must not borrow backing-field privacy.
-        Require(accessors == 1, $"{dllPath}: expected only the private getter's UnsafeAccessor, found {accessors}");
+        // Secret.copy() calls the producer's default evaluator, which reads the private
+        // getter in its declaring type. The other defaults use public getters or the
+        // public ClrField, so none of these calls needs a consumer-side UnsafeAccessor.
+        Require(accessors == 0, $"{dllPath}: expected no consumer-side UnsafeAccessors, found {accessors}");
     }
 
     public static void VerifyMarkers(string dllPath, bool native = false, bool runtimeMode = false)
