@@ -696,11 +696,8 @@ class CollectionKotlinSlotTests {
     }
 
     // ---- element types the dispatcher is instantiated at ----------------------------------------------------------
-    // NOT a witness of erasure: both call sites below instantiate the dispatcher at the concrete element
-    // (`clrCollRemoveAll<System.String>` / `clrCollRetainAll<System.Int32>`), because the dispatchers take an
-    // INVARIANT `ICollection<T>` receiver. What these pin is that a nullable reference element and a value-type
-    // element both reach the override — the shapes where a constructed capability test would have had to be
-    // re-argued. See the note on KotlinCollectionSlots.kt for why the slot surface is erased anyway.
+    // Both nullable references and values reach the same erased Kotlin capability.
+    // Native preferences must not override that decision.
 
 
     @TestAttribute
