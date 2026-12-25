@@ -421,13 +421,8 @@ static partial class MemberCallSubstitution
                 new[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrListSet") => new TypeNode[] { Gen("kotlin.collections.MutableList"), new TypeNode.Fqn("kotlin.Int"), tv },
             (_, "clrListRemoveAt") => new TypeNode[] { Gen("kotlin.collections.MutableList"), new TypeNode.Fqn("kotlin.Int") },
-            // MutableIterable is declaration-site covariant. A legal Kotlin view such as MutableIterable<Any?> over
-            // MutableList<Int> cannot be passed as CLR IEnumerable<object>: CLR generic variance does not apply to
-            // value-type arguments. The helper therefore receives the physical object erased and adapts its exact
-            // runtime iterator while retaining T only in the return type.
-            (_, "clrMutableIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
             (_, "clrProjectedIterator") => new[] { new TypeNode.Fqn("kotlin.Any") },
-            (_, "clrProjectedViewListIterator") =>
+            (_, "clrProjectedViewListIterator" or "clrMutableViewIterator") =>
                 new TypeNode[] { new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), new TypeNode.Fqn("kotlin.Int") },
             (_, "clrProjectedViewListIteratorAt") => new TypeNode[] {
                 new TypeNode.Fqn("kotlin.Any"), new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")),

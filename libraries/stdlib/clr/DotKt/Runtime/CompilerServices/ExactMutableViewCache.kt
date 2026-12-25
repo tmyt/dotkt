@@ -24,13 +24,13 @@ internal fun canUseExactView(receiver: Any, sourceView: Any?, family: Int): Bool
         }
         val nativeFamily = if (family == 4 && receiver is KotlinMutableSetClassifier) 5 else family
         val definition = when (nativeFamily) {
-            0 -> "System.Collections.Generic.IReadOnlyCollection`1"
-            1 -> "System.Collections.Generic.IReadOnlySet`1"
-            2 -> "System.Collections.Generic.IEnumerable`1"
-            3 -> "System.Collections.Generic.IReadOnlyList`1"
-            4 -> "System.Collections.Generic.ISet`1"
-            5 -> "System.Collections.Generic.ICollection`1"
-            6 -> "System.Collections.Generic.IList`1"
+            0 -> (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType)
+            1 -> (System.Collections.Generic.IReadOnlySet::class as StarProjectionType)
+            2 -> (System.Collections.Generic.IEnumerable::class as StarProjectionType)
+            3 -> (System.Collections.Generic.IReadOnlyList::class as StarProjectionType)
+            4 -> (System.Collections.Generic.ISet::class as StarProjectionType)
+            5 -> (System.Collections.Generic.ICollection::class as StarProjectionType)
+            6 -> (System.Collections.Generic.IList::class as StarProjectionType)
             else -> return false
         }
         val selected = findErasedProjectedView(receiver, definition, definition,

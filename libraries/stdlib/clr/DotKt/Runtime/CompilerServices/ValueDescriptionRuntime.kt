@@ -62,9 +62,9 @@ private fun hasNativeCollectionBase(type: StarProjectionType): Boolean {
         if (!kotlinCollection.isAssignableFrom(base) && !kotlinMap.isAssignableFrom(base)) {
             if (rawCollection.isAssignableFrom(base)) return true
             for (face in base.getInterfaces()) {
-                if (face.isGenericType && face.getGenericTypeDefinition().fullName in arrayOf(
-                    "System.Collections.Generic.IReadOnlyCollection`1", "System.Collections.Generic.ICollection`1",
-                    "System.Collections.Generic.IDictionary`2")) return true
+                if (face.isGenericType && face.getGenericTypeDefinition() in arrayOf(
+                    (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType), (System.Collections.Generic.ICollection::class as StarProjectionType),
+                    (System.Collections.Generic.IDictionary::class as StarProjectionType))) return true
             }
         }
         base = base.baseType
@@ -219,7 +219,7 @@ private class DescriptionContext {
         val collection = if (family == 1) projectedSetFamily(value, preferredView)
             else if (family == 0) projectedCollectionFamily(value, preferredView as StarProjectionType?)
             else findErasedProjectedView(value,
-            "System.Collections.Generic.IReadOnlyCollection`1", "System.Collections.Generic.ICollection`1",
+            (System.Collections.Generic.IReadOnlyCollection::class as StarProjectionType), (System.Collections.Generic.ICollection::class as StarProjectionType),
             excludeDictionaryStorage = true, failOnAmbiguity = false)
         if (map != null && collection != null) return (value as NativeValueDescription).description()
         val raw = map == null && collection == null && value is ClrRawCollection

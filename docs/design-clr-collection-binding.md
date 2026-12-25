@@ -89,9 +89,10 @@ A Collection can use that comparer only on the matching element closure.
 An empty `containsAll` needs no native membership lookup. Unknown views
 retain the existing runtime selection, including ambiguity on actual use.
 
-For erased reads and iteration through a read-only view, the runtime remembers the selected view and CLR members
-per runtime type, static view and family, with weak keys as well. Iteration through a mutable type has its own path
-and does not. An ambiguous selection is not remembered: it fails again on each read. COM objects and
+For erased reads and iteration, the runtime remembers the selected view and CLR members
+per runtime type, static view and family, with weak keys as well. Mutating cursors retain
+their own position and mutation target, never in this cache. An ambiguous selection is not
+remembered: it fails again on each read. COM objects and
 `IDynamicInterfaceCastable` types are selected anew each time, because their interfaces can depend on the instance.
 So are collectible types: a remembered selection references the runtime type, and a longer-lived static view would
 keep both alive.
@@ -265,6 +266,16 @@ null or widen numbers. This is a per-write check, not an atomic bulk transaction
 A live slice and its ancestors reflect each successful insert, even if the next fails.
 
 For-loops over opaque collection values consume the authored iterator operation and its static family selection.
+For mutable iteration, the Kotlin iterator override wins. Otherwise carry the
+selected mutable List, Set or Collection through both reading and removal.
+The exact BCL List has a single indexed sequence; subclasses and foreign
+lists do not have that guarantee. Do not use a raw IList to break a tie.
+Snapshot cursors retain the selected Collection parent for deleting an
+element or rebuilding around equal occurrences; they do not search again.
+MutableIterable alone promises enumeration, not a writable Collection.
+Its element preference can still identify a matching mutable parent (including
+an explicitly supplied dictionary pair collection). Without that evidence,
+select the enumerable first and allow removal only through a matching parent.
 For an indexed mutable cursor backed by a native list, compare the live count
 with the expected count on movement and edits. Only a successful edit through
 that cursor adjusts its expectation. This detects growth and shrinkage, not
@@ -276,6 +287,20 @@ a BCL List enumerator, it translates invalidation to
 and failures from arbitrary user enumerators retain their own exceptions.
 Exact BCL enumerable sources can use the CLR enumeration protocol directly. Kotlin iterator consumers receive
 the protocol adapter because they expect `hasNext()` and `next()`; this adapter does not replace the collection value.
+
+### What still depends on the instance
+
+The generic definition in these tests is a CLR type token, not a display
+name. Even a same-named interface in another assembly is not a BCL view.
+
+| Decision | Evidence still required at runtime | Representative controls |
+|---|---|---|
+| Exact call or opened view | Actual interface constructions, including independent faces on dictionary storage. Exactness needs one bit per operation family, not the member caches used when opening a view. | CollectionCountViewTests, ProjectedViewCacheTests |
+| Erased access | A closed parent of the selected interface. Only the fixed BCL slot on that contract is invoked reflectively; a user method is never discovered on the receiver. | MutableListFamilyTests, ProjectedListMutationWitnessTests |
+| Virtual implementation | An authored Kotlin capability, or the interface mapping of the specific slot a subclass can reimplement. | ListGetDispatchChecks, InheritedIteratorProtocolTests |
+| Native mutation or key lookup | A compatible actual argument after adaptation, including instance-dependent interfaces; a CLR comparer or Kotlin override owns the result. | ProjectedSetArgumentTests, ProjectedViewCacheTests |
+| Structural equality / hashing | The operation may see only Any. Check each operand's eligible structural family and trusted backing type; a collection interface is not permission to bypass an override. | CollectionEqualityTests |
+| Description | A supplied view, or the actual object and its description policy, including recursive references. It cannot borrow the equality operand's view. | ValueDescriptionRuntime |
 
 ## Layer ownership
 

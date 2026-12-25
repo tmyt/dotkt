@@ -90,12 +90,12 @@ static partial class StarProjectionLowering
             && ReferenceEquals(At(4), iterableCast) && iterableCast.DotktProjectedCollection.Value
             && iterableCast.Type.Value is TypeNode.Fqn { Name: "System.Collections.IEnumerable", Args: null },
             "nullable classifiers, concrete Any applications and raw Iterable facade provenance must remain distinct");
-        Check(iterator.Method.Value == "clrMutableIteratorErased" && iterator.DeclarationId.OrDefault() == "selected-mutable-iterator"
+        Check(iterator.Method.Value == "clrMutableViewIterator" && iterator.DeclarationId.OrDefault() == "selected-mutable-iterator"
             && iterator.Owner.Value is TypeNode.Fqn iteratorOwner && iteratorOwner.KotlinAssembly == refs.CompileStdlibName
             && iterator.Args.Value[0] is BirCast rawCast
             && rawCast.Type.Value is TypeNode.Fqn { Name: "System.Collections.IEnumerable" }
             && rawCast.E.Value is BirCallStatic { Method.Value: "iteratorEffect" }
-            && !rawCast.DotktProjectedCollection.IsPresent && UsedRuntimeFallback,
+            && rawCast.DotktProjectedCollection.Value && UsedRuntimeFallback,
             "mutable Iterable dispatch must preserve its observable raw cast and original receiver effect");
         Check(At(6) is BirCallStatic { Method.Value: "starProjectionKotlinCollectionIsInstance" } nonNullable
             && nonNullable.Args.Value[0] is BirCallStatic { Method.Value: "nonNullableEffect" },
@@ -198,14 +198,14 @@ sealed partial class ReferenceMetadataIndex
                 ParamTypeNodes: signature, DeclarationId: "selected-contains", MethodArity: 2,
                 NullableFrame: new NullableRepresentationFrame(1, new[] { 0 }))
                 { DeclaringReference = compiler with { MetadataName = "kotlin.collections.ClrCollectionDefaultsKt" } },
-            new("kotlin.collections.ClrCollectionDefaultsKt", "clrMutableIteratorErased", 1, null, false, true,
-                ParamTypeNodes: new[] { any }, DeclarationId: "selected-mutable-iterator")
+            new("kotlin.collections.ClrCollectionDefaultsKt", "clrMutableViewIterator", 3, null, false, true,
+                ParamTypeNodes: new TypeNode[] { any, preference, integer }, DeclarationId: "selected-mutable-iterator", MethodArity: 1)
                 { DeclaringReference = compiler with { MetadataName = "kotlin.collections.ClrCollectionDefaultsKt" } },
         });
         // A namesake facade in another reference is a different TypeDef; it must not compete with the stdlib helper.
         return index.WithFixtureReference("Application", new ReferenceDotKtMetadata()
             .Member("kotlin.collections.ClrCollectionDefaultsKt", new("kotlin.collections.ClrCollectionDefaultsKt",
-                "clrMutableIteratorErased", 1, null, false, true, ParamTypeNodes: new[] { any },
+                "clrMutableViewIterator", 3, null, false, true, ParamTypeNodes: new TypeNode[] { any, preference, integer }, MethodArity: 1,
                 DeclarationId: "namesake-mutable-iterator")
                 { DeclaringReference = new("Application", "kotlin.collections.ClrCollectionDefaultsKt", Guid.Empty) }));
     }
