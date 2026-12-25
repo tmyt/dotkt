@@ -174,6 +174,8 @@ static partial class SuspendColdLowering
                 case BirVariable variable:
                 {
                     var type = VarType(variable);
+                    // Intrinsic blocks can introduce fresh locals after liveness ran.
+                    if (variable.Name.HasValue) _localTypes[variable.Name.Value] = type;
                     var value = variable.Init.HasValue ? Rewrite(variable.Init.Value, output, type) : DefaultOf(type);
                     if (HasFieldStorage(variable.Name.OrDefault()))
                     {

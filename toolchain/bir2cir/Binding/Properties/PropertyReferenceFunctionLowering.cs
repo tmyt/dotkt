@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using DotKt.Bir;
+using DotKt.Cir;
 
 // A Kotlin property reference is simultaneously a KProperty value and a FunctionN value. BIR keeps that meaning as
 // an ordinary generated KProperty construction plus the transient `propertyFunction.iface` fact. A CLR delegate is
@@ -9,15 +10,17 @@ using DotKt.Bir;
 // KProperty value that fills a function-typed SLOT needs a forwarding closure. That representation decision belongs
 // here, never in kotc.
 //
-// The rule is structural over slots, not syntax sites. A slot is a field/local initializer or write, a return, a
+// Suspend lambdas return through an erased continuation; the typed use selects a reversible function view.
+// A physical slot is a field/local initializer or write, a typed return, a
 // call/constructor/delegate argument, an array initializer/write (including vararg packs), or either arm of a value
 // join. Transparent valueBlock/cond/cast/array containers propagate the same target to their values. The forwarding
 // class captures the KProperty through its declared interface and invokes that interface, so no generated-name,
 // physical-layout, or method-body inference is involved.
 static partial class PropertyReferenceFunctionLowering
 {
-    sealed class Context
+    sealed class Context(OptionalField<string> owner)
     {
+        public readonly OptionalField<string> Owner = owner;
         public TypeNode Ret;
         public readonly Dictionary<string, TypeNode> Locals = new(StringComparer.Ordinal);
     }

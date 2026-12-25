@@ -273,6 +273,12 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   `DOTKTSTAR001`, because the
   referenced generic type/member metadata must be preserved; known BCL families with a faithful non-generic surface
   continue to use that surface directly.
+- **Captured generic calls under NativeAOT.** A generated invocation helper keeps its own
+  reflective entry point. This covers shared reference-type instantiations, such as
+  `MutableList<*>` backed by strings in a non-generic caller. The full helper frame
+  includes the enclosing type and method parameters too. Preserving the definition
+  does not generate native code for arbitrary value-type instantiations of any of these slots.
+  The actual captured type still determines dispatch; it is not replaced by `object`.
 - **The same semantic-boundary rule applies to projected `@ClrTypeAlias` types.** A projection must not be lowered
   mechanically as an invariant construction of its CLR alias. For example, `MutableList<out T>` is carried as Kotlin
   declaration metadata over an opaque CLR slot, and member access binds to the exact closed interface implemented by
@@ -601,8 +607,11 @@ on the CLR — `CancellationExceptionClr.kt`), while .NET signals it with `Syste
 Kotlin `String.substring` and indexed operations on Kotlin's BCL-backed
 `ArrayList` report invalid indices as `IndexOutOfBoundsException`, including
 through `List` and `MutableList` views. This is the type of the thrown object,
-so `is` and ordered catches agree. A foreign implementation's own indexer
-keeps its exceptions; DotKt does not call its `Count` to predict its behavior.
+so `is` and ordered catches agree. Explicit CLR calls keep their native
+exceptions: `catch (e: IndexOutOfBoundsException)` matches the CLR alias
+`System.IndexOutOfRangeException`, not `System.ArgumentOutOfRangeException`.
+A foreign implementation's own indexer keeps its exceptions; DotKt does not
+call its `Count` to predict its behavior.
 
 `Throwable` retains its native CLR exception identity. `addSuppressed` stores ordered,
 duplicate-preserving entries by reference identity; self-suppression is ignored.
@@ -1780,14 +1789,19 @@ Deep dive: `docs/design-kotlin-metadata-attributes.md`.
 ### Frontend-selected overloads remain authoritative after CLR erasure
 
 Kotlin may distinguish two callable declarations that the CLR cannot distinguish by signature. This includes
-top-level extensions and independent final, non-overriding members. For example, distinct `Map<K,V>` value
+top-level extensions and independently introduced member slots. For example, distinct `Map<K,V>` value
 applications project to `object`, while `String` and `String?` both project to `System.String`.
 FIR nevertheless selects one exact Kotlin declaration at every call,
 property access, and callable reference.
 
 `kotc` writes that selected declaration identity into BIR. `bir2cir` lowers an isolated signature projection to find
-the declarations that actually collide. An explicit function/accessor `@ClrName` is authoritative, whether or not
-a collision occurs; function/accessor `@JvmName` has the same physical effect. Freely named MethodDefs retain their
+the declarations that actually collide. An explicit function/accessor `@ClrName` on the declaration introducing a
+slot is authoritative, whether or not a collision occurs; function/accessor `@JvmName` has the same physical effect.
+Open and abstract declarations may introduce a name. Overrides, including implementations of interface members,
+cannot repeat or replace it. Accessors follow their property's override relationship. Kotlin callers still use the
+original Kotlin name. A class override inherits its selected class slot's CLR name, and an implementation of several
+differently named interface slots preserves each interface mapping.
+Freely named MethodDefs retain their
 preferred name unless the final signatures collide. A disambiguated method is selected by declaration identity;
 irreconcilable fixed slots or explicit names are not silently renamed.
 Declarations and uses follow the same authoritative identity map, never a fresh search of the erased overload set.

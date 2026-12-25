@@ -212,6 +212,14 @@ class ExceptionTests {
         val arr = intArrayOf(1, 2, 3)
         val b = try { arr[10]; "no" } catch (e: IndexOutOfBoundsException) { "caught-arr" }
         assertEquals("caught-arr", b)                // caught-arr
+        val nativeList = System.Collections.Generic.List<Int>()
+        val nativeFailure = runCatching { nativeList.RemoveAt(0) }.exceptionOrNull()
+        check(nativeFailure !is IndexOutOfBoundsException)
+        check(nativeFailure is System.ArgumentOutOfRangeException)
+        val nativeCatch = try { nativeList.RemoveAt(0); "no" }
+            catch (_: IndexOutOfBoundsException) { "wrong" }
+            catch (_: System.ArgumentOutOfRangeException) { "caught-native" }
+        assertEquals("caught-native", nativeCatch)
         val c = try { throw RuntimeException("boom") } catch (e: Exception) { (e as Exception).printStackTrace(); "pst-ok" }
         assertEquals("pst-ok", c)                    // pst-ok  (printStackTrace via override chain)
         val d = try { list[99]; "no" } catch (e: RuntimeException) { "caught-super" }

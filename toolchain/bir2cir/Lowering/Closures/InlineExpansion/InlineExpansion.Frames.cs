@@ -129,8 +129,8 @@ sealed partial class InlineExpansion
         });
     }
 
-    // Exact synthetic concretization uses every physical type slot on the
-    // detached declaration, not caller-frame substitution's descriptor policy.
+    // Specialize selected overrides in the same source frame as the frozen
+    // hierarchy. Only executable and physical slots use the expanded vector.
     internal static void PruneConcreteSynthClasses(BirGraphValue node)
     {
         if (node == null || node is IBirExecutablePayload) return;
@@ -151,28 +151,26 @@ sealed partial class InlineExpansion
                 var name = synthetic switch {
                     BirClassDefinition value => value.Name.OrDefault(), BirClosureDefinition value => value.Name.OrDefault(), _ => null,
                 };
-                TypeNode Concretize(TypeNode type) => TypedExecutableFrames.RewriteType(type, variable =>
-                    variable.Scope == "type" && variable.I >= 0 && variable.I < arguments.Length ? arguments[variable.I] : null);
+                var facts = NullableRepresentationViews.TypeFacts(synthetic);
+                var ordinary = facts?.NullableFrame?.OrdinaryArguments(arguments) ?? arguments;
+                TypeNode Concretize(TypeNode type, TypeNode[] slots) => TypedExecutableFrames.SubstituteType(type, null, 0, slots, true);
                 void Rewrite(BirGraphValue current)
                 {
                     if (current is IBirExecutablePayload) return;
-                    current.RewriteTypeFieldsInPlace(type => MapInlineType(Concretize(type),
+                    var slots = current is BirOverride ? ordinary : arguments;
+                    current.RewriteTypeFieldsInPlace(type => MapInlineType(Concretize(type, slots),
                         value => value is TypeNode.Fqn fqn && fqn.Name == name ? fqn with { Args = null } : value));
                     current.VisitChildren(Rewrite);
                 }
                 Rewrite(synthetic);
-                // Root provides the scalar source-fact operation; source slots
-                // use ordinary arguments, not the expanded physical frame.
+                if (facts != null)
+                    NullableRepresentationViews.SetTypeFacts(synthetic, facts.ConcretizeSynthetic(type => Concretize(type, ordinary)));
                 switch (synthetic)
                 {
                     case BirClassDefinition value:
-                        if (value.KotlinSupertypesPre.HasValue)
-                            value.KotlinSupertypesPre = ConcretizeSyntheticSourceFacts(value.KotlinSupertypesPre.Value, arguments);
                         value.TypeParams = default;
                         break;
                     case BirClosureDefinition value:
-                        if (value.KotlinSupertypesPre.HasValue)
-                            value.KotlinSupertypesPre = ConcretizeSyntheticSourceFacts(value.KotlinSupertypesPre.Value, arguments);
                         value.TypeParams = default;
                         break;
                 }
@@ -180,14 +178,6 @@ sealed partial class InlineExpansion
             }
         }
         node.VisitChildren(PruneConcreteSynthClasses);
-    }
-
-    static SourceTypeFacts ConcretizeSyntheticSourceFacts(SourceTypeFacts facts, TypeNode[] physicalArguments)
-    {
-        var ordinaryArguments = facts.NullableFrame?.OrdinaryArguments(physicalArguments) ?? physicalArguments;
-        return facts.ConcretizeSynthetic(type => TypedExecutableFrames.RewriteType(type, variable =>
-            variable.Scope == "type" && variable.I >= 0 && variable.I < ordinaryArguments.Length
-                ? ordinaryArguments[variable.I] : null));
     }
 
     static TypeNode MapInlineType(TypeNode type, Func<TypeNode, TypeNode> map)
