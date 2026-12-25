@@ -31,6 +31,12 @@ _scalar_shapes = [_definitions[entry["$ref"].rsplit("/", 1)[1]]
 CIR_SCALAR_SHAPES = {shape["properties"]["a"]["const"]: shape for shape in _scalar_shapes}
 BIR_EXPRESSION_KINDS = {_definitions[entry["$ref"].rsplit("/", 1)[1]]["properties"]["k"]["const"]
                         for entry in _definitions["birExpressionNode"]["oneOf"]}
+
+def is_bir_expression(value):
+    return (isinstance(value, dict) and isinstance(value.get("k"), str)
+            and value["k"] in BIR_EXPRESSION_KINDS)
+
+
 FLOAT_LITERAL_SHAPES = {shape["properties"]["encoding"]["const"]: shape
                         for shape in _definitions.values() if isinstance(shape, dict)
                         and shape.get("x-dotkt-model", {}).get("domain") == "birFloatingLiteral"}
@@ -1027,10 +1033,7 @@ class V:
                 for key in shape["required"]:
                     if key not in o:
                         self.err(f, path, f"{kind} is missing required field {key!r}")
-                def expression(value):
-                    return (isinstance(value, dict) and isinstance(value.get("k"), str)
-                            and value["k"] in BIR_EXPRESSION_KINDS)
-                if kind != "irOperation" and not expression(o.get("recv")):
+                if kind != "irOperation" and not is_bir_expression(o.get("recv")):
                     self.err(f, path + "/recv", f"{kind} requires a receiver expression")
                 args = o.get("args")
                 arg_types = o.get(signature)
@@ -1041,7 +1044,7 @@ class V:
                 if not isinstance(args, list) or len(args) != expected:
                     self.err(f, path + "/args",
                              f"{kind} {role!r} requires exactly {expected} argument nodes")
-                elif not all(map(expression, args)):
+                elif not all(map(is_bir_expression, args)):
                     self.err(f, path + "/args", f"{kind} arguments must be expression nodes")
                 if kind != "irOperation":
                     if not isinstance(arg_types, list) or len(arg_types) != expected:
@@ -1108,6 +1111,15 @@ class V:
                         for i, arg_type in enumerate(arg_types):
                             if not isinstance(arg_type, dict) or not isinstance(arg_type.get("t"), str):
                                 self.err(f, path + f"/argTypes[{i}]", "new.argTypes entries must be structured Type nodes")
+                if k == "inlineLambda":
+                    captures = o.get("captures")
+                    if not isinstance(captures, list):
+                        self.err(f, path, "inlineLambda.captures must be an array")
+                    else:
+                        for i, capture in enumerate(captures):
+                            if not isinstance(capture, dict) or not is_bir_expression(capture.get("value")):
+                                self.err(f, path + f"/captures[{i}]/value",
+                                         "inlineLambda capture requires a value expression")
                 if k == "newSuspendLambda":
                     # The physical SM parameter descriptors and the semantic Kotlin function type deliberately use
                     # different shapes: node.params is receiver-first (create arguments/field names), while
@@ -1172,7 +1184,7 @@ class V:
                             self.err(f, path, "newSuspendLambda.capValues must contain one entry per capture")
                         else:
                             for i, value in enumerate(cap_values):
-                                if not isinstance(value, dict) or not isinstance(value.get("k"), str):
+                                if not is_bir_expression(value):
                                     self.err(f, path + f"/capValues[{i}]",
                                              "newSuspendLambda capValues entries must be expression nodes")
             if "inheritedClassMethods" in o:

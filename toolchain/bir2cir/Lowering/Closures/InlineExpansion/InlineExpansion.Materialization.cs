@@ -68,7 +68,7 @@ sealed partial class InlineExpansion
                 var cell = supplied ? declaredCell : new TypeNode.Fqn(RefCellNameFor(element));
                 field.Type = cell;
                 storage[name] = (field, cell, element, RequestBox(supplied ? declaredCaptures[name] : null,
-                    values[index], name, cell, element));
+                    values[index], field, cell, element));
             }
             invoke = (BirValueBlock)RewriteBoxedCaptureInCarrier(invoke, storage, className);
         }

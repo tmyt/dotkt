@@ -5,7 +5,7 @@ using DotKt.Cir;
 sealed partial class InlineExpansion
 {
     sealed record InlineBoxRequest(string VarName, string RefName, TypeNode CellType, TypeNode Element,
-        LocalFieldDefinitions.SharedCellStorage Storage, HashSet<string> CaptureNames);
+        LocalFieldDefinitions.SharedCellStorage Storage, HashSet<FieldDefinitionIdentity> CaptureSlots);
     sealed record InlineBoxScope(BirGraphValue Declaration, BirGraphSlot Body, string LocalId);
     readonly Dictionary<string, string> refCellNames = new(StringComparer.Ordinal);
     readonly Dictionary<string, BirRefTypeDeclaration> generatedRefCells = new(StringComparer.Ordinal);
@@ -25,7 +25,8 @@ sealed partial class InlineExpansion
         return name;
     }
 
-    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, IBirExpression operand, string captureName, TypeNode cellType, TypeNode element)
+    LocalFieldDefinitions.SharedCellStorage RequestBox(BirInlineCapture capture, IBirExpression operand,
+        BirCaptureDescriptor field, TypeNode cellType, TypeNode element)
     {
         var source = operand is BirLocal { Name.HasValue: true } local ? local.Name.Value
             : throw new InvalidOperationException("a mutable inline capture must retain its source local location");
@@ -43,15 +44,18 @@ sealed partial class InlineExpansion
                 SharedSyntheticSynthesis.CellConstructorId(refName));
         }
         else storage = LocalFieldDefinitions.SharedCellStorage.Of(capture);
+        // This is a field of this materialization, not the shared cell's
+        // declaration or a capture name from the inline template.
+        var slot = LocalFieldDefinitions.IdentityOf(field);
         var existing = boxRequests.FirstOrDefault(request => request.VarName == source && TypeNodeDataEquality.Equal(request.CellType, cellType));
         if (existing != null)
         {
             if (existing.Storage != storage)
                 throw new InvalidOperationException("inline capture disagrees on its selected shared cell storage");
-            existing.CaptureNames.Add(captureName);
+            existing.CaptureSlots.Add(slot);
         }
         else boxRequests.Add(new InlineBoxRequest(source, refName, cellType, element, storage,
-            new HashSet<string>(StringComparer.Ordinal) { captureName }));
+            new HashSet<FieldDefinitionIdentity> { slot }));
         return storage;
     }
 
@@ -232,26 +236,18 @@ sealed partial class InlineExpansion
     static IEnumerable<string> MaterializedCaptureSources(BirGraphValue node, InlineBoxRequest request)
     {
         if (node == null || node is BirLocalFunction) yield break;
-        var fields = node switch {
-            BirNewClosure closure => closure.SynthClass.OrDefault()?.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-            BirNewSam sam => sam.SynthClass.OrDefault()?.Fields.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
-            BirNewSuspendLambda suspend => suspend.Captures.OrEmpty().Select(value => (value.Name.OrDefault(), value.Type.OrDefault())),
+        IEnumerable<BirGraphValue> fields = node switch {
+            BirNewClosure closure => closure.SynthClass.OrDefault()?.Fields.OrEmpty(),
+            BirNewSam sam => sam.SynthClass.OrDefault()?.Fields.OrEmpty(),
+            BirNewSuspendLambda suspend => suspend.Captures.OrEmpty(),
             _ => null,
         };
         var values = CaptureValues(node);
-        if (fields != null)
-        {
-            var index = 0;
-            foreach (var (name, type) in fields)
-            {
-                if (name != null && request.CaptureNames.Contains(name) && type is TypeNode.Fqn cell && cell.Name == request.RefName)
-                {
-                    var value = values != null && index < values.Length ? values[index] : null;
-                    if (value is BirLocal { Name.HasValue: true } local) yield return local.Name.Value;
-                }
-                index++;
-            }
-        }
+        if (fields != null && values != null)
+            foreach (var (field, value) in fields.Zip(values))
+                if (field.LocalFieldDefinition is { } slot && request.CaptureSlots.Contains(slot)
+                    && value is BirLocal { Name.HasValue: true } local)
+                    yield return local.Name.Value;
         var children = new List<BirGraphValue>(); VisitCaptureOperands(node, slot => children.Add(slot.Value));
         foreach (var child in children) foreach (var source in MaterializedCaptureSources(child, request)) yield return source;
     }

@@ -42,7 +42,7 @@ sealed partial class InlineExpansion
             if (!outer && capture.SharedCellType.HasValue)
             {
                 descriptor.Type = capture.SharedCellType;
-                var selected = RequestBox(capture, capture.Value.Value, storage, capture.SharedCellType.Value, type);
+                var selected = RequestBox(capture, capture.Value.Value, descriptor, capture.SharedCellType.Value, type);
                 invoke = (BirValueBlock)BoxVarInBody(invoke, name, capture.SharedCellType.Value, type, selected);
             }
             if (outer) descriptor.Outer = true;
