@@ -8,6 +8,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 Callable references to private nested types now retain their enclosing
 class's access when adapted to functions (#2722).
 
+Bound and unbound property references now read `@ClrField` fields on
+star-projected receivers, including fields from another Kotlin assembly (#2771).
+
 Fixed duplicate local functions in `for` loops and kept loop transfers
 bound to their original targets across inline expansion (#2747).
 
