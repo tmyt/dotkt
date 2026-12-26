@@ -8,7 +8,7 @@
       "name": "sequenced",
       "params": [
         {
-          "name": "p",
+          "binding": 0, "name": "p",
           "type": {
             "t": "fqn",
             "name": "System.Tuple`2",
@@ -32,7 +32,7 @@
       "name": "alone",
       "params": [
         {
-          "name": "q",
+          "binding": 1, "name": "q",
           "type": {
             "t": "oblivious",
             "of": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.String" } }

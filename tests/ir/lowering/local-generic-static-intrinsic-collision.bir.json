@@ -27,7 +27,7 @@
     "methods": [{
       "name": "sqrt", "declarationId": "fixture:local-generic-static-intrinsic-collision:sqrt", "static": true, "kotlinStatic": true, "override": false, "virtual": false,
       "vis": "public",
-      "params": [{ "name": "x", "type": { "t": "fqn", "name": "kotlin.Double" } }],
+      "params": [{ "binding": 0, "name": "x", "type": { "t": "fqn", "name": "kotlin.Double" } }],
       "ret": { "t": "fqn", "name": "kotlin.Double" },
       "body": [{
         "k": "return",

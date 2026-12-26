@@ -15,7 +15,9 @@ internal static unsafe class FunctionPointerSignatures
         ["ret"] = result.DeepClone(), ["params"] = new JsonArray(parameters.Select(p => p.DeepClone()).ToArray()),
     };
     static JsonObject Owner() => new() { ["t"] = "fqn", ["name"] = "FunctionPointerMethods", ["args"] = new JsonArray(Variable("type")) };
-    static JsonObject Local(string name) => new() { ["k"] = "local", ["name"] = name };
+    static JsonObject Operand(string kind, int index) => new() {
+        ["k"] = "local", ["operand"] = new JsonObject { ["kind"] = kind, ["index"] = index },
+    };
     static JsonObject Method(string name, JsonNode result, JsonArray parameters, params JsonNode[] body) => new() {
         ["name"] = name, ["vis"] = "public", ["static"] = true, ["override"] = false, ["virtual"] = false,
         ["params"] = parameters, ["ret"] = result.DeepClone(), ["body"] = new JsonArray(body),
@@ -32,12 +34,12 @@ internal static unsafe class FunctionPointerSignatures
         var listPointer = Pointer(0, List(Variable("method")), List(Variable("type")));
         var echo = Method("Echo", methodPointer,
             new JsonArray(new JsonObject { ["name"] = "p", ["type"] = methodPointer.DeepClone() }),
-            new JsonObject { ["k"] = "var", ["name"] = "copy", ["type"] = methodPointer.DeepClone(), ["init"] = Local("p") },
-            new JsonObject { ["k"] = "return", ["value"] = Local("copy") });
+            new JsonObject { ["k"] = "var", ["slot"] = 0, ["type"] = methodPointer.DeepClone(), ["init"] = Operand("argument", 0) },
+            new JsonObject { ["k"] = "return", ["value"] = Operand("local", 0) });
         echo["typeParams"] = new JsonArray(new JsonObject { ["name"] = "U" });
         var listEcho = Method("EchoList", listPointer,
             new JsonArray(new JsonObject { ["name"] = "p", ["type"] = listPointer.DeepClone() }),
-            new JsonObject { ["k"] = "return", ["value"] = Local("p") });
+            new JsonObject { ["k"] = "return", ["value"] = Operand("argument", 0) });
         listEcho["typeParams"] = new JsonArray(new JsonObject { ["name"] = "U" });
         var fields = new JsonArray();
         var methods = new JsonArray(echo, listEcho);
@@ -50,7 +52,7 @@ internal static unsafe class FunctionPointerSignatures
                 new JsonArray(new JsonObject { ["name"] = "p", ["type"] = pointer.DeepClone() }),
                 new JsonObject { ["k"] = "exprStmt", ["expr"] = new JsonObject {
                     ["k"] = "staticFieldSet", ["ownerType"] = Owner(), ["name"] = name,
-                    ["localFieldDefinitionSlot"] = fieldSlot, ["value"] = Local("p") } }));
+                    ["localFieldDefinitionSlot"] = fieldSlot, ["value"] = Operand("argument", 0) } }));
             methods.Add(Method("Get" + name, pointer, new JsonArray(),
                 new JsonObject { ["k"] = "return", ["value"] = new JsonObject { ["k"] = "staticField", ["ownerType"] = Owner(),
                     ["name"] = name, ["localFieldDefinitionSlot"] = fieldSlot } }));

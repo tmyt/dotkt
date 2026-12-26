@@ -70,14 +70,13 @@ static partial class DelegateTargetSlotAlignment
             var parameter = parameters[index];
             var sourceType = parameter.Type.Value;
             parameter.DelegateRestorationType = sourceType;
-            if (method.Body.HasValue && parameter.Name.HasValue)
+            if (method.Body.HasValue)
             {
-                var sourceName = parameter.Name.Value;
-                var physicalName = CallEvalLowering.FreshBindingId();
-                parameter.Name = physicalName;
-                (prologue ??= new()).Add(new BirVariable { Name = sourceName, Type = BirGraphValue.CopyType(sourceType),
+                var restored = parameter.Binding;
+                parameter.Binding = new BirLocalBinding();
+                (prologue ??= new()).Add(new BirVariable { Binding = restored, Name = parameter.Name, Type = BirGraphValue.CopyType(sourceType),
                     Init = new BirCast { Type = BirGraphValue.CopyType(sourceType), _exactBridgeCast = true,
-                        FunctionValueRestoration = true, E = new BirLocal { Name = physicalName, Sty = ObjFqn } } });
+                        FunctionValueRestoration = true, E = new BirLocal { Binding = parameter.Binding, Sty = ObjFqn } } });
             }
             parameter.Type = ObjFqn;
         }

@@ -69,8 +69,7 @@ static partial class SuspendColdLowering
                 // awaitable must survive the resume.
                 if (LowersToSuspension((BirGraphValue)captureArgument))
                 {
-                    var bound = "__awaitable$" + ++_awaitTarget;
-                    FieldStorage(bound, awaitableType, RoleMachinery, lives: true, across: "await");
+                    var bound = AllocateField("__awaitable$" + ++_awaitTarget, awaitableType, RoleMachinery, "await");
                     output.Add(SetField(bound, awaitable));
                     awaitable = FieldOf(bound, awaitableType);
                 }
@@ -79,13 +78,12 @@ static partial class SuspendColdLowering
             var state = ++_state;
             var after = NextLabel();
             RegisterResume(state, after);
-            var awaiterField = "__awaiter$" + state;
-            FieldStorage(awaiterField, awaiterType, RoleMachinery, lives: true, across: "await");
+            var awaiterField = AllocateField("__awaiter$" + state, awaiterType, RoleMachinery, "await");
             output.Add(SetField(awaiterField, BuildGetAwaiter(plan, awaitableType, awaiterType, awaitable,
                 captureValue, methodArguments)));
             output.Add(BrIf(AwaiterCall(chain.IsCompleted, awaiterType, FieldOf(awaiterField, awaiterType),
                 Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), BoolTn), true, after));
-            output.Add(SetField(StateLabelField, IntConst(state)));
+            output.Add(SetField(_stateField, IntConst(state)));
             var callback = AwaitResumeMethod("$awaitOnDone$" + state);
             _awaitResumeMethods.Add(callback);
             output.Add(new BirExpressionStatement { Expr = SourceOperandField(AwaiterCompletionCall(output, chain.OnCompleted, awaiterType, FieldOf(awaiterField, awaiterType),
@@ -94,15 +92,14 @@ static partial class SuspendColdLowering
                     OwnerType = _smTypeInst, CalleeOwner = _smTypeInst, Method = callback.Name.Value, Virtual = false, Recv = new BirThis(),
                     LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(callback),
                 } }, VoidTn)) });
-            if (_needSuspendGuard) output.Add(SetLocal(SuspendingLocal, BoolConst(true)));
+            if (_needSuspendGuard) output.Add(SetLocal(_suspending, BoolConst(true)));
             output.Add(Ret(Suspended()));
             EmitResumeLabel(output, after);
             var result = AwaiterCall(chain.GetResult, awaiterType, FieldOf(awaiterField, awaiterType),
                 Array.Empty<TypeNode>(), Array.Empty<IBirExpression>(), hasResult ? resultType : VoidTn);
             if (hasResult)
             {
-                var valueField = "__awval$" + state;
-                FieldStorage(valueField, resultType, RoleAwaited, lives: true, across: "await");
+                var valueField = AllocateField("__awval$" + state, resultType, RoleAwaited, "await");
                 output.Add(SetField(valueField, result));
                 return FieldOf(valueField, resultType);
             }
@@ -176,8 +173,8 @@ static partial class SuspendColdLowering
             // the address of the spill that a resumed loop can already reuse.
             if (awaiterType is TypeNode.Fqn concrete && _refs.IsValueType(concrete))
             {
-                var registration = CallEvalLowering.FreshBindingId();
-                output.Add(Var(registration, concrete, receiver));
+                var registration = Var("__awaitRegistration", concrete, receiver);
+                output.Add(registration);
                 return new BirConstrainedCall {
                     Target = BirConstrainedTarget.Native(slot.Owner, slot.MethodKey),
                     RecvType = concrete, Method = AwaitMethodName(slot),

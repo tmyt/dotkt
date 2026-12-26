@@ -54,7 +54,6 @@ static partial class InheritedClassInterfaceBridge
                         throw new InvalidOperationException($"Selected inherited suspend declaration '{selectedOwner.Name}.{member}' has no identity");
                     continue;
                 }
-                var parameters = fact.Params.Value;
                 var overrides = fact.Overrides.Value;
                 IBirTypeDeclaration localOwner = null;
                 if (selectedOwner.DeclarationAssembly == null)
@@ -107,8 +106,10 @@ static partial class InheritedClassInterfaceBridge
                 }
                 var selectedSignature = selected.Sig.OrDefault()
                     ?? throw new InvalidOperationException("Selected inherited implementation has no signature");
-                var arguments = parameters.Select(p => (IBirExpression)new BirLocal {
-                    Name = p.Name.HasValue ? p.Name : OptionalField<string>.Null,
+                // The bridge is a new executable occurrence of the declaration profile.
+                var copy = ExecutableLocalBindings.Instantiate(fact);
+                var arguments = copy.Params.Value.Select(p => (IBirExpression)new BirLocal {
+                    Binding = p.Binding,
                 }).ToArray();
                 BirCallInstance call;
                 if (projectedAwait)
@@ -152,7 +153,6 @@ static partial class InheritedClassInterfaceBridge
                 // An independent declaration occurrence retains every source fact
                 // owned by the inherited-method profile; its implementation edge
                 // is consumed rather than copied onto the generated declaration.
-                var copy = (BirInheritedClassMethod)fact.Rewrite(node => node);
                 var bridge = new BirFunctionDeclaration {
                     Name = fact.Member, Params = copy.Params, Ret = copy.Ret, Mods = copy.Mods,
                     PropertyName = copy.PropertyName, PropertyAccessor = copy.PropertyAccessor,

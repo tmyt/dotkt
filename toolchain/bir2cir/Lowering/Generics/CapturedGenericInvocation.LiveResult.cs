@@ -4,19 +4,25 @@ using DotKt.Cir;
 
 static partial class CapturedGenericInvocation
 {
+    internal readonly record struct BorrowedLocal(TypeNode Type, string Name);
+
+    static string VariableDisplayName(BirVariable variable) =>
+        variable.SourceLocal.OrDefault()?.SourceName.OrDefault() ?? variable.Name.OrDefault();
+
     // The continuation is a lexical method so its private members and return
     // statements keep their meaning. Only the adapter ever names the opened
     // native type. Ordinary caller locals are borrowed, not copied back.
     internal sealed class LiveResultUse(BirGraphValue producer, BirVariable location, int position,
         BirFunctionDeclaration enclosing, TypeNode.Fqn owner, string helper,
-        Dictionary<string, TypeNode> free, bool receiver, bool valueOwner, BirTypeParameter[] ownerFrame)
+        Dictionary<BirLocalBinding, BorrowedLocal> free, bool receiver, bool valueOwner, BirTypeParameter[] ownerFrame)
     {
         internal BirGraphValue Producer => producer;
         internal string LexicalOwner => owner.Name;
         internal BirGraphValue Replacement;
         TypeNode liftedResult;
         BirFunctionDeclaration continuation;
-        readonly HashSet<string> exactLocals = new(StringComparer.Ordinal) { location.Name.Value };
+        readonly HashSet<BirLocalBinding> exactLocals = new() { location.Binding.Value };
+        Dictionary<BirLocalBinding, BirParameter> borrowedInputs;
         TypeNode Element => ((TypeNode.ByRef)liftedResult).Of;
         internal TypeNode InInvoke(TypeNode type) => Map(type, v => new TypeNode.Tv("method",
             v.Scope == "type" ? v.I : ownerFrame.Length + v.I));
@@ -32,7 +38,8 @@ static partial class CapturedGenericInvocation
         internal IEnumerable<(TypeNode Type, IBirExpression Value)> Environment {
             get {
                 if (receiver) yield return (valueOwner ? Reference(owner) : owner, new BirThis());
-                foreach (var pair in free) yield return (Reference(pair.Value), new BirLocal { Name = pair.Key, Sty = pair.Value });
+                foreach (var (binding, local) in free)
+                    yield return (Reference(local.Type), new BirLocal { Binding = binding, Sty = local.Type });
             }
         }
 
@@ -47,13 +54,18 @@ static partial class CapturedGenericInvocation
             var frame = enclosing.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone())
                 .Concat(adapterFrame.Select(p => CloneParameter(p, Lift))).ToArray();
             continuation = Method(helper, frame, Signature(), enclosing.Ret.Value, [], !receiver, "internal");
+            borrowedInputs = free.Keys.Zip(continuation.Params.Value.Skip(1)).ToDictionary(pair => pair.First, pair => pair.Second);
+            foreach (var (binding, input) in borrowedInputs)
+                input.Name = free[binding].Name is { } name ? OptionalField<string>.Of(name) : default;
             consume = (value, env) => {
-                var id = CallEvalLowering.FreshBindingId();
+                var resultInput = new BirVariable { Type = exact,
+                    Init = OptionalField<IBirExpression>.Of(exact is TypeNode.ByRef ? Address(value) : value) };
                 var ret = InInvoke(enclosing.Ret.Value);
                 var host = InInvoke(owner);
                 var types = InvokeArguments.Skip(ownerFrame.Length).Select(InInvoke)
                     .Concat(adapterFrame.Select((_, i) => (TypeNode)new TypeNode.Tv("type", i))).ToArray();
-                var args = new IBirExpression[] { new BirLocal { Name = id, Sty = exact } }.Concat(env.Skip(receiver ? 1 : 0)).ToArray();
+                var args = new IBirExpression[] { new BirLocal { Binding = resultInput.Binding, Sty = exact } }
+                    .Concat(env.Skip(receiver ? 1 : 0)).ToArray();
                 IBirExpression use = receiver
                     ? ClrMemberResolution.SelectedPhysicalInstanceCall(host, continuation, env[0], args, Signature(), ret)
                         with { Virtual = false, CalleeRet = enclosing.Ret, TypeArgs = types }
@@ -61,14 +73,13 @@ static partial class CapturedGenericInvocation
                         CalleeRet = enclosing.Ret, Sig = Signature(), TypeArgs = types, Args = args,
                         LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(continuation) };
                 return new BirValueBlock { Type = ret,
-                    Stmts = new IBirStatement[] { new BirVariable { Name = id, Type = exact,
-                        Init = OptionalField<IBirExpression>.Of(exact is TypeNode.ByRef ? Address(value) : value) } },
+                    Stmts = new IBirStatement[] { resultInput },
                     Result = OptionalField<IBirExpression>.Of(use) };
             };
             return true;
         }
 
-        TypeNode[] Signature() => new[] { liftedResult }.Concat(free.Values.Select(Reference)).ToArray();
+        TypeNode[] Signature() => new[] { liftedResult }.Concat(free.Values.Select(local => Reference(local.Type))).ToArray();
 
         internal BirFunctionDeclaration Finish(Func<Invocation, BirFunctionDeclaration> localConsumer, ReferenceMetadataIndex refs)
         {
@@ -78,18 +89,18 @@ static partial class CapturedGenericInvocation
             // type on two independent initializers is not a witness.
             if (liftedResult is not TypeNode.ByRef)
             {
-                var inputs = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+                var inputs = new Dictionary<BirLocalBinding, List<BirLocalBinding>>();
                 void Collect(BirGraphValue node)
                 {
-                    var (name, value) = node switch {
-                        BirVariable v => (v.Name.OrDefault(), v.Init.OrDefault()),
-                        BirSetLocal v => (v.Name.OrDefault(), v.Value.OrDefault()),
-                        _ => ((string)null, null),
+                    var (binding, value) = node switch {
+                        BirVariable v => (v.Binding.OrDefault(), v.Init.OrDefault()),
+                        BirSetLocal v => (v.Binding.OrDefault(), v.Value.OrDefault()),
+                        _ => ((BirLocalBinding)null, null),
                     };
-                    if (name != null && value != null)
+                    if (binding != null && value != null)
                     {
-                        if (!inputs.TryGetValue(name, out var defs)) inputs.Add(name, defs = []);
-                        defs.Add((SourceScopeBinding.Value(value) as BirLocal)?.Name.OrDefault());
+                        if (!inputs.TryGetValue(binding, out var defs)) inputs.Add(binding, defs = []);
+                        defs.Add((SourceScopeBinding.Value(value) as BirLocal)?.Binding.OrDefault());
                     }
                     if (node is not (IBirExecutablePayload or BirMemberReference))
                         node.VisitCurrentFrameSlots(s => Collect(s.Value));
@@ -98,17 +109,17 @@ static partial class CapturedGenericInvocation
                 bool changed;
                 do {
                     changed = false;
-                    foreach (var (name, defs) in inputs)
-                        if (defs.All(exactLocals.Contains)) changed |= exactLocals.Add(name);
+                    foreach (var (binding, defs) in inputs)
+                        if (defs.All(exactLocals.Contains)) changed |= exactLocals.Add(binding);
                 } while (changed);
             }
+            exactLocals.Add(continuation.Params.Value[0].Binding.Value);
             var suffix = body.Skip(position+1).Select(stmt => (IBirStatement)Rewrite((BirGraphValue)stmt, localConsumer, refs)).ToArray();
             var before = body[..position];
             var ranges = SourceScopeBinding.Outline(before, (IBirExpression)Replacement, suffix);
             enclosing.Body = before.Concat(Body((BirGraphValue)ranges.Caller, IsVoid(enclosing.Ret.Value), false)).ToArray();
             continuation.Body = ranges.Helper;
-            continuation.Params.Value[0].Name = location.Name;
-            foreach (var (p, name) in continuation.Params.Value.Skip(1).Zip(free.Keys)) p.Name = name;
+            continuation.Params.Value[0].Name = VariableDisplayName(location) is { } name ? OptionalField<string>.Of(name) : default;
             return continuation;
         }
 
@@ -117,8 +128,8 @@ static partial class CapturedGenericInvocation
         {
             if (node is IBirExecutablePayload or BirMemberReference) return node;
             if (node is BirByRefOf { Inner.HasValue: true } address && address.Inner.Value is BirLocal loc &&
-                free.TryGetValue(loc.Name.Value, out var borrowed))
-                return new BirLocal { Name = loc.Name, Sty = Reference(borrowed) };
+                borrowedInputs.TryGetValue(loc.Binding.Value, out var borrowed))
+                return new BirLocal { Binding = borrowed.Binding, Sty = borrowed.Type };
 
             // For a ref formal the load is an lvalue, not a Kotlin value
             // read. Choose its use before descending, so the pointer gets
@@ -138,22 +149,27 @@ static partial class CapturedGenericInvocation
             }
             else node.VisitCurrentFrameSlots(s => s.Replace(Rewrite(s.Value, localConsumer, refs, node is BirByRefOf)));
 
-            var name = location.Name.Value;
+            var resultInput = continuation.Params.Value[0].Binding.Value;
             bool ProducedPointer(IBirExpression pointer) => liftedResult is TypeNode.ByRef
-                && pointer is BirLocal { Name.HasValue: true } local && local.Name.Value == name;
+                && pointer is BirLocal { Binding.HasValue: true } local && local.Binding.Value == resultInput;
             if (consumer is { } call)
                 node = BindLocalResultConsumer(new Invocation(node), exactLocals, liftedResult, call, refs);
             return node switch {
-                BirVariable variable when exactLocals.Contains(variable.Name.OrDefault()) => variable with { Type = liftedResult },
-                BirLocal local when exactLocals.Contains(local.Name.OrDefault()) => local with { Sty = liftedResult },
+                BirVariable variable when exactLocals.Contains(variable.Binding.OrDefault()) => variable with { Type = liftedResult },
+                BirLocal local when local.Binding.Value == location.Binding.Value => local with { Binding = resultInput, Sty = liftedResult },
+                BirLocal local when exactLocals.Contains(local.Binding.OrDefault()) => local with { Sty = liftedResult },
+                BirSetLocal write when write.Binding.Value == location.Binding.Value => write with { Binding = resultInput },
                 BirByRefLoad read when ProducedPointer(read.Ptr.Value) =>
                     asLocation ? read with { Elem = Element } : Cast(read.Elem.Value, read with { Elem = Element }),
                 BirByRefStore write when ProducedPointer(write.Ptr.Value) =>
                     write with { Elem = Element, Value = Cast(Element, write.Value.Value) },
-                BirLocal local when free.TryGetValue(local.Name.Value, out var t) && !HoldsReference(t) =>
-                    new BirByRefLoad { Ptr = new BirLocal { Name = local.Name, Sty = Reference(t) }, Elem = t },
-                BirSetLocal set when free.TryGetValue(set.Name.Value, out var t) && !HoldsReference(t) =>
-                    new BirExpressionStatement { Expr = new BirByRefStore { Ptr = new BirLocal { Name = set.Name, Sty = Reference(t) }, Elem = t, Value = set.Value } },
+                BirLocal local when borrowedInputs.TryGetValue(local.Binding.Value, out var input) =>
+                    HoldsReference(free[local.Binding.Value].Type) ? local with { Binding = input.Binding }
+                        : new BirByRefLoad { Ptr = new BirLocal { Binding = input.Binding, Sty = input.Type }, Elem = free[local.Binding.Value].Type },
+                BirSetLocal set when borrowedInputs.TryGetValue(set.Binding.Value, out var input) =>
+                    HoldsReference(free[set.Binding.Value].Type) ? set with { Binding = input.Binding }
+                        : new BirExpressionStatement { Expr = new BirByRefStore {
+                            Ptr = new BirLocal { Binding = input.Binding, Sty = input.Type }, Elem = free[set.Binding.Value].Type, Value = set.Value } },
                 _ => node,
             };
         }
@@ -207,7 +223,8 @@ static partial class CapturedGenericInvocation
 
         internal static LiveResultUse Find(BirFunctionDeclaration method, string ownerName, BirTypeParameter[] ownerFrame, bool valueOwner,
             ReferenceMetadataIndex refs,
-            IReadOnlyDictionary<string, TypeNode> incoming, Func<string> allocate, bool finishFixed)
+            IReadOnlyDictionary<BirLocalBinding, TypeNode> incoming, Func<BirLocalBinding, string> displayName,
+            Func<string> allocate, bool finishFixed)
         {
             if (!method.Body.HasValue || !method.Ret.HasValue) return null;
             var body = method.Body.Value;
@@ -215,14 +232,16 @@ static partial class CapturedGenericInvocation
             {
                 if (ProducerOf(body[i], refs, finishFixed) is not { } producer) continue;
                 var v = (BirVariable)body[i];
-                var scope = incoming.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
-                foreach (var prior in body.Take(i).OfType<BirVariable>()) scope[prior.Name.Value] = prior.Type.Value;
-                var free = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+                var scope = incoming.ToDictionary(p => p.Key, p => new BorrowedLocal(p.Value, displayName(p.Key)));
+                foreach (var prior in body.Take(i).OfType<BirVariable>())
+                    scope[prior.Binding.Value] = new(prior.Type.Value, VariableDisplayName(prior));
+                var free = new Dictionary<BirLocalBinding, BorrowedLocal>();
                 bool needsThis = false;
                 void Visit(BirGraphValue n)
                 {
-                    var id = n switch { BirLocal l => l.Name.OrDefault(), BirSetLocal s => s.Name.OrDefault(), _ => null };
-                    if (id != null && scope.TryGetValue(id, out var type)) free.TryAdd(id, type);
+                    n.VisitLocalBindings((role, binding) => {
+                        if (role == BirLocalBindingRole.Use && scope.TryGetValue(binding, out var type)) free.TryAdd(binding, type);
+                    });
                     needsThis |= n is BirThis;
                     if (n is not (IBirExecutablePayload or BirMemberReference)) n.VisitCurrentFrameSlots(s => Visit(s.Value));
                 }

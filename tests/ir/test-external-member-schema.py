@@ -14,7 +14,7 @@ spec.loader.exec_module(schema)
 
 owner = {"t": "fqn", "name": "System.IComparable`1", "args": [
     {"t": "fqn", "name": "Foreign.Box`1", "args": [{"t": "tv", "scope": "type", "i": 1}]}]}
-call = {"k": "callInstance", "recv": {"k": "local", "name": "left"}, "method": "compareTo", "args": [],
+call = {"k": "callInstance", "recv": {"k": "local", "binding": 0}, "method": "compareTo", "args": [],
         "target": {"kind": "native", "ownerType": {"t": "fqn", "name": "Foreign.Order"},
                    "nativeMethodKey": "key", "externalMember": {"owner": json.dumps(owner), "member": "CompareTo"}}}
 
@@ -62,14 +62,14 @@ for invalid in ({"kind": "kotlin"}, {"kind": "native", "nativeMethodKey": "key",
     assert errors(dict(static_call, target=dict(invalid, ownerType=owner))), invalid
 assert errors(static_call, "cir"), "static binding must also be consumed before CIR"
 constrained_call = {"k": "constrainedCall", "method": "CompareTo", "args": [],
-                    "recv": {"k": "local", "name": "receiver"},
+                    "recv": {"k": "local", "binding": 0},
                     "recvType": {"t": "tv", "scope": "method", "i": 0},
                     "target": {"kind": "native", "iface": owner, "nativeMethodKey": "selected"}}
 assert not errors(constrained_call), errors(constrained_call)
 assert errors(dict(constrained_call, target=dict(constrained_call["target"], iface={})))
 assert errors(dict(constrained_call, target=dict(constrained_call["target"], declarationId="second")))
 assert errors(dict(constrained_call, localMethodDefinitionSlot=0)), "local slots must stay out of embedded calls"
-assert errors({"k": "local", "name": "x", "externalMember": call["target"]["externalMember"]}), "binding requires a member call"
+assert errors({"k": "local", "binding": 0, "externalMember": call["target"]["externalMember"]}), "binding requires a member call"
 ordinary = copy.deepcopy(call)
 del ordinary["target"]["externalMember"]
 ordinary["target"]["ownerType"] = json.dumps(owner)
@@ -159,8 +159,8 @@ local_call = {"k": "callStatic", "owner": namesake, "method": "invoke", "args": 
 method_ref = dict(field_reference, kind="method", name="invoke", callingConvention="static", parameterTypes=[])
 assert not errors(dict(local_call, localMethodDefinitionSlot=0), "cir")
 assert not errors(dict(local_call, memberRef=method_ref), "cir")
-array_init = {"k": "newArrayInit", "elem": namesake, "size": {"k": "local", "name": "n"},
-              "init": {"k": "local", "name": "make"}, "funcType": namesake, "localDelegateInvokeSlot": 0}
+array_init = {"k": "newArrayInit", "elem": namesake, "size": {"k": "local", "operand": {"kind": "argument", "index": 0}},
+              "init": {"k": "local", "operand": {"kind": "argument", "index": 1}}, "funcType": namesake, "localDelegateInvokeSlot": 0}
 assert not errors(array_init, "cir"), errors(array_init, "cir")
 assert errors(dict(array_init, invokeRef=dict(method_ref, callingConvention="instance")), "cir")
 assert errors({k: v for k, v in array_init.items() if k != "funcType"}, "cir")
@@ -172,7 +172,7 @@ for kind, expects_static, links in (
     instance = dict(node, memberRef=dict(method_ref, callingConvention="instance"))
     assert schema.has_selected_operand(kind, node) == expects_static, kind
     assert schema.has_selected_operand(kind, instance) != expects_static, kind
-instance_call = dict(local_call, k="callInstance", ownerType=namesake, recv={"k": "local", "name": "self"})
+instance_call = dict(local_call, k="callInstance", ownerType=namesake, recv={"k": "local", "operand": {"kind": "argument", "index": 0}})
 del instance_call["owner"]
 assert errors(dict(instance_call, memberRef=method_ref), "cir")
 assert not errors(dict(instance_call, memberRef=dict(method_ref, callingConvention="instance")), "cir")

@@ -66,9 +66,12 @@ static partial class PropertyReferenceFunctionLowering
             typeNames.Add(name);
             var self = new TypeNode.Fqn(name);
             var field = new BirFieldDeclaration { Name = "p", Type = BirGraphValue.CopyType(plan.Interface) };
-            var arguments = plan.Parameters.Select((parameter, i) => {
-                IBirExpression argument = new BirLocal { Name = "p" + i };
-                if (!parameter.Equals(plan.Interface.Args[i]))
+            var parameters = plan.Parameters.Select((type, i) => new BirParameter {
+                Name = "p" + i, Type = BirGraphValue.CopyType(type),
+            }).ToArray();
+            var arguments = parameters.Select((parameter, i) => {
+                IBirExpression argument = new BirLocal { Binding = parameter.Binding };
+                if (!parameter.Type.Value.Equals(plan.Interface.Args[i]))
                     argument = new BirCast { Type = BirGraphValue.CopyType(plan.Interface.Args[i]), E = Of(argument) };
                 return argument;
             }).ToArray();
@@ -80,7 +83,7 @@ static partial class PropertyReferenceFunctionLowering
                 result = new BirCast { Type = BirGraphValue.CopyType(plan.Return), E = Of(call) };
             var invoke = new BirFunctionDeclaration {
                 Name = "invoke", Static = false, Override = false, Virtual = false,
-                Params = plan.Parameters.Select((type, i) => new BirParameter { Name = "p" + i, Type = BirGraphValue.CopyType(type) }).ToArray(),
+                Params = parameters,
                 Ret = BirGraphValue.CopyType(plan.Return),
                 Body = new IBirStatement[] {
                     target.Ret is TypeNode.Fqn { Name: "kotlin.Unit" }
@@ -88,11 +91,12 @@ static partial class PropertyReferenceFunctionLowering
                         : new BirReturn { Value = Of(result) },
                 },
             };
+            var capture = new BirParameter { Name = "p", Type = BirGraphValue.CopyType(plan.Interface) };
             var ctor = new BirConstructor {
-                Params = new[] { new BirParameter { Name = "p", Type = BirGraphValue.CopyType(plan.Interface) } },
+                Params = new[] { capture },
                 BaseArgs = OptionalField<IBirExpression[]>.Null,
                 Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = self, Recv = Of(new BirThis()), Name = field.Name, Value = Of(new BirLocal { Name = "p" }),
+                    OwnerType = self, Recv = Of(new BirThis()), Name = field.Name, Value = Of(new BirLocal { Binding = capture.Binding }),
                 }, field) },
             };
             var adapter = new BirClassDefinition {
@@ -110,7 +114,8 @@ static partial class PropertyReferenceFunctionLowering
                 }).ToArray();
             adapters.Add(adapter);
 
-            var captured = (BirGraphValue)((BirGraphValue)construction).DeepClone();
+            // This copy replaces the construction once, within the same caller frame.
+            var captured = ((BirGraphValue)construction).DeepClone();
             if (captured is BirNew original) ConsumePropertyFunction(original);
             var closure = new BirNewClosure {
                 ClosureType = plan.Actuals.Length == 0 ? self : new TypeNode.Fqn(name, plan.Actuals.Select(BirGraphValue.CopyType).ToArray()),

@@ -47,11 +47,11 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
 
     static TypeNode.Tv Tv(int i) => new("type", i);
     TypeNode.Fqn FuncOf(TypeNode a, TypeNode b) => BirTypeLowering.SelectedDelegateCarrier(b, [a], refs);
-    static BirLocal Local(string name) => new() { Name = name };
+    static BirLocal Local(BirParameter parameter) => new() { Binding = parameter.Binding };
     static IBirExpression Cast(TypeNode t, IBirExpression e) => new BirCast { Type = t, E = OptionalField<IBirExpression>.Of(e) };
     static BirReturn Return(IBirExpression e) => new() { Value = OptionalField<IBirExpression>.Of(e) };
     static BirConstant Null() => new() { Type = new TypeNode.Fqn("System.Object"), Value = new BirLiteral.NullLiteral() };
-    static string P(int i) => "p" + i;
+    static BirParameter Parameter(TypeNode type, int index) => new() { Name = "p" + index, Type = type };
     static BirFieldGet Field(TypeNode.Fqn owner, BirFieldDeclaration field) => LocalFieldDefinitions.Select(
         new BirFieldGet { OwnerType = owner, Recv = new BirThis(), Name = field.Name }, field);
 
@@ -89,10 +89,11 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
         Call(FuncOf(from, to), mapper, value);
 
     void Class(AdapterTarget target, BirTypeParameter[] frame, BirFieldDeclaration[] fields,
-        TypeNode[] parameters, TypeNode result, IBirStatement[] body, bool native = false)
+        BirParameter[] parameters, TypeNode result, IBirStatement[] body, bool native = false)
     {
         var self = new TypeNode.Fqn(target.Name, frame.Length == 0 ? null
             : Enumerable.Range(0, frame.Length).Select(i => (TypeNode)Tv(i)).ToArray());
+        var captures = fields.Select(f => new BirParameter { Name = f.Name, Type = f.Type }).ToArray();
         var type = new BirClassDefinition
         {
             Name = target.Name, ClosureInvokeDefinition = target.Invoke,
@@ -103,12 +104,12 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
             Interfaces = Array.Empty<TypeNode>(),
             Fields = fields,
             Ctors = new[] { new BirConstructor {
-                Params = fields.Select(f => new BirParameter { Name = f.Name, Type = f.Type }).ToArray(),
-                BaseArgs = OptionalField<IBirExpression[]>.Null, Body = fields.Select(f => (IBirStatement)LocalFieldDefinitions.Select(
-                    new BirSetField { OwnerType = self, Recv = new BirThis(), Name = f.Name, Value = Local(f.Name.Value) },
-                    f)).ToArray() } },
+                Params = captures,
+                BaseArgs = OptionalField<IBirExpression[]>.Null, Body = fields.Zip(captures).Select(pair => (IBirStatement)LocalFieldDefinitions.Select(
+                    new BirSetField { OwnerType = self, Recv = new BirThis(), Name = pair.First.Name, Value = Local(pair.Second) },
+                    pair.First)).ToArray() } },
             Methods = new[] { new BirFunctionDeclaration { Name = "invoke", Static = false, Virtual = false, Override = false,
-                Params = parameters.Select((t,i) => new BirParameter { Name = P(i), Type = t }).ToArray(),
+                Params = parameters,
                 Ret = result, Body = body, BodyTerminates = true, SourceClrBoundary = native, LocalMethodDefinition = target.Invoke } },
         };
         file.Types = file.Types.OrEmpty().Append(type).ToArray();
@@ -146,8 +147,9 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
         if (scalar == null)
         {
             scalar = Fresh();
-            Class(scalar, [new() { Name = "From" }, new() { Name = "To" }], [], [Tv(0)], Tv(1),
-                [Return(Cast(Tv(1), Cast(new TypeNode.Fqn("System.Object"), Local(P(0)))))]);
+            var input = Parameter(Tv(0), 0);
+            Class(scalar, [new() { Name = "From" }, new() { Name = "To" }], [], [input], Tv(1),
+                [Return(Cast(Tv(1), Cast(new TypeNode.Fqn("System.Object"), Local(input))))]);
         }
         return Close(scalar, [from, to], slot);
     }
@@ -195,16 +197,18 @@ sealed class RecursiveDelegateMaps(IReadOnlySet<string> localTypes, ReferenceMet
         IBirExpression Convert(IBirExpression e, TypeNode left, TypeNode right) =>
             left == right ? e : Apply(Mapper(left, right, env), left, right, e);
         var (ra, pa, _) = Signature(a); var (rb, pb, _) = Signature(b);
-        var call = Call(a, Field(invokerSelf, sourceDelegate), pa.Select((t, i) => Convert(Local(P(i)), pb[i], t)).ToArray());
+        var parameters = pb.Select(RecursiveDelegateMaps.Parameter).ToArray();
+        var call = Call(a, Field(invokerSelf, sourceDelegate), pa.Select((t, i) => Convert(Local(parameters[i]), pb[i], t)).ToArray());
         var body = SignatureValueTypes.IsVoid(rb) ? new IBirStatement[] {
             new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }, new BirReturn() } :
             [Return(SignatureValueTypes.Of(rb) is TypeNode.ByRef ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(call) }
                 : Convert(call,ra,rb))];
-        Class(invoker, frame, invocationFields.ToArray(), pb, rb, body, native: rb is TypeNode.Array);
-        var made = Close(invoker, all, b, [Local(P(0)), .. mapperFields.Select(f => (IBirExpression)Field(mapperSelf, f))]);
-        Class(adapter, frame, mapperFields.ToArray(), [a], b, [Return(new BirConditional { Type = b,
-            Cond = new BirBinaryOperation { Op = "==", Lhs = Local(P(0)), Rhs = Null() }, Then = Null(),
-            Else = new BirConditional { Type = b, Cond = new BirIsInstance { Type = b,E = Local(P(0)) },
-                Then = OptionalField<IBirExpression>.Of(Cast(b,Local(P(0)))), Else = OptionalField<IBirExpression>.Of(made) } })]);
+        Class(invoker, frame, invocationFields.ToArray(), parameters, rb, body, native: rb is TypeNode.Array);
+        var input = RecursiveDelegateMaps.Parameter(a, 0);
+        var made = Close(invoker, all, b, [Local(input), .. mapperFields.Select(f => (IBirExpression)Field(mapperSelf, f))]);
+        Class(adapter, frame, mapperFields.ToArray(), [input], b, [Return(new BirConditional { Type = b,
+            Cond = new BirBinaryOperation { Op = "==", Lhs = Local(input), Rhs = Null() }, Then = Null(),
+            Else = new BirConditional { Type = b, Cond = new BirIsInstance { Type = b,E = Local(input) },
+                Then = OptionalField<IBirExpression>.Of(Cast(b,Local(input))), Else = OptionalField<IBirExpression>.Of(made) } })]);
     }
 }

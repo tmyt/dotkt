@@ -20,7 +20,9 @@ static partial class ContinuationErasure
             Body = new IBirStatement[] { new BirReturn { Value = new BirConstant {
                 Type = new TypeNode.Nullable(original), Value = new BirLiteral.NullLiteral() } } },
         });
-        BirCallStatic ResultCall(string method, string receiver = "outcome", string selected = null) => new() {
+        var outcome = new BirParameter { Name = "outcome", Type = new TypeNode.Fqn(ResultFqn, [integer]) };
+        var otherResult = new BirParameter { Name = "result", Type = new TypeNode.Fqn(ResultFqn, [integer]) };
+        BirCallStatic ResultCall(string method, BirParameter receiver = null, string selected = null) => new() {
             Target = BirStaticTarget.Kotlin(selected ?? method switch {
                 "getOrThrow" => "kotlin.ResultKt.getOrThrow/1/True",
                 "getOrDefault" => "kotlin.ResultKt.getOrDefault/2/True",
@@ -28,9 +30,9 @@ static partial class ContinuationErasure
                 "exceptionOrNull" => "kotlin.Result.exceptionOrNull/0/False",
                 _ => "user." + method,
             }, owner: new TypeNode.Fqn("kotlin.ResultKt")), Method = method, TypeArgs = new TypeNode[] { integer },
-            Args = new IBirExpression[] { new BirLocal { Name = receiver } }, Ret = unit, Sty = unit,
+            Args = new IBirExpression[] { new BirLocal { Binding = (receiver ?? outcome).Binding } }, Ret = unit, Sty = unit,
         };
-        var callbackRead = ResultCall("getOrThrow"); var notResult = ResultCall("getOrThrow", "result");
+        var callbackRead = ResultCall("getOrThrow"); var notResult = ResultCall("getOrThrow", otherResult);
         // The receiver representation is not permission to change the method application.
         var homonym = ResultCall("getOrThrow", selected: "user.getOrThrow");
         var renamed = ResultCall("getOrThrow$physical", selected: "kotlin.ResultKt.getOrThrow/1/True");
@@ -53,8 +55,7 @@ static partial class ContinuationErasure
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { original } } },
             MethodTypeParameterBoundsPre = new SourceBoundsSnapshot(new Dictionary<int, TypeNode[]> { [0] = new TypeNode[] { original } }),
             SuspendResult = sourceFact, InlineBir = encoded };
-        var resume = new BirFunctionDeclaration { Name = "allocatedResume", Params = new[] { new BirParameter { Name = "outcome",
-                Type = new TypeNode.Fqn(ResultFqn, [integer]) } },
+        var resume = new BirFunctionDeclaration { Name = "allocatedResume", Params = new[] { outcome, otherResult },
             Overrides = new[] { new BirOverride { Owner = original, Kind = "method", DeclarationId = Cont + ".resumeWith/1/False" } },
             Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = callbackRead }, new BirExpressionStatement { Expr = notResult },
@@ -64,12 +65,13 @@ static partial class ContinuationErasure
             } };
         var bounds = method.MethodTypeParameterBoundsPre.Value; var boundBytes = bounds.FrozenText;
         var retainedReturn = new BirFunctionDeclaration { Name = "retained", Params = Array.Empty<BirParameter>(), Ret = original, NullableGenericRet = sourceFact };
-        var fieldCall = ResultCall("getOrThrow", "result"); var normalFieldCall = ResultCall("getOrThrow", "result");
+        var fieldCall = ResultCall("getOrThrow", otherResult); var normalFieldCall = ResultCall("getOrThrow", otherResult);
         var field = new BirFieldDeclaration { Name = "resumeWith", Type = original, Init = fieldCall };
         var normalField = new BirFieldDeclaration { Name = "ordinaryField", Type = original, Init = normalFieldCall };
-        var ordinaryResumeCall = ResultCall("getOrThrow", "result");
+        var ordinaryParameter = new BirParameter { Name = "result", Type = new TypeNode.Fqn(ResultFqn, [integer]) };
+        var ordinaryResumeCall = ResultCall("getOrThrow", ordinaryParameter);
         var ordinaryResume = new BirFunctionDeclaration { Name = "resumeWith", DeclarationId = "user.resumeWith",
-            Params = new[] { new BirParameter { Name = "result", Type = new TypeNode.Fqn(ResultFqn, [integer]) } },
+            Params = new[] { ordinaryParameter },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = ordinaryResumeCall } } };
         var property = new BirPropertyDeclaration { Name = "property", Type = original };
         BirCallStatic FactoryHomonym(string name) => new() {

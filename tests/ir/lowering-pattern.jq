@@ -17,14 +17,20 @@ def ir_matches($pattern):
   else $actual == $pattern
   end;
 
+def ir_arg($index): {"k":"local","operand":{"kind":"argument","index":$index}};
+def ir_local($slot): {"k":"local","operand":{"kind":"local","index":$slot}};
+
 # Inspect the selected call with its actual staged operand initializers. Limit
 # substitution to immutable temporaries declared in this very value block.
 def ir_call_operands:
   if .k == "callInstance" then .
   elif .k == "valueBlock" and .result.k == "callInstance" then
-    . as $block | INDEX(.stmts[] | select(.k=="var" and has("init")); .name) as $locals |
-    def operand: if .k=="local" and $locals[.name] != null and
-      (.name as $n | all($block.stmts[] | .. | objects; .k!="setLocal" or .name!=$n))
-      then $locals[.name].init else . end;
+    . as $block | INDEX(.stmts[] | select(.k=="var" and has("init")); .slot | tostring) as $locals |
+    def operand: if .k=="local" and .operand.kind=="local" then
+      .operand as $selected | $locals[$selected.index | tostring] as $decl |
+      if $decl != null and all(($block.stmts[], $block.result) | .. | objects;
+          (.k!="setLocal" or .operand!=$selected) and (.k!="byrefOf" or .inner.operand!=$selected))
+      then $decl.init else . end
+      else . end;
     .result | .recv |= operand | .args |= map(operand)
   else empty end;

@@ -9,8 +9,11 @@ static partial class ReifiedNullabilityWitnessLowering
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         var witnessType = KotlinRuntimeTypeWitness.StorageType(refs);
         var integer = new TypeNode.Fqn("kotlin.Int");
-        var value = new BirLocal { Name = "value" };
-        var witness = new BirLocal { Name = "witness" };
+        var valueParameter = new BirParameter { Name = "value", Type = integer };
+        var witnessParameter = new BirParameter { Name = "witness", Type = witnessType };
+        var instanceParameter = new BirParameter { Name = "instanceWitness", Type = witnessType };
+        var value = new BirLocal { Binding = valueParameter.Binding };
+        var witness = new BirLocal { Binding = witnessParameter.Binding };
         var constructor = new BirNew { Type = new TypeNode.Fqn("Generated"), NullableWitnessCount = 1,
             Args = new IBirExpression[] { value, witness }, ArgTypes = new TypeNode[] { integer },
             MemberSignature = OptionalField<TypeNode[]>.Null };
@@ -18,13 +21,13 @@ static partial class ReifiedNullabilityWitnessLowering
             Args = new IBirExpression[] { constructor }, Sig = Array.Empty<TypeNode>(),
             MemberSignature = Array.Empty<TypeNode>() };
         var instance = new BirCallInstance { Method = "consume", NullableWitnessCount = 1,
-            Recv = OptionalField<IBirExpression>.Of(constrained), Args = new IBirExpression[] { new BirLocal { Name = "instanceWitness" } },
+            Recv = OptionalField<IBirExpression>.Of(constrained), Args = new IBirExpression[] { new BirLocal { Binding = instanceParameter.Binding } },
             Sig = OptionalField<TypeNode[]>.Null, MemberSignature = Array.Empty<TypeNode>() };
         var complete = new TypeNode[] { witnessType };
         var call = new BirCallStatic { Method = "consume", NullableWitnessCount = 1,
             Args = new IBirExpression[] { instance }, Sig = complete, ArgTypes = Array.Empty<TypeNode>() };
         var saved = new byte[] { 2, 1, 3 };
-        var method = new BirFunctionDeclaration { Name = "caller", Params = Array.Empty<BirParameter>(),
+        var method = new BirFunctionDeclaration { Name = "caller", Params = new[] { valueParameter, witnessParameter, instanceParameter },
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } }, InlineBir = saved };
         var root = new BirFileDeclaration { FileClass = "WitnessSignatures", Methods = new[] { method } };
         var arguments = call.Args.Value;

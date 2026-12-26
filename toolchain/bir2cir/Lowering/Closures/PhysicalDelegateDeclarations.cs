@@ -2,16 +2,14 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// One compilation owns declaration/temporary identities across construction and value-flow consumers.
+// One compilation owns adapter declaration names across construction and value-flow consumers.
 // Consumers retain their own per-file caches and publish the returned declaration as before.
 sealed partial class PhysicalDelegateDeclarations
 {
     int nextAdapter;
-    int nextValue;
     readonly HashSet<string> nativeResultTargets = new(StringComparer.Ordinal);
     internal bool PublishesResult(string name) => nativeResultTargets.Contains(name);
 
-    internal string FreshValueTemporary() => $"dotkt$unitDelegateValue{nextValue++}";
     internal string FreshAdapterName(string scope, string role) => $"dotkt${scope}${role}{nextAdapter++}";
 
     internal BirClassDefinition CreateAdapter(IReadOnlySet<string> localTypes, string scope, ClrMemberResolution.DelegateAdapterPlan plan,
@@ -24,8 +22,11 @@ sealed partial class PhysicalDelegateDeclarations
             .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
         TypeNode captured = (TypeNode)plan.NominalSource ?? plan.Frame;
         var storage = new BirFieldDeclaration { Name = "d", Type = captured };
-        var arguments = Enumerable.Range(0, plan.Arity)
-            .Select(i => (IBirExpression)new BirLocal { Name = "p" + i }).ToArray();
+        var capture = new BirParameter { Name = "d", Type = captured };
+        var parameters = Enumerable.Range(0, plan.Arity).Select(i => new BirParameter {
+            Name = "p" + i, Type = plan.Parameters?[i] ?? new TypeNode.Tv("type", i),
+        }).ToArray();
+        var arguments = parameters.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray();
         // The physical value-flow pass visits new nominal adapters. Let it convert
         // each invocation edge (including a nested delegate) in its own direction.
         if (plan.Parameters != null && plan.NominalSource == null)
@@ -70,9 +71,7 @@ sealed partial class PhysicalDelegateDeclarations
             } };
         var invoke = new BirFunctionDeclaration {
             Name = "invoke", Static = false, Override = false, Virtual = false,
-            Params = Enumerable.Range(0, plan.Arity).Select(i => new BirParameter {
-                Name = "p" + i, Type = plan.Parameters?[i] ?? new TypeNode.Tv("type", i),
-            }).ToArray(),
+            Params = parameters,
             Ret = plan.Return, Body = body, BodyTerminates = true, SourceClrBoundary = plan.PublishReturn,
         };
         var declaration = new BirClassDefinition {
@@ -80,10 +79,10 @@ sealed partial class PhysicalDelegateDeclarations
             Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
             Fields = new[] { storage },
             Ctors = new[] { new BirConstructor {
-                Params = new[] { new BirParameter { Name = "d", Type = captured } },
+                Params = new[] { capture },
                 BaseArgs = OptionalField<IBirExpression[]>.Null,
                 Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = self, Recv = new BirThis(), Name = storage.Name, Value = new BirLocal { Name = "d" },
+                    OwnerType = self, Recv = new BirThis(), Name = storage.Name, Value = new BirLocal { Binding = capture.Binding },
                 }, storage) },
             } },
             Methods = new[] { invoke },

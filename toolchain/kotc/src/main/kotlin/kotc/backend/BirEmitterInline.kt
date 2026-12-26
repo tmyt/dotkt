@@ -360,23 +360,15 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	val fn = lambda.function
 	val captured = capturedVars(fn)
 	bindLambdaReceiver(fn)
-	// Bind inputs in delegate order: contexts, extension receiver, then regular
-	// parameters. A transitive capture can share one of these parameters' spellings.
+	// Bind inputs in delegate order: contexts, extension receiver, then regular parameters.
 	val ordered = orderedLambdaParams(fn)
 	if (fn.isSuspend) bindSuspendParameters(ordered)
 	val bindings = ordered.map { bindLocalParameter(it) }
 	val parameters = bindings.lambdaParameters(ordered.map { birType(it.type) })
-	val boundNames = bindings.mapTo(HashSet()) { it.wireName }
-	fun freshCaptureBinding(): BirLocalBinding {
-		while (true) {
-			val name = freshFrameName("dotkt\$inlineCapture\$", fn)
-			if (boundNames.add(name)) return BirLocalBinding(name)
-		}
-	}
 	// Read each input in the enclosing frame before installing the carrier's own capture bindings.
 	data class CarrierCapture(
 		val declaration: IrValueDeclaration,
-		val slot: BirLocalBinding?,
+		val slot: BirLocalSlot?,
 		val value: BirExpression,
 		val outer: Boolean = false,
 		val bindBody: Boolean = false,
@@ -384,7 +376,7 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	val carrierCaptures = captured.map { d ->
 		val binding = selectValueBinding(d)
 		// A writable local remains an alias of its selected storage. A substituted
-		// expression gets a separate inner name; its enclosing operand is still explicit.
+		// expression gets a separate inner binding; its enclosing operand is still explicit.
 		val slot = when (binding) {
 			is SelectedValueBinding.DeclaredLocal -> binding.binding
 			is SelectedValueBinding.CapturedLocal -> binding.binding.takeIf { binding.outer != true }
@@ -392,8 +384,8 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 		}
 		when {
 			binding === SelectedValueBinding.DispatchReceiver -> CarrierCapture(d, null, binding.operand, outer = true)
-			slot != null && boundNames.add(slot.wireName) -> CarrierCapture(d, slot, slot.read())
-			else -> CarrierCapture(d, freshCaptureBinding(), binding.operand, bindBody = true)
+			slot != null -> CarrierCapture(d, slot, slot.read())
+			else -> CarrierCapture(d, BirLocalSlot(d.name.asString()), binding.operand, bindBody = true)
 		}
 	}
 	val savedCaptureSubst = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding?>()
@@ -412,16 +404,17 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 	}
 	// The descriptors refer to the same operands as the carrier body, including when a member
 	// extension captures both receivers. An explicit input is bound to its own carrier slot above.
-	val captures = carrierCaptures.map { (d, slot, value, outer) ->
+	val captures = carrierCaptures.map { (d, slot, value, outer, bindBody) ->
 		// The carrier may be invoked in place or materialized later. Preserve the exact shared-location type
 		// for a mutable value whose storage has not already been promoted by another capture boundary.
 		val shared = d is IrVariable && d.isVar && !isRefCell(d)
 		val sharedType = if (shared) refType(d) else null
 		val sharedParameters = if (shared) refTypeParameters(d) else null
 		if (outer)
-			BirInlineCapture("__outer", captureFieldType(d), value = value, outer = true)
+			BirInlineCapture("dispatch", captureFieldType(d), value = value)
 		else
-			BirInlineCapture(slot!!.wireName, captureFieldType(d), value = value,
+			BirInlineCapture(if (bindBody) "binding" else "free", captureFieldType(d), value = value,
+				binding = slot!!.binding, name = slot.displayName,
 				sharedCellType = sharedType, sharedCellTypeParams = sharedParameters,
 				sharedCellStorageId = if (shared) refStorageId(d) else null)
 	}
@@ -538,7 +531,7 @@ internal fun BirEmitter.spliceBodyWithReturns(target: IrSimpleFunction, unit: Bo
 		}
 		return spliceBody(stmts, unit, pre, target.symbol)
 	}
-	val res = if (unit) null else BirLocalBinding("__inlRet${inlCounter++}")
+	val res = if (unit) null else BirLocalSlot("__inlRet${inlCounter++}")
 	val end = cfgFresh()
 	res?.let {
 		val rt = birType(target.returnType)
@@ -602,8 +595,8 @@ internal fun BirEmitter.emitStackBuffer(call: IrCall): BirExpression {
 	val bufParam = fn.parameters.first { it.kind == IrParameterKind.Regular }
 	val elemT = call.typeArguments.getOrNull(0)?.let { birType(it) } ?: OBJ
 	val c = scopeCounter++
-	val pointer = BirLocalBinding("__sbp$c")
-	val length = BirLocalBinding("__sbl$c")
+	val pointer = BirLocalSlot("__sbp$c")
+	val length = BirLocalSlot("__sbl$c")
 	val pre = arrayListOf<BirStatement>(
 		length.variable(TypeNode.Fqn("kotlin.Int"), init = BirField.Value(expr(args[0]))),
 		pointer.variable(TypeNode.Fqn("dotkt\$stackptr"), init = BirField.Value(BirStackAllocation(length.read(), elemT))))

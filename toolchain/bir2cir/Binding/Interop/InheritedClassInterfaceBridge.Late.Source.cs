@@ -213,7 +213,7 @@ static partial class InheritedClassInterfaceBridge
         var arity = slot.TypeParams.OrEmpty().Length;
         var suspend = slot.Mods.OrDefault()?.Suspend.OrDefault() == true;
         var call = ClrMemberResolution.LocalForwardingCall(target.ConstructedOwner, target.Method, virtualDispatch: false,
-            bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+            bridgeParameters.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
             target.Method.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(),
             BirGraphValue.CopyType(result)) with { Sty = BirGraphValue.CopyType(result), DynRet = BirGraphValue.CopyType(result) };
         if (suspend) call.SuspendCall = true;

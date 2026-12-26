@@ -3,7 +3,7 @@
   "methods": [
     {
       "name": "readProjected", "static": true, "declarationId": "read-projected",
-      "params": [{ "name": "view", "type": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } }],
+      "params": [{ "binding": 0, "name": "view", "type": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{ "k": "return", "value": {
         "k": "callInstance",
@@ -19,7 +19,7 @@
         "virtual": true,
         "sig": [],
         "args": [],
-        "recv": { "k": "local", "name": "view", "sty": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } },
+        "recv": { "k": "local", "binding": 0, "sty": { "t": "fqn", "name": "LocalView", "args": [{ "t": "star" }] } },
         "ret": { "t": "fqn", "name": "kotlin.String" }
       }}]
     }

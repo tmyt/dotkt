@@ -32,16 +32,16 @@ static partial class BackingFieldRename
         var shadowed = Read("Derived", "value");
         var staticRead = new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("Storage`1"), Name = "value" };
         var staticWrite = new BirStaticFieldSet { OwnerType = new TypeNode.Fqn("Leaf"), Name = "shared",
-            Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "once" }) };
+            Value = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }) };
         var receiver = new BirCallStatic {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Effects")),
             Method = "receiver", Args = Array.Empty<IBirExpression>() };
         var nested = new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>(),
-            Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "captured" }) };
+            Result = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }) };
         var write = new BirSetField { OwnerType = new TypeNode.Fqn("Storage`1"), Name = "value",
             Recv = OptionalField<IBirExpression>.Of(receiver), Value = OptionalField<IBirExpression>.Of(nested) };
         var expressionWrite = new BirFieldSetExpression { OwnerType = new TypeNode.Fqn("Leaf"), Name = "writeOnly",
-            Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "assigned" }) };
+            Value = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }) };
         var late = new BirLateinitGet { OwnerType = new TypeNode.Fqn("Storage`1"), Name = "value" };
         var saved = System.Text.Encoding.UTF8.GetBytes("{\"k\":\"field\",\"name\":\"value\",\"ownerType\":{\"t\":\"Storage`1\"}}");
         var sourceSignature = new TypeNode[] { variable };

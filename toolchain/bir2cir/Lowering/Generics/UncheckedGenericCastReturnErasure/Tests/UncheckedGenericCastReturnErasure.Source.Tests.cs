@@ -9,7 +9,7 @@ static partial class UncheckedGenericCastReturnErasure
         static TypeNode.Tv Tv() => new("method", 0);
         static BirCast Cast(IBirExpression source = null) => new() {
             Type = Tv(), ReifiedTypeOperand = false,
-            E = OptionalField<IBirExpression>.Of(source ?? new BirLocal { Name = "value",
+            E = OptionalField<IBirExpression>.Of(source ?? new BirLocal { Binding = new BirLocalBinding(),
                 Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) }),
         };
         static BirFunctionDeclaration Method(string identity) => new() {

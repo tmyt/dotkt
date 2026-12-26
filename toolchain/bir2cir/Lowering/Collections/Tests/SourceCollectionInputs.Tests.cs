@@ -38,7 +38,7 @@ sealed partial class SourceCollectionInputs
         var sourceArgs = new TypeNode[] { new TypeNode.Star() };
         var call = new SourceHelperCall("kotlin.collections._ArraysKt", "contentToString",
             [new TypeNode.Nullable(new TypeNode.Array(new TypeNode.Projection("out", slot)))],
-            [new BirLocal { Name = "array" }], text, sourceArgs);
+            [new BirLocal { Binding = new BirLocalBinding() }], text, sourceArgs);
         {
             var selected = typed.Helpers.Create(call);
             var applied = new TypeNode.Fqn("probe.Inner", new TypeNode[] { slot, text });
@@ -62,7 +62,7 @@ sealed partial class SourceCollectionInputs
 
         foreach (var element in new TypeNode[] { text, new TypeNode.Star(), new TypeNode.Projection("in", text), new TypeNode.Projection("out", text) })
         {
-            var operand = new BirLocal { Name = "array", Sty = new TypeNode.Array(element) };
+            var operand = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(element) };
             var intrinsic = new BirIrOperation { Op = "dataClassArrayMemberToString", Args = new IBirExpression[] { operand } };
             var lowered = (BirCallStatic)DataClassArrayMemberLowering.Apply(intrinsic, typed.Helpers.Create);
             var expected = element is TypeNode.Star or TypeNode.Projection { Variance: "in" }
@@ -75,8 +75,8 @@ sealed partial class SourceCollectionInputs
         var edge = new BirOverride { Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [text]),
             Member = "add", Kind = "method", Arity = 1, DeclarationId = "collection-add" };
         var original = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("probe.List"), "list-add", overrides: new[] { edge, edge with { } }), Method = "add",
-            Recv = new BirLocal { Name = "list" },
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = text } } };
+            Recv = new BirLocal { Binding = new BirLocalBinding() },
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = text } } };
         var statement = new BirExpressionStatement { Expr = original };
         var adapterTest = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "use",
             Body = new IBirStatement[] { statement } } } };

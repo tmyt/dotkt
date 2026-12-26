@@ -98,7 +98,7 @@ static partial class FBoundStarProjectionErasure
         {
             var parameter = originalParams[index];
             var type = RequiredParamTypeSource(parameter, index, display);
-            IBirExpression value = new BirLocal { Name = parameter.Name.OrDefault() ?? "p" + index };
+            IBirExpression value = new BirLocal { Binding = parameters[index].Binding };
             if (ContainsOwnerTv(type) && SignatureValueTypes.Of(type) is not TypeNode.ByRef)
                 value = new BirCast { Type = BirGraphValue.CopyType(type), E = OptionalField<IBirExpression>.Of(value), _exactBridgeCast = true };
             arguments.Add(value); signature.Add(BirGraphValue.CopyType(type));
@@ -147,7 +147,7 @@ static partial class FBoundStarProjectionErasure
     static BirParameter[] EraseParamsSource(BirParameter[] parameters, string display, CarrierRealizationContext context)
     {
         return (parameters ?? Array.Empty<BirParameter>()).Select((parameter, index) => {
-            var copy = (BirParameter)parameter.DeepClone();
+            var copy = ExecutableLocalBindings.Instantiate(parameter);
             var original = RequiredParamTypeSource(parameter, index, display);
             var erased = EraseOwnerTv(original, context.Owners, context.References);
             if (TypeNode.ToJson(erased) != TypeNode.ToJson(original) && !copy.KotlinType.HasValue)

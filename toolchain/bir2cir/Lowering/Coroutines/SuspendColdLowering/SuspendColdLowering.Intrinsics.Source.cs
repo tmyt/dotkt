@@ -22,20 +22,18 @@ static partial class SuspendColdLowering
             var resultType = IsUnitTn(result) ? AnyTn : result;
             if (body == null)
             {
-                var local = CallEvalLowering.FreshBindingId();
-                output.Add(LocalVar(new BirVariable { Name = local, Type = blockType }, Rewrite(argument, output, blockType)));
+                var local = Var("__suspendBlock", blockType, Rewrite(argument, output, blockType));
+                output.Add(local);
                 argument = Local(local);
             }
             var state = ++_state;
             var resume = NextLabel();
             RegisterResume(state, resume);
-            var resultField = "__aw$" + state;
-            FieldStorage(resultField, resultType, RoleAwaited, lives: true, across: method);
+            var resultField = AllocateField("__aw$" + state, resultType, RoleAwaited, method);
             IBirExpression tail;
             if (wrapper)
             {
-                var safe = "__safe$" + state;
-                FieldStorage(safe, ContAny(), RoleMachinery, lives: true, across: null);
+                var safe = AllocateField("__safe$" + state, ContAny(), RoleMachinery);
                 TypeNode[] safeParameters = [ContAny()];
                 output.Add(SetField(safe, CreateAuthoredStatic(new(ThrowOnFailureOwner, "newSafeContinuation",
                     safeParameters, [CallCast(ContAny(), new BirThis())], ContAny()))));
@@ -51,7 +49,7 @@ static partial class SuspendColdLowering
             {
                 // The unintercepted block can synchronously re-enter this SM.
                 // Arm its label before executing the block, unlike SafeContinuation.
-                output.Add(SetField(StateLabelField, IntConst(state)));
+                output.Add(SetField(_stateField, IntConst(state)));
                 if (body != null)
                 {
                     var scope = SourceScopeBinding.InlineBody(body);
@@ -80,12 +78,12 @@ static partial class SuspendColdLowering
                 _module.Transitions.RetireDiscardedSubtree(call.Args.Value[0] as BirGraphValue);
                 call.Args.Value[0] = null;
             }
-            if (wrapper) output.Add(SetField(StateLabelField, IntConst(state)));
-            output.Add(new BirSetLocal { Name = ResumeResultParameter, Value = SourceOperandField(Rewrite(tail, output, AnyTn)) });
+            if (wrapper) output.Add(SetField(_stateField, IntConst(state)));
+            output.Add(new BirSetLocal { Binding = _resumeResult, Value = SourceOperandField(Rewrite(tail, output, AnyTn)) });
             EmitSuspensionMerge(output, resume);
             output.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
-            output.Add(SetField(resultField, IsAnyTn(resultType) ? Local(ResumeResultParameter)
-                : CallCast(resultType, Local(ResumeResultParameter))));
+            output.Add(SetField(resultField, IsAnyTn(resultType) ? Local(_resumeResult)
+                : CallCast(resultType, Local(_resumeResult))));
             return FieldOf(resultField, resultType);
         }
 
@@ -94,7 +92,7 @@ static partial class SuspendColdLowering
             Args = new IBirExpression[] { CallCast(type.DelegateParams[0], continuation) },
         };
 
-        (IBirStatement[] Body, string Parameter, Dictionary<FieldDefinitionIdentity, IBirExpression> Captures)
+        (IBirStatement[] Body, BirLocalBinding Parameter, Dictionary<FieldDefinitionIdentity, IBirExpression> Captures)
             ResolveBlockLambda(IBirExpression argument, List<IBirStatement> output)
         {
             var captures = new Dictionary<FieldDefinitionIdentity, IBirExpression>();
@@ -124,12 +122,12 @@ static partial class SuspendColdLowering
                         captures.Add(LocalFieldDefinitions.IdentityOf(field), values[index]);
                         continue;
                     }
-                    var type = values[index] is BirLocal local ? RequiredSlotType(local.Name.Value)
+                    var type = values[index] is BirLocal local ? RequiredSlotType(local.Binding.Value)
                         : TypedExecutableFrames.SubstituteType(field.Type.Value, [], 0, closure.TypeArgs.OrEmpty(), typeScope: true);
-                    var name = CallEvalLowering.FreshBindingId();
                     var value = (IBirExpression)_module.Transitions.CloneIndependent((BirGraphValue)values[index]);
-                    output.Add(Var(name, type, Rewrite(value, output, type)));
-                    captures.Add(LocalFieldDefinitions.IdentityOf(field), Local(name));
+                    var storage = Var("__suspendCapture", type, Rewrite(value, output, type));
+                    output.Add(storage);
+                    captures.Add(LocalFieldDefinitions.IdentityOf(field), Local(storage));
                 }
             }
             // Each copied executable occurrence is born through the shared
@@ -138,7 +136,9 @@ static partial class SuspendColdLowering
                 (IBirStatement)_module.Transitions.CloneIndependent((BirGraphValue)statement)).ToArray();
             // A copied block is a separate lexical frame, even when its
             // producer used the same local slots as the receiving machine.
-            InlineExpansion.PrefixLocalsJoint(CallEvalLowering.FreshBindingId() + "$", body.Cast<BirGraphValue>().ToArray());
+            var selectedParameter = invoke.Params.OrEmpty().FirstOrDefault();
+            var parameter = selectedParameter == null ? null : (BirParameter)_module.Transitions.CloneIndependent(selectedParameter);
+            ExecutableLocalBindings.Freshen(body.Cast<BirGraphValue>().Append(parameter).ToArray());
             if (declaration != null) InstantiateClosureBody(body, declaration, construction);
             else if (argument is BirNewDelegate lift && invoke.TypeParams.OrEmpty().Length is > 0 and var arity)
             {
@@ -147,7 +147,7 @@ static partial class SuspendColdLowering
                 foreach (var statement in body)
                     TypedExecutableFrames.SubstituteInPlace((BirGraphValue)statement, arguments, arity);
             }
-            return (body, invoke.Params.OrEmpty().FirstOrDefault()?.Name.OrDefault(), captures);
+            return (body, parameter?.Binding.OrDefault(), captures);
         }
 
         static void InstantiateClosureBody(IBirStatement[] body, IBirTypeDeclaration declaration, BirNewClosure construction)
@@ -162,7 +162,7 @@ static partial class SuspendColdLowering
         }
 
         BirGraphValue SubstBlock(BirGraphValue node, IReadOnlyDictionary<FieldDefinitionIdentity, IBirExpression> captures,
-            string parameter, Func<IBirExpression> continuation)
+            BirLocalBinding parameter, Func<IBirExpression> continuation)
         {
             if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirFieldGet { LocalFieldDefinition: { } selected } field
@@ -172,21 +172,20 @@ static partial class SuspendColdLowering
                 _module.Transitions.RetireDiscardedSubtree(field);
                 return replacement;
             }
-            if (node is BirLocal local && parameter != null && local.Name.OrDefault() == parameter)
+            if (node is BirLocal local && parameter != null && local.Binding.OrDefault() == parameter)
                 return (BirGraphValue)continuation();
             if (node is BirFunctionDeclaration or BirConstructor or BirClosureDefinition or IBirTypeDeclaration) return node;
-            if (IsSourceOtherFrame(node))
-                node.VisitCurrentFrameSlots(slot => slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation)));
-            else node.VisitOwnChildSlots((_, role, slot) => {
+            if (VisitOuterCaptureInputs(node, slot => slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation)))) return node;
+            node.VisitOwnChildSlots((_, role, slot) => {
                 if (!SourceOperandForeign(role) && role != BirGenericFrameRole.SyntheticDeclaration)
                     slot.Replace(SubstBlock(slot.Value, captures, parameter, continuation));
             });
             return node;
         }
 
-        BirFieldGet SmSelfField(string name, TypeNode type)
+        BirFieldGet SmSelfField(BirFieldDeclaration storage, TypeNode type)
         {
-            var field = FieldOf(name, type);
+            var field = FieldOf(storage, type);
             field.Recv = StateMachineSelf();
             return field;
         }

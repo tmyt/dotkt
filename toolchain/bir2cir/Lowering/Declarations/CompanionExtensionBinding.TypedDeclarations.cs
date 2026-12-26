@@ -39,7 +39,7 @@ static partial class CompanionExtensionBinding
         string containerName, BirTypeParameter[] blockParameters, NullableRepresentationFrame receiverFrame)
     {
         var blockArity = blockParameters.Length;
-        var wrapper = (BirFunctionDeclaration)core.DeepClone();
+        var wrapper = ExecutableLocalBindings.Instantiate(core);
         wrapper.Name = name;
         SetPhysicalOnlyIdentity(wrapper, core, "wrapper");
         wrapper.ExtensionWrapper = true;
@@ -66,7 +66,7 @@ static partial class CompanionExtensionBinding
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn(containerName), ownerType: new TypeNode.Fqn(containerName)),
             Method = coreName,
             Sig = wrapper.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray(),
-            Args = wrapper.Params.OrEmpty().Select(parameter => (IBirExpression)new BirLocal { Name = parameter.Name }).ToArray(),
+            Args = wrapper.Params.OrEmpty().Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
             Ret = BirGraphValue.CopyType(wrapper.Ret.Value),
         };
         if (core.DeclarationId.HasValue) call.Target = call.Target.WithDeclarationId(core.DeclarationId);
@@ -121,11 +121,15 @@ static partial class CompanionExtensionBinding
             field.AnnotationBackingGetter = field.CompanionGetterDeclarationId;
             field.AnnotationBackingRole = "field";
         }
-        if (mutable) parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
-            new BirExpressionStatement { Expr = LocalFieldDefinitions.Select(new BirStaticFieldSet {
-                OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Name = "value" },
-            }, field) },
-        }, new[] { new BirParameter { Name = "value", Type = BirGraphValue.CopyType(type) } }, new TypeNode.Fqn("kotlin.Unit"));
+        if (mutable)
+        {
+            var value = new BirParameter { Name = "value", Type = BirGraphValue.CopyType(type) };
+            parts.Setter = Accessor(name, "set", setterVisibility, new IBirStatement[] {
+                new BirExpressionStatement { Expr = LocalFieldDefinitions.Select(new BirStaticFieldSet {
+                    OwnerType = new TypeNode.Fqn(owner), Name = backing, Value = new BirLocal { Binding = value.Binding },
+                }, field) },
+            }, new[] { value }, new TypeNode.Fqn("kotlin.Unit"));
+        }
         if (parts.Setter != null) {
             if (contextCount.HasValue)
             {

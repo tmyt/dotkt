@@ -30,7 +30,7 @@ static partial class KotlinPropertyAccessors
             Name = "value", Kind = "get", Association = "local", SourceAssociation = "source",
             InheritedEventAdderKey = "selected-native-adder", Inherited = true,
         };
-        var receiver = new BirLocal { Name = "receiver" };
+        var receiver = new BirLocal { Binding = new BirLocalBinding() };
         var call = new BirCallInstance { Method = "selected", Recv = receiver, Args = Array.Empty<IBirExpression>(),
             PropertyName = "value", PropertyAccessor = "get", Target = BirInstanceTarget.Kotlin(default, "selected-id") };
         getter1.Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } };

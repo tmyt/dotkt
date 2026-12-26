@@ -11,10 +11,10 @@ static partial class ErasedElementValues
         node.VisitChildren(ClearRetainedVariables);
     }
 
-    sealed class SourceSlot(BirGraphValue declaration, string name, TypeNode type)
+    sealed class SourceSlot(BirGraphValue declaration, BirLocalBinding binding, TypeNode type)
     {
         internal readonly BirGraphValue Declaration = declaration;
-        internal readonly string Name = name;
+        internal readonly BirLocalBinding Binding = binding;
         internal readonly TypeNode Type = type;
     }
 
@@ -83,16 +83,16 @@ static partial class ErasedElementValues
         var constructor = declaration as BirConstructor;
         var suspend = declaration as BirNewSuspendLambda;
         var parameters = method?.Params.OrEmpty() ?? constructor?.Params.OrEmpty() ?? [];
-        IEnumerable<(BirGraphValue Declaration, string Name, TypeNode Type, TypeNode KotlinType)> Parameters()
+        IEnumerable<(BirGraphValue Declaration, BirLocalBinding Binding, TypeNode Type, TypeNode KotlinType)> Parameters()
         {
             foreach (var parameter in parameters)
-                yield return (parameter, parameter.Name.OrDefault(), parameter.Type.OrDefault(), parameter.KotlinType.OrDefault());
+                yield return (parameter, parameter.Binding.OrDefault(), parameter.Type.OrDefault(), parameter.KotlinType.OrDefault());
             if (suspend != null)
             {
                 foreach (var parameter in suspend.Params.OrEmpty())
-                    yield return (parameter, parameter.Name.OrDefault(), parameter.Type.OrDefault(), parameter.KotlinType.OrDefault());
+                    yield return (parameter, parameter.Binding.OrDefault(), parameter.Type.OrDefault(), parameter.KotlinType.OrDefault());
                 foreach (var capture in suspend.Captures.OrEmpty())
-                    yield return (capture, capture.Name.OrDefault(), capture.Type.OrDefault(), capture.KotlinType.OrDefault());
+                    yield return (capture, capture.Binding.OrDefault(), capture.Type.OrDefault(), capture.KotlinType.OrDefault());
             }
         }
         var methodFrame = method?.NullableRepresentationFrame.OrDefault();
@@ -133,7 +133,7 @@ static partial class ErasedElementValues
         var addressed = new HashSet<SourceSlot>(ReferenceEqualityComparer.Instance);
         var slots = new List<SourceSlot>();
         var valueResults = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
-        var bindings = new Dictionary<string, SourceSlot>(StringComparer.Ordinal);
+        var bindings = new Dictionary<BirLocalBinding, SourceSlot>();
         var parameterOrigins = new Dictionary<SourceSlot, TypeNode.Tv>(ReferenceEqualityComparer.Instance);
         var borrowedOrigins = new Dictionary<SourceSlot, TypeNode.Tv>(ReferenceEqualityComparer.Instance);
         var loopSlots = new Dictionary<BirForArray, SourceSlot>(ReferenceEqualityComparer.Instance);
@@ -143,10 +143,10 @@ static partial class ErasedElementValues
             && SourceVariable(field.KotlinType.OrDefault()) != null).ToDictionary(field => field.Name.OrDefault(),
                 field => SourceVariable(field.KotlinType.OrDefault()), StringComparer.Ordinal);
         foreach (var parameter in Parameters())
-            if (parameter.Name != null)
+            if (parameter.Binding != null)
             {
-                var slot = new SourceSlot(parameter.Declaration, parameter.Name, parameter.Type);
-                bindings[slot.Name] = slot;
+                var slot = new SourceSlot(parameter.Declaration, parameter.Binding, parameter.Type);
+                bindings[slot.Binding] = slot;
                 if (slot.Type is not TypeNode.Tv && SourceVariable(parameter.KotlinType) is { } variable)
                 {
                     if (slot.Type is TypeNode.ByRef reference)
@@ -157,20 +157,20 @@ static partial class ErasedElementValues
                 }
             }
 
-        void BindSequence(IEnumerable<IBirStatement> statements, Dictionary<string, SourceSlot> scope)
+        void BindSequence(IEnumerable<IBirStatement> statements, Dictionary<BirLocalBinding, SourceSlot> scope)
         {
-            var block = new Dictionary<string, SourceSlot>(scope, StringComparer.Ordinal);
+            var block = new Dictionary<BirLocalBinding, SourceSlot>(scope);
             foreach (var statement in statements) Bind((BirGraphValue)statement, block);
         }
-        TypeNode.Tv Element(IBirExpression array, Dictionary<string, SourceSlot> scope) =>
+        TypeNode.Tv Element(IBirExpression array, Dictionary<BirLocalBinding, SourceSlot> scope) =>
             Variable(ArrayConstructionLowering.ArrayElementOf(BirGraphStaticType.Surface(array,
-                scope.ToDictionary(pair => pair.Key, pair => pair.Value.Type, StringComparer.Ordinal))));
-        void Bind(BirGraphValue node, Dictionary<string, SourceSlot> scope, bool location = false, bool exactLocation = true)
+                scope.ToDictionary(pair => pair.Key, pair => pair.Value.Type))));
+        void Bind(BirGraphValue node, Dictionary<BirLocalBinding, SourceSlot> scope, bool location = false, bool exactLocation = true)
         {
             if (node == null || node is IBirExecutablePayload || SourceNestedDeclaration(node)) return;
             if (node is BirNewClosure or BirNewSam or BirNewSuspendLambda) captures.Add(node);
-            var usedName = node switch { BirLocal local => local.Name.OrDefault(), BirSetLocal set => set.Name.OrDefault(), _ => null };
-            if (usedName != null && scope.TryGetValue(usedName, out var used))
+            var usedBinding = node switch { BirLocal local => local.Binding.OrDefault(), BirSetLocal set => set.Binding.OrDefault(), _ => null };
+            if (usedBinding != null && scope.TryGetValue(usedBinding, out var used))
             {
                 uses[node] = used;
                 if (location && exactLocation) addressed.Add(used);
@@ -189,8 +189,8 @@ static partial class ErasedElementValues
             if (iteratorValues != null && !location && node is BirArrayGet arrayRead
                 && Element(arrayRead.Array.OrDefault(), scope) is { } arrayElement)
                 reads[node] = arrayElement;
-            if (!location && node is BirByRefLoad { Ptr.Value: BirLocal { Name.HasValue: true } pointer }
-                && scope.TryGetValue(pointer.Name.Value, out var borrowed)
+            if (!location && node is BirByRefLoad { Ptr.Value: BirLocal { Binding.HasValue: true } pointer }
+                && scope.TryGetValue(pointer.Binding.Value, out var borrowed)
                 && borrowedOrigins.TryGetValue(borrowed, out var borrowedVariable))
                 reads[node] = borrowedVariable;
             if (!location && node is BirFieldGet { Recv.HasValue: true } fieldRead && fieldRead.Recv.Value is BirThis
@@ -205,21 +205,21 @@ static partial class ErasedElementValues
             if (!location && node is BirConditional or BirValueBlock) valueResults.Add(node);
             if (node is BirValueBlock valueBlock)
             {
-                var inner = new Dictionary<string, SourceSlot>(scope, StringComparer.Ordinal);
+                var inner = new Dictionary<BirLocalBinding, SourceSlot>(scope);
                 foreach (var statement in valueBlock.Stmts.OrEmpty()) Bind((BirGraphValue)statement, inner);
                 Bind(valueBlock.Result.OrDefault() as BirGraphValue, inner, location, exactLocation);
                 return;
             }
-            if (node is BirForArray { Var.HasValue: true } loop)
+            if (node is BirForArray { Binding.HasValue: true } loop)
             {
                 Bind(loop.Array.OrDefault() as BirGraphValue, scope);
-                var slot = new SourceSlot(loop, loop.Var.Value, loop.Elem.OrDefault());
+                var slot = new SourceSlot(loop, loop.Binding.Value, loop.Elem.OrDefault());
                 if (iteratorValues != null && Element(loop.Array.OrDefault(), scope) is { } element)
                 {
-                    slot = new SourceSlot(loop, loop.Var.Value, element);
+                    slot = new SourceSlot(loop, loop.Binding.Value, element);
                     loopSlots[loop] = slot;
                 }
-                var inner = new Dictionary<string, SourceSlot>(scope, StringComparer.Ordinal) { [loop.Var.Value] = slot };
+                var inner = new Dictionary<BirLocalBinding, SourceSlot>(scope) { [loop.Binding.Value] = slot };
                 BindSequence(loop.Body.OrEmpty(), inner);
                 return;
             }
@@ -239,11 +239,11 @@ static partial class ErasedElementValues
                 BindSequence(region.Statements, scope);
                 if (region.Result is { } result) Bind(result.Value, scope);
             });
-            if (node is BirVariable { Name.HasValue: true } variable)
+            if (node is BirVariable { Binding.HasValue: true } variable)
             {
-                var slot = new SourceSlot(variable, variable.Name.Value, variable.Type.OrDefault());
+                var slot = new SourceSlot(variable, variable.Binding.Value, variable.Type.OrDefault());
                 slots.Add(slot);
-                scope[slot.Name] = slot;
+                scope[slot.Binding] = slot;
             }
         }
         foreach (var statement in executable) Bind(statement, bindings);

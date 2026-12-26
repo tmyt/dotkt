@@ -175,6 +175,7 @@ static partial class ReverseEnumeratorBridgeSynthesis
             } } },
         }, terminates: false);
         dispose.ClrInterfaceImpls = new[] { SelectedCallSlot(disposeCall, new TypeNode.Fqn("void")) };
+        var source = new BirParameter { Name = "source", Type = BirGraphValue.CopyType(wrapped) };
         return new BirClassDefinition {
             Name = name, Kind = "class", Generated = true, Abstract = false, Final = true,
             BeforeFieldInit = true, Vis = "internal", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
@@ -183,9 +184,9 @@ static partial class ReverseEnumeratorBridgeSynthesis
                 BirGraphValue.CopyType(erasedDescriptor.Owner.Value) },
             Fields = new[] { iteratorField, currentField },
             Ctors = new[] { new BirConstructor {
-                Params = new[] { new BirParameter { Name = "source", Type = BirGraphValue.CopyType(wrapped) } },
+                Params = new[] { source },
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null, Vis = "public",
-                Body = new IBirStatement[] { Write(iteratorField, new BirLocal { Name = "source" }) },
+                Body = new IBirStatement[] { Write(iteratorField, new BirLocal { Binding = source.Binding }) },
             } },
             Methods = new[] { moveNext, current, rawCurrent, erasedCurrent, reset, dispose },
         };

@@ -33,8 +33,8 @@ static partial class SuspendColdLowering
                 {
                     Console.Error.WriteLine($"bir2cir: WARNING suspend-lowering: suspend lambda '{_smType}' is not segmentable "
                         + $"({reason}) — emitting a call-time-throw SuspendLambda state machine. The lambda COMPILES; invoking it throws NotSupportedException.");
-                    foreach (var (name, type) in _captures) FieldStorage(name, type, RoleCapture, true, null);
-                    foreach (var parameter in _params) FieldStorage(parameter.Name, parameter.ValueType, RoleParam, true, null);
+                    AllocateLambdaCaptures();
+                    foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, parameter.ValueType, RoleParam);
                     var stub = new List<IBirStatement> { new BirExpressionStatement { Expr = ThrowOnFailure() } };
                     stub.AddRange(UnsupportedThrowBody($"{_smType}: {reason} — this suspend lambda is not supported by bir2cir's cold-lowering."));
                     types.Add(SmTypeLambda(stub.ToArray()));
@@ -72,25 +72,26 @@ static partial class SuspendColdLowering
                 _params.Select(parameter => parameter.Declaration).ToArray(), mutableBody);
             body = mutableBody.ToArray();
             var live = SuspendLiveness.Analyze(body);
-            FieldStorage(StateLabelField, IntTn, RoleMachinery, true, null);
-            if (_isMember) FieldStorage(ThisField, _selfType, RoleMachinery, true, null);
-            if (_isLambda) foreach (var (name, type) in _captures) FieldStorage(name, type, RoleCapture, true, null);
-            foreach (var parameter in _params) FieldStorage(parameter.Name, RequiredParamType(parameter), RoleParam, true, null);
-            foreach (var (name, type, role) in live.DeclaredVars)
+            _stateField = AllocateField(StateLabelField, IntTn, RoleMachinery);
+            if (_isMember) _receiverField = AllocateField(ThisField, _selfType, RoleMachinery, outer: true);
+            if (_isLambda) AllocateLambdaCaptures();
+            foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, RequiredParamType(parameter), RoleParam);
+            foreach (var (binding, name, type, role) in live.DeclaredVars)
             {
-                if (name != null) _localTypes[name] = type;
-                FieldStorage(name, type, role ?? RoleLocal, live.LivesAcrossSuspension(name), live.FirstSuspensionAcross(name), role != null);
+                _localTypes[binding] = type;
+                if (live.LivesAcrossSuspension(binding))
+                    Spill(binding, name, type, role ?? RoleLocal, live.FirstSuspensionAcross(binding), roleNamesIt: role != null);
             }
             var lowered = new List<IBirStatement>();
             foreach (var statement in body) EmitStmt(statement, lowered);
             if (IsUnitTn(_resultType)) lowered.Add(Ret(UnitValue()));
             var invoke = new List<IBirStatement>();
-            if (_needSuspendGuard) invoke.Add(Var(SuspendingLocal, BoolTn, BoolConst(false)));
+            if (_needSuspendGuard) invoke.Add(Var(SuspendingLocal, BoolTn, BoolConst(false)) with { Binding = _suspending });
             if (_dispatch.Count > 0)
             {
                 // Suspension points arm the field for the next invocation. This invocation
                 // keeps its incoming route until it reaches the final resume label.
-                invoke.Add(Var(ResumeStateLocal, IntTn, FieldOf(StateLabelField, IntTn)));
+                invoke.Add(Var(ResumeStateLocal, IntTn, FieldOf(_stateField)) with { Binding = _resumeState });
                 invoke.AddRange(_dispatch.Select(ResumeBranch));
             }
             invoke.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
@@ -127,20 +128,43 @@ static partial class SuspendColdLowering
             }
         }
         bool IsByRefLikeFqn(TypeNode.Fqn type) => _refs?.IsByRefLikeFqn(type) == true;
-        void FieldStorage(string name, TypeNode type, string role, bool lives, string across, bool roleNamesIt = false)
+        void Spill(BirLocalBinding binding, string name, TypeNode type, string role, string across = null,
+            bool roleNamesIt = false)
+            => _spills.Add(binding, AllocateField(name, type, role, across, roleNamesIt: roleNamesIt));
+
+        void AllocateLambdaCaptures()
         {
-            if (name == null || !lives) return;
+            // Capture operands and machine constructor fields share the descriptor order.
+            // The enclosing receiver has a selected field, but no local binding in the donor body.
+            _captureFields = new BirFieldDeclaration[_captures.Length];
+            for (var index = 0; index < _captures.Length; index++)
+            {
+                var capture = _captures[index];
+                var outer = capture.Outer.OrDefault();
+                var field = AllocateField(capture.Name.OrDefault(), capture.Type.OrDefault(), RoleCapture, outer: outer);
+                _captureFields[index] = field;
+                if (outer) _capturedOuter = field;
+                else _spills.Add(capture.Binding.Value, field);
+            }
+        }
+
+        BirFieldDeclaration AllocateField(string name, TypeNode type, string role, string across = null,
+            bool outer = false, bool roleNamesIt = false)
+        {
+            name ??= "slot";
             var why = FieldLegality.Classify(type, IsByRefLikeFqn, out var offending);
             if (why != FieldRejection.None)
                 throw new NotSupportedException(FieldLegality.SuspendMessage(PositionPrefix, DiagOwner, role,
                     roleNamesIt ? null : name, type, offending, why, across));
-            if (_fields.ContainsKey(name)) return;
             if (type == null) throw new NotSupportedException(
                 $"bir2cir: {PositionPrefix}suspend-lowering: in `{DiagOwner}`, the {role} `{name}` lives across a suspension but carries no static type, "
                 + "so its state-machine field would be untyped — an earlier lowering dropped the type.");
-            var field = new BirFieldDeclaration { Name = name, Type = BirGraphValue.CopyType(type), Vis = "internal" };
-            _fields.Add(name, field);
+            var physical = name;
+            for (var suffix = 1; !_allocatedFieldNames.Add(physical); suffix++) physical = name + "$" + suffix;
+            var field = new BirFieldDeclaration { Name = physical, Type = BirGraphValue.CopyType(type), Vis = "internal" };
+            if (outer) field.Outer = true;
             _fieldDecls.Add(field);
+            return field;
         }
         void CheckSuspendAbi()
         {
@@ -151,7 +175,8 @@ static partial class SuspendColdLowering
                     FieldLegality.SuspendAbiMessage(PositionPrefix, DiagOwner, role, name, type, offending, why));
             }
             foreach (var parameter in _params) Check(RoleParam, parameter.Name, RequiredParamType(parameter));
-            if (_captures != null) foreach (var (name, type) in _captures) Check(RoleCapture, name, type);
+            if (_captures != null)
+                foreach (var capture in _captures) Check(RoleCapture, capture.Name.OrDefault(), capture.Type.OrDefault());
             Check(RoleReturn, "<result>", _resultType);
         }
         TypeNode VarType(BirVariable variable) => variable.Type.OrDefault() ?? throw new NotSupportedException(
@@ -175,11 +200,11 @@ static partial class SuspendColdLowering
                 {
                     var type = VarType(variable);
                     // Intrinsic blocks can introduce fresh locals after liveness ran.
-                    if (variable.Name.HasValue) _localTypes[variable.Name.Value] = type;
+                    _localTypes[variable.Binding.Value] = type;
                     var value = variable.Init.HasValue ? Rewrite(variable.Init.Value, output, type) : DefaultOf(type);
-                    if (HasFieldStorage(variable.Name.OrDefault()))
+                    if (HasFieldStorage(variable.Binding.OrDefault()))
                     {
-                        var store = SetField(variable.Name.Value, value);
+                        var store = SetField(variable.Binding.Value, value);
                         if (variable._callEvalTemporary.OrDefault()) store._callEvalTemporary = true;
                         output.Add(store);
                     }
@@ -188,8 +213,8 @@ static partial class SuspendColdLowering
                 }
                 case BirSetLocal store:
                 {
-                    var value = Rewrite(store.Value.OrDefault(), output, RequiredSlotType(store.Name.OrDefault()));
-                    if (HasFieldStorage(store.Name.OrDefault())) output.Add(SetField(store.Name.Value, value));
+                    var value = Rewrite(store.Value.OrDefault(), output, RequiredSlotType(store.Binding.Value));
+                    if (HasFieldStorage(store.Binding.OrDefault())) output.Add(SetField(store.Binding.Value, value));
                     else { store.Value = OptionalField<IBirExpression>.Of(value); output.Add(store); }
                     return;
                 }
@@ -230,7 +255,7 @@ static partial class SuspendColdLowering
                 foreach (var statement in region.Finally.Value) EmitStmt(statement, statements);
                 if (_needSuspendGuard)
                 {
-                    var skip = NextLabel(); statements.Insert(0, BrIf(Local(SuspendingLocal), true, skip)); statements.Add(Label(skip));
+                    var skip = NextLabel(); statements.Insert(0, BrIf(Local(_suspending), true, skip)); statements.Add(Label(skip));
                 }
                 region.Finally = statements.ToArray();
             }
@@ -244,15 +269,15 @@ static partial class SuspendColdLowering
             if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirThis self && _stateMachineSelf.Contains(self)) return self;
             if (IsSuspendedRead(node)) return Suspended();
-            if (node is BirLocal local && HasFieldStorage(local.Name.OrDefault())) return FieldOf(local.Name.Value, RequiredFieldType(local.Name.Value));
-            if (node is BirSetLocal store && HasFieldStorage(store.Name.OrDefault())) return SetField(store.Name.Value, RewriteNoSpill(store.Value.OrDefault()));
+            if (node is BirLocal local && HasFieldStorage(local.Binding.OrDefault())) return FieldOf(local.Binding.Value);
+            if (node is BirSetLocal store && HasFieldStorage(store.Binding.OrDefault())) return SetField(store.Binding.Value, RewriteNoSpill(store.Value.OrDefault()));
             if (node is BirVariable variable)
             {
                 var value = variable.Init.HasValue ? RewriteNoSpill(variable.Init.Value) : DefaultOf(VarType(variable));
-                return HasFieldStorage(variable.Name.OrDefault()) ? SetField(variable.Name.Value, value) : LocalVar(variable, value);
+                return HasFieldStorage(variable.Binding.OrDefault()) ? SetField(variable.Binding.Value, value) : LocalVar(variable, value);
             }
-            if (node is BirThis) return _isMember ? FieldOf(ThisField, _selfType) : (BirGraphValue)CapturedOuterField() ?? node;
-            if (node is BirNewSuspendLambda lambda) return RewriteSuspendLambdaNew(lambda);
+            if (node is BirThis) return _isMember ? FieldOf(_receiverField) : (BirGraphValue)CapturedOuterField() ?? node;
+            if (VisitOuterCaptureInputs(node, slot => slot.Replace(RewriteNoSpill(slot.Value)))) return node;
             if (IsContextRead(node)) return CoroutineContextValue(true);
             node.VisitChildSlots(slot => slot.Replace(RewriteNoSpill(slot.Value)));
             return node;
@@ -265,16 +290,16 @@ static partial class SuspendColdLowering
             if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirThis self && _stateMachineSelf.Contains(self)) return self;
             if (IsSuspendedRead(node)) return Suspended();
-            if (node is BirLocal local && HasFieldStorage(local.Name.OrDefault())) return FieldOf(local.Name.Value, RequiredFieldType(local.Name.Value));
-            if (node is BirSetLocal store && HasFieldStorage(store.Name.OrDefault()))
-                return SetField(store.Name.Value, Rewrite(store.Value.OrDefault(), output, RequiredFieldType(store.Name.Value)));
+            if (node is BirLocal local && HasFieldStorage(local.Binding.OrDefault())) return FieldOf(local.Binding.Value);
+            if (node is BirSetLocal store && HasFieldStorage(store.Binding.OrDefault()))
+                return SetField(store.Binding.Value, Rewrite(store.Value.OrDefault(), output, RequiredSlotType(store.Binding.Value)));
             if (node is BirVariable variable)
             {
                 var value = variable.Init.HasValue ? Rewrite(variable.Init.Value, output, VarType(variable)) : DefaultOf(VarType(variable));
-                return HasFieldStorage(variable.Name.OrDefault()) ? SetField(variable.Name.Value, value) : LocalVar(variable, value);
+                return HasFieldStorage(variable.Binding.OrDefault()) ? SetField(variable.Binding.Value, value) : LocalVar(variable, value);
             }
-            if (node is BirThis) return _isMember ? FieldOf(ThisField, _selfType) : (BirGraphValue)CapturedOuterField() ?? node;
-            if (node is BirNewSuspendLambda lambda) return RewriteSuspendLambdaNew(lambda);
+            if (node is BirThis) return _isMember ? FieldOf(_receiverField) : (BirGraphValue)CapturedOuterField() ?? node;
+            if (VisitOuterCaptureInputs(node, slot => slot.Replace(RewriteNode(slot.Value, output)))) return node;
             if (IsContextRead(node)) return CoroutineContextValue(true);
             if (SuspendIntrinsic(node) is { } intrinsic) return (BirGraphValue)EmitSuspendCoroutineCall(node, intrinsic, output);
             // Only a suspension moves statements out of an expression. A return, throw
@@ -309,16 +334,15 @@ static partial class SuspendColdLowering
                 $"bir2cir: suspend-lowering: a conditional expression in `{(_ownerClass ?? _fileClass)}.{_name}` carries no result type of its own "
                 + $"and neither branch yields one (`then` = {Kind((BirGraphValue)conditional.Then.OrDefault())}, `else` = {Kind((BirGraphValue)conditional.Else.OrDefault())}), "
                 + "so the temporary that carries its value through the lowering would be untyped. An earlier lowering dropped a branch's type, or a branch's node kind needs an arm in bir-common/NodeType.cs.");
-            var name = "__cond$" + ++_condCounter;
-            FieldStorage(name, type, RoleCondResult, true, SuspendedCalleeInSource(conditional));
+            var field = AllocateField("__cond$" + ++_condCounter, type, RoleCondResult, SuspendedCalleeInSource(conditional));
             var otherwise = NextLabel(); var end = NextLabel();
             output.Add(BrIf(Rewrite(conditional.Cond.OrDefault(), output, BoolTn), false, otherwise));
-            EmitCondBranch(conditional.Then.OrDefault(), output, name, type); output.Add(Goto(end)); output.Add(Label(otherwise));
-            EmitCondBranch(conditional.Else.OrDefault(), output, name, type); output.Add(Label(end));
-            return FieldOf(name, type);
+            EmitCondBranch(conditional.Then.OrDefault(), output, field, type); output.Add(Goto(end)); output.Add(Label(otherwise));
+            EmitCondBranch(conditional.Else.OrDefault(), output, field, type); output.Add(Label(end));
+            return FieldOf(field);
         }
 
-        void EmitCondBranch(IBirExpression branch, List<IBirStatement> output, string name, TypeNode type)
+        void EmitCondBranch(IBirExpression branch, List<IBirStatement> output, BirFieldDeclaration field, TypeNode type)
         {
             IBirExpression value;
             var scope = branch as BirValueBlock;
@@ -335,7 +359,7 @@ static partial class SuspendColdLowering
                 case BirReturnExpression result: output.Add(new BirReturn { Value = OptionalField<IBirExpression>.Of(SourceScopeBinding.FinishLifted(scope, result.Value.OrDefault() ?? UnitValue())) }); return;
             }
             value = SourceScopeBinding.FinishLifted(scope, value);
-            output.Add(SetField(name, value));
+            output.Add(SetField(field, value));
         }
 
         bool IsSuspendedRead(BirGraphValue node) => node is BirCallStatic call
@@ -345,28 +369,21 @@ static partial class SuspendColdLowering
         TypeNode FrameType(IBirExpression expression) => FrameType((BirGraphValue)expression);
         TypeNode FrameType(BirGraphValue node)
         {
-            if (node is BirLocal { Name.HasValue: true } local && _localTypes.TryGetValue(local.Name.Value, out var type) && type != null) return type;
+            if (node is BirLocal local && SlotType(local.Binding.OrDefault()) is { } type) return type;
             return BirNodeType.Of(node as BirGraphNode, child => FrameType((BirGraphValue)child),
                 BirTypeLowering.PrimitiveArrayElement, _module.References);
         }
         static string Kind(BirGraphValue node) => (node as BirGraphNode)?.Tag ?? "<none>";
-        bool HasFieldStorage(string name) => name != null && _fields.ContainsKey(name);
-        TypeNode FieldType(string name) => name != null && _fields.TryGetValue(name, out var field)
-            ? field.Type.Value : _localTypes.GetValueOrDefault(name ?? "");
-        TypeNode RequiredFieldType(string name) => FieldType(name) ?? throw new NotSupportedException(
-            $"bir2cir: suspend-lowering: state-machine slot `{name}` in `{DiagOwner}` carries no static type.");
-        TypeNode RequiredSlotType(string name) => FieldType(name) ?? throw new NotSupportedException(
-            $"bir2cir: suspend-lowering: local slot `{name}` in `{DiagOwner}` carries no static type.");
+        bool HasFieldStorage(BirLocalBinding binding) => binding != null && _spills.ContainsKey(binding);
+        TypeNode SlotType(BirLocalBinding binding) => binding == null ? null
+            : _spills.TryGetValue(binding, out var field) ? field.Type.Value : _localTypes.GetValueOrDefault(binding);
+        TypeNode RequiredSlotType(BirLocalBinding binding) => SlotType(binding) ?? throw new NotSupportedException(
+            $"bir2cir: suspend-lowering: selected local slot in `{DiagOwner}` carries no static type.");
         IBirExpression CapturedOuterField()
         {
             if (!_isLambda) return null;
-            if (HasFieldStorage(_capturedOuterName)) return FieldOf(_capturedOuterName, RequiredFieldType(_capturedOuterName));
+            if (_capturedOuter != null) return FieldOf(_capturedOuter);
             throw new NotSupportedException($"bir2cir: suspend-lowering: lambda `{DiagOwner}` reads its enclosing receiver but carries no outer:true capture descriptor");
-        }
-        BirNewSuspendLambda RewriteSuspendLambdaNew(BirNewSuspendLambda lambda)
-        {
-            lambda.CapValues = lambda.CapValues.Value.Select(RewriteNoSpill).ToArray();
-            return lambda;
         }
     }
 }

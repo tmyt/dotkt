@@ -22,13 +22,13 @@ static partial class NullableTvErasureCallRealign
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { declaration } };
         var derived = new BirClassDefinition { Name = "ArrayDerived", Kind = "class", Abstract = true,
             Base = new TypeNode.Fqn("ArrayBase", new[] { text }), Methods = Array.Empty<BirFunctionDeclaration>() };
-        var receiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("ArrayDerived") };
+        var source = new BirParameter { Name = "receiver", Type = new TypeNode.Fqn("ArrayDerived") };
+        var receiver = new BirLocal { Binding = source.Binding, Sty = source.Type };
         var call = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("ArrayDerived"), "inherited-array"), Method = "array",
             Recv = E(receiver), Args = Array.Empty<IBirExpression>(),
             Sig = Array.Empty<TypeNode>(), Ret = semanticResult, Sty = semanticResult };
         var variable = new BirVariable { Name = "values", Type = semanticResult, Init = E(call) };
-        var method = new BirFunctionDeclaration { Name = "use", Params = new[] {
-            new BirParameter { Name = "receiver", Type = new TypeNode.Fqn("ArrayDerived") } },
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { source },
             Ret = new TypeNode.Fqn("kotlin.Unit"), Body = new IBirStatement[] { variable } };
         var file = new BirFileDeclaration { FileClass = "ArrayUses", Methods = new[] { method },
             Types = new IBirTypeDeclaration[] { parent, derived } };
@@ -72,7 +72,7 @@ static partial class NullableTvErasureCallRealign
                 new BirReturn { Value = E(new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) }) } } };
         var actual = new BirValueBlock { Type = erased, Stmts = new IBirStatement[] {
             new BirLocalFunction { Id = "nested-coercion", Decl = nested } },
-            Result = E(new BirLocal { Name = "value", Sty = erased }) };
+            Result = E(new BirLocal { Binding = new BirLocalBinding(), Sty = erased }) };
         var narrow = CastForErasedObjectSlot(actual, erased, integer, IsValue);
         Need(narrow is BirCast cast && cast.Type.Value == integer && ReferenceEquals(cast.E.Value, actual)
             && ReferenceEquals(((BirLocalFunction)actual.Stmts.Value[0]).Decl.Value, nested),
@@ -105,17 +105,19 @@ static partial class NullableTvErasureCallRealign
         };
         var instanceSetter = Setter("instance-setter", false);
         var staticSetter = Setter("static-setter", true);
-        var local = new BirLocal { Name = "value", Sty = semanticObject };
+        var input = new BirParameter { Name = "value", Type = semanticObject };
+        var receiverParameter = new BirParameter { Name = "receiver", Type = owner };
+        var local = new BirLocal { Binding = input.Binding, Sty = semanticObject };
         var instance = new BirCallInstance { Method = "set_value", Target = BirInstanceTarget.Kotlin(owner, instanceSetter.DeclarationId),
             PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { physical },
-            Recv = new BirLocal { Name = "receiver", Sty = owner }, Args = new IBirExpression[] { local }, Ret = none };
-        var staticLocal = new BirLocal { Name = "value", Sty = semanticObject };
+            Recv = new BirLocal { Binding = receiverParameter.Binding, Sty = owner }, Args = new IBirExpression[] { local }, Ret = none };
+        var staticLocal = new BirLocal { Binding = input.Binding, Sty = semanticObject };
         var call = new BirCallStatic { Method = "set_value", Target = BirStaticTarget.Kotlin(staticSetter.DeclarationId, ownerType: facade),
             PropertyName = "value", PropertyAccessor = "set", Sig = new TypeNode[] { currentCarrier },
             Args = new IBirExpression[] { staticLocal }, Ret = none };
         var host = new BirClassDefinition { Name = owner.Name, Kind = "class", Methods = new[] { instanceSetter } };
         var file = new BirFileDeclaration { FileClass = facade.Name, Types = new IBirTypeDeclaration[] { host },
-            Methods = new[] { staticSetter, new BirFunctionDeclaration { Name = "use", Ret = none,
+            Methods = new[] { staticSetter, new BirFunctionDeclaration { Name = "use", Ret = none, Params = new[] { input, receiverParameter },
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = instance }, new BirExpressionStatement { Expr = call } } } } };
         var index = CollectDeclaredMemberRets([file], refs);
         ProjectDeclarationApplications(index);

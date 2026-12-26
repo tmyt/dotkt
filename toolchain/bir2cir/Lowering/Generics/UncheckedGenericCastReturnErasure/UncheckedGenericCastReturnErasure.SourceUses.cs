@@ -86,21 +86,21 @@ static partial class UncheckedGenericCastReturnErasure
     static void RewriteSourceMethod(IEnumerable<BirGraphValue> regions, DeclIndex index)
     {
         var body = regions.ToArray();
-        var deferred = new Dictionary<string, TypeNode.Tv>(StringComparer.Ordinal);
+        var deferred = new Dictionary<BirLocalBinding, TypeNode.Tv>();
         foreach (var node in body) RewriteSourceDeferredLocals(node, index, deferred);
         if (deferred.Count != 0) foreach (var node in body) RenarrowSourceTypedUses(node, deferred);
     }
 
-    static void RewriteSourceDeferredLocals(BirGraphValue node, DeclIndex index, Dictionary<string, TypeNode.Tv> deferred)
+    static void RewriteSourceDeferredLocals(BirGraphValue node, DeclIndex index, Dictionary<BirLocalBinding, TypeNode.Tv> deferred)
     {
-        if (node is BirVariable { Name.HasValue: true, Type.HasValue: true, Type.Value: TypeNode.Tv variable,
+        if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true, Type.Value: TypeNode.Tv variable,
                 Init.HasValue: true } local && local.Init.Value is BirGraphValue call
             && TryResolveSource(call, index, out var logical) && logical is TypeNode.Tv result && result == variable)
         {
             local.Type = ObjectReturn;
             WriteSourceReturn(call, ObjectReturn);
             StampSourceResult(call, ObjectReturn, dynamic: true);
-            deferred[local.Name.Value] = variable;
+            deferred[local.Binding.Value] = variable;
         }
         if (SourceOwnType(node, "ret") == null && SourceOwnType(node, "sty") is { } expected
             && !IsObject(expected) && !IsUnit(expected)
@@ -142,7 +142,7 @@ static partial class UncheckedGenericCastReturnErasure
         return TryResolve(kind, identity, ownerType, owners, arguments, index, out result);
     }
 
-    static void RenarrowSourceTypedUses(BirGraphValue node, IReadOnlyDictionary<string, TypeNode.Tv> deferred)
+    static void RenarrowSourceTypedUses(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode.Tv> deferred)
     {
         var ownerArguments = (SourceOwnType(node, "ownerType") as TypeNode.Fqn)?.Args ?? Array.Empty<TypeNode>();
         var methodArguments = node.ApplicationTypeArguments.OrEmpty();
@@ -155,12 +155,12 @@ static partial class UncheckedGenericCastReturnErasure
         node.VisitOwnChildSlots((field, _, slot) => { if (field == "args") arguments.Add(slot); else if (field == "recv") receiver = slot; });
         if (signature.Count == arguments.Count)
             for (var index = 0; index < arguments.Count; index++)
-                if (arguments[index].Value is BirLocal { Name.HasValue: true } local
-                    && deferred.TryGetValue(local.Name.Value, out var logical)
+                if (arguments[index].Value is BirLocal { Binding.HasValue: true } local
+                    && deferred.TryGetValue(local.Binding.Value, out var logical)
                     && Substitute(signature[index], ownerArguments, methodArguments).Equals(logical))
                     arguments[index].Replace(new BirCast { Type = logical, E = local });
-        if (receiver is { } receiverSlot && receiverSlot.Value is BirLocal { Name.HasValue: true } selected
-            && deferred.TryGetValue(selected.Name.Value, out var receiverLogical)
+        if (receiver is { } receiverSlot && receiverSlot.Value is BirLocal { Binding.HasValue: true } selected
+            && deferred.TryGetValue(selected.Binding.Value, out var receiverLogical)
             && SourceOwnType(node, "ownerType") is TypeNode.Tv required && required == receiverLogical)
             receiverSlot.Replace(new BirCast { Type = receiverLogical, E = selected });
         VisitSourceUseChildren(node, child => RenarrowSourceTypedUses(child, deferred));

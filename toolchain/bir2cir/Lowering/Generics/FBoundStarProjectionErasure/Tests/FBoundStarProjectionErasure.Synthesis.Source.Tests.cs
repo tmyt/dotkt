@@ -99,9 +99,9 @@ static partial class FBoundStarProjectionErasure
             var view = new TypeNode.Fqn("LocalChild", [new TypeNode.Star()]);
             TypeNode[] signature = [new TypeNode.Tv("method", 0)];
             var directInvocation = new BirCallInstance { Target = BirInstanceTarget.Kotlin(view, "plain-read"), Method = "read",
-                Recv = new BirLocal { Name = "receiver", Sty = view }, Sig = signature, TypeArgs = new TypeNode[] { text }, Ret = text };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = view }, Sig = signature, TypeArgs = new TypeNode[] { text }, Ret = text };
             var reference = new BirNewBoundDelegate { OwnerType = view, Method = "read", DeclarationId = "plain-read",
-                Recv = new BirLocal { Name = "receiver", Sty = view }, Sig = signature, TypeArgs = new TypeNode[] { text } };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = view }, Sig = signature, TypeArgs = new TypeNode[] { text } };
             foreach (var inheritedUse in new BirGraphValue[] { directInvocation, reference })
             {
                 BindInheritedStarMemberSource(inheritedUse, state, alignResult: false);
@@ -119,10 +119,11 @@ static partial class FBoundStarProjectionErasure
                 Type = text, Value = new BirLiteral.TextLiteral("opaque") });
             var bytes = ((BirOpaqueBytes)defaultCarrier.Args.Value[2]).Bytes.Value;
             var savedBytes = bytes.ToArray();
+            var value = new BirParameter { Name = "value", Type = use };
             var method = new BirFunctionDeclaration { Name = "apply", KotlinSourceMember = "authoredApply", DeclarationId = "apply", Ret = use,
-                Vis = "private", Params = new[] { new BirParameter { Name = "value", Type = use },
+                Vis = "private", Params = new[] { value,
                     new BirParameter { Name = "label", Type = text, Attrs = new[] { defaultCarrier } } },
-                Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "value" }) } },
+                Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Binding = value.Binding }) } },
                 Mods = new BirModifiers { Suspend = true }, SuspendRet = use,
             };
             var body = method.Body.Value;

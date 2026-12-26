@@ -506,8 +506,8 @@ static partial class MemberCallSubstitution
         if (member == null) return null;
         var receiver = context?.Receiver(node.Receiver.OrDefault());
         var element = CollectionElement(owner, receiver, context?.Constraints, refs);
-        var projectedLocal = node.Receiver.OrDefault() is BirLocal { Name.HasValue: true } local
-            && context?.IsProjected(local.Name.Value) == true;
+        var projectedLocal = node.Receiver.OrDefault() is BirLocal { Binding.HasValue: true } local
+            && context?.IsProjected(local.Binding.Value) == true;
         var projected = ProjectedCollectionReceiver(owner, receiver, projectedLocal, context?.Constraints, refs);
         var preferred = context.PreferredView(node.Receiver.OrDefault(), owner, refs);
         var plan = kind switch {
@@ -753,8 +753,8 @@ static partial class MemberCallSubstitution
         for (var index = 0; index < physicalArguments.Length; index++)
         {
             TypeNode actual = null;
-            if (physicalArguments[index] is BirLocal { Name.HasValue: true } local)
-                actual = context?.LocalType(local.Name.Value);
+            if (physicalArguments[index] is BirLocal { Binding.HasValue: true } local)
+                actual = context?.LocalType(local.Binding.Value);
             actual ??= context?.Receiver(physicalArguments[index], true);
             actual ??= TypedCallEvalLowering.StaticTypeOf((BirGraphValue)physicalArguments[index]);
             adapted[index] = Bind(physicalArguments[index], index < exactTypes.Length ? exactTypes[index] : actual,

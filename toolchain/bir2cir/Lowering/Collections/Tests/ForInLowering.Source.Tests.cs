@@ -22,9 +22,9 @@ static partial class ForInLowering
             },
         };
         BirForIn Loop(string type) => new() {
-            SrcType = new TypeNode.Fqn(type), Iterator = Iterator(Read("source")), Var = "item",
+            SrcType = new TypeNode.Fqn(type), Iterator = Iterator(Input()), Var = "item",
             Elem = new TypeNode.Fqn("kotlin.Int"), Body = Array.Empty<IBirStatement>(),
-            HasNext = Read("more"), Next = Read("next"),
+            HasNext = Input(), Next = Input(),
         };
         bool UsesProtocol(IBirStatement lowered, BirForIn original) =>
             lowered is BirBlock { Body.Value: [BirVariable cursor, BirWhile loop] }
@@ -95,31 +95,34 @@ static partial class ForInLowering
             || counted.To.Value is not BirCallInstance { Prop.Value: "get", Method.Value: "last", DeclarationId.Value: "range-last", Recv.Value: BirLocal to }
             || ((BirCallInstance)counted.From.Value).OwnerType.Value != SelectedProgression()
             || ((BirCallInstance)counted.To.Value).OwnerType.Value != SelectedProgression()
-            || from.Name.Value != captured.Name.Value || to.Name.Value != captured.Name.Value)
+            || from.Binding.Value != captured.Binding.Value || to.Binding.Value != captured.Binding.Value)
             throw new InvalidOperationException("App range did not capture its source exactly once for the two accessors");
 
-        // Classification is preorder, including the shared deterministic allocator.
+        // Nested rewritten loops keep distinct source bindings.
         BirForIn DownTo(string variable, string declaration = "stdlib-range-overload") => new() {
             SrcType = new TypeNode.Fqn("kotlin.ranges.IntProgression"), Var = variable,
             Iterator = Iterator(new BirCallStatic {
                 Target = BirStaticTarget.Kotlin(declaration, owner: OptionalField<TypeNode>.Null),
                 Method = "downTo",
                 Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Int"), new TypeNode.Fqn("kotlin.Int") },
-                Args = new IBirExpression[] { Read("from"), Read("to") } }),
-            HasNext = Read("more"), Next = Read("next"), Body = Array.Empty<IBirStatement>(),
+                Args = new IBirExpression[] { Input(), Input() } }),
+            HasNext = Input(), Next = Input(), Body = Array.Empty<IBirStatement>(),
         };
-        var outer = DownTo("outer");
-        outer.Body = new IBirStatement[] { DownTo("inner") };
-        var before = _tmp;
+        var outer = DownTo("item");
+        var inner = DownTo("item");
+        outer.Body = new IBirStatement[] { inner };
         var descendingFile = File(outer);
         Apply(descendingFile, false, SelectsStdlibRanges, SelectsStdlibType);
         var outerBlock = (BirBlock)descendingFile.Methods.Value[0].Body.Value[0];
         var outerFor = (BirFor)outerBlock.Body.Value[2];
         var innerBlock = (BirBlock)outerFor.Body.Value[0];
-        if (((BirVariable)outerBlock.Body.Value[0]).Name.Value != "$downTo$" + (before + 1) + "$from"
-            || ((BirVariable)innerBlock.Body.Value[0]).Name.Value != "$downTo$" + (before + 2) + "$from"
+        var innerFor = (BirFor)innerBlock.Body.Value[2];
+        if (((BirLocal)outerFor.From.Value).Binding.Value != ((BirVariable)outerBlock.Body.Value[0]).Binding.Value
+            || ((BirLocal)innerFor.From.Value).Binding.Value != ((BirVariable)innerBlock.Body.Value[0]).Binding.Value
+            || ((BirLocal)innerFor.From.Value).Binding.Value == ((BirLocal)outerFor.From.Value).Binding.Value
+            || outerFor.Binding.Value != outer.Binding.Value || innerFor.Binding.Value != inner.Binding.Value
             || outerFor.Cmp.Value != ">=" || outerFor.Step.Value != -1)
-            throw new InvalidOperationException("Descending loop order or deterministic temporary allocation changed");
+            throw new InvalidOperationException("Descending loop order or selected counter/endpoint bindings changed");
         var shadowed = DownTo("shadowed", "external-range-overload");
         var shadowedFile = File(shadowed);
         Apply(shadowedFile, false, SelectsStdlibRanges, SelectsStdlibType);
@@ -174,7 +177,7 @@ static partial class ForInLowering
             || !ReferenceEquals(variables[1].Init.Value, hi) || !ReferenceEquals(variables[2].Init.Value, subject)
             || variables.Any(variable => variable.Type.Value is not TypeNode.Fqn { Name: "kotlin.Long" })
             || block.Result.Value is not BirConditional { Then.Value: BirBinaryOperation { Op.Value: "<", Lhs.Value: BirLocal thenSubject } }
-            || thenSubject.Name.Value != variables[2].Name.Value)
+            || thenSubject.Binding.Value != variables[2].Binding.Value)
             throw new InvalidOperationException("Membership failed lo/hi/subject evaluation order or declared Long slot widths");
         var literal = new BirExpressionStatement { Expr = Membership(Bounds("rangeTo", integer, Integer(1), Integer(3)),
             Integer(2), integer, "kotlin.ranges.IntRange") };
@@ -276,7 +279,7 @@ static partial class ForInLowering
             Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"), Body = statements,
         } },
     };
-    static BirLocal Read(string name) => new() { Name = name };
+    static BirLocal Input() => new() { Binding = new BirLocalBinding() };
     static BirConstant Integer(long value) => new() {
         Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(value),
     };

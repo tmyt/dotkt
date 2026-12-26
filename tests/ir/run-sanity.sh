@@ -16,11 +16,9 @@
 # COVERAGE = CIR ONLY (unlike verify-schema, which validates BIR + CIR shape): the CLR stdlib
 # build/clr-stdlib/cir + the successful NUnit cohort's recorded CIR, including transitive producers.
 # Explicit path/glob arguments select a focused corpus instead; the caller owns its freshness.
-# Unrelated obj configurations and developer outputs are not discovered. The sanity invariants (local resolution,
-# CFG targets) hold for POST-LOWERING CIR — the exact tree the in-process gate checks (bir2cir on its CIR
-# output). BIR is PRE-lowering: an inline-lambda body still references `it` and loop
-# vars that bir2cir materializes as `var` statements during splice, so the local-resolution check
-# legitimately (falsely) trips on BIR. FRESHNESS: run AFTER a fresh emit (verify-tests re-emits test CIR;
+# Unrelated obj configurations and developer outputs are not discovered. Storage and CFG checks apply to
+# post-lowering CIR, the same tree the in-process gate checks. The explicit BIR source-stamps probes below
+# cover only the pre-lowering facts. FRESHNESS: run AFTER a fresh emit (verify-tests re-emits test CIR;
 # `make stdlib` refreshes the stdlib CIR).
 set -u
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

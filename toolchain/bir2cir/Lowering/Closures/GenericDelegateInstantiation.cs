@@ -46,7 +46,7 @@ static partial class GenericDelegateInstantiation
             // BirGraphStaticType.Surface reads the frontend `sty` stamp via lexical scope — no global
             // Refs/LocalTypes collect setup is needed (that re-inference machinery was removed). A bare
             // `field`/`staticField` `$delegate` read carries no stamp, so its declared type comes from `fields`.
-            Walk(root, ImmutableDictionary.Create<string,TypeNode>(System.StringComparer.Ordinal), fields);
+            Walk(new BirGraphSlot(() => root, _ => { }), ImmutableDictionary<BirLocalBinding, TypeNode>.Empty, fields);
         }
     }
 
@@ -59,28 +59,20 @@ static partial class GenericDelegateInstantiation
         return fields;
     }
 
-    static void Walk(BirGraphValue node, ImmutableDictionary<string,TypeNode> scope, FieldTypes fields)
+    static ImmutableDictionary<BirLocalBinding, TypeNode> Walk(BirGraphSlot slot,
+        ImmutableDictionary<BirLocalBinding, TypeNode> scope, FieldTypes fields)
     {
-        if (node == null || node is IBirExecutablePayload) return;
-        var child = scope;
-        node.VisitSourceParameters((name, type) => child = child.SetItem(name, type));
+        var node = slot.Value;
+        if (node is null or IBirExecutablePayload) return scope;
         // Preserve preorder: this accessor first closes its direct field receiver, then its own owner.
-        if (node is BirCallInstance call) Rewrite(call, child, fields);
-        node.VisitSourceChildren(slot => Walk(slot.Value, child, fields), region => {
-            var current = child;
-            foreach (var statement in region.Statements)
-            {
-                Walk((BirGraphValue)statement, current, fields);
-                // A declaration enters only its subsequent siblings, never its own initializer or another vector.
-                if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                    current = current.SetItem(variable.Name.Value, variable.Type.Value);
-            }
-            // The old walk gave sibling result fields the incoming scope, not the completed statement-vector scope.
-            if (region.Result is { } result) Walk(result.Value, child, fields);
-        });
+        if (node is BirCallInstance call) Rewrite(call, scope, fields);
+        var outgoing = SourceGraphRewrite.VisitChildren(node, scope, (child, current) => Walk(child, current, fields),
+            parameterFact: type => type);
+        return node is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable
+            ? outgoing.SetItem(variable.Binding.Value, variable.Type.Value) : outgoing;
     }
 
-    static void Rewrite(BirCallInstance call, IReadOnlyDictionary<string,TypeNode> scope, FieldTypes fields)
+    static void Rewrite(BirCallInstance call, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope, FieldTypes fields)
     {
         if (!call.Method.HasValue || !Accessors.Contains(call.Method.Value) || !call.Recv.HasValue) return;
         var recv = call.Recv.Value;
@@ -105,7 +97,7 @@ static partial class GenericDelegateInstantiation
     // so its type is the DECLARED field type (with the enclosing type's type-vars substituted by the receiver-owner's
     // actual args — the field owner was just instantiated by InstantiateOwnerFromRecv). Every other receiver shape
     // (a `local` `$delegate`, a `provideDelegate` temp) resolves through the sty/lexical-scope Surface as before.
-    static TypeNode RecoverDelegateType(IBirExpression recv, IReadOnlyDictionary<string,TypeNode> scope, FieldTypes fields)
+    static TypeNode RecoverDelegateType(IBirExpression recv, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope, FieldTypes fields)
     {
         var owner = recv switch {
             BirFieldGet field => field.OwnerType.OrDefault(),
@@ -121,7 +113,7 @@ static partial class GenericDelegateInstantiation
     // Instantiate a BARE generic owner on a `field` read from its OWN receiver's static type (`x$delegate` on a bare
     // `C` -> `C<String>` when the receiver `c` is `C<String>`). Scoped to a delegate accessor's receiver; the same
     // scoped definition check as the call rewrite (only the receiver's own instantiation, never a foreign one).
-    static void InstantiateOwnerFromRecv(BirFieldGet field, IReadOnlyDictionary<string,TypeNode> scope)
+    static void InstantiateOwnerFromRecv(BirFieldGet field, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
         if (field.OwnerType.OrDefault() is not TypeNode.Fqn owner || owner.Args is { Length: > 0 }
             || !field.Recv.HasValue) return;

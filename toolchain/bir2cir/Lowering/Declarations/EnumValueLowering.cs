@@ -43,7 +43,6 @@ static partial class EnumValueLowering
             Type = BirGraphValue.CopyType(enumType), Values = ValuesValue(ReferencedOrdinalMetadata(enumType, refs)),
         };
 
-    static int _parseTemp;
 }
 
 sealed record EnumPhysicalConstant(string Underlying, string Value);

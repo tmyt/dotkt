@@ -50,7 +50,7 @@ static partial class FBoundStarProjectionErasure
     // A foreign interface can combine several applications of a Kotlin interface. Its one
     // erased receiver cannot distinguish those applications. Prefer the selected exact
     // interface when implemented; an unchecked Kotlin view still uses the erased entry.
-    static Func<BirGraphValue, BirTemporaryNames, BirGraphValue> PrepareConstructedDispatch(BirGraphValue node, SourceRewriteState state)
+    static Func<BirGraphValue, BirGraphValue> PrepareConstructedDispatch(BirGraphValue node, SourceRewriteState state)
     {
         if (node is not BirCallInstance call || call.Super.OrDefault() || call.MemberRef.HasValue ||
             call._exactExistentialBridgeOwnerCall.OrDefault() || !call.Recv.HasValue || !call.DeclarationId.HasValue ||
@@ -85,15 +85,15 @@ static partial class FBoundStarProjectionErasure
         var types = formals.Select(p => SignatureValueTypes.Of(SubstituteDeclarationTypeArguments(p, owner.Args, call.TypeArgs.OrEmpty()))).ToArray();
         if (result == null) return null;
         var receiver = call.Recv.Value;
-        return (fallback, names) => {
-            if (names == null || call.OwnerType.OrDefault() is not TypeNode.Fqn erased
+        return fallback => {
+            if (call.OwnerType.OrDefault() is not TypeNode.Fqn erased
                 || !state.References.SameCarrierDefinition(carrier, erased)) return fallback;
             var statements = new List<IBirStatement>();
             BirLocal Save(IBirExpression input, TypeNode type)
             {
-                var name = names.Next("dotkt$dispatch");
-                statements.Add(new BirVariable { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(input) });
-                return new BirLocal { Name = name, Sty = type };
+                var retained = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(input) };
+                statements.Add(retained);
+                return new BirLocal { Binding = retained.Binding, Sty = type };
             }
             var recv = Save(receiver, erased);
             // Capture a managed location, not its current value. Other operands

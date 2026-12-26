@@ -61,7 +61,7 @@ sealed partial class InlineExpansion
                         break;
                     case BirArraySet set when !set.Elem.HasValue && Element(set.Array.OrDefault()) is { } elem: set.Elem = elem; break;
                 }
-                if (node is BirLocal l && !l.Sty.HasValue && l.Name.HasValue && locals.TryGetValue(l.Name.Value, out var decl)
+                if (node is BirLocal l && !l.Sty.HasValue && l.Binding.HasValue && locals.TryGetValue(l.Binding.Value, out var decl)
                     && Storage(decl) != decl) l.Sty = Storage(decl);
                 if (node is BirVariable or BirLocal or BirConditional or BirValueBlock or BirBindingReference or BirCallBinding
                     or BirCallEvaluation or BirCaptureDescriptor or BirInlineCapture or BirParameter or BirLambdaParameter or BirFieldGet
@@ -73,11 +73,11 @@ sealed partial class InlineExpansion
         }
     }
 
-    static Dictionary<string, TypeNode> CollectVarTypes(BirGraphValue root)
+    static Dictionary<BirLocalBinding, TypeNode> CollectVarTypes(BirGraphValue root)
     {
-        var types = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+        var types = new Dictionary<BirLocalBinding, TypeNode>();
         root?.Visit(node => {
-            if (node is BirVariable { Name.HasValue: true, Type.HasValue: true } variable) types[variable.Name.Value] = variable.Type.Value;
+            if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable) types[variable.Binding.Value] = variable.Type.Value;
         });
         return types;
     }
@@ -95,9 +95,9 @@ sealed partial class InlineExpansion
         var types = CollectVarTypes(root);
         return RewriteOwning(root, node => {
             if (node is BirCast cast && !cast.ErasedTypeOperand.IsPresent
-                && cast.E.OrDefault() is BirLocal { Name.HasValue: true } local
+                && cast.E.OrDefault() is BirLocal { Binding.HasValue: true } local
                 && cast.Type.OrDefault() is TypeNode.Fqn target && Pass.References.IsValueType(target)
-                && types.TryGetValue(local.Name.Value, out var declared)
+                && types.TryGetValue(local.Binding.Value, out var declared)
                 && declared is TypeNode.Nullable { Of: TypeNode.Fqn element } && element == target)
                 return new BirNullableValue { Elem = CopyType(target), E = cast.E };
             return node;
@@ -135,7 +135,7 @@ sealed partial class InlineExpansion
         _ => false,
     };
 
-    void NormalizeFlowsWith(BirGraphValue root, Dictionary<string, TypeNode> types)
+    void NormalizeFlowsWith(BirGraphValue root, Dictionary<BirLocalBinding, TypeNode> types)
     {
         RewriteOwning(root, node => {
             switch (node)
@@ -150,7 +150,7 @@ sealed partial class InlineExpansion
                     if (variable.Init.HasValue && UnwrapNullableLocal(variable.Init.Value, target, types) is { } initial)
                         variable.Init = OptionalField<IBirExpression>.Of(initial);
                     break;
-                case BirSetLocal { Name.HasValue: true, Value.HasValue: true } assignment when types.TryGetValue(assignment.Name.Value, out var slot)
+                case BirSetLocal { Binding.HasValue: true, Value.HasValue: true } assignment when types.TryGetValue(assignment.Binding.Value, out var slot)
                     && VtFqnOf(slot) is { } target:
                     if (UnwrapNullableLocal(assignment.Value.Value, target, types) is { } value)
                         assignment.Value = OptionalField<IBirExpression>.Of(value);
@@ -191,13 +191,13 @@ sealed partial class InlineExpansion
     {
         foreach (var method in root.Methods.OrEmpty().Concat(root.Types.OrEmpty().SelectMany(type => type.Methods.OrEmpty())))
         {
-            var scope = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+            var scope = new Dictionary<BirLocalBinding, TypeNode>();
             foreach (var parameter in method.Params.OrEmpty())
-                if (parameter.Name.HasValue && parameter.Type.HasValue) scope[parameter.Name.Value] = parameter.Type.Value;
+                if (parameter.Binding.HasValue && parameter.Type.HasValue) scope[parameter.Binding.Value] = parameter.Type.Value;
             var body = new BirValueBlock { Stmts = method.Body.OrEmpty() };
             foreach (var pair in CollectVarTypes(body)) scope[pair.Key] = pair.Value;
             RewriteOwning(body, node => {
-                if (node is BirVariable { Name.HasValue: true, Type.HasValue: true, Init.HasValue: true } variable
+                if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true, Init.HasValue: true } variable
                     && CondArmsAgree(variable.Init.Value, scope)
                     && InvariantCollArgs(variable.Type.Value) is { } declared
                     && BirGraphStaticType.Surface(variable.Init.Value, scope) is { } argument
@@ -205,14 +205,14 @@ sealed partial class InlineExpansion
                     && !HasTvType(argument) && !arguments.SequenceEqual(declared))
                 {
                     variable.Type = argument;
-                    scope[variable.Name.Value] = argument;
+                    scope[variable.Binding.Value] = argument;
                 }
                 return node;
             }, postOrder: true);
         }
     }
 
-    static bool CondArmsAgree(IBirExpression expression, IReadOnlyDictionary<string, TypeNode> scope)
+    static bool CondArmsAgree(IBirExpression expression, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
         if (ValueProducer(expression) is not BirConditional conditional) return true;
         var first = BirGraphStaticType.Surface(conditional.Then.OrDefault(), scope);
@@ -235,10 +235,10 @@ sealed partial class InlineExpansion
     };
     TypeNode.Fqn VtFqnOf(TypeNode type) => type is TypeNode.Fqn named && Pass.References.IsValueType(named) ? named : null;
 
-    static IBirExpression UnwrapNullableLocal(IBirExpression value, TypeNode.Fqn target, IReadOnlyDictionary<string, TypeNode> types)
+    IBirExpression UnwrapNullableLocal(IBirExpression value, TypeNode.Fqn target, IReadOnlyDictionary<BirLocalBinding, TypeNode> types)
     {
-        if (value is not BirLocal { Name.HasValue: true } local || !local.Name.Value.Contains("__inl", StringComparison.Ordinal)
-            || !types.TryGetValue(local.Name.Value, out var declared)
+        if (value is not BirLocal { Binding.HasValue: true } local || !Pass.SplicedBindings.Contains(local.Binding.Value)
+            || !types.TryGetValue(local.Binding.Value, out var declared)
             || declared is not TypeNode.Nullable { Of: TypeNode.Fqn element } || element != target) return null;
         return new BirNullableValue { Elem = CopyType(target), E = OptionalField<IBirExpression>.Of(Copy(value)) };
     }

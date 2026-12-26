@@ -10,12 +10,18 @@ static partial class LocalFunctionLowering
     static HashSet<BirGraphValue> NativeCaptureLocations(BirFileDeclaration file)
     {
         var locals = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
-        file.Visit(node => {
+        LexicalDeclarationIds.WalkBody(file, node => {
             if (node is BirLocalFunction { Id.HasValue: true, Decl.HasValue: true } local)
                 locals.Add(local.Id.Value, local.Decl.Value);
         });
         var native = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
         if (locals.Count == 0) return native;
+        // Each use already selects its declaration. An inventory answers that
+        // question even across deferred bodies, without a lexical name lookup.
+        var storage = new Dictionary<BirLocalBinding, BirGraphValue>();
+        LexicalDeclarationIds.WalkBody(file, node => node.VisitLocalBindings((role, binding) => {
+            if (role == BirLocalBindingRole.Binder) storage.TryAdd(binding, node);
+        }));
         var aliases = new Dictionary<BirGraphValue, List<BirGraphValue>>(ReferenceEqualityComparer.Instance);
         void Link(BirGraphValue left, BirGraphValue right)
         {
@@ -25,26 +31,11 @@ static partial class LocalFunctionLowering
             forward.Add(right);
             reverse.Add(left);
         }
-        void Walk(BirGraphValue node, Dictionary<string, BirGraphValue> scope,
-            Dictionary<string, BirGraphValue> evaluations)
+        void Walk(BirGraphValue node, Dictionary<string, BirGraphValue> evaluations)
         {
-            if (node == null || node is IBirExecutablePayload) return;
-            IEnumerable<(string Name, BirGraphValue Declaration)> parameters = node switch {
-                BirFunctionDeclaration method => method.Params.OrEmpty().Select(p => (p.Name.OrDefault(), (BirGraphValue)p)),
-                BirConstructor constructor => constructor.Params.OrEmpty().Select(p => (p.Name.OrDefault(), (BirGraphValue)p)),
-                BirClosureDefinition closure => closure.Params.OrEmpty().Select(p => (p.Name.OrDefault(), (BirGraphValue)p)),
-                BirNewSuspendLambda suspend => suspend.Params.OrEmpty().Select(p => (p.Name.OrDefault(), (BirGraphValue)p)),
-                _ => null,
-            };
-            if (parameters != null)
-            {
-                scope = new(StringComparer.Ordinal);
-                evaluations = new(StringComparer.Ordinal);
-                foreach (var (name, declaration) in parameters)
-                    if (name != null) scope[name] = declaration;
-            }
+            if (node is null or IBirExecutablePayload or BirDefaultCarrier or BirDefaultBody) return;
             BirGraphValue Location(BirGraphValue expression) => expression switch {
-                BirLocal { Name.HasValue: true } local => scope.GetValueOrDefault(local.Name.Value),
+                BirLocal { Binding.HasValue: true } local => storage.GetValueOrDefault(local.Binding.Value),
                 BirByRefOf address => Location(address.Inner.OrDefault() as BirGraphValue),
                 BirBindingReference { Id.HasValue: true } binding => evaluations.GetValueOrDefault(binding.Id.Value),
                 _ => null,
@@ -52,15 +43,29 @@ static partial class LocalFunctionLowering
             if (node is BirCallEvaluation plan)
             {
                 evaluations = new(evaluations, StringComparer.Ordinal);
-                foreach (var binding in plan.Bindings.OrEmpty())
+                Bind(plan.Bindings.OrEmpty());
+                Walk(plan.Expr.OrDefault() as BirGraphValue, evaluations);
+                return;
+            }
+            if (node is BirConstructor constructor && constructor.DelegationBindings.HasValue)
+            {
+                var incoming = evaluations;
+                evaluations = new(incoming, StringComparer.Ordinal);
+                Bind(constructor.DelegationBindings.Value);
+                constructor.VisitOwnChildSlots((field, _, slot) => {
+                    if (field != "delegationBindings") Walk(slot.Value, field is "baseArgs" or "thisArgs" ? evaluations : incoming);
+                });
+                return;
+            }
+            void Bind(BirCallBinding[] bindings)
+            {
+                foreach (var binding in bindings)
                 {
-                    Walk(binding.Expr.OrDefault() as BirGraphValue, scope, evaluations);
+                    Walk(binding.Expr.OrDefault() as BirGraphValue, evaluations);
                     var location = Location(binding.Expr.OrDefault() as BirGraphValue);
-                    if (binding.Id.HasValue && location != null) evaluations[binding.Id.Value] = location;
+                    if (binding.Id.HasValue) evaluations[binding.Id.Value] = location;
                     if (binding.Kind.OrDefault() == "address" && location != null) native.Add(location);
                 }
-                Walk(plan.Expr.OrDefault() as BirGraphValue, scope, evaluations);
-                return;
             }
             if (node is BirCallLocal call && call.Id.HasValue && locals.TryGetValue(call.Id.Value, out var target))
             {
@@ -81,15 +86,13 @@ static partial class LocalFunctionLowering
                         && Location(child.Value) is { } location) native.Add(location);
                     argumentIndex++;
                 }
-                Walk(child.Value, scope, evaluations);
+                Walk(child.Value, evaluations);
             }, region => {
-                var block = new Dictionary<string, BirGraphValue>(scope, StringComparer.Ordinal);
-                foreach (var statement in region.Statements) Walk((BirGraphValue)statement, block, evaluations);
-                if (region.Result is { } result) Walk(result.Value, block, evaluations);
+                foreach (var statement in region.Statements) Walk((BirGraphValue)statement, evaluations);
+                if (region.Result is { } result) Walk(result.Value, evaluations);
             });
-            if (node is BirVariable { Name.HasValue: true } variable) scope[variable.Name.Value] = variable;
         }
-        Walk(file, new(StringComparer.Ordinal), new(StringComparer.Ordinal));
+        Walk(file, new(StringComparer.Ordinal));
         var pending = new Queue<BirGraphValue>(native);
         while (pending.TryDequeue(out var location))
             foreach (var alias in aliases.GetValueOrDefault(location) ?? [])

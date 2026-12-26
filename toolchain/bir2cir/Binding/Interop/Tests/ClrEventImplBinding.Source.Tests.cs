@@ -101,7 +101,7 @@ static partial class ClrEventImplBinding
                 method.Overrides = new[] { new BirOverride { Owner = interfaceOwner, Member = "DisplayOnly", Arity = 1,
                     Kind = ReferenceEquals(method, forwardAdd) ? "event-add" : "event-remove", NativeEvent = selectedEvent } };
             }
-            var receiver = new BirLocal { Name = "receiver", Sty = interfaceOwner };
+            var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = interfaceOwner };
             var forwarding = new BirClassDefinition { Name = "Forwarding", Kind = "class",
                 ClrEventForwarders = new[] { new BirClrEventForwarder { Name = "PropertyChanged", OwnerType = interfaceOwner,
                     Recv = receiver, NativeEvent = selectedEvent, EventDeclarationId = "forwarded-event" } },

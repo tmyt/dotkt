@@ -4,88 +4,84 @@ using DotKt.Cir;
 
 sealed partial class AliasConstructorDelegationExpansion
 {
-    static BirLocal Read(string name) => new() { Name = name };
+    static BirLocal Read(BirLocalBinding binding, TypeNode type = null) => new() {
+        Binding = binding, Sty = type == null ? default : OptionalField<TypeNode>.Of(type),
+    };
     static BirConstant Constant(string value) => new() { Type = new TypeNode.Fqn("System.String"),
         Value = value is null ? new BirLiteral.NullLiteral() : new BirLiteral.TextLiteral(value) };
-    static BirExpressionStatement ReadStatement(string name) => new() { Expr = Read(name) };
-    static BirConstructorAdapterPayload Payload(string[] parameters, TypeNode[] signature, IBirStatement[] statements,
+    static BirExpressionStatement ReadStatement(BirLocalBinding binding, TypeNode type = null) => new() { Expr = Read(binding, type) };
+    static BirLocalBinding Selected(IBirStatement statement) => ((BirLocal)((BirExpressionStatement)statement).Expr.Value).Binding.Value;
+    static BirConstructorAdapterPayload Payload(BirLocalBinding[] parameters, TypeNode[] signature, IBirStatement[] statements,
         IBirExpression[] arguments, TypeNode[] terminal) => new() {
             Parameters = parameters, Signature = signature, Statements = statements, Arguments = arguments, TerminalSignature = terminal,
         };
 
     internal static void SelfTest()
     {
-        var statement = new BirBlock { Body = new IBirStatement[] {
-            ReadStatement("argument"),
-            new BirTry { Body = Array.Empty<IBirStatement>(), Catches = new[] {
-                new BirCatch { Var = "argument", Body = new IBirStatement[] { ReadStatement("argument") } },
-            } },
-            new BirForRange { Var = "argument", Range = Read("argument"), Body = new IBirStatement[] { ReadStatement("argument") } },
-            new BirExpressionStatement { Expr = new BirInlineLambda {
-                Params = new[] { new BirLambdaParameter { Name = "argument" } },
-                Body = new IBirStatement[] { ReadStatement("argument") }, Result = Read("argument"),
-            } },
+        var formal = new BirLocalBinding();
+        var actual = new BirParameter { Name = "argument", Type = new TypeNode.Fqn("System.Int32") };
+        var text = new TypeNode.Fqn("System.String");
+        var handlerKey = new BirLocalBinding();
+        var catchClause = new BirCatch { Binding = handlerKey, Var = "argument", Body = new IBirStatement[] { ReadStatement(handlerKey) } };
+        var loop = new BirForRange { Var = "argument", Range = Read(formal) };
+        loop.Body = new IBirStatement[] { ReadStatement(loop.Binding.Value) };
+        var inner = new BirLambdaParameter { Name = "argument", Type = actual.Type };
+        var cursor = new BirVariable { Name = "argument", Type = text, Init = Read(formal) };
+        var protocol = new BirForIn { Iterator = cursor, HasNext = Read(cursor.Binding.Value), Next = Read(cursor.Binding.Value),
+            Var = "argument" };
+        protocol.Body = new IBirStatement[] { ReadStatement(protocol.Binding.Value) };
+        var helper = new BirLocalFunction { Id = "adapter-helper", Decl = new BirFunctionDeclaration {
+            Params = Array.Empty<BirParameter>(), Ret = actual.Type,
+            Body = new IBirStatement[] { new BirReturn { Value = Read(formal) } },
         } };
-        var substituted = (BirBlock)ConstructorAdapterLocals.Substitute(statement,
-            new Dictionary<string, IBirExpression> { ["argument"] = Read("consumer") });
-        var body = substituted.Body.Value;
-        string Name(IBirStatement value) => ((BirLocal)((BirExpressionStatement)value).Expr.Value).Name.Value;
-        var catchClause = ((BirTry)body[1]).Catches.Value[0];
-        var loop = (BirForRange)body[2];
-        var lambda = (BirInlineLambda)((BirExpressionStatement)body[3]).Expr.Value;
-        if (Name(body[0]) != "consumer" || Name(catchClause.Body.Value[0]) != "argument"
-            || ((BirLocal)loop.Range.Value).Name.Value != "consumer" || Name(loop.Body.Value[0]) != "argument"
-            || Name(lambda.Body.Value[0]) != "argument" || ((BirLocal)lambda.Result.Value).Name.Value != "argument")
-            throw new InvalidOperationException("Alias adapter substitution captured a nested lexical binder");
+        var freeCall = new BirCallLocal { Id = "enclosing-helper", Args = Array.Empty<IBirExpression>() };
+        var payload = Payload([formal], [actual.Type.Value], [
+            ReadStatement(formal), new BirTry { Body = Array.Empty<IBirStatement>(), Catches = new[] { catchClause } }, loop,
+            new BirExpressionStatement { Expr = new BirInlineLambda { Params = new[] { inner }, Captures = Array.Empty<BirInlineCapture>(),
+                Body = new IBirStatement[] { ReadStatement(inner.Binding.Value) }, Result = Read(inner.Binding.Value) } },
+            protocol, helper, new BirExpressionStatement { Expr = freeCall },
+        ], [Read(formal, actual.Type.Value), new BirCallLocal { Id = helper.Id, Args = Array.Empty<IBirExpression>() }],
+            [actual.Type.Value, actual.Type.Value]);
+        var materialized = ConstructorAdapterLocals.Materialize(payload, [Read(actual.Binding.Value, actual.Type.Value)]);
+        var second = ConstructorAdapterLocals.Materialize(payload, [Read(actual.Binding.Value, actual.Type.Value)]);
+        var body = materialized.Statements.Value;
+        var copiedHandler = ((BirTry)body[1]).Catches.Value[0];
+        var copiedLoop = (BirForRange)body[2];
+        var copiedLambda = (BirInlineLambda)((BirExpressionStatement)body[3]).Expr.Value;
+        var copiedProtocol = (BirForIn)body[4];
+        if (Selected(body[0]) != actual.Binding.Value || Selected(payload.Statements.Value[0]) != formal
+            || copiedHandler.Binding.Value == handlerKey || Selected(copiedHandler.Body.Value[0]) != copiedHandler.Binding.Value
+            || copiedLoop.Binding.Value == loop.Binding.Value || Selected(copiedLoop.Body.Value[0]) != copiedLoop.Binding.Value
+            || ((BirLocal)copiedLoop.Range.Value).Binding.Value != actual.Binding.Value
+            || copiedLambda.Params.Value[0].Binding.Value == inner.Binding.Value
+            || Selected(copiedLambda.Body.Value[0]) != copiedLambda.Params.Value[0].Binding.Value
+            || ((BirLocal)copiedLambda.Result.Value).Binding.Value != copiedLambda.Params.Value[0].Binding.Value
+            || copiedProtocol.Iterator.Value.Binding.Value == ((BirForIn)second.Statements.Value[4]).Iterator.Value.Binding.Value
+            || ((BirLocal)copiedProtocol.Iterator.Value.Init.Value).Binding.Value != actual.Binding.Value
+            || ((BirLocal)copiedProtocol.HasNext.Value).Binding.Value != copiedProtocol.Iterator.Value.Binding.Value
+            || ((BirLocal)copiedProtocol.Next.Value).Binding.Value != copiedProtocol.Iterator.Value.Binding.Value
+            || Selected(copiedProtocol.Body.Value[0]) != copiedProtocol.Binding.Value
+            || materialized.Arguments.Value[0] is not BirLocal argument || argument.Binding.Value != actual.Binding.Value
+            || argument.Sty.Value != actual.Type.Value)
+            throw new InvalidOperationException("Alias adapter instantiation lost selected formal, nested lexical binder or operand type");
 
-        var freshening = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), new IBirStatement[] {
-            new BirTry { Body = Array.Empty<IBirStatement>(), Catches = new[] {
-                new BirCatch { Var = "caught", Body = new IBirStatement[] { ReadStatement("caught") } },
-            } },
-            new BirForRange { Var = "item", Range = Read("consumer"), Body = new IBirStatement[] { ReadStatement("item") } },
-            new BirForIn {
-                Iterator = new BirVariable { Name = "cursor", Init = Read("cursor") },
-                HasNext = Read("cursor"), Next = Read("cursor"), Var = "element",
-                Body = new IBirStatement[] { ReadStatement("element") },
-            },
-        }, Array.Empty<IBirExpression>(), Array.Empty<TypeNode>());
-        FreshenLocals(freshening, Read("caught"), Read("item"), Read("cursor"), Read("element"));
-        var protocol = (BirForIn)freshening.Statements.Value[2];
-        if (((BirLocal)protocol.Iterator.Value.Init.Value).Name.Value != "cursor"
-            || protocol.Iterator.Value.Name.Value != "cursor$1"
-            || ((BirLocal)protocol.HasNext.Value).Name.Value != "cursor$1"
-            || ((BirLocal)protocol.Next.Value).Name.Value != "cursor$1"
-            || protocol.Var.Value != "element$1" || Name(protocol.Body.Value[0]) != "element$1")
-            throw new InvalidOperationException("Iterator or element escaped its declaration region");
-        catchClause = ((BirTry)freshening.Statements.Value[0]).Catches.Value[0];
-        loop = (BirForRange)freshening.Statements.Value[1];
-        if (catchClause.Var.Value != "caught$1" || Name(catchClause.Body.Value[0]) != "caught$1"
-            || loop.Var.Value != "item$1" || Name(loop.Body.Value[0]) != "item$1"
-            || ((BirLocal)loop.Range.Value).Name.Value != "consumer")
-            throw new InvalidOperationException("Alias adapter alpha-conversion changed its lexical ownership");
+        var helperCopy = (BirLocalFunction)body[5];
+        var secondHelper = (BirLocalFunction)second.Statements.Value[5];
+        if (helperCopy.Id == helper.Id || helperCopy.Id == secondHelper.Id
+            || ((BirCallLocal)materialized.Arguments.Value[1]).Id != helperCopy.Id
+            || ((BirCallLocal)second.Arguments.Value[1]).Id != secondHelper.Id
+            || ((BirCallLocal)((BirExpressionStatement)body[6]).Expr.Value).Id != freeCall.Id
+            || ((BirLocal)((BirReturn)helperCopy.Decl.Value.Body.Value.Single()).Value.Value).Binding != actual.Binding)
+            throw new InvalidOperationException("Alias adapter instantiation split owned callable declarations from their uses");
 
-        var exactSlot = new TypeNode.Fqn("System.Int32");
-        var typedRead = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), new IBirStatement[] {
-            new BirVariable { Name = "typed", Type = exactSlot,
-                Init = new BirConstant { Type = exactSlot, Value = new BirLiteral.IntegerLiteral(7) } },
-        }, new IBirExpression[] { new BirLocal { Name = "typed", Sty = exactSlot } }, new TypeNode[] { exactSlot });
-        FreshenLocals(typedRead, Read("typed"));
-        if (typedRead.Arguments.Value[0] is not BirLocal { Name.Value: "typed$1", Sty.Value: TypeNode.Fqn { Name: "System.Int32" } }
-            || ((BirVariable)typedRead.Statements.Value[0]).Type.Value != exactSlot)
-            throw new InvalidOperationException("Alias alpha-conversion discarded an exact known local slot type");
-
-        var nestedName = $"cir$alias${localCounter + 1}";
-        var argument = new BirValueBlock { Stmts = new IBirStatement[] {
-            new BirVariable { Name = nestedName, Type = new TypeNode.Fqn("System.Object"), Init = Constant(null) },
-        }, Result = Constant("argument") };
+        var nested = new BirVariable { Name = "argument", Type = text, Init = Constant("argument") };
+        var incoming = new BirValueBlock { Stmts = new IBirStatement[] { nested }, Result = Read(nested.Binding.Value) };
         var host = new BirConstructor();
-        var template = Payload(new[] { "argument" }, new TypeNode[] { new TypeNode.Fqn("System.String") },
-            Array.Empty<IBirStatement>(), Array.Empty<IBirExpression>(), Array.Empty<TypeNode>());
-        var reads = MaterializeArguments(host, new IBirExpression[] { argument }, template);
+        var reads = MaterializeArguments(host, [incoming], payload);
         var temporary = (BirVariable)host.PreStmts.Value.Single();
-        if (temporary.Name.Value == nestedName || ((BirLocal)reads["argument"]).Name.Value != temporary.Name.Value
-            || ((BirVariable)((BirValueBlock)temporary.Init.Value).Stmts.Value[0]).Name.Value != nestedName)
-            throw new InvalidOperationException("Alias argument temporary captured an incoming argument's local");
+        if (temporary.Binding.Value == nested.Binding.Value || reads[0].Binding.Value != temporary.Binding.Value
+            || !ReferenceEquals(temporary.Init.Value, incoming))
+            throw new InvalidOperationException("Alias argument temporary changed the selected occurrence or its input binding");
         SelfTestAliasDefinitionOwnership();
         SelfTestStatementRegions();
         SelfTestNestedConstructions();
@@ -161,7 +157,7 @@ sealed partial class AliasConstructorDelegationExpansion
         var element = new TypeNode.Tv("method", 0);
         BirNew Construction(string id) => new() {
             Type = new TypeNode.Fqn("CopyAlias", new TypeNode[] { element }), ConstructorDeclarationId = id,
-            Args = new IBirExpression[] { Read("source") }, ArgTypes = new TypeNode[] { new TypeNode.Fqn("object") },
+            Args = new IBirExpression[] { Read(new BirLocalBinding()) }, ArgTypes = new TypeNode[] { new TypeNode.Fqn("object") },
         };
         var copy = Construction("copy");
         var ordinary = Construction("native");
@@ -212,7 +208,7 @@ sealed partial class AliasConstructorDelegationExpansion
             throw new InvalidOperationException("Coincidentally equal closed types invented an open copy-constructor contract");
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
         {
-            var payload = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
+            var payload = Payload(Array.Empty<BirLocalBinding>(), Array.Empty<TypeNode>(), Array.Empty<IBirStatement>(),
                 new IBirExpression[] { copy }, new TypeNode[] { element });
             if (((BirNew)ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, payload)).Arguments.Value[0])
                     .KotlinCollectionCopy.OrDefault() != true)
@@ -225,64 +221,36 @@ sealed partial class AliasConstructorDelegationExpansion
     static void SelfTestStatementRegions()
     {
         var slot = new TypeNode.Fqn("System.Int32");
-        BirLocal TypedRead(string name = "shared") => new() { Name = name, Sty = slot };
-        IBirStatement[] Statements() => new IBirStatement[] {
-            new BirVariable { Name = "shared", Type = slot, Init = TypedRead() },
-            new BirExpressionStatement { Expr = TypedRead() },
-            new BirSetLocal { Name = "shared", Value = TypedRead() },
-        };
-        var tryBody = Statements();
-        var finallyBody = Statements();
-        var catchRead = TypedRead();
-        var loopBody = Statements();
-        var loopCondition = TypedRead();
-        var firstBranch = Statements();
-        var secondBranch = Statements();
-        var firstCondition = TypedRead();
-        var secondCondition = TypedRead();
-        var cases = new (IBirStatement Owner, IBirStatement[][] Bodies, BirLocal[] Outside)[] {
-            (new BirTry { Body = tryBody, Finally = finallyBody, Catches = new[] {
-                new BirCatch { Var = "caught", Body = new IBirStatement[] { new BirExpressionStatement { Expr = catchRead } } },
-            } }, new[] { tryBody, finallyBody }, new[] { catchRead }),
-            (new BirWhile { Cond = loopCondition, Body = loopBody }, new[] { loopBody }, new[] { loopCondition }),
-            (new BirIf { Branches = new[] {
-                new BirBranch { Cond = firstCondition, Body = firstBranch },
-                new BirBranch { Cond = secondCondition, Body = secondBranch },
-            } }, new[] { firstBranch, secondBranch }, new[] { firstCondition, secondCondition }),
-        };
-        foreach (var test in cases)
+        var outer = new BirLocalBinding();
+        var supplied = new BirLocalBinding();
+        IBirStatement[] Statements()
         {
-            var after = TypedRead();
-            var argument = TypedRead();
-            var adapter = Payload(Array.Empty<string>(), Array.Empty<TypeNode>(), new IBirStatement[] {
-                test.Owner, new BirExpressionStatement { Expr = after },
-            }, new IBirExpression[] { argument }, new TypeNode[] { slot });
-            FreshenLocals(adapter, Read("shared"));
-            var names = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var body in test.Bodies)
-            {
-                var declaration = (BirVariable)body[0];
-                var read = (BirLocal)((BirExpressionStatement)body[1]).Expr.Value;
-                var write = (BirSetLocal)body[2];
-                if (declaration.Name.Value == "shared" || !names.Add(declaration.Name.Value)
-                    || read.Name.Value != declaration.Name.Value || write.Name.Value != declaration.Name.Value
-                    || ((BirLocal)write.Value.Value).Name.Value != declaration.Name.Value
-                    || ((BirLocal)declaration.Init.Value).Name.Value != "shared"
-                    || declaration.Type.Value != slot || read.Sty.Value != slot
-                    || ((BirLocal)write.Value.Value).Sty.Value != slot)
-                    throw new InvalidOperationException("Alias adapter statement region lost a declaration edge or exact slot type");
-            }
-            if (test.Outside.Append(after).Append(argument).Any(read => read.Name.Value != "shared" || read.Sty.Value != slot))
-                throw new InvalidOperationException("Alias adapter statement region leaked its lexical frame");
+            var local = new BirVariable { Name = "shared", Type = slot, Init = Read(outer, slot) };
+            return [local, ReadStatement(local.Binding.Value, slot), new BirSetLocal {
+                Binding = local.Binding, Value = Read(local.Binding.Value, slot),
+            }];
         }
-
-        var substituted = (BirTry)ConstructorAdapterLocals.Substitute(new BirTry {
-            Body = Statements(), Finally = new IBirStatement[] { new BirExpressionStatement { Expr = TypedRead() } },
-        }, new Dictionary<string, IBirExpression> { ["shared"] = TypedRead("consumer") });
-        if (((BirLocal)((BirVariable)substituted.Body.Value[0]).Init.Value).Name.Value != "consumer"
-            || ((BirLocal)((BirExpressionStatement)substituted.Body.Value[1]).Expr.Value).Name.Value != "shared"
-            || ((BirLocal)((BirExpressionStatement)substituted.Finally.Value[0]).Expr.Value).Name.Value != "consumer")
-            throw new InvalidOperationException("Alias adapter substitution confused independent try/finally scopes");
+        var source = new BirTry { Body = Statements(), Finally = Statements(), Catches = new[] {
+            new BirCatch { Var = "shared", Body = new IBirStatement[] { ReadStatement(outer, slot) } },
+        } };
+        var payload = Payload([outer], [slot], [source, ReadStatement(outer, slot)], [Read(outer, slot)], [slot]);
+        var copy = ConstructorAdapterLocals.Materialize(payload, [Read(supplied, slot)]);
+        var owner = (BirTry)copy.Statements.Value[0];
+        var keys = new HashSet<BirLocalBinding>();
+        foreach (var body in new[] { owner.Body.Value, owner.Finally.Value })
+        {
+            var declaration = (BirVariable)body[0];
+            var write = (BirSetLocal)body[2];
+            if (declaration.Name.Value != "shared" || !keys.Add(declaration.Binding.Value)
+                || Selected(body[1]) != declaration.Binding.Value || write.Binding.Value != declaration.Binding.Value
+                || ((BirLocal)write.Value.Value).Binding.Value != declaration.Binding.Value
+                || ((BirLocal)declaration.Init.Value).Binding.Value != supplied
+                || declaration.Type.Value != slot || ((BirLocal)write.Value.Value).Sty.Value != slot)
+                throw new InvalidOperationException("Alias adapter statement region lost a declaration edge or exact slot type");
+        }
+        if (Selected(owner.Catches.Value[0].Body.Value[0]) != supplied || Selected(copy.Statements.Value[1]) != supplied
+            || ((BirLocal)copy.Arguments.Value[0]).Binding.Value != supplied)
+            throw new InvalidOperationException("Alias adapter statement region changed an outer use");
     }
 
     static void SelfTestAliasDefinitionOwnership()
@@ -292,11 +260,12 @@ sealed partial class AliasConstructorDelegationExpansion
         // The base stands for an alias whose terminal CLR declaration is real,
         // so the consumer's delegation selects an exact constructor.
         var baseType = new TypeNode.Fqn("System.Exception");
-        BirConstructor Constructor() => new() {
-            DeclarationId = "base-ctor", DelegationDeclarationId = "base-ctor",
-            Params = new[] { new BirParameter { Name = "p0", Type = text } },
-            BaseArgs = new IBirExpression[] { Read("p0") }, DelegationSig = new TypeNode[] { text },
-        };
+        BirConstructor Constructor()
+        {
+            var input = new BirParameter { Name = "p0", Type = text };
+            return new() { DeclarationId = "base-ctor", DelegationDeclarationId = "base-ctor",
+                Params = new[] { input }, BaseArgs = new IBirExpression[] { Read(input.Binding.Value) }, DelegationSig = new TypeNode[] { text } };
+        }
         var alias = new BirClassDefinition {
             Name = "Probe.DefinedAlias", Kind = "class", Base = baseType, Ctors = new[] { Constructor() },
         };
@@ -307,8 +276,9 @@ sealed partial class AliasConstructorDelegationExpansion
             ["Probe.DefinedAlias"] = (BirClassDefinition)alias.DeepClone(),
             [baseType.Name] = new() { Name = baseType.Name, Kind = "class", Ctors = new[] { Constructor() } },
         }, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
-        expansion.memo[(baseType.Name, 0)] = Payload(new[] { "p0" }, new TypeNode[] { text }, Array.Empty<IBirStatement>(),
-            new IBirExpression[] { Read("p0"), Constant(null) }, terminal);
+        var formal = new BirLocalBinding();
+        expansion.memo[(baseType.Name, 0)] = Payload([formal], [text], [],
+            new IBirExpression[] { Read(formal), Constant(null) }, terminal);
         expansion.Apply(new BirFileDeclaration { Types = new IBirTypeDeclaration[] { alias, derived } });
         var definition = alias.Ctors.Value[0];
         var consumer = derived.Ctors.Value[0];
@@ -337,18 +307,20 @@ sealed partial class AliasConstructorDelegationExpansion
             ArgTypes = new TypeNode[] { text }, Args = new IBirExpression[] { Constant("inner") } };
         foreach (var baseDelegation in new[] { false, true })
         {
-            var adapterLocal = $"cir$alias${localCounter + (baseDelegation ? 1 : 2)}";
             var expansion = new AliasConstructorDelegationExpansion(new Dictionary<string, BirClassDefinition> {
                 [inner.Name] = new() { Name = inner.Name, Kind = "class", Ctors = new[] { Constructor(new[] { text }), Constructor(terminal) } },
                 [outer] = new() { Name = outer, Kind = "class", Ctors = new[] { Constructor(outerSignature) } },
             }, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
-            IBirStatement[] Prefix() => new IBirStatement[] { new BirVariable { Name = adapterLocal, Type = text, Init = Read("p0") } };
-            expansion.memo[(inner.Name, 0)] = Payload(new[] { "p0" }, new[] { text }, baseDelegation ? Prefix() : Array.Empty<IBirStatement>(),
-                new IBirExpression[] { Read(baseDelegation ? adapterLocal : "p0"), Constant(null) }, terminal);
-            expansion.memo[(inner.Name, 1)] = Payload(new[] { "p0", "p1" }, terminal, baseDelegation ? Array.Empty<IBirStatement>() : Prefix(),
-                new IBirExpression[] { Read(baseDelegation ? "p0" : adapterLocal), Read("p1") }, terminal);
-            expansion.memo[(outer, 0)] = Payload(new[] { "p0", "p1" }, outerSignature, Array.Empty<IBirStatement>(),
-                new IBirExpression[] { Read("p0"), Read("p1") }, terminal);
+            BirConstructorAdapterPayload Adapter(TypeNode[] shape, bool prefix, bool secondary)
+            {
+                var formal = shape.Select(_ => new BirLocalBinding()).ToArray();
+                var local = new BirVariable { Name = "p0", Type = text, Init = Read(formal[0]) };
+                return Payload(formal, shape, prefix ? [local] : [],
+                    [Read(prefix ? local.Binding.Value : formal[0]), secondary ? Read(formal[1]) : Constant(null)], terminal);
+            }
+            expansion.memo[(inner.Name, 0)] = Adapter([text], baseDelegation, false);
+            expansion.memo[(inner.Name, 1)] = Adapter(terminal, !baseDelegation, true);
+            expansion.memo[(outer, 0)] = Adapter(outerSignature, false, true);
             var arguments = new IBirExpression[] { Constant("outer"), Inner() };
             var root = new BirFileDeclaration {
                 Types = baseDelegation ? new IBirTypeDeclaration[] { new BirClassDefinition {
@@ -369,14 +341,14 @@ sealed partial class AliasConstructorDelegationExpansion
                 } },
             };
             expansion.Apply(root);
-            var names = new HashSet<string>(StringComparer.Ordinal);
+            var keys = new HashSet<BirLocalBinding>();
             var completed = 0;
             root.Visit(node => {
-                if (node is BirVariable variable && !names.Add(variable.Name.Value))
-                    throw new InvalidOperationException("Nested alias construction shadows an argument");
+                if (node is BirVariable variable && !keys.Add(variable.Binding.Value))
+                    throw new InvalidOperationException("Nested alias construction reused one argument binder");
                 if (node is BirNew { Type.Value: TypeNode.Fqn { Name: "Probe.InnerAlias" } }) completed++;
             });
-            if (completed != 1 || names.Count != (baseDelegation ? 5 : 3))
+            if (completed != 1 || keys.Count != (baseDelegation ? 5 : 3))
                 throw new InvalidOperationException("A completed nested alias argument was expanded again");
         }
     }
@@ -384,7 +356,7 @@ sealed partial class AliasConstructorDelegationExpansion
     static void SelfTestCarrier()
     {
         var frame = new TypeNode.Fqn("Probe.Box", new TypeNode[] { new TypeNode.Tv("type", 1) });
-        var source = Payload(new[] { "argument" }, new TypeNode[] { frame }, new IBirStatement[] {
+        var source = Payload([new BirLocalBinding()], new TypeNode[] { frame }, new IBirStatement[] {
             new BirSourcePoint { Span = new BirSourceSpan { F = "producer.kt", L = 3 } },
         }, new IBirExpression[] { new BirConstant {
             Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral("a\ud800b\udfff"),

@@ -170,20 +170,20 @@ static partial class EnumValueLowering
     {
         // Kotlin valueOf admits an exact declared name, not Enum.Parse's numeric strings or flag combinations.
         // Bind the argument once and retain declaration order, including aliased physical constants.
-        var name = "__enumParse$" + System.Threading.Interlocked.Increment(ref _parseTemp);
         var text = new TypeNode.Fqn("kotlin.String");
+        var input = new BirVariable { Type = text, Init = OptionalField<IBirExpression>.Of(Copy(argument)) };
         IBirExpression result = new BirThrowExpression { Value = ClrMemberResolution.RuntimeConstruction(refs,
             "kotlin.IllegalArgumentException", new TypeNode[] { new TypeNode.Nullable(text) },
             new IBirExpression[] { new BirConstant { Type = text, Value = new BirLiteral.TextLiteral($"No enum constant {owner.Name}") } }) };
         foreach (var entry in metadata.Entries.Reverse())
             result = new BirConditional { Type = BirGraphValue.CopyType(owner),
-                Cond = new BirObjectEquals { Lhs = new BirLocal { Name = name },
+                Cond = new BirObjectEquals { Lhs = new BirLocal { Binding = input.Binding },
                     Rhs = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral(entry.Name) } },
                 Then = new BirEnumValue { Type = BirGraphValue.CopyType(owner), Entry = entry.Name, Ordinal = entry.Ordinal,
                     Underlying = metadata.Underlying, PhysicalValue = entry.PhysicalValue },
                 Else = OptionalField<IBirExpression>.Of(result) };
         return new BirValueBlock { Type = BirGraphValue.CopyType(owner),
-            Stmts = new IBirStatement[] { new BirVariable { Name = name, Type = text, Init = OptionalField<IBirExpression>.Of(Copy(argument)) } },
+            Stmts = new IBirStatement[] { input },
             Result = OptionalField<IBirExpression>.Of(result) };
     }
 }

@@ -42,7 +42,7 @@ static partial class UnsafeAccessorLowering
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), BirFunctionDeclaration> SuperForwarders = new();
         internal readonly List<string> Holders = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
-        readonly Func<BirGraphValue, IReadOnlyDictionary<string, TypeNode>, TypeNode> _physicalType;
+        readonly Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> _physicalType;
 
         internal SourceAccessContext(IReadOnlyList<BirFileDeclaration> roots, Dictionary<string, SourceHost> hosts,
             ReferenceMetadataIndex refs, SuspendColdLowering.SourceDeclarationTransitions transitions)
@@ -54,7 +54,7 @@ static partial class UnsafeAccessorLowering
                 (caller, target) => SourcePrivateAccess(caller, target, hosts));
         }
         internal bool Allows(SourceHost caller, IBirExpression receiver, TypeNode.Fqn owner, string visibility,
-            bool isStatic, IReadOnlyDictionary<string, TypeNode> scope, IEnumerable<TypeNode> signature)
+            bool isStatic, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope, IEnumerable<TypeNode> signature)
         {
             if (visibility != "protected" || isStatic || receiver == null) return false;
             return _family.Allows(caller, receiver is BirThis ? SourceSelfType(caller) : _physicalType((BirGraphValue)receiver, scope),
@@ -119,37 +119,37 @@ static partial class UnsafeAccessorLowering
         }
     }
 
-    static ImmutableDictionary<string, TypeNode> EmptySourceScope()
-        => ImmutableDictionary.Create<string, TypeNode>(StringComparer.Ordinal);
-    static ImmutableDictionary<string, TypeNode> SourceScope(BirGraphValue declaration)
+    static ImmutableDictionary<BirLocalBinding, TypeNode> EmptySourceScope()
+        => ImmutableDictionary<BirLocalBinding, TypeNode>.Empty;
+    static ImmutableDictionary<BirLocalBinding, TypeNode> SourceScope(BirGraphValue declaration)
     {
         var scope = EmptySourceScope();
-        declaration.VisitSourceParameters((name, type) => scope = scope.SetItem(name, type));
+        declaration.VisitSourceParameterBindings((binding, type) => scope = scope.SetItem(binding, type));
         return scope;
     }
-    static ImmutableDictionary<string, TypeNode> RewriteSourceSequence(IBirStatement[] statements,
-        ImmutableDictionary<string, TypeNode> scope, SourceHost caller, SourceAccessContext context)
+    static ImmutableDictionary<BirLocalBinding, TypeNode> RewriteSourceSequence(IBirStatement[] statements,
+        ImmutableDictionary<BirLocalBinding, TypeNode> scope, SourceHost caller, SourceAccessContext context)
     {
         foreach (ref var statement in statements.AsSpan())
         {
             statement = (IBirStatement)RewriteSource((BirGraphValue)statement, scope, caller, context);
-            if (statement is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                scope = scope.SetItem(variable.Name.Value, variable.Type.Value);
+            if (statement is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable)
+                scope = scope.SetItem(variable.Binding.Value, variable.Type.Value);
         }
         return scope;
     }
-    static void RewriteSourceExpressions(IBirExpression[] values, ImmutableDictionary<string, TypeNode> scope,
+    static void RewriteSourceExpressions(IBirExpression[] values, ImmutableDictionary<BirLocalBinding, TypeNode> scope,
         SourceHost caller, SourceAccessContext context)
     {
         for (var index = 0; index < values.Length; index++)
             values[index] = (IBirExpression)RewriteSource((BirGraphValue)values[index], scope, caller, context);
     }
-    static BirGraphValue RewriteSource(BirGraphValue node, ImmutableDictionary<string, TypeNode> scope,
+    static BirGraphValue RewriteSource(BirGraphValue node, ImmutableDictionary<BirLocalBinding, TypeNode> scope,
         SourceHost caller, SourceAccessContext context)
     {
         if (node == null || node is IBirExecutablePayload) return node;
         var inner = scope;
-        node.VisitSourceParameters((name, type) => inner = inner.SetItem(name, type));
+        node.VisitSourceParameterBindings((binding, type) => inner = inner.SetItem(binding, type));
         node.VisitSourceChildren(slot => slot.Replace(RewriteSource(slot.Value, inner, caller, context)), region => {
             var current = RewriteSourceSequence(region.Statements, inner, caller, context);
             if (region.Result is { } result) result.Replace(RewriteSource(result.Value, current, caller, context));

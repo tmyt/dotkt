@@ -90,12 +90,13 @@ for name, target in (("nativeConstrainedPlain", "Plain"), ("nativeConstrainedEch
     declaring_type = {**member["declaringType"], "assembly": "InteropProducer"}
     receiver = call["recv"]
     if receiver["k"] == "local":
+        assert receiver["operand"]["kind"] == "local", receiver
         block, = (node for node in nodes(method) if node.get("k") == "valueBlock" and node.get("result") is call)
-        binding, = (s for s in block["stmts"] if s.get("k") == "var" and s["name"] == receiver["name"])
+        binding, = (s for s in block["stmts"] if s.get("k") == "var" and s["slot"] == receiver["operand"]["index"])
         assert binding["type"] == declaring_type, binding
         receiver = binding["init"]
     assert receiver["k"] == "cast" and receiver["type"] == declaring_type, call
-    assert receiver["e"] == {"k": "local", "name": "slot"}, call
+    assert receiver["e"] == {"k": "local", "operand": {"kind": "argument", "index": 0}}, call
     assert "resolvedMemberParams" not in call, call
 
 for owner_name, member_name, minimum in (

@@ -12,10 +12,10 @@ static partial class BottomCollectionNativeViews
         { if (!condition) throw new InvalidOperationException("Nullable collection views: " + message); }
         var integer = new TypeNode.Fqn("kotlin.Int");
         var logical = Face(Collection, new TypeNode.Nullable(integer));
-        var operand = new BirLocal { Name = "source" };
-        var cast = new BirCast { Type = logical, E = operand };
-        var safe = new BirInstanceOrNull { Type = logical, E = new BirLocal { Name = "source" } };
         var parameter = new BirParameter { Name = "source", Type = logical };
+        var operand = new BirLocal { Binding = parameter.Binding };
+        var cast = new BirCast { Type = logical, E = operand };
+        var safe = new BirInstanceOrNull { Type = logical, E = new BirLocal { Binding = parameter.Binding } };
         var root = new BirFileDeclaration { FileClass = "ViewTest", Methods = new[] { new BirFunctionDeclaration {
             Name = "view", Ret = Void, Params = new[] { parameter }, Body = new IBirStatement[] {
                 new BirExpressionStatement { Expr = cast }, new BirExpressionStatement { Expr = safe },
@@ -38,7 +38,7 @@ static partial class BottomCollectionNativeViews
         Require(cast.ExactNativeCollectionTarget.Value == Face(Collection, Face("System.Nullable`1", Face("System.Int32")))
             && !cast.Type.Value.Equals(cast.ExactNativeCollectionTarget.Value), "native and source faces were conflated");
 
-        var local = new BirCast { Type = Face(Collection, new TypeNode.Nullable(Face("External.Inner"))), E = new BirLocal { Name = "otherSource" } };
+        var local = new BirCast { Type = Face(Collection, new TypeNode.Nullable(Face("External.Inner"))), E = new BirLocal { Binding = new BirLocalBinding() } };
         CaptureNullableTargets(refs, local, type => type.Name == "External.Inner");
         var localRoot = new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "view", Type = Obj, Init = local } } };
         BirTypeLowering.Apply(localRoot, new BirTypeLowering.PhysicalTypeContext(null,
@@ -50,7 +50,7 @@ static partial class BottomCollectionNativeViews
             Face(Collection, new TypeNode.Nullable(Face("System.String"))),
             Face(Collection, new TypeNode.Nullable(new TypeNode.Tv("method", 0))) })
         {
-            var ordinary = new BirCast { Type = target, E = new BirLocal { Name = "ordinarySource" } };
+            var ordinary = new BirCast { Type = target, E = new BirLocal { Binding = new BirLocalBinding() } };
             CaptureNullableTargets(refs, ordinary, Value);
             Require(!ordinary.ExactNativeCollectionTarget.IsPresent, "an unproved or mutable target acquired a native-view fact");
         }
@@ -80,11 +80,13 @@ static partial class BottomCollectionNativeViews
         var sourceCall = (CirCallInstance)((CirReturn)((CirIf)exports.Single(method => method.Name == "Source")
             .Body.Value[0]).Branches[0].Body[0]).Value.Value;
         Require(source.LocalMethodDefinitionSlot.Value == sourceSlot && sourceCall.LocalMethodDefinitionSlot.Value == sourceSlot
-            && !sourceCall.MemberRef.IsPresent, "the source view probe lost its selected local interface method");
+            && !sourceCall.MemberRef.IsPresent
+            && sourceCall.Recv is CirCast { E: CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 0 } }, "the source view probe lost its selected local interface method");
         var recovery = exports.Single(method => method.Name == "Source");
         var reads = exports.SelectMany(method => method.Body.OrEmpty()).OfType<CirVariable>()
             .Select(variable => variable.Init.OrDefault()).OfType<CirCallStatic>().ToArray();
-        Require(reads.Length > 0 && reads.All(read => read.LocalMethodDefinitionSlot == recovery.LocalMethodDefinitionSlot),
+        Require(reads.Length > 0 && reads.All(read => read.LocalMethodDefinitionSlot == recovery.LocalMethodDefinitionSlot
+            && read.Args is [CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 0 }]),
             "native view source recovery lost the selected export");
         Require(exports.All(method => method.DefinitionKey.HasValue)
             && exports.Select(method => method.DefinitionKey.Value).Distinct().Count() == exports.Length,

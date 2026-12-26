@@ -256,12 +256,13 @@ static partial class ClrEventImplBinding
     static void RewriteForwarder(BirFunctionDeclaration method, string kind, BirClrEventForwarder forwarder, TypeNode delegateType,
         TypeNode.Fqn selectedOwner, OptionalField<string> key)
     {
-        if (method.Params.OrEmpty().FirstOrDefault() is { } parameter) parameter.Type = Copy(delegateType);
+        var parameter = method.Params.Value.Single();
+        parameter.Type = Copy(delegateType);
         var owner = forwarder.OwnerType.OrDefault()
             ?? throw new InvalidOperationException("bir2cir: delegated clrEvent forwarder is missing its delegate owner type");
         var receiver = forwarder.Recv.OrDefault()
             ?? throw new InvalidOperationException("bir2cir: delegated clrEvent forwarder is missing its delegate receiver");
-        var handler = new BirLocal { Name = "value", Sty = Copy(delegateType) };
+        var handler = new BirLocal { Binding = parameter.Binding, Sty = Copy(delegateType) };
         IBirExpression operation = kind == "add"
             ? new BirEventAdd { Type = Copy(owner), Event = forwarder.Name, Static = false,
                 EventDeclarationId = forwarder.TargetEventDeclarationId,
@@ -315,16 +316,19 @@ static partial class ClrEventImplBinding
         }
         void Accessor(BirFunctionDeclaration method, string name)
         {
-            method.Params.Value[0].Type = Copy(delegateType);
+            var parameter = method.Params.Value[0];
+            parameter.Type = Copy(delegateType);
             method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = Call(name,
-                new TypeNode.Tv("type", 0), new BirLocal { Name = "value", Sty = Copy(delegateType) }) } };
+                new TypeNode.Tv("type", 0), new BirLocal { Binding = parameter.Binding, Sty = Copy(delegateType) }) } };
             method.SpecialName = true;
             method.Overrides = default;
         }
         Accessor(add, "addHandler");
         Accessor(remove, "removeHandler");
         raise.Params = invokeParameters.Select((parameter, index) => new BirParameter { Name = "arg" + index, Type = Copy(parameter) }).ToArray();
-        var arguments = invokeParameters.Select((parameter, index) => (IBirExpression)new BirLocal { Name = "arg" + index, Sty = Copy(parameter) }).ToArray();
+        var arguments = raise.Params.Value.Select(parameter => (IBirExpression)new BirLocal {
+            Binding = parameter.Binding, Sty = Copy(parameter.Type.Value),
+        }).ToArray();
         var element = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var arrayType = new TypeNode.Array(element);
         raise.Body = new IBirStatement[] { new BirExpressionStatement { Expr = Call("invoke", arrayType,

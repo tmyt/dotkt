@@ -44,6 +44,21 @@ CIR_NODE_SHAPES = {kind: shape for shape in _definitions.values()
                    if isinstance(shape, dict)
                    and shape.get("x-dotkt-model", {}).get("domain") in {"cirExecutable", "cirDeclarations"}
                    and (kind := shape.get("properties", {}).get("k", {}).get("const")) is not None}
+BIR_BINDING_NODES = {shape["properties"]["k"]["const"] for shape in _definitions.values()
+                     if isinstance(shape, dict) and shape.get("x-dotkt-model", {}).get("domain") == "birCore"
+                     and "binding" in shape.get("required", ())} | {
+                         kind for kind, shape in CIR_NODE_SHAPES.items()
+                         if "binding" in shape["x-dotkt-model"].get("sourceRequired", ())
+                     }
+CIR_STORAGE_FIELDS = {kind: {field: descriptor["x-dotkt-storage-projection"]
+                             for field, descriptor in shape["properties"].items()
+                             if "x-dotkt-storage-projection" in descriptor}
+                      for kind, shape in CIR_NODE_SHAPES.items()}
+CIR_STORAGE_KINDS = set(_definitions["cirStorageKind"]["enum"])
+INLINE_CAPTURE_MODES = set(_definitions["birInlineCapture"]["properties"]["mode"]["enum"])
+
+def ordinal(value):
+    return type(value) is int and value >= 0
 
 TYPE_TAGS = {"fqn", "tv", "star", "projection", "fn", "nullable", "oblivious", "array", "byRef", "ptr", "fnPtr", "mod"}
 
@@ -189,7 +204,7 @@ STR_OK = {
                                                 # dll2klib-selected GetAwaiter/ConfigureAwait/awaiter member keys);
                                                 # bir2cir binds it to exact native calls, so it never reaches CIR.
     "k", "t", "a",                             # executable/type/physical metadata discriminators
-    "name",                                     # decl/local/var/field names AND fqn.name (the type identity string)
+    "name",                                     # declaration/display names and fqn.name (the type identity string)
     "localClassifierName",                      # BIR local class's source name (empty for an anonymous object).
     "scope",                                    # tv.scope enum
     "scopeId", "sourceScope",                    # Opaque debug-range identities, not value-type slots.
@@ -248,7 +263,8 @@ STR_OK = {
                                                 # enum. The complete descriptor is schema-validated; these are not Types.
     "fileClass", "fileClassFQN", "pkg",         # file-class / package identifiers
     "f",                                        # Source document path for declaration diagnostics and source-point spans.
-    "var",                                      # loop-variable name (for*)
+    "var",                                      # BIR loop/catch display name
+    "mode",                                     # BIR inline capture's body-binding role
     "label",                                    # goto/brIf/label CFG target (opaque string — §3)
     "smName", "closureName", "coName",          # synthetic method/class names (opaque §3)
     "inlineBir",                                 # #71/#75: the raw-BIR [KotlinInline] carrier — an OPAQUE base64 string
@@ -899,6 +915,12 @@ class V:
 
     def walk(self, f, o, path, is_type_decl=False, role=None, native_signature=False):
         if isinstance(o, dict):
+            if role == "parameter":
+                if f.endswith(".cir.json"):
+                    if "binding" in o:
+                        self.err(f, path + "/binding", "CIR parameters are selected by argument position, not a BIR binding")
+                elif not ordinal(o.get("binding")):
+                    self.err(f, path + "/binding", "BIR parameter requires a local binding ordinal")
             if f.endswith(".cir.json") and o.get("k") == "const":
                 self.physical_scalar(f, path + "/value", o.get("value"))
             if "encoding" in o and f.endswith(".bir.json"):
@@ -1065,6 +1087,7 @@ class V:
                                      f"{kind} {key} must be a structured Type node")
             if isinstance(o.get("k"), str):
                 k = o["k"]
+                physical = f.endswith(".cir.json")
                 if k == "lateinitIsInitialized" and f.endswith(".cir.json"):
                     self.err(f, path, "lateinitIsInitialized must be physically lowered before CIR")
                 self.kinds_seen.add(k)
@@ -1076,6 +1099,32 @@ class V:
                 for required in REQUIRED_NODE_FIELDS.get(k, ()):
                     if required not in o:
                         self.err(f, path, f"{k} is missing required field {required!r}")
+                if not physical and k in BIR_BINDING_NODES:
+                    if not ordinal(o.get("binding")):
+                        self.err(f, path + "/binding", f"{k} requires a local binding ordinal")
+                    if k in ("local", "setLocal") and "name" in o:
+                        self.err(f, path + "/name", f"{k} carries only the selected binding, not a name")
+                if physical and (storage := CIR_STORAGE_FIELDS.get(k)):
+                    for field, projection in storage.items():
+                        value = o.get(field)
+                        if projection == "Operand":
+                            if (not isinstance(value, dict) or set(value) != {"kind", "index"}
+                                or not isinstance(value.get("kind"), str) or value["kind"] not in CIR_STORAGE_KINDS
+                                or not ordinal(value.get("index"))):
+                                self.err(f, path + "/" + field, f"{k} requires a selected argument/local operand")
+                        elif not ordinal(value):
+                            self.err(f, path + "/" + field, f"{k} requires a physical local slot")
+                    if {"name", "var", "binding"} & o.keys():
+                        self.err(f, path, f"{k} cannot carry a BIR local name or binding in CIR")
+                if k == "try" and isinstance(o.get("catches"), list):
+                    for i, catch in enumerate(o["catches"]):
+                        if not isinstance(catch, dict):
+                            continue
+                        if physical and ("var" in catch or "binding" in catch
+                                         or "slot" in catch and not ordinal(catch["slot"])):
+                            self.err(f, path + f"/catches[{i}]", "CIR catch storage is an optional physical slot")
+                        if not physical and ("binding" in catch or isinstance(catch.get("var"), str)) and not ordinal(catch.get("binding")):
+                            self.err(f, path + f"/catches[{i}]/binding", "BIR catch requires a local binding ordinal for its variable")
                 if k == "valueBlock":
                     if "stmts" in o:
                         if not isinstance(o["stmts"], list):
@@ -1126,6 +1175,12 @@ class V:
                             if not isinstance(capture, dict) or not is_bir_expression(capture.get("value")):
                                 self.err(f, path + f"/captures[{i}]/value",
                                          "inlineLambda capture requires a value expression")
+                                continue
+                            mode = capture.get("mode")
+                            valid_binding = "binding" not in capture if mode == "dispatch" else ordinal(capture.get("binding"))
+                            if not isinstance(mode, str) or mode not in INLINE_CAPTURE_MODES or not valid_binding or "outer" in capture:
+                                self.err(f, path + f"/captures[{i}]",
+                                         "inlineLambda capture requires a free/binding key or the dispatch receiver role")
                 if k == "newSuspendLambda":
                     # The physical SM parameter descriptors and the semantic Kotlin function type deliberately use
                     # different shapes: node.params is receiver-first (create arguments/field names), while
@@ -1157,7 +1212,7 @@ class V:
                     if not isinstance(captures, list):
                         self.err(f, path, "newSuspendLambda.captures must be an array")
                     else:
-                        capture_names = []
+                        capture_bindings = []
                         outer_count = 0
                         for i, capture in enumerate(captures):
                             if not isinstance(capture, dict):
@@ -1166,8 +1221,6 @@ class V:
                             name = capture.get("name")
                             if not isinstance(name, str) or not name:
                                 self.err(f, path + f"/captures[{i}]", "suspend-lambda capture must carry a non-empty name")
-                            else:
-                                capture_names.append(name)
                             capture_type = capture.get("type")
                             if not isinstance(capture_type, dict) or not isinstance(capture_type.get("t"), str):
                                 self.err(f, path + f"/captures[{i}]", "suspend-lambda capture must carry a structured type")
@@ -1176,13 +1229,17 @@ class V:
                                     self.err(f, path + f"/captures[{i}]/outer", "a suspend-lambda outer marker must be true")
                                 else:
                                     outer_count += 1
-                        if len(capture_names) != len(set(capture_names)):
-                            self.err(f, path, "newSuspendLambda capture names must be unique")
+                                if "binding" in capture:
+                                    self.err(f, path + f"/captures[{i}]/binding", "dispatch capture uses the dedicated receiver")
+                            elif not ordinal(capture.get("binding")):
+                                self.err(f, path + f"/captures[{i}]/binding", "suspend capture requires an owned local binding")
+                            else:
+                                capture_bindings.append(capture["binding"])
                         if isinstance(ps, list):
-                            param_names = {p.get("name") for p in ps if isinstance(p, dict)}
-                            overlap = sorted(set(capture_names) & param_names)
-                            if overlap:
-                                self.err(f, path, "newSuspendLambda captures and params must have disjoint storage names")
+                            bindings = capture_bindings + [p["binding"] for p in ps
+                                if isinstance(p, dict) and ordinal(p.get("binding"))]
+                            if len(bindings) != len(capture_bindings) + len(ps) or len(bindings) != len(set(bindings)):
+                                self.err(f, path, "newSuspendLambda captures and params require distinct bindings")
                         if outer_count > 1:
                             self.err(f, path, "newSuspendLambda may carry at most one outer:true capture")
                         cap_values = o.get("capValues")
@@ -1560,7 +1617,14 @@ class V:
                 elif is_type_decl and o.get("kind") == "delegate" and key in ("params", "ret"):
                     # The delegate TypeDef carries its Invoke MethodDef signature here.
                     child_role = "parameter" if key == "params" else "signature"
-                elif role in ("declaration", "constructor") and key == "params":
+                elif key == "decl" and o.get("k") == "localFun":
+                    child_role = "declaration"
+                elif key == "inheritedClassMethods" and is_type_decl:
+                    child_role = "inherited-method"
+                elif key == "synthClass" and o.get("k") in ("newClosure", "newSam"):
+                    child_role = "closure"
+                elif key == "params" and (role in ("declaration", "constructor", "inherited-method", "closure")
+                                          or o.get("k") in ("inlineLambda", "newSuspendLambda")):
                     child_role = "parameter"
                 elif role == "constructor" and key == "delegationSig":
                     child_role = "signature"

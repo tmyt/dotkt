@@ -9,8 +9,6 @@ static partial class ForInLowering
 {
     const string IntRangeFqn = "kotlin.ranges.IntRange";
     internal const string IntProgressionFqn = "kotlin.ranges.IntProgression";
-    static int _tmp;
-
     internal const string RangesFacade = "kotlin.ranges._RangesKt";
 
     public static BirFileDeclaration Apply(BirFileDeclaration root, bool stdlibBuild, RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlibRanges,
@@ -19,7 +17,7 @@ static partial class ForInLowering
         Walk(root);
         return root;
 
-        // Preorder preserves outer-before-inner allocation.
+        // Rewrite the outer loop before visiting any nested loop it carries.
         BirGraphValue Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return node;
@@ -55,7 +53,7 @@ static partial class ForInLowering
             new BirWhile {
                 Label = loop.Label, Cond = loop.HasNext,
                 Body = new IBirStatement[] {
-                    new BirVariable { Name = loop.Var, Type = loop.Elem, Init = loop.Next },
+                    new BirVariable { Name = loop.Var, Binding = loop.Binding, Type = loop.Elem, Init = loop.Next },
                 }.Concat(loop.Body.OrEmpty()).ToArray(),
             },
         },
@@ -71,17 +69,15 @@ static partial class ForInLowering
             // The selected stdlib `downTo` decides the loop shape; a same-named extension is an ordinary call.
             || source.DeclarationId.OrDefault() is not { } selected || !selectsStdlibRanges(selected, RangesFacade, "downTo", 2, true))
             return null;
-        var id = System.Threading.Interlocked.Increment(ref _tmp);
-        var from = "$downTo$" + id + "$from";
-        var to = "$downTo$" + id + "$to";
+        var from = new BirVariable { Type = sig[0], Init = OptionalField<IBirExpression>.Of(args[0]) };
+        var to = new BirVariable { Type = sig[1], Init = OptionalField<IBirExpression>.Of(args[1]) };
         return new BirBlock { Body = new IBirStatement[] {
-            new BirVariable { Name = from, Type = OptionalField<TypeNode>.Of(sig[0]), Init = OptionalField<IBirExpression>.Of(args[0]) },
-            new BirVariable { Name = to, Type = OptionalField<TypeNode>.Of(sig[1]), Init = OptionalField<IBirExpression>.Of(args[1]) },
+            from, to,
             new BirFor {
                 Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
-                Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null,
-                From = OptionalField<IBirExpression>.Of(new BirLocal { Name = from }),
-                To = OptionalField<IBirExpression>.Of(new BirLocal { Name = to }),
+                Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null, Binding = loop.Binding,
+                From = OptionalField<IBirExpression>.Of(new BirLocal { Binding = from.Binding }),
+                To = OptionalField<IBirExpression>.Of(new BirLocal { Binding = to.Binding }),
                 Cmp = ">=", Step = -1, Body = loop.Body.IsPresent ? loop.Body : OptionalField<IBirStatement[]>.Null,
             },
         } };
@@ -89,7 +85,7 @@ static partial class ForInLowering
 
     static BirForRange BuildForRange(BirForIn loop, OptionalField<IBirExpression> receiver, TypeNode.Fqn selectedRange) => new() {
         Label = loop.Label.IsPresent ? loop.Label : OptionalField<string>.Null,
-        Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null,
+        Var = loop.Var.IsPresent ? loop.Var : OptionalField<string>.Null, Binding = loop.Binding,
         Range = receiver,
         RangeType = selectedRange,
         Body = loop.Body.IsPresent ? loop.Body : OptionalField<IBirStatement[]>.Null,

@@ -61,10 +61,10 @@ static partial class CapturedGenericInvocation
         if (result is TypeNode.ByRef || ByRefLike(result, refs)) return null;
         var prefix = new List<IBirStatement>();
         BirLocal Bind(TypeNode storage, IBirExpression init, List<IBirStatement> into = null) {
-            var id = CallEvalLowering.FreshBindingId();
-            (into ?? prefix).Add(new BirVariable { Name = id, Type = storage, Init = OptionalField<IBirExpression>.Of(
-                storage is TypeNode.ByRef && init is not BirByRefOf ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(init) } : init) });
-            return new BirLocal { Name = id, Sty = storage };
+            var operand = new BirVariable { Type = storage, Init = OptionalField<IBirExpression>.Of(
+                storage is TypeNode.ByRef && init is not BirByRefOf ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(init) } : init) };
+            (into ?? prefix).Add(operand);
+            return new BirLocal { Binding = operand.Binding, Sty = storage };
         }
         // Keep this exact selected occurrence, including its declaration and
         // source facts. Only the operands' evaluation sites move.
@@ -120,11 +120,13 @@ static partial class CapturedGenericInvocation
     // catch/finally behavior does not depend on the capture boundary.
     sealed class ResultReturn(TypeNode result)
     {
-        readonly string ordinary = CallEvalLowering.FreshBindingId();
+        readonly BirVariable ordinary = Variable(result, new BirDefaultValue { Type = result });
         readonly List<IBirStatement> transfers = [];
-        static BirVariable Variable(string name, TypeNode type, IBirExpression init) =>
-            new() { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(init) };
-        static BirSetLocal Set(string name, IBirExpression value) => new() { Name = name, Value = OptionalField<IBirExpression>.Of(value) };
+        static BirVariable Variable(TypeNode type, IBirExpression init) =>
+            new() { Type = type, Init = OptionalField<IBirExpression>.Of(init) };
+        static BirSetLocal Set(BirVariable variable, IBirExpression value) => new() {
+            Binding = variable.Binding, Value = OptionalField<IBirExpression>.Of(value),
+        };
         internal static ResultReturn Extract(BirGraphSlot[] parts, TypeNode caller, TypeNode result, List<IBirStatement> prefix)
         {
             ResultReturn plan = null;
@@ -134,14 +136,14 @@ static partial class CapturedGenericInvocation
                 plan ??= new(result);
                 var value = node switch { BirReturn r => r.Value, BirReturnExpression e => e.Value, _ => default };
                 var pre = new List<IBirStatement>();
-                var saved = CallEvalLowering.FreshBindingId();
+                BirVariable saved = null;
                 if (value.HasValue && !IsVoid(caller))
-                    prefix.Insert(0, Variable(saved, caller, new BirDefaultValue { Type = caller }));
+                    prefix.Insert(0, saved = Variable(caller, new BirDefaultValue { Type = caller }));
                 if (value.HasValue)
                     pre.Add(IsVoid(caller) ? new BirExpressionStatement { Expr = value } : Set(saved, value.Value));
                 plan.transfers.Add(node switch {
                     BirReturn or BirReturnExpression => new BirReturn { Value = !value.HasValue || IsVoid(caller) ? default :
-                        OptionalField<IBirExpression>.Of(new BirLocal { Name = saved }) },
+                        OptionalField<IBirExpression>.Of(new BirLocal { Binding = saved.Binding }) },
                     BirBranchIf branch => new BirGoto { Id = branch.Id },
                     _ => (IBirStatement)node,
                 });
@@ -159,7 +161,7 @@ static partial class CapturedGenericInvocation
                 }
             }
             if (plan == null) return null;
-            if (!IsVoid(result)) prefix.Insert(0, Variable(plan.ordinary, result, new BirDefaultValue { Type = result }));
+            if (!IsVoid(result)) prefix.Insert(0, plan.ordinary);
             return plan;
         }
         internal IBirStatement[] FallThrough(IBirExpression value) =>
@@ -168,18 +170,18 @@ static partial class CapturedGenericInvocation
         internal BirValueBlock Replay(BirValueBlock block)
         {
             var tail = block.Stmts.Value.ToList();
-            var pending = CallEvalLowering.FreshBindingId();
-            tail.Add(Variable(pending, Int, block.Result.Value));
+            var pending = Variable(Int, block.Result.Value);
+            tail.Add(pending);
             tail.Add(new BirIf { Branches = transfers.Select((t,i) => new BirBranch {
-                Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Name = pending }, Rhs = Number(i+1) },
+                Cond = new BirBinaryOperation { Op = "==", Lhs = new BirLocal { Binding = pending.Binding }, Rhs = Number(i+1) },
                 Body = new[] { t },
             }).ToArray() });
             return block with { Type = result, Stmts = tail.ToArray(), Result = OptionalField<IBirExpression>.Of(IsVoid(result) ?
-                new BirConstant { Type = result, Value = new BirLiteral.NullLiteral() } : new BirLocal { Name = ordinary, Sty = result }) };
+                new BirConstant { Type = result, Value = new BirLiteral.NullLiteral() } : new BirLocal { Binding = ordinary.Binding, Sty = result }) };
         }
     }
 
-    static BirGraphValue BindLocalResultConsumer(Invocation site, HashSet<string> exactLocals, TypeNode exact,
+    static BirGraphValue BindLocalResultConsumer(Invocation site, HashSet<BirLocalBinding> exactLocals, TypeNode exact,
         (TypeNode.Fqn Owner, TypeNode[] Parameters, TypeNode Return) consumer, ReferenceMetadataIndex refs)
     {
         if (site.Arguments.OrDefault() is not { } values || site.TypeArguments.OrDefault() is not { Length: > 0 } authored)
@@ -190,8 +192,8 @@ static partial class CapturedGenericInvocation
         bool IsResult(int i) => exact is TypeNode.ByRef ?
             formals[i] is TypeNode.ByRef && values[i] is BirByRefLoad read &&
                 read.Elem.Value == ((TypeNode.ByRef)exact).Of &&
-                read.Ptr.Value is BirLocal ptr && exactLocals.Contains(ptr.Name.OrDefault()) :
-            values[i] is BirLocal local && exactLocals.Contains(local.Name.OrDefault());
+                read.Ptr.Value is BirLocal ptr && exactLocals.Contains(ptr.Binding.OrDefault()) :
+            values[i] is BirLocal local && exactLocals.Contains(local.Binding.OrDefault());
         var origins = Enumerable.Range(0, values.Length).Where(IsResult).ToArray();
         if (origins.Length == 0 || !origins.All(i => BindResult(
                 SupertypeGraph.SubstOwnerTvs(formals[i], owner.Args ?? []), exact, args, refs))) return site.Node;

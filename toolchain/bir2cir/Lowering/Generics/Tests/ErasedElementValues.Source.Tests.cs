@@ -13,44 +13,47 @@ static partial class ErasedElementValues
         BirCallStatic Read() => new() { Target = BirStaticTarget.Kotlin("scalar", owner: new TypeNode.Fqn("Source")),
         Method = "scalar",
             Ret = ObjectType, DynRet = variable, Sty = variable, Args = Array.Empty<IBirExpression>() };
-        BirLocal Local(string name) => new() { Name = name, Sty = variable };
+        BirLocal Local(OptionalField<BirLocalBinding> binding) => new() { Binding = binding, Sty = variable };
         var read = Read();
         var value = new BirVariable { Name = "value", Type = variable, Init = read };
-        var alias = new BirVariable { Name = "alias", Type = variable, Init = Local("value") };
+        var alias = new BirVariable { Name = "alias", Type = variable, Init = Local(value.Binding) };
         var conditional = new BirConditional { Type = variable,
             Cond = OptionalField<IBirExpression>.Of(new BirConstant { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(true) }),
-            Then = Local("alias"), Else = Local("value") };
-        var block = new BirValueBlock { Type = variable, Stmts = new IBirStatement[] {
-            new BirVariable { Name = "inner", Type = variable, Init = Local("alias") },
-        }, Result = Local("inner") };
-        var cast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Local("alias"), Sty = variable };
+            Then = Local(alias.Binding), Else = Local(value.Binding) };
+        var inner = new BirVariable { Name = "inner", Type = variable, Init = Local(alias.Binding) };
+        var block = new BirValueBlock { Type = variable, Stmts = new IBirStatement[] { inner }, Result = Local(inner.Binding) };
+        var cast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Local(alias.Binding), Sty = variable };
         var declaration = SourceTypeVector.Create(Array.Empty<TypeNode>());
         var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Contract"), "selected"), Method = "use",
-            RecvType = variable, Recv = Local("value"), Ret = ObjectType, Args = Array.Empty<IBirExpression>(),
+            RecvType = variable, Recv = Local(value.Binding), Ret = ObjectType, Args = Array.Empty<IBirExpression>(),
             Sig = Array.Empty<TypeNode>(), TypeArgs = Array.Empty<TypeNode>(), SuspendCall = false,
             NullableWitnessCount = 0, MemberVisibility = "protected", _foreignDeclarationSignature = declaration,
         };
         var closure = new BirNewClosure { ClosureType = new TypeNode.Fqn("Closure"), Method = "invoke",
-            Captures = new IBirExpression[] { Local("value") },
+            Captures = new IBirExpression[] { Local(value.Binding) },
             FuncType = new TypeNode.Fn(false, ObjectType, Array.Empty<TypeNode>()),
             SynthClass = new BirClosureDefinition { Name = "Closure", Params = Array.Empty<BirLambdaParameter>(), Ret = ObjectType,
-                Body = new IBirStatement[] { new BirReturn { Value = Local("value") } } },
+                Body = new IBirStatement[] { new BirReturn { Value = Local(value.Binding) } } },
         };
         var addressed = new BirVariable { Name = "addressed", Type = variable, Init = Read() };
+        var incoming = new BirParameter { Name = "incoming", Type = ObjectType, KotlinType = variable };
+        var borrowedPointer = new BirParameter { Name = "borrowedPointer", Type = new TypeNode.ByRef(ObjectType), KotlinType = variable };
+        var nativeParameter = new BirParameter { Name = "nativePointer", Type = new TypeNode.ByRef(variable) };
+        var callback = new BirParameter { Name = "callback", Type = new TypeNode.Fn(false, ObjectType, Array.Empty<TypeNode>()) };
         var native = new BirCallStatic { Method = "native", Sig = new TypeNode[] { new TypeNode.ByRef(variable), new TypeNode.ByRef(variable) },
-            Args = new IBirExpression[] { new BirByRefOf { Inner = Local("incoming") }, new BirByRefOf { Inner = Local("addressed") } },
+            Args = new IBirExpression[] { new BirByRefOf { Inner = Local(incoming.Binding) }, new BirByRefOf { Inner = Local(addressed.Binding) } },
         };
         var borrowedCast = new BirCast { Type = variable, ReifiedTypeOperand = false, E = Read() };
         var borrowed = new BirVariable { Name = "borrowed", Type = ObjectType, Init = borrowedCast };
         var borrow = new BirCallStatic { Method = "borrow", Sig = new TypeNode[] { new TypeNode.ByRef(ObjectType) },
-            Args = new IBirExpression[] { new BirByRefOf { Inner = Local("borrowed") } } };
-        var pointer = new BirLocal { Name = "borrowedPointer", Sty = new TypeNode.ByRef(ObjectType) };
+            Args = new IBirExpression[] { new BirByRefOf { Inner = Local(borrowed.Binding) } } };
+        var pointer = new BirLocal { Binding = borrowedPointer.Binding, Sty = borrowedPointer.Type };
         var load = new BirByRefLoad { Ptr = pointer, Elem = ObjectType };
         var loaded = new BirVariable { Name = "loaded", Type = variable, Init = load };
-        var nativePointer = new BirLocal { Name = "nativePointer", Sty = new TypeNode.ByRef(variable) };
+        var nativePointer = new BirLocal { Binding = nativeParameter.Binding, Sty = nativeParameter.Type };
         var nativeLoad = new BirByRefLoad { Ptr = nativePointer, Elem = variable };
         var invocation = new BirDelegateInvoke { FuncType = new TypeNode.Fn(false, ObjectType, Array.Empty<TypeNode>()),
-            Recv = new BirLocal { Name = "callback" }, Args = Array.Empty<IBirExpression>() };
+            Recv = new BirLocal { Binding = callback.Binding }, Args = Array.Empty<IBirExpression>() };
         var restored = new BirCast { Type = variable, _exactBridgeCast = true,
             FunctionValueRestoration = true, E = invocation };
         var callbackValue = new BirVariable { Name = "callbackValue", Type = variable, Init = restored };
@@ -58,11 +61,9 @@ static partial class ErasedElementValues
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] {
                 new TypeNode.Fqn("Contract"), new TypeNode.Fqn("Bound"),
             } } },
-            Params = new[] { new BirParameter { Name = "incoming", Type = ObjectType, KotlinType = variable },
-                new BirParameter { Name = "borrowedPointer", Type = new TypeNode.ByRef(ObjectType), KotlinType = variable },
-                new BirParameter { Name = "nativePointer", Type = new TypeNode.ByRef(variable) } },
+            Params = new[] { incoming, borrowedPointer, nativeParameter, callback },
             Body = new IBirStatement[] {
-                value, alias, new BirSetLocal { Name = "alias", Value = Local("value") }, addressed,
+                value, alias, new BirSetLocal { Binding = alias.Binding, Value = Local(value.Binding) }, addressed,
                 new BirExpressionStatement { Expr = native }, new BirExpressionStatement { Expr = conditional },
                 new BirExpressionStatement { Expr = block }, new BirExpressionStatement { Expr = cast },
                 borrowed, new BirExpressionStatement { Expr = borrow }, loaded, new BirExpressionStatement { Expr = nativeLoad }, callbackValue,
@@ -80,11 +81,13 @@ static partial class ErasedElementValues
         ApplyScalarCalls(root, refs, _ => false, null, call => projection.Result(call, refs));
         if (!ReferenceEquals(root.Methods.Value[0], method) || !ReferenceEquals(method.Params.Value, parameters)
             || method.Body.Value.Length != 16
-            || method.Body.Value[0] is not BirVariable { Type.Value: TypeNode.Tv, Name.Value: "$nativeArgument$0",
-                Init.Value: BirLocal { Name.Value: "incoming", Sty.Value: TypeNode.Fqn { Name: "object" } } }
-            || native.Args.Value[0] is not BirByRefOf { Inner.Value: BirLocal {
-                Name.Value: "$nativeArgument$0", Sty.Value: TypeNode.Tv } }
-            || native.Args.Value[1] is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "addressed", Sty.Value: TypeNode.Tv } }
+            || method.Body.Value[0] is not BirVariable { Type.Value: TypeNode.Tv,
+                Init.Value: BirLocal { Sty.Value: TypeNode.Fqn { Name: "object" } } savedArgument } nativeSlot
+            || savedArgument.Binding.Value != incoming.Binding.Value
+            || native.Args.Value[0] is not BirByRefOf { Inner.Value: BirLocal { Sty.Value: TypeNode.Tv } nativeArgument }
+            || nativeArgument.Binding.Value != nativeSlot.Binding.Value
+            || native.Args.Value[1] is not BirByRefOf { Inner.Value: BirLocal { Sty.Value: TypeNode.Tv } addressedUse }
+            || addressedUse.Binding.Value != addressed.Binding.Value
             || value.Type.Value != ObjectType || alias.Type.Value != ObjectType || addressed.Type.Value != variable
             || read.Ret.Value != ObjectType || read.DynRet.Value != ObjectType || read.Sty.Value != ObjectType
             || conditional.Type.Value != ObjectType || block.Type.Value != ObjectType

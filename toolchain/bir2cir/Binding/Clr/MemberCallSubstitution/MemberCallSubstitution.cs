@@ -245,7 +245,7 @@ static partial class MemberCallSubstitution
         var variable = new TypeNode.Tv("method", 1);
         var sequence = new TypeNode.Fqn("kotlin.sequences.Sequence", [variable]);
         var sequenceCall = CollectionCall(new SourceCall(new BirCallInstance {
-            Target = BirInstanceTarget.Kotlin(sequence, "sequence-iterator"), Method = "other", Recv = new BirLocal { Name = "sequence", Sty = sequence },
+            Target = BirInstanceTarget.Kotlin(sequence, "sequence-iterator"), Method = "other", Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = sequence },
             Args = Array.Empty<IBirExpression>(),
         }), sequence, refs, new CollectionHelperBinding.CollectionSourceContext(id =>
             id == "sequence-iterator" ? new(sequence.Name, "iterator", 0, false) : null), CollectionCallKind.Default);
@@ -267,7 +267,7 @@ static partial class MemberCallSubstitution
             "System.Collections.Generic.IReadOnlySet`1", CollectionOperationPhase.Physical);
         SourceHelperCall Render(CollectionOperationPlan plan, string member, int count = 0) =>
             CollectionHelperBinding.DescribeCollectionOperation(plan, new BirCallInstance {
-                Method = member, Recv = new BirLocal { Name = "source" },
+                Method = member, Recv = new BirLocal { Binding = new BirLocalBinding() },
                 Args = Enumerable.Range(0, count).Select(index => (IBirExpression)new BirConstant {
                     Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(index),
                 }).ToArray(),
@@ -374,7 +374,7 @@ static partial class MemberCallSubstitution
         var bounded = new CollectionHelperBinding.CollectionSourceContext();
         bounded.Constraints["method:0"] = new() { new TypeNode.Tv("method", 2) };
         bounded.Constraints["method:2"] = new() { mapOwner };
-        var boundedOwner = CollectionMapBound(bounded.Receiver(new BirLocal { Name = "source", Sty = new TypeNode.Tv("method", 0) }), bounded.Constraints);
+        var boundedOwner = CollectionMapBound(bounded.Receiver(new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("method", 0) }), bounded.Constraints);
         var boundedMapPreference = (BirCallStatic)StaticMapPreferenceValue(boundedOwner, refs, CollectionOperationPhase.Source);
         if (mapPreference.Method.Value != "clrMapViewPreference"
             || ((BirClassReference)mapPreference.Args.Value[0]).Type.Value != variable || Integer(mapPreference.Args.Value[3]) != 1

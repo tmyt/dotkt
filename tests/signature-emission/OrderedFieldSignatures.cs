@@ -65,7 +65,7 @@ internal static class OrderedFieldSignatures
                     ["declaringType"] = Nominal(Owner), ["name"] = field, ["genericArity"] = 0, ["returnType"] = signature } };
             var write = read.DeepClone();
             write["k"] = "staticFieldSet";
-            write["value"] = new JsonObject { ["k"] = "local", ["name"] = "value" };
+            write["value"] = new JsonObject { ["k"] = "local", ["operand"] = new JsonObject { ["kind"] = "argument", ["index"] = 0 } };
             calls.Add(Method("WriteField" + i, Nominal("void"),
                 new JsonArray(new JsonObject { ["name"] = "value", ["type"] = valueType.DeepClone() }),
                 new JsonObject { ["k"] = "exprStmt", ["expr"] = write }));

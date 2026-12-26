@@ -205,7 +205,7 @@ static partial class FBoundStarProjectionErasure
         BirThis value => value.Outer.OrDefault(), BirVariable value => value.Outer.OrDefault(),
         BirFieldDeclaration value => value.Outer.OrDefault(), BirParameter value => value.Outer.OrDefault(),
         BirLambdaParameter value => value.Outer.OrDefault(), BirCaptureDescriptor value => value.Outer.OrDefault(),
-        BirInlineCapture value => value.Outer.OrDefault(), _ => false,
+        BirInlineCapture value => value.Mode.OrDefault() == "dispatch", _ => false,
     };
 
     static TypeSlotFacts SourceTypeSlotFacts(BirGraphValue node, CarrierProjectionContext context,

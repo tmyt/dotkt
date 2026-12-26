@@ -11,7 +11,6 @@ sealed partial class AliasConstructorDelegationExpansion
     readonly ValueTypeOracle isValue;
     readonly Dictionary<(string Owner, int Index), BirConstructorAdapterPayload> memo = new();
     readonly HashSet<BirNew> terminalConstructions = new(ReferenceEqualityComparer.Instance);
-    static int localCounter;
 
     AliasConstructorDelegationExpansion(IReadOnlyDictionary<string, BirClassDefinition> aliases,
         ReferenceMetadataIndex references, ValueTypeOracle isValue = null)
@@ -151,9 +150,8 @@ sealed partial class AliasConstructorDelegationExpansion
         var adapter = SelectAdapter(type, construction.ConstructorDeclarationId.OrDefault(), ownerArguments);
         if (adapter == null || SameSignature(signature, adapter.TerminalSignature.Value) && IsIdentity(adapter)) return null;
         var host = new BirConstructor();
-        var replacements = MaterializeArguments(host, construction.Args.Value, adapter);
-        var materialized = Materialize(adapter, replacements);
-        FreshenLocals(materialized, construction, host);
+        var arguments = MaterializeArguments(host, construction.Args.Value, adapter);
+        var materialized = ConstructorAdapterLocals.Materialize(adapter, arguments);
         var terminal = construction with { Args = materialized.Arguments.Value,
             ArgTypes = adapter.TerminalSignature.Value.ToArray() };
         // Adapter signatures come from the selected terminal source declaration.
@@ -186,14 +184,13 @@ sealed partial class AliasConstructorDelegationExpansion
             // The adapter moves argument readers into its prefix. Consume their plan
             // while they still belong to the source delegation, before that move.
             TypedCallEvalLowering.LowerDelegation(constructor, isValue);
-            // Complete nested arguments before reserving names for the outer call.
+            // Complete nested arguments before pinning the outer operands.
             foreach (var statement in constructor.PreStmts.OrEmpty())
                 RewriteConstructions((BirGraphValue)statement);
             for (var index = 0; index < constructor.BaseArgs.Value.Length; index++)
                 constructor.BaseArgs.Value[index] = (IBirExpression)RewriteConstructions((BirGraphValue)constructor.BaseArgs.Value[index]);
-            var replacements = MaterializeArguments(constructor, constructor.BaseArgs.Value, adapter);
-            var materialized = Materialize(adapter, replacements);
-            FreshenLocals(materialized, constructor);
+            var arguments = MaterializeArguments(constructor, constructor.BaseArgs.Value, adapter);
+            var materialized = ConstructorAdapterLocals.Materialize(adapter, arguments);
             constructor.PreStmts = constructor.PreStmts.OrEmpty().Concat(materialized.Statements.Value).ToArray();
             constructor.BaseArgs = materialized.Arguments.Value;
             constructor.DelegationSig = adapter.TerminalSignature.Value.ToArray();
@@ -229,8 +226,8 @@ sealed partial class AliasConstructorDelegationExpansion
         }
         else
             result = new BirConstructorAdapterPayload {
-                Parameters = parameters.Names, Signature = parameters.Types, Statements = Array.Empty<IBirStatement>(),
-                Arguments = parameters.Names.Select((name, slot) => (IBirExpression)new BirLocal { Name = name, Sty = parameters.Types[slot] }).ToArray(),
+                Parameters = parameters.Bindings, Signature = parameters.Types, Statements = Array.Empty<IBirStatement>(),
+                Arguments = parameters.Bindings.Select((binding, slot) => (IBirExpression)new BirLocal { Binding = binding, Sty = parameters.Types[slot] }).ToArray(),
                 TerminalSignature = parameters.Types,
                 TerminalCollectionCopy = IsCollectionCopy(parameters.Types) ? OptionalField<bool>.Of(true) : default,
             };
@@ -239,22 +236,16 @@ sealed partial class AliasConstructorDelegationExpansion
         return result;
     }
 
-    static BirConstructorAdapterPayload Compose((string[] Names, TypeNode[] Types) parameters,
+    static BirConstructorAdapterPayload Compose((BirLocalBinding[] Bindings, TypeNode[] Types) parameters,
         IBirStatement[] prefix, IBirExpression[] arguments, BirConstructorAdapterPayload tail)
     {
         if (arguments.Length != tail.Parameters.Value.Length) throw new InvalidOperationException("Alias constructor argument count differs from its declaration");
         var statements = prefix.Select(value => (IBirStatement)((BirGraphValue)value).DeepClone()).ToList();
-        var replacements = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-        for (var index = 0; index < arguments.Length; index++)
-        {
-            var local = FreshLocal();
-            statements.Add(new BirVariable { Name = local, Type = tail.Signature.Value[index],
-                Init = OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)arguments[index]).DeepClone()) });
-            replacements[tail.Parameters.Value[index]] = new BirLocal { Name = local, Sty = tail.Signature.Value[index] };
-        }
-        var materialized = Materialize(tail, replacements);
+        var operands = arguments.Select(value => (IBirExpression)((BirGraphValue)value).DeepClone()).ToArray();
+        ExecutableLocalBindings.Freshen(statements.Cast<BirGraphValue>().Concat(operands.Cast<BirGraphValue>()).ToArray());
+        var materialized = ConstructorAdapterLocals.Materialize(tail, PinArguments(statements, operands, tail.Signature.Value));
         statements.AddRange(materialized.Statements.Value);
-        return new BirConstructorAdapterPayload { Parameters = parameters.Names, Signature = parameters.Types,
+        return new BirConstructorAdapterPayload { Parameters = parameters.Bindings, Signature = parameters.Types,
             Statements = statements.ToArray(), Arguments = materialized.Arguments.Value, TerminalSignature = tail.TerminalSignature,
             TerminalCollectionCopy = tail.TerminalCollectionCopy };
     }
@@ -269,23 +260,25 @@ sealed partial class AliasConstructorDelegationExpansion
         return matches[0].index;
     }
 
-    static Dictionary<string, IBirExpression> MaterializeArguments(BirConstructor host, IBirExpression[] arguments, BirConstructorAdapterPayload adapter)
+    static BirLocal[] MaterializeArguments(BirConstructor host, IBirExpression[] arguments, BirConstructorAdapterPayload adapter)
     {
         if (arguments.Length != adapter.Parameters.Value.Length) throw new InvalidOperationException("Alias constructor argument arity differs from its adapter");
-        var used = new HashSet<string>(StringComparer.Ordinal);
-        CollectNames(host, used);
-        foreach (var value in arguments) CollectNames((BirGraphValue)value, used);
-        CollectNames(adapter, used);
         var statements = host.PreStmts.OrEmpty().ToList();
-        var replacements = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
+        var supplied = PinArguments(statements, arguments, adapter.Signature.Value);
+        host.PreStmts = statements.ToArray();
+        return supplied;
+    }
+
+    static BirLocal[] PinArguments(List<IBirStatement> statements, IBirExpression[] arguments, TypeNode[] signature)
+    {
+        var supplied = new BirLocal[arguments.Length];
         for (var index = 0; index < arguments.Length; index++)
         {
-            var name = FreshName(FreshLocal(), used);
-            statements.Add(new BirVariable { Name = name, Type = adapter.Signature.Value[index], Init = OptionalField<IBirExpression>.Of(arguments[index]) });
-            replacements[adapter.Parameters.Value[index]] = new BirLocal { Name = name, Sty = adapter.Signature.Value[index] };
+            var pinned = new BirVariable { Type = signature[index], Init = OptionalField<IBirExpression>.Of(arguments[index]) };
+            statements.Add(pinned);
+            supplied[index] = new BirLocal { Binding = pinned.Binding, Sty = pinned.Type };
         }
-        host.PreStmts = statements.ToArray();
-        return replacements;
+        return supplied;
     }
 
     internal static BirConstructorAdapterPayload Specialize(BirConstructorAdapterPayload adapter, TypeNode[] ownerArguments)
@@ -295,35 +288,11 @@ sealed partial class AliasConstructorDelegationExpansion
             node.RewriteTypeFields(type => SupertypeGraph.SubstOwnerTvs(type, ownerArguments)));
     }
 
-    static BirConstructorAdapterPayload Materialize(BirConstructorAdapterPayload adapter, IReadOnlyDictionary<string, IBirExpression> replacements)
-        => (BirConstructorAdapterPayload)ConstructorAdapterLocals.Substitute(adapter, replacements);
-    static void FreshenLocals(BirConstructorAdapterPayload adapter, params BirGraphValue[] consumers)
-    {
-        var used = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var consumer in consumers) CollectNames(consumer, used);
-        ConstructorAdapterLocals.Freshen(adapter, name => FreshName(name, used));
-    }
-    static (string[] Names, TypeNode[] Types) Parameters(BirConstructor constructor) =>
-        (constructor.Params.OrEmpty().Select(parameter => parameter.Name.Value).ToArray(), constructor.Params.OrEmpty().Select(parameter => parameter.Type.Value).ToArray());
-    static string FreshLocal() => $"cir$alias${System.Threading.Interlocked.Increment(ref localCounter)}";
-    static string FreshName(string basis, ISet<string> used)
-    {
-        var result = basis;
-        for (var suffix = 1; !used.Add(result); suffix++) result = $"{basis}${suffix}";
-        return result;
-    }
+    static (BirLocalBinding[] Bindings, TypeNode[] Types) Parameters(BirConstructor constructor) =>
+        (constructor.Params.OrEmpty().Select(parameter => parameter.Binding.Value).ToArray(),
+         constructor.Params.OrEmpty().Select(parameter => parameter.Type.Value).ToArray());
     static bool IsIdentity(BirConstructorAdapterPayload adapter) => adapter.Arguments.Value.Length == adapter.Parameters.Value.Length
-        && adapter.Arguments.Value.Select((value, index) => value is BirLocal read && read.Name.Value == adapter.Parameters.Value[index]).All(value => value);
+        && adapter.Arguments.Value.Select((value, index) => value is BirLocal read && read.Binding.Value == adapter.Parameters.Value[index]).All(value => value);
     static bool SameSignature(IReadOnlyList<TypeNode> left, IReadOnlyList<TypeNode> right) => left.Count == right.Count
         && left.Select((slot, index) => slot.Equals(right[index])).All(equal => equal);
-    static void CollectNames(BirGraphValue root, ISet<string> names) => root.Visit(node => {
-        var name = node switch {
-            BirLocal value => value.Name.OrDefault(), BirVariable value => value.Name.OrDefault(), BirSetLocal value => value.Name.OrDefault(),
-            BirFieldGet value => value.Name.OrDefault(), BirFunctionDeclaration value => value.Name.OrDefault(), BirParameter value => value.Name.OrDefault(),
-            BirLambdaParameter value => value.Name.OrDefault(), BirCatch value => value.Var.OrDefault(), BirForArray value => value.Var.OrDefault(),
-            BirForIn value => value.Var.OrDefault(), BirForRange value => value.Var.OrDefault(), BirFor value => value.Var.OrDefault(),
-            _ => null,
-        };
-        if (name != null) names.Add(name);
-    });
 }

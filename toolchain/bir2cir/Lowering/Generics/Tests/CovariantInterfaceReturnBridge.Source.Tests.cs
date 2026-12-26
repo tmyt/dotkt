@@ -64,7 +64,8 @@ static partial class CovariantInterfaceReturnBridge
             && call.Method.Value == "placedMap" && call.DeclarationId.Value == "generic-body"
             && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, implementation.LocalMethodDefinition)
             && call.Recv.Value is BirThis && call.Sig.Value.Single() == methodVariable
-            && call.TypeArgs.Value.Single() == methodVariable && call.Args.Value.Single() is BirLocal { Name.Value: "input" }
+            && call.TypeArgs.Value.Single() == methodVariable && call.Args.Value.Single() is BirLocal input
+            && input.Binding.Value == generated.Params.Value[0].Binding.Value
             && call.Ret.Value == Box(narrow) && call.DynRet.Value == Box(narrow) && !call.Sty.IsPresent,
             "forwarder lost narrow virtual dispatch, open signature or explicit method arguments");
         var descriptor = generated.ClrInterfaceImpls.Value.Single();

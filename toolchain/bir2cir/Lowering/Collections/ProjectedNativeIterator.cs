@@ -23,13 +23,12 @@ static class ProjectedNativeIterator
         foreach (var root in roots)
         {
             generated.Clear();
-            Walk(root, new BirTemporaryNames(root), null, null);
+            Walk(root, null, null);
             if (generated.Count != 0) root.Types = root.Types.OrEmpty().Concat(generated).ToArray();
         }
         return adapters.Values.Select(adapter => adapter.Name.Value);
 
-        BirGraphValue Walk(BirGraphValue node, BirTemporaryNames names,
-            IBirTypeDeclaration lexicalType, BirFunctionDeclaration lexicalMethod)
+        BirGraphValue Walk(BirGraphValue node, IBirTypeDeclaration lexicalType, BirFunctionDeclaration lexicalMethod)
         {
             if (node == null || node is IBirExecutablePayload or BirAttribute or BirOverride) return node;
             if (node is IBirTypeDeclaration type) (lexicalType, lexicalMethod) = (type, null);
@@ -41,10 +40,10 @@ static class ProjectedNativeIterator
                 var (iterator, direct) = selected;
                 if (direct && !SuspendColdLowering.HasOwnSuspensionSource(loop.Body.OrEmpty()) &&
                     BindInvocation(iterator, Selection(iterator), refs, lexicalType, lexicalMethod) is { Core: true } binding)
-                    return Walk(LowerLoop(loop, iterator, binding, refs, names), names, lexicalType, lexicalMethod);
-                return Walk(ForInLowering.Protocol(loop), names, lexicalType, lexicalMethod);
+                    return Walk(LowerLoop(loop, iterator, binding, refs), lexicalType, lexicalMethod);
+                return Walk(ForInLowering.Protocol(loop), lexicalType, lexicalMethod);
             }
-            node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, names, lexicalType, lexicalMethod)));
+            node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, lexicalType, lexicalMethod)));
             if (node is not BirCallInstance call || Selection(call) is not { } selection) return node;
             var bound = Lower(call, selection, refs, adapters, generated, lexicalType, lexicalMethod);
             var result = OptionalField<TypeNode>.Of(call.Sty.OrDefault() ?? call.Ret.OrDefault());
@@ -163,25 +162,22 @@ static class ProjectedNativeIterator
             factoryOwnerType == refs.CoreType(RawEnumerable));
     }
 
-    static BirBlock LowerLoop(BirForIn loop, BirCallInstance iterator, Invocation binding, ReferenceMetadataIndex refs,
-        BirTemporaryNames names)
+    static BirBlock LowerLoop(BirForIn loop, BirCallInstance iterator, Invocation binding, ReferenceMetadataIndex refs)
     {
-        var cursor = names.Next("$selectedIterator$");
-        BirLocal Local() => new() { Name = cursor, Sty = binding.Cursor };
         var protocol = binding.Closed;
+        var cursor = new BirVariable { Type = binding.Cursor,
+            Init = E(protocol.Factory.Invoke(iterator.Recv.Value, binding.Owner, refs, iterator.Super.OrDefault())) };
+        BirLocal Local() => new() { Binding = cursor.Binding, Sty = binding.Cursor };
         var current = protocol.Current.Invoke(Local(), binding.Cursor, refs);
         // The original receiver is evaluated once, and the same selected
         // factory/advance/current slots are used as in the unoptimized call.
         // Do not ask ilemit to choose another enumeration interface.
         return new BirBlock { Body = new IBirStatement[] {
-            new BirVariable {
-                Name = cursor, Type = binding.Cursor,
-                Init = E(protocol.Factory.Invoke(iterator.Recv.Value, binding.Owner, refs, iterator.Super.OrDefault())),
-            },
+            cursor,
             new BirWhile {
                 Label = loop.Label, Cond = E(protocol.Advance.Invoke(Local(), binding.Cursor, refs)),
                 Body = new IBirStatement[] {
-                    new BirVariable { Name = loop.Var, Type = loop.Elem, Init = E(current) },
+                    new BirVariable { Name = loop.Var, Binding = loop.Binding, Type = loop.Elem, Init = E(current) },
                 }.Concat(loop.Body.OrEmpty()).ToArray(),
             },
         } };
@@ -311,6 +307,7 @@ static class ProjectedNativeIterator
         var cursor = (TypeNode.Fqn)SignatureValueTypes.Of(protocol.Factory.Result);
         var self = Constructed(name, arguments);
         var storage = new BirFieldDeclaration { Name = CursorField, Type = cursor, Vis = "private" };
+        var input = new BirParameter { Name = "cursor", Type = cursor };
         BirFieldGet Cursor() => LocalFieldDefinitions.Select(
             new BirFieldGet { OwnerType = self, Recv = E(new BirThis()), Name = storage.Name, Ret = cursor }, storage);
         BirFunctionDeclaration Slot(string member, TypeNode result, IBirStatement statement) => new() {
@@ -324,10 +321,10 @@ static class ProjectedNativeIterator
             TypeParams = parameters, Base = OptionalField<TypeNode>.Null, Interfaces = new TypeNode[] { raw },
             Fields = new[] { storage },
             Ctors = new[] { new BirConstructor {
-                Params = new[] { new BirParameter { Name = "cursor", Type = cursor } }, Vis = "public",
+                Params = new[] { input }, Vis = "public",
                 BaseArgs = OptionalField<IBirExpression[]>.Null, ThisArgs = OptionalField<IBirExpression[]>.Null,
                 Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField { OwnerType = self,
-                    Recv = E(new BirThis()), Name = storage.Name, Value = E(new BirLocal { Name = "cursor" }) }, storage) },
+                    Recv = E(new BirThis()), Name = storage.Name, Value = E(new BirLocal { Binding = input.Binding }) }, storage) },
             } },
             Methods = new[] {
                 Slot("MoveNext", boolean, new BirReturn { Value = E(protocol.Advance.Invoke(Cursor(), cursor, refs)) }),

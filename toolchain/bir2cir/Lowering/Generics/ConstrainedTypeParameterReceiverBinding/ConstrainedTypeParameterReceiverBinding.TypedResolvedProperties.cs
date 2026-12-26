@@ -58,21 +58,20 @@ static partial class ConstrainedTypeParameterReceiverBinding
     static void BindResolvedSourceBody(BirParameter[] parameters, IBirStatement[] body, ConstraintSlot[] owner,
         ConstraintSlot[] method, Dictionary<string, int> arities, ReferenceMetadataIndex refs)
     {
-        var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var parameter in parameters) RecordLocal(locals, ambiguous, parameter.Name.OrDefault(), parameter.Type.OrDefault());
+        var locals = new Dictionary<BirLocalBinding, TypeNode>();
+        foreach (var parameter in parameters) RecordLocal(locals, parameter.Binding.OrDefault(), parameter.Type.OrDefault());
         void Collect(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
-            if (node is BirVariable variable) RecordLocal(locals, ambiguous, variable.Name.OrDefault(), variable.Type.OrDefault());
+            if (node is BirVariable variable) RecordLocal(locals, variable.Binding.OrDefault(), variable.Type.OrDefault());
             node.VisitChildren(Collect);
         }
         foreach (var statement in body) Collect((BirGraphValue)statement);
 
         TypeNode.Tv Receiver(IBirExpression expression)
         {
-            var type = expression is BirLocal { Name.HasValue: true } local
-                && locals.TryGetValue(local.Name.Value, out var declared)
+            var type = expression is BirLocal { Binding.HasValue: true } local
+                && locals.TryGetValue(local.Binding.Value, out var declared)
                     ? declared : BirGraphStaticType.Surface(expression, locals);
             return Peel(type) as TypeNode.Tv;
         }

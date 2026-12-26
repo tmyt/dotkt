@@ -36,14 +36,15 @@ static class RichEnumComparisonSynthesis
             BirFieldGet Read(BirFieldDeclaration field, IBirExpression receiver) => LocalFieldDefinitions.Select(new BirFieldGet {
                 OwnerType = new TypeNode.Fqn(owner), Name = field.Name, Recv = OptionalField<IBirExpression>.Of(receiver),
             }, field);
+            var other = new BirParameter { Name = "other", Type = new TypeNode.Fqn("kotlin.Any") };
             var bridge = new BirFunctionDeclaration {
                 Name = FreshName(), Static = false, Virtual = true, Override = false,
                 Abstract = false, Vis = "private", Generated = true, PhysicalSlotBridge = true,
-                Params = new[] { new BirParameter { Name = "other", Type = new TypeNode.Fqn("kotlin.Any") } },
+                Params = new[] { other },
                 Ret = new TypeNode.Fqn("kotlin.Int"),
                 Body = new IBirStatement[] { new BirReturn { Value = new BirBinaryOperation {
                     Op = "-", Lhs = Read(ordinal, new BirThis()),
-                    Rhs = Read(ordinal, new BirCast { Type = new TypeNode.Fqn(owner), E = new BirLocal { Name = "other" } }),
+                    Rhs = Read(ordinal, new BirCast { Type = new TypeNode.Fqn(owner), E = new BirLocal { Binding = other.Binding } }),
                 } } },
                 ClrInterfaceImpls = new[] { slot.Bind(new BirMethodImpl {
                     Member = "compareEnumTo", Arity = 0,

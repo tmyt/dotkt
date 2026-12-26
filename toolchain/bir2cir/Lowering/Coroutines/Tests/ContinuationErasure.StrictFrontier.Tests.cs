@@ -45,12 +45,13 @@ static partial class ContinuationErasure
         var signature = new BirFunctionDeclaration { Name = "identity", DeclarationId = "continuation-identity", Static = false,
             TypeParams = new[] { new BirTypeParameter { Name = "M" } }, Params = new[] { parameter },
             Ret = methodContinuation, Body = new IBirStatement[] { new BirReturn { Value = E(new BirLocal {
-                Name = "value", Sty = methodContinuation }) } } };
+                Binding = parameter.Binding, Sty = methodContinuation }) } } };
+        var boxedParameter = new BirParameter { Name = "value", Type = new TypeNode.Nullable(any) };
         var uncheckedMethod = new BirFunctionDeclaration { Name = "read", DeclarationId = "continuation-unchecked", Static = false,
             TypeParams = new[] { new BirTypeParameter { Name = "M" } }, Ret = methodVariable,
-            Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(any) } },
+            Params = new[] { boxedParameter },
             Body = new IBirStatement[] { new BirReturn { Value = E(new BirCast { Type = methodVariable,
-                ReifiedTypeOperand = false, E = E(new BirLocal { Name = "value", Sty = new TypeNode.Nullable(any) }) }) } } };
+                ReifiedTypeOperand = false, E = E(new BirLocal { Binding = boxedParameter.Binding, Sty = new TypeNode.Nullable(any) }) }) } } };
         var owner = new BirClassDefinition { Name = "ContinuationStorage", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Fields = new[] { native, ordinary },
             Methods = new[] { address, use, signature, uncheckedMethod } };

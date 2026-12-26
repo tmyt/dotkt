@@ -14,7 +14,7 @@ static partial class FBoundStarProjectionErasure
         if (original.Length == 0 || original[0].Type.OrDefault() is not TypeNode.Fqn hidden || hidden.Name != outer.Name)
             throw new InvalidOperationException($"inner constructor '{inner.Name}/{original.Length}' has no exact '{outer.Name}' outer slot");
         var name = InnerConstructorFactoryName(inner, ordinal);
-        var parameters = original.Skip(1).Select(parameter => (BirParameter)parameter.DeepClone()).ToArray();
+        var parameters = original.Skip(1).Select(ExecutableLocalBindings.Instantiate).ToArray();
         var exact = original.Skip(1).Select((parameter, index) =>
             RequiredParamTypeSource(parameter, index + 1, inner.Name + ".<init>")).ToArray();
         var direct = DirectOwnerDependentInnerParametersSource(inner, captured, context);
@@ -43,7 +43,7 @@ static partial class FBoundStarProjectionErasure
             .Select(index => direct.Contains(index) ? InnerFactoryBottomTypeArgument : methodIndex[index]).ToArray();
         var slot = new BirFunctionDeclaration {
             Name = name, Static = false, Override = false, Virtual = true, Abstract = true,
-            Vis = "public", Params = parameters.Select(parameter => (BirParameter)parameter.DeepClone()).ToArray(),
+            Vis = "public", Params = parameters.Select(ExecutableLocalBindings.Instantiate).ToArray(),
             Ret = result, Body = Array.Empty<IBirStatement>(), Attrs = Array.Empty<BirAttribute>(), Generated = true,
             ExistentialInnerConstructorFactory = new BirInnerConstructorFactory {
                 Inner = inner.Name, Declaration = declaration, TypeArgs = typeArgs.ToArray(),
@@ -53,7 +53,7 @@ static partial class FBoundStarProjectionErasure
         var arguments = new List<IBirExpression> { new BirThis() };
         for (var index = 0; index < parameters.Length; index++)
         {
-            IBirExpression value = new BirLocal { Name = parameters[index].Name.OrDefault() ?? "p" + index };
+            IBirExpression value = new BirLocal { Binding = parameters[index].Binding };
             if (!exact[index].Equals(parameters[index].Type.Value))
                 value = new BirCast { Type = BirGraphValue.CopyType(exact[index]), E = OptionalField<IBirExpression>.Of(value), _exactBridgeCast = true };
             arguments.Add(value);

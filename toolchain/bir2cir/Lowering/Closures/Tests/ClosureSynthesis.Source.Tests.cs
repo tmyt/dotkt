@@ -114,15 +114,20 @@ static partial class ClosureSynthesis
         var projectedSam = new BirClassDefinition { Name = projectedOwner.Name, TypeParams = synthesizedSam.TypeParams,
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "capture", Type = new TypeNode.Tv("type", 1) } } } } };
         allocations.Types = new IBirTypeDeclaration[] { selected, projectedSam };
-        var captured = new BirLocal { Name = "captured" };
+        var selectedCapture = new BirParameter { Name = "captured", Type = sam.TypeArgs.Value[1] };
+        var captured = new BirLocal { Binding = selectedCapture.Binding };
         allocation.Expr = sam with { SamType = projectedOwner, Captures = new IBirExpression[] { captured } };
         LowerClosureConstructions(new[] { allocations });
-        var physical = new TypedCirProjection(new HashSet<string> { scope.Name, projectedOwner.Name },
-            new BirTypeLowering.PhysicalTypeContext(refs)).ProjectCirNew((BirNew)allocation.Expr.Value);
+        var projection = new TypedCirProjection(new HashSet<string> { scope.Name, projectedOwner.Name },
+            new BirTypeLowering.PhysicalTypeContext(refs));
+        var physicalMethod = projection.ProjectCirMethod(new BirFunctionDeclaration {
+            Name = "allocate", Params = new[] { selectedCapture }, Ret = unit, Body = new IBirStatement[] { allocation },
+        });
+        var physical = (CirNew)((CirExpressionStatement)physicalMethod.Body.Value[0]).Expr;
         if (physical.LocalCtorIndex.OrDefault() != 0 || !physical.LocalCtorIndex.HasValue || physical.MemberRef.IsPresent
             || physical.Type != projectedOwner with { Args = sam.TypeArgs.Value }
             || physical.ArgTypes.OrEmpty() is not [var parameter] || parameter != sam.TypeArgs.Value[1]
-            || physical.Args is not [CirLocal { Name: "captured" }])
+            || physical.Args is not [CirLocal { Operand: { Kind: CirStorageKind.Argument, Index: 0 } }])
             throw new InvalidOperationException("Projected SAM allocation lost the selected constructor, captures or generic application");
 
         void Reject(BirNewSam invalid, string diagnostic)

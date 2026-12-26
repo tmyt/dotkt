@@ -161,7 +161,9 @@ internal abstract record BirGraphValue
     public virtual void ClearSyntheticFrameFacts() { }
     // Source recognition extends declaration parameters and walks each schema
     // statement vector in its own preceding-declaration environment.
-    public virtual void VisitSourceParameters(Action<string, TypeNode> visit) { }
+    public virtual void VisitSourceParameterBindings(Action<BirLocalBinding, TypeNode> visit) { }
+    public virtual void VisitLocalBindings(Action<BirLocalBindingRole, BirLocalBinding> visit) { }
+    public virtual void RewriteLocalBindingsInPlace(Func<BirLocalBindingRole, BirLocalBinding, BirLocalBinding> rewrite) { }
     public virtual void VisitSourceChildren(Action<BirGraphSlot> child, Action<BirSourceRegion> region)
         => VisitSourceChildren((_, _, slot) => child(slot), region);
     public virtual void VisitSourceChildren(Action<string, BirGenericFrameRole, BirGraphSlot> child,
@@ -207,10 +209,12 @@ internal abstract record BirGraphValue
         Action<BirOwnershipRole, BirGraphValue> child);
     public virtual void RewriteRepresentationParametersInPlace(
         Func<BirRepresentationParameterRole, BirTypeParameter[], BirTypeParameter[]> rewrite) { }
-    public abstract void WriteJson(Utf8JsonWriter writer);
+    public void WriteJson(Utf8JsonWriter writer) => WriteJson(writer, new BirLocalBindings.Writer());
+    internal abstract void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings);
     // Temporary frontier to the not-yet-migrated owning passes. It builds
     // nodes directly: no serialized child, parse, or generic extension-data bag.
-    public abstract JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null);
+    public JsonObject ToDom(Action<BirGraphValue, JsonObject>? projected = null) => ToDom(new BirLocalBindings.Writer(), projected);
+    internal abstract JsonObject ToDom(BirLocalBindings.Writer bindings, Action<BirGraphValue, JsonObject>? projected);
     public BirGraphValue Rewrite(Func<BirGraphValue, BirGraphValue> rewrite)
         => rewrite(RewriteChildren(child => child.Rewrite(rewrite)));
 
@@ -288,25 +292,6 @@ internal enum BirRepresentationParameterRole { Owner, Method, SharedCell }
 // Ownership normalization distinguishes a complete target declaration descriptor
 // from a target signature vector, and a nested synthetic declaration from its use.
 internal enum BirOwnershipRole { Lexical, ForeignVector, MemberDescriptor, SyntheticDeclaration, FrozenFact }
-
-internal sealed class BirTemporaryNames(BirGraphValue file)
-{
-    readonly HashSet<string> names = new(StringComparer.Ordinal);
-    BirGraphValue? seed = file;
-
-    internal void Reserve(BirGraphValue? root)
-    {
-        root?.Visit(value => value.VisitNameFields(name => names.Add(name)));
-    }
-
-    internal string Next(string stem)
-    {
-        if (seed != null) { Reserve(seed); seed = null; }
-        var index = 0;
-        while (!names.Add(stem + index)) index++;
-        return stem + index;
-    }
-}
 
 // A short-lived address into an owning typed graph, not a string-key property
 // view. Generated setters retain each declared child role. Replacements change

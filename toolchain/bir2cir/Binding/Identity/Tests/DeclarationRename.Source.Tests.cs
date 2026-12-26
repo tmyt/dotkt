@@ -38,7 +38,7 @@ static partial class DeclarationRename
         var parameters = ordinary.Params.Value;
         var marker = ordinary.Overrides.Value[0];
         var call = new BirCallInstance { Method = "source", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Slots") { KotlinAssembly = "declaration-rename" }, "source-id", overrides: ordinary.Overrides),
-            Sig = new TypeNode[] { text }, Args = new IBirExpression[] { new BirLocal { Name = "p" } },
+            Sig = new TypeNode[] { text }, Args = new IBirExpression[] { new BirLocal { Binding = ordinary.Params.Value[0].Binding } },
              };
         var arguments = call.Args.Value;
         var propertyCall = (BirCallInstance)call.DeepClone();

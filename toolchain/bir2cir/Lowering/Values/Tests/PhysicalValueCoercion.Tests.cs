@@ -19,19 +19,26 @@ static partial class PhysicalValueCoercion
         }
         var root = JsonNode.Parse("""
         {"fileClass":"ValueEdges","methods":[
-          {"name":"nativeSlot","typeParams":[{"name":"T"}],"params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
+          {"name":"nativeSlot","typeParams":[{"name":"T"}],"params":[{"name":"value","binding":0,"type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"tv","scope":"method","i":0},"body":[]},
-          {"name":"read","typeParams":[{"name":"T"},{"name":"P"}],"params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
+          {"name":"read","typeParams":[{"name":"T"},{"name":"P"}],"params":[{"name":"value","binding":1,"type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"tv","scope":"method","i":1},"body":[{"k":"return","value":{
              "k":"callStatic","target":{"owner":{"t":"fqn","name":"ValueEdges"}},"method":"nativeSlot",
              "sig":[{"t":"tv","scope":"method","i":0}],"typeArgs":[{"t":"tv","scope":"method","i":0}],
-             "args":[{"k":"local","name":"value"}],"ret":{"t":"tv","scope":"method","i":1}}}]},
-          {"name":"view","params":[{"name":"value","type":{"t":"fqn","name":"System.Object"}}],
+             "args":[{"k":"local","binding":1}],"ret":{"t":"tv","scope":"method","i":1}}}]},
+          {"name":"view","params":[{"name":"value","binding":2,"type":{"t":"fqn","name":"System.Object"}}],
            "ret":{"t":"fqn","name":"System.Collections.Generic.IReadOnlyList","args":[{"t":"fqn","name":"System.String"}]},
-           "body":[{"k":"return","value":{"k":"local","name":"value"}}]}]}
+           "body":[{"k":"return","value":{"k":"local","binding":2}}]}]}
         """)!.AsObject();
-        var carrierView = root["methods"][2].DeepClone().AsObject();
-        carrierView["name"] = "carrierView";
+        static JsonObject CopyView(JsonNode source, string name, int binding)
+        {
+            var view = source.DeepClone().AsObject();
+            view["name"] = name;
+            view["params"][0]["binding"] = binding;
+            view["body"][0]["value"]["binding"] = binding;
+            return view;
+        }
+        var carrierView = CopyView(root["methods"][2], "carrierView", 3);
         carrierView["params"][0]["type"] = TypeJson.Fqn("Carrier");
         root["methods"].AsArray().Add(carrierView);
         root["types"] = new JsonArray(new JsonObject { ["name"] = "PlainOwner", ["kind"] = "class" });
@@ -51,53 +58,49 @@ static partial class PhysicalValueCoercion
             ["name"] = "DerivedCarrier", ["kind"] = "interface",
             ["interfaces"] = new JsonArray(TypeJson.Fqn("Carrier")),
         });
-        var exactLocalView = carrierView.DeepClone().AsObject();
-        exactLocalView["name"] = "exactLocalView";
+        var exactLocalView = CopyView(carrierView, "exactLocalView", 4);
         exactLocalView["typeParams"] = new JsonArray(new JsonObject { ["name"] = "T" });
         exactLocalView["ret"] = TypeJson.Write(new TypeNode.Fqn("GenericOwner", new TypeNode[] { new TypeNode.Tv("method", 0) }));
         root["methods"].AsArray().Add(exactLocalView);
-        var localBaseView = carrierView.DeepClone().AsObject();
-        localBaseView["name"] = "localBaseView";
+        var localBaseView = CopyView(carrierView, "localBaseView", 5);
         localBaseView["ret"] = TypeJson.Fqn("PlainOwner");
         root["methods"].AsArray().Add(localBaseView);
-        var interfaceView = exactLocalView.DeepClone().AsObject();
-        interfaceView["name"] = "interfaceView";
+        var interfaceView = CopyView(exactLocalView, "interfaceView", 6);
         interfaceView["params"][0]["type"] = TypeJson.Fqn("DerivedCarrier");
         interfaceView["ret"] = TypeJson.Write(new TypeNode.Fqn("InterfaceOwner", new TypeNode[] { new TypeNode.Tv("method", 0) }));
         root["methods"].AsArray().Add(interfaceView);
-        var blockLocalView = exactLocalView.DeepClone().AsObject();
-        blockLocalView["name"] = "blockLocalView";
+        var blockLocalView = CopyView(exactLocalView, "blockLocalView", 7);
         blockLocalView["body"][0]["value"] = new JsonObject {
             ["k"] = "valueBlock", ["type"] = blockLocalView["ret"].DeepClone(),
             ["stmts"] = new JsonArray(new JsonObject {
-                ["k"] = "var", ["name"] = "stored", ["type"] = TypeJson.Fqn("Carrier"),
-                ["init"] = new JsonObject { ["k"] = "local", ["name"] = "value" },
+                ["k"] = "var", ["name"] = "stored", ["binding"] = 8, ["type"] = TypeJson.Fqn("Carrier"),
+                ["init"] = blockLocalView["body"][0]["value"].DeepClone(),
             }),
-            ["result"] = new JsonObject { ["k"] = "local", ["name"] = "stored" },
+            ["result"] = new JsonObject { ["k"] = "local", ["binding"] = 8 },
         };
         root["methods"].AsArray().Add(blockLocalView);
-        var unrelatedView = exactLocalView.DeepClone().AsObject();
-        unrelatedView["name"] = "unrelatedView";
+        var unrelatedView = CopyView(exactLocalView, "unrelatedView", 9);
         unrelatedView["ret"] = TypeJson.Write(new TypeNode.Fqn("UnrelatedOwner", new TypeNode[] { new TypeNode.Tv("method", 0) }));
         root["methods"].AsArray().Add(unrelatedView);
-        var referencedView = exactLocalView.DeepClone().AsObject();
-        referencedView["name"] = "referencedView";
+        var referencedView = CopyView(exactLocalView, "referencedView", 10);
         referencedView["ret"] = TypeJson.Fqn("ReferencedOwner");
         root["methods"].AsArray().Add(referencedView);
         var localReceiver = JsonNode.Parse("""
           {"name":"localReceiver","typeParams":[{"name":"P"}],
-           "params":[{"name":"value","type":{"t":"tv","scope":"method","i":0}}],
+           "params":[{"name":"value","binding":11,"type":{"t":"tv","scope":"method","i":0}}],
            "ret":{"t":"fqn","name":"System.Int32"},"body":[{"k":"return","value":{
              "k":"constrainedCall","target":{"iface":{"t":"fqn","name":"PlainOwner"}},
              "recvType":{"t":"tv","scope":"method","i":0},"method":"Read",
-             "recv":{"k":"local","name":"value"},"sig":[],"args":[],
+             "recv":{"k":"local","binding":11},"sig":[],"args":[],
              "ret":{"t":"fqn","name":"System.Int32"}}}]}
           """).AsObject();
         root["methods"].AsArray().Add(localReceiver);
-        void AddScopedReceiver(string label, string assembly)
+        void AddScopedReceiver(string label, string assembly, int binding)
         {
             var method = localReceiver.DeepClone().AsObject();
             method["name"] = label;
+            method["params"][0]["binding"] = binding;
+            method["body"][0]["value"]["recv"]["binding"] = binding;
             method["body"][0]["value"]["target"]["kind"] = "external";
             method["body"][0]["value"]["target"]["memberRef"] = new JsonObject {
                 ["kind"] = "method", ["assembly"] = assembly, ["declaringType"] = TypeJson.Fqn("PlainOwner"),
@@ -105,20 +108,20 @@ static partial class PhysicalValueCoercion
             };
             root["methods"].AsArray().Add(method);
         }
-        AddScopedReceiver("externalReceiver", "ClassProvider");
-        AddScopedReceiver("namesakeInterfaceReceiver", "InterfaceProvider");
+        AddScopedReceiver("externalReceiver", "ClassProvider", 12);
+        AddScopedReceiver("namesakeInterfaceReceiver", "InterfaceProvider", 13);
         root["types"].AsArray().Add(JsonNode.Parse("""
           {"name":"CapturedValue","kind":"class","typeParams":[{"name":"T"}],
-           "ctors":[{"params":[{"name":"value","type":{"t":"tv","scope":"type","i":0}}],"body":[]}]}
+           "ctors":[{"params":[{"name":"value","binding":14,"type":{"t":"tv","scope":"type","i":0}}],"body":[]}]}
           """));
         var closureCapture = JsonNode.Parse("""
           {"name":"closureCapture","typeParams":[{"name":"T"},{"name":"P"}],
-           "params":[{"name":"value","type":{"t":"tv","scope":"method","i":1}}],
+           "params":[{"name":"value","binding":15,"type":{"t":"tv","scope":"method","i":1}}],
            "ret":{"t":"fqn","name":"void"},"body":[
              {"k":"exprStmt","expr":{"k":"newClosure","closureType":{"t":"fqn","name":"CapturedValue"},
-               "typeArgs":[{"t":"tv","scope":"method","i":0}],"captures":[{"k":"local","name":"value"}]}},
+               "typeArgs":[{"t":"tv","scope":"method","i":0}],"captures":[{"k":"local","binding":15}]}},
              {"k":"exprStmt","expr":{"k":"newClosure","closureType":{"t":"fqn","name":"CapturedValue"},
-               "typeArgs":[{"t":"tv","scope":"method","i":1}],"captures":[{"k":"local","name":"value"}]}}]}
+               "typeArgs":[{"t":"tv","scope":"method","i":1}],"captures":[{"k":"local","binding":15}]}}]}
           """).AsObject();
         root["methods"].AsArray().Add(closureCapture);
         var opaqueResults = JsonNode.Parse("""
@@ -126,11 +129,11 @@ static partial class PhysicalValueCoercion
             {"name":"nativeResult","params":[],"ret":{"t":"fqn","name":"NativeView"},"body":[]},
             {"name":"opaqueResult","params":[],"ret":{"t":"fqn","name":"System.Object"},"body":[]},
             {"name":"probe","params":[],"ret":{"t":"fqn","name":"void"},"body":[
-              {"k":"var","name":"nativeAsObject","type":{"t":"fqn","name":"System.Object"},"init":{"k":"callStatic","target":{"owner":{"t":"fqn","name":"OpaqueResults"}},
+              {"k":"var","name":"nativeAsObject","binding":0,"type":{"t":"fqn","name":"System.Object"},"init":{"k":"callStatic","target":{"owner":{"t":"fqn","name":"OpaqueResults"}},
                 "method":"nativeResult","sig":[],"args":[],"ret":{"t":"fqn","name":"System.Object"}}},
-              {"k":"var","name":"opaqueAsNative","type":{"t":"fqn","name":"NativeView"},"init":{"k":"callStatic","target":{"owner":{"t":"fqn","name":"OpaqueResults"}},
+              {"k":"var","name":"opaqueAsNative","binding":1,"type":{"t":"fqn","name":"NativeView"},"init":{"k":"callStatic","target":{"owner":{"t":"fqn","name":"OpaqueResults"}},
                 "method":"opaqueResult","sig":[],"args":[],"ret":{"t":"fqn","name":"NativeView"}}},
-              {"k":"var","name":"propertyAsObject","type":{"t":"fqn","name":"System.Object"},"init":{"k":"clrPropGet","type":{"t":"fqn","name":"NativeOwner"},
+              {"k":"var","name":"propertyAsObject","binding":2,"type":{"t":"fqn","name":"System.Object"},"init":{"k":"clrPropGet","type":{"t":"fqn","name":"NativeOwner"},
                 "name":"Value","static":false,"recv":{"k":"const","type":{"t":"fqn","name":"NativeOwner"},"value":null},
                 "ret":{"t":"fqn","name":"System.Object"},"memberRef":{"kind":"propertyAccessor",
                   "declaringType":{"t":"fqn","name":"NativeOwner"},"name":"get_Value",
@@ -150,7 +153,7 @@ static partial class PhysicalValueCoercion
           {"fileClass":"GenericResults","methods":[
             {"name":"read","typeParams":[{"name":"T"}],"params":[],"ret":{"t":"tv","scope":"method","i":0},"body":[]},
             {"name":"probe","typeParams":[{"name":"T"}],"params":[],"ret":{"t":"fqn","name":"void"},"body":[
-              {"k":"var","name":"value","type":{"t":"fqn","name":"object"},"init":
+              {"k":"var","name":"value","binding":0,"type":{"t":"fqn","name":"object"},"init":
                 {"k":"callStatic","target":{"owner":{"t":"fqn","name":"GenericResults"}},"method":"read",
                  "typeArgs":[{"t":"tv","scope":"method","i":0}],"sig":[],"args":[],"ret":{"t":"fqn","name":"object"}}}]}]}
           """).AsObject();
@@ -174,7 +177,7 @@ static partial class PhysicalValueCoercion
         var integer = new TypeNode.Fqn("System.Int32");
         var nullableInteger = new TypeNode.Nullable(integer);
         foreach (var type in new TypeNode[] { integer, nullableInteger, new TypeNode.Fqn("object") })
-            valueBody.Add(new JsonObject { ["k"] = "var", ["name"] = "value" + valueBody.Count,
+            valueBody.Add(new JsonObject { ["k"] = "var", ["name"] = "value" + valueBody.Count, ["binding"] = valueBody.Count,
                 ["type"] = TypeJson.Write(type), ["init"] = ReadAs(type) });
         valueBody.Add(new JsonObject { ["k"] = "exprStmt", ["expr"] = ReadAs(integer) });
         ApplyFixtureForSelfTest(new JsonNode[] { valueResults }, () => throw new InvalidOperationException("Unexpected Unit conversion"),
@@ -246,15 +249,13 @@ static partial class PhysicalValueCoercion
             || TypeJson.Read(captures[0]["type"]) != new TypeNode.Tv("method", 0)
             || Str(closureCapture["body"][1]["expr"]["captures"][0]["k"]) != "local")
             throw new InvalidOperationException("Closure captures did not use the exact allocated constructor frame");
-        var unusedParameters = JsonNode.Parse("""
-          [{"name":"<unused var>","type":{"t":"fqn","name":"object"}},
-           {"name":"<unused var>","type":{"t":"fqn","name":"object"}}]
-          """)!.AsArray().OfType<JsonObject>().ToArray();
-        var unchanged = new JsonArray(unusedParameters.Select(parameter => parameter.DeepClone()).ToArray()).ToJsonString();
-        var owningParameters = unusedParameters.Select(BirGraphDom.ReadBirParameter).ToArray();
+        var owningParameters = Enumerable.Range(0, 2).Select(_ => new BirParameter {
+            Name = "<unused var>", Type = new TypeNode.Fqn("object"),
+        }).ToArray();
+        var unchanged = owningParameters.Select(parameter => parameter.DeepClone()).ToArray();
         var owningBody = new List<IBirStatement>();
         TypedPhysicalValueCoercion.AllocateNativeLocals(Array.Empty<BirGraphValue>(), owningParameters, owningBody);
-        if (owningBody.Count != 0 || unchanged != new JsonArray(owningParameters.Select(parameter => (JsonNode)parameter.ToDom()).ToArray()).ToJsonString())
+        if (owningBody.Count != 0 || !owningParameters.Zip(unchanged).All(pair => pair.First.StructurallyEquals(pair.Second)))
             throw new InvalidOperationException("Owning unused anonymous parameters acquired addressable storage");
         Console.WriteLine("[physical value edges] self-test OK (local generic result, erased result, native carrier view)");
     }
@@ -281,11 +282,11 @@ static partial class PhysicalValueCoercion
     }
 
     static (BirFileDeclaration Root, BirExpressionStatement Statement) NumericFixtureForSelfTest(
-        IBirExpression expression, IReadOnlyDictionary<string, TypeNode> locals)
+        IBirExpression expression, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals)
     {
         var statement = new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) };
         var root = new BirFileDeclaration { FileClass = "NumericValueEdges", Methods = new[] { new BirFunctionDeclaration {
-            Name = "probe", Params = locals.Select(local => new BirParameter { Name = local.Key, Type = local.Value }).ToArray(),
+            Name = "probe", Params = locals.Select(local => new BirParameter { Binding = local.Key, Type = local.Value }).ToArray(),
             Ret = new TypeNode.Fqn("void"), Body = new IBirStatement[] { statement },
         } } };
         return (root, statement);
@@ -307,11 +308,13 @@ static partial class PhysicalValueCoercion
             ("uint", "int", "System.UInt32"), ("int", "uint", "System.Int32"),
         })
         {
-            var locals = new Dictionary<string, TypeNode> {
-                ["left"] = new TypeNode.Fqn(left), ["right"] = new TypeNode.Fqn(right),
+            var leftBinding = new BirLocalBinding();
+            var rightBinding = new BirLocalBinding();
+            var locals = new Dictionary<BirLocalBinding, TypeNode> {
+                [leftBinding] = new TypeNode.Fqn(left), [rightBinding] = new TypeNode.Fqn(right),
             };
             var operation = new BirBinaryOperation {
-                Op = "+", Lhs = new BirLocal { Name = "left" }, Rhs = new BirLocal { Name = "right" },
+                Op = "+", Lhs = new BirLocal { Binding = leftBinding }, Rhs = new BirLocal { Binding = rightBinding },
             };
             var fixture = NumericFixtureForSelfTest(operation, locals);
             NormalizeNumericForSelfTest(fixture.Root, referenceBuild);
@@ -328,7 +331,7 @@ static partial class PhysicalValueCoercion
             {
                 if (left != "long" || right != "int") continue;
                 var shifted = new BirBinaryOperation {
-                    Op = shift, Lhs = new BirLocal { Name = "left" }, Rhs = new BirLocal { Name = "right" },
+                    Op = shift, Lhs = new BirLocal { Binding = leftBinding }, Rhs = new BirLocal { Binding = rightBinding },
                 };
                 var before = shifted.DeepClone();
                 var shiftFixture = NumericFixtureForSelfTest(shifted, locals);
@@ -351,7 +354,7 @@ static partial class PhysicalValueCoercion
             };
             var operation = new BirBinaryOperation { Op = "+", Lhs = OptionalField<IBirExpression>.Of(call),
                 Rhs = new BirConstant { Type = new TypeNode.Fqn("System.Int64"), Value = new BirLiteral.IntegerLiteral(1) } };
-            var fixture = NumericFixtureForSelfTest(operation, new Dictionary<string, TypeNode>());
+            var fixture = NumericFixtureForSelfTest(operation, new Dictionary<BirLocalBinding, TypeNode>());
             NormalizeNumericForSelfTest(fixture.Root, referenceBuild: false);
             if (operation.Lhs.Value is not BirConvert { To.Value: TypeNode.Fqn { Name: "System.Int64" } } conversion
                 || !ReferenceEquals(conversion.E.Value, call))

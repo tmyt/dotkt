@@ -14,30 +14,33 @@ static partial class FaithfulHintRecognition
         var list = new TypeNode.Fqn("kotlin.collections.List", new TypeNode[] { variable });
         var map = new TypeNode.Fqn("kotlin.collections.Map", new TypeNode[] { text, variable });
         var star = new TypeNode.Fqn(map.Name, new TypeNode[] { anyN, anyN });
-        BirLocal Local(string name) => new() { Name = name };
+        static BirLocal Local(OptionalField<BirLocalBinding> binding) => new() { Binding = binding };
+        static BirLocal Free() => Local(new BirLocalBinding());
         BirExpressionStatement Statement(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
+        var input = new BirParameter { Name = "input", Type = list };
+        var mapInputParameter = new BirParameter { Name = "map", Type = map };
+        var nullable = new BirParameter { Name = "nullable", Type = new TypeNode.Nullable(text) };
+        var opaque = new BirParameter { Name = "opaque", Type = any };
+        var localValue = new BirVariable { Name = "value", Type = list, Init = Local(input.Binding) };
         var source = new BirFunctionDeclaration {
             Name = "recognition", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Params = new[] {
-                new BirParameter { Name = "input", Type = list }, new BirParameter { Name = "map", Type = map },
-                new BirParameter { Name = "nullable", Type = new TypeNode.Nullable(text) }, new BirParameter { Name = "opaque", Type = any },
-            },
+            Params = new[] { input, mapInputParameter, nullable, opaque },
             Body = new IBirStatement[] {
-                new BirVariable { Name = "value", Type = list, Init = Local("input") },
+                localValue,
                 Statement(new BirConcat { Parts = new IBirExpression[] {
-                    new BirCast { Type = any, E = Local("value") }, Local("nullable"),
+                    new BirCast { Type = any, E = Local(localValue.Binding) }, Local(nullable.Binding),
                 } }),
-                Statement(new BirObjectMethod { Method = "ToString", Recv = Local("map") }),
+                Statement(new BirObjectMethod { Method = "ToString", Recv = Local(mapInputParameter.Binding) }),
                 Statement(new BirCallStatic { Method = "println", Target = BirStaticTarget.Kotlin("console-print"),
                 Args = new IBirExpression[] {
-                    new BirCast { Type = star, E = Local("opaque") },
+                    new BirCast { Type = star, E = Local(opaque.Binding) },
                 } }),
                 Statement(new BirPrimitiveOperation { OwnerType = new TypeNode.Fqn("kotlin.Double"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"),
                     Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
                     Recv = new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(-0.0) },
                     Args = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new BirLiteral.RealLiteral(0.0) } } }),
                 Statement(new BirCallStatic { Method = "println", Target = BirStaticTarget.Kotlin("console-print"),
-                Args = new IBirExpression[] { Local("value") } }),
+                Args = new IBirExpression[] { Local(localValue.Binding) } }),
             },
         };
         var originalVariable = source.Body.Value[0];
@@ -119,9 +122,10 @@ static partial class FaithfulHintRecognition
                     || selected.Args.Value[3] is not BirConstant { Value.Value: BirLiteral.IntegerLiteral valueFlag } || valueFlag.Value != valueVariance)
                     throw new InvalidOperationException("Typed Map view preference changed its source/physical tokens or variance");
             }
-        var boxedNullable = new BirCast { Type = any, E = Local("later") };
+        var later = new BirVariable { Name = "later", Type = new TypeNode.Nullable(text) };
+        var boxedNullable = new BirCast { Type = any, E = Local(later.Binding) };
         var resultRegion = new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirVariable { Name = "later", Type = new TypeNode.Nullable(text) } },
+            Stmts = new IBirStatement[] { later },
             Result = new BirConcat { Parts = new IBirExpression[] { boxedNullable } },
         };
         var renderedRegion = (BirValueBlock)Apply(resultRegion, Bind, refs);
@@ -129,36 +133,37 @@ static partial class FaithfulHintRecognition
             || resultConcat.Parts.Value.Single() is not BirCallStatic { Method.Value: "kotlinValueDescription", Args.HasValue: true } renderer
             || !ReferenceEquals(renderer.Args.Value[0], boxedNullable))
             throw new InvalidOperationException("Result rendering lost its local's nullable type or stripped the required Any cast");
-        var payloadOperand = new BirLocal { Name = "payloadObject", Sty = any };
+        var payloadInput = new BirParameter { Name = "payloadObject", Type = any };
+        var payloadOperand = new BirLocal { Binding = payloadInput.Binding, Sty = any };
         var payloadPrint = new BirCallStatic { Method = "println", Target = BirStaticTarget.Kotlin("console-print"),
         Args = new IBirExpression[] { payloadOperand } };
-        var payload = new BirInlinePayload { Body = new IBirStatement[] { Statement(payloadPrint) } };
+        var payload = new BirInlinePayload { Params = new[] { payloadInput }, Body = new IBirStatement[] { Statement(payloadPrint) } };
         if (!ReferenceEquals(Apply(payload, Bind, refs, selectsConsolePrint: call => call.DeclarationId.OrDefault() == "console-print"), payload)
             || !ReferenceEquals(payloadPrint.Args.Value[0], payloadOperand))
             throw new InvalidOperationException("Source recognition entered an opaque executable carrier");
         var late = (BirCallStatic)Apply(new BirPrimitiveOperation {
             OwnerType = new TypeNode.Fqn("kotlin.Float"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
-            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+            Recv = Free(), Args = new IBirExpression[] { Free() },
         }, Bind, refs);
         // The selected overload, not the receiver, picks the domain: Float.compareTo(Double) compares as Double
         // with the receiver widened, and Int.compareTo(Float) compares as Float.
         var widened = (BirCallStatic)Apply(new BirPrimitiveOperation {
             OwnerType = new TypeNode.Fqn("kotlin.Float"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
-            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+            Recv = Free(), Args = new IBirExpression[] { Free() },
         }, Bind, refs);
         var integral = (BirCallStatic)Apply(new BirPrimitiveOperation {
             OwnerType = new TypeNode.Fqn("kotlin.Int"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Float") },
-            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+            Recv = Free(), Args = new IBirExpression[] { Free() },
         }, Bind, refs);
         var exactInteger = new BirPrimitiveOperation {
             OwnerType = new TypeNode.Fqn("kotlin.Int"), Op = "compareTo", Ret = new TypeNode.Fqn("kotlin.Int"), Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Long") },
-            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+            Recv = Free(), Args = new IBirExpression[] { Free() },
         };
         var sameSpelling = new BirCallInstance {
             Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.Float") { Assembly = "OtherReference" }, "selected-ordinary-method"),
             Method = "compareTo",
             Sig = new TypeNode[] { new TypeNode.Fqn("kotlin.Double") },
-            Recv = Local("a"), Args = new IBirExpression[] { Local("b") },
+            Recv = Free(), Args = new IBirExpression[] { Free() },
         };
         if (widened.Method.OrDefault() != "clrDoubleCompare"
             || widened.Args.Value[0] is not BirConvert { To.Value: TypeNode.Fqn { Name: "kotlin.Double" } }

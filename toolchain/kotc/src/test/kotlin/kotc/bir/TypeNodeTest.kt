@@ -5,6 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertSame
 import kotlin.test.assertFailsWith
 import kotc.backend.BirEmitter
+import kotc.backend.BirLocalSlot
 import kotc.backend.constant
 import kotc.backend.exceptionConstruction
 import kotc.backend.parameterNullGuard
@@ -39,8 +40,9 @@ class TypeNodeTest {
     @Test
     fun binaryFileKeepsFirMetadataAndGenericFrames() {
         val frame = TypeNode.Tv("method", 0)
-        val method = BirFunctionDeclaration(listOf(BirParameter("value", frame)), frame,
-            listOf(BirReturn(BirLocal("value", sty = frame))), name = "identity", declarationId = "selected-id",
+        val value = BirLocalSlot("value")
+        val method = BirFunctionDeclaration(listOf(value.parameter(frame)), frame,
+            listOf(BirReturn(value.read(type = frame))), name = "identity", declarationId = "selected-id",
             typeParams = listOf(TypeParameterDeclaration("T", constraints = listOf(TypeNode.Fqn("kotlin.Any")))))
         val file = BirFileDeclaration("BinaryMetadataKt", emptyList(), listOf(method),
             emptyList(), emptyList(), emptyList(), kotlinMetadata = "kQ==")
@@ -55,17 +57,32 @@ class TypeNodeTest {
     }
 
     @Test
+    fun wireEncountersDistinguishSameDisplayNameAndReuseSelectedKey() {
+        val integer = TypeNode.Fqn("kotlin.Int")
+        val parameter = BirLocalSlot("value")
+        val temporary = BirLocalSlot("value")
+        val body = listOf(temporary.variable(integer, BirField.Value(parameter.read())),
+            temporary.write(parameter.read()), BirReturn(temporary.read()))
+        val method = BirFunctionDeclaration(listOf(parameter.parameter(integer)), integer, body, name = "shadow")
+        val file = BirFileDeclaration("BindingSampleKt", emptyList(), listOf(method), emptyList(), emptyList(), emptyList(), null)
+        val expected = """"body":[{"k":"var","binding":1,"name":"value","type":{"t":"fqn","name":"kotlin.Int"},"init":{"k":"local","binding":0}},{"k":"setLocal","binding":1,"value":{"k":"local","binding":0}},{"k":"return","value":{"k":"local","binding":1}}]"""
+        kotlin.test.assertContains(buildString { file.writeJson(this) }, expected)
+        reportBinaryFile(file)
+    }
+
+    @Test
     fun declarationModelsKeepDefaultsAttributesAndIdentityFactsTyped() {
         val frame = TypeNode.Tv("method", 0)
         val textType = TypeNode.Fqn("kotlin.String")
         val value = BirConstant(textType, BirLiteral.TextLiteral("tag"))
         val annotation = BirAttribute(TypeNode.Fqn("demo.Tag"), listOf(textType), listOf(value))
         val default = BirDefaultBody(0, BirCast(frame, value))
-        val parameter = BirParameter("input", frame, mods = BirModifiers(isContext = true),
+        val input = BirLocalSlot("input")
+        val parameter = input.parameter(frame, mods = BirModifiers(isContext = true),
             defaultBir = default, attrs = listOf(annotation))
         val implementation = BirInheritedImplementation(TypeNode.Fqn("demo.Base"), "read", "method", 1,
             listOf(TypeParameterDeclaration("T")), sig = listOf(frame))
-        val declaration = BirFunctionDeclaration(listOf(parameter), frame, listOf(BirReturn(BirLocal("input"))),
+        val declaration = BirFunctionDeclaration(listOf(parameter), frame, listOf(BirReturn(input.read())),
             name = "read", declarationId = "selected-declaration", attrs = listOf(annotation),
             inheritedImplementation = implementation, pos = BirDeclarationPosition("Source.kt"))
         assertSame(parameter, declaration.params.single())
@@ -92,17 +109,18 @@ class TypeNodeTest {
     @Test
     fun sourceInlineCarrierKeepsBodiesCapturesAndOmittedSlotsTyped() {
         val frame = TypeNode.Tv("method", 1)
-        val value = BirLocal("value", sty = frame)
+        val value = BirLocal(BirLocalBinding(), sty = frame)
         assertEquals("{}", buildString { BirInlineReceivers().writeJson(this) })
-        assertEquals("""{"dispatch":{"k":"local","name":"receiver"}}""",
-            buildString { BirInlineReceivers(dispatch = BirLocal("receiver")).writeJson(this) })
+        assertEquals("""{"dispatch":{"k":"local","binding":0}}""",
+            buildString { BirInlineReceivers(dispatch = BirLocal(BirLocalBinding())).writeJson(this) })
         assertEquals("""{"dispatchTypeArgs":[{"t":"tv","scope":"method","i":1}]}""",
             buildString { BirInlineReceivers(dispatchTypeArgs = listOf(frame)).writeJson(this) })
-        val capture = BirInlineCapture("captured", frame, value = value,
+        val capture = BirInlineCapture("free", frame, value = value, binding = value.binding, name = "captured",
             sharedCellType = TypeNode.Fqn("Cell", listOf(frame)),
             sharedCellTypeParams = listOf(TypeParameterDeclaration("T", constraints = listOf(frame))))
-        val transfer = BirSetLocal("result", value)
-        val carrier = BirInlineLambda(listOf(BirLambdaParameter("p", frame)), listOf(capture),
+        val result = BirLocalSlot("result")
+        val transfer = result.write(value)
+        val carrier = BirInlineLambda(listOf(BirLambdaParameter("p", BirLocalBinding(), frame)), listOf(capture),
             listOf(BirBlock(listOf(transfer, BirGoto(3))), BirLabel(3)), value)
         val receiver = BirFieldGet(TypeNode.Fqn("Inner"), BirThis(sty = TypeNode.Fqn("Inner")), "outer")
         val read = BirFieldGet(TypeNode.Fqn("Outer"), receiver, "value")
@@ -123,22 +141,22 @@ class TypeNodeTest {
             BirReturn(BirConstant(TypeNode.Fqn("kotlin.Any"), BirLiteral.NullLiteral)).toJson())
         val mode = TypeNode.Fqn("Fixture.Mode", assembly = "Fixture")
         for (sample in listOf(call, carrier,
-            BirFlagsOperation("or", mode, BirLocal("left"), listOf(BirLocal("right")), listOf(mode), mode),
+            BirFlagsOperation("or", mode, BirLocal(BirLocalBinding()), listOf(BirLocal(BirLocalBinding())), listOf(mode), mode),
             BirTry(TypeNode.Fqn("kotlin.Unit"), carrier.body,
-                listOf(BirCatch(TypeNode.Fqn("kotlin.Throwable"), "e", listOf(BirReturn(value)))), finallyBody = emptyList()),
-            BirForArray(null, "item", value, carrier.body),
-            BirStackGet(BirLocal("ptr"), BirLocal("len"), value, frame))) {
+                listOf(BirCatch(TypeNode.Fqn("kotlin.Throwable"), listOf(BirReturn(value)), BirLocalBinding(), "e")), finallyBody = emptyList()),
+            BirForArray(null, BirLocalBinding(), value, carrier.body, variable = "item"),
+            BirStackGet(BirLocal(BirLocalBinding()), BirLocal(BirLocalBinding()), value, frame))) {
             println("IR_BIR_CORE_SAMPLE ${sample.toJson()}")
             reportBinaryNode(sample)
         }
         reportBinaryNode(BirEventRaise(TypeNode.Fqn("Publisher"), "Changed", isStatic = false,
-            superCall = false, recv = BirLocal("source"), packedArgs = BirLocal("arguments")))
+            superCall = false, recv = BirLocal(BirLocalBinding()), packedArgs = BirLocal(BirLocalBinding())))
     }
 
     @Test
     fun sourceCompositeNodesKeepTheirTypedChildrenAndClosedTypeFrame() {
         val frame = TypeNode.Tv("method", 1)
-        val input = BirLocal("input", sty = TypeNode.Fqn("kotlin.Any"))
+        val input = BirLocal(BirLocalBinding(), sty = TypeNode.Fqn("kotlin.Any"))
         val cast = BirCast(TypeNode.Array(frame), input, reifiedTypeOperand = false)
         val index = BirConstant(TypeNode.Fqn("kotlin.Int"), BirLiteral.IntegerLiteral(0))
         val element = BirArrayGet(cast, index)
@@ -153,7 +171,7 @@ class TypeNodeTest {
         assertEquals(false, cast.reifiedTypeOperand)
         assertEquals(null, cast.copy(reifiedTypeOperand = null).reifiedTypeOperand)
         assertEquals(
-            """{"k":"spreadConcat","elem":{"t":"tv","scope":"method","i":1},"parts":[{"spread":false,"e":{"k":"arrayGet","array":{"k":"cast","type":{"t":"array","elem":{"t":"tv","scope":"method","i":1}},"reifiedTypeOperand":false,"e":{"k":"local","name":"input","sty":{"t":"fqn","name":"kotlin.Any"}}},"index":{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0}}},{"spread":true,"e":{"k":"cast","type":{"t":"array","elem":{"t":"tv","scope":"method","i":1}},"reifiedTypeOperand":false,"e":{"k":"local","name":"input","sty":{"t":"fqn","name":"kotlin.Any"}}}}]}""",
+            """{"k":"spreadConcat","elem":{"t":"tv","scope":"method","i":1},"parts":[{"spread":false,"e":{"k":"arrayGet","array":{"k":"cast","type":{"t":"array","elem":{"t":"tv","scope":"method","i":1}},"reifiedTypeOperand":false,"e":{"k":"local","binding":0,"sty":{"t":"fqn","name":"kotlin.Any"}}},"index":{"k":"const","type":{"t":"fqn","name":"kotlin.Int"},"value":0}}},{"spread":true,"e":{"k":"cast","type":{"t":"array","elem":{"t":"tv","scope":"method","i":1}},"reifiedTypeOperand":false,"e":{"k":"local","binding":0,"sty":{"t":"fqn","name":"kotlin.Any"}}}}]}""",
             spread.toJson(),
         )
         val samples = listOf(
@@ -173,7 +191,7 @@ class TypeNodeTest {
         assertSame(input, call.bindings.single().expr)
         assertEquals(false, call.yieldsNullAtJoin())
         assertEquals(
-            """{"k":"callEval","type":{"t":"tv","scope":"method","i":1},"semanticOwner":"owner","bindings":[{"id":"selected","phase":"default","kind":"value","stable":false,"type":{"t":"tv","scope":"method","i":1},"role":"value","expr":{"k":"local","name":"input","sty":{"t":"fqn","name":"kotlin.Any"}}}],"expr":{"k":"bindRef","id":"selected","sty":{"t":"tv","scope":"method","i":1}}}""",
+            """{"k":"callEval","type":{"t":"tv","scope":"method","i":1},"semanticOwner":"owner","bindings":[{"id":"selected","phase":"default","kind":"value","stable":false,"type":{"t":"tv","scope":"method","i":1},"role":"value","expr":{"k":"local","binding":0,"sty":{"t":"fqn","name":"kotlin.Any"}}}],"expr":{"k":"bindRef","id":"selected","sty":{"t":"tv","scope":"method","i":1}}}""",
             call.toJson(),
         )
         assertEquals("""{"k":"defaultArg"}""", BirDefaultArgument().toJson())
@@ -184,14 +202,14 @@ class TypeNodeTest {
         val stdlib = { name: String -> TypeNode.Fqn(name, kotlinAssembly = "DotKt.Stdlib") }
         val selections = mutableListOf<List<TypeNode>>()
         fun select(parameters: List<TypeNode>): String { selections += parameters; return "selected-${parameters.size}" }
-        val value = BirLocal("bound")
+        val value = BirLocal(BirLocalBinding())
         val failure = BirThrowExpression(exceptionConstruction(stdlib("kotlin.NullPointerException"), null, ::select))
         val reference = nonNullResult(value, failure)
         assertEquals(BirUnaryOperation("!", BirObjectEquals(value, nullConstant())), reference.cond)
         assertEquals(value, reference.thenValue)
         assertEquals(failure, reference.elseValue)
         assertEquals(
-            """{"k":"cond","cond":{"k":"unaryOp","op":"!","e":{"k":"objEq","lhs":{"k":"local","name":"bound"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}}},"then":{"k":"local","name":"bound"},"else":{"k":"throwExpr","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[],"args":[],"constructorDeclarationId":"selected-0"}}}""",
+            """{"k":"cond","cond":{"k":"unaryOp","op":"!","e":{"k":"objEq","lhs":{"k":"local","binding":0},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}}},"then":{"k":"local","binding":0},"else":{"k":"throwExpr","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[],"args":[],"constructorDeclarationId":"selected-0"}}}""",
             reference.toJson(),
         )
         val elem = TypeNode.Tv("method", 1)
@@ -212,10 +230,10 @@ class TypeNodeTest {
     fun typedValueBlocksCarryOnlyRootJoinFacts() {
         val nullValue = nullConstant()
         val inner = sourceValueBlock(emptyList(), nullValue)
-        val outer = sourceValueBlock(listOf(BirExpressionStatement(BirLocal("effect"))), inner)
+        val outer = sourceValueBlock(listOf(BirExpressionStatement(BirLocal(BirLocalBinding()))), inner)
         assertEquals(true, outer.joinNullBranch)
         assertEquals(true, outer.yieldsNullAtJoin())
-        assertEquals(false, sourceValueBlock(listOf(BirExpressionStatement(inner)), BirLocal("value")).yieldsNullAtJoin())
+        assertEquals(false, sourceValueBlock(listOf(BirExpressionStatement(inner)), BirLocal(BirLocalBinding())).yieldsNullAtJoin())
         val transfer = sourceValueBlock(listOf(BirGoto(7)), BirThrowExpression(nullValue))
         assertEquals(false, transfer.yieldsNullAtJoin())
         assertEquals(
@@ -226,18 +244,19 @@ class TypeNodeTest {
 
     @Test
     fun actualParameterGuardConstructsATypedGraph() {
-        val guard = parameterNullGuard(kotc.backend.BirLocalBinding("input"), exceptionConstruction(
+        val input = BirLocalSlot("input")
+        val guard = parameterNullGuard(input, exceptionConstruction(
             TypeNode.Fqn("kotlin.NullPointerException", kotlinAssembly = "DotKt.Stdlib"), "message") { "selected-npe" })
         val branch = guard.branches.single() as BirConditionalBranch
         val condition = branch.cond as BirObjectEquals
-        assertEquals(BirLocal("input"), condition.lhs)
+        assertSame(input.binding, (condition.lhs as BirLocal).binding)
         assertEquals(BirLiteral.NullLiteral, (condition.rhs as BirConstant).value)
         val exception = (branch.body.single() as BirThrow).value as BirNew
         assertEquals(TypeNode.Fqn("kotlin.NullPointerException", kotlinAssembly = "DotKt.Stdlib"), exception.type)
         assertEquals(listOf(TypeNode.Nullable(TypeNode.Fqn("kotlin.String"))), exception.argTypes)
         assertEquals(BirLiteral.TextLiteral("message"), (exception.args.single() as BirConstant).value)
         assertEquals(
-            """{"k":"if","branches":[{"cond":{"k":"objEq","lhs":{"k":"local","name":"input"},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}},"body":[{"k":"throw","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"message"}],"constructorDeclarationId":"selected-npe"}}]}]}""",
+            """{"k":"if","branches":[{"cond":{"k":"objEq","lhs":{"k":"local","binding":0},"rhs":{"k":"const","type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Nothing"}},"value":null}},"body":[{"k":"throw","value":{"k":"new","type":{"t":"fqn","name":"kotlin.NullPointerException","kotlinAssembly":"DotKt.Stdlib"},"argTypes":[{"t":"nullable","of":{"t":"fqn","name":"kotlin.String"}}],"args":[{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"message"}],"constructorDeclarationId":"selected-npe"}}]}]}""",
             guard.toJson(),
         )
     }
@@ -245,30 +264,30 @@ class TypeNodeTest {
     @Test
     fun typedSourceFieldsPreserveAbsentNullAndAnExpression() {
         val type = TypeNode.Fqn("kotlin.String")
-        val absent = BirVariable("v", type)
+        val absent = BirVariable(BirLocalBinding(), type, name = "v")
         val uninitialized = absent.copy(init = BirField.Null)
         val initialized = absent.copy(init = BirField.Value(BirConstant(type, BirLiteral.TextLiteral("v"))))
-        assertEquals("""{"k":"var","name":"v","type":{"t":"fqn","name":"kotlin.String"}}""", absent.toJson())
-        assertEquals("""{"k":"var","name":"v","type":{"t":"fqn","name":"kotlin.String"},"init":null}""", uninitialized.toJson())
-        assertEquals("""{"k":"var","name":"v","type":{"t":"fqn","name":"kotlin.String"},"init":{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"v"}}""", initialized.toJson())
-        val branch = BirElseBranch(listOf(BirExpressionStatement(BirLocal("v"))))
+        assertEquals("""{"k":"var","binding":0,"name":"v","type":{"t":"fqn","name":"kotlin.String"}}""", absent.toJson())
+        assertEquals("""{"k":"var","binding":0,"name":"v","type":{"t":"fqn","name":"kotlin.String"},"init":null}""", uninitialized.toJson())
+        assertEquals("""{"k":"var","binding":0,"name":"v","type":{"t":"fqn","name":"kotlin.String"},"init":{"k":"const","type":{"t":"fqn","name":"kotlin.String"},"value":"v"}}""", initialized.toJson())
+        val branch = BirElseBranch(listOf(BirExpressionStatement(BirLocal(absent.binding))))
         val output = StringBuilder()
         branch.writeJson(output)
-        assertEquals("""{"else":true,"body":[{"k":"exprStmt","expr":{"k":"local","name":"v"}}]}""", output.toString())
+        assertEquals("""{"else":true,"body":[{"k":"exprStmt","expr":{"k":"local","binding":0}}]}""", output.toString())
     }
 
     @Test
     fun sourceCoreNodesKeepSemanticFieldsUntilTheBoundary() {
         val samples: List<Pair<BirNode, String>> = listOf(
-            BirLocal("scope value", outer = false, sty = TypeNode.Tv("method", 1)) to
-                """{"k":"local","name":"scope value","outer":false,"sty":{"t":"tv","scope":"method","i":1}}""",
+            BirLocal(BirLocalBinding(), outer = false, sty = TypeNode.Tv("method", 1)) to
+                """{"k":"local","binding":0,"outer":false,"sty":{"t":"tv","scope":"method","i":1}}""",
             BirThis(TypeNode.Fqn("demo.Owner")) to
                 """{"k":"this","sty":{"t":"fqn","name":"demo.Owner"}}""",
             BirSourcePoint() to """{"k":"sourcePoint"}""",
             BirSourcePoint(scope = BirSourceScope("lexical", true)) to
                 """{"k":"sourcePoint","scope":{"id":"lexical","enter":true}}""",
-            BirVariable("physical", TypeNode.Fqn("kotlin.Int"), sourceLocal = BirSourceLocal("source", "value", "lexical")) to
-                """{"k":"var","name":"physical","type":{"t":"fqn","name":"kotlin.Int"},"sourceLocal":{"id":"source","sourceName":"value","scopeId":"lexical"}}""",
+            BirVariable(BirLocalBinding(), TypeNode.Fqn("kotlin.Int"), name = "physical", sourceLocal = BirSourceLocal("source", "value", "lexical")) to
+                """{"k":"var","binding":0,"name":"physical","type":{"t":"fqn","name":"kotlin.Int"},"sourceLocal":{"id":"source","sourceName":"value","scopeId":"lexical"}}""",
             BirSourcePoint(BirSourceSpan("src/κ.kt", 3, 4, 3, 7)) to
                 """{"k":"sourcePoint","span":{"f":"src/κ.kt","l":3,"c":4,"el":3,"ec":7}}""",
             BirBreak(null) to """{"k":"break","label":null}""",
@@ -410,7 +429,7 @@ class TypeNodeTest {
         assertEquals("""{"t":"fqn","name":"demo.Item","kotlinAssembly":"KotlinProducer"}""", authored.toJson())
         for (type in listOf(physical, authored)) {
             println("IR_TYPE_SAMPLE " + type.toJson())
-            reportBinaryNode(BirLocal("selected", sty = type))
+            reportBinaryNode(BirLocal(BirLocalBinding(), sty = type))
         }
     }
 }

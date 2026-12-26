@@ -70,7 +70,7 @@ static partial class NullableRepresentationMaterialization
         var method = ((BirClassDefinition)storage.Types.Value[0]).Methods.Value[0];
         var inherited = ((BirClassDefinition)storage.Types.Value[1]).InheritedClassMethods.Value[0];
         TestRequire(method.TypeParams.Value.Length == 2 && inherited.InheritedImplementation.Value.Arity.Value == 2
-            && method.Params.Value.Zip(inherited.Params.Value).All(pair => pair.First.StructurallyEquals(pair.Second))
+            && method.Params.Value.Zip(inherited.Params.Value).All(pair => ExecutableLocalBindings.AlphaEquivalent(pair.First, pair.Second))
             && TestSame(method.Ret.Value, inherited.Ret.Value),
             "Inherited implementation lost its Kotlin value-storage signature frame");
 
@@ -140,7 +140,7 @@ static partial class NullableRepresentationMaterialization
             && bound.TypeParams.Value[1].Constraints.Value.Length == 3
             && bound.TypeParams.Value[1].Constraints.Value.Any(type => TestSame(type, carrier))
             && !privateBound.TypeParams.Value[0].Constraints.HasValue
-            && bound.TypeParams.Value.Zip(erasedBound.TypeParams.Value).All(pair => pair.First.StructurallyEquals(pair.Second)),
+            && bound.TypeParams.Value.Zip(erasedBound.TypeParams.Value).All(pair => ExecutableLocalBindings.AlphaEquivalent(pair.First, pair.Second)),
             "Scalar value erasure changed its declaration's classifier witnesses");
         TestRequire(ownerBound.TypeParams.Value[0].Constraints.Value.Any(type => TestSame(type, carrier))
             && TestSame(privateBound.TypeParams.Value[0].ErasedInnerConstraints.Value[0], carrier),
@@ -203,7 +203,7 @@ static partial class NullableRepresentationMaterialization
             var forward = TestMethod("forward", TestType("kotlin.Unit"), TestValue("value", TestType("DescriptorBox", TestNullable(TestTv(1, "type")))));
             var call = new BirCallInstance {
                 Method = "accept", Target = BirInstanceTarget.Kotlin(TestType("DescriptorDerived", TestTv(0, "type"), TestTv(1, "type")), "descriptor-base-accept"),
-                Recv = new BirThis(), Args = new IBirExpression[] { new BirLocal { Name = "value" } }, Ret = TestType("kotlin.Unit"),
+                Recv = new BirThis(), Args = new IBirExpression[] { new BirLocal { Binding = forward.Params.Value[0].Binding } }, Ret = TestType("kotlin.Unit"),
             };
             var signature = new TypeNode[] { TestType("DescriptorBox", TestNullable(TestTv(1, "type"))) };
             if (publicSignature) call.Sig = signature;
@@ -257,7 +257,7 @@ static partial class NullableRepresentationMaterialization
             Args = Array.Empty<IBirExpression>() };
         var dispatch = new BirCallInline { Owner = TestType("Base"), TypeArgs = Array.Empty<TypeNode>(), Ga = 0,
             Recvs = new BirInlineReceivers { DispatchTypeArgs = new TypeNode[] { TestType("kotlin.String") },
-                Dispatch = new BirLocal { Name = "receiver", Sty = TestType("Base", TestType("kotlin.String")) } } };
+                Dispatch = new BirLocal { Binding = new BirLocalBinding(), Sty = TestType("Base", TestType("kotlin.String")) } } };
         var use = TestMethod("awaitUse", TestType("kotlin.Int")); use.Body = new IBirStatement[] { TestStatement(awaiting), TestStatement(dispatch) };
         var baseType = TestClass("Base", TestParameter("T"));
         baseType.Fields = new[] { new BirFieldDeclaration { Name = "value", Type = TestType("Box", TestNullable(TestTv(0, "type"))) } };
@@ -291,7 +291,7 @@ static partial class NullableRepresentationMaterialization
             Interfaces = new TypeNode[] { TestType("Comparator", TestNullable(TestTv(0))) },
         } };
         var inline = new BirCallInline { DeclarationId = "pass", Ga = 1, TypeArgs = new TypeNode[] { TestTv(0) } };
-        pass.Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "x" } }, TestStatement(sam), TestStatement(inline) };
+        pass.Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = pass.Params.Value[0].Binding } }, TestStatement(sam), TestStatement(inline) };
         var call = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("pass", ownerType: TestType("FrameTest")), TypeArgs = new TypeNode[] { TestType("kotlin.String") },
             MemberMethodTypeParams = new[] { TestParameter("T") },
@@ -332,12 +332,15 @@ static partial class NullableRepresentationMaterialization
             if (order) { closed.Sty = result; closed.Ret = result; } else { closed.Ret = result; closed.Sty = result; }
             var closedCaller = TestMethod("closedCaller" + order, result); closedCaller.TypeParams = new[] { TestParameter("A"), TestParameter("B") };
             closedCaller.Body = new IBirStatement[] { TestStatement(closed) }; methods.Add(closedCaller); closedCalls.Add(closed);
-            var capture = new BirInlineCapture { Name = "captured", Type = TestTv(0) };
+            var cellType = TestType("BoundedCell", TestTv(1), TestTv(0));
+            var captureInput = TestValue("captured", cellType);
+            var capture = new BirInlineCapture { Name = "captured", Type = TestTv(0), Mode = "free",
+                Binding = captureInput.Binding, Value = new BirLocal { Binding = captureInput.Binding } };
             if (order) capture.SharedCellTypeParams = boundedCell.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-            capture.SharedCellType = TestType("BoundedCell", TestTv(1), TestTv(0));
+            capture.SharedCellType = cellType;
             if (!order) capture.SharedCellTypeParams = boundedCell.TypeParams.Value.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
             var lambda = new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Captures = new[] { capture }, Body = Array.Empty<IBirStatement>() };
-            var captureMethod = TestMethod("captureCell" + order, TestType("kotlin.Unit")); captureMethod.TypeParams = new[] { TestParameter("A"), TestParameter("B") };
+            var captureMethod = TestMethod("captureCell" + order, TestType("kotlin.Unit"), captureInput); captureMethod.TypeParams = new[] { TestParameter("A"), TestParameter("B") };
             captureMethod.Body = new IBirStatement[] { TestStatement(lambda) }; methods.Add(captureMethod); captures.Add(capture);
         }
         root.Methods = methods.ToArray();

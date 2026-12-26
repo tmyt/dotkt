@@ -27,16 +27,16 @@ static partial class NetInteropBinding
             (FieldDefinitionHandle)MetadataTokens.EntityHandle(component.MetadataToken));
         var floating = new TypeNode.Fqn("System.Single");
         var decimalType = new TypeNode.Fqn("System.Decimal");
-        BirLocal Local(string name) => new() { Name = name };
+        BirLocal Operand() => new() { Binding = new BirLocalBinding() };
         BirExpressionStatement Statement(IBirExpression value) => new() { Expr = OptionalField<IBirExpression>.Of(value) };
-        var fieldReceiver = Local("vector");
-        var indexReceiver = Local("text");
+        var fieldReceiver = Operand();
+        var indexReceiver = Operand();
         var index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
-        var memberReceiver = Local("builder");
+        var memberReceiver = Operand();
         var wrappedBuilder = new TypeNode.Nullable(builder);
-        var boundReceiver = Local("bound");
-        var operatorReceiver = Local("left");
-        var operatorArgument = Local("right");
+        var boundReceiver = Operand();
+        var operatorReceiver = Operand();
+        var operatorArgument = Operand();
         using var decimalPe = new PEReader(File.OpenRead(typeof(decimal).Assembly.Location));
         var addition = typeof(decimal).GetMethod("op_Addition", new[] { typeof(decimal), typeof(decimal) });
         var operatorKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(decimalPe.GetMetadataReader(),
@@ -65,7 +65,7 @@ static partial class NetInteropBinding
             ParameterTypes = new[] { new TypeNode.Fqn("System.Int32") },
             ReturnType = new TypeNode.Fqn("System.Char") };
         var preboundRead = new BirCallInstance { Target = BirInstanceTarget.Lowered(selectedString), MemberRef = preboundRef,
-            Method = "get", Recv = Local("source"), Sig = new TypeNode[] { integer },
+            Method = "get", Recv = Operand(), Sig = new TypeNode[] { integer },
             Args = new IBirExpression[] { index }, Ret = new TypeNode.Fqn("kotlin.Char") };
         var call = new BirCallStatic {
             Target = BirStaticTarget.Native(createKey, ownerType: new TypeNode.Fqn("System.Activator")),
@@ -84,12 +84,12 @@ static partial class NetInteropBinding
             AddKey = EventKey(consoleEvent.GetAddMethod()), RemoveKey = EventKey(consoleEvent.GetRemoveMethod()),
         };
         var eventRead = new BirEventGet { Type = new TypeNode.Fqn("System.Console") { Assembly = "System.Console" },
-            Name = "DisplayOnly", Static = false, Recv = Local("companion"),
+            Name = "DisplayOnly", Static = false, Recv = Operand(),
             NativeEvent = nativeEvent, Ret = eventHandle, Sty = eventStamp };
         var protectedOwner = new TypeNode.Fqn("System.Collections.ObjectModel.KeyedCollection", new TypeNode[] { text, text });
         var protectedCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(protectedOwner, "selected-protected-member"), Method = "GetKeyForItem",
             MemberVisibility = "protected",
-            Recv = Local("keys"), Args = new IBirExpression[] { Local("item") },
+            Recv = Operand(), Args = new IBirExpression[] { Operand() },
             Sig = new TypeNode[] { text }, Ret = text, Sty = text };
         var getter = typeof(System.Collections.ObjectModel.KeyedCollection<,>)
             .GetProperty("Dictionary", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetMethod!;
@@ -97,7 +97,7 @@ static partial class NetInteropBinding
         var getterKey = DotKt.Toolchain.RawSignatureTypeProvider<object>.MethodKey(getterPe.GetMetadataReader(),
             (MethodDefinitionHandle)MetadataTokens.EntityHandle(getter.MetadataToken));
         var protectedProperty = new BirCallInstance { Target = BirInstanceTarget.Native(protectedOwner, getterKey), Method = "Dictionary", Prop = "get",
-            MemberVisibility = "protected", Recv = Local("keys"), Args = Array.Empty<IBirExpression>() };
+            MemberVisibility = "protected", Recv = Operand(), Args = Array.Empty<IBirExpression>() };
         var method = new BirFunctionDeclaration { Name = "nativeProbe", DeclarationId = "native-probe",
             Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] {
@@ -112,9 +112,9 @@ static partial class NetInteropBinding
                     Method = "invoke", Recv = boundReceiver, Args = Array.Empty<IBirExpression>(),
                     Sig = Array.Empty<TypeNode>(), Ret = text, Sty = text }),
                 Statement(new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("System.DayOfWeek")), Method = "ordinal", Prop = "get",
-                    Recv = Local("day"), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer }),
+                    Recv = Operand(), Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(), Ret = integer }),
                 new BirSetField { OwnerType = vector, Name = "display", NativeFieldKey = fieldKey,
-                    Recv = Local("destination"), Value = assigned },
+                    Recv = Operand(), Value = assigned },
                 Statement(new BirCallInstance { Target = BirInstanceTarget.Native(decimalType, operatorKey), Method = "unrelatedDisplayName", Recv = operatorReceiver,
                     Args = new IBirExpression[] { operatorArgument }, ArgTypes = new TypeNode[] { decimalType }, Ret = decimalType }),
                 Statement(eventRead), Statement(protectedCall), Statement(protectedProperty), Statement(preboundRead),
@@ -199,8 +199,8 @@ static partial class NetInteropBinding
             catch (InvalidOperationException error) when (error.Message.Contains("unrelated")) { continue; }
             throw new InvalidOperationException("A valid CLR property key replaced a conflicting Kotlin selection");
         }
-        RequireSelection(new BirCallInstance { Target = BirInstanceTarget.Lowered(dateTime), Method = "compareTo", Recv = Local("left"),
-            Sig = new TypeNode[] { dateTime }, Args = new IBirExpression[] { Local("right") } });
+        RequireSelection(new BirCallInstance { Target = BirInstanceTarget.Lowered(dateTime), Method = "compareTo", Recv = Operand(),
+            Sig = new TypeNode[] { dateTime }, Args = new IBirExpression[] { Operand() } });
         var inlineBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, opaque);
         var opaqueFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "carrier", InlineBir = inlineBytes } } };
         Apply(opaqueFile, refs);

@@ -15,7 +15,9 @@ static partial class GenericSelfInstantiation
         var receiver = new BirThis();
         var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(Bare()), Recv = receiver, Args = Array.Empty<IBirExpression>() };
         var field = new BirFieldGet { OwnerType = Bare(), Recv = new BirThis(), Name = "value" };
-        var storeValue = new BirLocal { Name = "input" };
+        var input = new BirParameter { Name = "input", Type = new TypeNode.Tv("type", 1) };
+        var initial = new BirParameter { Name = "initial", Type = input.Type };
+        var storeValue = new BirLocal { Binding = input.Binding };
         var store = new BirSetField { OwnerType = Bare(), Recv = new BirThis(), Name = "value", Value = storeValue };
         var constructed = new TypeNode.Fqn("Outer.Inner", new TypeNode[] { new TypeNode.Tv("type", 0), new TypeNode.Tv("type", 1) });
         var already = new BirCallInstance { Target = BirInstanceTarget.Lowered(constructed), Recv = new BirThis() };
@@ -24,18 +26,18 @@ static partial class GenericSelfInstantiation
         var namesake = new TypeNode.Fqn("Outer.Inner") { KotlinAssembly = "Other" };
         var foreign = new BirCallInstance { Target = BirInstanceTarget.Lowered(namesake), Recv = new BirThis() };
         var staticRead = new BirStaticFieldGet { OwnerType = Bare(), Name = "staticValue" };
-        var exprStore = new BirFieldSetExpression { OwnerType = Bare(), Recv = new BirThis(), Value = new BirLocal { Name = "input" } };
+        var exprStore = new BirFieldSetExpression { OwnerType = Bare(), Recv = new BirThis(), Value = new BirLocal { Binding = input.Binding } };
         var late = new BirLateinitGet { OwnerType = Bare(), Recv = new BirThis() };
         var method = new BirFunctionDeclaration { Name = "use", Ret = new TypeNode.Fqn("kotlin.Unit"),
-            Params = new[] { new BirParameter { Name = "input", Type = new TypeNode.Tv("type", 1) } },
+            Params = new[] { input },
             Body = new IBirStatement[] { Expr(call), Expr(field), store, Expr(already), Expr(emptyCall),
                 Expr(foreign), Expr(staticRead), Expr(exprStore), Expr(late) } };
-        var ctorStore = new BirSetField { OwnerType = Bare(), Recv = new BirThis(), Value = new BirLocal { Name = "initial" } };
+        var ctorStore = new BirSetField { OwnerType = Bare(), Recv = new BirThis(), Value = new BirLocal { Binding = initial.Binding } };
         var owner = new BirClassDefinition { Name = "Outer.Inner", Kind = "class", NestedIn = "Outer",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "OuterT" } },
             TypeParams = new[] { new BirTypeParameter { Name = "InnerU" } }, Base = Bare(), Interfaces = new[] { Bare() },
             Methods = new[] { method }, Ctors = new[] { new BirConstructor {
-                Params = new[] { new BirParameter { Name = "initial", Type = new TypeNode.Tv("type", 1) } },
+                Params = new[] { initial },
                 Body = new IBirStatement[] { ctorStore },
             } } };
         var ordinaryCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Plain")), Recv = new BirThis() };

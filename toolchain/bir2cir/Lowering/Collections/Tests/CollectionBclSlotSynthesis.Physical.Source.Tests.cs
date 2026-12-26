@@ -64,7 +64,8 @@ static partial class CollectionBclSlotSynthesis
             && query.LocalMethodDefinition != null && ReferenceEquals(query.LocalMethodDefinition, selected.LocalMethodDefinition)
             && namesake.LocalMethodDefinition == null && query.Sig.Value is [TypeNode.Fqn { Name: "System.Object" }]
             && query.Args.Value is [BirCast { Type.HasValue: true, Type.Value: TypeNode.Fqn { Name: "System.Object" }, E.HasValue: true,
-                E.Value: BirLocal { Name.HasValue: true, Name.Value: "element" } }]
+                E.Value: BirLocal input } ]
+            && input.Binding.Value == publications[3].Params.Value.Single().Binding.Value
             && query.Virtual.Value && query.Ret.Value is TypeNode.Fqn { Name: "System.Int32" } && !query.Sty.IsPresent,
             "query forwarding stopped using the already-selected semantic object slot");
 
@@ -103,13 +104,13 @@ static partial class StarProjectionCountLowering
     internal static void SourceSelfTest()
     {
         static BirPropertyGet Count(TypeNode type) => new() { Name = "Count", Type = type,
-            Recv = OptionalField<IBirExpression>.Of(new BirCast { Type = type, E = new BirLocal { Name = "source" } }) };
+            Recv = OptionalField<IBirExpression>.Of(new BirCast { Type = type, E = new BirLocal { Binding = new BirLocalBinding() } }) };
         var raw = new[] { "System.Collections.ICollection", "System.Collections.IList", "System.Collections.IDictionary" }
             .Select(name => Count(new TypeNode.Fqn(name))).ToArray();
         var enumerable = Count(new TypeNode.Fqn("System.Collections.IEnumerable"));
         var emptyArguments = Count(new TypeNode.Fqn("System.Collections.IList", Array.Empty<TypeNode>()));
         var generic = Count(new TypeNode.Fqn("System.Collections.Generic.ICollection", new TypeNode[] { new TypeNode.Fqn("System.Object") }));
-        var missingType = new BirCast { E = new BirLocal { Name = "untyped" } };
+        var missingType = new BirCast { E = new BirLocal { Binding = new BirLocalBinding() } };
         var untyped = new BirPropertyGet { Name = "Count", Recv = OptionalField<IBirExpression>.Of(missingType) };
         var nodes = raw.Concat(new[] { enumerable, emptyArguments, generic, untyped }).ToArray();
         var receivers = nodes.Select(node => node.Recv.Value).ToArray();

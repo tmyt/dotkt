@@ -92,7 +92,7 @@ static partial class LocalFunctionLowering
         GenericRepresentationPolicy representations, Action projectValueSignature)
     {
         var slots = new List<int>();
-        var locations = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+        var locations = new Dictionary<BirLocalBinding, TypeNode>();
         var parameters = declaration.Params.OrEmpty();
         var captures = new HashSet<BirParameter>(parameters.Where(IsBorrowedCapture), ReferenceEqualityComparer.Instance);
         // A real native address fixes the aliased location's physical element.
@@ -120,7 +120,7 @@ static partial class LocalFunctionLowering
             // received their exact element above.
             if (!nativeLocations.Contains(parameter))
                 element = Storage(element);
-            locations.Add(parameter.Name.OrDefault(), element);
+            locations.Add(parameter.Binding.Value, element);
             parameter.Type = new TypeNode.ByRef(element);
             slots.Add(index);
         }
@@ -134,15 +134,15 @@ static partial class LocalFunctionLowering
         BirGraphValue Rewrite(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload or BirLocalFunction) return node;
-            if (node is BirLocal local && local.Name.HasValue && locations.TryGetValue(local.Name.Value, out var element))
-                return new BirByRefLoad { Ptr = OptionalField<IBirExpression>.Of(new BirLocal { Name = local.Name }), Elem = BirGraphValue.CopyType(element) };
+            if (node is BirLocal { Binding.HasValue: true } local && locations.TryGetValue(local.Binding.Value, out var element))
+                return new BirByRefLoad { Ptr = new BirLocal { Binding = local.Binding }, Elem = BirGraphValue.CopyType(element) };
             BirGraphValue synthetic = node switch {
                 BirNewClosure closure => closure.SynthClass.OrDefault(), BirNewSam sam => sam.SynthClass.OrDefault(), _ => null,
             };
             node.VisitChildSlots(slot => { if (!ReferenceEquals(slot.Value, synthetic)) slot.Replace(Rewrite(slot.Value)); });
-            if (node is BirSetLocal write && write.Name.HasValue && locations.TryGetValue(write.Name.Value, out var written))
+            if (node is BirSetLocal { Binding.HasValue: true } write && locations.TryGetValue(write.Binding.Value, out var written))
                 return new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(new BirByRefStore {
-                    Ptr = OptionalField<IBirExpression>.Of(new BirLocal { Name = write.Name }), Elem = BirGraphValue.CopyType(written), Value = write.Value,
+                    Ptr = new BirLocal { Binding = write.Binding }, Elem = BirGraphValue.CopyType(written), Value = write.Value,
                 }) };
             return node;
         }

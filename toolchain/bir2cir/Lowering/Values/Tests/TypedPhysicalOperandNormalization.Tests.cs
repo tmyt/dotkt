@@ -24,7 +24,7 @@ static partial class TypedPhysicalOperandNormalization
         {
             new Normalizer(type => type.Name == "System.Int32",
                 TypedPhysicalValueCoercion.ResultTypeOracle(new[] { root }), getter)
-                .Walk(root, new Dictionary<string, TypeNode>(StringComparer.Ordinal));
+                .Walk(root, new Dictionary<BirLocalBinding, TypeNode>());
         }
         BirFunctionDeclaration Method(params IBirStatement[] body) => new()
         {
@@ -33,13 +33,15 @@ static partial class TypedPhysicalOperandNormalization
         };
         BirFileDeclaration File(BirFunctionDeclaration method) => new() { FileClass = "ProbeFile", Methods = new[] { method } };
 
-        var orderedCall = Call(new BirLocal { Name = "value" }, Boundary(integer));
+        var orderedInput = new BirLocal();
+        var orderedCall = Call(orderedInput, Boundary(integer));
         var ordered = Method(new BirExpressionStatement { Expr = orderedCall });
+        orderedInput.Binding = ordered.Params.Value[0].Binding;
         Normalize(File(ordered));
         var orderedBody = ordered.Body.Value;
         if (orderedBody.Length != 3
             || orderedBody[0] is not BirVariable { Init.HasValue: true } first
-            || first.Init.Value is not BirLocal { Name.Value: "value" }
+            || first.Init.Value is not BirLocal firstRead || firstRead.Binding.Value != orderedInput.Binding.Value
             || orderedBody[1] is not BirVariable { Init.HasValue: true } second
             || second.Init.Value is not BirValueBlock
             || orderedCall.Args.Value.Any(argument => argument is not BirLocal))
@@ -50,28 +52,30 @@ static partial class TypedPhysicalOperandNormalization
         var allocation = new BirValueBlock { Type = integer, Stmts = new IBirStatement[] { new BirVariable {
             Name = "buffer", Type = new TypeNode.Fqn("dotkt$stackptr"),
             Init = new BirStackAllocation { Count = Literal(1), Elem = integer } } }, Result = Literal(1) };
-        var allocatingCall = Call(new BirLocal { Name = "index" }, allocation);
-        var counted = new BirFor { Var = "index", From = Literal(0), To = Literal(2), Step = 1, Cmp = "<",
-            Body = new IBirStatement[] { new BirExpressionStatement { Expr = allocatingCall } } };
+        var counted = new BirFor { Var = "index", From = Literal(0), To = Literal(2), Step = 1, Cmp = "<" };
+        var allocatingCall = Call(new BirLocal { Binding = counted.Binding }, allocation);
+        counted.Body = new IBirStatement[] { new BirExpressionStatement { Expr = allocatingCall } };
         Normalize(File(Method(counted)));
         if (counted.Body.Value.Length != 3
             || counted.Body.Value[0] is not BirVariable { Init.HasValue: true } index
-            || index.Type.Value != integer || index.Init.Value is not BirLocal { Name.Value: "index" }
+            || index.Type.Value != integer || index.Init.Value is not BirLocal indexRead || indexRead.Binding.Value != counted.Binding.Value
             || counted.Body.Value[1] is not BirVariable { Init.HasValue: true } buffer
             || !ReferenceEquals(buffer.Init.Value, allocation)
             || allocatingCall.Args.Value.Any(argument => argument is not BirLocal))
             throw new InvalidOperationException("Typed operand normalization ran a stack allocation above a pending operand");
 
-        var conditionCall = Call(new BirLocal { Name = "value" }, Boundary(integer));
+        var conditionInput = new BirLocal();
+        var conditionCall = Call(conditionInput, Boundary(integer));
         var loop = new BirWhile { Cond = conditionCall, Body = Array.Empty<IBirStatement>() };
         var guarded = Method(loop);
+        conditionInput.Binding = guarded.Params.Value[0].Binding;
         Normalize(File(guarded));
         if (guarded.Body.Value.Length != 1 || loop.Cond.Value is not BirValueBlock { Stmts.HasValue: true } site
             || site.Stmts.Value.Length != 2 || !ReferenceEquals(site.Result.Value, conditionCall))
             throw new InvalidOperationException("Typed operand prefixes escaped a repeated condition site");
 
         var arrayType = new TypeNode.Array(integer);
-        var locationCall = Call(new BirArrayGet { Array = new BirLocal { Name = "array", Sty = arrayType },
+        var locationCall = Call(new BirArrayGet { Array = new BirLocal { Binding = new BirLocalBinding(), Sty = arrayType },
             Index = Literal(0), Elem = integer }, Boundary(integer));
         locationCall.ArgTypes = new TypeNode[] { new TypeNode.ByRef(integer), integer };
         var addresses = Method(new BirExpressionStatement { Expr = locationCall });
@@ -82,13 +86,14 @@ static partial class TypedPhysicalOperandNormalization
             throw new InvalidOperationException("Typed operand normalization copied a managed location instead of its address");
 
         var variable = new TypeNode.Tv("method", 0);
+        var receiver = new BirParameter { Name = "receiver", Type = variable };
         var genericCall = new BirConstrainedCall
         {
-            RecvType = variable, Recv = new BirLocal { Name = "receiver", Sty = variable },
+            RecvType = variable, Recv = new BirLocal { Binding = receiver.Binding, Sty = variable },
             Args = new IBirExpression[] { Boundary(integer) }, Sig = new TypeNode[] { integer }, CalleeRet = integer,
         };
         var generic = Method(new BirExpressionStatement { Expr = genericCall });
-        generic.Params = new[] { new BirParameter { Name = "receiver", Type = variable } };
+        generic.Params = new[] { receiver };
         Normalize(File(generic));
         if (generic.Body.Value[0] is not BirVariable { Init.IsPresent: false }
             || generic.Body.Value[1] is not BirVariable { Init.HasValue: true } selected
@@ -99,12 +104,42 @@ static partial class TypedPhysicalOperandNormalization
             || genericCall.Recv.Value is not BirByRefLoad)
             throw new InvalidOperationException("Typed generic receiver lost its reference/value address split");
 
+        var enclosing = new BirLocalBinding();
+        var snapshot = new BirLocalBinding();
+        var owned = new BirVariable { Type = variable, Init = new BirLocal { Binding = enclosing } };
+        var receiverBlock = new BirValueBlock {
+            Stmts = new IBirStatement[] { owned, new BirBranchIf {
+                Id = 9, On = true, Cond = new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(false) },
+            }, new BirGoto { Id = 2 }, new BirLabel { Id = 2 } },
+            Result = new BirLocal { Binding = owned.Binding }, Type = variable,
+        };
+        var location = new BirFieldGet { Name = "field", Recv = receiverBlock };
+        var labelFrame = new ExecutableLabelBindings.Frame(new BirConstructor {
+            PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = location } },
+            Body = new IBirStatement[] { new BirLabel { Id = 9 }, new BirLabel { Id = 17 } },
+        });
+        var twoBranches = (BirConditional)PhysicalTypeKindTest.ReceiverAddress(variable,
+            PhysicalTypeKindTest.Read(variable, getter), location, snapshot, labelFrame);
+        if (twoBranches.Then.Value is not BirByRefOf { Inner.Value: BirFieldGet addressLeg } || !ReferenceEquals(addressLeg, location)
+            || twoBranches.Else.Value is not BirValueBlock {
+                Stmts.Value: [BirSetLocal { Value.Value: BirFieldGet { Recv.Value: BirValueBlock copiedBlock } } write],
+                Result.Value: BirByRefOf { Inner.Value: BirLocal saved },
+            }
+            || copiedBlock.Stmts.Value is not [BirVariable { Init.Value: BirLocal freeRead } copied,
+                BirBranchIf { Id.Value: 9 }, BirGoto { Id.Value: var copiedJump }, BirLabel { Id.Value: var copiedLabel }]
+            || copied.Binding == owned.Binding || freeRead.Binding.Value != enclosing
+            || copiedJump != copiedLabel || copiedLabel <= 17
+            || copiedBlock.Result.Value is not BirLocal copiedRead || copiedRead.Binding != copied.Binding
+            || write.Binding.Value != snapshot || saved.Binding.Value != snapshot)
+            throw new InvalidOperationException("Receiver address staging split a free binding or reused a branch-owned declaration");
+
         var constructorCall = Boundary(integer);
+        var constructorInput = new BirVariable { Name = "value", Type = integer, Init = Literal(2) };
         var constructor = new BirConstructor
         {
             Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>(),
-            PreStmts = new IBirStatement[] { new BirVariable { Name = "value", Type = integer, Init = Literal(2) } },
-            BaseArgs = new IBirExpression[] { new BirLocal { Name = "value" }, constructorCall },
+            PreStmts = new IBirStatement[] { constructorInput },
+            BaseArgs = new IBirExpression[] { new BirLocal { Binding = constructorInput.Binding }, constructorCall },
             DelegationSig = new TypeNode[] { integer, integer },
         };
         var constructed = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
@@ -113,7 +148,7 @@ static partial class TypedPhysicalOperandNormalization
         Normalize(constructed);
         if (constructor.PreStmts.Value.Length != 3
             || constructor.PreStmts.Value[1] is not BirVariable { Init.HasValue: true } prior
-            || prior.Init.Value is not BirLocal { Name.Value: "value" }
+            || prior.Init.Value is not BirLocal beforeBase || beforeBase.Binding.Value != constructorInput.Binding.Value
             || constructor.BaseArgs.Value.Any(argument => argument is not BirLocal))
             throw new InvalidOperationException("Typed delegation operands were not evaluated before the implicit this prefix");
 
@@ -129,19 +164,19 @@ static partial class TypedPhysicalOperandNormalization
         if (deferredMethod.Body.Value.Length != 1 || !ReferenceEquals(deferredCall.Args.Value[0], deferred))
             throw new InvalidOperationException("A deferred body was mistaken for a caller-side stack transfer");
 
-        BirGraphValue[] locations = [new BirLocal { Name = "x" }, new BirThis(),
+        BirGraphValue[] locations = [new BirLocal { Binding = new BirLocalBinding() }, new BirThis(),
             new BirArrayGet { Array = Literal(0), Index = Literal(0), Elem = integer },
             new BirFieldGet { Member = "field" }, new BirFieldGet { Member = "accessor" },
             new BirPropertyGet { Member = "field" }, new BirPropertyGet { Member = "accessor" },
-            new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = integer }, Literal(1)];
+            new BirByRefLoad { Ptr = new BirLocal { Binding = new BirLocalBinding() }, Elem = integer }, Literal(1)];
         foreach (var value in locations)
             if (CallEvalLowering.IsLvalueFormer(value) != CallEvalLowering.IsLvalueFormer(value.ToDom()))
                 throw new InvalidOperationException("Typed/DOM location classifiers disagree");
         BirGraphValue[] receivers = [new BirConstrainedCall(),
             new BirNativeInstance { Type = integer, Recv = Literal(0) },
             new BirPropertySet { Type = integer, Recv = Literal(0) },
-            new BirCallInstance { Recv = new BirLocal { Name = "r", Sty = variable } },
-            new BirCallInstance { Recv = new BirLocal { Name = "r", Sty = new TypeNode.Fqn("System.Object") } }];
+            new BirCallInstance { Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = variable } },
+            new BirCallInstance { Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("System.Object") } }];
         foreach (var value in receivers)
             if (CallEvalLowering.ReceiverNeedsAddress(value, type => type.Name == integer.Name)
                 != CallEvalLowering.ReceiverNeedsAddress(value.ToDom(), type => type.Name == integer.Name))

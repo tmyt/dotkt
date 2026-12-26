@@ -49,11 +49,11 @@ static partial class UnsafeAccessorLowering
         var receiverDeclaration = new BirLocalFunction { Id = "receiverLocal", Decl = new BirFunctionDeclaration {
             Name = "receiverLocal", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"), Body = Array.Empty<IBirStatement>() } };
         var receiver = new BirValueBlock { Stmts = new IBirStatement[] { receiverDeclaration },
-            Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "target", Sty = receiverType }), Sty = receiverType };
+            Result = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding(), Sty = receiverType }), Sty = receiverType };
         var argumentDeclaration = new BirLocalFunction { Id = "argumentLocal", Decl = new BirFunctionDeclaration {
             Name = "argumentLocal", Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("kotlin.Unit"), Body = Array.Empty<IBirStatement>() } };
         var argument = new BirValueBlock { Stmts = new IBirStatement[] { argumentDeclaration },
-            Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "arg" }) };
+            Result = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }) };
         BirCallInstance Call(IBirExpression recv, IBirExpression arg) => new() {
             Target = BirInstanceTarget.Kotlin(receiverType, "target-secret"), Recv = OptionalField<IBirExpression>.Of(recv), Method = "secret",
             Sig = new TypeNode[] { methodVariable }, TypeArgs = new TypeNode[] { integer }, Args = new[] { arg },
@@ -62,8 +62,8 @@ static partial class UnsafeAccessorLowering
             MemberReturnType = ownerVariable, DynRet = integer, Sty = integer,
         };
         var first = Call(receiver, argument);
-        var secondReceiver = new BirLocal { Name = "second", Sty = receiverType };
-        var secondArgument = new BirLocal { Name = "secondArg" };
+        var secondReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = receiverType };
+        var secondArgument = new BirLocal { Binding = new BirLocalBinding() };
         var caller = new BirFunctionDeclaration { Name = "run", Params = new[] {
             SourceParameter("target", receiverType), SourceParameter("arg", integer),
             SourceParameter("second", receiverType), SourceParameter("secondArg", integer) }, Body = new IBirStatement[] {
@@ -108,7 +108,7 @@ static partial class UnsafeAccessorLowering
         var owner = new TypeNode.Fqn("ForwarderStorage");
         var integer = new TypeNode.Fqn("System.Int32");
         var text = new TypeNode.Fqn("System.String");
-        var receiver = new BirLocal { Name = "target", Sty = owner };
+        var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = owner };
         BirFunctionDeclaration Secret(string clrName, string id) => new() {
             Name = clrName, DeclarationId = id, Vis = "private", Ret = integer,
             Params = Array.Empty<BirParameter>(),
@@ -166,7 +166,7 @@ static partial class UnsafeAccessorLowering
         var objectType = new TypeNode.Fqn("System.Object");
         var nativeAssembly = typeof(object).Assembly.GetName().Name;
         BirNewBoundDelegate CloneMember() => new() {
-            OwnerType = objectType, Recv = new BirLocal { Name = "target", Sty = objectType },
+            OwnerType = objectType, Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = objectType },
             Method = "MemberwiseClone", MemberVisibility = "protected", Sig = Array.Empty<TypeNode>(),
             FuncType = new TypeNode.Fn(false, objectType, Array.Empty<TypeNode>()),
         };
@@ -204,19 +204,22 @@ static partial class UnsafeAccessorLowering
         var tv = new TypeNode.Tv("type", 0);
         var derivedOwner = new TypeNode.Fqn("ConstructorDerived", new TypeNode[] { tv });
         var baseOwner = new TypeNode.Fqn("ConstructorBase", new TypeNode[] { tv });
-        BirCallInstance Read() => new() { Target = BirInstanceTarget.Kotlin(baseOwner, "constructor-base-read"), Recv = OptionalField<IBirExpression>.Of(SourceLocal("alias")),
+        BirCallInstance Read(BirVariable alias) => new() { Target = BirInstanceTarget.Kotlin(baseOwner, "constructor-base-read"),
+            Recv = OptionalField<IBirExpression>.Of(new BirLocal { Binding = alias.Binding }),
             Method = "read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = tv };
-        var baseRead = Read(); var thisRead = Read();
-        BirConstructor Constructor(BirCallInstance call, bool delegatesBase)
+        (BirConstructor Constructor, BirCallInstance Call) Constructor(bool delegatesBase)
         {
-            var ctor = new BirConstructor { Params = new[] { SourceParameter("derived", derivedOwner) }, PreStmts = new IBirStatement[] {
-                new BirVariable { Name = "alias", Type = derivedOwner, Init = OptionalField<IBirExpression>.Of(SourceLocal("derived")) } },
-                Body = Array.Empty<IBirStatement>() };
+            var derived = SourceParameter("derived", derivedOwner);
+            var alias = new BirVariable { Name = "alias", Type = derivedOwner,
+                Init = OptionalField<IBirExpression>.Of(SourceLocal(derived)) };
+            var call = Read(alias);
+            var ctor = new BirConstructor { Params = new[] { derived }, PreStmts = new IBirStatement[] { alias }, Body = Array.Empty<IBirStatement>() };
             if (delegatesBase) ctor.BaseArgs = new IBirExpression[] { call };
             else ctor.ThisArgs = new IBirExpression[] { call };
-            return ctor;
+            return (ctor, call);
         }
-        var first = Constructor(baseRead, true); var second = Constructor(thisRead, false);
+        var (first, baseRead) = Constructor(true);
+        var (second, thisRead) = Constructor(false);
         var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "ConstructorBase", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Methods = new[] { new BirFunctionDeclaration { Name = "read", DeclarationId = "constructor-base-read",
@@ -234,12 +237,12 @@ static partial class UnsafeAccessorLowering
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         var owner = new TypeNode.Fqn("Storage");
-        var recv = new BirLocal { Name = "storage", Sty = owner };
-        var assigned = new BirValueBlock { Stmts = Array.Empty<IBirStatement>(), Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "value" }) };
+        var recv = new BirLocal { Binding = new BirLocalBinding(), Sty = owner };
+        var assigned = new BirValueBlock { Stmts = Array.Empty<IBirStatement>(), Result = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }) };
         var read = new BirFieldGet { OwnerType = owner, Name = "slot", Recv = OptionalField<IBirExpression>.Of(recv) };
-        var writeRecv = new BirLocal { Name = "other", Sty = owner };
+        var writeRecv = new BirLocal { Binding = new BirLocalBinding(), Sty = owner };
         var write = new BirSetField { OwnerType = owner, Name = "slot", Recv = OptionalField<IBirExpression>.Of(writeRecv), Value = OptionalField<IBirExpression>.Of(assigned) };
-        var ctorArgument = new BirLocal { Name = "ctorArg" };
+        var ctorArgument = new BirLocal { Binding = new BirLocalBinding() };
         var otherParameter = new TypeNode.Fqn("kotlin.String");
         var construction = new BirNew { Type = owner, LocalCtorIndex = 1, ConstructorDeclarationId = "storage-ctor",
             MemberSignature = new TypeNode[] { otherParameter }, Args = new IBirExpression[] { ctorArgument } };
@@ -278,7 +281,7 @@ static partial class UnsafeAccessorLowering
     internal static void SuperForwarderSelfTest()
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
-        var receiver = new BirLocal { Name = "outer", Sty = new TypeNode.Fqn("Child") };
+        var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("Child") };
         var call = new BirCallInstance { Super = true, Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Base"), "base-read"),
             Method = "read", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = integer,
             Recv = OptionalField<IBirExpression>.Of(receiver) };
@@ -342,11 +345,11 @@ static partial class UnsafeAccessorLowering
         var open = new TypeNode.Fqn("NativeBase`1", new TypeNode[] { text });
         var external = open with { Assembly = "NativePublisher" };
         var lexical = new TypeNode.Fqn("LexicalReceiver");
-        var receiver = new BirLocal { Name = "lexical", Sty = lexical };
+        var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = lexical };
         BirCallInstance Select(TypeNode parameter) => new() {
             Super = true, Target = BirInstanceTarget.Lowered(external), Method = "Pick", Recv = receiver, Ret = integer,
             MemberSignature = new[] { parameter }, Sig = new TypeNode[] { text },
-            Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = text } },
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = text } },
             MemberRef = BirMemberReference.FromPhysical(new MemberRefNode(MemberRefNode.Kinds.Method,
                 external.Assembly, open, "Pick", 0, integer, "instance", new[] { parameter })),
         };

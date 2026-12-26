@@ -11,8 +11,8 @@ static partial class ClosureSynthesis
         var lexical = new TypeNode.Tv("method", 2);
         var parameterFacts = new BirParameter {
             Name = "p", Type = lexical, Outer = true, Mods = new BirModifiers(),
-            Default = new BirLocal { Name = "defaultRead" },
-            DefaultBir = new BirDefaultBody { Index = 0, Body = new BirLocal { Name = "carriedRead" } },
+            Default = new BirDefaultParameter { Idx = 0 },
+            DefaultBir = new BirDefaultBody { Index = 0, Body = new BirDefaultParameter { Idx = 0 } },
             CtxFnType = 1, SharedCellType = text,
             Attrs = new[] { new BirAttribute { Attr = new TypeNode.Fqn("Probe.Attribute") } },
             SuspendFnTypePre = text, FunctionSignatureType = unit, KotlinType = lexical,
@@ -31,19 +31,24 @@ static partial class ClosureSynthesis
         };
         var capture = Closure("TypedMaterialized.Capture");
         var inner = Closure("TypedMaterialized.Inner");
-        IBirStatement[] ReadSlot(string first, string second, string read) => [
-            new BirVariable { Name = first, Type = text },
-            new BirVariable { Name = second, Type = text },
-            new BirExpressionStatement { Expr = new BirLocal { Name = read } },
-            new BirForIn {
-                Label = "target:" + first,
-                Iterator = new BirVariable { Name = "cursor:" + first, Type = text, Init = new BirLocal { Name = first } },
-                HasNext = new BirLocal { Name = "cursor:" + first }, Next = new BirLocal { Name = "cursor:" + first },
-                Var = "item:" + second, Elem = text,
-                Body = new IBirStatement[] { new BirBreak { Label = "target:" + first } },
-            },
-        ];
-        inner.SynthClass.Value.Body = ReadSlot("a", "b", "a");
+        IBirStatement[] ReadSlot(string first, string second, bool readFirst)
+        {
+            var left = new BirVariable { Name = first, Type = text };
+            var right = new BirVariable { Name = second, Type = text };
+            var iterator = new BirVariable { Name = "cursor:" + first, Type = text, Init = new BirLocal { Binding = left.Binding } };
+            return [
+                left,
+                right,
+                new BirExpressionStatement { Expr = new BirLocal { Binding = (readFirst ? left : right).Binding } },
+                new BirForIn {
+                    Label = "target:" + first, Iterator = iterator,
+                    HasNext = new BirLocal { Binding = iterator.Binding }, Next = new BirLocal { Binding = iterator.Binding },
+                    Var = "item:" + second, Elem = text,
+                    Body = new IBirStatement[] { new BirBreak { Label = "target:" + first } },
+                },
+            ];
+        }
+        inner.SynthClass.Value.Body = ReadSlot("a", "b", true);
         var outer = Closure("TypedMaterialized.Outer");
         outer.Captures = new IBirExpression[] { capture };
         outer.TypeArgs = new TypeNode[] { lexical, lexical };
@@ -73,7 +78,7 @@ static partial class ClosureSynthesis
             value => statement.Expr = OptionalField<IBirExpression>.Of((IBirExpression)value)), ContextFor(method, new CaptureContext("<file>", null, null))) };
         var duplicate = (BirNewClosure)outer.DeepClone();
         var copiedInner = (BirNewClosure)((BirExpressionStatement)duplicate.SynthClass.Value.Body.Value[0]).Expr.Value;
-        copiedInner.SynthClass.Value.Body = ReadSlot("x", "y", "x");
+        copiedInner.SynthClass.Value.Body = ReadSlot("x", "y", true);
         var result = ApplyMaterialized(file, roots, null);
         if (!result.AppendedTypes.Select(type => type.Name.Value).SequenceEqual(new[] {
                 "TypedMaterialized.Capture", "TypedMaterialized.Inner", "TypedMaterialized.Outer" })
@@ -91,6 +96,7 @@ static partial class ClosureSynthesis
         if (declaration.Fields.Value.Single().Type.Value != dense || stamped.Sty.Value != dense || !stamped.Outer.Value
             || formal.Ret.Value != dense || formal.Sig.Value.Single() != lexical
             || !assignment.Outer.Value || !((BirLocal)assignment.Value.Value).Outer.Value
+            || ((BirLocal)assignment.Value.Value).Binding.Value != declaration.Ctors.Value.Single().Params.Value.Single().Binding.Value
             || assignment.OwnerType.OrDefault() is not TypeNode.Fqn { Name: "TypedMaterialized.Outer", Args: [var capturedParameter, var repeatedParameter] }
             || capturedParameter != dense || repeatedParameter != new TypeNode.Tv("type", 1)
             || stamped.OwnerType.Value != assignment.OwnerType.Value
@@ -112,7 +118,7 @@ static partial class ClosureSynthesis
             throw new InvalidOperationException("Duplicate closure occurrence did not retain the admitted invoke declaration");
 
         var conflict = Closure("TypedMaterialized.Inner");
-        conflict.SynthClass.Value.Body = ReadSlot("x", "y", "y");
+        conflict.SynthClass.Value.Body = ReadSlot("x", "y", false);
         statement.Expr = conflict;
         try
         {
@@ -122,10 +128,11 @@ static partial class ClosureSynthesis
         catch (InvalidOperationException ex) when (ex.Message.Contains("conflicting type declarations")) { }
         statement.Expr = outer;
 
-        IBirExpression[] liveCaptures = [new BirLocal { Name = "effectfulCapture" }];
+        var liveCapture = new BirParameter { Type = lexical };
+        IBirExpression[] liveCaptures = [new BirLocal { Binding = liveCapture.Binding }];
         var link = new BirExpressionStatement { Expr = outer with { Captures = liveCaptures } };
         var final = new BirFileDeclaration { Types = file.Types, Methods = new[] { new BirFunctionDeclaration {
-            Body = new IBirStatement[] { link },
+            Params = new[] { liveCapture }, Body = new IBirStatement[] { link },
         } } };
         LowerClosureConstructions(new[] { final });
         if (link.Expr.Value is not BirNewBoundDelegate { Recv.Value: BirNew allocation } bound

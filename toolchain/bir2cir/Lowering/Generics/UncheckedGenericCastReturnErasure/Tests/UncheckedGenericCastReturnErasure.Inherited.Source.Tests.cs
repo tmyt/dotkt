@@ -25,12 +25,13 @@ static partial class UncheckedGenericCastReturnErasure
         var parent = new BirClassDefinition { Name = "UncheckedBase", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { declaration },
             Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = ownerVariable } } } } };
+        var derivedValue = new BirParameter { Name = "value", Type = ownerVariable };
         var derived = new BirClassDefinition { Name = "UncheckedDerived", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = new TypeNode.Fqn("UncheckedBase", new TypeNode[] { ownerVariable }),
             Methods = Array.Empty<BirFunctionDeclaration>(),
-            Ctors = new[] { new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = ownerVariable } },
-                BaseArgs = new IBirExpression[] { new BirLocal { Name = "value", Sty = ownerVariable } } } } };
+            Ctors = new[] { new BirConstructor { Params = new[] { derivedValue },
+                BaseArgs = new IBirExpression[] { new BirLocal { Binding = derivedValue.Binding, Sty = ownerVariable } } } } };
         var calls = new List<(BirCallInstance Call, IBirExpression Receiver, TypeNode Argument)>();
         var locals = new List<(BirVariable Local, BirCallStatic Sink, TypeNode Logical, bool Deferred)>();
         BirCallInstance Read(TypeNode type, IBirExpression receiver)
@@ -44,49 +45,50 @@ static partial class UncheckedGenericCastReturnErasure
         BirValueBlock Block(string name, TypeNode type, Func<IBirExpression> receiver,
             string result = "unit", bool deferred = true)
         {
-            var local = new BirVariable { Name = name, Type = type, Init = E(deferred
+            var local = new BirVariable { Name = name is null ? default : OptionalField<string>.Of(name), Type = type, Init = E(deferred
                 ? Read(type, receiver()) : new BirCast { Type = type, ReifiedTypeOperand = false, E = E(Null()) }) };
             var sink = new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("UncheckedUses")),
                 Method = "consume",
                 TypeArgs = new[] { type }, Sig = new TypeNode[] { methodVariable },
-                Ret = unit, Args = new IBirExpression[] { new BirLocal { Name = name, Sty = type } } };
+                Ret = unit, Args = new IBirExpression[] { new BirLocal { Binding = local.Binding, Sty = type } } };
             locals.Add((local, sink, type, deferred));
             IBirExpression output = result == "receiver" ? receiver() : result == "value"
-                ? new BirCast { Type = type, ReifiedTypeOperand = false, E = E(new BirLocal { Name = name, Sty = type }) }
+                ? new BirCast { Type = type, ReifiedTypeOperand = false, E = E(new BirLocal { Binding = local.Binding, Sty = type }) }
                 : new BirStaticFieldGet { OwnerType = unit, Name = "INSTANCE" };
             return new BirValueBlock { Type = result == "receiver" ? new TypeNode.Fqn("UncheckedDerived", new[] { type })
                     : result == "value" ? type : unit,
                 Stmts = new IBirStatement[] { local, Statement(sink) }, Result = E(output) };
         }
-        IBirExpression OwnerReceiver() => new BirLocal { Name = "source",
-            Sty = new TypeNode.Fqn("UncheckedDerived", new TypeNode[] { ownerVariable }) };
-        IBirExpression MethodReceiver() => new BirLocal { Name = "source",
-            Sty = new TypeNode.Fqn("UncheckedDerived", new TypeNode[] { methodVariable }) };
-        var primary = new BirConstructor { Params = new[] { new BirParameter { Name = "source",
-                Type = new TypeNode.Fqn("UncheckedDerived", new TypeNode[] { ownerVariable }) } },
-            BaseArgs = new IBirExpression[] { Block("baseValue", ownerVariable, OwnerReceiver, result: "value") },
+        BirParameter Source(TypeNode type) => new() { Name = "source", Type = new TypeNode.Fqn("UncheckedDerived", [type]) };
+        static BirLocal ReadSource(BirParameter source) => new() { Binding = source.Binding, Sty = source.Type };
+        var primarySource = Source(ownerVariable);
+        var secondarySource = Source(ownerVariable);
+        var methodSource = Source(methodVariable);
+        var fieldReceiver = new BirFieldGet { OwnerType = new TypeNode.Fqn("UncheckedConsumer", [ownerVariable]),
+            Name = "source", Recv = new BirThis(), Sty = primarySource.Type };
+        var primary = new BirConstructor { Params = new[] { primarySource },
+            BaseArgs = new IBirExpression[] { Block("baseValue", ownerVariable, () => ReadSource(primarySource), result: "value") },
             Body = Array.Empty<IBirStatement>() };
         var secondary = new BirConstructor { Params = new[] {
-                new BirParameter { Name = "source", Type = new TypeNode.Fqn("UncheckedDerived", new TypeNode[] { ownerVariable }) },
+                secondarySource,
                 new BirParameter { Name = "tag", Type = new TypeNode.Fqn("kotlin.Int") } },
-            PreStmts = new IBirStatement[] { Statement(Block("preValue", ownerVariable, OwnerReceiver)) },
-            ThisArgs = new IBirExpression[] { Block("thisValue", ownerVariable, OwnerReceiver, result: "receiver") },
-            Body = new IBirStatement[] { Statement(Block("bodyValue", ownerVariable, OwnerReceiver)) } };
+            PreStmts = new IBirStatement[] { Statement(Block("preValue", ownerVariable, () => ReadSource(secondarySource))) },
+            ThisArgs = new IBirExpression[] { Block("thisValue", ownerVariable, () => ReadSource(secondarySource), result: "receiver") },
+            Body = new IBirStatement[] { Statement(Block("bodyValue", ownerVariable, () => ReadSource(secondarySource))) } };
         // Equal local spellings are deliberate independent initializer scopes.
         var firstField = new BirFieldDeclaration { Name = "first", Type = unit,
-            Init = E(Block("shared", ownerVariable, OwnerReceiver)) };
+            Init = E(Block("shared", ownerVariable, () => fieldReceiver)) };
         var secondField = new BirFieldDeclaration { Name = "second", Type = unit,
-            Init = E(Block("shared", ownerVariable, OwnerReceiver, deferred: false)) };
+            Init = E(Block("shared", ownerVariable, () => fieldReceiver, deferred: false)) };
         var consumer = new BirClassDefinition { Name = "UncheckedConsumer", Kind = "class",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Base = new TypeNode.Fqn("UncheckedBase", new TypeNode[] { ownerVariable }),
             Ctors = new[] { primary, secondary }, Fields = new[] { firstField, secondField } };
         var caller = new BirFunctionDeclaration { Name = "use", Ret = unit,
             TypeParams = new[] { new BirTypeParameter { Name = "R" } },
-            Params = new[] { new BirParameter { Name = "source",
-                Type = new TypeNode.Fqn("UncheckedDerived", new TypeNode[] { methodVariable }) } },
-            Body = new IBirStatement[] { Statement(Block("methodValue", methodVariable, MethodReceiver)) } };
+            Params = new[] { methodSource },
+            Body = new IBirStatement[] { Statement(Block(null, methodVariable, () => ReadSource(methodSource))) } };
         var sinkDeclaration = new BirFunctionDeclaration { Name = "consume", Static = true, Ret = unit,
             TypeParams = new[] { new BirTypeParameter { Name = "V" } },
             Params = new[] { new BirParameter { Name = "value", Type = methodVariable } },
@@ -120,7 +122,7 @@ static partial class UncheckedGenericCastReturnErasure
             Need(item.Local.Type.Value == (item.Deferred ? erased : item.Logical)
                 && (item.Deferred
                     ? item.Sink.Args.Value[0] is BirCast cast && cast.Type.Value == item.Logical
-                        && cast.E.Value is BirLocal local && local.Name.Value == item.Local.Name.Value
+                        && cast.E.Value is BirLocal local && local.Binding.Value == item.Local.Binding.Value
                     : item.Sink.Args.Value[0] is BirLocal),
                 "method/constructor/field use or independent initializer deferred-local scope was lost");
         Need(fileRead.Ret.Value == text && ReferenceEquals(fileField.Init.Value, fileRead)

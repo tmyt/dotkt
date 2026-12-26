@@ -6,22 +6,22 @@
 # it can, and the whole stdlib lowers byte-identically with the widening in place. The shape is nonetheless real — a
 # substituted generic or a spliced inline body resolves the join to a bare `Int` with the `?` on the enclosing return
 # — so this document is the witness, exactly as the reject-* documents are for the refusals.
-+"name":"dotkt$tryval0","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}}
--"name":"dotkt$tryval0","type":{"t":"fqn","name":"System.Int32"}
+?any(.[] | .methods[] | select(.name=="joinYieldsNull") | .body | .. | objects | select(.k=="valueBlock"); . as $block | any(.stmts[]?; ir_matches({"k":"var","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}}}) and (.slot as $slot | $block.result | ir_matches(ir_local($slot)))))
+
 
 # THE AXIS THAT BROKE, and the reason the fact is stamped by the producer rather than recognized from shape here: an
 # ordinary user local of the same bare value type, declared beside a `try` in the same value block, carrying no fact
 # and an initializer of its own. Retyping it to `Nullable<int32>` over an `int32` init is an AccessViolationException,
 # or a silently wrong answer when the `try` assigns it. The var IDENTITY is what separates the two, and only the
 # frontend has it.
-+"name":"userLocal","type":{"t":"fqn","name":"System.Int32"}
--"name":"userLocal","type":{"t":"nullable"
+?any(.[] | .methods[] | select(.name=="neighbourLocalIsNotTheJoin") | .body | .. | objects | select(.k=="valueBlock"); . as $block | any(.stmts[]?; ir_matches({"k":"var","type":{"t":"fqn","name":"System.Int32"}}) and (.slot as $slot | $block.result | ir_matches(ir_local($slot)))))
+
 
 # The other two DISCRIMINATIONS, without which the first assertion would also pass a pass that widened every join. A
 # join whose branches all yield values keeps its bare value type; a REFERENCE join keeps its bare reference type,
 # because a reference slot holds a null already and `Nullable<string>` is not a CLR type at all.
-+"name":"dotkt$tryval1","type":{"t":"fqn","name":"System.Int32"}
-+"name":"dotkt$tryval2","type":{"t":"fqn","name":"System.String"}
+?any(.[] | .methods[] | select(.name=="joinYieldsValues") | .body | .. | objects | select(.k=="valueBlock"); . as $block | any(.stmts[]?; ir_matches({"k":"var","type":{"t":"fqn","name":"System.Int32"}}) and (.slot as $slot | $block.result | ir_matches(ir_local($slot)))))
+?any(.[] | .methods[] | select(.name=="joinYieldsNullAtReference") | .body | .. | objects | select(.k=="valueBlock"); . as $block | any(.stmts[]?; ir_matches({"k":"var","type":{"t":"fqn","name":"System.String"}}) and (.slot as $slot | $block.result | ir_matches(ir_local($slot)))))
 
 # The SAME fact on the `if`/`when` join, which the same pass answers — the two halves of one decision, where the cond
 # half used to live in kotc and ask a hardcoded primitive list instead of the struct-ness oracle.
@@ -36,7 +36,7 @@
 # ONE assertion spans BOTH, deliberately: an assertion naming only the inner `cond` is satisfied by the broken pair it
 # is meant to exclude. This one runs from the OUTER join's own `type` (`cond` on `a`) through the inner join's
 # (`cond` on `b`), so widening only the innermost — the exact regression — cannot match it.
-?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":{"k":"local","name":"a"},"then":{"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":{"k":"local","name":"b"}}}))
+?any(.[] | .methods[] | select(.name=="nestedJoinsBothWiden") | .body | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":ir_arg(0),"then":{"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":ir_arg(1)}}))
 
 # AND THE CHAIN SURVIVES A WRAPPER, which is the shape the nested assertion above does NOT cover. kotc rarely hands an
 # enclosing join the inner `cond` bare: a `when (subject)` whose subject needs a temp, or any block in value position,
@@ -47,7 +47,7 @@
 # `Nullable<int32>` <- `int32` <- `Nullable<int32>`, a chain no store can go through. One assertion runs the whole
 # chain — outer `cond` (on `a`), the `valueBlock`, the inner `cond` (on `subj`) — for the same reason the nested one
 # does, and the negative pins that no `valueBlock` is left holding the bare value type.
-?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":{"k":"local","name":"a"},"then":{"k":"valueBlock","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"stmts":[{"k":"var","name":"subj","type":{"t":"fqn","name":"System.Boolean"},"init":{"k":"local","name":"b"}}],"result":{"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":{"k":"local","name":"subj"}}}}))
+?any(.[] | .methods[] | select(.name=="joinWrappedInValueBlockWidens") | .body | .. | objects; .then.stmts[0]? as $subject | ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":ir_arg(0),"then":{"k":"valueBlock","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"stmts":[{"k":"var","type":{"t":"fqn","name":"System.Boolean"},"init":ir_arg(1)}],"result":{"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.Int32"}},"cond":ir_local($subject.slot)}}}))
 ?(any(.[] | .. | objects; ir_matches({"k":"valueBlock","type":{"t":"fqn","name":"System.Int32"}})) | not)
 
 # A non-primitive VALUE type takes the same path: the oracle is asked about the FQN, so a BCL struct join widens for
@@ -62,14 +62,14 @@
 # — the same defect this family already had at the array-element oracle site (#86 D2). Both halves are asserted: the
 # join carries the widened CONSTRUCTED type, its bare struct branch is explicitly wrapped to inhabit that physical
 # Nullable<V> slot, and no `cond` is left holding the bare one.
-?any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"}},"cond":{"k":"local","name":"a"},"then":{"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":{"k":"local","name":"s"}}}))
+?any(.[] | .methods[] | select(.name=="constructedStructJoinYieldsNull") | .body | .. | objects; ir_matches({"k":"cond","type":{"t":"nullable","of":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"}},"cond":ir_arg(0),"then":{"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":ir_arg(1)}}))
 ?(any(.[] | .. | objects; ir_matches({"k":"cond","type":{"t":"fqn","name":"System.ArraySegment"}})) | not)
 
 # A top-level oblivious wrapper is a platform annotation that BirTypeLowering erases, not a physical container.
 # Crossing between that V! surface and a fixed Nullable<V>/V! return slot therefore performs the same explicit
 # construction/extraction as the unwrapped V spelling in either direction.
-+"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":{"k":"local","name":"platformValue"}
-+"k":"nullableValue","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":{"k":"local","name":"nullableValue"}
+?any(.[] | .methods[] | select(.name=="platformStructIntoNullableReturn") | .body | .. | objects; ir_matches({"k":"nullableWrap","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":ir_arg(0)}))
+?any(.[] | .methods[] | select(.name=="nullableStructIntoPlatformReturn") | .body | .. | objects; ir_matches({"k":"nullableValue","elem":{"t":"fqn","name":"System.ArraySegment\u00601","args":[{"t":"fqn","name":"System.String"}],"assembly":"System.Runtime"},"e":ir_arg(0)}))
 
 # The fact is a producer-to-consumer hint and is CONSUMED: no CIR node may still carry it.
 -"joinNullBranch"

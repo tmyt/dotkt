@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading;
 using DotKt.Bir;
 
 // kotc distinguishes bodyless primitive operations from calls with selected
@@ -85,9 +84,6 @@ static partial class PrimitiveOperatorLowering
         return null;
     }
 
-    // Distinct temp-name counter for the #152/#180 hoisted operands.
-    static int _neCounter;
-    static string FreshNullableEqualityTemporary() => "__ne$" + Interlocked.Increment(ref _neCounter);
     static string ArithmeticSymbol(string owner, string member, string symbol) =>
         member == "shr" && owner is "kotlin.UInt" or "kotlin.ULong" ? ">>>" : symbol;
     static int ShiftMask(string owner) => owner is "kotlin.Long" or "kotlin.ULong" ? 63 : 31;

@@ -17,7 +17,7 @@
           "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
           "propertyAssociation": "owned-selected", "declarationId": "owned-selected-get", "static": true,
           "typeParams": [{ "name": "T" }],
-          "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+          "params": [{ "binding": 0, "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
           "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
           "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "void" }, "value": null } }],
           "attrs": []
@@ -40,7 +40,7 @@
       "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
       "propertyAssociation": "selected-int", "declarationId": "selected-int-get", "static": true,
       "typeParams": [{ "name": "T" }],
-      "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "params": [{ "binding": 1, "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "void" }, "value": null } }],
       "attrs": []
@@ -49,7 +49,7 @@
       "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
       "propertyAssociation": "selected-string", "declarationId": "selected-string-get", "static": true,
       "typeParams": [{ "name": "T" }],
-      "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.String" } }],
+      "params": [{ "binding": 2, "name": "receiver", "type": { "t": "fqn", "name": "kotlin.String" } }],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "void" }, "value": null } }],
       "attrs": []

@@ -81,7 +81,7 @@ static partial class FaithfulHintRecognition
             _ => node,
         });
 
-    static BirGraphValue Transform(BirObjectMethod call, IReadOnlyDictionary<string, TypeNode> scope, NumericTextOperands numericText,
+    static BirGraphValue Transform(BirObjectMethod call, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope, NumericTextOperands numericText,
         Func<SourceHelperCall, BirCallStatic> createHelper, ReferenceMetadataIndex refs)
     {
         if (call.Method.OrDefault() != "ToString" || !call.Recv.HasValue) return call;
@@ -91,7 +91,7 @@ static partial class FaithfulHintRecognition
         return call;
     }
 
-    static BirGraphValue Transform(BirCallStatic call, IReadOnlyDictionary<string, TypeNode> scope,
+    static BirGraphValue Transform(BirCallStatic call, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope,
         Func<BirCallStatic, bool> selectsConsolePrint, Func<SourceHelperCall, BirCallStatic> createHelper,
         ReferenceMetadataIndex refs)
     {
@@ -105,7 +105,7 @@ static partial class FaithfulHintRecognition
         return call;
     }
 
-    static BirGraphValue Transform(BirConcat concat, IReadOnlyDictionary<string, TypeNode> scope,
+    static BirGraphValue Transform(BirConcat concat, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope,
         Func<SourceHelperCall, BirCallStatic> createHelper, ReferenceMetadataIndex refs)
     {
         if (concat.Parts.HasValue)

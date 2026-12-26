@@ -21,7 +21,7 @@
     "methods": [{
       "name": "probe", "static": false, "override": false, "virtual": false, "vis": "public",
       "params": [{
-        "name": "box",
+        "binding": 0, "name": "box",
         "type": {
           "t": "fqn", "name": "LocalResultBox",
           "args": [{ "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] }]
@@ -46,7 +46,7 @@
           "sty": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
           "ret": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
           "dynRet": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{ "t": "fqn", "name": "Pairish", "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 0 }] }] },
-          "recv": { "k": "local", "name": "box" },
+          "recv": { "k": "local", "binding": 0 },
           "args": []
         }
       }]
@@ -90,7 +90,7 @@
     "base": null, "interfaces": [], "fields": [], "ctors": [], "properties": [], "attrs": [],
     "methods": [{
       "name": "pass", "declarationId": "constructed-pass-interface", "static": false, "override": false, "virtual": true, "abstract": true, "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } }],
+      "params": [{ "binding": 1, "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } }],
       "ret": { "t": "tv", "scope": "type", "i": 0 }, "body": []
     }]
   }, {
@@ -98,9 +98,9 @@
     "base": null, "interfaces": [], "fields": [], "ctors": [], "properties": [], "attrs": [],
     "methods": [{
       "name": "pass", "declarationId": "constructed-pass-base", "static": false, "override": false, "virtual": false, "abstract": false, "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } }],
+      "params": [{ "binding": 2, "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } }],
       "ret": { "t": "tv", "scope": "type", "i": 0 },
-      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+      "body": [{ "k": "return", "value": { "k": "local", "binding": 2 } }]
     }]
   }, {
     "name": "DerivedPasser", "kind": "class", "typeParams": [{ "name": "K" }, { "name": "V" }],
@@ -120,7 +120,7 @@
     }],
     "inheritedClassMethods": [{
       "member": "pass",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{
+      "params": [{ "binding": 3, "name": "value", "type": { "t": "fqn", "name": "System.Tuple`1", "assembly": "System.Runtime", "args": [{
         "t": "fqn", "name": "Pairish",
         "args": [{ "t": "tv", "scope": "type", "i": 0 }, { "t": "tv", "scope": "type", "i": 1 }]
       }] } }],

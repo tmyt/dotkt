@@ -16,6 +16,7 @@ sealed class InlinePassContext
     internal int NextLabelId { get; set; }
     internal int NextLabel() => NextLabelId++;
     internal List<BirFunctionDeclaration> PendingHelpers { get; } = new();
+    internal HashSet<BirLocalBinding> SplicedBindings { get; } = new();
     internal Dictionary<BirTypeParameter[], NullableRepresentationFrame> RepresentationFrames { get; }
         = new(ReferenceEqualityComparer.Instance);
 }
@@ -34,10 +35,10 @@ sealed record InlineFrame(
     internal static InlineFrame Empty { get; } = new(null, null, null, null, null, null, 0);
 }
 
-readonly record struct InlineMaterialization(string LocalName, string RefusalReason)
+readonly record struct InlineMaterialization(BirLocalBinding Binding, string RefusalReason)
 {
-    internal bool Succeeded => LocalName != null;
-    internal static InlineMaterialization Success(string name) => new(name, null);
+    internal bool Succeeded => Binding != null;
+    internal static InlineMaterialization Success(BirLocalBinding binding) => new(binding, null);
     internal static InlineMaterialization Refused(string reason) => new(null, reason);
 }
 
@@ -46,4 +47,10 @@ sealed partial class InlineExpansion
     internal readonly InlinePassContext Pass;
     internal InlineFrame Frame = InlineFrame.Empty;
     internal InlineExpansion(InlinePassContext pass) => Pass = pass;
+
+    BirVariable Spliced(BirVariable variable)
+    {
+        Pass.SplicedBindings.Add(variable.Binding.Value);
+        return variable;
+    }
 }

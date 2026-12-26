@@ -9,7 +9,7 @@ static partial class GenericDowncastRealignment
     {
         var originalTargets = new Dictionary<BirCast, TypeNode.Fqn>(ReferenceEqualityComparer.Instance);
         RewriteCasts(root);
-        Align(root, ImmutableDictionary.Create<string, TypeNode.Fqn>(StringComparer.Ordinal));
+        Align(root, ImmutableDictionary<BirLocalBinding, TypeNode.Fqn>.Empty);
 
         void RewriteCasts(BirGraphValue node)
         {
@@ -28,20 +28,20 @@ static partial class GenericDowncastRealignment
             });
         }
 
-        void Align(BirGraphValue node, ImmutableDictionary<string, TypeNode.Fqn> locals)
+        void Align(BirGraphValue node, ImmutableDictionary<BirLocalBinding, TypeNode.Fqn> locals)
         {
             if (node is IBirExecutablePayload) return;
             if (node is BirVariable { Init.HasValue: true,
                     Init.Value: BirCast { Type.HasValue: true, Type.Value: TypeNode.Fqn type } init } variable
                 && originalTargets.TryGetValue(init, out var original) && variable.Type.OrDefault() == original)
                 variable.Type = BirGraphValue.CopyType(type);
-            if (node is BirCallInstance { Recv.HasValue: true, Recv.Value: BirLocal { Name.HasValue: true } local,
+            if (node is BirCallInstance { Recv.HasValue: true, Recv.Value: BirLocal { Binding.HasValue: true } local,
                     OwnerType.HasValue: true, OwnerType.Value: TypeNode.Fqn owner } call
-                && locals.TryGetValue(local.Name.Value, out var actual) && SameDefinition(actual, owner, refs))
+                && locals.TryGetValue(local.Binding.Value, out var actual) && SameDefinition(actual, owner, refs))
                 call.Target = call.Target.WithOwnerType(owner with { Args = actual.Args.Select(BirGraphValue.CopyType).ToArray() });
 
             var childScope = locals;
-            node.VisitSourceParameters((name, _) => childScope = childScope.Remove(name));
+            node.VisitSourceParameterBindings((binding, _) => childScope = childScope.Remove(binding));
             node.VisitSourceChildren((_, role, slot) => {
                 if (!NullableRepresentationViews.Frozen(role)) Align(slot.Value, childScope);
             }, region => {
@@ -49,12 +49,12 @@ static partial class GenericDowncastRealignment
                 foreach (var statement in region.Statements)
                 {
                     Align((BirGraphValue)statement, current);
-                    if (statement is BirVariable { Name.HasValue: true } declared)
+                    if (statement is BirVariable { Binding.HasValue: true } declared)
                     {
-                        current = current.Remove(declared.Name.Value);
+                        current = current.Remove(declared.Binding.Value);
                         if (declared.Init.OrDefault() is BirCast { Type.HasValue: true, Type.Value: TypeNode.Fqn selected } initCast
                             && originalTargets.ContainsKey(initCast) && declared.Type.OrDefault() == selected)
-                            current = current.SetItem(declared.Name.Value, selected);
+                            current = current.SetItem(declared.Binding.Value, selected);
                     }
                 }
                 if (region.Result is { } result) Align(result.Value, current);

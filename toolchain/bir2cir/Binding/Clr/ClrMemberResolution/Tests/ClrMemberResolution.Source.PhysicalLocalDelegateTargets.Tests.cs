@@ -52,7 +52,7 @@ static partial class ClrMemberResolution
             var discriminated = new BirNewDelegate { CalleeOwner = Named("Functions"), Method = "functionSlot", LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(functionSlot), Sig = new TypeNode[] { erased },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { erased }, Clr: "System.Func") };
 
-            var captured = new BirLocal { Name = "capture" };
+            var captured = new BirLocal { Binding = new BirLocalBinding() };
             var captures = new IBirExpression[] { captured };
             var invoke = Method("invoke", ownerVariable, erased);
             invoke.Params.Value[0].FunctionSignatureType = functionParameter;

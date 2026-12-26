@@ -66,7 +66,7 @@ static partial class PrimitiveOperatorLowering
         });
     }
 
-    internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
+    internal static BirGraphValue RewriteNode(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib, ReferenceMetadataIndex refs)
         // Imported defaults materialize between the early and post-splice walks.
         => FailureIntrinsicLowering.Rewrite(node, refs) ?? (BirGraphValue)TypedOperator(node, locals, selectsStdlib) ?? node;
@@ -109,7 +109,7 @@ static partial class PrimitiveOperatorLowering
         return null;
     }
 
-    static IBirExpression TypedOperator(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
+    static IBirExpression TypedOperator(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals,
         RangeConstructionLowering.SelectsStdlibDeclaration selectsStdlib = null)
     {
         if (node is BirIrOperation call) return TypedIntrinsic(call, locals);
@@ -140,7 +140,7 @@ static partial class PrimitiveOperatorLowering
             : Binary(symbol, TypedOperand(receiver, owner), Integer(1)));
     }
 
-    static IBirExpression TypedIntrinsic(BirIrOperation call, IReadOnlyDictionary<string, TypeNode> locals)
+    static IBirExpression TypedIntrinsic(BirIrOperation call, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals)
     {
         var args = call.Args.OrEmpty();
         if (args.Length != 2) return null;
@@ -185,7 +185,7 @@ static partial class PrimitiveOperatorLowering
         return null;
     }
 
-    static IBirExpression TypedCompareOperand(IBirExpression operand, IReadOnlyDictionary<string, TypeNode> locals)
+    static IBirExpression TypedCompareOperand(IBirExpression operand, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals)
     {
         var type = BirGraphStaticType.Surface(operand, locals);
         if (type is TypeNode.Nullable nullable && nullable.Of is TypeNode.Fqn named && ComparePrimFq.Contains(named.Name))
@@ -206,34 +206,34 @@ static partial class PrimitiveOperatorLowering
         IBirExpression right, bool rightNullable, TypeNode.Fqn element, TypeNode flag,
         bool totalOrder, Action<BirGraphValue> bind = null)
     {
-        var leftName = FreshNullableEqualityTemporary();
-        var rightName = FreshNullableEqualityTemporary();
         BirConstant Boolean(bool value) => new() { Type = flag, Value = new BirLiteral.BooleanLiteral(value) };
         IBirExpression Access(BirGraphValue node)
         {
             bind?.Invoke(node);
             return (IBirExpression)node;
         }
-        BirLocal Local(string name) => new() { Name = name };
-        BirVariable Variable(string name, IBirExpression init, bool nullable) => new() {
-            Name = name, Type = nullable ? new TypeNode.Nullable(element) : element,
+        BirLocal Local(BirVariable variable) => new() { Binding = variable.Binding };
+        BirVariable Variable(IBirExpression init, bool nullable) => new() {
+            Type = nullable ? new TypeNode.Nullable(element) : element,
             Init = OptionalField<IBirExpression>.Of(init),
         };
-        IBirExpression HasValue(string name, bool nullable) => nullable
-            ? Access(new BirNullableHasValue { Elem = element, E = Local(name) }) : Boolean(true);
-        IBirExpression Value(string name, bool nullable) => nullable
-            ? Access(new BirNullableValue { Elem = element, E = Local(name) }) : Local(name);
+        IBirExpression HasValue(BirVariable variable, bool nullable) => nullable
+            ? Access(new BirNullableHasValue { Elem = element, E = Local(variable) }) : Boolean(true);
+        IBirExpression Value(BirVariable variable, bool nullable) => nullable
+            ? Access(new BirNullableValue { Elem = element, E = Local(variable) }) : Local(variable);
+        var leftSlot = Variable(left, leftNullable);
+        var rightSlot = Variable(right, rightNullable);
         var present = totalOrder
             ? (IBirExpression)FaithfulHints.FloatCall(element.Name == "kotlin.Double" ? "clrDoubleEquals" : "clrFloatEquals",
-                Value(leftName, leftNullable), Value(rightName, rightNullable))
-            : Binary("==", Value(leftName, leftNullable), Value(rightName, rightNullable));
+                Value(leftSlot, leftNullable), Value(rightSlot, rightNullable))
+            : Binary("==", Value(leftSlot, leftNullable), Value(rightSlot, rightNullable));
         return new BirValueBlock {
             Type = flag,
-            Stmts = new IBirStatement[] { Variable(leftName, left, leftNullable), Variable(rightName, right, rightNullable) },
+            Stmts = new IBirStatement[] { leftSlot, rightSlot },
             Result = new BirConditional {
-                Cond = Binary("==", HasValue(leftName, leftNullable), HasValue(rightName, rightNullable)),
+                Cond = Binary("==", HasValue(leftSlot, leftNullable), HasValue(rightSlot, rightNullable)),
                 Then = new BirConditional {
-                    Cond = OptionalField<IBirExpression>.Of(HasValue(leftName, leftNullable)),
+                    Cond = OptionalField<IBirExpression>.Of(HasValue(leftSlot, leftNullable)),
                     Then = OptionalField<IBirExpression>.Of(present), Else = Boolean(true),
                 },
                 Else = Boolean(false),

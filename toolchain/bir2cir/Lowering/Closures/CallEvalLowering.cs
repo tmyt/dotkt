@@ -13,7 +13,7 @@ using DotKt.Bir.Lowering;
 //
 // TypedCallEvalLowering consumes plans when their readers are final (normally after inline/default
 // expansion, before relocating the arguments for an alias base adapter). The shared materialisation policy
-// also serves the two remaining DOM passes that AUTHOR a plan and lower it on the spot (spec §2.7): the
+// also serves passes that AUTHOR a plan and lower it on the spot (spec §2.7): the
 // suspend lowering's stage-0 operand plan, and MemberCallSubstitution's mapping of a constructor parameter the CLR has
 // no slot for. The rules below are the whole answer in every case:
 //
@@ -39,83 +39,8 @@ static partial class CallEvalLowering
     // it cannot subsequently acquire a wider value.
     internal const string ValueTemporaryKey = "_callEvalTemporary";
 
-    /// Decide each binding's physical form. Returns the `var` statements in plan order, and how each binding id is to
-    /// be READ: a `local` load for a materialised binding, the expression itself for an inlined one, null for a
-    /// dropped one.
-    ///
-    /// `force` is supplied by a producer that has ALREADY decided the ordering — the suspend lowering's stage-0
-    /// operand plan (SuspendOperandPlan.cs), whose bindings are a node's own operands in the node's own order. It
-    /// then answers the two order rules below by construction (there is no inversion to repair, and the prefix rule
-    /// is exactly what `force` encodes), and deriving anything further here would move an operand from AFTER a
-    /// suspension to before it — the reorder that plan exists to prevent. So `force`, when given, IS the answer.
-    internal static (JsonArray Stmts, Dictionary<string, JsonNode> Repl) Materialise(
-        JsonArray bindings, List<JsonNode> readers, string site, bool[] force = null,
-        ValueTypeOracle isValue = null)
-    {
-        isValue ??= _ => false;
-        var n = bindings.Count;
-        var ids = new string[n];
-        var kinds = new string[n];
-        var stable = new bool[n];
-        var roles = new string[n];
-        for (var i = 0; i < n; i++)
-        {
-            var b = bindings[i] as JsonObject ?? throw new InvalidOperationException("bir2cir: a call-evaluation plan binding is not an object");
-            ids[i] = Str(b["id"]) ?? throw new InvalidOperationException("bir2cir: a call-evaluation plan binding carries no `id`");
-            kinds[i] = Str(b["kind"]) ?? "value";
-            stable[i] = (b["stable"] as JsonValue)?.TryGetValue<bool>(out var sv) == true && sv;
-            roles[i] = Str(b["role"]);
-        }
-        // READER COUNT and READER POSITION, both DERIVED rather than stored: a plan records no `consumers` list,
-        // because a second representation of "who reads this" is exactly the disease the plan cures — every splice
-        // would have to maintain it. One ordered `bindRef` scan of the emitted node answers both, and is right by
-        // construction. `pos` is where a binding's FIRST read sits in the node's own evaluation order (receiver, then
-        // the argument slots left to right, recursively) — which is where an INLINED binding will be evaluated.
-        var reads = new Dictionary<string, int>(StringComparer.Ordinal);
-        var pos = new Dictionary<string, int>(StringComparer.Ordinal);
-        // DEFERRED READS. A binding is inlined back into its reader only when that reader sits where the CALL sits —
-        // on the node's eager operand spine, evaluated once and unconditionally. A read anywhere else (inside a
-        // spliced inline body's statements, a conditional branch, a loop, a closure) happens at a different time, a
-        // different number of times, or not at all, so the value is materialised instead. Kotlin evaluates what a call
-        // supplies AT the call, exactly once, whatever the callee then does with it.
-        var deferred = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var id in ids) reads[id] = 0;
-        var rank = 0;
-        foreach (var r in readers) ScanReads(r, reads, pos, deferred, ref rank, eager: true);
-        for (var i = 0; i < n; i++) CountReads((bindings[i] as JsonObject)["expr"], reads);
+    // Decide which bindings become temporaries without inspecting the physical storage they will use.
 
-        var drop = new bool[n];
-        for (var i = 0; i < n; i++)
-        {
-            var expr = (bindings[i] as JsonObject)["expr"];
-            var count = reads[ids[i]];
-            // NOTHING READS IT: the emitted call shape has no slot for this value. Q2 alone decides what happens then
-            // (docs/dotkt-semantics.md §7a) — drop it if evaluating it cannot be observed, otherwise evaluate it into
-            // a local nobody reads, because Kotlin evaluated it. `stable` has no say here: it answers whether a value
-            // may be read TWICE, which is not a licence to read it ZERO times.
-            drop[i] = count == 0 && ValueStability.IsDroppable(expr);
-            // A STABLE value is free to re-read, so it inlines at every reader — wherever the reader is, since re-reading
-            // it cannot observe a different value or a side effect. An ADDRESS is not a value at all — no storage holds a
-            // managed pointer — so it never becomes a local; what its LOCATION is computed from is pinned instead, at
-            // this binding's own position in the loop below. Everything else needs a local unless exactly one reader puts
-            // it back where it already was, at the point the call itself is evaluated — or unless the producer has
-            // already decided (`force`), in which case that decision is the whole answer.
-            //
-            // The zero-reader arm and `force` are ORTHOGONAL and both apply. `count == 0` is not an ordering question at
-            // all — it asks whether an evaluation Kotlin performed may be skipped, which only Q2 above answers — so it
-            // outranks `stable` AND is asked whether or not the producer supplied an ordering. A stage-0 plan reaches it
-            // through its own terminal rule: the operands left of a never-returning one lose their reader when the node
-            // is truncated, and they must still be evaluated unless evaluating them is unobservable.
-        }
-        var asVar = DecideMaterialisation(ids, kinds, stable, drop, reads, pos, deferred,
-            index => LocationHasPinWork((bindings[index] as JsonObject)["expr"], isValue), force);
-
-        return EmitMaterialised(bindings, ids, kinds, roles, drop, asVar, isValue);
-    }
-
-    // The ordering/materialisation decision is independent of an IR storage
-    // representation. Both owning paths consume this single policy while their
-    // input frontiers migrate; no second set of evaluation-order rules exists.
     internal static bool[] DecideMaterialisation(string[] ids, string[] kinds, bool[] stable, bool[] drop,
         IReadOnlyDictionary<string, int> reads, Dictionary<string, int> pos, HashSet<string> deferred,
         Func<int, bool> locationHasPinWork, bool[] force = null)
@@ -164,145 +89,15 @@ static partial class CallEvalLowering
         return asVar;
     }
 
-    static (JsonArray Stmts, Dictionary<string, JsonNode> Repl) EmitMaterialised(JsonArray bindings,
-        string[] ids, string[] kinds, string[] roles, bool[] drop, bool[] asVar, ValueTypeOracle isValue)
-    {
-        var n = bindings.Count;
-        var stmts = new JsonArray();
-        var repl = new Dictionary<string, JsonNode>(StringComparer.Ordinal);
-        // ONE ordered stream. Every binding is handled at its own plan position — a materialised value declares its
-        // local here, and an address pins the values its LOCATION is computed from here — so the statements come out
-        // in plan order, which is Kotlin's, whatever mix of kinds the plan holds.
-        for (var i = 0; i < n; i++)
-        {
-            var b = (JsonObject)bindings[i];
-            // A binding may READ an earlier binding of the same plan (`b: Int = a * 10`). Resolve those first, so what
-            // is materialised or inlined is already in the emitted vocabulary.
-            var expr = Substitute(b["expr"], repl);
-            if (drop[i]) { repl[ids[i]] = null; continue; }
-            if (kinds[i] == "address")
-            {
-                // An address is a LOCATION, not a value: it must be taken at the call, from operands evaluated HERE.
-                // Two shapes, by what the location's ROOT is:
-                //  * an lvalue FORMER (`local`/`field`/`arrayGet`/…) has no side effect of its own, so only the values
-                //    it is computed from move: `byref(mk().f)` pins `mk()`, `byref(a[i()])` pins `i()`, `byref(x)`
-                //    pins nothing. The pure location stays in the slot, where the call takes its address.
-                //  * anything else IS an evaluation — pinning its operands would still leave it running at the slot,
-                //    once but at the wrong time — so the whole thing moves here into a local, and the slot reads that
-                //    local. WHICH local is decided by the root's own DECLARED type, never by its shape: a
-                //    byref-RETURNING call (`byref(c.refSlot(i()))`) becomes a `ref T` local holding the pointer
-                //    (`byrefOf`, the shape `var x by byref(m())` already produces), while an ordinary rvalue call
-                //    (`byref(w.plainInt())`, which the frontend accepts) becomes a plain `T` local whose ADDRESS the
-                //    slot takes — the temporary-address lowering, just performed at the right point in the order.
-                //    Storing a `T` into a `T&` slot, which assuming ref-return would do, is unverifiable IL.
-                if (IsLvalueFormer(expr))
-                {
-                    PinLocationOperands(expr, stmts, isValue);
-                    repl[ids[i]] = expr;
-                }
-                else
-                {
-                    var locType = StaticTypeOf(expr) ?? throw new InvalidOperationException(
-                        $"bir2cir: cannot type the `{Str((expr as JsonObject)?["k"])}` expression a by-reference " +
-                        "argument takes the address of, so the local that holds it would be untyped. Its node kind " +
-                        "needs an arm in bir-common/NodeType.cs.");
-                    var refName = FreshLocal();
-                    var typeJson = TypeJson.Write(locType);
-                    stmts.Add(new JsonObject
-                    {
-                        ["k"] = "var", ["name"] = refName, ["type"] = typeJson,
-                        // A byref-returning root keeps its POINTER (`byrefOf`); an rvalue is stored by value.
-                        ["init"] = locType is TypeNode.ByRef
-                            ? new JsonObject { ["k"] = "byrefOf", ["inner"] = expr.DeepClone() }
-                            : expr.DeepClone(),
-                    });
-                    repl[ids[i]] = new JsonObject
-                    { ["k"] = "local", ["name"] = refName, ["sty"] = TypeJson.Write(locType) };
-                }
-                continue;
-            }
-            if (!asVar[i]) { repl[ids[i]] = expr; continue; }
-            var type = VarType(b);
-            // A FRESH local name, not the binding id. A binding id is unique in its PRODUCER's counter, and a plan can
-            // arrive here having been cloned out of another module — a spliced `[KotlinInline]` body, a materialised
-            // `@KotlinDefault` carrier — so two plans in one frame can carry the same id. The name is minted here, in
-            // the frame that will hold it, which is the only counter that can promise uniqueness there.
-            var name = FreshLocal();
-            var decl = new JsonObject { ["k"] = "var", ["name"] = name, ["type"] = type?.DeepClone(),
-                ["init"] = expr, [ValueTemporaryKey] = true };
-            // The source ROLE travels with the local so a storage refusal names "the receiver of `copy`" rather than
-            // the minted name (FieldLegality.SuspendMessage).
-            if (roles[i] != null) decl["role"] = roles[i];
-            stmts.Add(decl);
-            var read = new JsonObject { ["k"] = "local", ["name"] = name };
-            if (type != null) read["sty"] = type.DeepClone();
-            repl[ids[i]] = read;
-        }
-        return (stmts, repl);
-    }
+    static int _planCounter;
 
-    /// Re-mint the binding ids of every plan in `subtree`, and the reads that resolve to them.
-    ///
-    /// A binding id is unique only in its PRODUCER's counter. Two paths clone a plan out of another module into a
-    /// consumer document — an inline `[KotlinInline]` body spliced at a call site, and a `@KotlinDefault` carrier
-    /// materialised into a reserved binding — and both can land two copies of one plan, or two plans from different
-    /// producers, in a single frame. Worse, the carrier path SUBSTITUTES the consumer's own `bindRef`s into the
-    /// carrier's subtree, so a coincidental id would make the inner plan's lowering swallow an outer read. Freshening
-    /// at the clone is what keeps the ids a per-document fact, so nothing downstream has to reason about provenance.
-    internal static void FreshenPlanIds(JsonNode subtree)
-    {
-        if (subtree is JsonObject o)
-        {
-            if (Str(o["k"]) == "callEval" && o["bindings"] is JsonArray bs) Rename(o, bs);
-            else if (o["delegationBindings"] is JsonArray ds) Rename(o, ds);
-            foreach (var kv in o.ToList()) if (kv.Value != null) FreshenPlanIds(kv.Value);
-        }
-        else if (subtree is JsonArray a) foreach (var it in a.ToList()) if (it != null) FreshenPlanIds(it);
-
-        static void Rename(JsonObject host, JsonArray bindings)
-        {
-            var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            foreach (var b in bindings)
-                if (b is JsonObject bo && Str(bo["id"]) is string old)
-                { var fresh = "cir$b" + System.Threading.Interlocked.Increment(ref _counter); map[old] = fresh; bo["id"] = fresh; }
-            if (map.Count > 0) RewriteReads(host, map);
-        }
-
-        // A NESTED plan's ids come from the same producer counter, so they are absent from this map and its reads pass
-        // through untouched — one whole-subtree walk per plan is therefore correct, not merely convenient.
-        static void RewriteReads(JsonNode node, Dictionary<string, string> map)
-        {
-            if (node is JsonObject o)
-            {
-                if (Str(o["k"]) == "bindRef" && Str(o["id"]) is string id && map.TryGetValue(id, out var fresh)) o["id"] = fresh;
-                foreach (var kv in o) if (kv.Value != null) RewriteReads(kv.Value, map);
-            }
-            else if (node is JsonArray a) foreach (var it in a) if (it != null) RewriteReads(it, map);
-        }
-    }
-
-    /// The shared node-local deriver, bound to this toolchain's specialized-array table. One place, so an `arrayGet`
-    /// over a `kotlin.IntArray` answers the same here as it does in the suspend lowering's spill typing.
-    internal static TypeNode StaticTypeOf(JsonNode n) =>
-        NodeType.Of(n, StaticTypeOf, BirTypeLowering.PrimitiveArrayElement);
-
-    static int _counter;
-
-    /// A frame-unique local name in bir2cir's own `cir$b…` namespace (spec §2.7). Minted from one process-global
-    /// counter, so it is unique across every plan a compilation lowers — which is stronger than needed and cheaper
-    /// than tracking frames.
-    static string FreshLocal() => "cir$b" + System.Threading.Interlocked.Increment(ref _counter);
-
-    /// A binding ID for a plan bir2cir itself AUTHORS — the suspend lowering's stage-0 operand plan, and
-    /// MemberCallSubstitution's mapping of a constructor parameter the CLR has no slot for. Same `cir$b…` namespace
-    /// and the same counter as the local names above, so an id and a minted local can never coincide even though they
-    /// are different namespaces (spec §2.7 *Id namespaces*).
-    internal static string FreshBindingId() => FreshLocal();
+    // IDs are private to evaluation plans; materialised locals instead own binding handles.
+    internal static string FreshBindingId() => "cir$b" + System.Threading.Interlocked.Increment(ref _planCounter);
 
     /// Q5 of the four value questions (roster in bir-common/ValueStability.cs) — is this node an LVALUE FORMER, a
     /// shape that DESIGNATES storage without evaluating anything itself? Those are the locations whose operands can
     /// be pinned while the location stays in the slot. Anything else producing an address is a call whose invocation
-    /// IS the evaluation, and has to move whole (see the address arm above).
+    /// IS the evaluation, and has to move whole.
     ///
     /// This asks about STORAGE, not about side effects, so its answer is unrelated to the other four questions and
     /// must not be reconciled with them: `arrayGet` is here because `byref(a[i])` names an element slot, even though
@@ -410,8 +205,6 @@ static partial class CallEvalLowering
     /// Deliberately says nothing about side effects. A `field` link can throw and a `staticField` link can run a type
     /// initializer; both stay when they are the actual storage link, and then happen at the location's own position,
     /// which is where Kotlin puts them.
-    static bool StaysWithoutPin(JsonObject node) => StaysWithoutPin(Str(node["k"]));
-
     internal static bool StaysWithoutPin(string kind) => kind switch
     {
         "const" or "this" or "local" or "bindRef" or "default" or "classRef" or "enumValue" => true,
@@ -426,137 +219,11 @@ static partial class CallEvalLowering
         _ => false,
     };
 
-    static bool IsStoragePathOperand(JsonObject location, string key, JsonObject child,
-        ValueTypeOracle isValue) => key == "recv" && IsLvalueFormer(child)
-        && IsStoragePathOperand(Str(location["k"]), true, true,
-            TypeJson.Read(location[Str(location["k"]) == "clrPropGet" ? "type" : "ownerType"]), isValue);
-
     internal static bool IsStoragePathOperand(string kind, bool isReceiver, bool isLvalueFormer,
         TypeNode owner, ValueTypeOracle isValue) => isReceiver && isLvalueFormer
         && IsValueOwner(owner, isValue) && kind is "field" or "clrPropGet";
 
-    static bool StaysInLocation(JsonObject location, string key, JsonObject child,
-        ValueTypeOracle isValue) =>
-        IsStoragePathOperand(location, key, child, isValue) || StaysWithoutPin(child);
-
-    /// Would [PinLocationOperands] emit anything? Asked before the emission loop, because a binding that emits
-    /// pre-call statements participates in the ordering rule.
-    static bool LocationHasPinWork(JsonNode location, ValueTypeOracle isValue)
-    {
-        if (!IsLvalueFormer(location)) return true;   // the whole location moves — see the address arm
-        var found = false;
-        WalkOperands(location as JsonObject, (key, child) =>
-        {
-            if (StaysInLocation((JsonObject)location, key, child, isValue))
-            {
-                // A location FORMER can stay while one of the values that computes it still has to move (`a[i()]`).
-                // Probe through the same recursive boundary PinLocationOperands uses, or the order pass will miss
-                // the pre-call work and let an earlier argument slide behind it.
-                if (IsStoragePathOperand((JsonObject)location, key, child, isValue)
-                    && LocationHasPinWork(child, isValue)) found = true;
-                return null;
-            }
-            found = true;
-            return null;                              // probe only: never rewrite
-        });
-        return found;
-    }
-
-    /// Move every operand that is NOT part of an addressable location's own path into a local, in the location's own
-    /// operand order, leaving a location expression the call can still take the address of.
-    ///
-    /// Shape-agnostic on purpose: kotc renders an address through the ordinary expression emitter, so a location is
-    /// whatever the lvalue happens to be — a bare `local`, a field over a receiver chain, or an `arrayGet` over an
-    /// array and an index. The rule is the same for all of them, and it is keyed on STORAGE-PATH IDENTITY rather than
-    /// on side effects ([StaysInLocation]): only an operand whose ROLE is the next value-type link stays and is
-    /// recursed into, because pinning it would take the address of a local struct copy. Everything else is a value
-    /// computed FOR the location and is pinned. So `a.b.c[i()]` keeps only its value-type-owner links and pins the
-    /// array and `i()` values, even though a field link in it can throw.
-    static void PinLocationOperands(JsonNode location, JsonArray into, ValueTypeOracle isValue) =>
-        WalkOperands(location as JsonObject, (key, child) =>
-        {
-            if (StaysInLocation((JsonObject)location, key, child, isValue))
-            {
-                if (IsStoragePathOperand((JsonObject)location, key, child, isValue))
-                    PinLocationOperands(child, into, isValue);
-                return null;
-            }
-            return PinValue(child, into);
-        });
-
-    /// Is a location in the post-materialisation form produced by [PinLocationOperands]? Kept beside the mutating
-    /// walk so the suspend planner's chokepoint validates the same storage-path rule rather than restating which
-    /// children belong to a location. `settled` identifies values the caller knows were pinned into locals.
-    internal static bool IsPinnedLocation(JsonNode location, Func<JsonNode, bool> settled,
-        ValueTypeOracle isValue)
-    {
-        if (!IsLvalueFormer(location)) return settled(location);
-        var ok = true;
-        WalkOperands(location as JsonObject, (key, child) =>
-        {
-            if (StaysInLocation((JsonObject)location, key, child, isValue))
-            {
-                if (IsStoragePathOperand((JsonObject)location, key, child, isValue))
-                    ok &= IsPinnedLocation(child, settled, isValue);
-            }
-            else ok &= settled(child);
-            return null;
-        });
-        return ok;
-    }
-
-    /// Visit every OPERAND node of `o` in evaluation order, replacing it with whatever `visit` returns (null = keep).
-    /// A type slot (`{t:…}`) and a descriptor are not operands; only a `{k:…}` node is a value.
-    static void WalkOperands(JsonObject o, Func<string, JsonObject, JsonNode> visit)
-    {
-        if (o == null) return;
-        foreach (var key in o.Select(kv => kv.Key).OrderBy(SuspendLiveness.OperandRank).ToList())
-        {
-            if (key == "k") continue;
-            switch (o[key])
-            {
-                case JsonObject child when Str(child["k"]) != null:
-                    if (visit(key, child) is JsonNode rep) o[key] = rep;
-                    break;
-                case JsonArray arr:
-                    for (var i = 0; i < arr.Count; i++)
-                        if (arr[i] is JsonObject e && Str(e["k"]) != null && visit(key, e) is JsonNode r) arr[i] = r;
-                    break;
-            }
-        }
-    }
-
-    /// Move one impure value into a fresh local and return the read that replaces it. The local is ALWAYS typed: an
-    /// untyped local is not a lesser local, it is unverifiable IL (an `arrayGet` operand, for instance, carries
-    /// neither `sty` nor `type` and is typed from its `elem`). No `kotlin.Any` fallback — that would box a value type
-    /// and hide a type the CLR would refuse — so a node this cannot type is a hole in the shared deriver, and says so.
-    static JsonNode PinValue(JsonObject node, JsonArray into)
-    {
-        var type = StaticTypeOf(node)
-            ?? throw new InvalidOperationException(
-                $"bir2cir: cannot type the `{Str(node["k"])}` operand a by-reference argument's location is computed " +
-                "from, so the local that pins it would be untyped. Its node kind needs an arm in bir-common/NodeType.cs.");
-        var name = FreshLocal();
-        into.Add(new JsonObject { ["k"] = "var", ["name"] = name, ["type"] = TypeJson.Write(type), ["init"] = node.DeepClone() });
-        return new JsonObject { ["k"] = "local", ["name"] = name, ["sty"] = TypeJson.Write(type) };
-    }
-
     static int ReadPos(Dictionary<string, int> pos, string id) => pos.TryGetValue(id, out var p) ? p : int.MaxValue;
-
-    /// The local's declared type. The binding's own `type` is the caller-instantiated semantic type kotc resolved and
-    /// is used whenever it is closed; a type that still names a positional type VARIABLE would resolve in the wrong
-    /// generic frame, so the bound value's own static type — concrete at this call site — is preferred then. Neither
-    /// closed is a best effort rather than a refusal: refusing to bind is what duplicated the evaluation.
-    static JsonNode VarType(JsonObject binding)
-    {
-        var declared = binding["type"];
-        if (declared != null && TypeJson.Read(declared) is TypeNode d && !IsOpen(d)) return declared;
-        // The declared type still names a positional type VARIABLE. The bound VALUE's own static type was stamped by
-        // kotc in the CALLER's frame, so it resolves where the local lives even when it is itself open — which the
-        // declared type, written in the CALLEE's frame, may not. Prefer it whenever there is one.
-        var own = (binding["expr"] as JsonObject)?["sty"] ?? (binding["expr"] as JsonObject)?["type"];
-        return own ?? declared;
-    }
 
     // A type mentioning a positional type VARIABLE: it names a slot in the DECLARING generic's frame, so it cannot be
     // written into a local of this body without re-resolving it there.
@@ -575,29 +242,6 @@ static partial class CallEvalLowering
             || fn.Ctx?.Any(IsOpen) == true,
         _ => false,
     };
-
-    /// One ordered walk of a reader root: counts every `bindRef`, records where each id is FIRST read, and records the
-    /// ids read OFF the eager spine. Operand order comes from SuspendLiveness.KeyRank — the single statement of "which
-    /// operand of a node runs first" this toolchain has — so an inlined binding's position here is the position the
-    /// emitted code will evaluate it at.
-    static void ScanReads(JsonNode node, Dictionary<string, int> counts, Dictionary<string, int> pos,
-                          HashSet<string> deferred, ref int rank, bool eager)
-    {
-        if (node is JsonObject o)
-        {
-            if (Str(o["k"]) == "bindRef" && Str(o["id"]) is string id && counts.ContainsKey(id))
-            {
-                counts[id]++;
-                if (!pos.ContainsKey(id)) pos[id] = rank;
-                if (!eager) deferred.Add(id);
-            }
-            rank++;
-            foreach (var kv in o.OrderBy(kv => SuspendLiveness.OperandRank(kv.Key)).ToList())
-                if (kv.Value != null) ScanReads(kv.Value, counts, pos, deferred, ref rank, eager && EagerSlot(o, kv.Key));
-        }
-        else if (node is JsonArray a)
-            foreach (var it in a) if (it != null) ScanReads(it, counts, pos, deferred, ref rank, eager);
-    }
 
     /// The node kinds whose OPERANDS are evaluated once, in order, unconditionally, at the moment the node itself is
     /// evaluated — the "eager spine" a binding may be inlined onto. A call's own argument and receiver slots are here,
@@ -628,44 +272,6 @@ static partial class CallEvalLowering
     };
 
     internal static bool IsEagerKind(string kind) => EagerKinds.Contains(kind);
-
-    static bool EagerSlot(JsonObject parent, string key) =>
-        key != "synthClass" && Str(parent["k"]) is string k && EagerKinds.Contains(k);
-
-    static void CountReads(JsonNode node, Dictionary<string, int> into)
-    {
-        if (node is JsonObject o)
-        {
-            if (Str(o["k"]) == "bindRef" && Str(o["id"]) is string id && into.ContainsKey(id)) into[id]++;
-            foreach (var kv in o) if (kv.Value != null) CountReads(kv.Value, into);
-        }
-        else if (node is JsonArray a) foreach (var it in a) if (it != null) CountReads(it, into);
-    }
-
-    /// Rebuild `node` with every `bindRef` of `repl` replaced by a fresh clone of its resolved form. Rebuilt (never
-    /// mutated in place) so no node is double-parented, and cloned per occurrence because an inlined binding with more
-    /// than one reader is stable — cloning a stable READ is not cloning an evaluation.
-    internal static JsonNode Substitute(JsonNode node, Dictionary<string, JsonNode> repl)
-    {
-        switch (node)
-        {
-            case JsonObject o when Str(o["k"]) == "bindRef" && Str(o["id"]) is string id && repl.TryGetValue(id, out var to):
-                return to?.DeepClone();
-            case JsonObject o:
-            {
-                var res = new JsonObject();
-                foreach (var kv in o) res[kv.Key] = kv.Value == null ? null : Substitute(kv.Value, repl);
-                return res;
-            }
-            case JsonArray a:
-            {
-                var res = new JsonArray();
-                foreach (var it in a) res.Add(it == null ? null : Substitute(it, repl));
-                return res;
-            }
-            default: return node.DeepClone();
-        }
-    }
 
     static string Str(JsonNode n) => (n as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
 }

@@ -28,7 +28,7 @@ static partial class ClrMemberResolution
             void Resolve(BirGraphValue node) => Apply(node, references, localTypes);
             var text = Type("System.String"); var integer = Type("System.Int32");
             var list = Type("System.Collections.Generic.IReadOnlyList", text);
-            var receiver = new BirLocal { Name = "actual", Sty = list };
+            var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = list };
             var read = new BirPropertyGet { Type = list, Name = "Count", Recv = receiver, Ret = integer,
                 DeclarationId = "selected-before-physical-storage" };
             Reject(() => Resolve(read));
@@ -47,9 +47,9 @@ static partial class ClrMemberResolution
                 "base-interface owner projection, selected declaration, return stamp or actual receiver changed");
 
             var listClass = Type("System.Collections.Generic.List", text);
-            var capacity = new BirLocal { Name = "capacity", Sty = integer };
+            var capacity = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
             var setter = new BirPropertySet { Type = listClass, Name = "Capacity", Value = capacity,
-                Recv = new BirLocal { Name = "list", Sty = listClass }, DeclarationId = OptionalField<string>.Null };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = listClass }, DeclarationId = OptionalField<string>.Null };
             Reject(() => Resolve(setter));
             Resolve(Authored(references, setter));
             Need(setter.Accessor.Value == "set_Capacity" && setter.Member.Value == "accessor"
@@ -67,7 +67,7 @@ static partial class ClrMemberResolution
             Need(superMessage.Dispatch.Value == "call" && superMessage.MemberRef.Value.Name.Value == "get_Message",
                 "lexical super property call lost direct base dispatch");
             var tuple = Type("System.ValueTuple", integer, text);
-            var tupleReceiver = new BirLocal { Name = "tuple", Sty = tuple };
+            var tupleReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = tuple };
             var directProperty = new BirPropertyGet { Type = tuple, Name = "Item1", Recv = tupleReceiver };
             Authored(references, directProperty);
             using var pe = new PEReader(File.OpenRead(typeof(ValueTuple<,>).Assembly.Location));
@@ -76,7 +76,7 @@ static partial class ClrMemberResolution
                 (FieldDefinitionHandle)MetadataTokens.Handle(itemOne.MetadataToken));
             var selectedOwner = ReferenceMetadataIndex.ClrDefinitionType(itemOne.DeclaringType) with { Args = tuple.Args };
             var field = new BirFieldGet { OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, NativeFieldKey = key };
-            var fieldValue = new BirLocal { Name = "value", Sty = integer };
+            var fieldValue = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
             var fieldWrite = new BirFieldSetExpression {
                 OwnerType = selectedOwner, Name = "Item1", Recv = tupleReceiver, Value = fieldValue, NativeFieldKey = key,
             };
@@ -193,7 +193,7 @@ static partial class ClrMemberResolution
             var assemblyLoad = typeof(AppDomain).GetEvent(nameof(AppDomain.AssemblyLoad));
             var addKey = Key(corePe, assemblyLoad.GetAddMethod());
             var removeKey = Key(corePe, assemblyLoad.GetRemoveMethod());
-            var handler = new BirLocal { Name = "storedHandler", Sty = Type("System.AssemblyLoadEventHandler") };
+            var handler = new BirLocal { Binding = new BirLocalBinding(), Sty = Type("System.AssemblyLoadEventHandler") };
             var add = new BirEventAdd { Type = appDomainDeclaration, Event = "DisplayOnly", Handler = handler, Recv = receiver,
                 NativeDeclaringOwner = appDomainDeclaration, NativeMethodKey = addKey };
             var remove = new BirEventRemove { Type = appDomainDeclaration, Event = "DisplayOnly", Handler = handler, Recv = receiver,
@@ -269,7 +269,7 @@ static partial class ClrMemberResolution
             var selectedInterface = Type(nameof(INativeStorageEventRight)) with { Assembly = eventScope };
             var selectedEvent = typeof(INativeStorageEventRight).GetEvent("Changed").GetAddMethod();
             var ambiguous = new BirEventAdd { Type = ambiguousOwner, Event = "Changed",
-                Recv = new BirLocal { Name = "ambiguous", Sty = ambiguousOwner }, Handler = handler };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = ambiguousOwner }, Handler = handler };
             Reject(() => Apply(ambiguous, eventRefs, localTypes));
             ambiguous.NativeDeclaringOwner = selectedInterface;
             ambiguous.NativeMethodKey = Key(eventPe, selectedEvent);
@@ -279,7 +279,7 @@ static partial class ClrMemberResolution
             var eventOwner = Type(nameof(NativeStorageEventChild)) with { Assembly = eventScope };
             var eventDeclaration = Type(typeof(NativeStorageEventBase<>).Name, integer) with { Assembly = eventScope };
             var protectedEvent = typeof(NativeStorageEventBase<>).GetEvent("Changed", BindingFlags.Instance | BindingFlags.NonPublic);
-            var eventReceiver = new BirLocal { Name = "derived", Sty = eventOwner };
+            var eventReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = eventOwner };
             Need(RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "Changed", Recv = eventReceiver, Handler = handler },
                 eventRefs) == null, "a restricted event cannot be selected by name");
             foreach (var (call, name) in new[] {
@@ -308,7 +308,7 @@ static partial class ClrMemberResolution
                 (FieldDefinitionHandle)MetadataTokens.Handle(stored.MetadataToken));
             var readField = new BirFieldGet { OwnerType = valueOwner, Name = "Stored", NativeFieldKey = storedKey };
             var readMethod = new BirNativeInstance { Type = valueOwner, Method = "Read",
-                Recv = new BirLocal { Name = "owner", Sty = valueOwner }, Ret = text,
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = valueOwner }, Ret = text,
                 Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>(),
                 NativeMethodKey = RawSignatureTypeProvider<object>.MethodKey(eventPe.GetMetadataReader(), (MethodDefinitionHandle)MetadataTokens.Handle(
                     typeof(NativeStorageValueOwner).GetMethod(nameof(NativeStorageValueOwner.Read))!.MetadataToken)) };
@@ -348,7 +348,7 @@ static partial class ClrMemberResolution
             var callback = new BirNewDelegate { Method = "fresh",
                 FuncType = new TypeNode.Fn(false, MemberRefNode.Void, [integer], Clr: "System.Action") };
             var boundWrite = new BirPropertySet {
-                Type = storage, Name = "Value", Value = callback, Recv = new BirLocal { Name = "storage", Sty = storage },
+                Type = storage, Name = "Value", Value = callback, Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = storage },
             };
             WriteNativeStorage(boundWrite, writeValue);
             var setterReference = boundWrite.MemberRef.Value;
@@ -378,10 +378,10 @@ static partial class ClrMemberResolution
             var text = Type("System.String");
             var integer = Type("System.Int32");
             var view = Type(name, integer, text, Type("System.Object"));
-            var receiver = new BirLocal { Name = "view", Sty = view };
+            var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = view };
             var read = new BirPropertyGet { Type = view, Name = "Capacity", Recv = receiver };
             var write = new BirPropertySet { Type = view, Name = "Capacity", Recv = receiver,
-                Value = new BirLocal { Name = "capacity", Sty = integer } };
+                Value = new BirLocal { Binding = new BirLocalBinding(), Sty = integer } };
             SelectProjectedStorage(refs, read);
             SelectProjectedStorage(refs, write);
             Need(read.SelectedStorage.Value.Name.Value == "get_Capacity"

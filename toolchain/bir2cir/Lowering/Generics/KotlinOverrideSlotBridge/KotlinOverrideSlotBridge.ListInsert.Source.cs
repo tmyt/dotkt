@@ -51,9 +51,10 @@ static partial class KotlinOverrideSlotBridge
             // Own the source call before the normal type and declaration-ID
             // passes. Only the check of final CLR targets is completed later.
             var body = new List<IBirStatement>();
+            var parameters = new[] { Param("face", signature[0]), Param("index", signature[1]), Param("element", signature[2]) };
             foreach (var binding in context.SourceInserts.GetValueOrDefault(owner) ?? [])
             {
-                RebindForwardedArguments(binding.Source);
+                RebindForwardedArguments(binding.Source, parameters[1], parameters[2]);
                 var branch = new BirBranch { Cond = OptionalField<IBirExpression>.Of(Flag(false)),
                     Body = binding.Source.Body.Value.Append(Result(Flag(true))).ToArray() };
                 pending.Add((owner, binding, branch));
@@ -63,7 +64,7 @@ static partial class KotlinOverrideSlotBridge
             var method = MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
                 Name = name, Vis = "protected", Generated = true, Virtual = true, PhysicalSlotBridge = true,
                 Static = false, Override = false, Abstract = false,
-                Params = new[] { Param("face", signature[0]), Param("index", signature[1]), Param("element", signature[2]) },
+                Params = parameters,
                 Ret = result, Body = body.ToArray(),
                 Attrs = Array.Empty<BirAttribute>(), ClrInterfaceImpls = Array.Empty<BirMethodImpl>(),
             });
@@ -81,16 +82,17 @@ static partial class KotlinOverrideSlotBridge
             {
                 var args = Enumerable.Range(0, TypeParameterFrame.Count(owner)).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray();
                 var self = new TypeNode.Fqn(owner.Name.Value, args.Length == 0 ? null : args);
-                branch.Cond = OptionalField<IBirExpression>.Of(RenderGuard(self, binding, context));
+                branch.Cond = OptionalField<IBirExpression>.Of(RenderGuard(self, binding, context, providers[owner].Params.Value[0]));
             }
             foreach (var (owner, method) in providers)
-                if (Parent(owner, context, providers, selected) is { } parent)
+                if (Parent(owner, context, providers, selected, method.Params.Value) is { } parent)
                     ((BirReturn)method.Body.Value[^1]).Value = OptionalField<IBirExpression>.Of(parent);
         };
     }
 
     static IBirExpression Parent(IBirTypeDeclaration owner, FinalSourceContext context,
-        Dictionary<IBirTypeDeclaration, BirFunctionDeclaration> providers, ReferenceMetadataIndex.RuntimeInstanceSlot slot)
+        Dictionary<IBirTypeDeclaration, BirFunctionDeclaration> providers, ReferenceMetadataIndex.RuntimeInstanceSlot slot,
+        BirParameter[] inputs)
     {
         for (var application = owner.Base.OrDefault() as TypeNode.Fqn; application != null;)
         {
@@ -109,41 +111,36 @@ static partial class KotlinOverrideSlotBridge
         }
         return null;
 
-        static BirCallInstance Invoke(ForwardingTarget target) =>
-            target.Call(PhysicalInsertSignature, [Local("face"), Local("index"), Local("element")], InsertResult, false)
+        BirCallInstance Invoke(ForwardingTarget target) =>
+            target.Call(PhysicalInsertSignature, inputs.Select(input => (IBirExpression)Local(input)).ToArray(), InsertResult, false)
                 with { Super = true };
     }
 
-    static BirConditional RenderGuard(TypeNode.Fqn self, SourceInsertBinding binding, FinalSourceContext context)
+    static BirConditional RenderGuard(TypeNode.Fqn self, SourceInsertBinding binding, FinalSourceContext context, BirParameter faceInput)
     {
         var face = (TypeNode.Fqn)binding.Slot.Owner.Value;
         var sameTarget = RuntimeMethodDefinitions.UsesForwarder(self, binding.Slot, binding.Native,
             context.LocalNames, context.References);
         return new() {
             Type = InsertResult,
-            Cond = OptionalField<IBirExpression>.Of(new BirBinaryOperation { Op = "==", Lhs = Local("face"),
+            Cond = OptionalField<IBirExpression>.Of(new BirBinaryOperation { Op = "==", Lhs = Local(faceInput),
                 Rhs = new BirClassReference { Type = face } }),
             Then = OptionalField<IBirExpression>.Of(sameTarget), Else = OptionalField<IBirExpression>.Of(Flag(false)),
         };
     }
 
-    static void RebindForwardedArguments(BirFunctionDeclaration source)
+    static void RebindForwardedArguments(BirFunctionDeclaration source, BirParameter index, BirParameter element)
     {
-        var parameterNames = source.Params.Value.Select(parameter => parameter.Name.Value).ToArray();
-        void Rebind(BirGraphValue node)
-        {
-            if (node is BirLocal local && local.Name.OrDefault() is { } name)
-            {
-                if (name == parameterNames[0]) local.Name = "index";
-                else if (name == parameterNames[1]) local.Name = "element";
-            }
-            node.VisitChildren(Rebind);
-        }
-        foreach (var statement in source.Body.Value) Rebind((BirGraphValue)statement);
+        var prior = source.Params.Value;
+        foreach (var statement in source.Body.Value)
+            LexicalDeclarationIds.WalkBody((BirGraphValue)statement, node => node.RewriteLocalBindingsInPlace((role, binding) =>
+                role != BirLocalBindingRole.Use ? binding
+                    : binding == prior[0].Binding.Value ? index.Binding.Value
+                    : binding == prior[1].Binding.Value ? element.Binding.Value : binding));
     }
 
     static BirParameter Param(string name, TypeNode type) => new() { Name = name, Type = type };
-    static BirLocal Local(string name) => new() { Name = name };
+    static BirLocal Local(BirParameter parameter) => new() { Binding = parameter.Binding };
     static BirReturn Result(IBirExpression value) => new() { Value = OptionalField<IBirExpression>.Of(value) };
     static BirConstant Flag(bool value) => new() { Type = InsertResult, Value = new BirLiteral.BooleanLiteral(value) };
 }

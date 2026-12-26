@@ -14,9 +14,9 @@ internal static class BirGraphMutationTests
         TypeNode source = new TypeNode.Tv("method", 0);
         TypeNode target = new TypeNode.Fqn("kotlin.String");
         foreach (var origin in new BirGraphValue[] {
-            new BirCallStatic(), new BirCallInstance(), new BirFieldGet(), new BirLocal(),
+            new BirCallStatic(), new BirCallInstance(), new BirFieldGet(), new BirLocal { Binding = new BirLocalBinding() },
             new BirCast(), new BirValueBlock(), new BirConditional(), new BirArrayGet(),
-            new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = source },
+            new BirByRefLoad { Ptr = new BirLocal { Binding = new BirLocalBinding() }, Elem = source },
         })
         {
             origin.ErasedValueVariableFact = source;
@@ -27,7 +27,7 @@ internal static class BirGraphMutationTests
                 || origin.ErasedValueVariableFact.OrDefault() != source)
                 throw new InvalidOperationException("Erased-value origin lost its explicit frame or independent occurrence");
         }
-        var fieldArgument = new BirLocal { Name = "argument" };
+        var fieldArgument = new BirLocal { Binding = new BirLocalBinding() };
         var fieldRegionOwner = new BirValueBlock {
             Stmts = new IBirStatement[] { new BirExpressionStatement { Expr = fieldArgument } },
             Result = fieldArgument,
@@ -47,7 +47,8 @@ internal static class BirGraphMutationTests
         explicitType.Ret = default;
         Require(explicitType.ExplicitSourceType == null && new BirNew { Type = target }.ExplicitSourceType == target,
             "explicit source type reads construction type but never infers or uses dynRet");
-        var local = new BirLocal { Name = "value", Sty = source };
+        var parameter = new BirParameter { Name = "value", Type = source };
+        var local = new BirLocal { Binding = parameter.Binding, Sty = source };
         var arguments = new IBirExpression[] { local };
         var call = new BirCallStatic {
             Target = BirStaticTarget.Lowered(source), Method = "read", Args = arguments, Ret = source,
@@ -57,7 +58,6 @@ internal static class BirGraphMutationTests
         };
         var statement = new BirExpressionStatement { Expr = call };
         var body = new IBirStatement[] { statement };
-        var parameter = new BirParameter { Name = "value", Type = source };
         var parameters = new[] { parameter };
         var attribute = new BirAttribute { Attr = source };
         var attributes = new[] { attribute };
@@ -93,7 +93,7 @@ internal static class BirGraphMutationTests
         var fieldCall = new BirCallStatic {
             Sig = new[] { source }, ResolvedMemberParams = new[] { source },
             Sty = OptionalField<TypeNode>.Null,
-            Args = new IBirExpression[] { new BirLocal { Name = "argument", Sty = source } },
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = source } },
         };
         var fields = new List<(string Name, BirGenericFrameRole Frame)>();
         fieldCall.RewriteOwnTypeFieldsInPlace((name, frame, type) => {
@@ -113,17 +113,18 @@ internal static class BirGraphMutationTests
             "field-context rewrite retains declared frame roles, frozen facts and explicit null");
         var argumentSlots = 0;
         var fieldArguments = fieldCall.Args.Value;
+        var replacementKey = new BirLocalBinding();
         fieldCall.VisitOwnChildSlots((name, frame, slot) => {
             if (name != "args") return;
             Require(frame == BirGenericFrameRole.Lexical, "argument slots belong to the caller frame");
-            slot.Replace(new BirLocal { Name = "replacement" });
+            slot.Replace(new BirLocal { Binding = replacementKey });
             argumentSlots++;
         });
         fieldCall.ClearResultTypeStamp();
         root.ClearResultTypeStamp();
         Require(argumentSlots == 1 && ReferenceEquals(fieldCall.Args.Value, fieldArguments)
-            && fieldCall.Args.Value[0] is BirLocal { Name.HasValue: true } replacement
-            && replacement.Name.Value == "replacement" && !fieldCall.Sty.IsPresent
+            && fieldCall.Args.Value[0] is BirLocal replacement
+            && replacement.Binding.Value == replacementKey && !fieldCall.Sty.IsPresent
             && fieldCall.Sig.Value.Single() == target,
             "field-context child mutation preserves owning vectors and clears only the result stamp");
         var expected = before.Rewrite(node => node.RewriteTypeFields(_ => target));
@@ -212,14 +213,16 @@ internal static class BirGraphMutationTests
             && capture.SharedCellTypeParams.Value.Length == 2
             && ReferenceEquals(ordinary.TypeParams.Value, declarations), "selected parameter vectors only");
 
+        var saved = new BirVariable { Name = "value", Type = target };
         var expression = new BirValueBlock {
-            Type = target, Stmts = Array.Empty<IBirStatement>(),
-            Result = new BirLocal { Name = "value", Sty = target },
+            Type = target, Stmts = new IBirStatement[] { saved },
+            Result = new BirLocal { Binding = saved.Binding, Sty = target },
         };
         Require(expression.StructurallyEquals(expression.DeepClone()), "deep-clone logical equality");
         var decoded = (BirGraphValue)ExecutableBirCodec.ReadExpression(ExecutableBirCodec.Codec,
             ExecutableBirCodec.EncodeExpression(ExecutableBirCodec.Codec, expression));
-        Require(expression.StructurallyEquals(decoded), "codec logical equality");
+        Require(ExecutableLocalBindings.AlphaEquivalent(expression, decoded) && !expression.StructurallyEquals(decoded),
+            "codec logical equality with an independently decoded binder");
         var absent = new BirValueBlock();
         var explicitNull = new BirValueBlock { Stmts = OptionalField<IBirStatement[]>.Null };
         var empty = new BirValueBlock { Stmts = Array.Empty<IBirStatement>() };
@@ -228,6 +231,8 @@ internal static class BirGraphMutationTests
         Different(absent, empty, "absent versus empty");
         Different(new BirOpaqueBytes { Bytes = new byte[] { 1 } },
             new BirOpaqueBytes { Bytes = new byte[] { 2 } }, "opaque byte content");
+        var typeOnlyKey = new BirLocalBinding();
+        BirLocal Typed(TypeNode type) => new() { Binding = typeOnlyKey, Sty = type };
         Different(Typed(new TypeNode.Fqn("A") { Classifier = new("p", new[] { "Outer" }, "A") }),
             Typed(new TypeNode.Fqn("A") { Classifier = new("p", new[] { "Other" }, "A") }),
             "source classifier owner path");
@@ -240,7 +245,6 @@ internal static class BirGraphMutationTests
             new BirFileDeclaration { KotlinMetadata = "Ag==" }, "upstream declaration metadata content");
     }
 
-    static BirLocal Typed(TypeNode type) => new() { Name = "value", Sty = type };
     static void ObservedCloneSelfTest()
     {
         var parameterLambda = new BirNewSuspendLambda { Body = Array.Empty<IBirStatement>() };

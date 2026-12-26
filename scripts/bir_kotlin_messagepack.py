@@ -10,15 +10,16 @@ def outputs(root, definitions):
              "package kotc.bir", "", "import org.msgpack.core.MessagePacker", "",
              "internal object BirMessagePack {", "    private const val maxDepth = 1024",
              "    private fun checkDepth(depth: Int) { require(depth < maxDepth) { \"BIR nesting exceeds $maxDepth\" } }", "",
-             "    fun write(value: BirValue, packer: MessagePacker, depth: Int = 0) {",
+             "    fun write(value: BirValue, packer: MessagePacker) = write(value, packer, BirLocalBindingOrdinals(), 0)",
+             "    private fun write(value: BirValue, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {",
              "        checkDepth(depth)", "        when (value) {",
-             "            is TypeNode -> writeType(value, packer, depth)",
+             "            is TypeNode -> writeType(value, packer, bindings, depth)",
              "            is BirLiteral -> writeLiteral(value, packer, depth)",
              *[f"            is {name} -> SourceMetadataMessagePack.write(value, packer, depth)" for name in source_records.values()],
-             "            is TypeParameterDeclaration -> writeTypeParameterDeclaration(value, packer, depth)"]
+             "            is TypeParameterDeclaration -> writeTypeParameterDeclaration(value, packer, bindings, depth)"]
     for shape in shapes.values():
         name = shape["x-dotkt-model"]["name"]
-        lines += [f"            is {name} -> write{name}(value, packer, depth)"]
+        lines += [f"            is {name} -> write{name}(value, packer, bindings, depth)"]
     lines += ["        }", "    }", ""]
 
     def write(field, value, depth="depth + 1", indent="        ", nesting=0):
@@ -29,13 +30,14 @@ def outputs(root, definitions):
             return [indent + f"MessagePackText.write(packer, {value}.toJson())"]
         key = refkey(field)
         if key:
-            if key in source_records: target = f"SourceMetadataMessagePack.write({value}, packer, {depth})"
-            elif key == "type": target = f"writeType({value}, packer, {depth})"
+            if key == "birLocalBinding": target = f"packer.packInt(bindings.ordinal({value}))"
+            elif key in source_records: target = f"SourceMetadataMessagePack.write({value}, packer, {depth})"
+            elif key == "type": target = f"writeType({value}, packer, bindings, {depth})"
             elif key == "literalValue": target = f"writeLiteral({value}, packer, {depth})"
-            elif key == "sourceClassifier": target = f"writeTypeSourceClassifier({value}, packer, {depth})"
-            elif key == "typeParam": target = f"writeTypeParameterDeclaration({value}, packer, {depth})"
-            elif key in shapes: target = f"write{shapes[key]['x-dotkt-model']['name']}({value}, packer, {depth})"
-            else: target = f"write({value}, packer, {depth})"
+            elif key == "sourceClassifier": target = f"writeTypeSourceClassifier({value}, packer, bindings, {depth})"
+            elif key == "typeParam": target = f"writeTypeParameterDeclaration({value}, packer, bindings, {depth})"
+            elif key in shapes: target = f"write{shapes[key]['x-dotkt-model']['name']}({value}, packer, bindings, {depth})"
+            else: target = f"write({value}, packer, bindings, {depth})"
             return [indent + target]
         if field.get("type") == "array":
             item = f"item{nesting}"
@@ -58,7 +60,7 @@ def outputs(root, definitions):
             prop = "value." + field.get("x-dotkt-kotlin-name", key)
             missing = f"{prop} == BirField.Absent" if is_nullable(field) else f"{prop} == null"
             size += f" + (if ({missing}) 0 else 1)"
-        lines.extend([f"    private fun write{name}(value: {kotlin_type}, packer: MessagePacker, depth: Int) {{",
+        lines.extend([f"    private fun write{name}(value: {kotlin_type}, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {{",
                       "        checkDepth(depth)", f"        packer.packMapHeader({size})"])
         if tag:
             lines.extend([f"        packer.packString({json.dumps(tag)})", f"        packer.packString({json.dumps(shape['properties'][tag]['const'])})"])
@@ -85,10 +87,10 @@ def outputs(root, definitions):
     record(definitions["typeParam"], "TypeParameterDeclaration", "TypeParameterDeclaration")
     type_shapes = [definitions[item["$ref"].removeprefix("#/$defs/")] for item in definitions["type"]["oneOf"]
                    if definitions[item["$ref"].removeprefix("#/$defs/")]["x-dotkt-model"].get("kotlin", True)]
-    lines.extend(["    private fun writeType(value: TypeNode, packer: MessagePacker, depth: Int) {", "        when (value) {"])
+    lines.extend(["    private fun writeType(value: TypeNode, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {", "        when (value) {"])
     for shape in type_shapes:
         name = shape["x-dotkt-model"]["name"]
-        lines.append(f"            is TypeNode.{name} -> writeType{name}(value, packer, depth)")
+        lines.append(f"            is TypeNode.{name} -> writeType{name}(value, packer, bindings, depth)")
     lines.extend(["        }", "    }", ""])
     for shape in type_shapes:
         name = shape["x-dotkt-model"]["name"]

@@ -9,27 +9,30 @@ static partial class ArrayConstructionLowering
 {
     public static BirFileDeclaration Apply(BirFileDeclaration root, ReferenceMetadataIndex refs = null)
     {
-        Walk(root, ImmutableDictionary.Create<string, TypeNode>(StringComparer.Ordinal));
+        Walk(new BirGraphSlot(() => root, _ => throw new InvalidOperationException("A file is not an array operation")),
+            ImmutableDictionary<BirLocalBinding, TypeNode>.Empty);
         return root;
     }
 
-    static BirGraphValue Walk(BirGraphValue node, ImmutableDictionary<string, TypeNode> scope)
+    static ImmutableDictionary<BirLocalBinding, TypeNode> Walk(BirGraphSlot slot, ImmutableDictionary<BirLocalBinding, TypeNode> scope)
     {
-        if (node == null || node is IBirExecutablePayload) return node;
-        var childScope = scope;
-        node.VisitSourceParameters((name, type) => childScope = childScope.SetItem(name, type));
+        var node = slot.Value;
+        if (node == null || node is IBirExecutablePayload) return scope;
         if (node is BirForArray loop)
         {
             // This operation owns the ordering: derive from the ORIGINAL array,
             // then lower that array, bind the variable in the body only, and
             // finally stamp the loop. An already-stamped elem is not a new
             // source-type authority for deriving the body's variable type.
-            var element = DeriveArrayElem(loop.Array.OrDefault(), childScope);
+            var element = DeriveArrayElem(loop.Array.OrDefault(), scope);
             if (loop.Array.HasValue)
-                loop.Array = OptionalField<IBirExpression>.Of((IBirExpression)Walk((BirGraphValue)loop.Array.Value, childScope));
-            var bodyScope = element != null && loop.Var.HasValue
-                ? childScope.SetItem(loop.Var.Value, element) : childScope;
-            if (loop.Body.HasValue) WalkStatements(loop.Body.Value, bodyScope);
+                scope = Walk(new BirGraphSlot(() => (BirGraphValue)loop.Array.Value,
+                    next => loop.Array = OptionalField<IBirExpression>.Of((IBirExpression)next)), scope);
+            var bodyScope = element != null && loop.Binding.HasValue
+                ? scope.SetItem(loop.Binding.Value, element) : scope;
+            foreach (var index in Enumerable.Range(0, loop.Body.OrEmpty().Length))
+                bodyScope = Walk(new BirGraphSlot(() => (BirGraphValue)loop.Body.Value[index],
+                    next => loop.Body.Value[index] = (IBirStatement)next), bodyScope);
             if (element != null && !loop.Elem.HasValue)
             {
                 loop.Elem = OptionalField<TypeNode>.Of(element);
@@ -40,29 +43,16 @@ static partial class ArrayConstructionLowering
                 if (!loop.Body.IsPresent) loop.Body = OptionalField<IBirStatement[]>.Null;
                 loop.LoopId = default;
             }
-            return loop;
+            return scope;
         }
-        node.VisitSourceChildren(slot => slot.Replace(Walk(slot.Value, childScope)), region => {
-            var current = WalkStatements(region.Statements, childScope);
-            if (region.Result is { } result) result.Replace(Walk(result.Value, current));
-        });
-        return Lower(node, scope);
+        var outgoing = SourceGraphRewrite.VisitChildren(node, scope, Walk, parameterFact: type => type);
+        var rewritten = Lower(node, scope);
+        if (!ReferenceEquals(rewritten, node)) slot.Replace(rewritten);
+        return rewritten is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable
+            ? outgoing.SetItem(variable.Binding.Value, variable.Type.Value) : outgoing;
     }
 
-    static ImmutableDictionary<string, TypeNode> WalkStatements(IBirStatement[] statements,
-        ImmutableDictionary<string, TypeNode> scope)
-    {
-        var current = scope;
-        for (var index = 0; index < statements.Length; index++)
-        {
-            statements[index] = (IBirStatement)Walk((BirGraphValue)statements[index], current);
-            if (statements[index] is BirVariable { Name.HasValue: true, Type.HasValue: true } variable)
-                current = current.SetItem(variable.Name.Value, variable.Type.Value);
-        }
-        return current;
-    }
-
-    static BirGraphValue Lower(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> scope)
+    static BirGraphValue Lower(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
         if (node is BirNewArrayInit existing && !existing.FuncType.HasValue
             && InitializerType(existing.Init.OrDefault()) is { } existingInitializer)
@@ -97,6 +87,6 @@ static partial class ArrayConstructionLowering
     }
 
     static TypeNode InitializerType(IBirExpression expression) => (expression as BirGraphValue)?.FunctionTypeStamp;
-    static TypeNode DeriveArrayElem(IBirExpression expression, IReadOnlyDictionary<string, TypeNode> scope)
+    static TypeNode DeriveArrayElem(IBirExpression expression, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
         => expression == null ? null : ArrayElementOf(BirGraphStaticType.Surface(expression, scope));
 }

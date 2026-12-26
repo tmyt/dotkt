@@ -22,15 +22,17 @@ static partial class ExistentialSharedCellAlignment
         var first = Cell("Cell");
         var second = Cell("Cell");
         var native = Cell("NativeCell", true);
+        var source = new BirParameter { Name = "value", Type = new TypeNode.Fqn("CellValue$star") };
         var construction = new BirNew { Type = new TypeNode.Fqn("Cell", new TypeNode[] { new TypeNode.Fqn("kotlin.String") }),
             ArgTypes = new[] { logical }, MemberSignature = new[] { logical },
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = new TypeNode.Fqn("CellValue$star") } } };
-        var read = new BirFieldGet { OwnerType = construction.Type, Name = "v", Recv = new BirLocal { Name = "cell" },
+            Args = new IBirExpression[] { new BirLocal { Binding = source.Binding, Sty = source.Type } } };
+        var cell = new BirVariable { Name = "cell", Type = construction.Type, Init = construction };
+        var read = new BirFieldGet { OwnerType = construction.Type, Name = "v", Recv = new BirLocal { Binding = cell.Binding },
             Sty = logical, MemberType = OptionalField<TypeNode>.Null };
         var nativeConstruction = new BirNew { Type = new TypeNode.Fqn("NativeCell", new TypeNode[] { variable }),
-            ArgTypes = new[] { logical }, Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = new TypeNode.Fqn("CellValue$star") } } };
+            ArgTypes = new[] { logical }, Args = new IBirExpression[] { new BirLocal { Binding = source.Binding, Sty = source.Type } } };
         var body = new IBirStatement[] {
-            new BirVariable { Name = "cell", Type = construction.Type, Init = construction },
+            cell,
             new BirExpressionStatement { Expr = read },
             new BirVariable { Name = "native", Type = nativeConstruction.Type, Init = nativeConstruction },
         };
@@ -38,7 +40,7 @@ static partial class ExistentialSharedCellAlignment
             new BirClassDefinition { Name = "CellValue", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
                 Interfaces = new TypeNode[] { new TypeNode.Fqn("CellValue$star") } },
             new BirInterfaceDefinition { Name = "CellValue$star", Kind = "interface", Generated = true }, first, second, native },
-            Methods = new[] { new BirFunctionDeclaration { Name = "use", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = body } } };
+            Methods = new[] { new BirFunctionDeclaration { Name = "use", Params = new[] { source }, TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = body } } };
         var types = root.Types.Value;
         var firstField = first.Fields.Value.Single();
         var firstParameter = first.Ctors.Value.Single().Params.Value.Single();

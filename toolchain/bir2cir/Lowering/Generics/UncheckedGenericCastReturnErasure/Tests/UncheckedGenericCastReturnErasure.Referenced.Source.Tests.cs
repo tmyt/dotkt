@@ -38,10 +38,10 @@ static partial class UncheckedGenericCastReturnErasure
         var unit = Read(); unit.Sty = new TypeNode.Fqn("kotlin.Unit");
         var owner = Referenced("Owner", new TypeNode[] { text });
         var member = new BirCallInstance { Method = "readOwner", Target = BirInstanceTarget.Kotlin(owner, "owner-id"),
-            Recv = new BirLocal { Name = "receiver", Sty = owner }, Args = Array.Empty<IBirExpression>(), Sty = text };
+            Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = owner }, Args = Array.Empty<IBirExpression>(), Sty = text };
         var getter = new BirCallInstance { Method = "getItem", Target = BirInstanceTarget.Kotlin(owner, "item-id"),
             PropertyName = "item", PropertyAccessor = "get", Args = Array.Empty<IBirExpression>(),
-            Recv = new BirLocal { Name = "receiver", Sty = owner }, Sty = text, Ret = ownerVariable };
+            Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = owner }, Sty = text, Ret = ownerVariable };
         var wrongGetter = (BirCallInstance)getter.DeepClone(); wrongGetter.Target = wrongGetter.Target.WithDeclarationId("other-id");
         IBirExpression[] expressions = { outer, ordinary, existing, noSelection, sibling, selectedOwner, unit, member, getter, wrongGetter };
         var body = expressions.Select(expression => (IBirStatement)new BirExpressionStatement {

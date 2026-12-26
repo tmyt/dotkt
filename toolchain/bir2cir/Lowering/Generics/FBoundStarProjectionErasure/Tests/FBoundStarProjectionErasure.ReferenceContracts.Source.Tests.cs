@@ -43,12 +43,12 @@ static partial class FBoundStarProjectionErasure
                 && invoker.Params.Value[0].Type.Value == new TypeNode.Fqn("System.Object")
                 && invoker.Params.Value[1].Type.Value is TypeNode.ByRef { Of: TypeNode.Tv { I: 0 } }
                 && call.Recv.Value is BirCast { _exactBridgeCast.Value: true }
-                && call.Args.Value.Single() is BirLocal { Name.Value: "p0" }
+                && call.Args.Value.Single() is BirLocal input && input.Binding.Value == invoker.Params.Value[1].Binding.Value
                 && call.LocalMethodDefinition == selected.Slot.LocalMethodDefinition
                 && definition.Interfaces.Value.OfType<TypeNode.Fqn>().Any(type => type.Name == contract.Owner.Name),
                 "reference invoker boxed/copied its managed argument or lost exact receiver dispatch");
             var receiver = new BirThis();
-            var argument = new BirLocal { Name = "value" };
+            var argument = new BirLocal { Binding = method.Params.Value[0].Binding };
             var selectedSignature = new TypeNode[] { new TypeNode.ByRef(variable) };
             var pending = Array.Empty<IBirExpression>();
             var invocation = new BirCallInstance {
@@ -71,7 +71,7 @@ static partial class FBoundStarProjectionErasure
                 && ReferenceEquals(replacement.MemberSignature.Value, selectedSignature)
                 && ReferenceEquals(replacement.NullablePendingWitnesses.Value, pending) && replacement.NullableWitnessCount.Value == 0
                 && replacement.Sty.Value == invocation.Sty.Value
-                && replacement.Args.Value is [BirThis, BirLocal { Name.Value: "value" }]
+                && replacement.Args.Value is [BirThis, BirLocal]
                 && ReferenceEquals(replacement.Args.Value[0], receiver) && ReferenceEquals(replacement.Args.Value[1], argument)
                 && replacement.Sig.Value[0] == new TypeNode.Fqn("System.Object")
                 && replacement.Sig.Value[1] is TypeNode.ByRef { Of: TypeNode.Tv { I: 0 } }

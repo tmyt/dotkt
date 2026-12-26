@@ -19,30 +19,33 @@ static partial class SuspendColdLowering
         BirClassDefinition BuildMachine(IBirStatement[] invokeBody, bool lambda, out BirFunctionDeclaration invoke)
         {
             var fields = _fieldDecls.ToArray();
-            foreach (var field in fields)
-                if (IsExactOuterStorage(field.Name.Value)) field.Outer = true;
             var parameters = new List<BirParameter>();
             var assignments = new List<IBirStatement>();
-            void Capture(string name, TypeNode type, bool outer)
+            void Capture(BirFieldDeclaration field, string name, TypeNode type)
             {
                 var parameter = new BirParameter { Name = name, Type = BirGraphValue.CopyType(type) };
-                var value = Local(name);
-                if (outer) { parameter.Outer = true; value.Outer = true; }
-                parameters.Add(parameter); assignments.Add(SetField(name, value));
+                var value = Local(parameter);
+                if (field.Outer.OrDefault()) { parameter.Outer = true; value.Outer = true; }
+                parameters.Add(parameter); assignments.Add(SetField(field, value));
             }
             if (lambda)
             {
-                foreach (var (name, captureType) in _captures) Capture(name, captureType, IsExactOuterStorage(name));
+                for (var index = 0; index < _captures.Length; index++)
+                {
+                    var field = _captureFields[index];
+                    Capture(field, _captures[index].Name.OrDefault(), field.Type.Value);
+                }
             }
             else
             {
-                if (_isMember) Capture(ThisField, _selfType, true);
-                foreach (var parameter in _params) Capture(parameter.Name, parameter.ValueType, false);
+                if (_isMember) Capture(_receiverField, ThisField, _selfType);
+                foreach (var parameter in _params) Capture(_spills[parameter.Binding], parameter.Name, parameter.ValueType);
             }
-            parameters.Add(new BirParameter { Name = CompletionParameter, Type = ContAny() });
+            var completion = new BirParameter { Name = CompletionParameter, Type = ContAny() };
+            parameters.Add(completion);
             invoke = new BirFunctionDeclaration {
                 Name = "invokeSuspend", Static = false, Override = _baseIsLocal, Virtual = false, Abstract = false,
-                Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn } },
+                Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn, Binding = _resumeResult } },
                 Ret = AnyTn, Body = invokeBody, Attrs = Array.Empty<BirAttribute>(),
             };
             if (!_baseIsLocal) PendRuntimeBaseOverride(invoke);
@@ -52,7 +55,7 @@ static partial class SuspendColdLowering
             var baseArguments = new List<IBirExpression>();
             var baseSignature = new List<TypeNode>();
             if (lambda) { baseArguments.Add(IntConst(_arity)); baseSignature.Add(IntTn); }
-            baseArguments.Add(Local(CompletionParameter)); baseSignature.Add(NullableContAny());
+            baseArguments.Add(Local(completion)); baseSignature.Add(NullableContAny());
             var baseName = lambda ? _restrictedBase ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn : ContinuationImplFqn;
             var delegation = baseSignature.ToArray();
             // Named machines use ContinuationImpl's completion-only secondary;
@@ -80,30 +83,28 @@ static partial class SuspendColdLowering
 
         IEnumerable<BirFunctionDeclaration> CreateMethods()
         {
+            var completion = new BirParameter { Name = CompletionParameter, Type = ContStar() };
             if (_arity == 0)
             {
-                yield return CreateMethod(new[] { new BirParameter { Name = CompletionParameter, Type = ContStar() } },
-                    new IBirStatement[] { Ret(NewSm()) });
+                yield return CreateMethod([completion], [Ret(NewSm(completion))]);
                 yield break;
             }
-            var body = new List<IBirStatement> {
-                new BirVariable { Name = StateMachineLocal, Type = _smTypeInst, Init = NewSm() },
-            };
-            var parameters = new List<BirParameter>();
+            var state = Var(StateMachineLocal, _smTypeInst, NewSm(completion));
+            var body = new List<IBirStatement> { state };
+            BirParameter values;
             if (_arity >= 2)
             {
-                parameters.Add(new BirParameter { Name = "args", Type = new TypeNode.Array(new TypeNode.Nullable(AnyTn)) });
+                values = new BirParameter { Name = "args", Type = new TypeNode.Array(new TypeNode.Nullable(AnyTn)) };
                 for (var index = 0; index < _params.Length; index++)
-                    Store(index, new BirArrayGet { Elem = AnyTn, Array = Local("args"), Index = IntConst(index) });
+                    Store(index, new BirArrayGet { Elem = AnyTn, Array = Local(values), Index = IntConst(index) });
             }
             else
             {
-                parameters.Add(new BirParameter { Name = "value", Type = AnyTn });
-                Store(0, Local("value"));
+                values = new BirParameter { Name = "value", Type = AnyTn };
+                Store(0, Local(values));
             }
-            parameters.Add(new BirParameter { Name = CompletionParameter, Type = ContStar() });
-            body.Add(Ret(Local(StateMachineLocal)));
-            yield return CreateMethod(parameters.ToArray(), body.ToArray());
+            body.Add(Ret(Local(state)));
+            yield return CreateMethod([values, completion], body.ToArray());
 
             void Store(int index, IBirExpression value)
             {
@@ -112,20 +113,24 @@ static partial class SuspendColdLowering
                 // create receives erased values. Restore the selected parameter
                 // view here, independent of the invoking module's storage policy.
                 value = ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
+                var field = _spills[parameter.Binding];
                 body.Add(LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = _smTypeInst, Recv = Local(StateMachineLocal), Name = parameter.Name,
+                    OwnerType = _smTypeInst, Recv = Local(state), Name = field.Name,
                     Value = OptionalField<IBirExpression>.Of(value),
-                }, _fields[parameter.Name]));
+                }, field));
             }
         }
 
-        BirNew NewSm()
+        BirNew NewSm(BirParameter completion)
         {
             var arguments = new List<IBirExpression>();
             var types = new List<TypeNode>();
-            foreach (var (name, type) in _captures)
-            { arguments.Add(FieldOf(name, type)); types.Add(BirGraphValue.CopyType(type)); }
-            arguments.Add(new BirCast { Type = ContAny(), E = Local(CompletionParameter) }); types.Add(ContAny());
+            foreach (var field in _captureFields)
+            {
+                var type = field.Type.Value;
+                arguments.Add(FieldOf(field, type)); types.Add(BirGraphValue.CopyType(type));
+            }
+            arguments.Add(new BirCast { Type = ContAny(), E = Local(completion) }); types.Add(ContAny());
             return AllocateMachine(_smTypeInst, types.ToArray(), arguments.ToArray());
         }
 

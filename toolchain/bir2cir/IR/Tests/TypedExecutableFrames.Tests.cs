@@ -102,11 +102,13 @@ static partial class TypedExecutableFrames
             || ((BirNewSam)Prebind(specialized)).SynthClass.Value.Fields.Value[0].Type.Value != dense)
             throw new InvalidOperationException("Inline specialization reinterpreted an already-dense synthetic class frame");
 
+        var outer = new BirLocalBinding();
+        var sourceCapture = new BirCaptureDescriptor { Name = "value", Binding = new BirLocalBinding(), Type = method };
         var source = new BirNewSuspendLambda {
-            TypeArgs = new[] { method }, Captures = new[] { new BirCaptureDescriptor { Name = "value", Type = method } },
-            CapValues = new IBirExpression[] { new BirLocal { Name = "value", Sty = method } },
+            TypeArgs = new[] { method }, Captures = new[] { sourceCapture },
+            CapValues = new IBirExpression[] { new BirLocal { Binding = outer, Sty = method } },
             FuncType = new TypeNode.Fn(true, method, Array.Empty<TypeNode>()), Sty = method,
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = method } } },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = sourceCapture.Binding, Sty = method } } },
         };
         var instantiated = (BirNewSuspendLambda)Substitute(source, arguments, 2, new[] { text });
         if (instantiated._suspendDeclarationTypeArgs.Value[0] != method || instantiated.TypeArgs.Value[0] != application
@@ -116,10 +118,11 @@ static partial class TypedExecutableFrames
             || ((BirLocal)((BirReturn)instantiated.Body.Value[0]).Value.Value).Sty.Value != method
             || source._suspendDeclarationTypeArgs.IsPresent)
             throw new InvalidOperationException("Source suspend application lost its original declaration frame");
+        var compactCapture = new BirCaptureDescriptor { Name = "value", Binding = new BirLocalBinding(), Type = compact };
         var denseSuspend = (BirNewSuspendLambda)Substitute(source with {
             TypeFrame = "dense",
-            Captures = new[] { new BirCaptureDescriptor { Name = "value", Type = compact } },
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = compact } } },
+            Captures = new[] { compactCapture },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = compactCapture.Binding, Sty = compact } } },
         }, arguments, 2, new[] { text });
         if (denseSuspend.TypeArgs.Value[0] != application || denseSuspend._suspendDeclarationTypeArgs.Value[0] != method
             || denseSuspend.Captures.Value[0].Type.Value != compact

@@ -65,8 +65,8 @@ static partial class VolatileFieldLowering
         if (postorder) visit(node);
     }
 
-    // Preserve the existing per-body name collection/marking rule. This is not
-    // a stronger alias analysis or a replay of managed-pointer allocation.
+    // Preserve volatility through a local initialized from a selected field address.
+    // The local identifies the pointer storage, not a transitive alias set.
     static void PropagatePointers(BirGraphValue node)
     {
         var body = node switch {
@@ -78,17 +78,17 @@ static partial class VolatileFieldLowering
             _ => null,
         };
         if (body == null) return;
-        var pointers = new HashSet<string>(StringComparer.Ordinal);
+        var pointers = new HashSet<BirLocalBinding>();
         foreach (var statement in body) Visit((BirGraphValue)statement, child => {
-            if (child is BirVariable { Name.HasValue: true, Init.HasValue: true } variable
+            if (child is BirVariable { Binding.HasValue: true, Init.HasValue: true } variable
                 && variable.Init.Value is BirByRefOf { Inner.HasValue: true } address
-                && Volatile((BirGraphValue)address.Inner.Value)) pointers.Add(variable.Name.Value);
+                && Volatile((BirGraphValue)address.Inner.Value)) pointers.Add(variable.Binding.Value);
         });
         if (pointers.Count == 0) return;
         foreach (var statement in body) Visit((BirGraphValue)statement, child => {
-            if (child is BirByRefLoad { Ptr.Value: BirLocal { Name.HasValue: true } read } load && pointers.Contains(read.Name.Value))
+            if (child is BirByRefLoad { Ptr.Value: BirLocal { Binding.HasValue: true } read } load && pointers.Contains(read.Binding.Value))
                 load.Volatile = true;
-            else if (child is BirByRefStore { Ptr.Value: BirLocal { Name.HasValue: true } write } store && pointers.Contains(write.Name.Value))
+            else if (child is BirByRefStore { Ptr.Value: BirLocal { Binding.HasValue: true } write } store && pointers.Contains(write.Binding.Value))
                 store.Volatile = true;
         });
     }

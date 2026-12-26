@@ -8,11 +8,11 @@
       "name": "probe",
       "params": [
         {
-          "name": "xs",
+          "binding": 0, "name": "xs",
           "type": { "t": "array", "elem": { "t": "fqn", "name": "kotlin.String" } }
         },
         {
-          "name": "anys",
+          "binding": 1, "name": "anys",
           "type": {
             "t": "array",
             "elem": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Any" } }
@@ -22,7 +22,7 @@
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "var",
+          "binding": 2, "k": "var",
           "name": "result",
           "type": {
             "t": "array",
@@ -50,13 +50,13 @@
               "elem": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.String" } }
             },
             "args": [
-              { "k": "local", "name": "xs" },
+              { "k": "local", "binding": 0 },
               { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 3 }
             ]
           }
         },
         {
-          "k": "var",
+          "binding": 3, "k": "var",
           "name": "anyResult",
           "type": {
             "t": "array",
@@ -84,7 +84,7 @@
               "elem": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Any" } }
             },
             "args": [
-              { "k": "local", "name": "anys" },
+              { "k": "local", "binding": 1 },
               { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 3 }
             ]
           }

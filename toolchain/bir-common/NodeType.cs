@@ -4,10 +4,8 @@
 // spill, and the call-evaluation plan's address pins — and a local without a type is not a lesser local, it is
 // unverifiable IL. Both need the same answer, derived the same way, so the derivation lives here once.
 //
-// bir2cir's `StaticType.Surface` (StaticTypeResolver.cs) — the operand-classification reader the early passes ask
-// what an expression's Kotlin static type is — is FOUNDED on this file rather than restating it: it adds only the
-// arms that need a lexical SCOPE this file cannot see and the one array SPELLING its readers key on, and delegates
-// every other kind here. So a kind cannot be typed one way for a spill slot and another way for a classifier.
+// The owning compiler graph uses BirGraphStaticType and BirNodeType to read executable operands and their
+// selected declarations. This reader is for DOM inspection and does not resolve lexical operands.
 //
 // SCOPE: node-local facts only. An explicit `sty`/`ret`/`dynRet` stamp — in THAT order, see PRECEDENCE on `Of` — then
 // whatever slot the kind carries its own result type in (`arrayGet.elem`, `conv.to`, `delegateInvoke.funcType.ret`,
@@ -260,23 +258,23 @@ public static class NodeType
         var vars = BlockVars(block);
         if (vars is null) return recurse(block["result"]);
         TypeNode? InBlock(JsonNode? x)
-            => x is JsonObject xo && Str(xo["k"]) == "local" && Str(xo["name"]) is string nm
-               && vars.TryGetValue(nm, out var vt)
+            => x is JsonObject xo && Str(xo["k"]) == "local" && xo["binding"] is JsonValue key
+               && key.TryGetValue<int>(out var binding) && vars.TryGetValue(binding, out var vt)
                 ? vt
                 : Of(x, InBlock, primArrayElem) ?? recurse(x);
         return InBlock(block["result"]);
     }
 
-    /// <summary>The `var` declarations a block makes, name -> declared type; null when it declares none.</summary>
-    static Dictionary<string, TypeNode>? BlockVars(JsonObject block)
+    /// <summary>The `var` declarations a block makes, binding -> declared type; null when it declares none.</summary>
+    static Dictionary<int, TypeNode>? BlockVars(JsonObject block)
     {
-        Dictionary<string, TypeNode>? vars = null;
+        Dictionary<int, TypeNode>? vars = null;
         foreach (var key in new[] { "stmts", "body" })
             if (block[key] is JsonArray arr)
                 foreach (var st in arr)
-                    if (st is JsonObject so && Str(so["k"]) == "var" && Str(so["name"]) is string nm
-                        && TypeJson.Read(so["type"]) is TypeNode vt)
-                        (vars ??= new Dictionary<string, TypeNode>(StringComparer.Ordinal))[nm] = vt;
+                    if (st is JsonObject so && Str(so["k"]) == "var" && so["binding"] is JsonValue id
+                        && id.TryGetValue<int>(out var binding) && TypeJson.Read(so["type"]) is TypeNode vt)
+                        (vars ??= new Dictionary<int, TypeNode>())[binding] = vt;
         return vars;
     }
 

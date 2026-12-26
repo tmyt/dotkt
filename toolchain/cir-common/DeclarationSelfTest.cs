@@ -47,7 +47,9 @@ public static class DeclarationSelfTest
         var method = new CirMethod { DefinitionKey = "key-Method", Name = "M", Static = false, Override = true, Virtual = true,
             LocalMethodDefinitionSlot = 0,
             Abstract = false, Vis = "protected", Params = [parameter], Ret = integer,
-            Body = new ICirStatement[] { new CirReturn { Value = new CirLocal { Name = "value" } } },
+            Body = new ICirStatement[] { new CirReturn { Value = new CirLocal {
+                Operand = new CirStorageOperand { Kind = CirStorageKind.Argument, Index = 0 },
+            } } },
             TypeParams = new[] { generic }, Attrs = attributes, EntryPoint = true, EntryPointAttrs = attributes, RetAttrs = attributes, Mods = modifiers,
             Pos = position, Generated = true, ClrFinal = false, SpecialName = false,
             ClrInterfaceSlotBridge = true, RequiresClrOverride = true, ClrOverrideRef = reference, SuspendBridge = false,

@@ -22,11 +22,12 @@ static partial class RefBodySquash
             E = new BirConstant { Type = new TypeNode.Nullable(any), Value = new BirLiteral.NullLiteral() } } };
         var defaultAttribute = DefaultBirCarrier.Create(0, new BirConstant {
             Type = new TypeNode.Nullable(any), Value = new BirLiteral.NullLiteral() });
+        var payloadInput = new BirParameter { Name = "value", Type = new TypeNode.Nullable(any) };
         var payload = new BirInlinePayload { V = 1, Fqn = "ReferenceOwner.read", Owner = "ReferenceOwner", Recv = "none", Static = false,
             TypeParams = new[] { new BirTypeParameter { Name = "M" } },
-            Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(any) } }, Ret = variable,
+            Params = new[] { payloadInput }, Ret = variable,
             Body = new IBirStatement[] { new BirReturn { Value = new BirCast { Type = variable,
-                E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(any) } } } } };
+                E = new BirLocal { Binding = payloadInput.Binding, Sty = new TypeNode.Nullable(any) } } } } };
         var payloadBytes = ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, payload);
         var method = new BirFunctionDeclaration { Name = "read", DeclarationId = "reference-read", Static = false,
             Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Nullable(any), Attrs = new[] { defaultAttribute } } },
@@ -37,9 +38,10 @@ static partial class RefBodySquash
         var nullBody = new BirFunctionDeclaration { Name = "null", Body = OptionalField<IBirStatement[]>.Null };
         var abstractBody = new BirFunctionDeclaration { Name = "abstract", Abstract = true, Body = Array.Empty<IBirStatement>() };
         var constructorStatement = new BirReturn();
-        var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "value", Type = any } },
+        var ctorInput = new BirParameter { Name = "value", Type = any };
+        var constructor = new BirConstructor { Params = new[] { ctorInput },
             PreStmts = new IBirStatement[] { new BirExpressionStatement { Expr = continuing } },
-            BaseArgs = new IBirExpression[] { new BirLocal { Name = "value" } },
+            BaseArgs = new IBirExpression[] { new BirLocal { Binding = ctorInput.Binding } },
             DelegationSig = new TypeNode[] { any }, Body = new IBirStatement[] { constructorStatement } };
         var thisConstructor = new BirConstructor { Params = Array.Empty<BirParameter>(), ThisArgs = Array.Empty<IBirExpression>(),
             Body = OptionalField<IBirStatement[]>.Null };

@@ -143,15 +143,15 @@ static partial class FBoundStarProjectionErasure
         if (value is BirFieldGet direct) return direct;
         if (value is not BirValueBlock block || block.Stmts.OrDefault() is not [BirVariable variable]
             || block.Result.OrDefault() is not BirConditional conditional
-            || variable.Name.OrDefault() is not string name || variable.Init.OrDefault() is not BirFieldGet field
+            || variable.Binding.OrDefault() is not BirLocalBinding binding || variable.Init.OrDefault() is not BirFieldGet field
             || conditional.Cond.OrDefault() is not BirUnaryOperation not || not.Op.OrDefault() != "!"
-            || !IsSourceNullGuard(not.E.OrDefault(), name)
-            || conditional.Then.OrDefault() is not BirLocal then || then.Name.OrDefault() != name
+            || !IsSourceNullGuard(not.E.OrDefault(), binding)
+            || conditional.Then.OrDefault() is not BirLocal then || then.Binding.OrDefault() != binding
             || conditional.Else.OrDefault() is not BirThrowExpression) return null;
         return field;
     }
 
-    static bool IsSourceNullGuard(IBirExpression test, string local)
+    static bool IsSourceNullGuard(IBirExpression test, BirLocalBinding local)
     {
         // The source guard is still Kotlin object equality when the FieldDef
         // is captured. Only the comparison against null is referential.
@@ -160,7 +160,7 @@ static partial class FBoundStarProjectionErasure
             BirBinaryOperation equals when equals.Op.OrDefault() == "===" => (equals.Lhs.OrDefault(), equals.Rhs.OrDefault()),
             _ => (null, null),
         };
-        return SourceReferenceGuardOperand(left) is BirLocal value && value.Name.OrDefault() == local
+        return SourceReferenceGuardOperand(left) is BirLocal value && value.Binding.OrDefault() == local
             && KotlinEqualityLowering.IsNull(SourceReferenceGuardOperand(right));
     }
 

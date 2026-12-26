@@ -115,10 +115,10 @@ internal fun exceptionConstruction(type: TypeNode.Fqn, message: String?, select:
 }
 
 /** `if (<ref> == null) throw NullPointerException(<msg>)` as a single `if`-branch BIR statement (no stack merge). */
-internal fun BirEmitter.parameterNullCheck(parameter: BirLocalBinding, message: String): BirIf =
+internal fun BirEmitter.parameterNullCheck(parameter: BirLocalSlot, message: String): BirIf =
 	parameterNullGuard(parameter, newExc("kotlin.NullPointerException", message))
 
-internal fun parameterNullGuard(parameter: BirLocalBinding, exception: BirNew): BirIf {
+internal fun parameterNullGuard(parameter: BirLocalSlot, exception: BirNew): BirIf {
 	return BirIf(listOf(BirConditionalBranch(
 		cond = BirObjectEquals(parameter.read(),
 			BirConstant(TypeNode.Nullable(TypeNode.Fqn("kotlin.Nothing")), BirLiteral.NullLiteral)),
@@ -183,7 +183,7 @@ internal fun <T> BirEmitter.withReturnPostcondition(fn: IrSimpleFunction, emit: 
  * parameter; source locals already use their declaration-owned slots.
  */
 internal fun BirEmitter.wrapNonNullValue(value: kotc.bir.BirExpression, valueType: IrType, message: String): kotc.bir.BirValueBlock {
-	val nv = BirLocalBinding("dotkt\$nonNullValue${scopeCounter++}")
+	val nv = BirLocalSlot("dotkt\$nonNullValue${scopeCounter++}")
 	val nvLoc = nv.read()
 	val throwNpe = BirThrowExpression(newExc("kotlin.NullPointerException", message))
 	return sourceValueBlock(

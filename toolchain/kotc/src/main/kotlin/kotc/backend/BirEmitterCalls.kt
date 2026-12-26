@@ -1396,7 +1396,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	if (name == "CHECK_NOT_NULL") {
 		val arg = call.arguments.filterNotNull().first()
 		val velem = nullableElem(arg.type)
-		val nv = BirLocalBinding("__nn${scopeCounter++}")
+		val nv = BirLocalSlot("__nn${scopeCounter++}")
 		val nvLoc = nv.read()
 		val throwNpe = kotc.bir.BirThrowExpression(newExc("kotlin.NullPointerException", null))
 		if (velem != null) {

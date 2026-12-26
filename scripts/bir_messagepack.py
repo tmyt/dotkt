@@ -1,6 +1,6 @@
 """Direct typed BIR transport over the existing owning phase composition."""
 import json
-from bir_lowering_models import CALL_TARGETS, wire_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, source_records, source_readers
+from bir_lowering_models import CALL_TARGETS, wire_fields, base, compose_shapes, csharp_type, declaration_cases, is_nullable, refkey, required_local_binding, source_records, source_readers
 
 
 # Only declared selection operands, never names, string literals or plugin data.
@@ -36,8 +36,9 @@ def outputs(root, definitions):
         if key:
             if key == "type": return "CirMessagePack.ReadType(ref reader)"
             if key == "literalValue": return "BirLiteralMessagePack.Read(ref reader)"
+            if key == "birLocalBinding": return "bindings.Intern(reader.ReadInt32())"
             if key in source_records: return f"SourceMetadataMessagePack.{source_readers[key]}(ref reader)"
-            return f"Read{cs(field).removeprefix('I')}(ref reader)"
+            return f"Read{cs(field).removeprefix('I')}(ref reader, bindings)"
         if field.get("type") == "array":
             item = field["items"]
             body = read(item)
@@ -60,8 +61,9 @@ def outputs(root, definitions):
         if key:
             if key == "type": body = f"CirMessagePack.WriteType(ref writer, {value}, {depth});"
             elif key == "literalValue": body = f"BirLiteralMessagePack.Write(ref writer, {value}, {depth});"
+            elif key == "birLocalBinding": body = f"writer.Write(bindings.Ordinal({value}));"
             elif key in source_records: body = f"SourceMetadataMessagePack.Write(ref writer, {value}, {depth});"
-            else: body = f"Write{cs(field).removeprefix('I')}(ref writer, {value}, {depth});"
+            else: body = f"Write{cs(field).removeprefix('I')}(ref writer, {value}, {depth}, bindings);"
             return [indent + body]
         if field.get("type") == "array":
             item = f"item{nesting}"
@@ -88,7 +90,8 @@ def outputs(root, definitions):
         seen_type, one = ("UInt128", "(UInt128)1") if wide else ("ulong", "1UL")
         tag = shape["properties"]["k"]["const"] if node else None
         if node: nodes.append((tag, name))
-        lines += [f"    internal {name} Read{name}(ref MessagePackReader reader)", "    {",
+        lines += [f"    internal {name} Read{name}(ref MessagePackReader reader) => Read{name}(ref reader, new BirLocalBindings.Reader());",
+                  f"    {name} Read{name}(ref MessagePackReader reader, BirLocalBindings.Reader bindings)", "    {",
                   "        var count = ReadMap(ref reader);", f"        {seen_type} seen = 0;"]
         lines += [f"        OptionalField<{cs(field)}> field{index} = default;" for index, (_, field) in enumerate(fields)]
         lines += ["        for (var index = 0; index < count; index++)", "        {",
@@ -108,13 +111,17 @@ def outputs(root, definitions):
         else:
             if name in CALL_TARGETS:
                 lines += ["        if (!field0.HasValue) throw new FormatException();"]
+            for index, (field, value) in enumerate(fields):
+                if required_local_binding(shape, field, value):
+                    lines += [f'        if (!field{index}.HasValue) throw new FormatException("Missing {name}.{field}");']
             lines += [f"        return new {name}", "        {"]
             for index, (key, field) in enumerate(fields):
                 suffix = ".Value" if refkey(field) in CALL_TARGETS.values() else ""
                 lines += [f"            {key[:1].upper() + key[1:]} = field{index}{suffix},"]
             lines += ["        };"]
         lines += ["    }", "",
-                  f"    internal void Write{name}(ref MessagePackWriter writer, {name} value, int depth)", "    {", "        CheckDepth(depth);"]
+                  f"    internal void Write{name}(ref MessagePackWriter writer, {name} value, int depth) => Write{name}(ref writer, value, depth, new BirLocalBindings.Writer());",
+                  f"    void Write{name}(ref MessagePackWriter writer, {name} value, int depth, BirLocalBindings.Writer bindings)", "    {", "        CheckDepth(depth);"]
         if name in CALL_TARGETS:
             fields = fields[1:]
         size = str(int(node) + int(name in CALL_TARGETS)) + "".join(f" + (value.{key[:1].upper() + key[1:]}.IsPresent ? 1 : 0)" for key, _ in fields)
@@ -122,7 +129,7 @@ def outputs(root, definitions):
         if node: lines += ['        writer.Write("k");', f"        writer.Write({json.dumps(tag)});"]
         if name in CALL_TARGETS:
             target_type = shapes[CALL_TARGETS[name]]["x-dotkt-model"]["name"]
-            lines += ['        writer.Write("target");', f'        Write{target_type}(ref writer, value.Target.Checked(), depth + 1);']
+            lines += ['        writer.Write("target");', f'        Write{target_type}(ref writer, value.Target.Checked(), depth + 1, bindings);']
         for key, field in fields:
             prop = "value." + key[:1].upper() + key[1:]
             lines += [f"        if ({prop}.IsPresent)", "        {", f"            writer.Write({json.dumps(key)});",
@@ -133,29 +140,37 @@ def outputs(root, definitions):
                 lines += write(field, prop + ".Value", indent="                ")
             lines += ["            }", "        }"]
         lines += ["    }", ""]
-    lines += ["    internal BirGraphNode ReadNode(ref MessagePackReader reader) => Discriminator(reader, \"k\") switch", "    {"]
-    lines += [f"        {json.dumps(tag)} => Read{name}(ref reader)," for tag, name in nodes]
+    lines += ["    internal BirGraphNode ReadNode(ref MessagePackReader reader) => ReadNode(ref reader, new BirLocalBindings.Reader());",
+              "    BirGraphNode ReadNode(ref MessagePackReader reader, BirLocalBindings.Reader bindings) => Discriminator(reader, \"k\") switch", "    {"]
+    lines += [f"        {json.dumps(tag)} => Read{name}(ref reader, bindings)," for tag, name in nodes]
     lines += ["        _ => throw new FormatException(),", "    };", "",
-              "    internal void WriteNode(ref MessagePackWriter writer, BirGraphNode value, int depth)", "    {", "        switch (value)", "        {"]
-    lines += [f"            case {name} node: Write{name}(ref writer, node, depth); break;" for _, name in nodes]
+              "    internal void WriteNode(ref MessagePackWriter writer, BirGraphNode value, int depth) => WriteNode(ref writer, value, depth, new BirLocalBindings.Writer());",
+              "    void WriteNode(ref MessagePackWriter writer, BirGraphNode value, int depth, BirLocalBindings.Writer bindings)", "    {", "        switch (value)", "        {"]
+    lines += [f"            case {name} node: Write{name}(ref writer, node, depth, bindings); break;" for _, name in nodes]
     lines += ["            default: throw new FormatException();", "        }", "    }", ""]
     for role in ("Expression", "Statement"):
-        lines += [f"    internal IBir{role} ReadBir{role}(ref MessagePackReader reader) => ReadNode(ref reader) as IBir{role} ?? throw new FormatException();",
-                  f"    internal void WriteBir{role}(ref MessagePackWriter writer, IBir{role} value, int depth) => WriteNode(ref writer, (BirGraphNode)value, depth);", ""]
-    lines += ["    internal IBirAttributeValue ReadBirAttributeValue(ref MessagePackReader reader) =>",
-              '        HasProperty(reader, "k") ? ReadBirExpression(ref reader) :',
-              '        HasProperty(reader, "bytes") ? ReadBirOpaqueBytes(ref reader) : ReadBirAttributeLiteral(ref reader);',
-              "    internal void WriteBirAttributeValue(ref MessagePackWriter writer, IBirAttributeValue value, int depth)", "    {",
+        lines += [f"    internal IBir{role} ReadBir{role}(ref MessagePackReader reader) => ReadBir{role}(ref reader, new BirLocalBindings.Reader());",
+                  f"    IBir{role} ReadBir{role}(ref MessagePackReader reader, BirLocalBindings.Reader bindings) => ReadNode(ref reader, bindings) as IBir{role} ?? throw new FormatException();",
+                  f"    internal void WriteBir{role}(ref MessagePackWriter writer, IBir{role} value, int depth) => WriteBir{role}(ref writer, value, depth, new BirLocalBindings.Writer());",
+                  f"    void WriteBir{role}(ref MessagePackWriter writer, IBir{role} value, int depth, BirLocalBindings.Writer bindings) => WriteNode(ref writer, (BirGraphNode)value, depth, bindings);", ""]
+    lines += ["    internal IBirAttributeValue ReadBirAttributeValue(ref MessagePackReader reader) => ReadBirAttributeValue(ref reader, new BirLocalBindings.Reader());",
+              "    IBirAttributeValue ReadBirAttributeValue(ref MessagePackReader reader, BirLocalBindings.Reader bindings) =>",
+              '        HasProperty(reader, "k") ? ReadBirExpression(ref reader, bindings) :',
+              '        HasProperty(reader, "bytes") ? ReadBirOpaqueBytes(ref reader, bindings) : ReadBirAttributeLiteral(ref reader, bindings);',
+              "    internal void WriteBirAttributeValue(ref MessagePackWriter writer, IBirAttributeValue value, int depth) => WriteBirAttributeValue(ref writer, value, depth, new BirLocalBindings.Writer());",
+              "    void WriteBirAttributeValue(ref MessagePackWriter writer, IBirAttributeValue value, int depth, BirLocalBindings.Writer bindings)", "    {",
               "        if (value is BirOpaqueBytes bytes) WriteAttributeBytes(ref writer, bytes, depth);",
-              "        else if (value is BirAttributeLiteral literal) WriteBirAttributeLiteral(ref writer, literal, depth);",
-              "        else WriteBirExpression(ref writer, (IBirExpression)value, depth);", "    }", "",
-              "    internal IBirTypeDeclaration ReadBirTypeDeclaration(ref MessagePackReader reader) => Discriminator(reader, \"kind\") switch", "    {",
-              *[f'        {json.dumps(kind)} => Read{name}(ref reader),' for kind, name in declaration_cases(definitions)],
+              "        else if (value is BirAttributeLiteral literal) WriteBirAttributeLiteral(ref writer, literal, depth, bindings);",
+              "        else WriteBirExpression(ref writer, (IBirExpression)value, depth, bindings);", "    }", "",
+              "    internal IBirTypeDeclaration ReadBirTypeDeclaration(ref MessagePackReader reader) => ReadBirTypeDeclaration(ref reader, new BirLocalBindings.Reader());",
+              "    IBirTypeDeclaration ReadBirTypeDeclaration(ref MessagePackReader reader, BirLocalBindings.Reader bindings) => Discriminator(reader, \"kind\") switch", "    {",
+              *[f'        {json.dumps(kind)} => Read{name}(ref reader, bindings),' for kind, name in declaration_cases(definitions)],
               "        _ => throw new FormatException(),", "    };",
-              "    internal void WriteBirTypeDeclaration(ref MessagePackWriter writer, IBirTypeDeclaration value, int depth)", "    {", "        switch (value)", "        {",
-              "            case BirClassDefinition node: WriteBirClassDefinition(ref writer, node, depth); break;",
-              "            case BirInterfaceDefinition node: WriteBirInterfaceDefinition(ref writer, node, depth); break;",
-              "            case BirEnumDefinition node: WriteBirEnumDefinition(ref writer, node, depth); break;",
+              "    internal void WriteBirTypeDeclaration(ref MessagePackWriter writer, IBirTypeDeclaration value, int depth) => WriteBirTypeDeclaration(ref writer, value, depth, new BirLocalBindings.Writer());",
+              "    void WriteBirTypeDeclaration(ref MessagePackWriter writer, IBirTypeDeclaration value, int depth, BirLocalBindings.Writer bindings)", "    {", "        switch (value)", "        {",
+              "            case BirClassDefinition node: WriteBirClassDefinition(ref writer, node, depth, bindings); break;",
+              "            case BirInterfaceDefinition node: WriteBirInterfaceDefinition(ref writer, node, depth, bindings); break;",
+              "            case BirEnumDefinition node: WriteBirEnumDefinition(ref writer, node, depth, bindings); break;",
               "            default: throw new FormatException();", "        }", "    }", "",
               "    private delegate T Reader<T>(ref MessagePackReader reader);",
               "    private static T[] ReadArray<T>(ref MessagePackReader reader, Reader<T> read)", "    {",

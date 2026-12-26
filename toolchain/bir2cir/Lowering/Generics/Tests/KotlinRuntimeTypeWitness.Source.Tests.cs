@@ -9,7 +9,8 @@ static partial class KotlinRuntimeTypeWitness
         // A failed checked cast throws the stdlib's Kotlin ClassCastException.
         var refs = ClrMemberResolution.RuntimeFailureFixture(new[] { typeof(object).Assembly.Location }, "kotlin.ClassCastException");
         var text = new TypeNode.Fqn("System.String");
-        BirLocal Predicate() => new() { Name = "predicate", Sty = PredicateType };
+        var predicate = new BirLocalBinding();
+        BirLocal Predicate() => new() { Binding = predicate, Sty = PredicateType };
         BirClassReference Classifier() => new() { Type = text, KotlinClassifierRef = true };
         BirCallStatic Effect(string name) => new() { Method = name, Ret = NullableAny, Args = Array.Empty<IBirExpression>() };
         var inner = new BirIsInstance { Type = text, E = Effect("nestedEffect"), KotlinTypeWitness = KotlinTypeWitness.ConstantValue(0),
@@ -30,11 +31,11 @@ static partial class KotlinRuntimeTypeWitness
         var nestedVariable = (BirVariable)nested.Stmts.Value[0];
         var safeBlock = (BirValueBlock)((BirExpressionStatement)body[1]).Expr.Value;
         Check(ReferenceEquals(root.Methods.Value, methods) && ReferenceEquals(method.Body.Value, body)
-            && nestedVariable.Name.Value == "dotkt$runtimeClassifier$value$1" && first.Name.Value == "dotkt$runtimeClassifier$value$2"
-            && ((BirVariable)safeBlock.Stmts.Value[0]).Name.Value == "dotkt$runtimeClassifier$value$3"
+            && new[] { nestedVariable.Binding.Value, first.Binding.Value, ((BirVariable)safeBlock.Stmts.Value[0]).Binding.Value,
+                method.Params.Value[0].Binding.Value }.Distinct().Count() == 4
             && outer.Stmts.Value[1] is BirIf && outer.Result.Value is BirCast { KotlinRuntimeTypeWitness.IsPresent: false }
             && safeBlock.Result.Value is BirConditional { Type.Value: TypeNode.Fqn { Name: "object" } },
-            "postorder lowering must preserve declarations, avoid names and keep checked/safe result shapes");
+            "postorder lowering must preserve declarations, select distinct operand slots and keep checked/safe result shapes");
         var nodes = new List<BirGraphValue>(); root.Visit(nodes.Add);
         Check(nodes.OfType<BirCallStatic>().Count(node => node.Method.OrDefault() == "nestedEffect") == 1
             && nodes.OfType<BirCallStatic>().Count(node => node.Method.OrDefault() == "safeEffect") == 1
@@ -49,7 +50,7 @@ static partial class KotlinRuntimeTypeWitness
             && calls.Any(call => call.Method.Value == "get_IsGenericTypeDefinition")
             && calls.Any(call => call.Method.Value == "GetType") && calls.Any(call => call.Method.Value == "IsInstanceOfType"),
             "runtime classifier operations must carry exact native operands, not leave an emitter overload search");
-        var predicates = nodes.OfType<BirLocal>().Where(node => node.Name.OrDefault() == "predicate").ToArray();
+        var predicates = nodes.OfType<BirLocal>().Where(node => node.Binding.Value == predicate).ToArray();
         Check(predicates.Length > 1 && predicates.Distinct(ReferenceEqualityComparer.Instance).Count() == predicates.Length,
             "each copied predicate occurrence must have independent ownership");
         Console.WriteLine("[typed runtime classifiers] self-test OK (postorder, once evaluation, native refs, predicate/physical guards, copies)");

@@ -44,10 +44,11 @@ static class InlineBirStashTests
                 Run(Delegate("user")), Run(Delegate("third", owner: foreignOwner)), Run(Delegate("unrelated", "third")),
                 Run(Delegate("first", owner: foreignOwner)), Run(Invoke("assembly", new TypeNode.Fqn(facade))) },
         };
+        var textParameter = new BirParameter { Name = "value", Type = text };
         var overload = new BirFunctionDeclaration {
             Name = "pick", DeclarationId = "pick-string", Static = true, Mods = new BirModifiers { Inline = true },
-            Params = new[] { new BirParameter { Name = "value", Type = text } }, Ret = text,
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = text } } },
+            Params = new[] { textParameter }, Ret = text,
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = textParameter.Binding, Sty = text } } },
         };
         var extension = new BirFunctionDeclaration {
             Name = "extend", DeclarationId = "extension", Static = false, Mods = new BirModifiers { Inline = true }, Ret = integer,

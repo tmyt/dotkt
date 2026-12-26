@@ -2,8 +2,8 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// The owning realization of the call-evaluation plan. The ordering decision and
-// ID allocator are shared with remaining DOM producers; graph operations are not.
+// The owning realization of the call-evaluation plan. Evaluation-plan IDs
+// select ordered operands; materialisation assigns separate local bindings.
 static class TypedCallEvalLowering
 {
     static BirGraphValue Graph(IBirExpression value) => value as BirGraphValue;
@@ -155,11 +155,11 @@ static class TypedCallEvalLowering
                 {
                     var type = StaticTypeOf(Graph(value)) ?? throw new InvalidOperationException(
                         $"Cannot type the address evaluation at {site}");
-                    var name = CallEvalLowering.FreshBindingId();
                     IBirExpression initializer = type is TypeNode.ByRef
                         ? new BirByRefOf { Inner = Field(value) } : value;
-                    statements.Add(new BirVariable { Name = name, Type = type, Init = Field(initializer) });
-                    replacements[ids[index]] = new BirLocal { Name = name, Sty = type };
+                    var local = new BirVariable { Type = type, Init = Field(initializer) };
+                    statements.Add(local);
+                    replacements[ids[index]] = new BirLocal { Binding = local.Binding, Sty = type };
                 }
                 continue;
             }
@@ -167,12 +167,12 @@ static class TypedCallEvalLowering
             var declared = binding.Type.OrDefault();
             var valueType = declared != null && !CallEvalLowering.IsOpen(declared) ? declared
                 : Graph(binding.Expr.Value).CallBindingTypeHint ?? declared;
-            var local = CallEvalLowering.FreshBindingId();
-            statements.Add(new BirVariable {
-                Name = local, Type = valueType is null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(valueType),
+            var temporary = new BirVariable {
+                Type = valueType is null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(valueType),
                 Init = Field(value), _callEvalTemporary = true, Role = binding.Role,
-            });
-            var read = new BirLocal { Name = local };
+            };
+            statements.Add(temporary);
+            var read = new BirLocal { Binding = temporary.Binding };
             if (valueType != null) read.Sty = valueType;
             replacements[ids[index]] = read;
         }
@@ -315,9 +315,9 @@ static class TypedCallEvalLowering
                     ? new TypeNode.ByRef(load.Elem.Value)
                     : (suspendedType == null ? StaticTypeOf(value) : suspendedType(Expr(value)))
                         ?? throw new InvalidOperationException("Cannot type an address-location operand");
-                var name = CallEvalLowering.FreshBindingId();
-                statements.Add(new BirVariable { Name = name, Type = type, Init = Field(Expr(value)) });
-                slot.Replace(new BirLocal { Name = name, Sty = type });
+                var temporary = new BirVariable { Type = type, Init = Field(Expr(value)) };
+                statements.Add(temporary);
+                slot.Replace(new BirLocal { Binding = temporary.Binding, Sty = type });
             }
         }
     }
@@ -425,7 +425,9 @@ static class TypedCallEvalLowering
 
         var referenceType = new TypeNode.ByRef(integer);
         BirBindingReference ReferenceRead() => new() { Id = "address", Sty = referenceType };
-        var addressBinding = Binding("address", new BirLocal { Name = "slot", Sty = integer }, "address");
+        var slotKey = new BirLocalBinding();
+        BirLocal SlotRead() => new() { Binding = slotKey, Sty = integer };
+        var addressBinding = Binding("address", SlotRead(), "address");
         addressBinding.Type = referenceType;
         addressBinding.Stable = true;
         var defaultRead = new BirByRefLoad { Ptr = ReferenceRead(), Elem = integer };
@@ -434,17 +436,18 @@ static class TypedCallEvalLowering
         (statements, replacements) = Materialise(new[] { addressBinding, Binding("default", defaultRead) },
             new BirGraphValue[] { refCall }, "default managed-reference read");
         var referenceCall = (BirCallStatic)Substitute(refCall, replacements);
-        if (referenceCall.Args.Value[0] is not BirLocal { Name.Value: "slot" }
-            || referenceCall.Args.Value[1] is not BirByRefLoad { Ptr.Value: BirByRefOf { Inner.Value: BirLocal { Name.Value: "slot" } } })
+        if (referenceCall.Args.Value[0] is not BirLocal argument || argument.Binding.OrDefault() != slotKey
+            || referenceCall.Args.Value[1] is not BirByRefLoad { Ptr.Value: BirByRefOf { Inner.Value: BirLocal pointee } }
+            || pointee.Binding.OrDefault() != slotKey)
             throw new InvalidOperationException("Default reference read consumed a pointee value instead of its address");
         var store = new BirByRefStore { Ptr = ReferenceRead(), Elem = integer, Value = literal };
         var stored = (BirByRefStore)SubstituteOwned(store,
-            new Dictionary<string, IBirExpression> { ["address"] = new BirLocal { Name = "slot", Sty = integer } });
-        if (stored.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "slot" } })
+            new Dictionary<string, IBirExpression> { ["address"] = SlotRead() });
+        if (stored.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal destination } || destination.Binding.OrDefault() != slotKey)
             throw new InvalidOperationException("Owning pointer substitution consumed a pointee instead of its address");
         var alreadyAddressed = (BirByRefLoad)Substitute(defaultRead,
-            new Dictionary<string, IBirExpression> { ["address"] = new BirByRefOf { Inner = new BirLocal { Name = "slot", Sty = integer } } });
-        if (alreadyAddressed.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "slot" } })
+            new Dictionary<string, IBirExpression> { ["address"] = new BirByRefOf { Inner = SlotRead() } });
+        if (alreadyAddressed.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal addressed } || addressed.Binding.OrDefault() != slotKey)
             throw new InvalidOperationException("Pointer substitution addressed an already explicit pointer twice");
 
         var original = new BirCallEvaluation { Type = integer, Bindings = new[] { Binding("producer", Effect("once")) },
@@ -455,15 +458,17 @@ static class TypedCallEvalLowering
             || original.Bindings.Value[0].Id.Value != "producer"
             || ((BirBindingReference)((BirCallStatic)original.Expr.Value).Args.Value[0]).Id.Value != "producer")
             throw new InvalidOperationException("Owning call-plan application mutated its source or retained a plan wrapper");
+        var producer = new BirVariable { Name = "produced", Type = integer, Init = Effect("once") };
         var scoped = new BirValueBlock { Stmts = Array.Empty<IBirStatement>(), Result = new BirValueBlock {
-            SourceScope = "scope:test", Stmts = new IBirStatement[] { new BirVariable {
-                Name = "produced", Type = integer, Init = Effect("once") } }, Result = new BirLocal { Name = "produced" },
+            SourceScope = "scope:test", Stmts = new IBirStatement[] { producer }, Result = new BirLocal { Binding = producer.Binding },
         } };
         Apply(scoped, _ => false);
         if (scoped.Stmts.Value is not [BirSourcePoint { Scope.Value.Enter.Value: true }, BirVariable]
             || scoped.Result.Value is not BirValueBlock { SourceScope.Value: "scope:test", SourceScopeContinuation.Value: true,
-                Stmts.Value.Length: 0, Result.Value: BirLocal { Name.Value: "produced" } }
-            || SourceScopeBinding.Value(scoped.Result.Value) is not BirLocal { Name.Value: "produced" })
+                Stmts.Value.Length: 0, Result.Value: BirLocal produced }
+            || produced.Binding.Value != producer.Binding.Value
+            || SourceScopeBinding.Value(scoped.Result.Value) is not BirLocal result
+            || result.Binding.Value != producer.Binding.Value)
             throw new InvalidOperationException("Source scope blocked same-frame producer flattening or ended before its result");
         var outlined = SourceScopeBinding.Outline(scoped.Stmts.Value, Effect("replacement"),
             new IBirStatement[] { SourceScopeBinding.Boundary("scope:test", false) });

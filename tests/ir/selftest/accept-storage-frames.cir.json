@@ -1,0 +1,25 @@
+{
+  "fileClass": "Storage",
+  "types": [],
+  "fields": [
+    { "name": "first", "static": true, "type": { "t": "fqn", "name": "int" },
+      "init": { "k": "valueBlock",
+        "stmts": [{ "k": "var", "slot": 0, "type": { "t": "fqn", "name": "int" },
+          "init": { "k": "const", "type": { "t": "fqn", "name": "int" }, "value": { "a": "i32", "value": 1 } } }],
+        "result": { "k": "local", "operand": { "kind": "local", "index": 0 } } } },
+    { "name": "second", "static": true, "type": { "t": "fqn", "name": "int" },
+      "init": { "k": "valueBlock",
+        "stmts": [{ "k": "var", "slot": 0, "type": { "t": "fqn", "name": "int" },
+          "init": { "k": "const", "type": { "t": "fqn", "name": "int" }, "value": { "a": "i32", "value": 2 } } }],
+        "result": { "k": "local", "operand": { "kind": "local", "index": 0 } } } }
+  ],
+  "methods": [{
+    "name": "copy", "static": true, "override": false, "virtual": false,
+    "params": [{ "type": { "t": "fqn", "name": "int" } }], "ret": { "t": "fqn", "name": "int" },
+    "body": [
+      { "k": "var", "slot": 0, "type": { "t": "fqn", "name": "int" },
+        "init": { "k": "local", "operand": { "kind": "argument", "index": 0 } } },
+      { "k": "return", "value": { "k": "local", "operand": { "kind": "local", "index": 0 } } }
+    ]
+  }]
+}

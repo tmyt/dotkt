@@ -328,7 +328,7 @@ static partial class NullableTvErasureCallRealign
     // which is the target of every `return` in the body.
     sealed class Ctx
     {
-        public readonly Dictionary<string, TypeNode> Env = new(StringComparer.Ordinal);
+        public readonly Dictionary<BirLocalBinding, TypeNode> Env = new();
         public DeclIndex Idx;
         public TypeNode Ret;
         public NullableRepresentationFrame OwnerNullableFrame;

@@ -4,43 +4,43 @@
     {
       "name": "left", "declarationId": "choose-left", "explicitClrName": "Choose",
       "static": true, "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 } }]
     },
     {
       "name": "right", "declarationId": "choose-right", "explicitClrName": "Choose",
       "static": true, "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" } }],
+      "params": [{ "binding": 1, "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 2 } }]
     },
     {
       "name": "ForwardLeft", "declarationId": "forward-left", "static": true, "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" } }],
+      "params": [{ "binding": 2, "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": {
         "k": "callStatic", "target": { "kind": "kotlin", "owner": { "t": "fqn", "name": "ScopeCollisionKt" }, "declarationId": "choose-left" },
         "method": "left",
         "sig": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" }],
-        "ret": { "t": "fqn", "name": "kotlin.Int" }, "args": [{ "k": "local", "name": "value" }]
+        "ret": { "t": "fqn", "name": "kotlin.Int" }, "args": [{ "k": "local", "binding": 2 }]
       } }]
     },
     {
       "name": "ForwardRight", "declarationId": "forward-right", "static": true, "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" } }],
+      "params": [{ "binding": 3, "name": "value", "type": { "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": {
         "k": "callStatic", "target": { "kind": "kotlin", "owner": { "t": "fqn", "name": "ScopeCollisionKt" }, "declarationId": "choose-right" },
         "method": "right",
         "sig": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" }],
-        "ret": { "t": "fqn", "name": "kotlin.Int" }, "args": [{ "k": "local", "name": "value" }]
+        "ret": { "t": "fqn", "name": "kotlin.Int" }, "args": [{ "k": "local", "binding": 3 }]
       } }]
     },
     {
       "name": "listLeft", "declarationId": "list-left", "explicitClrName": "ChooseList",
       "static": true, "vis": "public",
-      "params": [{ "name": "items", "type": {
+      "params": [{ "binding": 4, "name": "items", "type": {
         "t": "fqn", "name": "System.Collections.Generic.List`1", "assembly": "System.Collections",
         "args": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeLeft" }]
       } }],
@@ -50,7 +50,7 @@
     {
       "name": "listRight", "declarationId": "list-right", "explicitClrName": "ChooseList",
       "static": true, "vis": "public",
-      "params": [{ "name": "items", "type": {
+      "params": [{ "binding": 5, "name": "items", "type": {
         "t": "fqn", "name": "System.Collections.Generic.List`1", "assembly": "System.Collections",
         "args": [{ "t": "fqn", "name": "ScopedPhysical.Payload", "assembly": "ScopeRight" }]
       } }],

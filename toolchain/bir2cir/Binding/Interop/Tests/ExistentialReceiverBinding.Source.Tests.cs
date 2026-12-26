@@ -33,27 +33,29 @@ static partial class ExistentialReceiverBinding
         var declaration = new BirFunctionDeclaration { Name = "nested", DeclarationId = "nested-setter",
             Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() };
         var nested = new BirLocalFunction { Id = "nested-setter", Decl = declaration };
+        var receiver = new BirParameter { Name = "receiver", Type = childType };
+        var data = new BirParameter { Name = "value", Type = text };
         var operand = new BirValueBlock { Type = text, Stmts = new IBirStatement[] { nested },
-            Result = E(new BirLocal { Name = "value", Sty = text }) };
-        var setReceiver = new BirLocal { Name = "receiver" };
+            Result = E(new BirLocal { Binding = data.Binding, Sty = text }) };
+        var setReceiver = new BirLocal { Binding = receiver.Binding };
         var set = new BirPropertySet { Type = new TypeNode.Fqn("SourceOwner"), Name = "item",
             PropertyName = "item", PropertyAccessor = "set", DeclarationId = "item-set", Recv = E(setReceiver), Value = E(operand) };
-        var getReceiver = new BirLocal { Name = "receiver" };
+        var getReceiver = new BirLocal { Binding = receiver.Binding };
         var get = new BirPropertyGet { Type = new TypeNode.Fqn("SourceOwner"), Name = "item",
             PropertyName = "item", PropertyAccessor = "get", DeclarationId = "item-get", Recv = E(getReceiver) };
-        var argument = new BirLocal { Name = "value" };
-        var directReceiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("SourceOwner") };
+        var argument = new BirLocal { Binding = data.Binding };
+        var directReceiver = new BirLocal { Binding = receiver.Binding, Sty = new TypeNode.Fqn("SourceOwner") };
         var direct = new BirCallInstance { Target = BirInstanceTarget.Kotlin(childType, "source-id"), Method = "sourceNameAlreadyChanged",
             Sig = new TypeNode[] { text }, Args = new IBirExpression[] { argument },
             Recv = E(directReceiver), Ret = text, MemberVisibility = "public",
             MemberOwnerTypeParams = new[] { new BirTypeParameter { Name = "T" } } };
         var method = new BirFunctionDeclaration { Name = "use", Ret = text,
-            Params = new[] { new BirParameter { Name = "receiver", Type = childType }, new BirParameter { Name = "value", Type = text } },
+            Params = new[] { receiver, data },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = E(set) },
                 new BirExpressionStatement { Expr = E(direct) }, new BirReturn { Value = E(new BirValueBlock {
                     Type = text, Result = E(new BirConditional { Type = text,
                         Cond = E(new BirConstant { Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(true) }),
-                        Then = E(get), Else = E(new BirLocal { Name = "value", Sty = text }) }),
+                        Then = E(get), Else = E(new BirLocal { Binding = data.Binding, Sty = text }) }),
                 }) } }, InlineBir = new byte[] { 0x80 } };
         var fieldType = new TypeNode.Fqn("Holder", new TypeNode[] { childType });
         var holderField = new BirFieldDeclaration { Name = "storage", Type = new TypeNode.Tv("type", 0) };
@@ -67,8 +69,8 @@ static partial class ExistentialReceiverBinding
         var external = new BirFieldGet { OwnerType = fieldType with { Assembly = "Other" }, Name = "storage", Sty = text };
         var index = Collect(new[] { file }, sourceMap);
         Need(ReferenceEquals(index.SourceDeclarations, sourceMap) && index.Members["ParentCarrier"][0].SourceDeclarationId == "source-id"
-            && SourceReceiverType(selectedField, new Dictionary<string, TypeNode>(), index) == childType
-            && SourceReceiverType(external, new Dictionary<string, TypeNode>(), index) == text, "snapshot relation/closed field receiver changed");
+            && SourceReceiverType(selectedField, new Dictionary<BirLocalBinding, TypeNode>(), index) == childType
+            && SourceReceiverType(external, new Dictionary<BirLocalBinding, TypeNode>(), index) == text, "snapshot relation/closed field receiver changed");
         member.Params.Value[0].Type = text;
         Need(index.Members["ParentCarrier"][0].Parameters[0] == any, "current method mutation changed the earlier scalar slot snapshot");
         Apply(file, index, refs);
@@ -116,10 +118,11 @@ static partial class ExistentialReceiverBinding
             new("$star$get_count$1", "count", "get", [], any, 0, LocalDefinition: new MethodDefinitionIdentity(), NativeAccessors: [intCount]),
         };
         clr.SemanticOwnerByPhysical["ClrCarrier"] = new TypeNode.Fqn("ClrSource");
+        var carrier = new BirLocalBinding();
         var linked = new BirPropertyGet { Name = "count", PropertyName = "count", PropertyAccessor = "get",
-            Recv = new BirLocal { Name = "carrier" } };
+            Recv = new BirLocal { Binding = carrier } };
         ClrMemberResolution.LinkSelectedNativeProperty(clrRefs, linked, clrRefs.ScopedTypeNode(face, [new TypeNode.Fqn("System.String")]), count);
-        var countCall = BindSourceCall(linked, new Dictionary<string, TypeNode> { ["carrier"] = new TypeNode.Fqn("ClrCarrier") },
+        var countCall = BindSourceCall(linked, new Dictionary<BirLocalBinding, TypeNode> { [carrier] = new TypeNode.Fqn("ClrCarrier") },
             clr, clrRefs, null) as BirCallInstance;
         Need(countCall?.LocalMethodDefinition == selectedCount && countCall.Method.Value == "$star$get_count$0"
             && !countCall.MemberRef.IsPresent && !linked.Recv.IsPresent

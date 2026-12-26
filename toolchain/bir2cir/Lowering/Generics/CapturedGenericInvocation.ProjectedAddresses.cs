@@ -52,7 +52,7 @@ static partial class CapturedGenericInvocation
         var contractArgs = new List<TypeNode>();
         var implementationArgs = new List<TypeNode>();
         var signature = new List<TypeNode>();
-        var implSignature = new List<TypeNode>();
+        var implParameters = new List<BirParameter>();
         var forwarded = new List<IBirExpression>();
         var operands = new List<IBirExpression>();
         var witnesses = new List<IBirExpression>();
@@ -61,9 +61,15 @@ static partial class CapturedGenericInvocation
         bool hasIndexedRef = false;
         BirLocal Retain(IBirExpression value, TypeNode type)
         {
-            var name = CallEvalLowering.FreshBindingId();
-            statements.Add(new BirVariable { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(value) });
-            return new BirLocal { Name = name, Sty = type };
+            var retained = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(value) };
+            statements.Add(retained);
+            return new BirLocal { Binding = retained.Binding, Sty = type };
+        }
+        BirParameter ImplementParameter(TypeNode type)
+        {
+            var parameter = new BirParameter { Name = "p" + implParameters.Count, Type = type };
+            implParameters.Add(parameter);
+            return parameter;
         }
         (TypeNode open, TypeNode impl) BoundarySlot(TypeNode caller, TypeNode impl, bool typed, TypeNode formal = null)
         {
@@ -81,7 +87,7 @@ static partial class CapturedGenericInvocation
         {
             var (parameter, implementation) = BoundarySlot(caller, target, typed, formal);
             signature.Add(parameter);
-            implSignature.Add(implementation);
+            var formalInput = ImplementParameter(implementation);
             var address = caller is TypeNode.ByRef;
             var localType = typed ? caller : Object;
             var indexed = address ? (value is BirByRefOf byRef ? byRef.Inner.OrDefault() : value) as BirArrayGet : null;
@@ -100,7 +106,7 @@ static partial class CapturedGenericInvocation
                 Inner = OptionalField<IBirExpression>.Of(value) } : typed ? value : Cast(Object, value);
             var local = Retain(initializer, localType);
             operands.Add(indexed == null ? local : Copy(initializer));
-            IBirExpression input = Local(signature.Count - 1);
+            IBirExpression input = Local(formalInput);
             if (!typed) input = Cast(target, input);
             forwarded.Add(input);
             if (receiver) return;
@@ -143,9 +149,8 @@ static partial class CapturedGenericInvocation
             result = ordinary; consumed = true;
             foreach (var (environmentType, value) in resultUse.Environment)
             {
-                environment.Add(Local(signature.Count));
                 var declared = resultUse.InInvoke(environmentType);
-                signature.Add(declared); implSignature.Add(declared); operands.Add(value);
+                signature.Add(declared); environment.Add(Local(ImplementParameter(declared))); operands.Add(value);
             }
         }
         var unit = IsVoid(consumed ? result : nativeResult);
@@ -182,14 +187,14 @@ static partial class CapturedGenericInvocation
             case BirCallInstance i: i.TypeArgs = concreteArgs; i.Args = actualArgs; i.Recv = OptionalField<IBirExpression>.Of(forwarded[0]); break;
             case BirGenericInstance i: i.TypeArgs = concreteArgs; i.Args = actualArgs;
                 i.Recv = OptionalField<IBirExpression>.Of(selected.ValueOwner ?
-                    new BirByRefLoad { Ptr = new BirLocal { Name = "p0" }, Elem = adapterOwner } : forwarded[0]); break;
+                    new BirByRefLoad { Ptr = Local(implParameters[0]), Elem = adapterOwner } : forwarded[0]); break;
         }
-        BirFunctionDeclaration Method(List<TypeNode> parameters, TypeNode ret, bool abstractMethod, IBirStatement[] body) => new() {
+        BirFunctionDeclaration Method(BirParameter[] parameters, TypeNode ret, bool abstractMethod, IBirStatement[] body) => new() {
             Name = "Invoke", Static = false, Vis = "public", Abstract = abstractMethod, Virtual = true, Override = false,
             TypeParams = consumed ? resultUse.InvokeFrame : [], Ret = ret, Body = body, Attrs = Array.Empty<BirAttribute>(),
-            Params = parameters.Select((p,i) => new BirParameter { Name = "p"+i, Type = p }).ToArray(),
+            Params = parameters,
         };
-        var contractInvoke = Method(signature, contractResult, true, []);
+        var contractInvoke = Method(Parameters(signature), contractResult, true, []);
         generated.Add(new BirInterfaceDefinition {
             Name = contractName, Kind = "interface", Generated = true, Vis = "internal",
             NestedIn = consumed ? resultUse.LexicalOwner : default(OptionalField<string>),
@@ -209,7 +214,7 @@ static partial class CapturedGenericInvocation
             NestedIn = consumed ? resultUse.LexicalOwner : default(OptionalField<string>),
             Interfaces = new TypeNode[]{Contract(implementationArgs)}, Fields = Array.Empty<BirFieldDeclaration>(), Attrs = Array.Empty<BirAttribute>(),
             Ctors = new[]{new BirConstructor { Vis = "public", Params = Array.Empty<BirParameter>(), BaseArgs = OptionalField<IBirExpression[]>.Null,
-                Body = Array.Empty<IBirStatement>() }}, Methods = new[]{Method(implSignature, implResult, false, body)},
+                Body = Array.Empty<IBirStatement>() }}, Methods = new[]{Method(implParameters.ToArray(), implResult, false, body)},
         });
         const string helperName = "starProjectionIntersectionAdapter";
         var type = RuntimeTypeAlias(refs);

@@ -13,7 +13,6 @@ static partial class GenericArrayStorageLowering
         SourceTypeOperationFrame owner, SourceTypeOperationFrame method, ReferenceMetadataIndex refs,
         Func<TypeNode, TypeNode> projectBound, Func<TypeNode, bool> isInterface,
         Func<TypeNode.Fqn, bool> isOpaqueComponent,
-        BirTemporaryNames names,
         Func<TypeNode, IBirExpression, IBirExpression> componentPredicate)
     {
         var nullable = target is TypeNode.Nullable;
@@ -39,18 +38,16 @@ static partial class GenericArrayStorageLowering
         if (kind == null || KotlinTypeWitness.NeedsWitness(kind, reified) && ContainsVariable(array)) return operation;
         var test = kind == "isInst";
         var safe = test || kind == "isInstRef";
-        var arrayName = names.Next("$arrayCast$");
-        var typeName = names.Next("$arrayCastType$");
-        var inputName = test && nullable ? names.Next("$arrayInput$") : null;
         var arrayType = refs.ArrayStorageType;
         var typeType = refs.PlatformTypeNode("System.Type");
+        var inputSlot = test && nullable ? new BirVariable { Type = new TypeNode.Fqn("System.Object"), Init = E(operand) } : null;
+        var arraySlot = new BirVariable { Type = arrayType };
+        var typeSlot = new BirVariable { Type = typeType };
         OptionalField<IBirExpression> E(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
         BirConstant Boolean(bool value) => new() { Type = new TypeNode.Fqn("System.Boolean"), Value = new BirLiteral.BooleanLiteral(value) };
         BirConstant NullArray() => new() { Type = arrayType, Value = new BirLiteral.NullLiteral() };
-        BirLocal Read(string name, TypeNode type) => new() { Name = name, Sty = BirGraphValue.CopyType(type) };
+        BirLocal Read(BirVariable slot) => new() { Binding = slot.Binding, Sty = BirGraphValue.CopyType(slot.Type.Value) };
         BirUnaryOperation Negate(IBirExpression value) => new() { Op = "!", E = E(value) };
-        BirVariable Variable(string name, TypeNode type, IBirExpression value)
-            => new() { Name = name, Type = BirGraphValue.CopyType(type), Init = E(value) };
         BirIf When(IBirExpression condition, params IBirStatement[] body)
             => new() { Branches = new[] { new BirBranch { Cond = E(condition), Body = body } } };
         IBirExpression CopyGenerated(IBirExpression value) => (IBirExpression)((BirGraphValue)value).DeepClone();
@@ -117,7 +114,7 @@ static partial class GenericArrayStorageLowering
                     token = new TypeNode.Array(token);
                 return ForeignStarProjectionBinding.ReflectionCall(TypedGenericArrayStorageLowering.RuntimeOwner,
                     "matchesLogicalText", [new TypeNode.Fqn("System.Object"), typeType],
-                    new TypeNode.Fqn("System.Boolean"), Read(arrayName, arrayType), new BirClassReference { Type = token });
+                    new TypeNode.Fqn("System.Boolean"), Read(arraySlot), new BirClassReference { Type = token });
             }
             if (expected is TypeNode.Fqn { Name: "kotlin.Any" or "System.Object" or "object", Args: null }) return Boolean(true);
             const string runtime = "DotKt.Runtime.CompilerServices.ReflectionRuntimeKt";
@@ -133,26 +130,26 @@ static partial class GenericArrayStorageLowering
                 new BirClassReference { Type = BirGraphValue.CopyType(projectBound(expected)) },
                 ["System.Type"], declaration);
         }
-        var invalid = Check(array, Read(typeName, typeType), new());
+        var invalid = Check(array, Read(typeSlot), new());
         IBirStatement Failure() => safe
-            ? new BirSetLocal { Name = arrayName, Value = E(NullArray()) }
+            ? new BirSetLocal { Binding = arraySlot.Binding, Value = E(NullArray()) }
             : new BirThrow { Value = E(ClrMemberResolution.Authored(refs, new BirNewClr {
                 Type = ClrMemberResolution.CoreOwner(refs, "System.InvalidCastException"),
                 ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() })) };
-        BirBinaryOperation IsNull() => new() { Op = "===", Lhs = E(Read(arrayName, arrayType)), Rhs = E(NullArray()) };
+        BirBinaryOperation IsNull() => new() { Op = "===", Lhs = E(Read(arraySlot)), Rhs = E(NullArray()) };
         var statements = new List<IBirStatement>();
-        if (inputName != null) statements.Add(Variable(inputName, new TypeNode.Fqn("System.Object"), operand));
-        var input = inputName == null ? operand : Read(inputName, new TypeNode.Fqn("System.Object"));
-        statements.Add(Variable(arrayName, arrayType, safe
+        if (inputSlot != null) statements.Add(inputSlot);
+        var input = inputSlot == null ? operand : Read(inputSlot);
+        arraySlot.Init = E(safe
             ? new BirInstanceOrNull { Type = BirGraphValue.CopyType(arrayType), E = E(input) }
-            : new BirCast { Type = BirGraphValue.CopyType(arrayType), E = E(input) }));
+            : new BirCast { Type = BirGraphValue.CopyType(arrayType), E = E(input) });
+        statements.Add(arraySlot);
         if (!safe && !nullable) statements.Add(When(IsNull(), Failure()));
-        statements.Add(When(Negate(IsNull()),
-            Variable(typeName, typeType, SourceTypeOperationCall(refs, "System.Object", "GetType", Read(arrayName, arrayType), [])),
-            When(Negate(invalid), Failure())));
-        IBirExpression result = !test ? Read(arrayName, arrayType) : inputName == null ? Negate(IsNull())
+        typeSlot.Init = E(SourceTypeOperationCall(refs, "System.Object", "GetType", Read(arraySlot), []));
+        statements.Add(When(Negate(IsNull()), typeSlot, When(Negate(invalid), Failure())));
+        IBirExpression result = !test ? Read(arraySlot) : inputSlot == null ? Negate(IsNull())
             : new BirConditional { Type = new TypeNode.Fqn("System.Boolean"),
-                Cond = E(new BirBinaryOperation { Op = "==", Lhs = E(Read(inputName, new TypeNode.Fqn("System.Object"))), Rhs = E(NullArray()) }),
+                Cond = E(new BirBinaryOperation { Op = "==", Lhs = E(Read(inputSlot)), Rhs = E(NullArray()) }),
                 Then = E(Boolean(true)), Else = E(Negate(IsNull())),
             };
         return new BirValueBlock { Type = test ? new TypeNode.Fqn("System.Boolean") : arrayType,

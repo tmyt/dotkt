@@ -46,7 +46,7 @@ static partial class FBoundStarProjectionErasure
             RewriteSource(new BirGraphSlot(() => root, replacement => {
                 if (!ReferenceEquals(replacement, root))
                     throw new InvalidOperationException("Late carrier projection replaced a file declaration");
-            }), new(), state, null, typesOnly: true);
+            }), new(), state, typesOnly: true);
         return current;
     }
 

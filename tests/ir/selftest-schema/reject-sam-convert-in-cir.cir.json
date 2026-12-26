@@ -2,7 +2,7 @@
   "methods": [
     {
       "name": "probe",
-      "params": [],
+      "params": [{ "name": "callback", "type": { "t": "fqn", "name": "System.Action" } }],
       "ret": { "t": "fqn", "name": "void" },
       "body": [
         {
@@ -11,7 +11,7 @@
             "k": "samConvert",
             "type": { "t": "fqn", "name": "External.Callback" },
             "funcType": { "t": "fn", "suspend": false, "clr": "System.Action", "params": [], "ret": { "t": "fqn", "name": "void" } },
-            "e": { "k": "local", "name": "callback" }
+            "e": { "k": "local", "operand": { "kind": "argument", "index": 0 } }
           }
         }
       ]

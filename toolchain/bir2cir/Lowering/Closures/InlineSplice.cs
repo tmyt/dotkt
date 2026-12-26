@@ -19,7 +19,7 @@ static class InlineSplice
             CompanionExtensions = companions,
             NextSpliceIdentity = () => Interlocked.Increment(ref counter),
             AppLocalMethodIds = new HashSet<string>(moduleMethodIds, StringComparer.Ordinal),
-            NextLabelId = InlineExpansion.MaxLabelId(file) + 1,
+            NextLabelId = ExecutableLabelBindings.MaxId(file) + 1,
             RequireCompleteDefaults = requireCompleteDefaults,
             SourceOwners = sourceOwners,
         }).Apply();

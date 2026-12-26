@@ -1,6 +1,5 @@
 # A missing source sty does not erase the exact current declaration's physical result contract.
 # Both operands are materialized before the return's binOp; the call is stored in a typed Int32 local.
-+"body":[{"k":"var","name":"dotkt$hoist
-+"type":{"t":"fqn","name":"System.Int32"},"init":{"k":"callStatic"
+?any(.[] | .methods[]? | select(.name=="declaredOperandBeforeHoistedTry"); .body as $body | $body[0] as $lhs | $body[1] as $rhs | ($lhs | ir_matches({"k":"var","type":{"t":"fqn","name":"System.Int32"},"init":{"k":"callStatic","method":"sideEffect"}})) and ($rhs | ir_matches({"k":"var","type":{"t":"fqn","name":"System.Int32"},"init":{"k":"valueBlock"}})) and ($body[2] | ir_matches({"k":"return","value":{"k":"binOp","op":"+","lhs":ir_local($lhs.slot),"rhs":ir_local($rhs.slot)}})))
 +"name":"sideEffect","static":true,"override":false,"virtual":false,"params":[],"ret":{"t":"fqn","name":"System.Int32"}
-+"result":{"k":"local","name":"dotkt_tryval0"}
+?any(.[] | .methods[]? | select(.name=="declaredOperandBeforeHoistedTry"); .body[1].init as $block | $block.stmts[0] as $result | ($result.k=="var") and ($block.result | ir_matches(ir_local($result.slot))) and any($block.stmts[]? | .. | objects; ir_matches({"k":"setLocal","operand":{"kind":"local","index":$result.slot}})))

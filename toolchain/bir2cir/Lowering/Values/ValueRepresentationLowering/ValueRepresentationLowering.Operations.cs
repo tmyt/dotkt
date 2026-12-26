@@ -94,7 +94,6 @@ sealed partial class ValueRepresentationLowering
     {
         var bindValues = !referenceBuild && sourcePolicy.HasBindings;
         if (bindValues && sourceCompleted) throw new InvalidOperationException("Source value operations used after source declaration completion");
-        var names = new BirTemporaryNames(root);
         BirGraphValue Walk(BirGraphValue node, OperationLexicalContext lexical)
         {
             if (node is IBirExecutablePayload or BirAttribute or BirOverride) return node;
@@ -104,7 +103,7 @@ sealed partial class ValueRepresentationLowering
         }
         BirGraphValue BindOperation(BirGraphValue node, OperationLexicalContext lexical)
         {
-            node = NonReifiedCastErasure.ProjectOperation(node, refs, names);
+            node = NonReifiedCastErasure.ProjectOperation(node, refs);
             if (!bindValues) return node;
             if (node is BirCallInstance call)
             {
@@ -149,8 +148,7 @@ sealed partial class ValueRepresentationLowering
             }
             var (binding, shape) = Classifier(source);
             if (binding == null) return node;
-            var temp = names.Next("$valueClassifier$");
-            return ClassifiedOperation(kind, source, operand, binding, shape, temp, preserveOwnership);
+            return ClassifiedOperation(kind, source, operand, binding, shape, preserveOwnership);
         }
         Walk(root, context);
     }
@@ -167,14 +165,15 @@ sealed partial class ValueRepresentationLowering
     }
 
     BirValueBlock ClassifiedOperation(string kind, TypeNode source, IBirExpression operand,
-        ValueRepresentationBinding binding, string shape, string temp, bool preserveOwnership)
+        ValueRepresentationBinding binding, string shape, bool preserveOwnership)
     {
         var any = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var boolean = new TypeNode.Fqn("kotlin.Boolean");
         var nullable = source is TypeNode.Nullable;
         var opaque = OpaqueScalar(source);
         var physical = ClassifierType(source);
-        BirLocal Local() => new() { Name = temp, Sty = any };
+        var temporary = new BirVariable { Type = any, Init = Value(preserveOwnership ? operand : CloneValue(operand)) };
+        BirLocal Local() => new() { Binding = temporary.Binding, Sty = any };
         BirConstant Null() => new() { Type = any, Value = new BirLiteral.NullLiteral() };
         BirConstant Bool(bool value) => new() { Type = boolean, Value = new BirLiteral.BooleanLiteral(value) };
         BirObjectEquals IsNull() => new() { Lhs = Local(), Rhs = Null() };
@@ -185,8 +184,7 @@ sealed partial class ValueRepresentationLowering
         BirIf ThrowWhen(IBirExpression test, string exception) => new() { Branches = new[] { new BirBranch {
             Cond = Value(test), Body = new IBirStatement[] { new BirThrow { Value = ClrMemberResolution.RuntimeConstruction(refs,
                 exception, Array.Empty<TypeNode>(), Array.Empty<IBirExpression>()) } } } } };
-        var statements = new List<IBirStatement> { new BirVariable { Name = temp, Type = any,
-            Init = Value(preserveOwnership ? operand : CloneValue(operand)) } };
+        var statements = new List<IBirStatement> { temporary };
         IBirExpression result;
         if (kind == "cast")
         {

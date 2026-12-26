@@ -13,15 +13,17 @@ static partial class UnsafeAccessorLowering
             Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Tv(scope, 0),
         };
         var own = Call(new BirThis(), "type");
-        var other = Call(SourceLocal("derived"), "method");
-        var alias = Call(SourceLocal("alias"), "method");
-        var block = new BirValueBlock { Stmts = new IBirStatement[] { new BirVariable {
-            Name = "alias", Type = Owner("Derived", "method"), Init = OptionalField<IBirExpression>.Of(SourceLocal("derived")),
-        } }, Result = OptionalField<IBirExpression>.Of(alias) };
+        var receiver = SourceParameter("receiver", Owner("Derived", "method"));
+        var baseReceiver = SourceParameter("receiver", Owner("Base", "method"));
+        var other = Call(SourceLocal(receiver), "method");
+        var variable = new BirVariable { Name = "receiver", Type = Owner("Derived", "method"),
+            Init = OptionalField<IBirExpression>.Of(SourceLocal(receiver)) };
+        var alias = Call(new BirLocal { Binding = variable.Binding }, "method");
+        var block = new BirValueBlock { Stmts = new IBirStatement[] { variable }, Result = OptionalField<IBirExpression>.Of(alias) };
         var field = new BirFieldGet { OwnerType = Owner("Base", "type"), Recv = OptionalField<IBirExpression>.Of(new BirThis()), Name = "slot" };
         var bound = new BirNewBoundDelegate { OwnerType = Owner("Base", "type"), Recv = OptionalField<IBirExpression>.Of(new BirThis()),
             Method = "read", Sig = Array.Empty<TypeNode>(), FuncType = new TypeNode.Fn(false, new TypeNode.Tv("type", 0), Array.Empty<TypeNode>()) };
-        var invalid = Call(SourceLocal("base"), "method");
+        var invalid = Call(SourceLocal(baseReceiver), "method");
         var privateCrossing = Call(new BirThis(), "type", "hidden");
         var capturedReceiver = new BirFieldGet { OwnerType = Owner("Capture", "type"),
             Recv = OptionalField<IBirExpression>.Of(new BirThis()), Name = "outer" };
@@ -32,7 +34,7 @@ static partial class UnsafeAccessorLowering
         functionCall.Args = new IBirExpression[] { new BirConstant {
             Type = new TypeNode.Nullable(function), Value = new BirLiteral.NullLiteral() } };
         var use = new BirFunctionDeclaration { Name = "use", TypeParams = new[] { new BirTypeParameter { Name = "U" } },
-            Params = new[] { SourceParameter("derived", Owner("Derived", "method")), SourceParameter("base", Owner("Base", "method")) },
+            Params = new[] { receiver, baseReceiver },
             Body = new IBirStatement[] { SourceTestStatement(own), SourceTestStatement(other), SourceTestStatement(block),
                 SourceTestStatement(field), SourceTestStatement(bound), SourceTestStatement(invalid), SourceTestStatement(privateCrossing),
                 SourceTestStatement(functionCall) } };

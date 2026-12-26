@@ -204,8 +204,8 @@ public sealed partial record CirCatchClause : ICirChildren
 {
     [JsonPropertyName("excType"), JsonRequired]
     public required TypeNode ExcType { get; init; }
-    [JsonPropertyName("var"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
-    public OptionalField<string> Var { get; init; }
+    [JsonPropertyName("slot"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault), JsonConverter(typeof(NonNullOptionalFieldConverterFactory))]
+    public OptionalField<int> Slot { get; init; }
     [JsonPropertyName("body"), JsonRequired]
     public required ICirStatement[] Body { get; init; }
     [JsonIgnore] public IEnumerable<ICirNode> Children
@@ -222,6 +222,24 @@ public sealed partial record CirCatchClause : ICirChildren
     public CirCatchClause RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
     {
         Body = Body.Select(item0 => (ICirStatement)rewrite(item0)).ToArray(),
+    };
+}
+
+public sealed partial record CirStorageOperand : ICirChildren
+{
+    [JsonPropertyName("kind"), JsonRequired]
+    public required CirStorageKind Kind { get; init; }
+    [JsonPropertyName("index"), JsonRequired]
+    public required int Index { get; init; }
+    [JsonIgnore] public IEnumerable<ICirNode> Children
+    {
+        get
+        {
+            yield break;
+        }
+    }
+    public CirStorageOperand RewriteChildren(Func<ICirNode, ICirNode> rewrite) => this with
+    {
     };
 }
 
@@ -287,8 +305,8 @@ public sealed partial record CirSourcePoint : CirNode, ICirStatement
 public sealed partial record CirVariable : CirNode, ICirStatement
 {
     [JsonIgnore] public override string Tag => "var";
-    [JsonPropertyName("name"), JsonRequired]
-    public required string Name { get; init; }
+    [JsonPropertyName("slot"), JsonRequired]
+    public required int Slot { get; init; }
     [JsonPropertyName("type"), JsonRequired]
     public required TypeNode Type { get; init; }
     [JsonPropertyName("init"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
@@ -315,8 +333,8 @@ public sealed partial record CirVariable : CirNode, ICirStatement
 public sealed partial record CirSetLocal : CirNode, ICirStatement
 {
     [JsonIgnore] public override string Tag => "setLocal";
-    [JsonPropertyName("name"), JsonRequired]
-    public required string Name { get; init; }
+    [JsonPropertyName("operand"), JsonRequired]
+    public required CirStorageOperand Operand { get; init; }
     [JsonPropertyName("value"), JsonRequired]
     public required ICirExpression Value { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
@@ -487,8 +505,8 @@ public sealed partial record CirIf : CirNode, ICirStatement
 public sealed partial record CirFor : CirNode, ICirStatement
 {
     [JsonIgnore] public override string Tag => "for";
-    [JsonPropertyName("var"), JsonRequired]
-    public required string Var { get; init; }
+    [JsonPropertyName("slot"), JsonRequired]
+    public required int Slot { get; init; }
     [JsonPropertyName("from"), JsonRequired]
     public required ICirExpression From { get; init; }
     [JsonPropertyName("to"), JsonRequired]
@@ -525,8 +543,8 @@ public sealed partial record CirFor : CirNode, ICirStatement
 public sealed partial record CirForArray : CirNode, ICirStatement
 {
     [JsonIgnore] public override string Tag => "forArray";
-    [JsonPropertyName("var"), JsonRequired]
-    public required string Var { get; init; }
+    [JsonPropertyName("slot"), JsonRequired]
+    public required int Slot { get; init; }
     [JsonPropertyName("array"), JsonRequired]
     public required ICirExpression Array { get; init; }
     [JsonPropertyName("elem"), JsonRequired]
@@ -557,8 +575,8 @@ public sealed partial record CirForArray : CirNode, ICirStatement
 public sealed partial record CirForRange : CirNode, ICirStatement
 {
     [JsonIgnore] public override string Tag => "forRange";
-    [JsonPropertyName("var"), JsonRequired]
-    public required string Var { get; init; }
+    [JsonPropertyName("slot"), JsonRequired]
+    public required int Slot { get; init; }
     [JsonPropertyName("range"), JsonRequired]
     public required ICirExpression Range { get; init; }
     [JsonPropertyName("accessOwner"), JsonRequired]
@@ -735,8 +753,8 @@ public sealed partial record CirConstant : CirNode, ICirExpression
 public sealed partial record CirLocal : CirNode, ICirExpression
 {
     [JsonIgnore] public override string Tag => "local";
-    [JsonPropertyName("name"), JsonRequired]
-    public required string Name { get; init; }
+    [JsonPropertyName("operand"), JsonRequired]
+    public required CirStorageOperand Operand { get; init; }
     [JsonIgnore] public override IEnumerable<ICirNode> Children
     {
         get

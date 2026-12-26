@@ -6,14 +6,14 @@ static class NonReifiedCastErasure
 {
     // An erased upper bound checks membership; it does not convert the Kotlin
     // value into the interface view used for CLR CharSequence member dispatch.
-    internal static BirGraphValue ProjectOperation(BirGraphValue node, ReferenceMetadataIndex refs, BirTemporaryNames names)
+    internal static BirGraphValue ProjectOperation(BirGraphValue node, ReferenceMetadataIndex refs)
     {
         var bound = node switch {
             BirCast cast => cast.ErasedTypeOperand.OrDefault(),
             BirInstanceOrNull test => test.ErasedTypeOperand.OrDefault(),
             _ => null,
         };
-        if (LogicalText.IsLogical(bound)) return LogicalText.Check(node, bound, refs, names);
+        if (LogicalText.IsLogical(bound)) return LogicalText.Check(node, bound, refs);
         RewriteOperation(node);
         return node;
     }
@@ -55,16 +55,18 @@ static class NonReifiedCastErasure
         var bound = new TypeNode.Fqn("Bound", new TypeNode[] { new TypeNode.Star() });
         var effect = new BirCallStatic { Method = "effect", Args = Array.Empty<IBirExpression>(), Ret = any };
         var cast = new BirCast { Type = integer, ReifiedTypeOperand = false, ErasedTypeOperand = any, E = effect };
+        var input = new BirParameter { Name = "input", Type = any };
+        BirLocal Read() => new() { Binding = input.Binding, Sty = any };
         var safe = new BirInstanceOrNull { Type = variable, ReifiedTypeOperand = false, ErasedTypeOperand = bound,
-            E = new BirLocal { Name = "input", Sty = any } };
-        var concrete = new BirCast { Type = text, ReifiedTypeOperand = false, E = new BirLocal { Name = "input", Sty = any } };
-        var reified = new BirCast { Type = variable, ReifiedTypeOperand = true, E = new BirLocal { Name = "input", Sty = any } };
-        var physical = new BirCast { Type = variable, _exactBridgeCast = true, E = new BirLocal { Name = "input", Sty = any } };
+            E = Read() };
+        var concrete = new BirCast { Type = text, ReifiedTypeOperand = false, E = Read() };
+        var reified = new BirCast { Type = variable, ReifiedTypeOperand = true, E = Read() };
+        var physical = new BirCast { Type = variable, _exactBridgeCast = true, E = Read() };
         var body = new IBirStatement[] { new BirReturn { Value = cast }, new BirExpressionStatement { Expr = safe },
             new BirExpressionStatement { Expr = concrete }, new BirExpressionStatement { Expr = reified },
             new BirExpressionStatement { Expr = physical } };
         var root = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "probe",
-            Params = Array.Empty<BirParameter>(), TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ret = any, Body = body } } };
+            Params = new[] { input }, TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ret = any, Body = body } } };
         void Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;

@@ -15,7 +15,7 @@ static partial class InheritedMemberOwnerBinding
         };
         static BirCallInstance Call(TypeNode owner, string method, params TypeNode[] signature) => new() {
             Target = BirInstanceTarget.Lowered(owner), Method = method, Sig = signature, Args = signature.Select((type, index) =>
-                (IBirExpression)new BirLocal { Name = "p" + index, Sty = type }).ToArray(), Recv = new BirLocal { Name = "receiver" },
+                (IBirExpression)new BirLocal { Binding = new BirLocalBinding(), Sty = type }).ToArray(), Recv = new BirLocal { Binding = new BirLocalBinding() },
         };
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var text = new TypeNode.Fqn("System.String");
@@ -46,9 +46,9 @@ static partial class InheritedMemberOwnerBinding
         var propertyCall = Call(derivedText, "slot"); propertyCall.Prop = "get"; propertyCall.Ret = tv; propertyCall.Virtual = true;
         propertyCall.Target = propertyCall.Target.WithDeclarationId("base-get-slot");
         var selected = Call(derivedText, "read", any); selected.ClrOwnerResolved = true;
-        var native = new BirNativeInstance { Type = baseOpen, Recv = new BirLocal { Name = "n", Sty = derivedText },
+        var native = new BirNativeInstance { Type = baseOpen, Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = derivedText },
             Method = "read", Ret = tv, Dispatch = "virtual" };
-        var property = new BirPropertyGet { Type = baseOpen, Recv = new BirLocal { Name = "n", Sty = derivedText }, Member = "slot", Ret = tv };
+        var property = new BirPropertyGet { Type = baseOpen, Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = derivedText }, Member = "slot", Ret = tv };
         // Ret is NOT a receiver sty. It must not invent a declaration-frame application.
         var unstamped = new BirNativeInstance { Type = baseOpen, Recv = new BirCallStatic { Method = "unstamped", Ret = derivedText }, Ret = tv };
         var bareThis = Call(new TypeNode.Fqn("owner.Base"), "read", any); bareThis.Recv = new BirThis();
@@ -227,7 +227,7 @@ static partial class InheritedMemberOwnerBinding
                 TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Interfaces = new TypeNode[] { externalOwner }, Methods = new[] { fake },
                 InheritedDefaultMethods = new[] { new BirInheritedDefaultMethod { Member = "map", Params = signature,
                     Implementation = new BirInheritedImplementation { Owner = externalOwner, Member = "defaultMap", DeclarationId = "selected-default-map", TypeParams = Array.Empty<BirTypeParameter>() } } } };
-            var recv = new BirLocal { Name = "value" };
+            var recv = new BirLocal { Binding = new BirLocalBinding() };
             var bound = new BirNewBoundDelegate { OwnerType = new TypeNode.Fqn("defaults.Local", new TypeNode[] { text }),
                 Recv = recv, Method = "defaultMap", DeclarationId = "selected-default-map", Sig = new TypeNode[] { text }, Virtual = true };
             var consumer = Method("bound"); consumer.Body = new IBirStatement[] { Expr(bound) };

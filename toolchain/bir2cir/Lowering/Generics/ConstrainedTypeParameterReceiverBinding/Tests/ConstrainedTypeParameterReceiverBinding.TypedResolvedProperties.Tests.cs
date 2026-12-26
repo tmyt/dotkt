@@ -10,17 +10,18 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var variable = new TypeNode.Tv("method", 0);
         var contract = new TypeNode.Fqn("Probe.Contract", Array.Empty<TypeNode>());
         var integer = new TypeNode.Fqn("System.Int32");
+        var receiver = new BirParameter { Name = "receiver", Type = variable };
         BirPropertyGet Getter(string dispatch = "callvirt") => new() {
             Type = contract, Member = "accessor", Accessor = "get_Value", Dispatch = dispatch,
-            Recv = new BirLocal { Name = "receiver", Sty = new TypeNode.Fqn("System.Object") },
+            Recv = new BirLocal { Binding = receiver.Binding, Sty = new TypeNode.Fqn("System.Object") },
             Ret = integer, Sty = integer,
             MemberRef = new BirMemberReference { DeclaringType = new TypeNode.Fqn(contract.Name), Assembly = "Provider", ParameterTypes = Array.Empty<TypeNode>() },
         };
         var getter = Getter();
-        var value = new BirLocal { Name = "argument", Sty = integer };
+        var value = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
         var setter = new BirPropertySet {
             Type = contract, Member = "accessor", Accessor = "set_Item", Dispatch = "callvirt",
-            Recv = new BirLocal { Name = "receiver" }, Value = value,
+            Recv = new BirLocal { Binding = receiver.Binding }, Value = value,
             MemberRef = new BirMemberReference { DeclaringType = new TypeNode.Fqn(contract.Name), Assembly = "Provider", ParameterTypes = new TypeNode[] { contract, integer } },
         };
         var nonvirtual = Getter("call");
@@ -33,7 +34,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             Expr = OptionalField<IBirExpression>.Of(expression),
         }).ToArray();
         var method = new BirFunctionDeclaration {
-            Name = "use", Params = new[] { new BirParameter { Name = "receiver", Type = variable } },
+            Name = "use", Params = new[] { receiver },
             TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = Array.Empty<TypeNode>() } },
             Body = statements,
             _ownerConstraintDispatchBounds = new OwnerConstraintDispatchBounds(new Dictionary<int, TypeNode[]> { [0] = new TypeNode[] { contract } }),
@@ -57,7 +58,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         // A genuine retained route projects the already-selected exact accessor,
         // preserving each operand occurrence once and the exact selected row.
         var retainedGet = Getter();
-        var retainedSet = (BirPropertySet)setter.DeepClone(); retainedSet.Recv = new BirLocal { Name = "receiver" };
+        var retainedSet = (BirPropertySet)setter.DeepClone(); retainedSet.Recv = new BirLocal { Binding = receiver.Binding };
         retainedSet.Value = value;
         var selectedSet = retainedSet.MemberRef.Value;
         method._ownerConstraintDispatchBounds = default;
@@ -79,11 +80,13 @@ static partial class ConstrainedTypeParameterReceiverBinding
         // executable body owns a different frame and must retain its accesses.
         var captureGet = Getter();
         var suspendBodyGet = Getter();
+        var suspendReceiver = new BirCaptureDescriptor { Name = "receiver", Binding = new BirLocalBinding(), Type = integer };
+        suspendBodyGet.Recv = new BirLocal { Binding = suspendReceiver.Binding };
         var suspendBodyReceiver = suspendBodyGet.Recv.Value;
         var suspendBody = new IBirStatement[] { new BirExpressionStatement { Expr = suspendBodyGet } };
         var captureValues = new IBirExpression[] { captureGet };
         var suspend = new BirNewSuspendLambda {
-            Captures = new[] { new BirCaptureDescriptor { Name = "capture", Type = integer } },
+            Captures = new[] { suspendReceiver },
             Params = Array.Empty<BirLambdaParameter>(), CapValues = captureValues, Body = suspendBody,
         };
         method.Body = new IBirStatement[] { new BirExpressionStatement { Expr = suspend } };
@@ -114,21 +117,27 @@ static partial class ConstrainedTypeParameterReceiverBinding
         if (((BirExpressionStatement)method.Body.Value[0]).Expr.Value is not BirConstrainedCall)
             throw new InvalidOperationException("Resolved property arity snapshot leaked from an earlier file");
 
-        var ambiguousGet = Getter();
+        var sameDisplay = new BirVariable { Name = "receiver", Type = integer };
+        var concreteGet = Getter();
+        concreteGet.Recv = new BirLocal { Binding = sameDisplay.Binding };
+        var genericGet = Getter();
         method.Body = new IBirStatement[] {
-            new BirVariable { Name = "receiver", Type = integer },
-            new BirExpressionStatement { Expr = ambiguousGet },
+            sameDisplay,
+            new BirExpressionStatement { Expr = concreteGet },
+            new BirExpressionStatement { Expr = genericGet },
         };
         ApplyResolvedProperties(file);
-        if (!ReferenceEquals(((BirExpressionStatement)method.Body.Value[1]).Expr.Value, ambiguousGet))
-            throw new InvalidOperationException("Whole-body ambiguous local declarations selected a guessed constraint frame");
+        if (!ReferenceEquals(((BirExpressionStatement)method.Body.Value[1]).Expr.Value, concreteGet)
+            || ((BirExpressionStatement)method.Body.Value[2]).Expr.Value is not BirConstrainedCall)
+            throw new InvalidOperationException("Whole-body local declarations with the same display name shared a constraint frame");
 
-        var headerGet = Getter(); headerGet.Recv = new BirLocal { Name = "receiver" };
+        var typeReceiver = new BirParameter { Name = "receiver", Type = new TypeNode.Tv("type", 0) };
+        var headerGet = Getter(); headerGet.Recv = new BirLocal { Binding = typeReceiver.Binding };
         var sourceBounds = new SourceTypeFacts(new Dictionary<int, TypeNode[]> {
             [0] = new TypeNode[] { new TypeNode.Fqn("Probe.Contract", new TypeNode[] { new TypeNode.Star() }) },
         });
         var typeMethod = new BirFunctionDeclaration { Name = "typeUse",
-            Params = new[] { new BirParameter { Name = "receiver", Type = new TypeNode.Tv("type", 0) } },
+            Params = new[] { typeReceiver },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = headerGet } },
         };
         owner.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
@@ -140,7 +149,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         if (((BirExpressionStatement)typeMethod.Body.Value[0]).Expr.Value is not BirConstrainedCall
             || !ReferenceEquals(owner.RoundtripSupertypesPre.Value, sourceBounds))
             throw new InvalidOperationException("Frozen round-trip header was reinterpreted as live dispatch evidence");
-        var liveGet = Getter(); liveGet.Recv = new BirLocal { Name = "receiver" };
+        var liveGet = Getter(); liveGet.Recv = new BirLocal { Binding = typeReceiver.Binding };
         typeMethod.Body = new IBirStatement[] { new BirExpressionStatement { Expr = liveGet } };
         owner.KotlinSupertypesPre = sourceBounds;
         ApplyResolvedProperties(file);
@@ -159,12 +168,12 @@ static partial class ConstrainedTypeParameterReceiverBinding
         owner.TypeParams = new[] { new BirTypeParameter { Name = "Storage" },
             new BirTypeParameter { Name = "Other" }, new BirTypeParameter { Name = "Source" } };
         owner.KotlinSupertypesPre = reorderedFacts;
-        var mappedGet = Getter(); mappedGet.Recv = new BirLocal { Name = "mapped" };
-        var storageGet = Getter(); storageGet.Recv = new BirLocal { Name = "storage" };
         typeMethod.Params = new[] {
             new BirParameter { Name = "mapped", Type = new TypeNode.Tv("type", 2) },
             new BirParameter { Name = "storage", Type = new TypeNode.Tv("type", 0) },
         };
+        var mappedGet = Getter(); mappedGet.Recv = new BirLocal { Binding = typeMethod.Params.Value[0].Binding };
+        var storageGet = Getter(); storageGet.Recv = new BirLocal { Binding = typeMethod.Params.Value[1].Binding };
         typeMethod.Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = mappedGet }, new BirExpressionStatement { Expr = storageGet },
         };
@@ -192,9 +201,11 @@ static partial class ConstrainedTypeParameterReceiverBinding
             [0] = new TypeNode[] { methodBound },
         });
         var methodBoundGet = Getter();
+        var methodReceiver = new BirParameter { Name = "receiver", Type = variable };
+        methodBoundGet.Recv = new BirLocal { Binding = methodReceiver.Binding };
         var boundedMethod = new BirFunctionDeclaration {
             Name = "projectedMethod", TypeParams = new[] { new BirTypeParameter { Name = "T" }, new BirTypeParameter { Name = "U" } },
-            Params = new[] { new BirParameter { Name = "receiver", Type = variable } },
+            Params = new[] { methodReceiver },
             MethodTypeParameterBoundsPre = methodBounds,
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = methodBoundGet } },
         };

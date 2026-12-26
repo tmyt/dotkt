@@ -10,7 +10,7 @@
       "static": true,
       "override": false,
       "virtual": false,
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "System.Object" } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "System.Object" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 } }]
     },
@@ -22,7 +22,7 @@
       "override": false,
       "virtual": false,
       "params": [{
-        "name": "value",
+        "binding": 1, "name": "value",
         "type": {
           "t": "fn",
           "suspend": true,
@@ -42,7 +42,7 @@
       "static": true,
       "override": false,
       "virtual": false,
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "System.Object" } }],
+      "params": [{ "binding": 2, "name": "value", "type": { "t": "fqn", "name": "System.Object" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 3 } }]
     },
@@ -57,7 +57,7 @@
       "override": false,
       "virtual": false,
       "params": [{
-        "name": "value",
+        "binding": 3, "name": "value",
         "type": {
           "t": "fn",
           "suspend": true,

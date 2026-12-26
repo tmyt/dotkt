@@ -13,48 +13,39 @@ sealed partial class InlineExpansion
         var parameters = carrier.Params.OrEmpty();
         var captures = new List<BirCaptureDescriptor>();
         var values = new List<IBirExpression>();
-        var innerScope = InlineLambdaParamNames(carrier);
-        CollectDeclaredLocals(invoke, innerScope);
-        var storageNames = new HashSet<string>(innerScope, StringComparer.Ordinal);
-        string FreshStorage(string stem)
-        {
-            var candidate = stem;
-            for (var suffix = 1; !storageNames.Add(candidate); suffix++) candidate = stem + "$" + suffix;
-            return candidate;
-        }
-        var renames = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-        var ordinaryNames = new HashSet<string>(StringComparer.Ordinal);
+        var storageNames = new HashSet<string>(parameters.Select(parameter => parameter.Name.OrDefault()), StringComparer.Ordinal);
+        var renames = new Dictionary<BirLocalBinding, IBirExpression>();
         var outerCaptured = false;
         foreach (var capture in carrier.Captures.OrEmpty())
         {
-            if (!capture.Name.HasValue || !capture.Type.HasValue) return InlineMaterialization.Refused("MSC:capture-no-name-type");
-            var name = capture.Name.Value;
+            if (!capture.Type.HasValue) return InlineMaterialization.Refused("MSC:capture-no-type");
+            var name = capture.Name.OrDefault() ?? "capture";
             var type = capture.Type.Value;
-            var outer = capture.Outer.OrDefault();
+            var outer = DispatchCapture(capture);
             if (outer)
             {
                 if (outerCaptured) return InlineMaterialization.Refused("MSC:duplicate-outer-capture");
                 outerCaptured = true;
             }
-            else if (!ordinaryNames.Add(name)) return InlineMaterialization.Refused("MSC:duplicate-capture");
-            var storage = outer ? FreshStorage("cap$__outer") : storageNames.Add(name) ? name : FreshStorage("cap$" + name);
+            var storage = CaptureFieldName(storageNames, outer ? "cap$__outer" : "cap$" + name);
             var descriptor = new BirCaptureDescriptor { Name = storage, Type = type };
+            if (!outer) descriptor.Binding = new BirLocalBinding();
             if (!outer && capture.SharedCellType.HasValue)
             {
                 descriptor.Type = capture.SharedCellType;
                 var selected = RequestBox(capture, capture.Value.Value, descriptor, capture.SharedCellType.Value, type);
-                invoke = (BirValueBlock)BoxVarInBody(invoke, name, capture.SharedCellType.Value, type, selected);
+                invoke = (BirValueBlock)BoxVarInBody(invoke, capture.Binding.Value, capture.SharedCellType.Value, type, selected);
             }
             if (outer) descriptor.Outer = true;
             captures.Add(descriptor);
-            if (!outer && storage != name) renames.Add(name, new BirLocal { Name = storage });
+            if (!outer) renames.Add(capture.Binding.Value, new BirLocal { Binding = descriptor.Binding });
             values.Add(Copy(capture.Value.Value));
         }
         if (renames.Count != 0) invoke = (BirValueBlock)RewriteLocalRefs(invoke, renames);
 
-        var captureNames = captures.Where(value => value.Name.HasValue).Select(value => value.Name.Value).ToHashSet(StringComparer.Ordinal);
-        var written = new HashSet<string>(StringComparer.Ordinal);
-        CollectWrittenCaptures(invoke, captureNames, written);
+        var captureBindings = captures.Where(value => value.Binding.HasValue).Select(value => value.Binding.Value).ToHashSet();
+        var written = new HashSet<BirLocalBinding>();
+        CollectWrittenCaptures(invoke, captureBindings, written);
         if (written.Count != 0) return InlineMaterialization.Refused("MSC:written-capture");
 
         var invokeParameters = parameters.Select(value => (BirLambdaParameter)value.DeepClone()).ToArray();
@@ -95,8 +86,9 @@ sealed partial class InlineExpansion
             construction.TypeArgs = typeArguments.ToArray();
             construction._suspendDeclarationTypeArgs = typeArguments.Select(CopyType).ToArray();
         }
-        var temporary = "__inlmat" + identity;
-        prefixStatements.Add(new BirVariable { Name = temporary, Type = function, Init = OptionalField<IBirExpression>.Of(construction) });
-        return InlineMaterialization.Success(temporary);
+        var temporary = Spliced(new BirVariable { Name = "__inlmat" + identity, Type = function,
+            Init = OptionalField<IBirExpression>.Of(construction) });
+        prefixStatements.Add(temporary);
+        return InlineMaterialization.Success(temporary.Binding.Value);
     }
 }

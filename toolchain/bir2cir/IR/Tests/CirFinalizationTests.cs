@@ -124,10 +124,16 @@ static class CirFinalizationTests
         var invoke = ClrMemberResolution.DelegateInvokeReference(null, references, shape);
         var construct = ClrMemberResolution.DelegateConstructorReference(null, references, shape);
         var projection = new TypedCirProjection(null, new BirTypeLowering.PhysicalTypeContext(references));
-        var use = projection.ProjectCirDelegateInvoke(new BirDelegateInvoke {
-            FuncType = owner, InvokeRef = invoke, Recv = new BirLocal { Name = "receiver" },
-            Args = Enumerable.Range(0, arity).Select(i => (IBirExpression)new BirLocal { Name = "arg" + i }).ToArray(),
+        var receiver = new BirParameter { Type = owner };
+        var inputs = Enumerable.Range(0, arity).Select(_ => new BirParameter { Type = type }).ToArray();
+        var invocation = new BirDelegateInvoke {
+            FuncType = owner, InvokeRef = invoke, Recv = new BirLocal { Binding = receiver.Binding },
+            Args = inputs.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
+        };
+        var rendered = projection.ProjectCirMethod(new BirFunctionDeclaration { Name = "Invoke", Ret = type,
+            Params = new[] { receiver }.Concat(inputs).ToArray(), Body = new IBirStatement[] { new BirReturn { Value = invocation } },
         });
+        var use = (CirDelegateInvoke)((CirReturn)rendered.Body.Value.Single()).Value.Value;
         var creation = projection.ProjectCirDelegate(new BirNewDelegate {
             FuncType = owner, DelegateCtorRef = construct, CalleeOwner = new TypeNode.Fqn("Caller"), Method = "target",
         });
@@ -199,7 +205,7 @@ static class CirFinalizationTests
         var nested = new CirNewClr { Type = new TypeNode.Fqn("NativeOuter"),
             MemberRef = Constructor(new TypeNode.Fqn("NativeOuter"), new TypeNode.Fqn("NativeBase")),
             Args = [New(selected)] };
-        var sourceValue = new CirLocal { Name = "existing" };
+        var sourceValue = new CirLocal { Operand = new CirStorageOperand { Kind = CirStorageKind.Argument, Index = 0 } };
         var utf16 = new AttributeArgument.Utf16Value([0x0041, 0xd800, 0]);
         var wide = new AttributeArgument.Int64Value(long.MaxValue);
         var tuple = new TypeNode.Fqn("System.Tuple`3", [new TypeNode.Fqn("System.Object"),
@@ -211,7 +217,7 @@ static class CirFinalizationTests
                 new CirConstant { Type = new TypeNode.Fqn("kotlin.Long"), Value = wide }] };
         var input = new CirFileDeclaration { FileClass = "MetadataLiteralSlots", Fields = [], Methods = [],
             Types = [new CirTypeDeclaration { Kind = CirTypeKind.Class, Name = "Derived", Ctors = new[] {
-                new CirConstructor { Params = [], Body = [], BaseCtorRef = selected, BaseArgs = new ICirExpression[] { Literal() },
+                new CirConstructor { Params = [new CirParameter { Type = new TypeNode.Fqn("System.Object") }], Body = [], BaseCtorRef = selected, BaseArgs = new ICirExpression[] { Literal() },
                     PreStmts = new ICirStatement[] {
                         new CirExpressionStatement { Expr = New(selected) },
                         new CirExpressionStatement { Expr = New(generic) },

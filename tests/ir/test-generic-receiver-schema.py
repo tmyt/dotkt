@@ -13,7 +13,7 @@ spec.loader.exec_module(schema)
 
 call = {
     "k": "clrGenericInstance", "type": {"t": "fqn", "name": "Native.Counter"},
-    "method": "Read", "recv": {"k": "local", "name": "counter"}, "args": [],
+    "method": "Read", "recv": {"k": "local", "operand": {"kind": "argument", "index": 0}}, "args": [],
     "typeArgs": [{"t": "fqn", "name": "System.String"}],
     "receiverMode": "address", "dispatch": "call",
     "memberRef": {

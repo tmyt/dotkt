@@ -6,9 +6,9 @@
   "methods": [
     {
       "name": "sink", "declarationId": "zero-reader-unobservable:sink", "static": true, "vis": "private",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "fqn", "name": "kotlin.Int" },
-      "body": [{ "k": "return", "value": { "k": "local", "name": "value" } }]
+      "body": [{ "k": "return", "value": { "k": "local", "binding": 0 } }]
     },
     {
       "name": "zeroReaderUnobservableIsDropped",

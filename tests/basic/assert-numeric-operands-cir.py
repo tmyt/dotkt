@@ -2,16 +2,10 @@
 """Mixed arithmetic conversions are authored in CIR, not silently injected by ilemit."""
 import json
 import sys
+from pathlib import Path
 
-
-def objects(value):
-    if isinstance(value, dict):
-        yield value
-        for child in value.values():
-            yield from objects(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from objects(child)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "roundtrip"))
+from cir_operands import objects
 
 
 def fqn(name):
@@ -31,17 +25,16 @@ def binary(name, op):
     return nodes[0]
 
 
-def local_operand(node, method):
+def argument_operand(node, method, index):
     # Primitive consumer boundaries may state the parameter's existing type.
     # They must not replace the separately required numeric widening conversion.
     casts = []
     while node.get("k") == "cast":
         casts.append(node.get("type"))
         node = node["e"]
-    assert node.get("k") == "local", (method, node)
-    parameters = {value["name"]: value["type"] for value in methods[method]["params"]}
-    assert node["name"] in parameters, (method, node)
-    assert all(target == parameters[node["name"]] for target in casts), (method, casts, node)
+    assert node == {"k": "local", "operand": {"kind": "argument", "index": index}}, (method, node)
+    parameter_type = methods[method]["params"][index]["type"]
+    assert all(target == parameter_type for target in casts), (method, casts, node)
 
 
 for name, op, converted, target in (
@@ -54,9 +47,9 @@ for name, op, converted, target in (
     node = binary(name, op)
     conversion = node[converted]
     assert conversion.get("k") == "conv" and conversion.get("to") == fqn(target), (name, node)
-    local_operand(conversion["e"], name)
+    argument_operand(conversion["e"], name, int(converted == "rhs"))
     other = node["rhs" if converted == "lhs" else "lhs"]
-    local_operand(other, name)
+    argument_operand(other, name, int(converted == "lhs"))
 
 addition = binary("numericChained", "+")
 division = binary("numericChained", "/")
@@ -77,10 +70,10 @@ assert any(node.get("k") == "conv" and node.get("to") == fqn("Char")
            and node.get("e") == char for node in objects(methods["numericChar"]["body"]))
 
 shift = binary("numericShift", ">>>")
-local_operand(shift["lhs"], "numericShift")
+argument_operand(shift["lhs"], "numericShift", 0)
 distance = shift["rhs"]
 assert distance.get("k") == "binOp" and distance.get("op") == "&", shift
-local_operand(distance["lhs"], "numericShift")
+argument_operand(distance["lhs"], "numericShift", 1)
 assert distance["rhs"].get("value") == {"a": "i32", "value": 63}, shift
 assert not any(node.get("k") == "conv" for node in objects(distance)), shift
 for name, op, side, target in (

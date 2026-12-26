@@ -8,7 +8,6 @@ using static TypedProtectedRegions;
 // explicit pending completion. All operands and generic frames remain typed.
 static partial class TypedEscapingFinally
 {
-    static int _temporary;
     internal static void Apply(IReadOnlyList<BirGraphSlot> parts, TypeNode returnType,
         ReferenceMetadataIndex references, bool physicalMembers = true)
         => ApplyCore(parts, returnType, references, physicalMembers, owned: false);
@@ -57,13 +56,12 @@ static partial class TypedEscapingFinally
     static void Rewrite(BirGraphSlot slot, BirTry statement, IBirStatement[] finallyBody, List<Edge> edges,
         TypeNode returnType, ReferenceMetadataIndex references, int cleanupLabel, bool physicalMembers, bool owned)
     {
-        var id = Interlocked.Increment(ref _temporary);
-        var state = "cir$completion" + id;
-        var exception = "cir$exception" + id;
-        var caught = "cir$caught" + id;
-        var result = "cir$return" + id;
         var exceptionType = ClrMemberResolution.CoreOwner(references, "System.Runtime.ExceptionServices.ExceptionDispatchInfo");
         var caughtType = ClrMemberResolution.CoreOwner(references, "System.Exception");
+        var state = new BirVariable { Type = new TypeNode.Fqn("System.Int32"), Init = Number(0) };
+        var exception = new BirVariable { Type = exceptionType, Init = Null(exceptionType) };
+        var caught = new BirCatch { ExcType = caughtType, Binding = new BirLocalBinding() };
+        var result = new BirVariable { Type = returnType };
         var continuations = new List<IBirStatement>();
         var hasResult = false;
         var ownedBodies = new HashSet<IBirStatement[]> { statement.Body.Value };
@@ -81,12 +79,12 @@ static partial class TypedEscapingFinally
                 else
                 {
                     hasResult = true;
-                    pre.Add(Set(result, ret.Value.Value));
-                    ret.Value = Local(result);
+                    pre.Add(Set(result.Binding.Value, ret.Value.Value));
+                    ret.Value = Local(result.Binding.Value);
                 }
             }
             var continuation = continuations.Count + 1;
-            pre.Add(Set(state, Number(continuation)));
+            pre.Add(Set(state.Binding.Value, Number(continuation)));
             pre.Add(new BirGoto { Id = cleanupLabel });
             if (original is BirBranchIf conditional)
             {
@@ -100,7 +98,7 @@ static partial class TypedEscapingFinally
                     Value = Null(caughtType),
                 } });
             else edge.Slot.Replace(new BirBlock { Body = pre.ToArray() });
-            continuations.Add(If(new BirBinaryOperation { Op = "==", Lhs = Local(state), Rhs = Number(continuation) },
+            continuations.Add(If(new BirBinaryOperation { Op = "==", Lhs = Local(state.Binding.Value), Rhs = Number(continuation) },
                 new[] { (IBirStatement)original }));
         }
         var originalBody = owned ? statement.Body.Value : Clone(statement.Body.Value);
@@ -108,24 +106,21 @@ static partial class TypedEscapingFinally
             : statement.Catches.OrEmpty().Select(value => (BirCatch)Clone(value)).ToArray();
         if (originalCatches.Length != 0)
             originalBody = new IBirStatement[] { new BirTry { Body = originalBody, Catches = originalCatches } };
-        var body = new List<IBirStatement> {
-            new BirVariable { Name = state, Type = new TypeNode.Fqn("System.Int32"), Init = Number(0) },
-            new BirVariable { Name = exception, Type = exceptionType, Init = Null(exceptionType) },
+        var body = new List<IBirStatement> { state, exception };
+        if (hasResult) body.Add(result);
+        caught.Body = new IBirStatement[] {
+            Set(exception.Binding.Value, Capture(caught.Binding.Value, exceptionType, caughtType, references, physicalMembers)),
         };
-        if (hasResult) body.Add(new BirVariable { Name = result, Type = returnType });
-        body.Add(new BirTry { Body = originalBody, Catches = new[] { new BirCatch {
-            ExcType = caughtType, Var = caught,
-            Body = new IBirStatement[] { Set(exception, Capture(caught, exceptionType, caughtType, references, physicalMembers)) },
-        } } });
+        body.Add(new BirTry { Body = originalBody, Catches = new[] { caught } });
         body.Add(new BirLabel { Id = cleanupLabel });
         body.AddRange(owned ? finallyBody : Clone(finallyBody));
-        body.Add(If(new BirBinaryOperation { Op = "!=", Lhs = Local(exception), Rhs = Null(exceptionType) },
-            new IBirStatement[] { Rethrow(exception, exceptionType, caughtType, references, physicalMembers) }));
+        body.Add(If(new BirBinaryOperation { Op = "!=", Lhs = Local(exception.Binding.Value), Rhs = Null(exceptionType) },
+            new IBirStatement[] { Rethrow(exception.Binding.Value, exceptionType, caughtType, references, physicalMembers) }));
         body.AddRange(owned ? continuations : continuations.Select(value => (IBirStatement)Clone((BirGraphValue)value)));
         slot.Replace(new BirBlock { Body = body.ToArray() });
     }
 
-    static BirNativeStatic Capture(string exception, TypeNode.Fqn ownerType, TypeNode caughtType,
+    static BirNativeStatic Capture(BirLocalBinding exception, TypeNode.Fqn ownerType, TypeNode caughtType,
         ReferenceMetadataIndex references, bool physical)
     {
         var call = new BirNativeStatic { Type = ownerType, Method = "Capture",
@@ -142,7 +137,7 @@ static partial class TypedEscapingFinally
         return call;
     }
 
-    static BirBlock Rethrow(string exception, TypeNode.Fqn ownerType, TypeNode caughtType,
+    static BirBlock Rethrow(BirLocalBinding exception, TypeNode.Fqn ownerType, TypeNode caughtType,
         ReferenceMetadataIndex references, bool physical)
     {
         var call = new BirNativeInstance { Type = ownerType, Method = "Throw", Recv = Local(exception),
@@ -163,10 +158,10 @@ static partial class TypedEscapingFinally
 
     static BirGraphValue Clone(BirGraphValue value) => value.Rewrite(node => node);
     static IBirStatement[] Clone(IBirStatement[] values) => values.Select(value => (IBirStatement)Clone((BirGraphValue)value)).ToArray();
-    static BirLocal Local(string name) => new() { Name = name };
+    static BirLocal Local(BirLocalBinding binding) => new() { Binding = binding };
     static BirConstant Null(TypeNode type) => new() { Type = type, Value = new BirLiteral.NullLiteral() };
     static BirConstant Number(int value) => new() { Type = new TypeNode.Fqn("System.Int32"), Value = new BirLiteral.IntegerLiteral(value) };
-    static BirSetLocal Set(string name, IBirExpression value) => new() { Name = name, Value = OptionalField<IBirExpression>.Of(value) };
+    static BirSetLocal Set(BirLocalBinding binding, IBirExpression value) => new() { Binding = binding, Value = OptionalField<IBirExpression>.Of(value) };
     static BirIf If(IBirExpression condition, IBirStatement[] body) => new() { Branches = new[] {
         new BirBranch { Cond = OptionalField<IBirExpression>.Of(condition), Body = body },
     } };

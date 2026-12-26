@@ -113,13 +113,13 @@ private fun BirEmitter.unreachableResult(): BirExpression = BirThrowExpression(n
  *  `setLocal` on a param name emits `starg`), then `goto` the entry label. The block's result is an unreachable
  *  `throwExpr` (the jump already left), mirroring [breakContinueExpr] — the surrounding `return` never executes. */
 internal fun BirEmitter.tailrecJump(call: IrCall, ctx: BirEmitter.TailrecCtx): BirValueBlock {
-	data class Reassign(val target: BirLocalBinding, val tmp: BirLocalBinding, val value: BirExpression, val type: org.jetbrains.kotlin.ir.types.IrType)
+	data class Reassign(val target: BirLocalSlot, val tmp: BirLocalSlot, val value: BirExpression, val type: org.jetbrains.kotlin.ir.types.IrType)
 	val reassigns = ArrayList<Reassign>()
 	ctx.fn.parameters.forEachIndexed { i, p ->
 		// The dispatch receiver of a member `tailrec` self-call is the SAME `this` (Kotlin requires it) — never reassigned.
 		if (p.kind == IrParameterKind.DispatchReceiver) return@forEachIndexed
 		val arg = call.arguments.getOrNull(i) ?: return@forEachIndexed
-		reassigns.add(Reassign(localBinding(p), BirLocalBinding("__tailrec_${ctx.startLabel}_$i"), coerceValue(arg, p.type), p.type))
+		reassigns.add(Reassign(localBinding(p), BirLocalSlot("__tailrec_${ctx.startLabel}_$i"), coerceValue(arg, p.type), p.type))
 	}
 	val stmts = ArrayList<BirStatement>()
 	reassigns.forEach { stmts.add(it.tmp.variable(type = birType(it.type), init = BirField.Value(it.value))) }
@@ -188,7 +188,7 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 		val array = expr(source)
 		return withLocalBindingFrame {
 			val slot = declareLocal(loopVar)
-			BirForArray(target, slot.wireName, array, body())
+			BirForArray(target, slot.binding, array, body(), variable = slot.displayName)
 		}
 	}
 
@@ -205,7 +205,7 @@ internal fun BirEmitter.birForLoop(block: IrBlock): BirStatement? {
 		val nextValue = coerceValue(next, loopVar.type)
 		val slot = declareLocal(loopVar)
 		BirForIn(target, birType(source.type), iterator, hasNext,
-			nextValue, birType(loopVar.type), slot.wireName, body())
+			nextValue, birType(loopVar.type), slot.binding, body(), variable = slot.displayName)
 	}
 }
 
@@ -215,7 +215,7 @@ internal fun BirEmitter.tryStmt(node: IrTry): BirTry {
 		// Use birType so a USER exception class catches as its own type (`@AppErr`), not `object`
 		// (which degrades to System.Object — an unverifiable catch).
 		val slot = declareLocal(p)
-		BirCatch(birType(p.type), slot.wireName, bodyStmts(c.result))
+		BirCatch(birType(p.type), bodyStmts(c.result), binding = slot.binding, variable = slot.displayName)
 	} }
 	val finally = node.finallyExpression?.let { bodyStmts(it) }
 	return BirTry(birType(node.type), bodyStmts(node.tryResult), catches, finally)
@@ -227,7 +227,7 @@ internal fun BirEmitter.bodyStmts(e: IrExpression): List<BirStatement> =
 
 /** `try`/`catch` in value position -> a temp local assigned in each branch, returned via a valueBlock. */
 internal fun BirEmitter.tryExpr(node: IrTry): BirValueBlock {
-	val tv = BirLocalBinding("dotkt\$tryval${scopeCounter++}")
+	val tv = BirLocalSlot("dotkt\$tryval${scopeCounter++}")
 	var anyNull = false
 	val (tryBody, tryNull) = assignBranch(node.tryResult, tv)
 	if (tryNull) anyNull = true
@@ -238,7 +238,7 @@ internal fun BirEmitter.tryExpr(node: IrTry): BirValueBlock {
 		if (catchNull) anyNull = true
 		// birType (matching tryStmt) so the catch type stays the Kotlin FQN that bir2cir lowers via @ClrTypeAlias —
 		// a USER exception class catches as its own `@AppErr`, a stdlib one as its BCL alias.
-		BirCatch(birType(p.type), slot.wireName, body)
+		BirCatch(birType(p.type), body, binding = slot.binding, variable = slot.displayName)
 	} }
 	val finally = node.finallyExpression?.let { bodyStmts(it) }
 	val tryS = BirTry(TypeNode.Fqn("kotlin.Unit"), tryBody, catches, finally)
@@ -272,12 +272,12 @@ internal fun BirEmitter.sourceMarkedValue(node: IrExpression): BirExpression {
  *  is where a nested join's own verdict and the emitter's own `valueBlock` wrapping are visible; [yieldsNullAtJoin]
  *  states which emitted shapes count. A nullable Nothing literal is a real null value and must be assigned;
  *  only non-null Nothing transfers control without producing a result. */
-internal fun BirEmitter.assignBranch(e: IrExpression, tv: BirLocalBinding): Pair<List<BirStatement>, Boolean> {
+internal fun BirEmitter.assignBranch(e: IrExpression, tv: BirLocalSlot): Pair<List<BirStatement>, Boolean> {
 	val (result, scope) = withSourceScope(e) { assignBranchCore(e, tv) }
 	return sourceScopeStatements(result.first, scope) to result.second
 }
 
-private fun BirEmitter.assignBranchCore(e: IrExpression, tv: BirLocalBinding): Pair<List<BirStatement>, Boolean> {
+private fun BirEmitter.assignBranchCore(e: IrExpression, tv: BirLocalSlot): Pair<List<BirStatement>, Boolean> {
 	// The branch's Kotlin type owns Unit coercion, including empty blocks and declaration-final blocks.
 	// Execute every statement first; only normal completion reaches the explicit Unit result assignment.
 	if (e.type.isUnit()) {
@@ -341,7 +341,7 @@ internal fun BirEmitter.cfgWhen(node: IrWhen): BirBlock {
  */
 internal fun BirEmitter.bindOnce(init: IrExpression, type: IrType, prefix: String): Pair<BirVariable?, BirExpression> {
 	if (isStableValue(init)) return null to expr(init)
-	val tv = BirLocalBinding("$prefix${scopeCounter++}")
+	val tv = BirLocalSlot("$prefix${scopeCounter++}")
 	// A FLEXIBLE/PLATFORM generic-param subject `T!` (`{t:oblivious,of:tv}`, a .NET generic's un-annotated member, #8)
 	// must NOT become a `gp:T` local: `!T` cannot hold null when T is instantiated with a value type, and the `isinst`
 	// REF result stored into a `!T` slot is unverifiable ([found ref 'T'][expected value 'T'] — the stdlib's documented
@@ -445,7 +445,7 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 		}
 		// `nv ?: d` where nv is a Nullable<T> -> evaluate once, then HasValue ? Value : d.
 		if (origin == IrStatementOrigin.ELVIS) nullableElem(tmp.type)?.let { elem ->
-			val nv = BirLocalBinding("__nv${scopeCounter++}")
+			val nv = BirLocalSlot("__nv${scopeCounter++}")
 			val init = expr(tmp.initializer!!)
 			// ELVIS lowers to `when { tmp == null -> fallback; else -> tmp }`:
 			// branches[0].result is the fallback; branches.last() is tmp (ignored — we read .Value).

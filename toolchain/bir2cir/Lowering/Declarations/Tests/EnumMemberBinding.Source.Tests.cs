@@ -24,7 +24,8 @@ static partial class EnumMemberBinding
         var genericStatement = new BirExpressionStatement { Expr = generic };
         var nonVirtual = Call("kotlin.Enum", "ToString"); nonVirtual.Virtual = false;
         var super = Call("kotlin.Enum", "ToString"); super.Super = true;
-        var ordinalReceiver = new BirLocal { Name = "generic", Sty = new TypeNode.Tv("method", 0) };
+        var input = new BirParameter { Name = "generic", Type = new TypeNode.Tv("method", 0) };
+        var ordinalReceiver = new BirLocal { Binding = input.Binding, Sty = input.Type };
         var ordinal = Call("kotlin.Enum", "ordinal"); ordinal.Prop = "get"; ordinal.Recv = ordinalReceiver;
         ordinal.Target = ordinal.Target.WithDeclarationId("stdlib-enum-ordinal");
         bool Selects(string id, string owner, string name, int parameters, bool isStatic) =>
@@ -40,7 +41,7 @@ static partial class EnumMemberBinding
             ordinalStatement, new BirExpressionStatement { Expr = name }, new BirExpressionStatement { Expr = rich },
             new BirExpressionStatement { Expr = ordinalHomonym },
         }).ToArray();
-        var method = new BirFunctionDeclaration { Name = "use", Body = body };
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { input }, Body = body };
         var file = new BirFileDeclaration { FileClass = "Consumer", Methods = new[] { method } };
         var basic = CollectBasicEnums(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
             new BirEnumDefinition { Name = "LocalEnum", Kind = "enum" }, new BirClassDefinition { Name = "RichEnum", Kind = "class", EnumRich = true },

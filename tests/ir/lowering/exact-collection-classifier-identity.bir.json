@@ -51,33 +51,33 @@
       "name": "mapObserverToString",
       "static": true,
       "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.collections.MapObserver" } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "kotlin.collections.MapObserver" } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{
         "k": "return",
-        "value": { "k": "objMethod", "method": "toString", "recv": { "k": "local", "name": "value" } }
+        "value": { "k": "objMethod", "method": "toString", "recv": { "k": "local", "binding": 0 } }
       }]
     },
     {
       "name": "setObserverToString",
       "static": true,
       "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.collections.SetObserver" } }],
+      "params": [{ "binding": 1, "name": "value", "type": { "t": "fqn", "name": "kotlin.collections.SetObserver" } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{
         "k": "return",
-        "value": { "k": "objMethod", "method": "toString", "recv": { "k": "local", "name": "value" } }
+        "value": { "k": "objMethod", "method": "toString", "recv": { "k": "local", "binding": 1 } }
       }]
     },
     {
       "name": "listObserverToString",
       "static": true,
       "vis": "public",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.collections.ListObserver" } }],
+      "params": [{ "binding": 2, "name": "value", "type": { "t": "fqn", "name": "kotlin.collections.ListObserver" } }],
       "ret": { "t": "fqn", "name": "kotlin.String" },
       "body": [{
         "k": "return",
-        "value": { "k": "objMethod", "method": "toString", "recv": { "k": "local", "name": "value" } }
+        "value": { "k": "objMethod", "method": "toString", "recv": { "k": "local", "binding": 2 } }
       }]
     }
   ]

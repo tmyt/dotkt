@@ -77,18 +77,6 @@ static partial class KotlinRuntimeTypeWitness
     }
 
     internal static IBirExpression CopyExpression(IBirExpression value) => (IBirExpression)((BirGraphValue)value).DeepClone();
-    internal static HashSet<string> ClassifierNames(BirFileDeclaration root)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        void Walk(BirGraphValue node)
-        {
-            if (node == null || node is IBirExecutablePayload) return;
-            node.VisitNameFields(name => names.Add(name), includeVariableNames: false);
-            node.VisitChildren(Walk);
-        }
-        Walk(root);
-        return names;
-    }
     static readonly TypeNode NullableAny = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
     static readonly TypeNode Boolean = new TypeNode.Fqn("kotlin.Boolean");
     static BirConstant NullValue() => new() { Type = NullableAny, Value = new BirLiteral.NullLiteral() };

@@ -6,7 +6,9 @@ static partial class SuspendColdLowering
 {
     internal sealed partial class SourceFunGen
     {
-        static BirLocal Local(string name) => new() { Name = name };
+        static BirLocal Local(BirLocalBinding binding) => new() { Binding = binding };
+        static BirLocal Local(BirParameter parameter) => Local(parameter.Binding.Value);
+        static BirLocal Local(BirVariable variable) => Local(variable.Binding.Value);
         static BirReturn Ret(IBirExpression value) => new() { Value = OptionalField<IBirExpression>.Of(value) };
         static BirConstant IntConst(int value) => new() { Type = IntTn, Value = new BirLiteral.IntegerLiteral(value) };
         static BirConstant BoolConst(bool value) => new() { Type = BoolTn, Value = new BirLiteral.BooleanLiteral(value) };
@@ -32,30 +34,33 @@ static partial class SuspendColdLowering
         static BirCallStatic Suspended() => LocalRuntimeStaticCalls.KotlinCall(IntrinsicsKtFqn, "get_COROUTINE_SUSPENDED",
             new TypeNode.Fn(false, AnyTn, []), new TypeNode.Fqn("System.Object"), [])
                 with { PropertyName = "COROUTINE_SUSPENDED", PropertyAccessor = "get" };
-        static BirCallStatic ThrowOnFailure() => LocalRuntimeStaticCalls.KotlinCall(ThrowOnFailureOwner, "throwOnFailure",
-            new TypeNode.Fn(false, VoidTn, [AnyTn]), VoidTn, [new TypeNode.Fqn("System.Object")], Local(ResumeResultParameter))
+        BirCallStatic ThrowOnFailure() => LocalRuntimeStaticCalls.KotlinCall(ThrowOnFailureOwner, "throwOnFailure",
+            new TypeNode.Fn(false, VoidTn, [AnyTn]), VoidTn, [new TypeNode.Fqn("System.Object")], Local(_resumeResult))
                 with { Sig = new TypeNode[] { new TypeNode.Nullable(AnyTn) } };
 
-        BirSetField SetField(string name, IBirExpression value)
+        BirSetField SetField(BirLocalBinding binding, IBirExpression value) => SetField(_spills[binding], value);
+        BirSetField SetField(BirFieldDeclaration destination, IBirExpression value)
         {
-            var assignment = new BirSetField { OwnerType = _smTypeInst, Recv = new BirThis(), Name = name,
+            var assignment = new BirSetField { OwnerType = _smTypeInst, Recv = new BirThis(), Name = destination.Name,
                 Value = OptionalField<IBirExpression>.Of(value) };
-            if (IsExactOuterStorage(name)) assignment.Outer = true;
-            return LocalFieldDefinitions.Select(assignment, _fields[name]);
+            if (destination.Outer.OrDefault()) assignment.Outer = true;
+            return LocalFieldDefinitions.Select(assignment, destination);
         }
 
-        BirFieldGet FieldOf(string name, TypeNode type)
+        BirFieldGet FieldOf(BirLocalBinding binding) => FieldOf(_spills[binding]);
+        BirFieldGet FieldOf(BirFieldDeclaration storage, TypeNode type = null)
         {
-            var field = new BirFieldGet { OwnerType = _smTypeInst, Recv = new BirThis(), Name = name, Ret = type };
-            if (IsExactOuterStorage(name)) field.Outer = true;
-            return LocalFieldDefinitions.Select(field, _fields[name]);
+            var field = new BirFieldGet { OwnerType = _smTypeInst, Recv = new BirThis(), Name = storage.Name,
+                Ret = type ?? storage.Type.Value };
+            if (storage.Outer.OrDefault()) field.Outer = true;
+            return LocalFieldDefinitions.Select(field, storage);
         }
 
         BirCallInstance CoroutineContextValue(bool smPath)
         {
             var target = _refs.CompilerRuntimeInstanceSlot(smPath ? ContinuationImplFqn : ContinuationFqn,
                 "context", 0, getter: true, ownerArity: smPath ? 0 : 1);
-            var call = target.Call(smPath ? new BirThis() : Local(CompletionParameter), [], [],
+            var call = target.Call(smPath ? new BirThis() : Local(_coldCompletion), [], [],
                 _refs.CompilerRuntimeDeclaration(CoroutineContextFqn));
             KotlinPropertyAccessors.PreserveCallIdentity(call, target.Member, call.Prop.Value);
             call.Prop = default;
@@ -66,16 +71,18 @@ static partial class SuspendColdLowering
         // identity of all its surrounding source statements/callables.
         BirGraphValue ReplaceCoroutineContextDirect(BirGraphValue node)
         {
-            if (node is IBirExecutablePayload) return node;
+            if (node == null || node is IBirExecutablePayload) return node;
             if (node is BirCallStatic call && IsCoroutineContextRead(call, _module.SelectedStdlibDeclaration))
                 return CoroutineContextValue(false);
+            if (VisitOuterCaptureInputs(node, slot => slot.Replace(ReplaceCoroutineContextDirect(slot.Value)))) return node;
             node.VisitChildSlots(slot => slot.Replace(ReplaceCoroutineContextDirect(slot.Value)));
             return node;
         }
 
         static BirGraphValue MaterializeUnitReturns(BirGraphValue node)
         {
-            if (node is IBirExecutablePayload || IsSourceOtherFrame(node)) return node;
+            if (node == null || node is IBirExecutablePayload) return node;
+            if (VisitOuterCaptureInputs(node, slot => slot.Replace(MaterializeUnitReturns(slot.Value)))) return node;
             node.VisitChildSlots(slot => slot.Replace(MaterializeUnitReturns(slot.Value)));
             if (node is BirReturn statement && !statement.Value.HasValue) statement.Value = UnitValue();
             else if (node is BirReturnExpression expression && !expression.Value.HasValue) expression.Value = UnitValue();

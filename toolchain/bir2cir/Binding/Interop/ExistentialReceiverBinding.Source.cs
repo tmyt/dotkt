@@ -58,16 +58,16 @@ static partial class ExistentialReceiverBinding
         void VisitBody(OptionalField<BirParameter[]> parameters, OptionalField<IBirStatement[]> body, TypeNode result)
         {
             if (!parameters.HasValue || !body.HasValue) return;
-            var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+            var locals = new Dictionary<BirLocalBinding, TypeNode>();
             foreach (var parameter in parameters.Value)
-                if (parameter.Name.HasValue && parameter.Type.HasValue) locals[parameter.Name.Value] = parameter.Type.Value;
+                if (parameter.Binding.HasValue && parameter.Type.HasValue) locals[parameter.Binding.Value] = parameter.Type.Value;
             Statements(body.Value, locals, result);
         }
-        void Statements(IBirStatement[] body, Dictionary<string, TypeNode> locals, TypeNode result = null)
+        void Statements(IBirStatement[] body, Dictionary<BirLocalBinding, TypeNode> locals, TypeNode result = null)
         {
             for (var at = 0; at < body.Length; at++) body[at] = (IBirStatement)Visit((BirGraphValue)body[at], locals, result);
         }
-        BirGraphValue Visit(BirGraphValue node, Dictionary<string, TypeNode> locals, TypeNode expected = null)
+        BirGraphValue Visit(BirGraphValue node, Dictionary<BirLocalBinding, TypeNode> locals, TypeNode expected = null)
         {
             if (node is IBirExecutablePayload) return node;
             void Expression(OptionalField<IBirExpression> value, Action<OptionalField<IBirExpression>> write, TypeNode wanted = null)
@@ -81,7 +81,7 @@ static partial class ExistentialReceiverBinding
                     return node;
                 case BirVariable variable:
                     Expression(variable.Init, replacement => variable.Init = replacement, variable.Type.OrDefault());
-                    if (variable.Name.HasValue && variable.Type.HasValue) locals[variable.Name.Value] = variable.Type.Value;
+                    if (variable.Binding.HasValue && variable.Type.HasValue) locals[variable.Binding.Value] = variable.Type.Value;
                     return node;
                 case BirValueBlock block:
                     if (block.Stmts.HasValue) Statements(block.Stmts.Value, locals);
@@ -107,7 +107,7 @@ static partial class ExistentialReceiverBinding
         }
     }
 
-    static BirGraphValue BindSourceCall(BirGraphValue node, IReadOnlyDictionary<string, TypeNode> locals,
+    static BirGraphValue BindSourceCall(BirGraphValue node, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals,
         Index index, ReferenceMetadataIndex refs, TypeNode expected)
     {
         // Only the source carrier pass has the override edges needed to replace
@@ -225,10 +225,10 @@ static partial class ExistentialReceiverBinding
         }
     }
 
-    static TypeNode SourceReceiverType(BirGraphValue receiver, IReadOnlyDictionary<string, TypeNode> locals, Index index)
+    static TypeNode SourceReceiverType(BirGraphValue receiver, IReadOnlyDictionary<BirLocalBinding, TypeNode> locals, Index index)
     {
         if (receiver is BirCast cast) return cast.Type.OrDefault();
-        if (receiver is BirLocal { Name.HasValue: true } local && locals.TryGetValue(local.Name.Value, out var type)) return type;
+        if (receiver is BirLocal { Binding.HasValue: true } local && locals.TryGetValue(local.Binding.Value, out var type)) return type;
         if (receiver is BirFieldGet { LocalFieldDefinition: { } selected } field
             && field.OwnerType.OrDefault() is TypeNode.Fqn owner && index.Fields.TryGetValue(selected, out var declaration))
             return SupertypeGraph.SubstOwnerTvs(declaration, owner.Args ?? Array.Empty<TypeNode>());

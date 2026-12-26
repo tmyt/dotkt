@@ -56,7 +56,7 @@ static partial class ContinuationErasure
         BirThis value => value.Outer.OrDefault(), BirVariable value => value.Outer.OrDefault(),
         BirFieldDeclaration value => value.Outer.OrDefault(), BirParameter value => value.Outer.OrDefault(),
         BirLambdaParameter value => value.Outer.OrDefault(), BirCaptureDescriptor value => value.Outer.OrDefault(),
-        BirInlineCapture value => value.Outer.OrDefault(), _ => false,
+        _ => false,
     };
 
     internal static void ConsumeExactOuterSource(BirFileDeclaration root)
@@ -76,7 +76,6 @@ static partial class ContinuationErasure
                 case BirParameter value: value.Outer = default; break;
                 case BirLambdaParameter value: value.Outer = default; break;
                 case BirCaptureDescriptor value: value.Outer = default; break;
-                case BirInlineCapture value: value.Outer = default; break;
             }
             node.VisitOwnChildSlots((_, role, slot) => { if (!NullableRepresentationViews.Frozen(role)) Walk(slot.Value); });
         }

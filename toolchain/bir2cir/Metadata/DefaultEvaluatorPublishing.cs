@@ -152,8 +152,9 @@ static class DefaultEvaluatorPublishing
                         // Preserve the selected enclosing slot's exact lexical application.
                         // It is a value argument, but must not be projected to the star carrier.
                         var outer = selected?.Outer ?? default;
-                        inputs.Add((new BirParameter { Name = name, Type = type, Outer = outer }, (IBirExpression)node));
-                        reads.Add(key, local = new BirLocal { Name = name, Sty = type, Outer = outer });
+                        var input = new BirParameter { Name = name, Type = type, Outer = outer };
+                        inputs.Add((input, (IBirExpression)node));
+                        reads.Add(key, local = new BirLocal { Binding = input.Binding, Sty = type, Outer = outer });
                     }
                     return local.DeepClone();
                 }
@@ -181,7 +182,7 @@ static class DefaultEvaluatorPublishing
                     var entry = inner ? new BirParameter { Name = slot.Name, Type = ReframeType(slot.Type.Value), Outer = slot.Outer } : slot;
                     entryParameters.Add(entry);
                     entryArguments.Add(token);
-                    forwardingArguments?.Add(new BirLocal { Name = entry.Name, Sty = entry.Type, Outer = entry.Outer });
+                    forwardingArguments?.Add(new BirLocal { Binding = entry.Binding, Sty = entry.Type, Outer = entry.Outer });
                 }
                 if (inner)
                 {

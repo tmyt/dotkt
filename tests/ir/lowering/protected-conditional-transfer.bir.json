@@ -7,7 +7,7 @@
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "for", "var": "index", "label": "outer",
+          "binding": 0, "k": "for", "var": "index", "label": "outer",
           "from": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 0 },
           "to": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 },
           "cmp": "<=", "step": 1,
@@ -29,7 +29,7 @@
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "for", "var": "index", "label": "outer",
+          "binding": 1, "k": "for", "var": "index", "label": "outer",
           "from": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 0 },
           "to": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 1 },
           "cmp": "<=", "step": 1,

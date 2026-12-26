@@ -32,10 +32,10 @@ static partial class ForeignStarProjectionBinding
             using var metadata = new PEReader(File.OpenRead(method.Module.FullyQualifiedName));
             var key = RawSignatureTypeProvider<object>.MethodKey(metadata.GetMetadataReader(),
                 (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
-            var propertyReceiver = new BirLocal { Name = "list", Sty = projectedList };
+            var propertyReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = projectedList };
             var property = new BirConstrainedCall { Target = BirConstrainedTarget.Native(projectedList, key), Method = "Item", Prop = access, Ret = access == "get" ? AnyN : new TypeNode.Fqn("kotlin.Unit"),
                 Recv = propertyReceiver, Sig = signature, Args = signature.Select((type, index) =>
-                    (IBirExpression)new BirLocal { Name = "argument" + index, Sty = type }).ToArray() };
+                    (IBirExpression)new BirLocal { Binding = new BirLocalBinding(), Sty = type }).ToArray() };
             projectedAccessors.Add((SourceStatement(property), RuntimeMethodDefinitions.SelectExternal(method, refs).MemberRef.Value));
             Need(refs.TryBindSelectedForeignStarMethod(projectedList, "projectedItem", access, 0, signature,
                     out _, out _, out _, out var boundAccessor, nativeKey: key)
@@ -50,7 +50,7 @@ static partial class ForeignStarProjectionBinding
             var mappedOwner = ClrMemberResolution.CoreOwner(refs, "System.Collections.Generic.ICollection`1", [String]);
             var projectedReceiver = mappedOwner with { Args = [new TypeNode.Star()] };
             var property = new BirPropertyGet { Type = mappedOwner, Name = "Count", Ret = Int, Static = false,
-                Recv = new BirLocal { Name = "mappingReceiver", Sty = projectedReceiver } };
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = projectedReceiver } };
             ClrMemberResolution.SelectProjectedStorage(refs, property);
             var countAccessor = refs.ResolveSelectedType(mappedOwner).GetProperty("Count")!.GetMethod!;
             var expected = RuntimeMethodDefinitions.SelectExternal(countAccessor, refs).MemberRef.Value;
@@ -86,7 +86,7 @@ static partial class ForeignStarProjectionBinding
                 openType, interfaceOwner.Args);
             var expected = RuntimeMethodDefinitions.SelectExternal(exactReference, refs).MemberRef.Value;
             var call = new BirNativeInstance { Type = listProjection, Method = enumerator.Name,
-                Recv = new BirLocal { Name = "projected", Sty = listProjection }, Args = Array.Empty<IBirExpression>(),
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = listProjection }, Args = Array.Empty<IBirExpression>(),
                 Sig = Array.Empty<TypeNode>(), Ret = AnyN };
             foreach (var selectedCall in new[] { call with { NativeMethodKey = key },
                 call with { MemberRef = BirMemberReference.FromPhysical(exactReference) } })
@@ -104,7 +104,8 @@ static partial class ForeignStarProjectionBinding
             Need(SelectForeignMember(projectedList, "element", "get", 0, new[] { Int }, trusted,
                     declarationId: propertyId) is ForeignMethod { Method.Name: "get_Item" },
                 "a star-projected call did not use its selected Kotlin declaration ID");
-        var delegateValue = new BirLocal { Name = "foreignDelegate" };
+        var delegateParameter = new BirParameter { Name = "foreignDelegate", Type = AnyN };
+        var delegateValue = new BirLocal { Binding = delegateParameter.Binding };
         var adapter = SourceDelegateAdapter(delegateValue,
             new TypeNode.Fn(false, String, new TypeNode[] { new TypeNode.Tv("method", 0) }), ingredients);
         var receiver = new BirCallStatic {
@@ -151,7 +152,8 @@ static partial class ForeignStarProjectionBinding
         Need(statement.Expr.Value is BirValueBlock block && block.Stmts.Value[0] is BirVariable actualReceiver
             && ReferenceEquals(actualReceiver.Init.Value, receiver)
             && block.Result.Value is BirConditional { Else.Value: BirCallStatic fallback }
-            && ReferenceEquals(fallback, count) && fallback.Args.Value[0] is BirLocal,
+            && ReferenceEquals(fallback, count) && fallback.Args.Value[0] is BirLocal receiverRead
+            && receiverRead.Binding == actualReceiver.Binding,
             "late count did not move its actual receiver once or retain the original helper as its fallback");
         foreach (var (projected, expected) in projectedAccessors)
         {
@@ -167,7 +169,7 @@ static partial class ForeignStarProjectionBinding
         MemberRefNode StaticHelper(string owner, string name) => RuntimeMethodDefinitions.SelectExternal(
             refs.PlatformDefinition(owner).GetMethods(BindingFlags.Public | BindingFlags.Static).Single(
                 method => method.Name == name && method.IsGenericMethodDefinition && method.GetParameters().Length == 1), refs).MemberRef.Value;
-        var helperReceiver = new BirLocal { Name = "sequence" };
+        var helperReceiver = new BirLocal { Binding = new BirLocalBinding() };
         var declarationSignature = new TypeNode[] { new TypeNode.Fqn("System.Collections.Generic.IEnumerable",
             new TypeNode[] { new TypeNode.Tv("method", 0) }) };
         var selected = StaticHelper("System.Linq.Enumerable", "Count");
@@ -200,7 +202,7 @@ static partial class ForeignStarProjectionBinding
         // delegate ingredients. Admission must see attachment before projection.
         var holder = SourceStatement(adapter);
         var owner = new BirFunctionDeclaration { Name = "adapt", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
-            Params = new[] { new BirParameter { Name = "foreignDelegate", Type = AnyN } },
+            Params = new[] { delegateParameter },
             Body = new IBirStatement[] { holder } };
         var adapterFile = new BirFileDeclaration { Methods = new[] { owner }, Types = Array.Empty<IBirTypeDeclaration>() };
         IReadOnlyList<BirClassDefinition> admitted = null;
@@ -300,7 +302,7 @@ static partial class ForeignStarProjectionBinding
                 Method = "Visit",
                 TypeArgs = new TypeNode[] { String }, ProjectedHelperReceiver = 0, Ret = Int,
                 Sig = new TypeNode[] { new TypeNode.Tv("method", 0), argument },
-                Args = new IBirExpression[] { new BirLocal { Name = "receiver" }, new BirLocal { Name = "payload" } },
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() }, new BirLocal { Binding = new BirLocalBinding() } },
             };
             var declarations = refs.ResolveRefTypeIn(helpers, helpers).GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Where(method => method.Name == "Visit").ToDictionary(method => method.GetParameters()[1].ParameterType.Assembly.GetName().Name);
@@ -340,7 +342,7 @@ static partial class ForeignStarProjectionBinding
                 var applied = ClrMemberReferences.MemberRefOf(refs, null, viewMethod, MemberRefNode.Kinds.Method,
                     viewDefinition, [argument]);
                 var projected = (BirGraphValue)RewriteSourceCall(new BirNativeInstance {
-                    Type = dualOwner, Method = viewMethod.Name, Recv = new BirLocal { Name = "dual", Sty = dualOwner },
+                    Type = dualOwner, Method = viewMethod.Name, Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = dualOwner },
                     Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                     MemberRef = BirMemberReference.FromPhysical(applied), Ret = AnyN,
                 }, refs, new HashSet<BirClosureDefinition>());
@@ -353,7 +355,7 @@ static partial class ForeignStarProjectionBinding
             var selectedSlot = ClrMemberReferences.MemberRefOf(refs, null, viewDefinition.GetMethod("ReadSlot"),
                 MemberRefNode.Kinds.Method, viewDefinition, [callerVariable]);
             var projectedSlot = RewriteSourceCall(new BirNativeInstance {
-                Type = dualOwner, Method = "ReadSlot", Recv = new BirLocal { Name = "dual", Sty = dualOwner },
+                Type = dualOwner, Method = "ReadSlot", Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = dualOwner },
                 Args = Array.Empty<IBirExpression>(), Sig = Array.Empty<TypeNode>(),
                 MemberRef = BirMemberReference.FromPhysical(selectedSlot), Ret = AnyN,
             }, refs, new HashSet<BirClosureDefinition>());
@@ -363,7 +365,7 @@ static partial class ForeignStarProjectionBinding
             var fieldType = refs.ResolveSelectedType(fieldOwner);
             var field = fieldType.GetField("Value", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!;
             var fieldRef = BirMemberReference.FromPhysical(ClrMemberReferences.FieldRefOf(refs, null, field, fieldType, fieldOwner.Args));
-            var target = new BirLocal { Name = "scopedProjectedReceiver", Sty = receiverOwner };
+            var target = new BirLocal { Binding = new BirLocalBinding(), Sty = receiverOwner };
             foreach (var operation in new BirGraphValue[] {
                 new BirPropertyGet { Type = receiverOwner, Name = "Value", Member = "field", MemberRef = fieldRef, Recv = target, Ret = Int },
                 new BirPropertySet { Type = receiverOwner, Name = "Value", Member = "field", MemberRef = fieldRef, Recv = target,

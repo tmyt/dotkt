@@ -37,9 +37,9 @@ static partial class MapVarianceRealign
     {
         foreach (var method in methods)
         {
-            var env = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+            var env = new Dictionary<BirLocalBinding, TypeNode>();
             foreach (var parameter in method.Params.OrEmpty())
-                if (parameter.Name.HasValue && parameter.Type.HasValue) env[parameter.Name.Value] = parameter.Type.Value;
+                if (parameter.Binding.HasValue && parameter.Type.HasValue) env[parameter.Binding.Value] = parameter.Type.Value;
             // A receiver's method type-variable index selects its precise
             // invariant-collection bound, undoing use-site variance approximation.
             var constraints = new Dictionary<int, TypeNode>();
@@ -47,23 +47,23 @@ static partial class MapVarianceRealign
             for (var index = 0; index < parameters.Length; index++)
                 foreach (var constraint in parameters[index].Constraints.OrEmpty())
                     if (InvariantGenericArgs(constraint, refs) != null) { constraints[index] = constraint; break; }
-            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            var aliases = new Dictionary<BirLocalBinding, BirLocalBinding>();
             // Whole-body precollection is intentional. This pass does not use
             // sequential lexical inference, including in nested body regions.
             foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement, node => {
-                if (node is not BirVariable { Name.HasValue: true } variable) return;
-                if (variable.Type.HasValue) env.TryAdd(variable.Name.Value, variable.Type.Value);
-                if (variable.Init.OrDefault() is BirLocal { Name.HasValue: true } local)
-                    aliases.TryAdd(variable.Name.Value, local.Name.Value);
+                if (node is not BirVariable { Binding.HasValue: true } variable) return;
+                if (variable.Type.HasValue) env.TryAdd(variable.Binding.Value, variable.Type.Value);
+                if (variable.Init.OrDefault() is BirLocal { Binding.HasValue: true } local)
+                    aliases.TryAdd(variable.Binding.Value, local.Binding.Value);
             });
             foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement, node => {
-                if (node is BirVariable { Name.HasValue: true, Type.HasValue: true } variable
-                    && aliases.ContainsKey(variable.Name.Value))
+                if (node is BirVariable { Binding.HasValue: true, Type.HasValue: true } variable
+                    && aliases.ContainsKey(variable.Binding.Value))
                 {
-                    var root = ResolveAliasRoot(variable.Name.Value, aliases);
+                    var root = ResolveAliasRoot(variable.Binding.Value, aliases);
                     if (env.TryGetValue(root, out var source)
                         && RealignedType(variable.Type.Value, source, constraints, refs) is { } aligned && aligned != variable.Type.Value)
-                    { variable.Type = aligned; env[variable.Name.Value] = aligned; }
+                    { variable.Type = aligned; env[variable.Binding.Value] = aligned; }
                 }
             });
             foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement, node => {
@@ -77,8 +77,8 @@ static partial class MapVarianceRealign
                         // Inlined member calls can still name the approximated
                         // owner. Restore its arguments from the alias-root bound.
                         if (call.OwnerType.OrDefault() is { } owner && InvariantGenericArgs(owner, refs) is { } arguments
-                            && arguments.Any(IsObjectish) && call.Recv.OrDefault() is BirLocal { Name.HasValue: true } local
-                            && env.TryGetValue(ResolveAliasRoot(local.Name.Value, aliases), out var source)
+                            && arguments.Any(IsObjectish) && call.Recv.OrDefault() is BirLocal { Binding.HasValue: true } local
+                            && env.TryGetValue(ResolveAliasRoot(local.Binding.Value, aliases), out var source)
                             && source is TypeNode.Tv variable && constraints.TryGetValue(variable.I, out var bound)
                             && InvariantGenericArgs(bound, refs) is { } boundArguments && boundArguments.Length == arguments.Length)
                         {
@@ -101,7 +101,7 @@ static partial class MapVarianceRealign
     }
 
     static void Realign(TypeNode[] arguments, string identity, IBirExpression[] values,
-        Dictionary<string, TypeNode> env, IReadOnlyDictionary<string, TypeNode[]> declarations,
+        Dictionary<BirLocalBinding, TypeNode> env, IReadOnlyDictionary<string, TypeNode[]> declarations,
         IReadOnlyDictionary<string, NullableRepresentationFrame> typeFrames, ReferenceMetadataIndex refs = null)
     {
         if (arguments == null || arguments.Length == 0 || identity == null || values == null
@@ -125,7 +125,7 @@ static partial class MapVarianceRealign
 
     // A local uses its declaration; otherwise only the node's own Type/Ret
     // fields supply this policy's evidence, not general Surface/Sty inference.
-    static TypeNode ActualArgType(IBirExpression value, Dictionary<string, TypeNode> env)
-        => value is BirLocal { Name.HasValue: true } local && env.TryGetValue(local.Name.Value, out var declared)
+    static TypeNode ActualArgType(IBirExpression value, Dictionary<BirLocalBinding, TypeNode> env)
+        => value is BirLocal { Binding.HasValue: true } local && env.TryGetValue(local.Binding.Value, out var declared)
             ? declared : (value as BirGraphValue)?.OwnTypeOrReturnStamp;
 }

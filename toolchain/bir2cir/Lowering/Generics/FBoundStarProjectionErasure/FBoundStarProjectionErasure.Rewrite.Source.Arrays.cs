@@ -109,12 +109,12 @@ static partial class FBoundStarProjectionErasure
         {
             SetSourceArrayElement(node, writablePhysical);
             if (node is BirNewArray or BirNewArraySized) state.ArrayProjection(node, writableSemantic);
-            if (node is BirForArray loop && loop.Var.HasValue && loop.Body.HasValue)
+            if (node is BirForArray loop && loop.Binding.HasValue && loop.Body.HasValue)
             {
                 void Mark(BirGraphValue value)
                 {
                     if (value is IBirExecutablePayload) return;
-                    if (value is BirLocal local && local.Name.OrDefault() == loop.Var.Value)
+                    if (value is BirLocal local && local.Binding.OrDefault() == loop.Binding.Value)
                     { local.Sty = BirGraphValue.CopyType(writablePhysical); state.ProjectionFact(local, writableSemantic); }
                     value.VisitChildren(Mark);
                 }

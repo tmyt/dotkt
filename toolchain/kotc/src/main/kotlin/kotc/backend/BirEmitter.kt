@@ -619,7 +619,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// While splicing an inline fun / inlined-lambda body: the SPLICED target's own `return`s must NOT emit as raw
 	// method returns (the splice is a valueBlock INSIDE the caller). Maps the return target -> (result local or
 	// null-for-unit, end label id); stmt(IrReturn) rewrites to `res = v; goto end`. See spliceBodyWithReturns.
-	internal val inlineReturnSubst = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, Pair<BirLocalBinding?, Int>>()
+	internal val inlineReturnSubst = HashMap<org.jetbrains.kotlin.ir.symbols.IrReturnTargetSymbol, Pair<BirLocalSlot?, Int>>()
 	// #6 non-null RETURN POSTCONDITIONS: while emitting a public/protected fn whose non-null reference return is
 	// contract-checked, its return-target symbol -> the plain NPE message text. stmt(IrReturn) wraps a genuine (non-spliced)
 	// return VALUE targeting a registered symbol in a bind-check-throw valueBlock. A nested lambda's return targets its
@@ -646,24 +646,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal var inlCounter = 0
 	internal var scopeCounter = 0
 
-	/**
-	 * The allocator for the `__recv` family — a LIFTED LAMBDA's receiver parameter, minted by both the lift
-	 * ([kotc.backend.bindLambdaReceiver]) and the inline splice carrier. It takes the FRAME rather than a bare prefix, so
-	 * neither caller can mint a name without declaring the scope it must be fresh in.
-	 *
-	 * The scope argument is the point. A minted name lands in a FLAT per-frame namespace that ilemit indexes BY NAME,
-	 * and the frame also holds names the USER chose — `{ __recv0 -> this + __recv0 }` is perfectly legal Kotlin. A
-	 * counter alone only keeps minted names distinct from each OTHER: the lifted method got two parameters called
-	 * `__recv0`, the later declaration overwrote the earlier in ilemit's by-name index, and BOTH reads loaded the
-	 * regular argument (a silently wrong value, no diagnostic).
-	 *
-	 * SCOPE OF THE GUARANTEE, precisely: this makes the `__recv` family fresh against its own frame. It is NOT yet a
-	 * universal frame allocator — the other compiler-minted families (`__nv`, `__nn`, `__subj`, `__inlRet`, `__sbp`/
-	 * `__sbl`, `__tailrec_<label>_<n>`) are still minted from a counter alone, so a user identifier spelled exactly
-	 * like one of them can still alias it. That family is tracked as a known limitation, not fixed here. Names in the
-	 * `dotkt$…` namespace are exempt by construction: the frontend rejects `$` in an identifier, backticks included
-	 * ("name contains illegal characters"), so no source can spell one.
-	 */
+	/** Give a generated receiver a clear metadata name. Binding identity does not depend on this name. */
 	internal fun freshFrameName(prefix: String, scope: IrElement?): String {
 		val taken = frameNames(scope)
 		while (true) {
@@ -672,16 +655,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		}
 	}
 
-	/** Every value name VISIBLE inside `scope`: declared there (its own parameters, nested variables/parameters) AND
-	 *  every name it merely READS or WRITES — i.e. its CAPTURES, which are declared in an enclosing frame but land in
-	 *  the SAME emitted frame as the minted name (a closure field, a leading lift parameter, a spliced carrier
-	 *  binding). Collecting only declarations is not enough and was measured to be wrong: for
-	 *  `fun f(__recv0: Int) = runWith { this * 100 + __recv0 }` the lambda declares nothing, so the allocator handed
-	 *  back `__recv0`, and the captured read then resolved to the receiver (201 came out as 202).
-	 *
-	 *  Deliberately over-approximate — a nested lambda's own parameters end up in their own lifted frame, and a read
-	 *  of an unrelated outer local costs at most one skipped index. Over-approximating makes a minted name more
-	 *  conservative; under-approximating makes it silently wrong. */
+	/** Reserve user-facing names, including the names of captured values. */
 	private fun frameNames(scope: IrElement?): Set<String> {
 		if (scope == null) return emptySet()
 		val out = HashSet<String>()
@@ -810,7 +784,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			else freshFrameName("__self", fn)
 		}
 	private var localFrame = BirLocalFrame()
-	private var localSlotCounter = 0
 
 	internal inline fun <T> withLocalBindingFrame(emit: () -> T): T {
 		val enclosing = localFrame
@@ -818,13 +791,13 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		try { return emit() } finally { localFrame = enclosing }
 	}
 
-	internal fun declareLocal(declaration: IrVariable): BirLocalBinding =
-		localFrame.declare(declaration, BirLocalBinding("dotkt\$local${localSlotCounter++}"))
+	internal fun declareLocal(declaration: IrVariable): BirLocalSlot =
+		localFrame.declare(declaration, BirLocalSlot(declaration.name.asString()))
 
-	internal fun bindLocalParameter(parameter: IrValueParameter, slotName: String = parameter.name.asString()): BirLocalBinding =
-		localFrame.formal(parameter) { BirLocalBinding(slotName) }
+	internal fun bindLocalParameter(parameter: IrValueParameter, slotName: String = parameter.name.asString()): BirLocalSlot =
+		localFrame.formal(parameter) { BirLocalSlot(slotName) }
 
-	internal inline fun <T> withCallableBindings(fn: IrFunction, emit: (BirLocalBinding?) -> T): T =
+	internal inline fun <T> withCallableBindings(fn: IrFunction, emit: (BirLocalSlot?) -> T): T =
 		withLocalBindingFrame {
 			fn.parameters.filter { isValueParameter(it) }.forEach { bindLocalParameter(it) }
 			emit(extensionReceiverParam(fn)?.let { bindLocalParameter(it, extensionReceiverSlotName(fn)) })
@@ -832,12 +805,12 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 
 	internal fun bindSuspendParameters(parameters: List<IrValueParameter>) {
 		for (parameter in parameters)
-			localFrame.formal(parameter) { BirLocalBinding("dotkt\$arg${localSlotCounter++}") }
+			bindLocalParameter(parameter)
 	}
 
 	internal fun selectedLocalBinding(declaration: IrValueDeclaration) = localFrame.select(declaration)
 
-	internal fun localBinding(declaration: IrValueDeclaration): BirLocalBinding =
+	internal fun localBinding(declaration: IrValueDeclaration): BirLocalSlot =
 		checkNotNull(selectedLocalBinding(declaration)) { "Unbound value in BIR projection: ${declaration.name} (${declaration.parent})" }
 	// A Property row must identify its exact accessor declarations even when Kotlin overloads two properties by
 	// context/extension receiver. The token is file-local BIR identity only; it is neither a CLR name nor the general
@@ -880,7 +853,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal val functionCaptures = java.util.IdentityHashMap<IrSimpleFunction, List<IrValueDeclaration>>()
 	// The `buf` parameter of an active `stackBuffer { buf -> … }` block -> its stack allocation (ptr local + length
 	// local + element type), so `buf[i]`/`buf[i]=v`/`buf.size` rewrite to stack ops while the block is spliced.
-	internal class StackBufInfo(val pointer: BirLocalBinding, val length: BirLocalBinding, val elemT: TypeNode)
+	internal class StackBufInfo(val pointer: BirLocalSlot, val length: BirLocalSlot, val elemT: TypeNode)
 	internal val stackBufSubst = java.util.IdentityHashMap<IrValueDeclaration, StackBufInfo>()
 	// A jump already identifies its loop, even across an inline lambda.
 	internal val loopTargets = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.expressions.IrLoop, LoopTargets>()
@@ -1482,8 +1455,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 
 
 	// kotc emits ONLY the faithful op + faithful operand expression nodes — no cast-stripped static-TYPE HINTS
-	// (stripImplicit/stripCast); bir2cir (StaticType / StaticTypeResolver.cs) recovers each operand's static
-	// type STRUCTURALLY off the emitted node + a local/param type environment — the single uniform source for the
+	// (stripImplicit/stripCast); bir2cir recovers each operand's static type structurally from the emitted node
+	// and selected declaration's type — the single uniform source for the
 	// collection/float/toString/nullable Kotlin-semantic recognition (those helpers live in bir2cir).
 
 }

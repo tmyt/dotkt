@@ -12,7 +12,7 @@
       "name": "selected", "propertyName": "selected", "propertyAccessor": "get",
       "propertyAssociation": "owner-a-selected", "declarationId": "owner-a-selected-get", "static": true,
       "typeParams": [{ "name": "T" }],
-      "params": [{ "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "params": [{ "binding": 0, "name": "receiver", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
       "body": [{ "k": "return", "value": { "k": "const", "type": { "t": "fqn", "name": "void" }, "value": null } }],
       "attrs": []

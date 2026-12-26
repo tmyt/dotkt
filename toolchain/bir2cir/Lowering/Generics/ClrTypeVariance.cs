@@ -215,7 +215,7 @@ static class ClrTypeVariance
               {"name":"TransitiveConflict","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
                "interfaces":[{"t":"fqn","name":"InheritedConflict","args":[{"t":"tv","scope":"type","i":0}]}]},
               {"name":"InputConflict","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
-               "methods":[{"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
+               "methods":[{"params":[{"binding":0,"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"NestedConflict","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
                "methods":[{"ret":{"t":"fqn","name":"InputConflict","args":[{"t":"tv","scope":"type","i":0}]}}]},
               {"name":"SafeOutput","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
@@ -231,15 +231,15 @@ static class ClrTypeVariance
               {"name":"CapturedOutput","kind":"interface","capturedTypeParams":[{"name":"Outer","variance":"out"}],
                "typeParams":[{"name":"T","variance":"out"}],"methods":[{"ret":{"t":"tv","scope":"type","i":1}}]},
               {"name":"StaticInput","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
-               "methods":[{"static":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
+               "methods":[{"static":true,"params":[{"binding":1,"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"StaticVirtualInput","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
-               "methods":[{"static":true,"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
+               "methods":[{"static":true,"virtual":true,"params":[{"binding":2,"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"StaticAbstractInput","kind":"interface","typeParams":[{"name":"T","variance":"out"}],
-               "methods":[{"static":true,"abstract":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
+               "methods":[{"static":true,"abstract":true,"params":[{"binding":3,"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"DelegateInput","kind":"delegate","typeParams":[{"name":"T","variance":"in"}],
-               "methods":[{"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]},
+               "methods":[{"virtual":true,"params":[{"binding":4,"type":{"t":"tv","scope":"type","i":0}}]}]},
               {"name":"DelegateConflict","kind":"delegate","typeParams":[{"name":"T","variance":"out"}],
-               "methods":[{"virtual":true,"params":[{"type":{"t":"tv","scope":"type","i":0}}]}]}
+               "methods":[{"virtual":true,"params":[{"binding":5,"type":{"t":"tv","scope":"type","i":0}}]}]}
             ]}
             """;
         foreach (var reverse in new[] { false, true })
@@ -284,7 +284,7 @@ static class ClrTypeVariance
                     });
                 if (broken && index == 11) methods.Add(new JsonObject
                 {
-                    ["params"] = new JsonArray(new JsonObject { ["type"] = TypeJson.Write(new TypeNode.Tv("type", 0)) }),
+                    ["params"] = new JsonArray(new JsonObject { ["binding"] = 0, ["type"] = TypeJson.Write(new TypeNode.Tv("type", 0)) }),
                 });
                 types.Add(new JsonObject
                 {

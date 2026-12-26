@@ -52,12 +52,12 @@ static partial class TypeOwnershipLowering
             GenericArity = 2, ReturnType = Inner(), ParameterTypes = new TypeNode[] {
                 TypeNode.ArrayFromWire(Inner(), 2, [], [0, 0]) } };
         var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(Inner()), Method = "Run", MemberRef = descriptor,
-            TypeArgs = new[] { T("FirstMethodArgument"), T("SecondMethodArgument") }, Args = new IBirExpression[] { new BirLocal { Name = "argument" } },
-            Recv = new BirLocal { Name = "argument" }, Ret = Inner() };
+            TypeArgs = new[] { T("FirstMethodArgument"), T("SecondMethodArgument") }, Args = new IBirExpression[] { new BirLocal { Binding = parameter.Binding } },
+            Recv = new BirLocal { Binding = parameter.Binding }, Ret = Inner() };
         var lambdaParameter = new BirLambdaParameter { Name = "lambdaArgument", Type = Inner() };
-        var capture = new BirCaptureDescriptor { Name = "argument", Type = Inner() };
+        var capture = new BirCaptureDescriptor { Name = "argument", Binding = new BirLocalBinding(), Type = Inner() };
         var lambda = new BirNewSuspendLambda { Arity = 1, Params = new[] { lambdaParameter }, Captures = new[] { capture },
-            CapValues = new IBirExpression[] { new BirLocal { Name = "argument" } }, SuspendRet = T("kotlin.Unit"),
+            CapValues = new IBirExpression[] { new BirLocal { Binding = parameter.Binding } }, SuspendRet = T("kotlin.Unit"),
             FuncType = new TypeNode.Fn(true, T("kotlin.Unit"), new TypeNode[] { Inner() }), Body = Array.Empty<IBirStatement>() };
         var method = new BirFunctionDeclaration { Name = "owner", DeclarationId = "selected-owner", Params = new[] { parameter }, Ret = Inner(),
             Overrides = new[] { new BirOverride { Owner = overrideOwner, Member = "Run", Kind = "method", Arity = 2 } },

@@ -5,12 +5,12 @@
     {
       "name": "permuted", "declarationId": "opaque-map-permuted", "static": true,
       "typeParams": [{"name":"K"}, {"name":"V"}],
-      "params": [{"name": "value", "type": {"t": "fqn", "name": "kotlin.Any"}}],
+      "params": [{"binding": 0, "name": "value", "type": {"t": "fqn", "name": "kotlin.Any"}}],
       "ret": {"t": "fqn", "name": "kotlin.collections.Map", "args": [
         {"t": "tv", "scope": "method", "i": 1}, {"t": "tv", "scope": "method", "i": 0}
       ]},
       "body": [{"k": "return", "value": {
-        "k": "cast", "e": {"k": "local", "name": "value"},
+        "k": "cast", "e": {"k": "local", "binding": 0},
         "type": {"t": "fqn", "name": "kotlin.collections.Map", "args": [
           {"t": "tv", "scope": "method", "i": 1}, {"t": "tv", "scope": "method", "i": 0}
         ]}
@@ -18,12 +18,12 @@
     },
     {
       "name": "concrete", "declarationId": "opaque-map-concrete", "static": true,
-      "params": [{"name": "value", "type": {"t": "fqn", "name": "kotlin.Any"}}],
+      "params": [{"binding": 1, "name": "value", "type": {"t": "fqn", "name": "kotlin.Any"}}],
       "ret": {"t": "fqn", "name": "kotlin.collections.Map", "args": [
         {"t": "fqn", "name": "kotlin.String"}, {"t": "fqn", "name": "kotlin.Int"}
       ]},
       "body": [{"k": "return", "value": {
-        "k": "cast", "e": {"k": "local", "name": "value"},
+        "k": "cast", "e": {"k": "local", "binding": 1},
         "type": {"t": "fqn", "name": "kotlin.collections.Map", "args": [
           {"t": "fqn", "name": "kotlin.String"}, {"t": "fqn", "name": "kotlin.Int"}
         ]}

@@ -6,7 +6,7 @@
       "name": "ReferenceIdentityBase", "kind": "class", "base": null,
       "interfaces": [], "fields": [], "methods": [], "properties": [], "attrs": [],
       "ctors": [{
-        "params": [{"name":"same","type":{"t":"fqn","name":"kotlin.Boolean"}}],
+        "params": [{"binding":0,"name":"same","type":{"t":"fqn","name":"kotlin.Boolean"}}],
         "baseArgs": null, "thisArgs": null, "delegationSig": [],
         "vis": "public", "body": [], "attrs": [], "declarationId": "reference-identity-base-ctor"
       }]
@@ -17,11 +17,11 @@
       "interfaces": [], "fields": [], "methods": [], "properties": [], "attrs": [],
       "ctors": [{
         "params": [
-          {"name":"a","type":{"t":"fqn","name":"kotlin.Any"}},
-          {"name":"b","type":{"t":"fqn","name":"kotlin.Any"}}
+          {"binding":1,"name":"a","type":{"t":"fqn","name":"kotlin.Any"}},
+          {"binding":2,"name":"b","type":{"t":"fqn","name":"kotlin.Any"}}
         ],
         "baseArgs": [{
-          "k":"irOperation", "op":"EQEQEQ", "args":[{"k":"local","name":"a"},{"k":"local","name":"b"}]
+          "k":"irOperation", "op":"EQEQEQ", "args":[{"k":"local","binding":1},{"k":"local","binding":2}]
         }],
         "thisArgs": null, "delegationSig": [{"t":"fqn","name":"kotlin.Boolean"}],
         "delegationDeclarationId": "reference-identity-base-ctor",

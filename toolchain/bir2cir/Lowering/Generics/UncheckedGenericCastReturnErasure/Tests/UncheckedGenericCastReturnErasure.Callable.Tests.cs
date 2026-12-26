@@ -13,16 +13,21 @@ static partial class UncheckedGenericCastReturnErasure
         var variable = new TypeNode.Tv("method", 0);
         static void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Typed callable erasure: " + message); }
-        BirFunctionDeclaration Target(string name, TypeNode result) => new() { Name = name, DeclarationId = name,
-            Generated = true, Static = true, SemanticOwner = "Owner", Ret = result,
-            Params = new[] { new BirParameter { Name = "value", Type = nullable } },
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = nullable } } } };
+        BirFunctionDeclaration Target(string name, TypeNode result)
+        {
+            var parameter = new BirParameter { Name = "value", Type = nullable };
+            return new BirFunctionDeclaration { Name = name, DeclarationId = name,
+                Generated = true, Static = true, SemanticOwner = "Owner", Ret = result,
+                Params = new[] { parameter },
+                Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = parameter.Binding, Sty = nullable } } } };
+        }
         BirVariable Bind(string name, TypeNode result, string method, TypeNode[] signature = null) => new() { Name = name,
             Init = new BirNewDelegate { Method = method, DeclarationId = method, CalleeOwner = new TypeNode.Fqn("Owner"),
                 FuncType = new TypeNode.Fn(false, result, new TypeNode[] { erased }),
                 Sig = signature == null ? default : OptionalField<TypeNode[]>.Of(signature) } };
         var target = Target("lifted", nullable);
         var originalParameter = target.Params.Value[0];
+        var logicalBinding = originalParameter.Binding.Value;
         var referenceTarget = Target("reference", text);
         var direct = Target("direct", nullable);
         var invoke = Target("invoke", nullable); invoke.Static = false; invoke.SemanticOwner = default;
@@ -37,10 +42,11 @@ static partial class UncheckedGenericCastReturnErasure
         var pending = CaptureSource(new[] { root });
         Require(pending.AlignDelegateTargets([root], type => type.Name == "kotlin.Int").Contains(0), "alignment did not report moved declarations");
         Require(ReferenceEquals(root.Methods.Value[0], target) && ReferenceEquals(target.Params.Value[0], originalParameter)
-            && target.Ret.Value == erased && originalParameter.Type.Value == erased && originalParameter.Name.Value != "value"
-            && target.Body.Value[0] is BirVariable { Name.Value: "value", Init.Value: BirCast {
+            && target.Ret.Value == erased && originalParameter.Type.Value == erased && originalParameter.Name.Value == "value"
+            && originalParameter.Binding.Value != logicalBinding
+            && target.Body.Value[0] is BirVariable { Binding.Value: var restored, Init.Value: BirCast {
                 _exactBridgeCast.Value: true, FunctionValueRestoration.Value: true, E.Value: BirLocal physical } }
-            && physical.Name.Value == originalParameter.Name.Value && physical.Sty.Value == erased,
+            && restored == logicalBinding && physical.Binding.Value == originalParameter.Binding.Value && physical.Sty.Value == erased,
             "alignment lost its owning parameter or exact restoration prologue");
         Require(referenceTarget.Ret.Value == text && direct.Ret.Value == nullable && direct.Params.Value[0].Type.Value == nullable
             && ReferenceEquals(root.Types.Value[0], closureType) && invoke.Ret.Value == erased && invoke.Params.Value[0].Type.Value == erased,
@@ -64,7 +70,7 @@ static partial class UncheckedGenericCastReturnErasure
             Generated = true, Ret = variable, Params = Array.Empty<BirParameter>(),
             TypeParams = new[] { new BirTypeParameter { Name = "T" } },
             Body = new IBirStatement[] { new BirReturn { Value = new BirCast { Type = variable,
-                E = new BirLocal { Name = "input", Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } } } } };
+                E = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")) } } } } };
         var reported = Unchecked("reported");
         var reportedRoot = new BirFileDeclaration { FileClass = "Reported", Methods = new[] { reported,
             new BirFunctionDeclaration { Name = "bind", Body = new IBirStatement[] {
@@ -106,7 +112,7 @@ static partial class UncheckedGenericCastReturnErasure
         var call = new BirCallStatic { Method = "read", Target = BirStaticTarget.Kotlin("read", owner: new TypeNode.Fqn("Flow")),
             TypeArgs = new TypeNode[] { variable }, Args = Array.Empty<IBirExpression>(), Sty = variable };
         var deferred = new BirVariable { Name = "value", Type = variable, Init = call };
-        var argument = new BirLocal { Name = "value", Sty = variable };
+        var argument = new BirLocal { Binding = deferred.Binding, Sty = variable };
         var sink = new BirCallStatic { Method = "sink", Sig = new TypeNode[] { variable }, Args = new IBirExpression[] { argument } };
         var user = new BirFunctionDeclaration { Name = "user", Body = new IBirStatement[] { deferred, new BirExpressionStatement { Expr = sink } } };
         var flowRoot = new BirFileDeclaration { FileClass = "Flow", Methods = new[] { read, user } };

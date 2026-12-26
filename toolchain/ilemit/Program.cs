@@ -243,9 +243,9 @@ sealed partial class Emitter
 
     // per-method context
     MethodBodyIL _il;
-    readonly Dictionary<string, int> _args = new();
-    readonly Dictionary<string, Type> _argTypes = new();
-    readonly Dictionary<string, LocalBuilder> _locals = new();
+    Type[] _argTypes = [];
+    int _argOffset;
+    readonly Dictionary<int, LocalBuilder> _locals = new();
     readonly record struct LocalMethodDefinition(TypeInfo Owner, DotKt.Cir.CirMethod Declaration, MethodBuilder Builder);
     readonly Dictionary<int, LocalMethodDefinition> _localMethodDefinitions = new();
     readonly record struct LocalFieldDefinition(TypeInfo Owner, FieldBuilder Builder);

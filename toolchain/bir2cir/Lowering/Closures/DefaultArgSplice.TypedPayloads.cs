@@ -55,14 +55,17 @@ static partial class DefaultArgSplice
         string semanticOwner, int spliceCloneId, IBirExpression dispatch, IBirExpression extension,
         IReadOnlyList<IBirExpression> arguments)
     {
-        var expression = Rehome((BirGraphValue)Clone(prepared), semanticOwner, spliceCloneId);
+        var expression = Rehome(ExecutableLocalBindings.Instantiate((BirGraphValue)prepared), semanticOwner, spliceCloneId);
         expression = TypedExecutableFrames.Prebind(expression);
         return SubstituteTokens((IBirExpression)expression, dispatch, extension, null, arguments);
     }
 
     internal static IBirExpression MaterializeDefault(IBirExpression source, List<BirFunctionDeclaration> hoist, string localOwner)
     {
-        var parsed = (IBirExpression)ObjectSlotRename.Apply((BirGraphValue)Clone(source));
+        // The body and any attached lifted declaration are one detached
+        // instance. Preserve free inputs; restore their call-site operands
+        // only after allocating the owned local bindings.
+        var parsed = (IBirExpression)ObjectSlotRename.Apply(ExecutableLocalBindings.Instantiate((BirGraphValue)source));
         AssertPlanned((BirGraphValue)parsed, false);
         if (parsed is BirDefaultCarrier carrier)
         {
@@ -106,9 +109,8 @@ static partial class DefaultArgSplice
     static IBirExpression SubstituteTokens(IBirExpression source, IBirExpression dispatch, IBirExpression extension,
         IBirExpression enclosing, IReadOnlyList<IBirExpression> arguments)
     {
-        // Slot identities are unique within the producing module, not across it and the caller.
-        // Rehome only the cloned payload's bindings, before inserting any caller-owned operands.
-        InlineExpansion.PrefixLocalsJoint($"__dflt${FreshDefaultIdentity()}$", (BirGraphValue)source);
+        // Imported formal tokens name a selected call-plan input. They are
+        // not local bindings; copying an operand retains its selected source.
         BirGraphValue Rewrite(BirGraphValue node)
         {
             if (node is BirDefaultReceiver receiver)

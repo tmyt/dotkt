@@ -41,22 +41,25 @@ static partial class StarProjectionLowering
         Check(MemberCallSubstitution.ProjectedCollectionReceiver(closed, selected, false, null, refs)
             && !MemberCallSubstitution.ProjectedCollectionReceiver(closed, selected with { KotlinAssembly = "Other" }, false, null, refs),
             "a projected namesake from another assembly must not change the selected receiver");
+        var items = new BirParameter { Name = "items", Type = collection };
+        var value = new BirParameter { Name = "value", Type = Any };
         var count = new BirCallInstance { Target = BirInstanceTarget.Kotlin(collection, "count-slot"), Method = "size", Prop = "get", Args = Array.Empty<IBirExpression>(),
-            Recv = new BirLocal { Name = "items" } };
+            Recv = new BirLocal { Binding = items.Binding } };
         var test = new BirIsInstance { Type = list, NullMatches = true, E = new BirCallStatic { Method = "testEffect" } };
         var cast = new BirCast { Type = new TypeNode.Nullable(list), E = new BirCallStatic { Method = "castEffect" } };
         var concreteTarget = new TypeNode.Fqn("kotlin.collections.List", new[] { Any });
-        var concrete = new BirInstanceOrNull { Type = concreteTarget, E = new BirLocal { Name = "value" } };
-        var iterableCast = new BirCast { Type = iterable, E = new BirLocal { Name = "value" } };
+        var concrete = new BirInstanceOrNull { Type = concreteTarget, E = new BirLocal { Binding = value.Binding } };
+        var iterableCast = new BirCast { Type = iterable, E = new BirLocal { Binding = value.Binding } };
         var rawIterator = new BirCallInstance { Target = BirInstanceTarget.Kotlin(mutableIterable, "iterator-slot"), Method = "other", Args = Array.Empty<IBirExpression>(),
             Recv = new BirCast { Type = mutableIterable, E = new BirCallStatic { Method = "iteratorEffect" } } };
         var nonNullableTest = new BirIsInstance { Type = list, E = new BirCallStatic {
             Method = "nonNullableEffect", Ret = AnyN, Args = Array.Empty<IBirExpression>() } };
         var namesake = new TypeNode.Fqn("kotlin.collections.Set", stars);
         refs.SetLocalEmittedTypes(new HashSet<string> { namesake.Name });
+        var local = new BirParameter { Name = "local", Type = namesake };
         var localCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(namesake), Method = "isEmpty", Args = Array.Empty<IBirExpression>(),
-            Recv = new BirLocal { Name = "local" } };
-        var localTest = new BirIsInstance { Type = namesake, E = new BirLocal { Name = "local" } };
+            Recv = new BirLocal { Binding = local.Binding } };
+        var localTest = new BirIsInstance { Type = namesake, E = new BirLocal { Binding = local.Binding } };
         var body = new IBirStatement[] {
             new BirExpressionStatement { Expr = count }, new BirExpressionStatement { Expr = test },
             new BirExpressionStatement { Expr = cast }, new BirExpressionStatement { Expr = concrete },
@@ -64,7 +67,7 @@ static partial class StarProjectionLowering
             new BirExpressionStatement { Expr = nonNullableTest },
             new BirExpressionStatement { Expr = localCall }, new BirExpressionStatement { Expr = localTest },
         };
-        var method = new BirFunctionDeclaration { Name = "probe", Params = Array.Empty<BirParameter>(), Body = body };
+        var method = new BirFunctionDeclaration { Name = "probe", Params = new[] { items, value, local }, Body = body };
         var methods = new[] { method };
         var file = new BirFileDeclaration { Methods = methods };
         Apply(file, refs, new(file), id => id switch {
@@ -118,10 +121,10 @@ static partial class StarProjectionLowering
             Body = Array.Empty<IBirStatement>(), NullableRepresentationFrame = callerFrame };
         var context = new CollectionHelperBinding.CollectionSourceContext().ExtendFrame(method);
         var variable = callerFrame.Variable(new TypeNode.Tv("method", 1), NullableRepresentationFrame.Role.Ordinary);
-        var receiver = new BirLocal { Name = "receiver" };
+        var receiver = new BirLocal { Binding = new BirLocalBinding() };
         var plan = MemberCallSubstitution.SelectStaticCollectionOperation("contains", null, 1, true,
             new TypeNode.Fqn("kotlin.collections.Collection", new TypeNode[] { variable }), variable, null);
-        var original = new BirCallInstance { Recv = receiver, Args = new IBirExpression[] { new BirLocal { Name = "argument" } } };
+        var original = new BirCallInstance { Recv = receiver, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } } };
         var source = CollectionHelperBinding.DescribeCollectionOperation(plan, original, refs, MemberCallSubstitution.CollectionOperationPhase.Source);
         var request = CollectionHelperBinding.DescribeCollectionOperation(plan, original, refs, MemberCallSubstitution.CollectionOperationPhase.Physical);
         Check(ReferenceEquals(source.Arguments[0], receiver) && ReferenceEquals(source.Arguments[3], original.Args.Value[0])

@@ -18,13 +18,14 @@ static partial class FBoundStarProjectionErasure
             var storage = new BirFieldDeclaration { Name = "value", Type = variable };
             var getterRead = LocalFieldDefinitions.Select(new BirFieldGet {
                 OwnerType = exact, Name = "value", Recv = new BirThis(), MemberType = variable }, storage);
+            var local = new BirVariable { Name = "value", Type = variable, Init = getterRead };
             var guardedValue = new BirValueBlock {
-                Stmts = new IBirStatement[] { new BirVariable { Name = "value", Type = variable, Init = getterRead } },
+                Stmts = new IBirStatement[] { local },
                 Result = new BirConditional {
                     Cond = new BirUnaryOperation { Op = "!", E = new BirObjectEquals {
-                        Lhs = new BirLocal { Name = "value" }, Rhs = new BirConstant { Type = any },
+                        Lhs = new BirLocal { Binding = local.Binding }, Rhs = new BirConstant { Type = any },
                     } },
-                    Then = new BirLocal { Name = "value" },
+                    Then = new BirLocal { Binding = local.Binding },
                     Else = new BirThrowExpression(),
                 },
             };
@@ -51,7 +52,7 @@ static partial class FBoundStarProjectionErasure
             SynthesizeSource(context.Owners["BodyBox"], context);
             var state = new SourceRewriteState(context, (_, _) => null);
             var carrier = new TypeNode.Fqn(context.Owners["BodyBox"].ErasedName);
-            var receiver = new BirValueBlock { Type = logical, Result = new BirLocal { Name = "box", Sty = logical } };
+            var receiver = new BirValueBlock { Type = logical, Result = new BirLocal { Binding = new BirLocalBinding(), Sty = logical } };
             var field = LocalFieldDefinitions.Select(new BirFieldGet { OwnerType = logical, Name = "display-only", Recv = receiver,
                 MemberType = variable, Sty = any, GeneratedEqualsFieldRead = false }, storage);
             var selected = (BirCallInstance)BindStarFieldThroughCanonicalGetterSource(field, state);
@@ -75,7 +76,7 @@ static partial class FBoundStarProjectionErasure
                 Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() };
             var assigned = new BirValueBlock { Type = any,
                 Stmts = new IBirStatement[] { new BirLocalFunction { Id = "nested", Decl = nested } },
-                Result = new BirLocal { Name = "assigned", Sty = any } };
+                Result = new BirLocal { Binding = new BirLocalBinding(), Sty = any } };
             var write = new BirSetField { OwnerType = logical, Name = "value", Recv = receiver, Value = assigned };
             Require(ReferenceEquals(BindProjectedFieldStorageSource(write, state), write),
                 "a matching spelling without selected storage bound a projected setter");
@@ -90,7 +91,7 @@ static partial class FBoundStarProjectionErasure
                 "direct storage setter cloned executable inputs or lost its statement boundary");
 
             var constraintCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("BodyBox", new TypeNode[] { any })),
-                Method = "read", Recv = new BirLocal { Name = "constrained", Sty = new TypeNode.Tv("method", 0) } };
+                Method = "read", Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("method", 0) } };
             BindProjectedConstraintMemberSource(constraintCall, null, new[] { new BirTypeParameter { Name = "M",
                 Constraints = new TypeNode[] { new TypeNode.Tv("method", 1) } }, new BirTypeParameter { Name = "Bound",
                 ErasedInnerConstraints = new TypeNode[] { logical } } }, state);
@@ -98,7 +99,7 @@ static partial class FBoundStarProjectionErasure
 
             var localEvent = new BirCallInstance { Target = BirInstanceTarget.Kotlin(logical, "add-box"), Method = "add",
                 Sig = new TypeNode[] { any }, Recv = receiver,
-                Args = new IBirExpression[] { new BirLocal { Name = "handler" } }, Ret = new TypeNode.Fqn("kotlin.Unit") };
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = any } }, Ret = new TypeNode.Fqn("kotlin.Unit") };
             var loweredEvent = (BirCallInstance)BindInheritedStarMemberSource(localEvent, state, alignResult: false);
             Require(ReferenceEquals(loweredEvent.Recv.Value, receiver) && loweredEvent.OwnerType.Value == carrier
                 && loweredEvent.DeclarationId.Value == ExistentialSlotIdentity("add-box", "BodyBox"),
@@ -108,7 +109,7 @@ static partial class FBoundStarProjectionErasure
             // Ordinary source-generic values already use their nominal carrier.
             // The array flow retains the distinct Kotlin element separately,
             // just as initializer/local normalization publishes it in production.
-            var array = new BirLocal { Name = "array", Sty = new TypeNode.Array(carrier) };
+            var array = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(carrier) };
             state.ArrayProjection(array, arraySemantic);
             var read = new BirArrayGet { Array = array, Index = new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"),
                 Value = new BirLiteral.IntegerLiteral(0) }, Elem = arraySemantic };
@@ -130,10 +131,10 @@ static partial class FBoundStarProjectionErasure
                 && state.ArrayProjection(generic) == arraySemantic,
                 "generic array result lost its physical instantiation, nullable presence or live argument");
 
-            var opaque = DefaultBirCarrier.Create(0, new BirLocal { Name = "opaque", Sty = logical });
+            var opaque = DefaultBirCarrier.Create(0, new BirLocal { Binding = new BirLocalBinding(), Sty = logical });
             var opaqueBytes = ((BirOpaqueBytes)opaque.Args.Value[2]).Bytes.Value;
             var bodyRead = new BirCallInstance { Target = BirInstanceTarget.Kotlin(logical, "read-box"), Method = "read",
-                Recv = new BirLocal { Name = "box", Sty = logical }, Args = Array.Empty<IBirExpression>(),
+                Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = logical }, Args = Array.Empty<IBirExpression>(),
                 Ret = variable, Sty = any, Sig = Array.Empty<TypeNode>() };
             var physicalArray = TypeNode.ArrayFromWire(new TypeNode.Fqn("System.Int32"), 2, [], [0, 0]);
             var selectedField = new BirMemberReference { Kind = "field", Name = "matrix", Assembly = "Native",

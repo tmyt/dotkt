@@ -96,23 +96,26 @@ static partial class SuspendColdLowering
                     $"suspend-lowering: counted for in '{(_ownerClass ?? _fileClass)}.{_name}' carries unsupported cmp '{comparison}'.");
                 if (!counted.Step.HasValue) throw new NotSupportedException(
                     $"suspend-lowering: counted for in '{(_ownerClass ?? _fileClass)}.{_name}' carries no integer step.");
-                output.Add(Var(variable, IntTn, counted.From.OrDefault())); output.Add(Label(start));
-                output.Add(BrIf(Bin(comparison, Local(variable), counted.To.OrDefault()), false, end)); output.AddRange(body);
+                var counter = Var(variable, IntTn, counted.From.OrDefault()) with { Binding = counted.Binding };
+                output.Add(counter); output.Add(Label(start));
+                output.Add(BrIf(Bin(comparison, Local(counter), counted.To.OrDefault()), false, end)); output.AddRange(body);
                 output.Add(Label(cont));
                 if (CountedLoopStep.Guard(counted.Step.Value, comparison) is { } guard)
-                    output.Add(BrIf(Bin(guard.Increasing ? ">" : "<", Local(variable), IntConst(guard.LastSafe)), true, end));
-                output.Add(SetLocal(variable, Bin("+", Local(variable), IntConst(counted.Step.Value))));
+                    output.Add(BrIf(Bin(guard.Increasing ? ">" : "<", Local(counter), IntConst(guard.LastSafe)), true, end));
+                output.Add(SetLocal(counter, Bin("+", Local(counter), IntConst(counted.Step.Value))));
                 output.Add(Goto(start)); output.Add(Label(end)); return;
             }
             var array = (BirForArray)node;
             var element = array.Elem.OrDefault() ?? throw new NotSupportedException(
                 $"suspend-lowering: forArray in '{(_ownerClass ?? _fileClass)}.{_name}' carries no `elem` — cannot flatten (ArrayConstructionLowering should have stamped it before the cold pass).");
-            var arrayName = "__arr$" + count; var indexName = "__i$" + count;
-            output.Add(Var(arrayName, new TypeNode.Array(element), array.Array.OrDefault()));
-            output.Add(Var(indexName, IntTn, IntConst(0))); output.Add(Label(start));
-            output.Add(BrIf(Bin("<", Local(indexName), new BirArrayLength { Array = Local(arrayName) }), false, end));
-            output.Add(Var(variable, element, new BirArrayGet { Elem = element, Array = Local(arrayName), Index = Local(indexName) }));
-            output.AddRange(body); output.Add(Label(cont)); output.Add(SetLocal(indexName, Bin("+", Local(indexName), IntConst(1))));
+            var storage = Var("__arr$" + count, new TypeNode.Array(element), array.Array.OrDefault());
+            var arrayIndex = Var("__i$" + count, IntTn, IntConst(0));
+            output.Add(storage);
+            output.Add(arrayIndex); output.Add(Label(start));
+            output.Add(BrIf(Bin("<", Local(arrayIndex), new BirArrayLength { Array = Local(storage) }), false, end));
+            output.Add(Var(variable, element, new BirArrayGet { Elem = element, Array = Local(storage), Index = Local(arrayIndex) })
+                with { Binding = array.Binding });
+            output.AddRange(body); output.Add(Label(cont)); output.Add(SetLocal(arrayIndex, Bin("+", Local(arrayIndex), IntConst(1))));
             output.Add(Goto(start)); output.Add(Label(end));
         }
 
@@ -153,18 +156,19 @@ static partial class SuspendColdLowering
             {
                 var body = handler.Body.OrEmpty();
                 if (!HasOwnSuspensionSource(body)) { catches.Add(handler); continue; }
-                var count = ++_excCounter; var exception = "__exc$" + count; var caught = "__caught$" + count;
+                var count = ++_excCounter; var caught = new BirLocalBinding();
                 var sourceName = handler.Var.OrDefault(); var exceptionType = handler.ExcType.OrDefault() ?? AnyTn;
                 var nullable = new TypeNode.Nullable(exceptionType);
-                output.Add(Var(exception, nullable, NullConst(nullable)));
+                var exception = Var("__exc$" + count, nullable, NullConst(nullable));
+                output.Add(exception);
                 // The original handler descendants move into the hoisted tail;
                 // only the small recorder is a new authored catch declaration.
-                catches.Add(new BirCatch { ExcType = handler.ExcType, Var = caught,
+                catches.Add(new BirCatch { ExcType = handler.ExcType, Var = "__caught$" + count, Binding = caught,
                     Body = new IBirStatement[] { SetLocal(exception, Local(caught)) } });
                 var skip = NextLabel(); tail.Add(BrIf(Bin("===", Local(exception), NullConst(AnyTn)), true, skip));
                 // Move the handler binding with its body. Captures are initialized
                 // here, even when they belong to a different invocation frame.
-                if (sourceName != null) tail.Add(Var(sourceName, exceptionType, Local(exception)));
+                if (handler.Binding.HasValue) tail.Add(Var(sourceName, exceptionType, Local(exception)) with { Binding = handler.Binding });
                 tail.AddRange(body);
                 tail.Add(Label(skip));
             }
@@ -184,23 +188,26 @@ static partial class SuspendColdLowering
 
         void EmitSuspendingFinally(IBirStatement[] body, IBirStatement[] cleanup, OptionalField<TypeNode> type, List<IBirStatement> output)
         {
-            var count = ++_excCounter; var pending = "__pendingExc$" + count; var caught = "__pendingCaught$" + count;
+            var count = ++_excCounter; var caught = new BirLocalBinding();
             var route = NextLabel(); var throwable = new TypeNode.Fqn("kotlin.Throwable");
-            output.Add(Var(pending, new TypeNode.Nullable(throwable), NullConst(new TypeNode.Nullable(throwable))));
+            var pending = Var("__pendingExc$" + count, new TypeNode.Nullable(throwable), NullConst(new TypeNode.Nullable(throwable)));
+            output.Add(pending);
             var labels = new HashSet<int>();
             foreach (var statement in body) CollectProtectedLabels((BirGraphValue)statement, labels);
-            var outgoing = new Dictionary<int, int>(); var loopExit = "__loopExit$" + count;
+            var outgoing = new Dictionary<int, int>(); var loopExit = Var("__loopExit$" + count, IntTn, IntConst(0));
             for (var index = 0; index < body.Length; index++) body[index] = (IBirStatement)RouteProtectedLoopExits((BirGraphValue)body[index], labels, outgoing, loopExit, route);
-            if (outgoing.Count != 0) output.Add(Var(loopExit, IntTn, IntConst(0)));
+            if (outgoing.Count != 0) output.Add(loopExit);
             var hasReturn = body.Any(statement => SourceAny((BirGraphValue)statement, node => node is BirReturn or BirReturnExpression));
-            var returning = "__returning$" + count; var returnValue = "__returnValue$" + count;
+            var valueType = IsUnitTn(_resultType) ? AnyTn : _resultType;
+            var returning = Var("__returning$" + count, BoolTn, BoolConst(false));
+            var returnValue = Var("__returnValue$" + count, valueType, DefaultOf(valueType));
             if (hasReturn)
             {
-                var valueType = IsUnitTn(_resultType) ? AnyTn : _resultType;
-                output.Add(Var(returning, BoolTn, BoolConst(false))); output.Add(Var(returnValue, valueType, DefaultOf(valueType)));
+                output.Add(returning); output.Add(returnValue);
                 body = RouteFunctionReturns(body, returning, returnValue, valueType, route);
             }
-            var protectedTry = new BirTry { Body = body, Catches = new[] { new BirCatch { ExcType = throwable, Var = caught,
+            var protectedTry = new BirTry { Body = body, Catches = new[] { new BirCatch {
+                ExcType = throwable, Var = "__pendingCaught$" + count, Binding = caught,
                 Body = new IBirStatement[] { SetLocal(pending, Local(caught)) } } } };
             if (type.HasValue) protectedTry.Type = type;
             output.Add(protectedTry); output.Add(Label(route)); output.AddRange(cleanup);
@@ -224,7 +231,7 @@ static partial class SuspendColdLowering
             node.VisitChildren(child => CollectProtectedLabels(child, labels));
         }
         BirGraphValue RouteProtectedLoopExits(BirGraphValue node, HashSet<int> localLabels,
-            Dictionary<int, int> outgoing, string completion, int route)
+            Dictionary<int, int> outgoing, BirVariable completion, int route)
         {
             if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return node;
             var target = node switch { BirGoto jump => jump.Id, BirBranchIf branch => branch.Id, _ => default };
@@ -241,7 +248,7 @@ static partial class SuspendColdLowering
             node.VisitChildSlots(slot => slot.Replace(RouteProtectedLoopExits(slot.Value, localLabels, outgoing, completion, route)));
             return node;
         }
-        IBirStatement[] RouteFunctionReturns(IBirStatement[] body, string returning, string value, TypeNode valueType, int route)
+        IBirStatement[] RouteFunctionReturns(IBirStatement[] body, BirVariable returning, BirVariable value, TypeNode valueType, int route)
         {
             var output = new List<IBirStatement>();
             foreach (var statement in body)
@@ -256,7 +263,7 @@ static partial class SuspendColdLowering
             }
             return output.ToArray();
         }
-        BirGraphValue RouteReturnsNode(BirGraphValue node, string returning, string value, TypeNode valueType, int route)
+        BirGraphValue RouteReturnsNode(BirGraphValue node, BirVariable returning, BirVariable value, TypeNode valueType, int route)
         {
             if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return node;
             if (node is BirReturnExpression expression)
@@ -271,30 +278,29 @@ static partial class SuspendColdLowering
         }
         static BirVariable Var(string name, TypeNode type, IBirExpression value) => new() {
             Name = name, Type = BirGraphValue.CopyType(type), Init = OptionalField<IBirExpression>.Of(value) };
-        static BirSetLocal SetLocal(string name, IBirExpression value) => new() { Name = name, Value = OptionalField<IBirExpression>.Of(value) };
+        static BirSetLocal SetLocal(BirLocalBinding binding, IBirExpression value) =>
+            new() { Binding = binding, Value = OptionalField<IBirExpression>.Of(value) };
+        static BirSetLocal SetLocal(BirVariable variable, IBirExpression value) => SetLocal(variable.Binding.Value, value);
         static BirBinaryOperation Bin(string operation, IBirExpression left, IBirExpression right) => new() {
             Op = operation, Lhs = OptionalField<IBirExpression>.Of(left), Rhs = OptionalField<IBirExpression>.Of(right) };
 
         void AssertLocalsResolved(IBirStatement[] invoke)
         {
-            var declared = new HashSet<string>(StringComparer.Ordinal) { ResumeResultParameter }; var used = new List<string>();
+            var declared = new HashSet<BirLocalBinding> { _resumeResult };
+            var used = new HashSet<BirLocalBinding>();
             void Collect(BirGraphValue node)
             {
-                if (node == null || node is IBirExecutablePayload || IsSourceOtherFrame(node)) return;
-                if (node is BirVariable { Name.HasValue: true } variable) declared.Add(variable.Name.Value);
-                if (node is BirCatch { Var.HasValue: true } handler) declared.Add(handler.Var.Value);
-                var binder = node switch { BirForArray loop => loop.Var.OrDefault(),
-                    BirFor loop => loop.Var.OrDefault(), BirForRange loop => loop.Var.OrDefault(), _ => null };
-                if (binder != null) declared.Add(binder);
-                if (node is BirLocal { Name.HasValue: true } local) used.Add(local.Name.Value);
-                if (node is BirSetLocal { Name.HasValue: true } store) used.Add(store.Name.Value);
+                if (node == null || node is IBirExecutablePayload) return;
+                if (VisitOuterCaptureInputs(node, slot => Collect(slot.Value))) return;
+                node.VisitLocalBindings((role, binding) => {
+                    if (role == BirLocalBindingRole.Binder) declared.Add(binding);
+                    else used.Add(binding);
+                });
                 node.VisitChildren(Collect);
             }
             foreach (var statement in invoke) Collect((BirGraphValue)statement);
-            foreach (var name in used)
-                if (!declared.Contains(name)) throw new InvalidOperationException(
-                    $"bir2cir suspend-lowering: SM '{_smType}' invokeSuspend for '{(_ownerClass ?? _fileClass)}.{_name}' references unspilled local '{name}' "
-                    + "(neither the resume-result param, an SM `var`, nor a catch/loop var). A splice-generated local crossing a resume point was not spilled into an SM field — it would reach ilemit as `load unknown var`.");
+            if (!used.IsSubsetOf(declared)) throw new InvalidOperationException(
+                $"bir2cir suspend-lowering: SM '{_smType}' invokeSuspend for '{(_ownerClass ?? _fileClass)}.{_name}' references an unspilled local binding");
         }
     }
 }

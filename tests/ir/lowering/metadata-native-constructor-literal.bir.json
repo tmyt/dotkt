@@ -16,7 +16,7 @@
     {
       "name": "FacadeLiteralBase", "kind": "class", "base": null,
       "interfaces": [], "fields": [], "methods": [],
-      "ctors": [{"params":[{"name":"count","type":{"t":"fqn","name":"kotlin.Int"}}],"body":[],"declarationId":"facade-literal-base-ctor"}]
+      "ctors": [{"params":[{"binding":0,"name":"count","type":{"t":"fqn","name":"kotlin.Int"}}],"body":[],"declarationId":"facade-literal-base-ctor"}]
     },
     {
       "name": "FacadeLiteralDerived", "kind": "class",
@@ -31,12 +31,12 @@
     {
       "name": "LiteralTag", "kind": "class", "mods": {"annotation":true},
       "interfaces": [{"t":"fqn","name":"kotlin.Annotation"}], "fields": [], "methods": [],
-      "ctors": [{"params":[{"name":"code","type":{"t":"fqn","name":"kotlin.Int"}}],"body":[],"declarationId":"literal-tag-ctor"}]
+      "ctors": [{"params":[{"binding":1,"name":"code","type":{"t":"fqn","name":"kotlin.Int"}}],"body":[],"declarationId":"literal-tag-ctor"}]
     },
     {
       "name": "TagHolder", "kind": "class", "base": null,
       "interfaces": [], "fields": [], "methods": [],
-      "ctors": [{"params":[{"name":"tag","type":{"t":"fqn","name":"LiteralTag"}}],"body":[],"declarationId":"tag-holder-ctor"}]
+      "ctors": [{"params":[{"binding":2,"name":"tag","type":{"t":"fqn","name":"LiteralTag"}}],"body":[],"declarationId":"tag-holder-ctor"}]
     },
     {
       "name": "LocalAnnotationLiteral", "kind": "class",
@@ -53,7 +53,7 @@
     {
       "name":"FacadeHolder", "kind":"class", "base":null,
       "interfaces":[], "fields":[], "methods":[],
-      "ctors":[{"params":[{"name":"value","type":{"t":"fqn","name":"FacadeLiteralBase"}}],"body":[],"declarationId":"facade-holder-ctor"}]
+      "ctors":[{"params":[{"binding":3,"name":"value","type":{"t":"fqn","name":"FacadeLiteralBase"}}],"body":[],"declarationId":"facade-holder-ctor"}]
     },
     {
       "name":"NestedFacadeLiteral", "kind":"class", "base":{"t":"fqn","name":"FacadeHolder"},

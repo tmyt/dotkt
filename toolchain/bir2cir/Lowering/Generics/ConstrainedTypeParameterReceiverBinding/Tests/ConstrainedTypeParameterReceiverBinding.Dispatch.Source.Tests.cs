@@ -14,7 +14,10 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var contract = new TypeNode.Fqn("Contract", new TypeNode[] { integer });
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         bool IsValue(TypeNode.Fqn type) => type.Name == "kotlin.Int";
-        BirLocal Local(string name = "item") => new() { Name = name, Sty = erased };
+        var item = new BirParameter { Name = "item", Type = variable };
+        var concreteInput = new BirParameter { Name = "item", Type = integer };
+        var textInput = new BirParameter { Name = "item", Type = new TypeNode.Fqn("kotlin.String") };
+        BirLocal Local(BirParameter parameter = null) => new() { Binding = (parameter ?? item).Binding, Sty = erased };
         var lambdaBody = new IBirStatement[] { new BirReturn { Value = new BirConstant {
             Type = integer, Value = new BirLiteral.IntegerLiteral(1) } } };
         var nested = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(), Body = lambdaBody };
@@ -41,25 +44,26 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var generic = new BirGenericInstance { Type = contract, Method = "generic", Recv = Local(),
             Args = Array.Empty<IBirExpression>(), TypeArgs = new TypeNode[] { integer },
             ResolvedMemberParams = Array.Empty<TypeNode>(), _resolvedMethodTypeParams = descriptor };
-        var concrete = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "concrete", Recv = Local("concrete"),
+        var concrete = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "concrete", Recv = Local(concreteInput),
             Args = Array.Empty<IBirExpression>() };
-        var ambiguous = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "ambiguous", Recv = Local("ambiguous"),
+        var textCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "text", Recv = Local(textInput),
             Args = Array.Empty<IBirExpression>() };
         var open = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Open")), Method = "open", Recv = Local(),
             Args = Array.Empty<IBirExpression>() };
         var captureCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "capture", Recv = Local(), Args = Array.Empty<IBirExpression>() };
-        var donorCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "donor", Recv = Local(), Args = Array.Empty<IBirExpression>() };
+        var donorCapture = new BirCaptureDescriptor { Binding = new BirLocalBinding(), Type = variable };
+        var donorCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "donor",
+            Recv = new BirLocal { Binding = donorCapture.Binding, Sty = erased }, Args = Array.Empty<IBirExpression>() };
         var suspend = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
+            Captures = new[] { donorCapture },
             CapValues = new IBirExpression[] { captureCall },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = donorCall } } };
-        var expressions = new IBirExpression[] { selected, native, generic, concrete, ambiguous, open, suspend };
+        var expressions = new IBirExpression[] { selected, native, generic, concrete, textCall, open, suspend };
         var body = expressions.Select(value => (IBirStatement)new BirExpressionStatement {
             Expr = OptionalField<IBirExpression>.Of(value),
-        }).Append(new BirVariable { Name = "ambiguous", Type = new TypeNode.Fqn("kotlin.String") }).ToArray();
-        var method = new BirFunctionDeclaration { Name = "use", Params = new[] {
-            new BirParameter { Name = "item", Type = variable }, new BirParameter { Name = "concrete", Type = integer },
-            new BirParameter { Name = "ambiguous", Type = variable },
-        }, TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { contract } } }, Body = body };
+        }).ToArray();
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { item, concreteInput, textInput },
+            TypeParams = new[] { new BirTypeParameter { Name = "T", Constraints = new TypeNode[] { contract } } }, Body = body };
         var file = new BirFileDeclaration { FileClass = "Dispatch", Methods = new[] { method }, Types = new IBirTypeDeclaration[] {
             new BirInterfaceDefinition { Name = "Contract", TypeParams = descriptor },
             new BirInterfaceDefinition { Name = "Open", TypeParams = descriptor },
@@ -88,7 +92,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             && ((BirExpressionStatement)body[2]).Expr.Value is BirConstrainedCall genericResult
             && ReferenceEquals(genericResult._resolvedMethodTypeParams.Value, descriptor)
             && ReferenceEquals(((BirExpressionStatement)body[3]).Expr.Value, concrete)
-            && ReferenceEquals(((BirExpressionStatement)body[4]).Expr.Value, ambiguous)
+            && ReferenceEquals(((BirExpressionStatement)body[4]).Expr.Value, textCall)
             && ReferenceEquals(((BirExpressionStatement)body[5]).Expr.Value, open)
             && suspend.CapValues.Value[0] is BirConstrainedCall && ReferenceEquals(((BirExpressionStatement)suspend.Body.Value[0]).Expr.Value, donorCall)
             && ReferenceEquals(method.Body.Value, body), "actual call families, physical locals, open arity or donor scope changed");
@@ -101,15 +105,16 @@ static partial class ConstrainedTypeParameterReceiverBinding
     {
         var variable = new TypeNode.Tv("type", 1);
         var contract = new TypeNode.Fqn("OwnerContract");
-        var recv = new BirLocal { Name = "item", Sty = new TypeNode.Fqn("object") };
+        var ctorParameter = new BirParameter { Name = "item", Type = variable };
+        var methodParameter = new BirParameter { Name = "item", Type = variable };
+        var recv = new BirLocal { Binding = ctorParameter.Binding, Sty = new TypeNode.Fqn("object") };
         var ctorCall = new BirNativeInstance { Type = contract, Method = "read", Recv = recv,
             Args = Array.Empty<IBirExpression>(), Ret = OptionalField<TypeNode>.Null };
-        var methodCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "read", Recv = new BirLocal { Name = "item" },
+        var methodCall = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "read", Recv = new BirLocal { Binding = methodParameter.Binding },
             Args = Array.Empty<IBirExpression>() };
-        var parameters = new[] { new BirParameter { Name = "item", Type = variable } };
-        var ctor = new BirConstructor { Params = parameters,
+        var ctor = new BirConstructor { Params = new[] { ctorParameter },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = ctorCall } } };
-        var method = new BirFunctionDeclaration { Name = "read", Params = parameters,
+        var method = new BirFunctionDeclaration { Name = "read", Params = new[] { methodParameter },
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = methodCall } } };
         var captured = new[] { new BirTypeParameter { Name = "Outer", Constraints = new TypeNode[] { contract } } };
         var own = new[] { new BirTypeParameter { Name = "Inner", Constraints = new TypeNode[] { new TypeNode.Tv("type", 0) } } };
@@ -122,7 +127,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
             || ((BirExpressionStatement)method.Body.Value[0]).Expr.Value is not BirConstrainedCall methodResult
             || methodResult.RecvType.Value != variable || methodResult.Iface.Value != contract
             || !ReferenceEquals(owner.CapturedTypeParams.Value, captured) || !ReferenceEquals(owner.TypeParams.Value, own)
-            || !ReferenceEquals(ctor.Params.Value, parameters) || !ReferenceEquals(method.Params.Value, parameters))
+            || !ReferenceEquals(ctor.Params.Value[0], ctorParameter) || !ReferenceEquals(method.Params.Value[0], methodParameter))
             throw new InvalidOperationException("Owning constrained dispatch lost the current captured/own transitive physical frame");
     }
 
@@ -136,7 +141,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var integer = new TypeNode.Fqn("kotlin.Int");
         var foreign = new TypeNode.Fqn("System.Collections.Generic.IList", new TypeNode[] {
             new TypeNode.Projection("in", integer) });
-        BirLocal Receiver() => new() { Name = "item", Sty = variable };
+        var item = new BirParameter { Name = "item", Type = variable };
+        BirLocal Receiver() => new() { Binding = item.Binding, Sty = variable };
         var erasedReceiver = Receiver();
         var erased = new BirCallInstance { Target = BirInstanceTarget.Lowered(contract), Method = "read", Recv = erasedReceiver, Args = Array.Empty<IBirExpression>() };
         var constrainedReceiver = Receiver();
@@ -151,7 +157,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         var body = new IBirStatement[] { new BirExpressionStatement { Expr = erased }, new BirExpressionStatement { Expr = constrained },
             new BirExpressionStatement { Expr = property }, new BirExpressionStatement { Expr = field },
             new BirExpressionStatement { Expr = foreignCall } };
-        var method = new BirFunctionDeclaration { Name = "erased", Params = new[] { new BirParameter { Name = "item", Type = variable } },
+        var method = new BirFunctionDeclaration { Name = "erased", Params = new[] { item },
             TypeParams = new[] { new BirTypeParameter { Name = "T", ErasedInnerConstraints = new TypeNode[] { contract, foreign } } }, Body = body };
         var file = new BirFileDeclaration { FileClass = "Erased", Methods = new[] { method } };
         ApplyAll(new[] { file }, _ => false, refs);

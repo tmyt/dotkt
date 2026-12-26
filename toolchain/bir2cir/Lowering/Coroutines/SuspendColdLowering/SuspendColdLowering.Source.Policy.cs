@@ -7,6 +7,27 @@ static partial class SuspendColdLowering
     internal static bool IsSourceOtherFrame(BirGraphValue node) =>
         node is BirNewClosure or BirNewDelegate or BirInlineLambda or BirNewSuspendLambda;
 
+    internal static bool VisitOuterCaptureInputs(BirGraphValue node, Action<BirGraphSlot> visit)
+    {
+        switch (node)
+        {
+            case BirNewSam sam: Visit(sam.Captures.OrEmpty()); return true;
+            case BirNewClosure closure: Visit(closure.Captures.OrEmpty()); return true;
+            case BirNewSuspendLambda lambda: Visit(lambda.CapValues.OrEmpty()); return true;
+            case BirNewDelegate: return true;
+            case BirInlineLambda inline:
+                foreach (var capture in inline.Captures.OrEmpty())
+                    visit(SourceOperand(() => capture.Value.OrDefault(), value => capture.Value = SourceOperandField(value)).Slot);
+                return true;
+            default: return false;
+        }
+
+        void Visit(IBirExpression[] inputs)
+        {
+            foreach (var input in SourceOperandList(inputs).Slots) visit(input.Slot);
+        }
+    }
+
     internal static bool TrySourceSuspension(BirGraphValue node, out string callee)
     {
         var selected = node switch {

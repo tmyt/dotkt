@@ -21,7 +21,7 @@ static partial class ClrMemberResolution
             };
             BirCallInstance Call(TypeNode owner, string member, TypeNode result, params TypeNode[] parameters) => new() {
                 Target = BirInstanceTarget.Lowered(owner), Method = member, Sig = parameters, ArgTypes = parameters.ToArray(),
-                Recv = new BirLocal { Name = "receiver" }, Ret = result, DynRet = result, Sty = result,
+                Recv = new BirLocal { Binding = new BirLocalBinding() }, Ret = result, DynRet = result, Sty = result,
                 Args = parameters.Select(type => (IBirExpression)new BirDefaultValue { Type = type }).ToArray(),
             };
             BirFileDeclaration File(BirCallInstance call, params IBirTypeDeclaration[] types) => new() {
@@ -180,7 +180,7 @@ static partial class ClrMemberResolution
             var donor = new BirFunctionDeclaration { Name = "donor", Params = Array.Empty<BirParameter>(), Ret = voidType,
                 Body = Array.Empty<IBirStatement>() };
             var block = new BirValueBlock { Type = new TypeNode.Fqn("LocalList", new TypeNode[] { storage }),
-                Stmts = new IBirStatement[] { new BirLocalFunction { Decl = donor } }, Result = new BirLocal { Name = "receiver" } };
+                Stmts = new IBirStatement[] { new BirLocalFunction { Decl = donor } }, Result = new BirLocal { Binding = new BirLocalBinding() } };
             var changed = Keyed(Call(new TypeNode.Fqn("LocalList", new TypeNode[] { storage }), "get_Item", logical, integer), listItem, "get_Item");
             changed.Recv = block;
             var changedFile = File(changed, ListOwner());

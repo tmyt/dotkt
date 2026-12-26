@@ -96,8 +96,8 @@ foreach (var line in samples)
     Same(json, BirFileCodec.Decode(BirFileCodec.Encode(graph)), "C# MessagePack rewrite");
     binarySamples++;
 }
-if (binarySamples != 33) throw new Exception($"Expected 33 actual Kotlin binary files, got {binarySamples}");
-Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve literals, aliases, UTF16, source IDs, declaration scopes and generic frames");
+if (binarySamples != 34) throw new Exception($"Expected 34 actual Kotlin binary files, got {binarySamples}");
+Console.WriteLine($"Kotlin -> C# BIR MessagePack: {binarySamples} files preserve local bindings, literals, aliases, UTF16, source IDs, declaration scopes and generic frames");
 var nullReader = Reader("{\"k\":\"const\",\"value\":null}");
 if (BirGraphJson.ReadNode(ref nullReader) is not BirConstant { Value.HasValue: true, Value.Value: BirLiteral.NullLiteral })
     throw new Exception("A semantic null literal was decoded as an untyped null field");
@@ -110,30 +110,33 @@ if (BirLiteral.ReadJson(ref negativeZeroReader) is not BirLiteral.RealLiteral ze
 // Values are owned and rewrites are structural, including nested local function
 // declarations, nullable inline argument slots, and declaration-frame types.
 var frame = new TypeNode.Tv("method", 1);
+var beforeKey = new BirLocalBinding();
+var afterKey = new BirLocalBinding();
 var original = new BirCallInline {
-    Args = new IBirExpression?[] { null, new BirLocal { Name = "before", Sty = frame } },
+    Args = new IBirExpression?[] { null, new BirLocal { Binding = beforeKey, Sty = frame } },
     RetType = frame,
 };
 var rewritten = (BirCallInline)original.Rewrite(value => value is BirLocal local
-    ? local with { Name = "after" } : value);
+    ? local with { Binding = afterKey } : value);
 if (original.Args.Value[0] is not null || rewritten.Args.Value[0] is not null
-    || ((BirLocal)original.Args.Value[1]!).Name.Value != "before"
-    || ((BirLocal)rewritten.Args.Value[1]!).Name.Value != "after"
+    || ((BirLocal)original.Args.Value[1]!).Binding.Value != beforeKey
+    || ((BirLocal)rewritten.Args.Value[1]!).Binding.Value != afterKey
     || rewritten.RetType.Value != frame || ReferenceEquals(original.Args.Value, rewritten.Args.Value))
     throw new Exception("A typed rewrite lost a null slot/frame or mutated the input graph");
 var independent = (BirCallInline)original.DeepClone();
-((BirLocal)independent.Args.Value[1]!).Name = "independent";
+((BirLocal)independent.Args.Value[1]!).Binding = new BirLocalBinding();
 if (ReferenceEquals(original.Args.Value, independent.Args.Value)
     || ReferenceEquals(original.Args.Value[1], independent.Args.Value[1])
-    || ((BirLocal)original.Args.Value[1]!).Name.Value != "before")
+    || ((BirLocal)original.Args.Value[1]!).Binding.Value != beforeKey)
     throw new Exception("Independent executable mutation leaked through a shared child occurrence");
 var childSlots = new List<BirGraphSlot>();
 independent.VisitChildSlots(childSlots.Add);
-childSlots.Single().Replace(new BirLocal { Name = "slot-replacement", Sty = frame });
-if (((BirLocal)childSlots.Single().Value).Name.Value != "slot-replacement"
-    || ((BirLocal)independent.Args.Value[1]!).Name.Value != "slot-replacement"
+var replacement = new BirLocalBinding();
+childSlots.Single().Replace(new BirLocal { Binding = replacement, Sty = frame });
+if (((BirLocal)childSlots.Single().Value).Binding.Value != replacement
+    || ((BirLocal)independent.Args.Value[1]!).Binding.Value != replacement
     || original.Args.Value[0] != null || independent.Args.Value[0] != null
-    || ((BirLocal)original.Args.Value[1]!).Name.Value != "before" || independent.RetType.Value != frame)
+    || ((BirLocal)original.Args.Value[1]!).Binding.Value != beforeKey || independent.RetType.Value != frame)
     throw new Exception("Typed live child replacement lost its role, ownership, null slot or exact frame");
 
 var absent = BirGraphJson.ReadFile(Encoding.UTF8.GetBytes("{\"fileClass\":\"Probe\"}"));
@@ -276,12 +279,17 @@ JsonObject FindConstruction(JsonNode node, string kind)
 }
 foreach (var expression in new BirGraphNode[] {
     new BirNewSuspendLambda {
-        Params = Array.Empty<BirLambdaParameter>(), Captures = Array.Empty<BirCaptureDescriptor>(),
+        Params = Array.Empty<BirLambdaParameter>(), Captures = new[] { new BirCaptureDescriptor {
+            Name = "value", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("System.Int32"),
+        } },
         CapValues = new IBirExpression?[] { CallerReturn() }, Body = DeferredBody(), TypeFrame = "dense",
         _suspendDeclarationTypeArgs = new TypeNode[] { frame }, Sty = new TypeNode.Fn(true, frame, Array.Empty<TypeNode>()),
     },
     new BirInlineLambda { Params = Array.Empty<BirLambdaParameter>(), Body = DeferredBody(), Result = FrameNumber(0),
-        Captures = new[] { new BirInlineCapture { Name = "value", Value = OptionalField<IBirExpression>.Of(CallerReturn()) } } },
+        Captures = new[] { new BirInlineCapture {
+            Name = "value", Mode = "binding", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("System.Int32"),
+            Value = OptionalField<IBirExpression>.Of(CallerReturn()),
+        } } },
     new BirNewClosure { Captures = new[] { CallerReturn() }, SynthClass = new BirClosureDefinition {
         Params = Array.Empty<BirLambdaParameter>(), Ret = new TypeNode.Fqn("System.Int32"), Body = DeferredBody(),
     } },
@@ -289,18 +297,19 @@ foreach (var expression in new BirGraphNode[] {
 {
     var before = expression.ToDom();
     var body = expression is BirNewClosure ? before["synthClass"]!["body"] : before["body"];
-    var source = new JsonArray(new BirLabel { Id = 0 }.ToDom(), new BirTry {
+    var source = new IBirStatement[] { new BirLabel { Id = 0 }, new BirTry {
         Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)expression) } },
         Finally = new IBirStatement[] { new BirReturn { Value = FrameNumber(9) } },
-    }.ToDom());
+    } };
     var file = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
         Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)expression) } },
     } } };
     Same(Encoding.UTF8.GetString(Write(file)), BirFileCodec.Decode(BirFileCodec.Encode(file)), "deferred frame codec");
     // The generated dispatch-info calls select their CoreLib declarations at creation.
-    EscapingFinallyLowering.Apply(new[] { source }, TypeNode.Write(new TypeNode.Fqn("System.Int32")),
-        ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }), false);
-    var after = FindConstruction(source, expression.Tag);
+    using var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+    TypedEscapingFinally.Apply(TypedProtectedRegions.Statements(source), new TypeNode.Fqn("System.Int32"),
+        refs, physicalMembers: false);
+    var after = FindConstruction(new BirBlock { Body = source }.ToDom(), expression.Tag);
     var actualBody = expression is BirNewClosure ? after["synthClass"]!["body"] : after["body"];
     if (!JsonNode.DeepEquals(body, actualBody))
         throw new Exception($"Enclosing cleanup rewrote a deferred {expression.Tag} frame");
@@ -355,7 +364,7 @@ var phaseFacts = new BirFileDeclaration {
         new BirExpressionStatement { Expr = new BirCallStatic { Target = BirStaticTarget.Kotlin("witness", owner: frame), NullableWitnessCount = 2 } },
         new BirExpressionStatement { Expr = new BirNewClr { MemberSignature = new TypeNode[] { frame } } },
         new BirExpressionStatement { Expr = new BirValueBlock { Sty = frame } },
-        new BirExpressionStatement { Expr = new BirLocal { Name = "logical", Sty = frame } },
+        new BirExpressionStatement { Expr = new BirLocal { Binding = new BirLocalBinding(), Sty = frame } },
         new BirExpressionStatement { Expr = new BirObjectMethod { Sty = frame } },
         new BirExpressionStatement { Expr = new BirThis { Outer = true } },
         new BirExpressionStatement { Expr = new BirNewClosure { DotktDelegateSlot = frame } },
@@ -365,9 +374,10 @@ var phaseFacts = new BirFileDeclaration {
         new BirExpressionStatement { Expr = new BirClrStaticDelegate { DotktDelegateSlot = frame } },
         new BirExpressionStatement { Expr = new BirNewSuspendLambda {
             Captures = new[] { new BirCaptureDescriptor {
-                Name = "value", Type = new TypeNode.Fqn("object"), KotlinType = frame,
+                Name = "value", Binding = new BirLocalBinding(), Type = new TypeNode.Fqn("object"), KotlinType = frame,
                 NullableGeneric = new TypeNode.Nullable(frame), NullableFlags = new[] { 2 },
             } },
+            CapValues = new IBirExpression[] { new BirConstant { Type = new TypeNode.Fqn("object") } },
         } },
     } } },
     Types = new IBirTypeDeclaration[] { new BirClassDefinition {
@@ -496,17 +506,35 @@ static class LogicalBirValue
         .Where(property => property.Value is JsonObject field && field["x-dotkt-kotlin-json-type"]?.GetValue<bool>() == true)
         .Select(property => property.Key).ToHashSet(StringComparer.Ordinal);
 
-    internal static bool Equal(JsonNode? before, JsonNode? after, string? field = null)
+    internal static bool Equal(JsonNode? before, JsonNode? after)
     {
-        if (field != null && FrozenTypeFields.Contains(field) && before is JsonValue a && after is JsonValue b
-            && a.TryGetValue<string>(out var left) && b.TryGetValue<string>(out var right))
-            return JsonNode.DeepEquals(JsonNode.Parse(left, documentOptions: BirJson.DocOptions),
-                JsonNode.Parse(right, documentOptions: BirJson.DocOptions));
-        if (before is JsonObject first && after is JsonObject second)
-            return first.Count == second.Count && first.All(pair => second.TryGetPropertyValue(pair.Key, out var value)
-                && Equal(pair.Value, value, pair.Key));
-        if (before is JsonArray firstArray && after is JsonArray secondArray)
-            return firstArray.Count == secondArray.Count && firstArray.Zip(secondArray).All(pair => Equal(pair.First, pair.Second));
-        return JsonNode.DeepEquals(before, after);
+        // Each standalone writer numbers declarations and uses in its own encounter order.
+        // Require a bijection at the same structural positions to preserve all selected edges.
+        var bindings = new Dictionary<int, int>();
+        var reverse = new HashSet<int>();
+        return Match(before, after, null);
+
+        bool Match(JsonNode? lhs, JsonNode? rhs, string? field)
+        {
+            if (field != null && lhs is JsonValue a && rhs is JsonValue b)
+            {
+                if (field == "binding" && a.TryGetValue<int>(out var source) && b.TryGetValue<int>(out var target))
+                {
+                    if (bindings.TryGetValue(source, out var selected)) return selected == target;
+                    if (!reverse.Add(target)) return false;
+                    bindings.Add(source, target);
+                    return true;
+                }
+                if (FrozenTypeFields.Contains(field) && a.TryGetValue<string>(out var left) && b.TryGetValue<string>(out var right))
+                    return JsonNode.DeepEquals(JsonNode.Parse(left, documentOptions: BirJson.DocOptions),
+                        JsonNode.Parse(right, documentOptions: BirJson.DocOptions));
+            }
+            if (lhs is JsonObject first && rhs is JsonObject second)
+                return first.Count == second.Count && first.All(pair => second.TryGetPropertyValue(pair.Key, out var value)
+                    && Match(pair.Value, value, pair.Key));
+            if (lhs is JsonArray firstArray && rhs is JsonArray secondArray)
+                return firstArray.Count == secondArray.Count && firstArray.Zip(secondArray).All(pair => Match(pair.First, pair.Second, null));
+            return JsonNode.DeepEquals(lhs, rhs);
+        }
     }
 }

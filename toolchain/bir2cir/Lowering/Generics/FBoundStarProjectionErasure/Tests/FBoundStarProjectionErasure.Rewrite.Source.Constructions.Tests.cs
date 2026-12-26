@@ -36,7 +36,8 @@ static partial class FBoundStarProjectionErasure
                 }, Body = Array.Empty<IBirStatement>() } } };
             var nested = Nested("innerOperandLocal");
             var operand = Operand(nested);
-            var receiver = new BirLocal { Name = "outer", Sty = outerApplication };
+            var receiverParameter = new BirParameter { Name = "outer", Type = outerApplication };
+            var receiver = new BirLocal { Binding = receiverParameter.Binding, Sty = outerApplication };
             var signature = constructor.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.Value)).ToArray();
             var construction = new BirNew {
                 Type = new TypeNode.Fqn(inner.Name.Value, new TypeNode[] { new TypeNode.Star(), text }),
@@ -45,7 +46,7 @@ static partial class FBoundStarProjectionErasure
                 Args = new IBirExpression[] { receiver, operand },
             };
             var caller = new BirFunctionDeclaration { Name = "construct", DeclarationId = "construct", Ret = unit,
-                Params = new[] { new BirParameter { Name = "outer", Type = outerApplication } },
+                Params = new[] { receiverParameter },
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(construction) } } };
             var root = new BirFileDeclaration { FileClass = "ConstructionCalls", Types = new IBirTypeDeclaration[] { outer, inner, plain },
                 Methods = new[] { caller } };
@@ -63,7 +64,7 @@ static partial class FBoundStarProjectionErasure
             var binding = new MemberBinding(list.FullName, convert.Name, 1, null, false, false,
                 ParamTypeNodes: [function], MetadataToken: convert.MetadataToken) { DeclaringReference = DeclaringReference.Of(list) };
             var imported = (BirCallInstance)InnerFactoryCall(new ProjectedInnerEntry.Imported(selectedList, binding),
-                [new BirLocal { Name = "source" }, callback], [integer], null, state, projected: true);
+                [new BirLocal { Binding = new BirLocalBinding(), Sty = selectedList }, callback], [integer], null, state, projected: true);
             Require(imported._resolvedMethodTypeParams.OrEmpty().Length == 1
                 && imported.MemberRef.Value.Assembly.Value == selectedList.Assembly
                 && imported.SelectedFunctionParameters?.Single() == function
@@ -102,14 +103,14 @@ static partial class FBoundStarProjectionErasure
                 is TypeNode.Tv { Scope: "method", I: 0 },
                 "binding captured an early factory signature or retained its live mutable argument vector");
             var noSignature = new BirNew { Type = construction.Type, ConstructorDeclarationId = constructor.DeclarationId,
-                Args = new IBirExpression[] { new BirLocal { Name = "outer", Sty = outerApplication }, new BirConstant {
+                Args = new IBirExpression[] { new BirLocal { Binding = receiverParameter.Binding, Sty = outerApplication }, new BirConstant {
                     Type = text, Value = new BirLiteral.TextLiteral("value") } },
                 MemberSignature = Array.Empty<TypeNode>(), ArgTypes = signature };
             Require(ReferenceEquals(BindStarInnerConstructionSource(noSignature, null, null, state), noSignature),
                 "an explicitly empty declaration signature fell back to argument types");
             var ordinary = new BirNew { Type = new TypeNode.Fqn(plain.Name.Value), ConstructorDeclarationId = "plain-constructor",
                 MemberSignature = new TypeNode[] { outerApplication, text },
-                Args = new IBirExpression[] { new BirLocal { Name = "outer", Sty = outerApplication }, new BirConstant {
+                Args = new IBirExpression[] { new BirLocal { Binding = receiverParameter.Binding, Sty = outerApplication }, new BirConstant {
                     Type = text, Value = new BirLiteral.TextLiteral("value") } } };
             Require(ReferenceEquals(BindStarInnerConstructionSource(ordinary, null, null, state), ordinary),
                 "a first ordinary source argument was treated as a hidden inner receiver");
@@ -140,14 +141,15 @@ static partial class FBoundStarProjectionErasure
             var projectedInput = new TypeNode.Fqn(input.Name.Value, new TypeNode[] { new TypeNode.Star() });
             var operand = Operand(nested);
             operand.Type = projectedInput;
-            operand.Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = "input", Sty = projectedInput });
+            var inputParameter = new BirParameter { Name = "input", Type = projectedInput };
+            operand.Result = OptionalField<IBirExpression>.Of(new BirLocal { Binding = inputParameter.Binding, Sty = projectedInput });
             var callback = new TypeNode.Fn(false, text, new TypeNode[] { text });
             var construction = new BirNew { Type = new TypeNode.Fqn(holder.Name.Value, new TypeNode[] { new TypeNode.Star(), callback }),
                 ConstructorDeclarationId = "holder-constructor",
                 MemberSignature = new TypeNode[] { new TypeNode.Fqn(input.Name.Value, new TypeNode[] { t }) },
                 Args = new IBirExpression[] { operand } };
             var caller = new BirFunctionDeclaration { Name = "captureConstruction", DeclarationId = "capture-construction", Ret = unit,
-                Params = new[] { new BirParameter { Name = "input", Type = projectedInput } },
+                Params = new[] { inputParameter },
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(construction) } } };
             var root = new BirFileDeclaration { FileClass = "ProjectedConstructionCalls", Types = new IBirTypeDeclaration[] { input, holder },
                 Methods = new[] { caller } };

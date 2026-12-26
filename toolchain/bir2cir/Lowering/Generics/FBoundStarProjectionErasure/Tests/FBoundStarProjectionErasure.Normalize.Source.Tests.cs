@@ -99,11 +99,11 @@ static partial class FBoundStarProjectionErasure
             || refs.IsReferenceExistentialCarrierOf(left, new TypeNode.Fqn(leftPhysical.Name)))
             throw new InvalidOperationException("The selected carrier relation collapsed two TypeDefs with the same spelling");
 
-        BirCast Cast(TypeNode.Fqn operand, string name) => new() {
-            Type = left, Sty = left, E = OptionalField<IBirExpression>.Of(new BirLocal { Name = name, Sty = operand }),
+        BirCast Cast(TypeNode.Fqn operand) => new() {
+            Type = left, Sty = left, E = new BirLocal { Binding = new BirLocalBinding(), Sty = operand },
         };
-        var matching = Cast(leftPhysical, "left");
-        var namesake = Cast(rightPhysical, "right");
+        var matching = Cast(leftPhysical);
+        var namesake = Cast(rightPhysical);
         var method = new BirFunctionDeclaration {
             Name = "check", Ret = new TypeNode.Fqn("kotlin.Unit"), Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = matching }, new BirExpressionStatement { Expr = namesake } },
@@ -119,7 +119,7 @@ static partial class FBoundStarProjectionErasure
             throw new InvalidOperationException("Carrier cast normalization lost the selected assembly or used the operand's namesake");
 
         var constrainedView = left with { Args = [new TypeNode.Star()] };
-        var constrainedReceiver = new BirLocal { Name = "receiver", Sty = new TypeNode.Tv("method", 0) };
+        var constrainedReceiver = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Tv("method", 0) };
         var constrained = new BirCallInstance { Target = BirInstanceTarget.Lowered(left), Recv = constrainedReceiver };
         BindProjectedConstraintMemberSource(constrained, null, [new BirTypeParameter {
             Constraints = new TypeNode[] { right with { Args = constrainedView.Args }, constrainedView },
@@ -159,24 +159,24 @@ static partial class FBoundStarProjectionErasure
         var logical = new TypeNode.Fqn("Box", new TypeNode[] { new TypeNode.Fqn("kotlin.String") });
         var physical = new TypeNode.Fqn("Box$star");
         var integer = new TypeNode.Fqn("kotlin.Int");
-        BirLocal Local(string name, TypeNode type) => new() { Name = name, Sty = type };
+        BirLocal Read(TypeNode type) => new() { Binding = new BirLocalBinding(), Sty = type };
         BirVariable Variable(string name, TypeNode type, IBirExpression init) => new() {
             Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(init),
         };
         BirFunctionDeclaration Method(string name, TypeNode result, params IBirStatement[] statements) => new() {
             Name = name, DeclarationId = name, Static = true, Params = Array.Empty<BirParameter>(), Ret = result, Body = statements,
         };
-        var firstRead = Local("second", logical);
-        var first = Variable("first", logical, firstRead);
         var projected = new BirCallStatic {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn("External")),
             Method = "factory",
             Ret = physical, Args = Array.Empty<IBirExpression>() };
         var second = Variable("second", logical, projected);
+        var firstRead = new BirLocal { Binding = second.Binding, Sty = logical };
+        var first = Variable("first", logical, firstRead);
         var widerInit = (BirCallStatic)projected.DeepClone();
         var nullableAny = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         var wider = Variable("wider", nullableAny, widerInit);
-        var operand = Local("first", logical);
+        var operand = new BirLocal { Binding = first.Binding, Sty = logical };
         var cast = new BirCast { Type = logical, Sty = logical, E = OptionalField<IBirExpression>.Of(operand) };
         var nested = Method("nested", integer, new BirReturn { Value = OptionalField<IBirExpression>.Of(
             new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) }) });
@@ -189,7 +189,7 @@ static partial class FBoundStarProjectionErasure
             Ret = logical, Args = Array.Empty<IBirExpression>() };
         var consumer = Method("consumer", logical, new BirReturn { Value = OptionalField<IBirExpression>.Of(call) });
         var staticProvider = Method("staticProvider", logical,
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", physical)) });
+            new BirReturn { Value = OptionalField<IBirExpression>.Of(Read(physical)) });
         var staticCall = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("staticProvider", owner: new TypeNode.Fqn("Normalization"), calleeOwner: new TypeNode.Fqn("Normalization")),
             Method = "staticProvider",
@@ -205,22 +205,24 @@ static partial class FBoundStarProjectionErasure
             new BirReturn { Value = OptionalField<IBirExpression>.Of(importedCall) });
         var factoryType = new TypeNode.Fqn("Factory");
         var instanceProvider = Method("instanceProvider", logical,
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", physical)) });
+            new BirReturn { Value = OptionalField<IBirExpression>.Of(Read(physical)) });
         instanceProvider.Static = false;
+        var factoryParameter = new BirParameter { Name = "factory", Type = factoryType };
         var instanceCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(factoryType, "instanceProvider"), Method = "instanceProvider",
             Ret = logical, DynRet = OptionalField<TypeNode>.Null, Args = Array.Empty<IBirExpression>(),
-            Recv = OptionalField<IBirExpression>.Of(Local("factory", factoryType)) };
+            Recv = new BirLocal { Binding = factoryParameter.Binding, Sty = factoryType } };
         var instanceConsumer = Method("instanceConsumer", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(instanceCall) });
-        instanceConsumer.Params = new[] { new BirParameter { Name = "factory", Type = factoryType } };
+        instanceConsumer.Params = new[] { factoryParameter };
         var derivedType = new TypeNode.Fqn("DerivedFactory");
+        var derivedParameter = new BirParameter { Name = "factory", Type = derivedType };
         var inheritedCall = new BirCallInstance { Target = BirInstanceTarget.Kotlin(derivedType, "instanceProvider"),
             Method = "instanceProvider", Ret = logical, DynRet = logical, Args = Array.Empty<IBirExpression>(),
-            Recv = OptionalField<IBirExpression>.Of(Local("factory", derivedType)) };
+            Recv = new BirLocal { Binding = derivedParameter.Binding, Sty = derivedType } };
         var inheritedConsumer = Method("inheritedConsumer", logical,
             new BirReturn { Value = OptionalField<IBirExpression>.Of(inheritedCall) });
-        inheritedConsumer.Params = new[] { new BirParameter { Name = "factory", Type = derivedType } };
-        var constructorLocal = Variable("ctor", logical, Local("value", physical));
+        inheritedConsumer.Params = new[] { derivedParameter };
+        var constructorLocal = Variable("ctor", logical, Read(physical));
         var constructor = new BirConstructor { Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { constructorLocal } };
         var owner = new BirClassDefinition { Name = "Box", Kind = "class", Vis = "public",
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = Array.Empty<BirFunctionDeclaration>(),
@@ -232,12 +234,12 @@ static partial class FBoundStarProjectionErasure
             Method = "arrayFactory",
             Ret = physicalArray, Args = Array.Empty<IBirExpression>() };
         var array = Variable("array", logicalArray, arrayFactory);
-        var read = new BirArrayGet { Array = OptionalField<IBirExpression>.Of(Local("array", logicalArray)),
+        var read = new BirArrayGet { Array = new BirLocal { Binding = array.Binding, Sty = logicalArray },
             Index = OptionalField<IBirExpression>.Of(new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) }),
             Elem = logical };
         var element = Variable("element", logical, read);
         var arrays = Method("arrays", logicalArray, array, element,
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("array", logicalArray)) });
+            new BirReturn { Value = new BirLocal { Binding = array.Binding, Sty = logicalArray } });
         var factory = new BirClassDefinition { Name = "Factory", Kind = "class", Vis = "public",
             Methods = new[] { instanceProvider }, Interfaces = Array.Empty<TypeNode>() };
         var derived = new BirClassDefinition { Name = "DerivedFactory", Kind = "class", Vis = "public", Base = factoryType,
@@ -282,19 +284,19 @@ static partial class FBoundStarProjectionErasure
 
         // Constructor and suspend bodies participate in local normalization,
         // but do not acquire a function-declaration return inference contract.
-        var suspendLocal = Variable("suspend", logical, Local("value", physical));
+        var suspendLocal = Variable("suspend", logical, Read(physical));
         var suspend = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(), Body = new IBirStatement[] { suspendLocal } };
         NormalizeInnerFactoryLocalsSource(suspend, state);
         Require(suspendLocal.Type.Value == physical, "suspend callable body lost local normalization");
         var late = Method("late", integer);
         NormalizeInnerFactoryLocalsSource(late, state);
-        var lateLocal = Variable("late", logical, Local("value", physical));
+        var lateLocal = Variable("late", logical, Read(physical));
         late.Body = new IBirStatement[] { lateLocal };
         NormalizeInnerFactoryLocalsSource(late, state);
         Require(lateLocal.Type.Value == physical && late.Ret.Value == integer,
             "an earlier empty-body visit cached a normalization decision or changed an unrelated return");
         var exact = new BirCast { Type = logical, _exactBridgeCast = true,
-            E = OptionalField<IBirExpression>.Of(Local("value", physical)) };
+            E = OptionalField<IBirExpression>.Of(Read(physical)) };
         var exactMethod = Method("exact", logical, new BirReturn { Value = OptionalField<IBirExpression>.Of(exact) });
         NormalizeInnerFactoryLocalsSource(exactMethod, state);
         Require(ReferenceEquals(exact.Type.Value, logical) && exactMethod.Ret.Value == logical,
@@ -311,7 +313,7 @@ static partial class FBoundStarProjectionErasure
         var integer = new TypeNode.Fqn("kotlin.Int");
         var unit = new TypeNode.Fqn("kotlin.Unit");
         var logical = new TypeNode.Fqn("WorklistBox", new TypeNode[] { new TypeNode.Fqn("kotlin.String") });
-        BirLocal Local(string name, TypeNode type) => new() { Name = name, Sty = type };
+        BirLocal Read(TypeNode type) => new() { Binding = new BirLocalBinding(), Sty = type };
         BirVariable Variable(string name, TypeNode type, IBirExpression value) => new() {
             Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(value),
         };
@@ -344,7 +346,7 @@ static partial class FBoundStarProjectionErasure
 
         // There are no inferred locals to trigger a second iteration. The
         // enclosing safe cast must observe the child cast after postorder binding.
-        var inner = new BirCast { Type = logical, E = OptionalField<IBirExpression>.Of(Local("physical", physical)) };
+        var inner = new BirCast { Type = logical, E = OptionalField<IBirExpression>.Of(Read(physical)) };
         var outer = new BirInstanceOrNull { Type = logical, E = OptionalField<IBirExpression>.Of(inner) };
         var nested = Method(logical, new BirReturn { Value = OptionalField<IBirExpression>.Of(outer) });
         NormalizeInnerFactoryLocalsSource(nested, state);
@@ -356,7 +358,7 @@ static partial class FBoundStarProjectionErasure
             (new TypeNode.Array(new TypeNode.Projection("out", logical)), new TypeNode.Array(physical)),
         })
         {
-            var shaped = Method(declared, new BirReturn { Value = OptionalField<IBirExpression>.Of(Local("physical", result)) });
+            var shaped = Method(declared, new BirReturn { Value = OptionalField<IBirExpression>.Of(Read(result)) });
             NormalizeInnerFactoryLocalsSource(shaped, state);
             Require(shaped.Ret.Value == result && shaped.RetKotlinType.Value == declared,
                 "return eligibility or the first-writer Kotlin result fact lost a projection/nullability shell");
@@ -369,16 +371,18 @@ static partial class FBoundStarProjectionErasure
             Method = "array",
             Args = Array.Empty<IBirExpression>(), Ret = physicalArray };
         state.ArrayProjection(arrayProducer, logical);
-        var indexArgument = Local("b", logical);
+        var a = Variable("a", logical, Read(physical));
+        var b = Variable("b", logical, new BirLocal { Binding = a.Binding, Sty = logical });
+        var array = Variable("array", logicalArray, arrayProducer);
+        var indexArgument = new BirLocal { Binding = b.Binding, Sty = logical };
         var index = new BirCallStatic {
             Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Worklist")),
             Method = "index", Ret = integer,
             Args = new IBirExpression[] { indexArgument } };
-        var read = new BirArrayGet { Array = OptionalField<IBirExpression>.Of(Local("array", logicalArray)),
+        var read = new BirArrayGet { Array = new BirLocal { Binding = array.Binding, Sty = logicalArray },
             Index = OptionalField<IBirExpression>.Of(index), Elem = logical };
         var use = new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(read) };
-        var reverse = Method(integer, Variable("array", logicalArray, arrayProducer), use,
-            Variable("b", logical, Local("a", logical)), Variable("a", logical, Local("physical", physical)));
+        var reverse = Method(integer, array, use, b, a);
         NormalizeInnerFactoryLocalsSource(reverse, state);
         Require(use.Expr.Value is BirCast replacement && ReferenceEquals(replacement.E.Value, read)
             && ReferenceEquals(read.Index.Value, index) && ReferenceEquals(index.Args.Value.Single(), indexArgument)
@@ -398,7 +402,8 @@ static partial class FBoundStarProjectionErasure
         Require(context.Projection.RequiresKotlinValueCarrier(logical), "source-generic value-slot policy was not active");
         foreach (var kind in new[] { "field", "lateinitGet", "setFieldExpr", "setField", "callInstance", "newBoundDelegate" })
         {
-            var receiver = Local("receiver", logical);
+            var receiverSlot = Variable("receiver", logical, Read(physical));
+            var receiver = new BirLocal { Binding = receiverSlot.Binding, Sty = logical };
             BirGraphValue access = kind switch {
                 "field" => new BirFieldGet { OwnerType = logical, Name = "value", Recv = receiver, Ret = integer },
                 "lateinitGet" => new BirLateinitGet { OwnerType = logical, Name = "value", Recv = receiver, Ret = integer },
@@ -416,7 +421,7 @@ static partial class FBoundStarProjectionErasure
             Require(receiver.Sty.Value == logical, kind + " did not start with the authored logical receiver");
             var statement = access is IBirStatement direct ? direct
                 : new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)access) };
-            var method = Method(integer, Variable("receiver", logical, Local("physicalReceiver", physical)), statement);
+            var method = Method(integer, receiverSlot, statement);
             NormalizeInnerFactoryLocalsSource(method, state);
             Require(receiver.Sty.Value == physical, kind + " receiver local was not normalized on its actual occurrence");
             var selected = method.Body.Value[1] is BirExpressionStatement expression ? (BirGraphValue)expression.Expr.Value

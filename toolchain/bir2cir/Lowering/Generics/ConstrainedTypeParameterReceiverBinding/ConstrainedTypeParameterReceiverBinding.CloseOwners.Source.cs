@@ -35,18 +35,17 @@ static partial class ConstrainedTypeParameterReceiverBinding
 
     static void CloseBody(BirParameter[] parameters, IBirStatement[] body, ConstraintSlot[] owner, ConstraintSlot[] method,
         ReferenceMetadataIndex refs)
-        => CloseBody(parameters.Select(parameter => (parameter.Name.OrDefault(), parameter.Type.OrDefault())), body, owner, method, refs);
+        => CloseBody(parameters.Select(parameter => (parameter.Binding.OrDefault(), parameter.Type.OrDefault())), body, owner, method, refs);
 
-    static void CloseBody(IEnumerable<(string Name, TypeNode Type)> parameters, IBirStatement[] body,
+    static void CloseBody(IEnumerable<(BirLocalBinding Binding, TypeNode Type)> parameters, IBirStatement[] body,
         ConstraintSlot[] owner, ConstraintSlot[] method, ReferenceMetadataIndex refs)
     {
-        var locals = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
-        var ambiguous = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var parameter in parameters) RecordLocal(locals, ambiguous, parameter.Name, parameter.Type);
+        var locals = new Dictionary<BirLocalBinding, TypeNode>();
+        foreach (var parameter in parameters) RecordLocal(locals, parameter.Binding, parameter.Type);
         void Collect(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
-            if (node is BirVariable variable) RecordLocal(locals, ambiguous, variable.Name.OrDefault(), variable.Type.OrDefault());
+            if (node is BirVariable variable) RecordLocal(locals, variable.Binding.OrDefault(), variable.Type.OrDefault());
             node.VisitChildren(Collect);
         }
         foreach (var statement in body) Collect((BirGraphValue)statement);
@@ -54,8 +53,8 @@ static partial class ConstrainedTypeParameterReceiverBinding
         TypeNode.Tv Receiver(IBirExpression expression)
         {
             if (expression is BirGraphValue value && value.ErasedValueVariableFact.OrDefault() is TypeNode.Tv retained) return retained;
-            var type = expression is BirLocal { Name.HasValue: true } local
-                && locals.TryGetValue(local.Name.Value, out var declared)
+            var type = expression is BirLocal { Binding.HasValue: true } local
+                && locals.TryGetValue(local.Binding.Value, out var declared)
                     ? declared : BirGraphStaticType.Surface(expression, locals);
             return Peel(type) as TypeNode.Tv;
         }

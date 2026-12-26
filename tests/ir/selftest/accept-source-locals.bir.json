@@ -5,17 +5,17 @@
     "ret": { "t": "fqn", "name": "kotlin.Int" },
     "body": [
       { "k": "sourcePoint", "scope": { "id": "body", "enter": true } },
-      { "k": "var", "name": "physical", "type": { "t": "fqn", "name": "kotlin.Int" },
+      { "binding": 0, "k": "var", "name": "physical", "type": { "t": "fqn", "name": "kotlin.Int" },
         "init": { "k": "const", "type": { "t": "fqn", "name": "kotlin.Int" }, "value": 42 },
         "sourceLocal": { "id": "declaration", "sourceName": "value", "scopeId": "body" } },
       { "k": "return", "value": {
         "k": "valueBlock", "sourceScope": "expression",
         "stmts": [{
-          "k": "var", "name": "expressionValue", "type": { "t": "fqn", "name": "kotlin.Int" },
-          "init": { "k": "local", "name": "physical" },
+          "binding": 1, "k": "var", "name": "expressionValue", "type": { "t": "fqn", "name": "kotlin.Int" },
+          "init": { "k": "local", "binding": 0 },
           "sourceLocal": { "id": "other", "sourceName": "answer", "scopeId": "expression" }
         }],
-        "result": { "k": "local", "name": "expressionValue" }
+        "result": { "k": "local", "binding": 1 }
       }},
       { "k": "sourcePoint", "scope": { "id": "body", "enter": false } }
     ]

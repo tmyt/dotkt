@@ -7,12 +7,12 @@
     {
       "name": "probe",
       "params": [
-        { "name": "p", "type": { "t": "fqn", "name": "kotlin.Pair", "args": [{ "t": "fqn", "name": "object" }, { "t": "fqn", "name": "kotlin.String" }] } }
+        { "binding": 0, "name": "p", "type": { "t": "fqn", "name": "kotlin.Pair", "args": [{ "t": "fqn", "name": "object" }, { "t": "fqn", "name": "kotlin.String" }] } }
       ],
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "var",
+          "binding": 1, "k": "var",
           "name": "first",
           "type": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } },
           "init": {
@@ -26,7 +26,7 @@
             "prop": "get",
             "sig": [],
             "ret": { "t": "nullable", "of": { "t": "fqn", "name": "kotlin.Int" } },
-            "recv": { "k": "local", "name": "p" },
+            "recv": { "k": "local", "binding": 0 },
             "args": []
           }
         }

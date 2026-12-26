@@ -18,10 +18,14 @@ with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
 
-def body(name):
+def method(name):
     methods = [node for node in objects(root) if node.get("name") == name and "body" in node]
     assert len(methods) == 1, (name, methods)
-    return list(objects(methods[0]["body"]))
+    return methods[0]
+
+
+def body(name):
+    return list(objects(method(name)["body"]))
 
 
 def null_throws(nodes):
@@ -44,10 +48,13 @@ for name in ("checkedString", "checkedAny", "checkedClass", "checkedInterface",
     assert len(null_throws(list(objects(operand)))) == 1, name
     bindings = [node for node in operand["stmts"] if node.get("k") == "var"]
     assert len(bindings) == 1, (name, bindings)
-    assert "$" in bindings[0]["name"], (name, bindings)
     assert bindings[0]["type"] == {"t": "nullable", "of": {"t": "fqn", "name": "kotlin.Any"}}, (name, bindings)
-    assert bindings[0]["init"]["k"] == "local", (name, bindings)
-    assert any(node.get("k") == "objEq" for node in nodes), name
+    source = method(name)["params"][0]
+    capture = bindings[0]
+    assert capture["init"]["k"] == "local" and capture["init"]["binding"] == source["binding"], (name, capture)
+    assert any(node.get("k") == "objEq" and any(
+        operand.get("k") == "local" and operand["binding"] == capture["binding"]
+        for operand in (node["lhs"], node["rhs"])) for node in nodes), name
 
 chain = body("checkedChain")
 assert len(null_throws(chain)) == 1

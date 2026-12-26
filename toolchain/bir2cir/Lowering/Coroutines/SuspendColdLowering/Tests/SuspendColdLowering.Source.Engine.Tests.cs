@@ -61,15 +61,19 @@ static partial class SuspendColdLowering
             // Construction operands belong to the caller; the donor body remains
             // the nested lambda's frame, even in a suspension-free subtree.
             var generator = Generator();
-            generator.FieldStorage("carried", IntTn, RoleLocal, true, "pause");
-            generator.FieldStorage(ThisField, generator._selfType, RoleLocal, true, "pause");
-            var donorThis = new BirThis(); var donorLocal = Local("carried");
+            var carried = new BirLocalBinding();
+            generator.Spill(carried, "carried", IntTn, RoleLocal, "pause");
+            var carriedField = generator._spills[carried];
+            generator._receiverField = generator.AllocateField(ThisField, generator._selfType, RoleLocal, "pause", outer: true);
+            var donorBinding = new BirLocalBinding();
+            var donorThis = new BirThis(); var donorLocal = Local(donorBinding);
             var donorReturn = new BirReturn { Value = donorThis };
-            var supplied = new BirCast { Type = IntTn, E = Local("carried") };
+            var supplied = new BirCast { Type = IntTn, E = Local(carried) };
             var nested = new BirNewSuspendLambda { Arity = 0, SuspendRet = IntTn,
                 Params = Array.Empty<BirLambdaParameter>(),
-                Captures = new[] { new BirCaptureDescriptor { Name = "carried", Type = IntTn },
-                    new BirCaptureDescriptor { Name = "receiver", Type = new TypeNode.Fqn("EngineOwner"), Outer = true } },
+                Captures = new[] { new BirCaptureDescriptor { Name = "carried", Binding = donorBinding, Type = IntTn },
+                    new BirCaptureDescriptor { Name = "receiver", Binding = new BirLocalBinding(),
+                        Type = new TypeNode.Fqn("EngineOwner"), Outer = true } },
                 CapValues = new IBirExpression[] { supplied, new BirThis() },
                 Body = new IBirStatement[] { donorReturn, new BirExpressionStatement { Expr = donorLocal } } };
             Check(ReferenceEquals(generator.RewriteNoSpill((BirGraphValue)nested), nested)
@@ -77,7 +81,7 @@ static partial class SuspendColdLowering
                 && ReferenceEquals(((BirExpressionStatement)nested.Body.Value[1]).Expr.Value, donorLocal)
                 && ReferenceEquals(nested.CapValues.Value[0], supplied)
                 && supplied.E.Value is BirFieldGet { Name.Value: "carried", LocalFieldDefinition: { } selected }
-                && ReferenceEquals(selected, generator._fields["carried"].LocalFieldDefinition)
+                && ReferenceEquals(selected, carriedField.LocalFieldDefinition)
                 && nested.CapValues.Value[1] is BirFieldGet { Name.Value: ThisField },
                 "NoSpill crossed a donor frame or cloned a continuing capture operand");
             var self = generator.StateMachineSelf();
@@ -97,25 +101,35 @@ static partial class SuspendColdLowering
             var evaluation = new BirExpressionStatement { Expr = Pause() };
             var loop = new BirFor { Var = "index", From = from, To = to, Step = 1, Cmp = "<",
                 Body = new IBirStatement[] { evaluation, new BirContinue() } };
+            var otherIndex = Var("index", IntTn, IntConst(0));
             var flattened = generator.FlattenSuspendingLoops(new IBirStatement[] { loop });
+            var loopLiveness = SuspendLiveness.Analyze(flattened.Prepend(otherIndex).ToArray());
             Check(flattened[0] is BirVariable { Name.Value: "index" } initial && ReferenceEquals(initial.Init.Value, from)
                 && flattened[2] is BirBranchIf { Cond.Value: BirBinaryOperation comparison }
+                && initial.Binding.Value == loop.Binding.Value
+                && comparison.Lhs.Value is BirLocal indexRead && indexRead.Binding.Value == loop.Binding.Value
+                && loopLiveness.LivesAcrossSuspension(loop.Binding.Value)
+                && !loopLiveness.LivesAcrossSuspension(otherIndex.Binding.Value)
                 && ReferenceEquals(comparison.Rhs.Value, to) && ReferenceEquals(flattened[3], evaluation)
                 && flattened[4] is BirGoto next && flattened[5] is BirLabel nextLabel && next.Id.Value == nextLabel.Id.Value,
                 "loop normalization changed operand ownership, header order or the continue target");
 
-            var handlerRead = Local("caught");
+            var handlerBinding = new BirLocalBinding();
+            var handlerRead = Local(handlerBinding);
             var handlerCall = new BirExpressionStatement { Expr = Pause() };
             var ordinary = new BirCatch { ExcType = new TypeNode.Fqn("System.ArgumentException"), Var = "ordinary", Body = Array.Empty<IBirStatement>() };
-            var handler = new BirCatch { ExcType = new TypeNode.Fqn("System.Exception"), Var = "caught",
+            var handler = new BirCatch { ExcType = new TypeNode.Fqn("System.Exception"), Var = "caught", Binding = handlerBinding,
                 Body = new IBirStatement[] { handlerCall, new BirExpressionStatement { Expr = handlerRead } } };
             var attempt = new BirTry { Body = Array.Empty<IBirStatement>(), Catches = new[] { ordinary, handler } };
             var hoisted = generator.HoistSuspendingCatches(new IBirStatement[] { attempt });
-            Check(hoisted[0] is BirVariable { Name.Value: "__exc$1" }
+            Check(hoisted[0] is BirVariable recorded
                 && ReferenceEquals(hoisted[1], attempt) && ReferenceEquals(attempt.Catches.Value[0], ordinary)
                 && !ReferenceEquals(attempt.Catches.Value[1], handler)
-                && hoisted[3] is BirVariable { Name.Value: "caught", Init.Value: BirLocal { Name.Value: "__exc$1" } }
-                && ReferenceEquals(hoisted[4], handlerCall) && handlerRead.Name.Value == "caught",
+                && hoisted[3] is BirVariable { Name.Value: "caught", Init.Value: BirLocal recordedRead } handlerLocal
+                && recorded.Binding.Value == recordedRead.Binding.Value
+                && handlerLocal.Binding.Value == handlerBinding && handlerRead.Binding.Value == handlerBinding
+                && SuspendLiveness.Analyze(hoisted).LivesAcrossSuspension(handlerBinding)
+                && ReferenceEquals(hoisted[4], handlerCall),
                 "suspending catch normalization lost sibling identity, handler scope or tail ownership");
 
             var returned = IntConst(42); var cleanup = new BirExpressionStatement { Expr = Pause() };
@@ -134,7 +148,7 @@ static partial class SuspendColdLowering
             var suspended = new List<IBirStatement>();
             var guarded = Generator(); guarded._needSuspendGuard = true;
             guarded.EmitSuspensionMerge(suspended, 1);
-            Check(suspended.OfType<BirSetLocal>().Any(store => store.Name.Value == SuspendingLocal)
+            Check(suspended.OfType<BirSetLocal>().Any(store => store.Binding.Value == guarded._suspending)
                 && !suspended.Any(statement => SourceAny((BirGraphValue)statement, node => node is BirSetField)),
                 "a suspending invocation changed the machine it had already handed over");
 
@@ -224,15 +238,15 @@ static partial class SuspendColdLowering
                 "SM frame rebind changed an exact MemberRef's declaration signature or lost its caller instantiation");
 
             var parameter = new BirLambdaParameter { Name = "native", Type = AnyTn };
-            var use = Local("native");
+            var use = Local(parameter.Binding.Value);
             var native = new BirCallStatic { Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Native")), Method = "Write",
                 Sig = new TypeNode[] { new TypeNode.ByRef(IntTn) }, Args = new IBirExpression[] { new BirByRefOf { Inner = use } } };
             var nativeBody = new List<IBirStatement> { new BirExpressionStatement { Expr = native } };
             TypedPhysicalValueCoercion.AllocateNativeLocals(nativeBody.Cast<BirGraphValue>(),
                 new BirGraphValue[] { parameter }, nativeBody);
-            Check(parameter.Type.Value == AnyTn && nativeBody[0] is BirVariable { Name.Value: "$nativeArgument$0", Type.Value: var nativeType,
-                Init.Value: BirLocal { Name.Value: "native" } } && nativeType == IntTn
-                && ReferenceEquals(((BirByRefOf)native.Args.Value[0]).Inner.Value, use) && use.Name.Value == "$nativeArgument$0",
+            Check(parameter.Type.Value == AnyTn && nativeBody[0] is BirVariable { Type.Value: var nativeType, Init.Value: BirLocal source } nativeSlot
+                && source.Binding.Value == parameter.Binding.Value && nativeType == IntTn
+                && ReferenceEquals(((BirByRefOf)native.Args.Value[0]).Inner.Value, use) && use.Binding.Value == nativeSlot.Binding.Value,
                 "actual lambda parameter storage was fabricated, cloned or selected by another allocator");
             Console.WriteLine("[typed suspend engine] self-test OK (capture frames, owning normalization, finally routes, SM/create ABI, shared native storage)");
         }

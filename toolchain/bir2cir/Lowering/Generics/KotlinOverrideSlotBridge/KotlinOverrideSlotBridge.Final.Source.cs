@@ -512,7 +512,7 @@ static partial class KotlinOverrideSlotBridge
                 if (rejectNullQuery)
                 {
                     var guard = new BirBranch {
-                        Cond = new BirBinaryOperation { Op = "===", Lhs = Local(bridge.Params.Value[0].Name.Value),
+                        Cond = new BirBinaryOperation { Op = "===", Lhs = Local(bridge.Params.Value[0]),
                             Rhs = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any")), Value = new BirLiteral.NullLiteral() } },
                         Body = new IBirStatement[] { Result(Flag(false)) }
                     };

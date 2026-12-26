@@ -142,9 +142,9 @@ static partial class CapturedGenericInvocation
                     return AppliedPositions(block.Result.OrDefault(), formalOwner, positions);
                 // A block-local result location joins its reaching writes, e.g.
                 // the normal and exceptional exits of a try expression. A
-                // borrowed, shared or shadowed location is not such a join.
-                var name = result.Name.OrDefault();
-                if (!block.Stmts.OrEmpty().OfType<BirVariable>().Any(v => v.Name.OrDefault() == name)) return null;
+                // borrowed or shared location is not such a join.
+                var binding = result.Binding.Value;
+                if (!block.Stmts.OrEmpty().OfType<BirVariable>().Any(v => v.Binding.OrDefault() == binding)) return null;
                 var remaining = positions;
                 int declarations = 0, writes = 0;
                 void Written(IBirExpression value)
@@ -156,9 +156,9 @@ static partial class CapturedGenericInvocation
                     ((BirGraphValue)statement).Visit(n => {
                         switch (n)
                         {
-                            case BirVariable v when v.Name.OrDefault() == name: declarations++; Written(v.Init.OrDefault()); break;
-                            case BirSetLocal s when s.Name.OrDefault() == name: Written(s.Value.OrDefault()); break;
-                            case BirLocal l when l.Name.OrDefault() == name: remaining = null; break;
+                            case BirVariable v when v.Binding.OrDefault() == binding: declarations++; Written(v.Init.OrDefault()); break;
+                            case BirSetLocal s when s.Binding.OrDefault() == binding: Written(s.Value.OrDefault()); break;
+                            case BirLocal l when l.Binding.OrDefault() == binding: remaining = null; break;
                         }
                     });
                 return declarations == 1 && writes != 0 ? remaining : null;

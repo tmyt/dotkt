@@ -19,15 +19,15 @@ def objects(value):
 
 def operand(body, call, value):
     """Follow an immutable local only in the block whose result is this call."""
-    if value.get("k") != "local":
+    if value.get("k") != "local" or value["operand"]["kind"] != "local":
         return value
     for block in objects(body):
         if block.get("k") != "valueBlock" or block["result"] is not call:
             continue
-        name = value["name"]
-        definitions = [s for s in block["stmts"] if s.get("k") == "var" and s["name"] == name]
-        changed = any((n.get("k") == "setLocal" and n.get("name") == name) or
-                      (n.get("k") == "byrefOf" and n.get("inner") == value)
+        selected = value["operand"]
+        definitions = [s for s in block["stmts"] if s.get("k") == "var" and s["slot"] == selected["index"]]
+        changed = any((n.get("k") == "setLocal" and n["operand"] == selected) or
+                      (n.get("k") == "byrefOf" and n.get("inner", {}).get("operand") == selected)
                       for n in objects(block["stmts"]))
         if len(definitions) == 1 and "init" in definitions[0] and not changed:
             return definitions[0]["init"]

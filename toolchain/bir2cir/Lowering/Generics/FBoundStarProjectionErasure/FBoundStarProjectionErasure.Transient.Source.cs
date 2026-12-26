@@ -48,7 +48,6 @@ static partial class FBoundStarProjectionErasure
             case BirRefTypeDeclaration value: value._nativeLocation = default; break;
             case BirCaptureDescriptor value: value.Outer = default; break;
             case BirLambdaParameter value: value.Outer = default; break;
-            case BirInlineCapture value: value.Outer = default; break;
             case BirNullableValue value: value._physicalDeclarationSignature = default; break;
             case BirSetField value: value.Outer = default; break;
             case BirVariable value: value.Outer = default; break;

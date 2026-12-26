@@ -5,7 +5,7 @@
     {
       "name": "lambda", "static": true, "override": false, "virtual": false, "vis": "private",
       "declarationId": "lowering:unit-delegate-adapter:lambda",
-      "params": [{ "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+      "params": [{ "binding": 0, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": []
     },
@@ -16,7 +16,7 @@
         "name": "T",
         "constraints": [{ "t": "fqn", "name": "LocalUnitCallback", "args": [{ "t": "fqn", "name": "kotlin.Int" }] }]
       }],
-      "params": [{ "name": "engine", "type": { "t": "tv", "scope": "method", "i": 0 } }],
+      "params": [{ "binding": 1, "name": "engine", "type": { "t": "tv", "scope": "method", "i": 0 } }],
       "ret": { "t": "fqn", "name": "kotlin.Any" },
       "body": [{
         "k": "return",
@@ -24,7 +24,7 @@
           "k": "constrainedCall",
           "target": { "kind": "kotlin", "declarationId": "lowering:unit-delegate-adapter:Apply",
             "iface": { "t": "fqn", "name": "LocalUnitCallback", "args": [{ "t": "fqn", "name": "kotlin.Int" }] } },
-          "recv": { "k": "local", "name": "engine" },
+          "recv": { "k": "local", "binding": 1 },
           "recvType": { "t": "tv", "scope": "method", "i": 0 },
           "method": "Apply",
           "sig": [
@@ -57,9 +57,9 @@
       "name": "Apply", "static": false, "override": false, "virtual": true, "abstract": true, "vis": "public",
       "declarationId": "lowering:unit-delegate-adapter:Apply",
       "params": [
-        { "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } },
+        { "binding": 2, "name": "value", "type": { "t": "tv", "scope": "type", "i": 0 } },
         {
-          "name": "transform",
+          "binding": 3, "name": "transform",
           "type": {
             "t": "fn", "suspend": false,
             "ret": { "t": "fqn", "name": "kotlin.Any" },

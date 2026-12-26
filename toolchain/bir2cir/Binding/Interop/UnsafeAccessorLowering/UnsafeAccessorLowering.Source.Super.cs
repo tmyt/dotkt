@@ -69,7 +69,7 @@ static partial class UnsafeAccessorLowering
         var args = raise.PackedArgs.HasValue ? new[] { raise.PackedArgs.Value } : raise.Args.Value;
         var parameters = args.Select((_, i) => SourceParameter("arg" + i,
             raise.PackedArgs.HasValue ? new TypeNode.Array(element) : element)).ToArray();
-        var reads = parameters.Select(p => (IBirExpression)new BirLocal { Name = p.Name, Sty = p.Type }).ToArray();
+        var reads = parameters.Select(p => (IBirExpression)new BirLocal { Binding = p.Binding, Sty = p.Type }).ToArray();
         var body = raise with { Recv = OptionalField<IBirExpression>.Of(new BirThis()) };
         if (raise.PackedArgs.HasValue) body.PackedArgs = OptionalField<IBirExpression>.Of(reads[0]);
         else body.Args = reads;
@@ -214,7 +214,7 @@ static partial class UnsafeAccessorLowering
             // Copy only the call header. Original executable operands move to
             // the continuing outer call; the forwarder gets fresh this/locals.
             var self = OptionalField<IBirExpression>.Of(new BirThis());
-            var args = parameters.Select(p => (IBirExpression)SourceLocal(p.Name.Value)).ToArray();
+            var args = parameters.Select(p => (IBirExpression)SourceLocal(p)).ToArray();
             var typeArgs = arity == 0 ? default : OptionalField<TypeNode[]>.Of(Enumerable.Range(0, arity)
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());
             var targetRef = nativeTarget != null ? OptionalField<BirMemberReference>.Of((BirMemberReference)nativeTarget.DeepClone()) : default;

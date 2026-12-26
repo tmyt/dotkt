@@ -8,11 +8,11 @@
       "name": "carry",
       "typeParams": [{ "name": "T" }],
       "params": [
-        { "name": "x", "type": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } } }
+        { "binding": 0, "name": "x", "type": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } } }
       ],
       "ret": { "t": "nullable", "of": { "t": "tv", "scope": "method", "i": 0 } },
       "body": [
-        { "k": "return", "value": { "k": "local", "name": "x" } }
+        { "k": "return", "value": { "k": "local", "binding": 0 } }
       ]
     }
   ]

@@ -28,7 +28,7 @@ static partial class ClrEventSubscriptionBinding
             BirEventGet Read(bool body) => new() { Name = "Changed", Static = false,
                 Type = new TypeNode.Fqn("Native.Source", new TypeNode[] {
                     new TypeNode.Tv(mode == "prebound" && body ? "type" : "method", 0), OwnerVariable(body) }),
-                Recv = new BirLocal { Name = "source" }, Sty = Handle(new TypeNode.Fqn("System.Action`1", new TypeNode[] {
+                Recv = new BirLocal { Binding = new BirLocalBinding() }, Sty = Handle(new TypeNode.Fqn("System.Action`1", new TypeNode[] {
                     new TypeNode.Tv(mode == "prebound" && body ? "type" : "method", 0) })) };
             var innerRead = Read(true);
             var outerRead = Read(false);
@@ -106,16 +106,24 @@ static partial class ClrEventSubscriptionBinding
             && roots.All(item => !ReferenceEquals(item.Slot.Value, stored.Init.Value)),
             "materialized frontier overlaps or points at detached event records");
         var final = (BirValueBlock)returned.Value.Value;
-        Require(ReferenceEquals(((BirVariable)final.Stmts.Value[0]).Init.Value, receiverBlock), "receiver was cloned or moved out of evaluation order");
+        var receiver = (BirVariable)final.Stmts.Value[0];
+        Require(ReferenceEquals(receiver.Init.Value, receiverBlock), "receiver was cloned or moved out of evaluation order");
         var uses = 0;
         file.Visit(node => { if (ReferenceEquals(node, sourceCall)) uses++; });
-        Require(uses == 1 && Callbacks(final).Select(callback => ((BirLocal)callback.Captures.Value[0]).Name.Value)
-            .All(name => name == "__clrEventReceiver2"), "receiver is not evaluated exactly once/shared by ordered callbacks");
+        Require(uses == 1 && Callbacks(final).All(callback =>
+            callback.Captures.Value[0] is BirLocal selected && selected.Binding == receiver.Binding), "receiver is not evaluated exactly once/shared by ordered callbacks");
         foreach (var callback in Callbacks(final))
         {
             var operation = (BirGraphValue)((BirExpressionStatement)callback.SynthClass.Value.Body.Value[0]).Expr.Value;
-            Require(operation is BirEventAdd { HandlerExact.Value: true, MemberVisibility.Value: "protected" }
-                or BirEventRemove { HandlerExact.Value: true, MemberVisibility.Value: "protected" }, "event operation lost its selected handler/visibility facts");
+            var parameter = callback.SynthClass.Value.Params.Value.Single();
+            var operativeHandler = operation switch {
+                BirEventAdd add => add.Handler.Value as BirLocal,
+                BirEventRemove remove => remove.Handler.Value as BirLocal,
+                _ => null,
+            };
+            Require(operativeHandler?.Binding == parameter.Binding && operation is (
+                BirEventAdd { HandlerExact.Value: true, MemberVisibility.Value: "protected" }
+                or BirEventRemove { HandlerExact.Value: true, MemberVisibility.Value: "protected" }), "event operation lost its selected handler/visibility facts");
         }
         var replacement = (BirValueBlock)roots[1].Slot.Value.DeepClone();
         roots[1].Slot.Replace(replacement);
@@ -137,7 +145,7 @@ static partial class ClrEventSubscriptionBinding
             .AsFixtureCompileStdlib("default-demand"));
         var complete = new TypeNode.Fqn("kotlin.clr.ClrEvent", frame.Close(new TypeNode[] { handler },
             ordinary => ordinary, nullable => nullable, _ => new TypeNode.Fqn("object"), nullableStorage => nullableStorage));
-        var physicalRead = Read(new BirLocal { Name = "source" }); physicalRead.Sty = complete;
+        var physicalRead = Read(new BirLocal { Binding = new BirLocalBinding() }); physicalRead.Sty = complete;
         var physicalFile = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirReturn { Value = physicalRead } } } } };
         Apply(physicalFile, physicalRefs, out var physicalHandles);
@@ -158,7 +166,7 @@ static partial class ClrEventSubscriptionBinding
             new BirTypeParameter { Name = "C", Constraints = new TypeNode[] { new TypeNode.Tv("method", 1) } },
         };
         var read = new BirEventGet { Name = "Changed", Type = new TypeNode.Fqn("Native.Source", new TypeNode[] { new TypeNode.Tv("method", 2) }),
-            Recv = new BirLocal { Name = "source" }, Sty = Handle(new TypeNode.Fqn("System.Action")) };
+            Recv = new BirLocal { Binding = new BirLocalBinding() }, Sty = Handle(new TypeNode.Fqn("System.Action")) };
         var method = new BirFunctionDeclaration { Name = "read", TypeParams = parameters, Params = Array.Empty<BirParameter>(),
             Body = new IBirStatement[] { new BirReturn { Value = read } } };
         var file = new BirFileDeclaration { Methods = new[] { method } };
@@ -177,7 +185,7 @@ static partial class ClrEventSubscriptionBinding
         var captured = new BirTypeParameter { Name = "Captured", Constraints = new TypeNode[] { new TypeNode.Fqn("System.IDisposable") } };
         var own = new BirTypeParameter { Name = "Own", Constraints = new TypeNode[] { new TypeNode.Fqn("System.ICloneable") } };
         var capturedRead = new BirEventGet { Name = "Changed", Type = new TypeNode.Fqn("Native.Source", new TypeNode[] { new TypeNode.Tv("type", 1) }),
-            Recv = new BirLocal { Name = "source" }, Sty = Handle(new TypeNode.Fqn("System.Action`1", new TypeNode[] { new TypeNode.Tv("type", 0) })) };
+            Recv = new BirLocal { Binding = new BirLocalBinding() }, Sty = Handle(new TypeNode.Fqn("System.Action`1", new TypeNode[] { new TypeNode.Tv("type", 0) })) };
         var nested = new BirClassDefinition { Name = "Outer.Nested", Kind = "class", NestedIn = "Outer", SemanticOwner = "Outer",
             CapturedTypeParams = new[] { captured }, TypeParams = new[] { own }, Methods = new[] { new BirFunctionDeclaration {
                 Name = "read", Params = Array.Empty<BirParameter>(), Body = new IBirStatement[] { new BirReturn { Value = capturedRead } } } } };

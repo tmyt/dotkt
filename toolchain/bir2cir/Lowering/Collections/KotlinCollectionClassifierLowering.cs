@@ -23,14 +23,12 @@ static partial class KotlinCollectionClassifierLowering
 
     internal static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs, bool externalRuntime)
     {
-        var names = ClassifierNames(root);
-        var next = 0;
         var mapStorage = refs.KotlinMapStorageDefinitions();
-        RewriteClassifierOperations(root, operation => Rewrite(operation, names, mapStorage, refs, externalRuntime, ref next));
+        RewriteClassifierOperations(root, operation => Rewrite(operation, mapStorage, refs, externalRuntime));
     }
 
-    static BirGraphValue Rewrite(ClassifierOperation operation, HashSet<string> names, IReadOnlyList<TypeNode.Fqn> mapStorage,
-        ReferenceMetadataIndex refs, bool externalRuntime, ref int next)
+    static BirGraphValue Rewrite(ClassifierOperation operation, IReadOnlyList<TypeNode.Fqn> mapStorage,
+        ReferenceMetadataIndex refs, bool externalRuntime)
     {
         if (!operation.Operand.HasValue) return operation.Node;
         var operand = operation.Operand.Value;
@@ -68,7 +66,7 @@ static partial class KotlinCollectionClassifierLowering
         BirCallStatic RuntimeCall(string helper, TypeNode result, IBirExpression value, params BirClassReference[] types) =>
             LocalRuntimeStaticCalls.Call(RuntimeOwner, helper, result,
                 new TypeNode[] { obj, integer }.Concat(Enumerable.Repeat<TypeNode>(runtimeType, types.Length)).ToArray(),
-                externalRuntime, new IBirExpression[] { CopyExpression(value), CopyExpression(witness) }.Concat(types).ToArray());
+                externalRuntime, new IBirExpression[] { value, CopyExpression(witness) }.Concat(types).ToArray());
         BirCallStatic Call(string helper, TypeNode result, IBirExpression value) =>
             RuntimeCall(helper, result, value,
                 ClassRef("System.Collections.Generic.IDictionary`2"), ClassRef("System.Collections.Generic.IReadOnlyDictionary`2"),
@@ -95,16 +93,15 @@ static partial class KotlinCollectionClassifierLowering
 
         // A sentinel would itself satisfy erased T=object. Guard membership
         // separately and spill the original operand so its effects execute once.
-        string temp;
-        do temp = "dotkt$collectionClassifier$value$" + next++; while (!names.Add(temp));
-        var local = new BirLocal { Name = temp };
-        IBirExpression testedValue = (IBirExpression)local.DeepClone();
-        var physical = operation.CopyWithOperand(testedValue);
+        var captured = new BirVariable { Type = nullableObject, Init = OptionalField<IBirExpression>.Of(operation.IsTest
+            ? operand : RuntimeCall("kotlinCollectionSourceValue", obj, operand) with { CollectionSourceRecovery = true }) };
+        BirLocal Read() => new() { Binding = captured.Binding };
+        var physical = operation.CopyWithOperand(Read());
         Project(physical);
-        IBirExpression matches = Call(Matches, boolean, local);
+        IBirExpression matches = Call(Matches, boolean, Read());
         foreach (var storage in mapStorage)
             matches = new BirConditional {
-                Cond = StorageCall("kotlinCollectionStorageMatches", boolean, local, storage),
+                Cond = StorageCall("kotlinCollectionStorageMatches", boolean, Read(), storage),
                 Then = OptionalField<IBirExpression>.Of(matches),
                 Else = new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(false) },
             };
@@ -120,14 +117,7 @@ static partial class KotlinCollectionClassifierLowering
                 ? new BirConstant { Type = boolean, Value = new BirLiteral.BooleanLiteral(false) }
                 : new BirConstant { Type = nullableObject, Value = new BirLiteral.NullLiteral() }),
         };
-        return new BirValueBlock { Stmts = new IBirStatement[] {
-            // Recover through the witness-conditioned object ABI before the
-            // spill. Any witnesses preserve the native view itself; collection
-            // witnesses recover its source without first erasing a native result.
-            new BirVariable { Name = temp, Type = nullableObject, Init = OptionalField<IBirExpression>.Of(operation.IsTest
-                ? CopyExpression(operand) : RuntimeCall("kotlinCollectionSourceValue", obj, operand)
-                    with { CollectionSourceRecovery = true }) },
-        }, Result = result };
+        return new BirValueBlock { Stmts = new IBirStatement[] { captured }, Result = result };
     }
 
     static TypeNode OpaqueTestType(TypeNode source) => source switch {

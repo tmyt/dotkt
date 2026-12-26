@@ -94,11 +94,11 @@ static partial class MapVarianceRealign
         return changed ? owner with { Args = realigned } : owner;
     }
 
-    static string ResolveAliasRoot(string name, IReadOnlyDictionary<string, string> aliases)
+    static BirLocalBinding ResolveAliasRoot(BirLocalBinding binding, IReadOnlyDictionary<BirLocalBinding, BirLocalBinding> aliases)
     {
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        while (aliases.TryGetValue(name, out var src) && seen.Add(name)) name = src;
-        return name;
+        var seen = new HashSet<BirLocalBinding>();
+        while (aliases.TryGetValue(binding, out var src) && seen.Add(binding)) binding = src;
+        return binding;
     }
     static Dictionary<NullableRepresentationFrame.Slot, TypeNode> ArgumentRoles(TypeNode.Fqn owner, TypeNode[] arguments,
         IReadOnlyDictionary<string, NullableRepresentationFrame> frames)

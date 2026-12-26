@@ -15,8 +15,8 @@ static partial class LocalRuntimeStaticCalls
         var expected = Helper(count);
         var sameName = Helper(value);
         var otherOwner = Helper(count);
-        var picked = Call("Runtime", "convert", count, [value], false, new BirLocal { Name = "arg" });
-        var external = Call("Runtime", "convert", count, [value], true, new BirLocal { Name = "arg" });
+        var picked = Call("Runtime", "convert", count, [value], false, new BirLocal { Binding = new BirLocalBinding() });
+        var external = Call("Runtime", "convert", count, [value], true, new BirLocal { Binding = new BirLocalBinding() });
         PublishContract(external);
         var ordinary = picked with { RuntimeStaticSlot = null };
         var caller = new BirFunctionDeclaration { Name = "caller", Body = new[] { picked, external, ordinary }
@@ -32,7 +32,7 @@ static partial class LocalRuntimeStaticCalls
             ordinary.LocalMethodDefinition != null || ordinary.MemberRef.IsPresent)
             throw new InvalidOperationException("Runtime ABI binding did not preserve the authored authority");
 
-        var deferred = Call("Runtime", "convert", count, [value], null, new BirLocal { Name = "arg" });
+        var deferred = Call("Runtime", "convert", count, [value], null, new BirLocal { Binding = new BirLocalBinding() });
         var payload = new BirInlinePayload { V = 1, Fqn = "Inline.call", Owner = "Inline", FileClass = "Inline",
             Recv = "static", Static = true, Ret = count, Params = Array.Empty<BirParameter>(), TypeParams = Array.Empty<BirTypeParameter>(),
             Body = new[] { new BirReturn { Value = deferred } } };
@@ -106,7 +106,7 @@ static partial class LocalRuntimeStaticCalls
             throw new InvalidOperationException("An external generic runtime use did not retain its application");
 
         caller.Body = new[] { new BirExpressionStatement {
-            Expr = Call("Runtime", "convert", count, [value], false, new BirLocal { Name = "arg" }),
+            Expr = Call("Runtime", "convert", count, [value], false, new BirLocal { Binding = new BirLocalBinding() }),
         } };
         host.Methods = new[] { sameName, caller };
         try { RuntimeMethodDefinitions.BindLocalSlots([namesake, host]); }

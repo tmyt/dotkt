@@ -1,0 +1,44 @@
+{
+  "fileClass": "SuspendCaptureDisplayNames",
+  "methods": [{
+    "name": "probe",
+    "static": true,
+    "params": [
+      { "name": "first", "binding": 0, "type": { "t": "fqn", "name": "kotlin.Int" } },
+      { "name": "second", "binding": 1, "type": { "t": "fqn", "name": "kotlin.Int" } }
+    ],
+    "ret": { "t": "fqn", "name": "kotlin.Unit" },
+    "body": [{
+      "k": "exprStmt",
+      "expr": {
+        "k": "newSuspendLambda",
+        "arity": 1,
+        "captures": [
+          { "binding": 2, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } },
+          { "binding": 3, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }
+        ],
+        "capValues": [{ "k": "local", "binding": 0 }, { "k": "local", "binding": 1 }],
+        "params": [{ "binding": 4, "name": "value", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+        "suspendRet": { "t": "fqn", "name": "kotlin.Int" },
+        "typeParams": [],
+        "funcType": {
+          "t": "fn",
+          "suspend": true,
+          "ret": { "t": "fqn", "name": "kotlin.Int" },
+          "params": [{ "t": "fqn", "name": "kotlin.Int" }]
+        },
+        "body": [{
+          "k": "return",
+          "value": {
+            "k": "binOp", "op": "+",
+            "lhs": { "k": "binOp", "op": "+",
+              "lhs": { "k": "local", "binding": 2 }, "rhs": { "k": "local", "binding": 3 } },
+            "rhs": { "k": "local", "binding": 4 }
+          }
+        }]
+      }
+    }]
+  }],
+  "fields": [],
+  "types": []
+}

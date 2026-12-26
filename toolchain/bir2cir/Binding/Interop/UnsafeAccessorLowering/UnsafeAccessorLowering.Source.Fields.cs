@@ -23,7 +23,7 @@ static partial class UnsafeAccessorLowering
         _ => throw new InvalidOperationException("not an UnsafeAccessor field edge"),
     };
     static BirGraphValue RewriteSourceField(BirGraphValue node, SourceHost caller, SourceAccessContext context,
-        IReadOnlyDictionary<string, TypeNode> scope)
+        IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
         var edge = SourceFieldEdgeOf(node);
         DropSourceMemberFacts(node);

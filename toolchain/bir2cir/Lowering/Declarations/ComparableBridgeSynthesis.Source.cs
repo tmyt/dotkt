@@ -75,9 +75,10 @@ static partial class ComparableBridgeSynthesis
                 throw new InvalidOperationException($"bir2cir: '{name}' has no unique selected Comparable.compareTo implementation");
             var target = targets[0];
             var targetParameter = target.Params.Value[0].Type.Value;
+            var input = new BirParameter { Name = "obj", Type = new TypeNode.Fqn("kotlin.Any") };
             var call = ClrMemberResolution.SelectedPhysicalInstanceCall(new TypeNode.Fqn(name), target, new BirThis(),
                 [new BirCast { Type = BirGraphValue.CopyType(targetParameter),
-                    E = OptionalField<IBirExpression>.Of(new BirLocal { Name = "obj" }) }],
+                    E = OptionalField<IBirExpression>.Of(new BirLocal { Binding = input.Binding }) }],
                 [BirGraphValue.CopyType(targetParameter)], default) with {
                 ClrOwnerResolved = true,
                 // Nothing's semantic result is essential here: later termination must not return its
@@ -95,7 +96,7 @@ static partial class ComparableBridgeSynthesis
             var bridge = MaterializedExecutable.NormalizeSource(new BirFunctionDeclaration {
                 Name = bridgeName, Static = false, Override = false, Virtual = true,
                 Abstract = false, Vis = "private", Generated = true, PhysicalSlotBridge = true,
-                Params = new[] { new BirParameter { Name="obj", Type=new TypeNode.Fqn("kotlin.Any") } },
+                Params = new[] { input },
                 Ret = new TypeNode.Fqn("kotlin.Int"),
                 Body = new IBirStatement[] { new BirReturn { Value=OptionalField<IBirExpression>.Of(call) } },
                 ClrInterfaceImpls = new[] { slot },

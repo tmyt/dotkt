@@ -22,8 +22,8 @@ static partial class ExactMutableViewDispatch
             if (read == ProjectedCollectionSlot.Get && family is not (3 or 6)) continue;
             var view = ReferenceMetadataIndex.ClrDefinitionType(refs.CoreType("System.Collections.Generic." + owner + "`1"))
                 with { Args = [integer] };
-            var source = new BirLocal { Name = "xs" };
-            var index = new BirLocal { Name = "i" };
+            var source = new BirLocal { Binding = new BirLocalBinding() };
+            var index = new BirLocal { Binding = new BirLocalBinding() };
             var args = new List<IBirExpression> { source, new BirClassReference { Type = view },
                 new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(family) } };
             if (read.HasIndex) args.Add(index);
@@ -54,7 +54,7 @@ static partial class ExactMutableViewDispatch
                 Result = OptionalField<IBirExpression>.Of(new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("argument") }) };
             // A throwing argument still occupies its original position AFTER
             // the cached guard and preceding argument. No executable is cloned.
-            var second = new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "failure" }) };
+            var second = new BirThrowExpression { Value = OptionalField<IBirExpression>.Of(new BirLocal { Binding = new BirLocalBinding() }) };
             var resultType = isVoid ? MemberRefNode.Void : text;
             BirCallStatic Branch(string name, BirLocal recv, IReadOnlyList<IBirExpression> args) => new() {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("probe.Calls")), Method = name, Ret = resultType,
@@ -71,13 +71,13 @@ static partial class ExactMutableViewDispatch
                 && statements[2] is BirVariable argument0 && ReferenceEquals(argument0.Init.Value, first)
                 && statements[3] is BirVariable argument1 && ReferenceEquals(argument1.Init.Value, second),
                 "receiver/guard/argument order or actual operand identity changed");
-            var receiverName = ((BirVariable)statements[0]).Name.Value;
-            var guardName = ((BirVariable)statements[1]).Name.Value;
-            var argumentNames = statements.Skip(2).Take(2).Cast<BirVariable>().Select(v => v.Name.Value).ToArray();
+            var receiverBinding = ((BirVariable)statements[0]).Binding.Value;
+            var guardBinding = ((BirVariable)statements[1]).Binding.Value;
+            var argumentBindings = statements.Skip(2).Take(2).Cast<BirVariable>().Select(v => v.Binding.Value).ToArray();
             var guardExpression = (BirConditional)((BirVariable)statements[1]).Init.Value;
             Require(guardExpression.Type.Value == Bool
                 && guardExpression.Cond.Value is BirBinaryOperation { Op.Value: "!=", Lhs.Value: BirLocal nonNullReceiver, Rhs.Value: BirConstant nullValue }
-                && nonNullReceiver.Name.Value == receiverName && nullValue.Value.OrDefault() is (null or BirLiteral.NullLiteral)
+                && nonNullReceiver.Binding.Value == receiverBinding && nullValue.Value.OrDefault() is (null or BirLiteral.NullLiteral)
                 && BooleanConstant(guardExpression.Else.Value, false)
                 && guardExpression.Then.Value is BirConditional eligibility
                 && eligibility.Type.Value == Bool && eligibility.Cond.Value is BirCallStatic { Method.Value: "canUseExactView" }
@@ -121,11 +121,11 @@ static partial class ExactMutableViewDispatch
                 fallback = conditional.Else.Value;
                 Require(conditional.Type.Value == resultType, "value dispatch lost its result carrier");
             }
-            Require(condition is BirLocal local && local.Name.Value == guardName,
+            Require(condition is BirLocal local && local.Binding.Value == guardBinding,
                 "dispatch reevaluated eligibility after evaluating an argument");
             foreach (var call in new[] { (BirCallStatic)direct, (BirCallStatic)fallback })
-                Require(call.Args.Value[0] is BirLocal recv && recv.Name.Value == receiverName
-                    && call.Args.Value.Skip(1).Cast<BirLocal>().Select(value => value.Name.Value).SequenceEqual(argumentNames),
+                Require(call.Args.Value[0] is BirLocal recv && recv.Binding.Value == receiverBinding
+                    && call.Args.Value.Skip(1).Cast<BirLocal>().Select(value => value.Binding.Value).SequenceEqual(argumentBindings),
                     "branches did not read the same ordered argument initializers");
             Require(!ReferenceEquals(((BirCallStatic)direct).Args.Value[1], ((BirCallStatic)fallback).Args.Value[1]),
                 "branch local reads shared a mutable occurrence");

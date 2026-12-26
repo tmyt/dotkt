@@ -1332,7 +1332,7 @@ A binding is a plain object (not a `{k}` node):
 
 | field | meaning |
 |---|---|
-| `id` | the binding's name, and the `bindRef` key. NOT the name of the local it may lower to — see *Id namespaces* below |
+| `id` | the evaluation-plan key selected by `bindRef`. It does not identify a BIR local or a CIR slot (see *Id namespaces* below). |
 | `phase` | `recv` \| `arg` \| `default` — where the value comes from (documentation and diagnostics; the array order already carries the evaluation order) |
 | `kind` | `value` \| `address`. An `address` is a slot the physical operation consumes as an addressable location (a byref argument or a value-type/constrained receiver): an ordering marker, never pointer storage |
 | `stable` | may this value be READ more than once (a literal, an immutable local/parameter read)? Judged ONCE by the producer and consumed downstream, never re-derived |
@@ -1368,8 +1368,8 @@ values are:
 
 - the DISPATCH receiver, then the EXTENSION receiver, then the supplied arguments in positional order — the same order
   rule as every other call. `recvs.dispatch` / `recvs.extension` / `args[i]` hold the `bindRef`s.
-- a SPLICED LAMBDA is not a value and is not bound: a literal carrier (`inlineLambda`) and a by-name forward of the
-  enclosing inline fn's own lambda parameter are the body `InlineSplice` splices, matched by the name it travels under.
+- a SPLICED LAMBDA is not a value and is not bound by a call plan: a literal carrier (`inlineLambda`) or a read of the
+  enclosing inline function's selected lambda parameter supply the body that `InlineSplice` splices.
   A `noinline` lambda IS a value (a real delegate) and is bound like any other argument.
 - an OMITTED default is `null` in its slot. It is NOT a call-site value: Kotlin evaluates a default in the CALLEE's
   scope, after every supplied value, so `InlineSplice` fills it from the callee's own carrier and binds it to a local
@@ -1377,8 +1377,20 @@ values are:
   the block. That local is always TYPED, from the callee's parameter closed against the call site; an untyped one
   would reach the suspend lowering as a `kotlin.Any` slot, so it is refused at the splice instead.
 
-**Inline capture inputs.** Each `inlineLambda.captures` entry carries a required expression `value` in the enclosing
-frame. Its name identifies an inner binding; a receiver role identifies inner `this`, not the enclosing operand.
+**Local binding and storage.** BIR `binding` selects a declaration occurrence, not a name. Both BIR transports encode handles
+as encounter ordinals relative to the standalone file or executable payload (including its nested bodies and attached
+lifts); every decode creates separate in-memory keys. An inline/default instantiation freshens the bindings it owns, not
+free uses. CIR reads and writes use `operand:{kind:"argument"|"local",index}`; a variable or loop declares `slot`, and a
+handler with a bound exception also declares `slot`. Argument indices refer to `params`, excluding implicit `this`.
+Constructor delegation operands and the body share one frame. Each static field initializer has its own frame,
+even when several initializers are emitted in the same `.cctor`. A slot selects an emitter local in that frame;
+it is not the index in the final IL locals signature, which may include emitter temporaries. Debug/source names
+do not select storage.
+
+**Inline capture inputs.** Every `inlineLambda.captures` entry carries a required expression `value` in the enclosing
+frame. In mode `free`, `binding` selects the same enclosing declaration as the body. In mode `binding`, it declares the
+independent body input. In mode `dispatch`, the body uses its dedicated `this` instead. The input expression is not a
+replacement way to infer which body binding to use.
 
 **Deferred mutable captures.** An `inlineLambda.captures` descriptor for a mutable local not already represented by
 shared storage carries `sharedCellType`, a structured type referencing its `refTypes` declaration in the current
@@ -1417,14 +1429,13 @@ block keeps its own scope. Once physical local storage is selected, CIR needs
 only the ordered statements and result, not the Kotlin scope distinction.
 
 `InlineSplice` consumes the bindings rather than minting a local per parameter: it substitutes each `bindRef` into the
-payload body, and `CallEvalLowering` decides the physical form once, like any other plan. Two positions can only name
-a SLOT — a closure/state-machine capture DESCRIPTOR and an assignment target — so a value left as a `bindRef` is
-pinned into a named local there, which is a pure read of the binding and not a second evaluation.
+payload body, and `CallEvalLowering` decides the physical form once, like any other plan. When a use needs an
+addressable slot or an assignment target, pinning selects a local binding. This does not evaluate the input again.
 
 The passes that run BETWEEN the splice and `CallEvalLowering` therefore see a `callEval` where they expect a call.
 The ones that ask *what does this expression produce* peel it exactly as they peel a `valueBlock` — the bindings are
-statements evaluated ahead of the call, so the value is the wrapped call's (`StaticTypeResolver`,
-`bir-common/NodeType.cs`, the splice's own covariant-construction widening). The ones that MOVE statements cannot: a
+statements evaluated ahead of the call, so the value is the wrapped call's (`BirGraphStaticType`, `BirNodeType`,
+the splice's own covariant-construction widening). The ones that MOVE statements cannot: a
 binding is not a statement until this pass makes it one, so a splice that wants a spliced block flattened into its own
 statements has to leave a plan alone. `CallEvalLowering` therefore folds what it created — a `valueBlock` whose
 `result` is a `valueBlock` becomes one block, in place, evaluation order untouched — which is what restores the single
@@ -1451,8 +1462,9 @@ writable in a plain Kotlin identifier, so neither can alias a user name or the o
 its PRODUCER, which matters at the two points where a plan is CLONED into another document — an inline
 `[KotlinBody]` body spliced at a call site, a `@KotlinBody` carrier materialised into a reserved binding. Both
 re-mint the ids they carry (`CallEvalLowering.FreshenPlanIds`), so a plan spliced twice into one frame, or a
-consumer's own `bindRef` substituted into a producer's carrier, cannot collide. For the same reason a binding id is
-NOT the name of the local it lowers to: `CallEvalLowering` mints that name, in the frame that will hold it.
+consumer's own `bindRef` substituted into a producer's carrier, cannot collide. If an evaluation needs a temporary,
+`CallEvalLowering` declares a new local and gives each read its binding. Neither the plan id nor the temporary's
+display name selects that local.
 
 **Declaration-position call sites.** A constructor delegation (`: this(…)` / `: super(…)`, including a per-entry enum
 body's base call) has its arguments on the constructor DECLARATION, with no wrapping expression. Its plan rides the
@@ -1727,16 +1739,15 @@ bare-FQN strings the wire format forbids):
   Batch B, 2A): each generic `newSuspendLambda` carries the ORIGINAL enclosing type for every dense SM parameter, so
   `SuspendLambdaLowering` instantiates `new smName<typeArgs…>(…)` without interpreting a declaration position in the
   enclosing generic frame. Omission on a generic node is malformed internal ABI; only a non-generic node may omit the
-  list. kotc gives source suspend-lambda captures compiler-owned, source-unspellable storage names. Every capture name
-  is unique and disjoint from the lambda's parameter names, including a carrier materialized by bir2cir. The enclosing
-  dispatch receiver, when captured, is identified by `outer:true`; bir2cir consumes that explicit marker when routing
-  body `this`. The required `capValues` carries exactly one enclosing-frame expression per capture, positional with
+  list. A non-dispatch capture declares its own `binding` for the body; its name describes the generated field only.
+  The enclosing dispatch receiver, when captured, is identified by `outer:true`; bir2cir consumes that explicit marker
+  when routing body `this`. The required `capValues` carries exactly one enclosing-frame expression per capture, positional with
   `captures`, or an empty array if there are no captures. Every capture expression is selected at construction;
   neither the descriptor's name nor its receiver role supplies a missing operand. `funcType` is the canonical Kotlin function
   type: an extension receiver appears
   only in `funcType.recv`, while `funcType.params` contains regular parameters. The node's physical `params` remains
   receiver-first because those descriptors supply the state-machine field names and `create` arguments. Receiver
-  reads in `body` name that leading parameter explicitly; a bare `this` is therefore reserved for a captured enclosing
+  reads in `body` select that leading parameter explicitly; a bare `this` is therefore reserved for a captured enclosing
   dispatch receiver and bir2cir never guesses which meaning was intended.
 The OWNER-FQN and SIG-KEY string islands (§2.2.1) are deliberately OUT of scope — they are not document type slots
 (owner is its own slot kind; the sig-key is a transient reflection-comparison key), so `STR_OK` allow-lists the

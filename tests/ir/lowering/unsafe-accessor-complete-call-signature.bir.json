@@ -21,8 +21,8 @@
           "virtual": false,
           "vis": "protected",
           "params": [
-            { "name": "value", "type": { "t": "tv", "scope": "method", "i": 0 } },
-            { "name": "physicalFlag", "type": { "t": "fqn", "name": "kotlin.Boolean" } }
+            { "binding": 0, "name": "value", "type": { "t": "tv", "scope": "method", "i": 0 } },
+            { "binding": 1, "name": "physicalFlag", "type": { "t": "fqn", "name": "kotlin.Boolean" } }
           ],
           "ret": { "t": "fqn", "name": "kotlin.Unit" },
           "body": [],
@@ -41,7 +41,7 @@
       "vis": "public",
       "params": [
         {
-          "name": "target",
+          "binding": 2, "name": "target",
           "type": { "t": "fqn", "name": "UnsafeAccessorCompleteCallSignatureTarget" }
         }
       ],
@@ -56,7 +56,7 @@
               "declarationId": "lowering:unsafe-accessor:hiddenGeneric",
               "ownerType": { "t": "fqn", "name": "UnsafeAccessorCompleteCallSignatureTarget" }
             },
-            "recv": { "k": "local", "name": "target" },
+            "recv": { "k": "local", "binding": 2 },
             "method": "hiddenGeneric",
             "sig": [
               { "t": "tv", "scope": "method", "i": 0 },

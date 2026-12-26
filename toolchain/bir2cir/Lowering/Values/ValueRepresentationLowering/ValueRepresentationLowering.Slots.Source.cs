@@ -93,8 +93,10 @@ sealed partial class ValueRepresentationLowering
                 }
                 var declaration = source.Method;
                 var parameters = declaration.Parameters;
-                var arguments = parameters.Select((parameter, index) => (IBirExpression)new BirLocal {
-                    Name = "p" + index, Sty = TypeFact(parameter) }).ToArray();
+                var inputs = parameters.Select((parameter, index) => new BirParameter {
+                    Name = "p" + index, Type = TypeFact(parameter) }).ToArray();
+                var arguments = inputs.Select(parameter => (IBirExpression)new BirLocal {
+                    Binding = parameter.Binding, Sty = parameter.Type }).ToArray();
                 var target = own.SingleOrDefault();
                 // An explicit inherited map can satisfy the slot without
                 // exposing its body for a cross-assembly nonvirtual call.
@@ -150,8 +152,7 @@ sealed partial class ValueRepresentationLowering
                         && ClrMemberResolution.IsPublicOrProtected(existing.Method),
                     DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(sourceId, "value-slot:" + cls.Name),
                     Abstract = abstractSlot, Vis = "protected", Generated = true,
-                    Params = parameters.Select((parameter, index) => new BirParameter {
-                        Name = "p" + index, Type = TypeFact(parameter) }).ToArray(),
+                    Params = inputs,
                     Ret = TypeFact(declaration.Return),
                     Body = abstractSlot || hasSelectedBody ? Array.Empty<IBirStatement>()
                         : new IBirStatement[] { new BirReturn { Value = Value(forwarded) } },

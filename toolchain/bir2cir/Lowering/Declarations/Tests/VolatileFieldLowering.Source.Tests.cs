@@ -12,7 +12,8 @@ static partial class VolatileFieldLowering
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         var integer = new TypeNode.Fqn("kotlin.Int");
         var owner = new TypeNode.Fqn("VolatileOwner", new TypeNode[] { integer });
-        var receiver = new BirLocal { Name = "receiver", Sty = owner };
+        var input = new BirParameter { Name = "receiver", Type = owner };
+        var receiver = new BirLocal { Binding = input.Binding, Sty = owner };
         var argument = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(7) };
         var field = new BirFieldGet { OwnerType = owner, Name = "value", Recv = receiver };
         var set = new BirSetField { OwnerType = owner, Name = "value", Recv = receiver, Value = argument };
@@ -24,21 +25,21 @@ static partial class VolatileFieldLowering
         var propertyWrite = new BirPropertySet { Type = owner, Name = "value", Recv = receiver, Value = argument };
         var address = new BirByRefOf { Inner = field };
         var pointer = new BirVariable { Name = "pointer", Type = new TypeNode.ByRef(integer), Init = address };
-        var load = new BirByRefLoad { Ptr = new BirLocal { Name = "pointer" }, Elem = integer };
-        var store = new BirByRefStore { Ptr = new BirLocal { Name = "pointer" }, Elem = integer, Value = argument };
+        var load = new BirByRefLoad { Ptr = new BirLocal { Binding = pointer.Binding }, Elem = integer };
+        var store = new BirByRefStore { Ptr = new BirLocal { Binding = pointer.Binding }, Elem = integer, Value = argument };
         var plainField = new BirFieldGet { OwnerType = owner, Name = "plain", Recv = receiver,
             Volatile = OptionalField<bool>.Null };
-        var plainLoad = new BirByRefLoad { Ptr = new BirLocal { Name = "plainPointer" }, Elem = integer, Volatile = false };
+        var plain = new BirVariable { Name = "pointer", Type = new TypeNode.ByRef(integer), Init = new BirByRefOf { Inner = plainField } };
+        var plainLoad = new BirByRefLoad { Ptr = new BirLocal { Binding = plain.Binding }, Elem = integer, Volatile = false };
         var body = new IBirStatement[] {
-            pointer, new BirVariable { Name = "plainPointer", Type = new TypeNode.ByRef(integer),
-                Init = new BirByRefOf { Inner = plainField } },
+            pointer, plain,
             set, new BirExpressionStatement { Expr = setExpression },
             new BirExpressionStatement { Expr = staticRead }, new BirExpressionStatement { Expr = staticWrite },
             new BirExpressionStatement { Expr = late }, new BirExpressionStatement { Expr = propertyRead },
             new BirExpressionStatement { Expr = propertyWrite }, new BirExpressionStatement { Expr = load },
             new BirExpressionStatement { Expr = store }, new BirExpressionStatement { Expr = plainLoad },
         };
-        var method = new BirFunctionDeclaration { Name = "accesses", Params = Array.Empty<BirParameter>(), Body = body,
+        var method = new BirFunctionDeclaration { Name = "accesses", Params = new[] { input }, Body = body,
             InlineBir = new byte[] { 0x80 } };
         var methods = new[] { method };
         var fields = new[] {

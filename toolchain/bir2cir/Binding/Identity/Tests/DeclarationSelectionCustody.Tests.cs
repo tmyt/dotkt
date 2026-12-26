@@ -33,32 +33,43 @@ static partial class DeclarationSelectionCustody
             Require(Rejection(() => CanonicalizeInputTypes([left, right])) != null
                 && Rejection(() => CanonicalizeInputTypes([right, left])) != null, "conflicting generated definitions");
 
-            BirClassDefinition ReadsBeforeBinding(string read) => generated with { Methods = new[] {
-                new BirFunctionDeclaration { Name = "run", Params = new[] {
-                    new BirParameter { Name = "p", Type = integer }, new BirParameter { Name = "q", Type = integer },
-                }, Body = new IBirStatement[] {
-                    new BirVariable { Name = "saved", Type = integer, Init = new BirLocal { Name = read } },
-                    new BirVariable { Name = read, Type = integer },
-                    new BirReturn { Value = new BirLocal { Name = "saved" } },
-                } },
-            } };
-            Require(!Equivalent(ReadsBeforeBinding("p"), ReadsBeforeBinding("q")),
+            BirClassDefinition ReadsBeforeBinding(bool second)
+            {
+                var leftInput = new BirParameter { Name = "p", Type = integer };
+                var rightInput = new BirParameter { Name = "q", Type = integer };
+                var saved = new BirVariable { Name = "saved", Type = integer,
+                    Init = new BirLocal { Binding = (second ? rightInput : leftInput).Binding } };
+                return generated with { Methods = new[] {
+                    new BirFunctionDeclaration { Name = "run", Params = new[] { leftInput, rightInput },
+                        Body = new IBirStatement[] {
+                            saved, new BirVariable { Name = "p", Type = integer },
+                            new BirReturn { Value = new BirLocal { Binding = saved.Binding } },
+                        },
+                    },
+                } };
+            }
+            Require(!Equivalent(ReadsBeforeBinding(false), ReadsBeforeBinding(true)),
                 "a later local erased a parameter read in a generated method");
-            BirClassDefinition Scoped(string name, string read) => generated with { Methods = new[] {
-                new BirFunctionDeclaration { Body = new IBirStatement[] {
-                    new BirVariable { Name = name, Type = integer },
-                    new BirExpressionStatement { Expr = new BirInlineLambda {
-                        Params = new[] { new BirLambdaParameter { Name = "x", Type = integer } },
-                        Captures = new[] { new BirInlineCapture { Name = "cap", Value = new BirLocal { Name = read } } },
-                        Result = new BirLocal { Name = "x" },
-                    } },
-                    new BirForArray { Var = "loop-" + name, Body = new IBirStatement[] {
-                        new BirExpressionStatement { Expr = new BirLocal { Name = "loop-" + name } },
-                    } },
-                } },
-            } };
-            Require(Equivalent(Scoped("x", "x"), Scoped("fresh", "fresh"))
-                && !Equivalent(Scoped("x", "x"), Scoped("fresh", "x")),
+            BirClassDefinition Scoped(string name, BirLocalBinding free = null)
+            {
+                var local = new BirVariable { Name = name, Type = integer };
+                var parameter = new BirLambdaParameter { Name = "x", Type = integer };
+                var capture = new BirInlineCapture { Name = "cap", Mode = "binding", Binding = new BirLocalBinding(),
+                    Value = new BirLocal { Binding = free ?? local.Binding.Value } };
+                var loop = new BirForArray { Var = "loop-" + name };
+                loop.Body = new IBirStatement[] { new BirExpressionStatement { Expr = new BirLocal { Binding = loop.Binding } } };
+                return generated with { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
+                    local, new BirExpressionStatement { Expr = new BirInlineLambda {
+                        Params = new[] { parameter }, Captures = new[] { capture },
+                        Result = new BirLocal { Binding = parameter.Binding },
+                    } }, loop,
+                } } } };
+            }
+            var enclosing = new BirLocalBinding();
+            Require(Equivalent(Scoped("x"), Scoped("fresh"))
+                && !Equivalent(Scoped("x"), Scoped("fresh", enclosing))
+                && Equivalent(Scoped("x", enclosing), Scoped("fresh", enclosing))
+                && !Equivalent(Scoped("x", enclosing), Scoped("x", new BirLocalBinding())),
                 "generated copies lost a lexical loop or capture binding");
 
             var inherited = new BirCallInstance { Target = BirInstanceTarget.Inherited(imported, new[] {

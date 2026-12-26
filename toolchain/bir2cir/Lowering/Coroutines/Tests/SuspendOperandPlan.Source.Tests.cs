@@ -16,6 +16,7 @@ static partial class SuspendColdLowering
             Method = name, Ret = integer, SuspendCall = true, Args = Array.Empty<IBirExpression>(),
         };
         BirExpressionStatement Statement(IBirExpression value) => new() { Expr = SourceOperandField(value) };
+        BirLocal Read(BirLocalBinding binding) => new() { Binding = binding };
         BirFileDeclaration File(params IBirStatement[] body) => new() {
             FileClass = "sample.OperandsKt", Methods = new[] {
                 new BirFunctionDeclaration { Name = "test", Ret = integer, Body = body },
@@ -57,20 +58,22 @@ static partial class SuspendColdLowering
         // A nested callable is already a registered owning occurrence at this
         // clock. Binding its enclosing expression must MOVE, never clone it.
         var lambdaPause = Suspend("lambdaPause");
-        var lambdaAdd = new BirBinaryOperation { Op = "+", Lhs = new BirLocal { Name = "x" }, Rhs = lambdaPause };
+        var lambdaParameter = new BirLambdaParameter { Name = "x", Type = integer };
+        var supplied = new BirVariable { Name = "outer", Type = integer };
+        var lambdaAdd = new BirBinaryOperation { Op = "+", Lhs = Read(lambdaParameter.Binding.Value), Rhs = lambdaPause };
         var lambdaStatement = Statement(lambdaAdd);
         var lambda = new BirNewSuspendLambda {
             DeclarationId = "sample.lambda", Arity = 1, SuspendRet = integer,
-            Captures = new[] { new BirCaptureDescriptor { Name = "cap", Type = integer } },
-            CapValues = new IBirExpression[] { new BirLocal { Name = "outer" } },
-            Params = new[] { new BirLambdaParameter { Name = "x", Type = integer } },
+            Captures = new[] { new BirCaptureDescriptor { Name = "cap", Binding = new BirLocalBinding(), Type = integer } },
+            CapValues = new IBirExpression[] { Read(supplied.Binding.Value) },
+            Params = new[] { lambdaParameter },
             Body = new IBirStatement[] { lambdaStatement },
             FuncType = new TypeNode.Fn(true, integer, new TypeNode[] { integer }),
         };
         var maker = Call("make", integer, lambda);
         var caller = Call("consume", integer, maker, Suspend());
         statement = Statement(caller);
-        file = File(new BirVariable { Name = "outer", Type = integer }, new BirVariable { Name = "x", Type = text }, statement);
+        file = File(supplied, new BirVariable { Name = "x", Type = text }, statement);
         Plan(file);
         block = Result(statement);
         var movedMaker = (BirCallStatic)((BirVariable)block.Stmts.Value[0]).Init.Value;
@@ -82,27 +85,30 @@ static partial class SuspendColdLowering
 
         // Captures are lexical declarations in the lambda body, not untyped
         // reads or values inferred from the capture expression's physical shape.
-        var captureAdd = new BirBinaryOperation { Op = "+", Lhs = new BirLocal { Name = "cap" }, Rhs = Suspend() };
+        var capture = new BirLocalBinding();
+        var captureAdd = new BirBinaryOperation { Op = "+", Lhs = Read(capture), Rhs = Suspend() };
         lambdaStatement = Statement(captureAdd);
         lambda = new BirNewSuspendLambda { Arity = 0, SuspendRet = integer,
             FuncType = new TypeNode.Fn(true, integer, Array.Empty<TypeNode>()), Captures = new[] {
-            new BirCaptureDescriptor { Name = "cap", Type = integer },
+            new BirCaptureDescriptor { Name = "cap", Binding = capture, Type = integer },
         }, CapValues = new IBirExpression[] { new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) } },
             Params = Array.Empty<BirLambdaParameter>(), Body = new IBirStatement[] { lambdaStatement } };
         Plan(File(Statement(lambda)));
         Require(((BirVariable)Result(lambdaStatement).Stmts.Value[0]).Type.Value == integer,
             "suspend-lambda capture declarations did not seed its local scope");
 
-        var captureValue = new BirBinaryOperation { Op = "+", Lhs = new BirLocal { Name = "x" }, Rhs = Suspend() };
-        var ownBody = Statement(Call("consumeString", integer, new BirLocal { Name = "x" }, Suspend()));
+        var callerValue = new BirVariable { Name = "x", Type = integer };
+        var calleeValue = new BirLambdaParameter { Name = "x", Type = text };
+        var captureValue = new BirBinaryOperation { Op = "+", Lhs = Read(callerValue.Binding.Value), Rhs = Suspend() };
+        var ownBody = Statement(Call("consumeString", integer, Read(calleeValue.Binding.Value), Suspend()));
         lambda = new BirNewSuspendLambda { Arity = 1, SuspendRet = integer,
-            Captures = new[] { new BirCaptureDescriptor { Name = "cap", Type = integer } },
+            Captures = new[] { new BirCaptureDescriptor { Name = "cap", Binding = new BirLocalBinding(), Type = integer } },
             CapValues = new IBirExpression[] { captureValue },
-            Params = new[] { new BirLambdaParameter { Name = "x", Type = text } },
+            Params = new[] { calleeValue },
             FuncType = new TypeNode.Fn(true, integer, new TypeNode[] { text }),
             Body = new IBirStatement[] { ownBody } };
         statement = Statement(lambda);
-        Plan(File(new BirVariable { Name = "x", Type = integer }, statement));
+        Plan(File(callerValue, statement));
         Require(lambda.CapValues.Value[0] is BirLocal
             && ((BirVariable)Result(statement).Stmts.Value[0]).Init.Value is BirValueBlock captureBlock
             && ((BirVariable)captureBlock.Stmts.Value[0]).Type.Value == integer
@@ -147,22 +153,24 @@ static partial class SuspendColdLowering
             && ReferenceEquals(statementBlock.Body.Value[1], write)
             && ReferenceEquals(write.Recv.Value, location) && location.Array.Value is BirLocal
             && ReferenceEquals(write.Value.Value, writeValue), "statement store copied storage or lost its ordered address pin");
-        var localLocation = new BirArrayGet { Elem = valueType, Array = new BirLocal { Name = "a" }, Index = new BirLocal { Name = "i" } };
+        var arrayLocal = new BirVariable { Name = "a", Type = new TypeNode.Array(valueType) };
+        var indexLocal = new BirVariable { Name = "i", Type = integer };
+        var localLocation = new BirArrayGet { Elem = valueType, Array = Read(arrayLocal.Binding.Value), Index = Read(indexLocal.Binding.Value) };
         write = new BirSetField { OwnerType = valueType, Recv = localLocation, Name = "value", Value = Suspend() };
-        file = File(new BirVariable { Name = "a", Type = new TypeNode.Array(valueType) },
-            new BirVariable { Name = "i", Type = integer }, write);
+        file = File(arrayLocal, indexLocal, write);
         Plan(file);
         var pinned = (file.Methods.Value[0].Body.Value[2] as BirBlock)?.Body.Value;
         Require(pinned is [BirVariable a, BirVariable i, _] && a.Type.Value == new TypeNode.Array(valueType)
             && i.Type.Value == integer && ReferenceEquals(pinned[2], write) && ReferenceEquals(write.Recv.Value, localLocation)
-            && ((BirLocal)localLocation.Array.Value).Name.Value == a.Name.Value
-            && ((BirLocal)localLocation.Index.Value).Name.Value == i.Name.Value,
+            && ((BirLocal)localLocation.Array.Value).Binding.Value == a.Binding.Value
+            && ((BirLocal)localLocation.Index.Value).Binding.Value == i.Binding.Value,
             "the array and index must be captured at their declared types without copying the element");
 
         // Declaration parameters type constructor delegation operands as well
         // as ordinary method operands.
-        var delegation = Call("baseArgument", integer, new BirLocal { Name = "p" }, Suspend());
-        var constructor = new BirConstructor { Params = new[] { new BirParameter { Name = "p", Type = integer } },
+        var constructorParameter = new BirParameter { Name = "p", Type = integer };
+        var delegation = Call("baseArgument", integer, Read(constructorParameter.Binding.Value), Suspend());
+        var constructor = new BirConstructor { Params = new[] { constructorParameter },
             BaseArgs = new IBirExpression[] { delegation } };
         file = new BirFileDeclaration { FileClass = "sample.CtorKt", Types = new IBirTypeDeclaration[] {
             new BirClassDefinition { Name = "sample.Ctor", Ctors = new[] { constructor } },
@@ -171,8 +179,9 @@ static partial class SuspendColdLowering
         Require(constructor.BaseArgs.Value[0] is BirValueBlock ctorBlock
             && ((BirVariable)ctorBlock.Stmts.Value[0]).Type.Value == integer,
             "constructor parameter scope was not available to delegation planning");
-        var locals = new Dictionary<string, LocalDecl> { ["declared"] = new(integer, "source argument") };
-        Require(typer.Of(new BirLocal { Name = "declared", Sty = text }, locals) == integer
+        var declared = new BirLocalBinding();
+        var locals = new Dictionary<BirLocalBinding, LocalDecl> { [declared] = new(integer, "source argument") };
+        Require(typer.Of(new BirLocal { Binding = declared, Sty = text }, locals) == integer
             && typer.Of(new BirCallStatic { Method = "sameName", Ret = text }, locals) == text
             && typer.Of(new BirCallStatic { Method = "sameName", Ret = integer }, locals) == integer
             && typer.Of(new BirFieldGet { Name = "field", Sty = text }, locals) == text
@@ -180,9 +189,10 @@ static partial class SuspendColdLowering
             && typer.Of(new BirStaticFieldGet { Name = "field" }, locals) == null,
             "operand typing must use lexical locals and the carried result, not another declaration's spelling");
 
-        var roleRead = new BirLocal { Name = "saved" };
+        var roleLocal = new BirVariable { Name = "saved", Type = integer, Role = "the source argument" };
+        var roleRead = Read(roleLocal.Binding.Value);
         statement = Statement(Call("role", integer, roleRead, Suspend()));
-        Plan(File(new BirVariable { Name = "saved", Type = integer, Role = "the source argument" }, statement));
+        Plan(File(roleLocal, statement));
         Require(((BirVariable)Result(statement).Stmts.Value[0]).Role.Value == "the source argument",
             "a materialized local lost the role recorded by its producer");
 
@@ -195,7 +205,7 @@ static partial class SuspendColdLowering
         Require(descriptor.HasReceiver && descriptor.ArgumentStart == 1 && descriptor.Slots.Count == 2
             && ReferenceEquals(descriptor.Operands[0], receiver) && ReferenceEquals(descriptor.Operands[1], argument),
             "generic call descriptor changed receiver-before-argument order");
-        var replacement = new BirLocal { Name = "replacement", Sty = integer };
+        var replacement = new BirLocal { Binding = new BirLocalBinding(), Sty = integer };
         descriptor.Slots[1].Slot.Replace(replacement);
         Require(ReferenceEquals(generic.Args.Value[0], replacement), "descriptor did not write its actual owning argument slot");
         var spread = new BirSpreadConcat { Elem = integer, Parts = new[] {

@@ -25,26 +25,26 @@ def join(name):
               and any(stmt.get("k") == "try" for stmt in node.get("stmts", []))]
     assert len(blocks) == 1, blocks
     block = blocks[0]
-    result_name = block["result"]["name"]
+    binding = block["result"]["binding"]
     declaration = next(stmt for stmt in block["stmts"]
-                       if stmt.get("k") == "var" and stmt.get("name") == result_name)
+                       if stmt.get("k") == "var" and stmt["binding"] == binding)
     body = next(stmt for stmt in block["stmts"] if stmt.get("k") == "try")
-    return result_name, declaration, body
+    return binding, declaration, body
 
 
-name, declaration, body = join("unitTryBranchValue")
+binding, declaration, body = join("unitTryBranchValue")
 unit = {"t": "fqn", "name": "kotlin.Unit"}
 assert declaration["type"] == unit, declaration
 for branch in [body["body"], *(catch["body"] for catch in body["catches"])]:
     last = branch[-1]
-    assert last == {"k": "setLocal", "name": name,
+    assert last == {"k": "setLocal", "binding": binding,
                     "value": {"k": "const", "type": unit, "value": None}}, last
-assert not any(node.get("k") == "setLocal" and node.get("name") == name
+assert not any(node.get("k") == "setLocal" and node["binding"] == binding
                for node in objects(body.get("finally", []))), body
 
-name, _, body = join("unitTryNullableBranch")
+binding, _, body = join("unitTryNullableBranch")
 last = body["catches"][0]["body"][-1]
-assert last["k"] == "setLocal" and last["name"] == name, last
+assert last["k"] == "setLocal" and last["binding"] == binding, last
 assert last["value"]["k"] == "const" and last["value"]["value"] is None, last
 assert last["value"]["type"] != unit, last
 print("Unit and null try branches explicitly assign their Kotlin result before physical lowering")

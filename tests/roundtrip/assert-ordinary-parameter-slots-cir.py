@@ -35,7 +35,8 @@ call, = [item for item in nodes(bridge["body"]) if item.get("k") == "callInstanc
 assert call["ownerType"] == {"t": "fqn", "name": owner["name"]}
 assert call["method"] == implementation["name"] and call["method"] != bridge["name"]
 assert call["sig"] == call["calleeParams"] == physical
-assert call["args"] == [{"k": "cast", "type": physical[0], "e": {"k": "local", "name": "value"}}]
+assert call["args"] == [{"k": "cast", "type": physical[0],
+                        "e": {"k": "local", "operand": {"kind": "argument", "index": 0}}}]
 assert call["ret"] == call["dynRet"] == implementation["ret"]
 assert all("_physicalDeclarationSignature" not in item for item in nodes(root))
 print("shared source/native slot forwards to the exact selected implementation with its checked argument")

@@ -10,6 +10,52 @@ using A = DotKt.Cir.AttributeArgument;
 sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLowering.PhysicalTypeContext physicalTypes,
     bool release = false)
 {
+    CallableFrame callableFrame;
+
+    sealed class CallableFrame(TypedCirProjection projection, CallableFrame enclosing) : IDisposable
+    {
+        internal readonly Dictionary<BirLocalBinding, (CirStorageOperand Operand, bool Declared)> Slots =
+            new(ReferenceEqualityComparer.Instance);
+        int nextLocal;
+
+        internal (CirStorageOperand Operand, bool Declared) Reserve(BirLocalBinding binding)
+        {
+            if (Slots.TryGetValue(binding, out var slot)) return slot;
+            slot = (new CirStorageOperand { Kind = CirStorageKind.Local, Index = nextLocal++ }, false);
+            Slots.Add(binding, slot);
+            return slot;
+        }
+
+        public void Dispose() => projection.callableFrame = enclosing;
+    }
+
+    IDisposable EnterCallable(IReadOnlyList<BirParameter> parameters)
+    {
+        var scope = new CallableFrame(this, callableFrame);
+        for (var index = 0; index < parameters.Count; index++)
+            scope.Slots.Add(Require(parameters[index].Binding),
+                (new CirStorageOperand { Kind = CirStorageKind.Argument, Index = index }, true));
+        callableFrame = scope;
+        return scope;
+    }
+
+    CallableFrame CurrentFrame => callableFrame
+        ?? throw new InvalidOperationException("CIR local storage is outside an executable frame");
+
+    // Projection order need not be emission order (e.g. constructor prologues).
+    // A use can reserve a slot without declaring it; only the binder defines it.
+    CirStorageOperand ProjectOperand(BirLocalBinding binding) => CurrentFrame.Reserve(binding).Operand;
+
+    int ProjectLocalSlot(BirLocalBinding binding)
+    {
+        var frame = CurrentFrame;
+        var (operand, declared) = frame.Reserve(binding);
+        if (declared)
+            throw new InvalidOperationException("CIR local binding is declared more than once in one executable frame");
+        frame.Slots[binding] = (operand, true);
+        return operand.Index;
+    }
+
     internal static string TypeName(IBirTypeDeclaration type) => type switch {
         BirClassDefinition value => value.Name.OrDefault(),
         BirInterfaceDefinition value => value.Name.OrDefault(),

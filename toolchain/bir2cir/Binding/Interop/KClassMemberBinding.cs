@@ -151,13 +151,14 @@ static class KClassMemberBinding
         homonym.Target = homonym.Target.WithDeclarationId("user-simpleName");
         var effect = Name(new BirRuntimeClass { E = new BirCallStatic { Method = "effect", Sty = new TypeNode.Fqn("kotlin.String") } });
         var token = Name(new BirRuntimeClass { E = new BirClassReference { Type = new TypeNode.Fqn("kotlin.Int") } });
+        var n = new BirParameter { Name = "n", Type = new TypeNode.Fqn("kotlin.Int") };
         var statements = new[] {
             new BirExpressionStatement { Expr = Name(new BirClassReference { Type = new TypeNode.Nullable(new TypeNode.Fqn("Probe.Outer.Inner")) }) },
-            new BirExpressionStatement { Expr = Name(new BirRuntimeClass { E = new BirLocal { Name = "n", Sty = new TypeNode.Fqn("kotlin.Int") } }) },
+            new BirExpressionStatement { Expr = Name(new BirRuntimeClass { E = new BirLocal { Binding = n.Binding, Sty = n.Type } }) },
             new BirExpressionStatement { Expr = effect }, new BirExpressionStatement { Expr = token },
             new BirExpressionStatement { Expr = homonym },
         };
-        var method = new BirFunctionDeclaration { Name = "use", Body = statements.Cast<IBirStatement>().ToArray() };
+        var method = new BirFunctionDeclaration { Name = "use", Params = new[] { n }, Body = statements.Cast<IBirStatement>().ToArray() };
         var root = new BirFileDeclaration { Methods = new[] { method } };
         Apply(root, Selects, ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
         if (!ReferenceEquals(root.Methods.Value[0], method) || !ReferenceEquals(statements[4].Expr.Value, homonym)

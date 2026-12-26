@@ -131,20 +131,22 @@ sealed partial class InlineExpansion
         var prefix = "__inla" + Pass.NextSpliceIdentity() + "$";
         var integer = new TypeNode.Fqn("kotlin.Int");
         var vector = new TypeNode.Array(element);
-        BirLocal ArrayValue() => new() { Name = prefix + "array", Sty = vector };
-        BirLocal Index() => new() { Name = prefix + "i", Sty = integer };
         BirConstant Number(int n) => new() { Type = integer, Value = new BirLiteral.IntegerLiteral(n) };
+        var array = Spliced(new BirVariable { Name = prefix + "array", Type = vector,
+            Init = new BirNewArraySized { Elem = element, Size = OptionalField<IBirExpression>.Of(size) } });
+        var index = Spliced(new BirVariable { Name = prefix + "i", Type = integer, Init = Number(0) });
+        BirLocal ArrayValue() => new() { Binding = array.Binding, Sty = vector };
+        BirLocal Index() => new() { Binding = index.Binding, Sty = integer };
         var value = BuildLambdaSplice(initializer, [Index()]);
         return new BirValueBlock { Type = vector, Result = ArrayValue(), Stmts = new IBirStatement[] {
-            new BirVariable { Name = prefix + "array", Type = vector, Init = new BirNewArraySized { Elem = element, Size = OptionalField<IBirExpression>.Of(size) } },
-            new BirVariable { Name = prefix + "i", Type = integer, Init = Number(0) },
+            array, index,
             new BirWhile {
                 Cond = new BirBinaryOperation { Op = "<", Lhs = Index(), Rhs = new BirArrayLength { Array = ArrayValue() } },
                 Body = new IBirStatement[] {
                     new BirExpressionStatement { Expr = new BirArraySet {
                         Array = ArrayValue(), Elem = element, Index = Index(), Value = value,
                     } },
-                    new BirSetLocal { Name = prefix + "i", Value = new BirBinaryOperation { Op = "+", Lhs = Index(), Rhs = Number(1) } },
+                    new BirSetLocal { Binding = index.Binding, Value = new BirBinaryOperation { Op = "+", Lhs = Index(), Rhs = Number(1) } },
                 },
             },
         } };
@@ -173,7 +175,7 @@ sealed partial class InlineExpansion
         if (Frame.Depth > 32) Fail("inline splice depth > 32 (recursive-inline data corruption)");
         var selected = InlineSplice.ResolvePayload(call, Pass.Bodies, Pass.References);
         if (selected.Payload == null) Fail(selected.Diagnostic);
-        var payload = MaterializedBirPayload.Normalize(selected.Payload);
+        var payload = MaterializedBirPayload.InstantiateDetachedInline(selected.Payload);
         DeclarationSelectionCustody.Admit(payload, $"inline payload of {owner}.{name}", selected.SameModule ? Pass.SourceOwners : null);
         owner = payload.Owner.OrDefault();
         if (payload.V.OrDefault() != 1) Fail("unsupported [KotlinInline] payload version");
@@ -193,8 +195,6 @@ sealed partial class InlineExpansion
         var extension = payload.Recv.OrDefault() == "extensionParam";
         var dispatch = payload.Recv.OrDefault() == "dispatch";
         var isStatic = payload.Static.OrDefault();
-        if (SuspendCaptureHazard(body) is { } hazard)
-            Fail($"payload newSuspendLambda capture '{hazard}' collides with the SM's own scope");
         var receivers = call.Recvs.OrDefault();
         var readsDispatch = HasThisOutsideSynthClass(body);
         var coBind = extension && !isStatic && receivers?.Dispatch.HasValue == true && readsDispatch;
@@ -223,7 +223,7 @@ sealed partial class InlineExpansion
         body = (BirValueBlock)NormalizeConcretizedCasts(body);
         var prefix = "__inls" + Pass.NextSpliceIdentity() + "$";
         FreshenLabelsJoint(body);
-        PrefixLocalsJoint(prefix, body);
+        CollectDeclaredLocals(body, Pass.SplicedBindings);
         CallEvalLowering.FreshenPlanIds(body);
         var unit = IsUnit(returnType);
         var routed = RouteReturns(body.Stmts.Value, unit, returnType, prefix);
@@ -233,32 +233,35 @@ sealed partial class InlineExpansion
             result = UnwrapNullableLocal(result, foldedType, CollectVarTypes(body)) ?? result;
 
         var statements = new List<IBirStatement>();
-        var substitutions = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
-        var lambdas = new Dictionary<string, BirInlineLambda>(StringComparer.Ordinal);
-        var lambdaTypes = new Dictionary<string, TypeNode>(StringComparer.Ordinal);
+        var substitutions = new Dictionary<BirLocalBinding, IBirExpression>();
+        var lambdas = new Dictionary<BirLocalBinding, BirInlineLambda>();
+        var lambdaTypes = new Dictionary<BirLocalBinding, TypeNode>();
         var arguments = call.Args.OrEmpty();
         var bound = new List<IBirExpression>();
-        var pinned = new Dictionary<string, IBirExpression>(StringComparer.Ordinal);
+        var pinned = new Dictionary<BirLocalBinding, IBirExpression>();
         IBirExpression Bind(string parameter, IBirExpression value, TypeNode type, string description)
         {
             if (value is BirBindingReference) return Copy(value);
             var known = type ?? TypedCallEvalLowering.StaticTypeOf((BirGraphValue)value)
                 ?? throw new NotSupportedException($"inline splice: cannot type the {description} of {owner}.{name} (a `{(value as BirGraphNode)?.Tag ?? "?"}` node), so the local that holds it would be untyped — the payload parameter carries no type and the node kind needs an arm in bir-common/NodeType.cs.");
-            var local = prefix + parameter;
-            statements.Add(new BirVariable { Name = local, Type = CopyType(known), Init = OptionalField<IBirExpression>.Of(Copy(value)) });
-            return new BirLocal { Name = local, Sty = CopyType(known) };
+            var local = Spliced(new BirVariable { Name = prefix + parameter, Type = CopyType(known),
+                Init = OptionalField<IBirExpression>.Of(Copy(value)) });
+            statements.Add(local);
+            return new BirLocal { Binding = local.Binding, Sty = CopyType(known) };
         }
-        IBirExpression Pin(string captured, IBirExpression value)
+        IBirExpression Pin(BirLocalBinding captured, IBirExpression value)
         {
             if (pinned.TryGetValue(captured, out var prior)) return Copy(prior);
             var type = ((BirGraphValue)value).ResultTypeStamp ?? TypedCallEvalLowering.StaticTypeOf((BirGraphValue)value)
-                ?? throw new NotSupportedException($"inline splice: the payload of {owner}.{name} captures '{captured}', but the value bound to it carries no static type, so the local that pins it for the capture would be untyped.");
-            var local = prefix + "cap$" + captured;
-            statements.Add(new BirVariable { Name = local, Type = CopyType(type), Init = OptionalField<IBirExpression>.Of(Copy(value)) });
-            var read = new BirLocal { Name = local, Sty = CopyType(type) };
+                ?? throw new NotSupportedException($"inline splice: the payload of {owner}.{name} captures a value with no static type.");
+            var local = Spliced(new BirVariable { Name = prefix + "cap$" + pinned.Count, Type = CopyType(type),
+                Init = OptionalField<IBirExpression>.Of(Copy(value)) });
+            statements.Add(local);
+            var read = new BirLocal { Binding = local.Binding, Sty = CopyType(type) };
             pinned[captured] = read;
             return Copy(read);
         }
+        IBirExpression defaultDispatch = Copy(receivers?.Dispatch.OrDefault());
         if (dispatch || coBind)
         {
             var receiver = receivers?.Dispatch.OrDefault();
@@ -272,25 +275,26 @@ sealed partial class InlineExpansion
             while (core is TypeNode.Nullable or TypeNode.Oblivious)
                 core = core is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)core).Of;
             if (core is TypeNode.Tv) thisType = receiverType;
-            statements.Add(new BirVariable { Name = prefix + "this", Type = CopyType(thisType), Init = OptionalField<IBirExpression>.Of(Copy(receiver)) });
-            body = (BirValueBlock)RewriteThis(body, prefix + "this", thisType);
-            result = (IBirExpression)RewriteThis((BirGraphValue)result, prefix + "this", thisType);
+            var thisSlot = Spliced(new BirVariable { Name = prefix + "this", Type = CopyType(thisType),
+                Init = OptionalField<IBirExpression>.Of(Copy(receiver)) });
+            statements.Add(thisSlot);
+            defaultDispatch = new BirLocal { Binding = thisSlot.Binding };
+            body = (BirValueBlock)RewriteThis(body, thisSlot.Binding.Value, thisType);
+            result = (IBirExpression)RewriteThis((BirGraphValue)result, thisSlot.Binding.Value, thisType);
         }
-        var defaultDispatch = dispatch || coBind ? new BirLocal { Name = prefix + "this" } : Copy(receivers?.Dispatch.OrDefault());
         for (var index = 0; index < parameters.Length; index++)
         {
             var parameter = parameters[index];
             var parameterName = parameter.Name.OrDefault();
+            var formal = parameter.Binding.Value;
             var type = parameter.Type.OrDefault();
             var argumentIndex = extension ? index - 1 : index;
             var argument = extension && index == 0 ? receivers?.Extension.OrDefault() : arguments.ElementAtOrDefault(argumentIndex);
             if (argument is BirInlineLambda lambda)
             {
-                var local = prefix + parameterName;
-                lambdas[local] = lambda;
-                if (type != null) lambdaTypes[local] = type;
-                substitutions[parameterName] = new BirLocal { Name = local };
-                RecordBound(bound, index, new BirLocal { Name = local });
+                lambdas[formal] = lambda;
+                if (type != null) lambdaTypes[formal] = type;
+                RecordBound(bound, index, new BirLocal { Binding = formal });
                 continue;
             }
             var description = "param '" + parameterName + "'";
@@ -305,22 +309,22 @@ sealed partial class InlineExpansion
                 argument = (IBirExpression)SpliceLambdaInvokes((BirGraphValue)argument, lambdas);
                 for (var earlier = 0; earlier < bound.Count; earlier++)
                 {
-                    if (bound[earlier] is not BirLocal { Name.HasValue: true } read
-                        || !lambdas.TryGetValue(read.Name.Value, out var carrier)
-                        || !HasLocalIn((BirGraphValue)argument, new[] { read.Name.Value })) continue;
-                    var materialized = MaterializeCarrier(carrier, lambdaTypes.GetValueOrDefault(read.Name.Value), statements, semanticOwner);
+                    if (bound[earlier] is not BirLocal { Binding.HasValue: true } read
+                        || !lambdas.TryGetValue(read.Binding.Value, out var carrier)
+                        || !HasLocalIn((BirGraphValue)argument, new[] { read.Binding.Value })) continue;
+                    var materialized = MaterializeCarrier(carrier, lambdaTypes.GetValueOrDefault(read.Binding.Value), statements, semanticOwner);
                     if (!materialized.Succeeded) Fail($"lambda parameter used by a default could not be materialized [reason={materialized.RefusalReason}]");
-                    var value = new BirLocal { Name = materialized.LocalName,
-                        Sty = OptionalField<TypeNode>.Of(lambdaTypes.GetValueOrDefault(read.Name.Value)) };
+                    var value = new BirLocal { Binding = materialized.Binding,
+                        Sty = OptionalField<TypeNode>.Of(lambdaTypes.GetValueOrDefault(read.Binding.Value)) };
                     RecordBound(bound, earlier, value);
-                    substitutions[parameters[earlier].Name.OrDefault()] = value;
+                    substitutions[parameters[earlier].Binding.Value] = value;
                     argument = (IBirExpression)RewriteLocalRefs((BirGraphValue)argument,
-                        new Dictionary<string, IBirExpression>(StringComparer.Ordinal) { [read.Name.Value] = value });
-                    lambdas.Remove(read.Name.Value);
+                        new Dictionary<BirLocalBinding, IBirExpression> { [read.Binding.Value] = value });
+                    lambdas.Remove(read.Binding.Value);
                 }
             }
             var binding = Bind(parameterName, argument, type, description);
-            substitutions[parameterName] = binding;
+            substitutions[formal] = binding;
             RecordBound(bound, index, binding);
         }
         foreach (var assigned in AssignedLocals(body, (BirGraphValue)result))
@@ -336,8 +340,8 @@ sealed partial class InlineExpansion
             if (!HasLocalIn(body, new[] { local }) && !HasLocalIn((BirGraphValue)result, new[] { local })) continue;
             var materialized = MaterializeCarrier(carrier, lambdaTypes.GetValueOrDefault(local), statements, semanticOwner);
             if (!materialized.Succeeded)
-                Fail($"lambda param '{local}' in a non-invoke position could not be materialized — non-local-return or unlisted-capture carrier [reason={materialized.RefusalReason}]");
-            var rename = new Dictionary<string, IBirExpression>(StringComparer.Ordinal) { [local] = new BirLocal { Name = materialized.LocalName } };
+                Fail($"lambda parameter in a non-invoke position could not be materialized [reason={materialized.RefusalReason}]");
+            var rename = new Dictionary<BirLocalBinding, IBirExpression> { [local] = new BirLocal { Binding = materialized.Binding } };
             body = (BirValueBlock)RewriteLocalRefs(body, rename);
             result = (IBirExpression)RewriteLocalRefs((BirGraphValue)result, rename);
         }

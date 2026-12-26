@@ -27,7 +27,7 @@ static partial class EnumValueLowering
             foreach (var (property, field, result) in new[] { ("name", "display", "kotlin.String"), ("ordinal", "rank", "kotlin.Int") })
             {
                 var owner = new TypeNode.Fqn("MappedRich");
-                var receiver = new BirLocal { Name = "value" };
+                var receiver = new BirLocal { Binding = new BirLocalBinding() };
                 IBirExpression expression = propertyCall
                     ? new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "stdlib-enum-" + property), Method = property, Prop = "get",
                         Recv = receiver, Args = Array.Empty<IBirExpression>() }
@@ -41,13 +41,14 @@ static partial class EnumValueLowering
                 if (slot.Expr.Value is not BirFieldGet read || read.Name.Value != field || read.OwnerType.Value != owner
                     || read.LocalFieldDefinition is not { } identity
                     || !ReferenceEquals(identity, (property == "name" ? fields["MappedRich"].Name : fields["MappedRich"].Ordinal).LocalFieldDefinition)
-                    || read.Recv.Value is not BirLocal { Name.Value: "value" } || ReferenceEquals(read.Recv.Value, receiver)
+                    || read.Recv.Value is not BirLocal readReceiver || readReceiver.Binding.Value != receiver.Binding.Value
+                    || ReferenceEquals(read.Recv.Value, receiver)
                     || read.Ret.Value != new TypeNode.Fqn(result) || !ReferenceEquals(file.Methods.Value[0], method))
                     throw new InvalidOperationException("Typed rich enum access lost its storage map, copied receiver or continuing method");
             }
         var selected = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("MappedRich.Entry"), "stdlib-enum-name", overrides: new[] { new BirOverride {
                 Owner = new TypeNode.Fqn("kotlin.Enum", new TypeNode[] { new TypeNode.Fqn("MappedRich") }), Member = "name", Kind = "getter", DeclarationId = "stdlib-enum-name" } }), Method = "name", Prop = "get",
-            Args = Array.Empty<IBirExpression>(), Recv = new BirLocal { Name = "entry" } };
+            Args = Array.Empty<IBirExpression>(), Recv = new BirLocal { Binding = new BirLocalBinding() } };
         var selectedField = new BirFieldDeclaration { Name = "name", Init = selected };
         Apply(new BirFileDeclaration { Fields = new[] { selectedField } }, refs, fields, new HashSet<string>(), none, none, Selects);
         if (selectedField.Init.Value is not BirFieldGet { OwnerType.Value: TypeNode.Fqn { Name: "MappedRich" }, Name.Value: "display" })
@@ -56,7 +57,7 @@ static partial class EnumValueLowering
         foreach (var property in new[] { "name", "ordinal" })
         {
             var homonym = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("MappedRich"), "user-" + property), Method = property, Prop = "get",
-                Recv = new BirLocal { Name = "value" }, Args = Array.Empty<IBirExpression>() };
+                Recv = new BirLocal { Binding = new BirLocalBinding() }, Args = Array.Empty<IBirExpression>() };
             var homonymField = new BirFieldDeclaration { Name = "homonym", Init = homonym };
             Apply(new BirFileDeclaration { Fields = new[] { homonymField } }, refs, fields, new HashSet<string>(), none, none, Selects);
             if (!ReferenceEquals(homonymField.Init.Value, homonym))
@@ -73,11 +74,13 @@ static partial class EnumValueLowering
     static void OrdinalOperandSelfTest(ReferenceMetadataIndex refs, IReadOnlyDictionary<string, (BirFieldDeclaration Name, BirFieldDeclaration Ordinal)> rich)
     {
         var type = new TypeNode.Fqn("Basic");
-        var ordinal = new BirEnumOrdinal { Type = type, E = new BirLocal { Name = "value", Sty = new TypeNode.Nullable(type) } };
+        var input = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Nullable(type) };
+        var ordinal = new BirEnumOrdinal { Type = type, E = input };
         var none = new Dictionary<string, BasicEnumMetadata>();
         Apply(new BirFileDeclaration { Fields = new[] { new BirFieldDeclaration { Name = "read", Init = ordinal } } },
             refs, rich, new HashSet<string> { "Basic" }, none, none, (_, _, _, _, _) => false);
-        if (ordinal.Type.IsPresent || ordinal.E.Value is not BirCast { E.Value: BirLocal { Name.Value: "value" } } operand
+        if (ordinal.Type.IsPresent || ordinal.E.Value is not BirCast { E.Value: BirLocal nullableInput } operand
+            || nullableInput.Binding.Value != input.Binding.Value
             || operand.Type.Value != type)
             throw new InvalidOperationException("A basic enum ordinal lost the conversion of its nullable operand");
     }
@@ -144,23 +147,25 @@ static partial class EnumValueLowering
             new BasicEnumEntry("ALIAS", 1, "18446744073709551615"), new BasicEnumEntry("ZERO", 2, "0") });
         var maps = new Dictionary<string, BasicEnumMetadata> { ["Sparse"] = metadata };
         var entry = new BirEnumValue { Type = type, Entry = "FIRST", Ordinal = 0 };
-        var ordinal = new BirEnumOrdinal { Type = type, E = new BirLocal { Name = "entry" } };
+        var entryInput = new BirParameter { Name = "entry", Type = type };
+        var nameInput = new BirParameter { Name = "name", Type = new TypeNode.Fqn("kotlin.String") };
+        var ordinal = new BirEnumOrdinal { Type = type, E = new BirLocal { Binding = entryInput.Binding } };
         var values = new BirEnumValues { Type = type };
         var input = new BirCallStatic {
             Target = BirStaticTarget.Kotlin("sourceName", owner: new TypeNode.Fqn("Probe")),
             Method = "sourceName", Args = Array.Empty<IBirExpression>(), Ret = new TypeNode.Fqn("kotlin.String") };
         var parse = new BirEnumParse { Type = type, Arg = input };
-        var genericParse = new BirEnumParse { Type = new TypeNode.Tv("method", 0), Arg = new BirLocal { Name = "name" } };
+        var genericParse = new BirEnumParse { Type = new TypeNode.Tv("method", 0), Arg = new BirLocal { Binding = nameInput.Binding } };
         var statements = new IBirStatement[] { new BirExpressionStatement { Expr = entry }, new BirExpressionStatement { Expr = ordinal },
             new BirExpressionStatement { Expr = values }, new BirExpressionStatement { Expr = parse }, new BirExpressionStatement { Expr = genericParse } };
-        var method = new BirFunctionDeclaration { Name = "use", DeclarationId = "enum:use", Params = new[] {
-            new BirParameter { Name = "entry", Type = type }, new BirParameter { Name = "name", Type = new TypeNode.Fqn("kotlin.String") } },
+        var method = new BirFunctionDeclaration { Name = "use", DeclarationId = "enum:use", Params = new[] { entryInput, nameInput },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Body = statements };
         var file = new BirFileDeclaration { FileClass = "EnumProbe", Methods = new[] { method }, Types = Array.Empty<IBirTypeDeclaration>() };
         if (!Apply(file, refs, rich, new HashSet<string>(), maps, maps, (_, _, _, _, _) => false)
             || !ReferenceEquals(((BirExpressionStatement)statements[0]).Expr.Value, entry)
             || entry.Underlying.Value != "System.UInt64" || entry.PhysicalValue.Value != "18446744073709551615"
-            || ordinal.E.Value is not BirCast { Type.Value: TypeNode.Fqn { Name: "Sparse" }, E.Value: BirLocal { Name.Value: "entry" } }
+            || ordinal.E.Value is not BirCast { Type.Value: TypeNode.Fqn { Name: "Sparse" }, E.Value: BirLocal ordinalRead }
+            || ordinalRead.Binding.Value != entryInput.Binding.Value
             || !ordinal.Values.Value.Select(value => value.PhysicalValue.Value).SequenceEqual(new[] { "18446744073709551615", "18446744073709551615", "0" })
             || !values.Values.Value.Select(value => value.Ordinal.Value).SequenceEqual(new[] { 0, 1, 2 })
             || ReferenceEquals(ordinal.Values.Value[0], values.Values.Value[0]))
@@ -174,7 +179,7 @@ static partial class EnumValueLowering
         {
             if (current is not BirConditional branch || branch.Cond.Value is not BirObjectEquals {
                     Lhs.Value: BirLocal local, Rhs.Value: BirConstant { Value.Value: BirLiteral.TextLiteral literal } }
-                || local.Name.Value != temporary.Name.Value || literal.Value != expected.Name
+                || local.Binding.Value != temporary.Binding.Value || literal.Value != expected.Name
                 || branch.Then.Value is not BirEnumValue physical || physical.PhysicalValue.Value != expected.PhysicalValue)
                 throw new InvalidOperationException("Typed enum parse changed the exact name comparison/declaration order");
             current = branch.Else.Value;
@@ -185,7 +190,8 @@ static partial class EnumValueLowering
                 RuntimeStaticSlot: { Name: "kotlinEnumValueOf",
                     Parameters: [TypeNode.Fqn { Name: "System.Object" }, TypeNode.Fqn { Name: "System.String" }],
                     Return: TypeNode.Fqn { Name: "System.Object" } },
-                Args.Value: [BirClassReference { Type.Value: TypeNode.Tv { Scope: "method", I: 0 } }, BirLocal { Name.Value: "name" }] } })
+                Args.Value: [BirClassReference { Type.Value: TypeNode.Tv { Scope: "method", I: 0 } }, BirLocal nameRead] } }
+            || nameRead.Binding.Value != nameInput.Binding.Value)
             throw new InvalidOperationException("Typed enum parse lost its Kotlin failure or runtime generic frame");
         var evaluations = 0;
         file.Visit(node => { if (node is BirCallStatic { Method.Value: "sourceName" }) evaluations++; });
@@ -193,8 +199,8 @@ static partial class EnumValueLowering
         LocalRuntimeStaticCalls.PublishReferences(new BirInlinePayload { Body = method.Body });
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer)) { file.WriteJson(writer); writer.Flush(); }
-        if (!file.StructurallyEquals(BirGraphJson.ReadFile(buffer.WrittenSpan.ToArray()))
-            || !file.StructurallyEquals(BirFileCodec.Decode(BirFileCodec.Encode(file))))
+        if (!ExecutableLocalBindings.AlphaEquivalent(file, BirGraphJson.ReadFile(buffer.WrittenSpan.ToArray()))
+            || !ExecutableLocalBindings.AlphaEquivalent(file, BirFileCodec.Decode(BirFileCodec.Encode(file))))
             throw new InvalidOperationException("Typed enum operations lost current JSON or MessagePack facts");
     }
 }

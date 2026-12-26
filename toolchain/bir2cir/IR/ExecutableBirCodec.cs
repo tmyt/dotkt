@@ -103,21 +103,27 @@ static class ExecutableBirCodec
         var selection = new BirCallInstance {
             Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Parent", [frame]), "read-id", "native-witness",
                 new[] { new BirOverride { Owner = new TypeNode.Fqn("Base", [frame]), DeclarationId = "base-id" } }),
-            Method = "read", Recv = new BirLocal { Name = "receiver" }, Args = Array.Empty<IBirExpression>(),
+            Method = "read", Recv = new BirThis(), Args = Array.Empty<IBirExpression>(),
         };
+        var defaultLocal = new BirVariable { Name = "value", Type = text, Init = new BirConstant {
+            Type = text, Value = new BirLiteral.TextLiteral("a\ud800b\udfff"),
+        } };
         var sourceDefault = new BirValueBlock {
             Type = text,
-            Stmts = new IBirStatement[] { new BirSourcePoint { Span = new BirSourceSpan { F = "producer.kt", L = 3 } } },
-            Result = new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("a\ud800b\udfff") },
+            Stmts = new IBirStatement[] { new BirSourcePoint { Span = new BirSourceSpan { F = "producer.kt", L = 3 } }, defaultLocal },
+            Result = new BirLocal { Binding = defaultLocal.Binding },
         };
+        var valueParam = new BirParameter { Name = "value", Type = frame };
+        var actionParam = new BirParameter { Name = "action", Type = suspendShape, SuspendFnTypePre = suspendShape };
+        var liftedParam = new BirParameter { Name = "action", Type = suspendShape, SuspendFnTypePre = suspendShape };
         var source = new BirInlinePayload {
             V = 1, Fqn = "Sample.Owner.read", Owner = "Sample.Owner", FileClass = OptionalField<string>.Null,
             Recv = "none", Static = true, DeclarationId = "exact-declaration",
             TypeParams = new[] { new BirTypeParameter { Name = "O" }, new BirTypeParameter { Name = "T", Reified = true } },
-            Params = new[] { new BirParameter { Name = "value", Type = frame },
+            Params = new[] { valueParam,
                 new BirParameter { Name = "text", Type = text, Attrs = new[] { DefaultBirCarrier.Create(1, sourceDefault) } },
-                new BirParameter { Name = "action", Type = suspendShape, SuspendFnTypePre = suspendShape } },
-            Ret = frame, Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = frame } } },
+                actionParam },
+            Ret = frame, Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = valueParam.Binding, Sty = frame } } },
             Lifted = new[] { new BirFunctionDeclaration { Name = "lifted", Static = true, Generated = true,
                 NullableRepresentationFrame = new NullableRepresentationFrame(2, new[] { 1 },
                     new[] { 3, 0, 2, 1, 4, 5, 6 }, new[] { 0 }, new[] { 1 },
@@ -127,9 +133,9 @@ static class ExecutableBirCodec
                     Type = new TypeNode.Fqn("kotlin.Double"), Value = new Float64Literal(unchecked((long)0xfff800000000002aUL)) } } } },
                 new BirFunctionDeclaration { Name = "readAction", Static = true, Generated = true,
                     TypeParams = new[] { new BirTypeParameter { Name = "O" }, new BirTypeParameter { Name = "T" } },
-                    Params = new[] { new BirParameter { Name = "action", Type = suspendShape, SuspendFnTypePre = suspendShape } },
+                Params = new[] { liftedParam },
                     Ret = suspendShape, RetSuspendFnTypePre = suspendShape,
-                    Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "action", Sty = suspendShape } } } } },
+                Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = liftedParam.Binding, Sty = suspendShape } } } } },
         };
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1, BirCarrier.MessagePackDeflateV1 })
         {
@@ -156,8 +162,13 @@ static class ExecutableBirCodec
                 throw new InvalidOperationException("Executable carrier lost a pre-erasure suspend signature");
             var first = restored.ToDom();
             var second = restored.ToDom();
-            first["body"][0]["value"]["name"] = "changed";
-            if (second["body"][0]["value"]["name"].GetValue<string>() != "value")
+            first["body"][0]["value"]["binding"] = 500;
+            var restoredValue = restored.Params.Value[0].Binding;
+            var restoredLift = restored.Lifted.Value[1];
+            if (second["body"][0]["value"]["binding"].GetValue<int>() != second["params"][0]["binding"].GetValue<int>()
+                || ((BirLocal)((BirReturn)restored.Body.Value[0]).Value.Value).Binding != restoredValue
+                || ((BirLocal)((BirReturn)restoredLift.Body.Value[0]).Value.Value).Binding != restoredLift.Params.Value[0].Binding
+                || restoredValue == valueParam.Binding || restored.Params.Value[2].Binding == restoredLift.Params.Value[0].Binding)
                 throw new InvalidOperationException("Executable carrier materializations share mutable nodes");
             var defaultBody = (BirGraphValue)ReadExpression(codec, EncodeExpression(codec, sourceDefault));
             if (!JsonNode.DeepEquals(defaultBody.ToDom(), sourceDefault.ToDom()))
@@ -165,7 +176,7 @@ static class ExecutableBirCodec
         }
         var preparedCall = new BirCallInline {
             Recvs = new BirInlineReceivers { DispatchOwnerTypeArgs = new TypeNode[] { frame } },
-            PreparedDefaults = new IBirExpression[] { null, new BirLocal { Name = "earlier", Sty = frame } },
+            PreparedDefaults = new IBirExpression[] { null, new BirDefaultParameter { Idx = 1 } },
         };
         var captured = new BirNewClosure {
             ClosureType = new TypeNode.Fqn("Captured"), Method = "invoke", Captures = Array.Empty<IBirExpression>(),
@@ -184,7 +195,7 @@ static class ExecutableBirCodec
                 EncodeExpression(codec, preparedCall));
             if (prepared.Recvs.Value.DispatchOwnerTypeArgs.Value[0] != frame
                 || prepared.PreparedDefaults.Value.Length != 2 || prepared.PreparedDefaults.Value[0] != null
-                || prepared.PreparedDefaults.Value[1] is not BirLocal { Name.Value: "earlier" })
+                || prepared.PreparedDefaults.Value[1] is not BirDefaultParameter { Idx.Value: 1 })
                 throw new InvalidOperationException("Executable carrier lost prepared default or dispatch owner facts");
             var capture = (BirNewClosure)ReadExpression(codec, EncodeExpression(codec, captured));
             if (capture.SynthClass.Value.OuterTypeParamCount.Value != 2
@@ -196,10 +207,24 @@ static class ExecutableBirCodec
         var hidden = ReadInline(Codec, EncodeInline(Codec, outgoing));
         var defaultAttribute = hidden.Params.Value[1].Attrs.Value[0];
         if (DefaultBirCarrier.Decode(defaultAttribute) is not BirValueBlock {
-                Stmts.Value: [BirSourcePoint { Span.IsPresent: false }] }
+                Stmts.Value: [BirSourcePoint { Span.IsPresent: false }, BirVariable decodedDefault],
+                Result.Value: BirLocal defaultUse }
+            || defaultUse.Binding != decodedDefault.Binding || defaultUse.Binding == hidden.Params.Value[0].Binding
             || sourceDefault.Stmts.Value[0] is not BirSourcePoint { Span.HasValue: true }
             || defaultAttribute.Args.Value[1] is not BirConstant { Value.Value: BirLiteral.TextLiteral { Value: Codec } })
             throw new InvalidOperationException("Executable carrier rewrote source ownership or lost nested codec identity");
+        var adapterBinding = new BirLocalBinding();
+        var adapter = new BirConstructorAdapterPayload {
+            Parameters = new[] { adapterBinding }, Signature = new[] { text }, Statements = Array.Empty<IBirStatement>(),
+            Arguments = new IBirExpression[] { new BirLocal { Binding = adapterBinding } }, TerminalSignature = new[] { text },
+        };
+        foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1, BirCarrier.MessagePackDeflateV1 })
+        {
+            var restored = ConstructorAdapterCarrier.Decode(codec, ConstructorAdapterCarrier.Encode(codec, adapter));
+            if (restored.Parameters.Value[0] == adapterBinding
+                || restored.Parameters.Value[0] != ((BirLocal)restored.Arguments.Value[0]).Binding.Value)
+                throw new InvalidOperationException("Constructor adapter did not preserve the selected formal in its own key space");
+        }
         foreach (var codec in new[] { BirCarrier.MessagePackV1, BirCarrier.MessagePackDeflateV1 })
         foreach (var literal in new BirLiteral[] { new Float32Literal(unchecked((int)0x80000000)),
                      new Float64Literal(unchecked((long)0x7ff8000000000042UL)),

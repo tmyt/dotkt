@@ -10,8 +10,8 @@ static partial class ExactMutableViewDispatch
     static T RenderView<T>(ViewRenderer<T> render, ReferenceMetadataIndex refs, T receiver, TypeNode.Fqn view, int? family, TypeNode result,
         Func<T, T> direct, Func<T, T> fallback, TypeNode authoredSlot)
     {
-        var name = CallEvalLowering.FreshBindingId();
-        T Local() => render.Local(name);
+        var binding = new BirLocalBinding();
+        T Local() => render.Local(binding);
         T Is(TypeNode type) => render.Is(type, Local());
         var native = Is(view);
         if (family == 4)
@@ -27,19 +27,19 @@ static partial class ExactMutableViewDispatch
         condition = render.CaptureCondition(condition);
         // Unit can itself be a List element. Only a void slot discards the result.
         var isVoid = SignatureValueTypes.IsVoid(result);
-        return render.Finish(name, receiver, condition, result, isVoid, direct(Local()), fallback(Local()));
+        return render.Finish(binding, receiver, condition, result, isVoid, direct(Local()), fallback(Local()));
     }
 
     abstract class ViewRenderer<T>
     {
-        internal abstract T Local(string name);
+        internal abstract T Local(BirLocalBinding binding);
         internal abstract T Is(TypeNode type, T value);
         internal abstract T Binary(string op, T left, T right);
         internal abstract T Not(T value);
         internal abstract T NonNull(T value);
         internal abstract T Eligible(T receiver, TypeNode.Fqn view, int family);
         internal virtual T CaptureCondition(T condition) => condition;
-        internal abstract T Finish(string name, T receiver, T condition, TypeNode result, bool isVoid, T direct, T fallback);
+        internal abstract T Finish(BirLocalBinding binding, T receiver, T condition, TypeNode result, bool isVoid, T direct, T fallback);
     }
 
 
@@ -66,18 +66,17 @@ static partial class ExactMutableViewDispatch
     {
         readonly IReadOnlyList<IBirExpression> _arguments;
         readonly List<IBirStatement> _postGuard = new();
-        string[] _argumentNames;
+        BirLocalBinding[] _argumentBindings;
         internal SourceViewRenderer(IReadOnlyList<IBirExpression> arguments = null) => _arguments = arguments;
         internal IReadOnlyList<IBirExpression> ArgumentReads()
-            => _argumentNames.Select(name => (IBirExpression)new BirLocal { Name = name }).ToArray();
+            => _argumentBindings.Select(binding => (IBirExpression)new BirLocal { Binding = binding }).ToArray();
         static OptionalField<IBirExpression> E(IBirExpression value) => OptionalField<IBirExpression>.Of(value);
         static TypeNode Copy(TypeNode type) => BirGraphValue.CopyType(type);
-        internal override IBirExpression Local(string name) => new BirLocal { Name = name };
+        internal override IBirExpression Local(BirLocalBinding binding) => new BirLocal { Binding = binding };
         internal override IBirExpression Is(TypeNode type, IBirExpression value) => new BirIsInstance { Type = Copy(type), E = E(value) };
         internal override IBirExpression Binary(string op, IBirExpression left, IBirExpression right)
             // This owner runs after source short-circuit lowering. Its guard
-            // therefore authors the explicit conditional directly, like the
-            // retained DOM renderer, instead of leaving &&/|| for ilemit.
+            // therefore authors the explicit conditional directly.
             => new BirConditional { Type = Copy(Bool), Cond = E(left),
                 Then = E(op == "&&" ? right : new BirConstant { Type = Copy(Bool), Value = new BirLiteral.BooleanLiteral(true) }),
                 Else = E(op == "||" ? right : new BirConstant { Type = Copy(Bool), Value = new BirLiteral.BooleanLiteral(false) }),
@@ -96,27 +95,28 @@ static partial class ExactMutableViewDispatch
         internal override IBirExpression CaptureCondition(IBirExpression condition)
         {
             if (_arguments == null) return condition;
-            var guard = CallEvalLowering.FreshBindingId();
-            _postGuard.Add(new BirVariable { Name = guard, Type = Copy(Bool), Init = E(condition) });
-            _argumentNames = new string[_arguments.Count];
+            var guard = new BirVariable { Type = Copy(Bool), Init = E(condition) };
+            _postGuard.Add(guard);
+            _argumentBindings = new BirLocalBinding[_arguments.Count];
             for (var index = 0; index < _arguments.Count; index++)
             {
-                var name = _argumentNames[index] = CallEvalLowering.FreshBindingId();
                 // The reflection ABI already owns this boxed object slot; no
                 // foreign declaration TV is interpreted as a caller variable.
                 // The direct branch also reads this explicit boxed slot. Its
                 // extra boxing cost belongs in the eventual paired benchmark;
                 // it is not hidden by guessing an unstamped argument's type.
-                _postGuard.Add(new BirVariable { Name = name, Type = new TypeNode.Nullable(Copy(Any)), Init = E(_arguments[index]) });
+                var captured = new BirVariable { Type = new TypeNode.Nullable(Copy(Any)), Init = E(_arguments[index]) };
+                _postGuard.Add(captured);
+                _argumentBindings[index] = captured.Binding.Value;
             }
-            return new BirLocal { Name = guard };
+            return new BirLocal { Binding = guard.Binding };
         }
-        internal override IBirExpression Finish(string name, IBirExpression receiver, IBirExpression condition,
+        internal override IBirExpression Finish(BirLocalBinding binding, IBirExpression receiver, IBirExpression condition,
             TypeNode result, bool isVoid, IBirExpression direct, IBirExpression fallback)
         {
             // A nested registered declaration remains the same occurrence; it
             // moves into this sole initializer rather than being cloned.
-            var statements = new List<IBirStatement> { new BirVariable { Name = name, Type = Copy(Any), Init = E(receiver) } };
+            var statements = new List<IBirStatement> { new BirVariable { Binding = binding, Type = Copy(Any), Init = E(receiver) } };
             statements.AddRange(_postGuard);
             IBirExpression expression;
             if (isVoid)

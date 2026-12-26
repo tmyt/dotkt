@@ -83,8 +83,8 @@ static partial class NullableTvErasureCallRealign
     {
         var context = new Ctx { Idx = index, Ret = result, OwnerNullableFrame = owner, MethodNullableFrame = method };
         foreach (var parameter in parameters)
-            if (parameter.Name.HasValue && parameter.Type.HasValue)
-                context.Env[parameter.Name.Value] = parameter.Type.Value;
+            if (parameter.Binding.HasValue && parameter.Type.HasValue)
+                context.Env[parameter.Binding.Value] = parameter.Type.Value;
         return context;
     }
 
@@ -139,7 +139,7 @@ static partial class NullableTvErasureCallRealign
             case BirVariable variable:
             {
                 variable.Init = SourceUseEdge(variable.Init, context, out var initializer);
-                if (!variable.Name.HasValue) return node;
+                if (!variable.Binding.HasValue) return node;
                 var declared = variable.Type.OrDefault();
                 if (declared != null && initializer != null && !initializer.Equals(declared))
                 {
@@ -152,12 +152,12 @@ static partial class NullableTvErasureCallRealign
                         variable.Init = OptionalField<IBirExpression>.Of(conversion);
                     else if (IsObjectErasureOf(initializer, declared)) variable.Type = BirGraphValue.CopyType(initializer);
                 }
-                context.Env[variable.Name.Value] = variable.Type.OrDefault() ?? initializer;
+                context.Env[variable.Binding.Value] = variable.Type.OrDefault() ?? initializer;
                 return node;
             }
             case BirLocal local:
             {
-                type = local.Name.HasValue ? context.Env.GetValueOrDefault(local.Name.Value) : null;
+                type = local.Binding.HasValue ? context.Env.GetValueOrDefault(local.Binding.Value) : null;
                 if (type != null) SourceRestamp(local, type);
                 type ??= local.ResultTypeStamp;
                 return node;
@@ -221,7 +221,7 @@ static partial class NullableTvErasureCallRealign
             case BirSetLocal set:
             {
                 set.Value = SourceUseEdge(set.Value, context, out var value);
-                if (set.Name.HasValue && context.Env.GetValueOrDefault(set.Name.Value) is { } target
+                if (set.Binding.HasValue && context.Env.GetValueOrDefault(set.Binding.Value) is { } target
                     && SourceCoerce(set.Value.OrDefault(), value, target) is { } wrapped)
                     set.Value = OptionalField<IBirExpression>.Of(wrapped);
                 return node;
@@ -298,7 +298,7 @@ static partial class NullableTvErasureCallRealign
                 loop.Array = SourceUseEdge(loop.Array, context, out var array);
                 if (array is TypeNode.Array flowed && loop.Elem.HasValue && !loop.Elem.Value.Equals(flowed.Elem)
                     && IsObjectErasureOf(flowed.Elem, loop.Elem.Value)) loop.Elem = BirGraphValue.CopyType(flowed.Elem);
-                if (loop.Var.HasValue && loop.Elem.HasValue) context.Env[loop.Var.Value] = loop.Elem.Value;
+                if (loop.Binding.HasValue && loop.Elem.HasValue) context.Env[loop.Binding.Value] = loop.Elem.Value;
                 SourceUseStatements(loop.Body.OrEmpty(), context); return node;
             }
             // The type field of a classifier operation is the tested type,

@@ -122,7 +122,7 @@ static partial class SuspendColdLowering
             && ReferenceEquals(task.ClrInterfaceImpls.Value[0].LocalMethodDefinition, selected),
             "selected MethodImpl did not follow its distinct cold and Task declarations");
 
-        var bodyStatement = new BirExpressionStatement { Expr = new BirLocal { Name = "value" } };
+        var bodyStatement = new BirExpressionStatement { Expr = new BirLocal { Binding = new BirLocalBinding() } };
         var movable = new BirFunctionDeclaration { Body = new IBirStatement[] { bodyStatement } };
         var moved = context.AcquireBody(new SourceFunctionInput.Named(file, owner, movable, "", []));
         Require(ReferenceEquals(moved[0], bodyStatement) && movable.Body.Value.Length == 0,

@@ -1,9 +1,9 @@
 # copyOf carries T, its nullable representation, and its nullable element storage.
 # Its System.Array result must still be explicitly projected to String[].
-+"name":"result","type":{"t":"array","elem":{"t":"fqn","name":"System.String"}},"init":{"k":"cast","type":{"t":"array","elem":{"t":"fqn","name":"System.String"}},"e":{"k":"callStatic"
+?any(.[] | .methods[] | select(.name=="probe") | .body[]; {"t":"array","elem":{"t":"fqn","name":"System.String"}} as $array | ir_matches({"k":"var","type":$array,"init":{"k":"cast","type":$array,"e":{"k":"callStatic","method":"copyOf","args":{"$prefix":[ir_arg(0)]}}}}))
 ?any(.[] | .. | objects; ir_matches({"method":"copyOf","sig":[{"t":"fqn","name":"System.Array","assembly":"System.Runtime"},{"t":"fqn","name":"System.Int32"}],"typeArgs":[{"t":"fqn","name":"System.String"},{"t":"fqn","name":"System.String"},{"t":"fqn","name":"System.String"}],"ret":{"t":"fqn","name":"System.Array","assembly":"System.Runtime"}}))
 +"name":"copyOf","genericArity":3,"returnType":{"t":"fqn","name":"System.Array","assembly":"System.Runtime"},"callingConvention":"static","parameterTypes":[{"t":"fqn","name":"System.Array","assembly":"System.Runtime"},{"t":"fqn","name":"System.Int32"}]
--"name":"result","type":{"t":"array","elem":{"t":"fqn","name":"object"}}
+?all(.[] | .methods[] | select(.name=="probe") | .body[] | select(.k=="var" and ((.init.e // .init) | ir_matches({"k":"callStatic","method":"copyOf","args":{"$prefix":[ir_arg(0)]}}))); .type.elem.name!="object")
 # Any closes all three slots at Object and explicitly projects to Object[].
-+"name":"anyResult","type":{"t":"array","elem":{"t":"fqn","name":"System.Object"}},"init":{"k":"cast","type":{"t":"array","elem":{"t":"fqn","name":"System.Object"}},"e":{"k":"callStatic"
+?any(.[] | .methods[] | select(.name=="probe") | .body[]; {"t":"array","elem":{"t":"fqn","name":"System.Object"}} as $array | ir_matches({"k":"var","type":$array,"init":{"k":"cast","type":$array,"e":{"k":"callStatic","method":"copyOf","args":{"$prefix":[ir_arg(1)]}}}}))
 ?any(.[] | .. | objects; ir_matches({"method":"copyOf","typeArgs":[{"t":"fqn","name":"System.Object"},{"t":"fqn","name":"System.Object"},{"t":"fqn","name":"System.Object"}],"ret":{"t":"fqn","name":"System.Array"}}))

@@ -27,7 +27,7 @@ static partial class NetInteropBinding
         BirCallInstance Selected(TypeNode.Fqn declarationOwner, TypeNode argument) => new() {
             Target = BirInstanceTarget.Native(declarationOwner, key, new BirExternalMemberBinding { Member = "CompareTo",
                 Owner = SourceDeclarationType.Create(new TypeNode.Fqn("System.IComparable`1", new[] { argument })) }), Method = "compareTo", Ret = intType, Sty = intType,
-            Recv = new BirLocal { Name = "actualReceiver" }, Args = new IBirExpression[] { new BirLocal { Name = "actualArgument" } },
+            Recv = new BirLocal { Binding = new BirLocalBinding() }, Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } },
         };
         BirFileDeclaration File(BirCallInstance call) => new() { FileClass = "SelectedExternal",
             Methods = new[] { new BirFunctionDeclaration { Name = "test", Body = new IBirStatement[] { new BirReturn { Value = call } } } } };
@@ -124,7 +124,7 @@ static partial class NetInteropBinding
                     Owner = SourceDeclarationType.Create(owner), Member = names[0], PairedMethodKey = keys[1],
                 }), Method = "compareTo",
                 Ret = new TypeNode.Fqn("kotlin.Int"),
-                Args = new IBirExpression[] { new BirLocal { Name = "left" }, new BirLocal { Name = "right" } },
+                Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() }, new BirLocal { Binding = new BirLocalBinding() } },
                 ArgTypes = new TypeNode[] { owner, owner }, Sig = new TypeNode[] { owner, owner },
             } } },
         } } };

@@ -10,18 +10,18 @@ static partial class KotlinPropertyAccessors
         { if (!condition) throw new InvalidOperationException("Owning property allocation: " + message); }
         var text = new TypeNode.Fqn("kotlin.String");
         var integer = new TypeNode.Fqn("kotlin.Int");
-        var receiver = new BirLocal { Name = "receiver" };
-        var operand = new BirLocal { Name = "operand" };
+        var receiver = new BirLocal { Binding = new BirLocalBinding() };
+        var operand = new BirLocal { Binding = new BirLocalBinding() };
         var selected = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("Own"), "selected-call"),
             Recv = receiver, Args = new IBirExpression[] { operand }, Sig = new TypeNode[] { text },
             ArgTypes = new TypeNode[] { integer }, Virtual = true };
         var ambiguous = new BirCallInstance { Method = "value", Prop = "get", Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("Own")),
-            Args = new IBirExpression[] { new BirLocal { Name = "other" } },
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } },
             Sig = Array.Empty<TypeNode>(), ArgTypes = new TypeNode[] { text } };
         var constrained = new BirConstrainedCall { Target = BirConstrainedTarget.Kotlin(new TypeNode.Fqn("Bound", new TypeNode[] { text }), "bound-call"), Method = "bound", Prop = "get",
-            Args = new IBirExpression[] { new BirLocal { Name = "bound" } }, Sig = new TypeNode[] { text }};
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } }, Sig = new TypeNode[] { text }};
         var ordinaryStatic = new BirCallStatic { Method = "value", Prop = "get", Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Own")),
-            Args = new IBirExpression[] { new BirLocal { Name = "static" } }, Sig = new TypeNode[] { text } };
+            Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding() } }, Sig = new TypeNode[] { text } };
         var foreignOwner = new TypeNode.Fqn("Property.Ref") { KotlinAssembly = "External" };
         var selectedAccessor = new BirMemberReference { Name = "linked-get", DeclaringType = new TypeNode.Fqn(foreignOwner.Name), Assembly = "External" };
         var referenced = new BirCallInstance { Method = "local", Prop = "get", Target = BirInstanceTarget.Lowered(foreignOwner),

@@ -19,7 +19,7 @@ static partial class CompanionExtensionBinding
             Name = "echo", DeclarationId = "echo-id", CompanionReceiver = receiver,
             CompanionSourceName = "echo", CompanionMemberKind = "function", Static = true,
             Params = new[] { parameter }, TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ret = own,
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "p" } } },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = parameter.Binding } } },
         };
         var initializer = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(7) };
         var field = new BirFieldDeclaration {
@@ -62,7 +62,8 @@ static partial class CompanionExtensionBinding
                 || core.CompanionReceiver.IsPresent || wrapper.TypeParams.Value.Length != 2
                 || wrapper.Ret.Value != new TypeNode.Tv("method", 1)
                 || wrapper.Params.Value[0].Type.Value != new TypeNode.Tv("method", 1)
-                || wrapper.Body.Value.Single() is not BirReturn { Value.Value: BirCallStatic { DeclarationId.Value: "echo-id" } }
+                || wrapper.Body.Value.Single() is not BirReturn { Value.Value: BirCallStatic { DeclarationId.Value: "echo-id", Args.Value: [BirLocal forwarded] } }
+                || forwarded.Binding.Value != wrapper.Params.Value[0].Binding.Value || forwarded.Binding.Value == parameter.Binding.Value
                 || group.TypeParams.Value.Single().Name.Value != "dotkt$receiver$0"
                 || marker.CapturedTypeParams.Value.Length != 1
                 || marker.Methods.Value.Single().Params.Value.Single().Type.Value is not TypeNode.Fqn { Name: "ExtensionProbe.Receiver", Args: [TypeNode.Tv { Scope: "type", I: 0 }] })

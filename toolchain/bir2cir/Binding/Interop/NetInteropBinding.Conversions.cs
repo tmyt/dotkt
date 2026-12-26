@@ -19,11 +19,11 @@ static partial class NetInteropBinding
         // The marker's expression is an ordinary Kotlin argument: retain its
         // evaluation after the source, including exceptions and nested callables.
         // Only its physical parameter disappears. Do not clone either operand.
-        var name = CallEvalLowering.FreshBindingId();
+        var input = new BirVariable { Type = sourceType, Init = OptionalField<IBirExpression>.Of(source) };
         OptionalField<TypeNode[]> PhysicalOperands(OptionalField<TypeNode[]> types) => !types.HasValue ? types
             : types.Value.Length == 2 ? OptionalField<TypeNode[]>.Of(types.Value[..1])
             : throw new InvalidOperationException("A projected conversion source signature lost its target selector");
-        original.Args = new IBirExpression[] { new BirLocal { Name = name, Sty = sourceType } };
+        original.Args = new IBirExpression[] { new BirLocal { Binding = input.Binding, Sty = sourceType } };
         original.Sig = PhysicalOperands(original.Sig);
         original.ShapeTypes = PhysicalOperands(original.ShapeTypes);
         original.ArgTypes = PhysicalOperands(original.ArgTypes);
@@ -43,7 +43,7 @@ static partial class NetInteropBinding
         return new BirValueBlock {
             Type = original.Sty.HasValue ? original.Sty : original.Ret,
             Stmts = new IBirStatement[] {
-                new BirVariable { Name = name, Type = sourceType, Init = OptionalField<IBirExpression>.Of(source) },
+                input,
                 new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(operands[1]) },
             },
             Result = OptionalField<IBirExpression>.Of((IBirExpression)result),

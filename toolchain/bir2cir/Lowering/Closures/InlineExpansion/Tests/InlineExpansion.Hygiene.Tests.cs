@@ -35,6 +35,24 @@ sealed partial class InlineExpansion
             || engine.IsAppLocalDelegate(linked))
             throw new InvalidOperationException("Inline delegate admission substituted a spelling match for the selected local declaration");
         engine.Pass.PendingHelpers.Clear();
+        var capture = new BirCaptureDescriptor { Name = "receiver", Type = foreignOwner, Outer = true, SourceFieldId = "selected-receiver" };
+        var selected = new BirFieldGet { Name = "renamed", Recv = new BirThis(), Outer = true, SourceFieldId = capture.SourceFieldId };
+        var namesakeField = selected with { Name = capture.Name, SourceFieldId = "unrelated-receiver" };
+        var unidentified = selected with { Name = capture.Name, SourceFieldId = default };
+        var separateReceiver = selected with { Recv = new BirLocal { Binding = new BirLocalBinding() } };
+        RebindSplicedOuterCaptures(new BirNewClosure {
+            Captures = new IBirExpression[] { new BirThis() },
+            SynthClass = new BirClosureDefinition {
+                Fields = new[] { capture },
+                Body = new IBirStatement[] { new BirExpressionStatement { Expr = selected },
+                    new BirExpressionStatement { Expr = namesakeField }, new BirExpressionStatement { Expr = unidentified },
+                    new BirExpressionStatement { Expr = separateReceiver } },
+            },
+        });
+        if (capture.Outer.IsPresent || selected.Outer.IsPresent || !namesakeField.Outer.OrDefault()
+            || !unidentified.Outer.OrDefault() || !separateReceiver.Outer.OrDefault())
+            throw new InvalidOperationException("Inline receiver rebinding used display spelling rather than selected capture storage");
+
         var label = new BirLabel { Id = 2 };
         var jump = new BirGoto { Id = 2 };
         var external = new BirGoto { Id = 99 };
@@ -45,103 +63,136 @@ sealed partial class InlineExpansion
             throw new InvalidOperationException("Inline joint label hygiene changed an external branch or split its region map");
 
         var outer = new BirVariable { Name = "x", Type = integer };
-        var capturedRead = new BirLocal { Name = "x", Sty = integer };
-        var parameterRead = new BirLocal { Name = "x", Sty = integer };
+        var parameter = new BirLambdaParameter { Name = "x", Type = integer };
+        var captureBinding = new BirLocalBinding();
+        var free = new BirLocalBinding();
+        BirLocal Read(BirLocalBinding key, TypeNode type = null) => new() {
+            Binding = key, Sty = type == null ? default : OptionalField<TypeNode>.Of(type),
+        };
         var nested = new BirInlineLambda {
-            Params = new[] { new BirLambdaParameter { Name = "x", Type = integer } },
-            Captures = new[] { new BirInlineCapture { Name = "free", Type = integer, Value = OptionalField<IBirExpression>.Of(capturedRead) } },
-            Body = Array.Empty<IBirStatement>(), Result = OptionalField<IBirExpression>.Of(parameterRead),
+            Params = new[] { parameter },
+            Captures = new[] { new BirInlineCapture { Mode = "free", Binding = outer.Binding,
+                Name = "x", Type = integer, Value = Read(outer.Binding.Value) } },
+            Body = Array.Empty<IBirStatement>(), Result = Read(parameter.Binding.Value),
         };
-        var suspendRead = new BirLocal { Name = "x", Sty = integer };
-        var constructionRead = new BirLocal { Name = "x", Sty = integer };
         var suspend = new BirNewSuspendLambda {
-            Captures = new[] { new BirCaptureDescriptor { Name = "x", Type = integer } },
+            Captures = new[] { new BirCaptureDescriptor { Name = "x", Binding = captureBinding, Type = integer } },
             Params = Array.Empty<BirLambdaParameter>(),
-            Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(suspendRead) } },
-            CapValues = new IBirExpression[] { constructionRead },
+            Body = new IBirStatement[] { new BirReturn { Value = Read(captureBinding) } },
+            CapValues = new IBirExpression[] { Read(outer.Binding.Value) },
         };
-        var region = new BirValueBlock {
-            Stmts = new IBirStatement[] { outer, new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(nested) } },
-            Result = OptionalField<IBirExpression>.Of(suspend),
+        var original = new BirValueBlock {
+            Stmts = new IBirStatement[] { outer, new BirExpressionStatement { Expr = nested },
+                new BirExpressionStatement { Expr = Read(free) } },
+            Result = suspend,
         };
-        PrefixLocalsJoint("clone$", region);
-        if (outer.Name.Value != "clone$x" || parameterRead.Name.Value != "x" || capturedRead.Name.Value != "clone$x"
-            || suspend.Captures.Value[0].Name.Value != "x" || suspendRead.Name.Value != "x" || constructionRead.Name.Value != "clone$x")
-            throw new InvalidOperationException("Inline local hygiene crossed a capture's enclosing/body binding boundary");
-        engine.RewriteLocalRefs(region, new Dictionary<string, IBirExpression> {
-            ["clone$x"] = new BirLocal { Name = "actual" }, ["x"] = new BirLocal { Name = "unrelated" },
+        var region = ExecutableLocalBindings.Instantiate(original);
+        var movedOuter = ((BirVariable)region.Stmts.Value[0]).Binding.Value;
+        var movedNested = (BirInlineLambda)((BirExpressionStatement)region.Stmts.Value[1]).Expr.Value;
+        var movedFree = (BirLocal)((BirExpressionStatement)region.Stmts.Value[2]).Expr.Value;
+        var movedParameter = movedNested.Params.Value[0].Binding.Value;
+        var movedSuspend = (BirNewSuspendLambda)region.Result.Value;
+        var movedCapture = movedSuspend.Captures.Value[0].Binding.Value;
+        var suspendBody = (BirLocal)((BirReturn)movedSuspend.Body.Value[0]).Value.Value;
+        var copiedParameterRead = (BirLocal)movedNested.Result.Value;
+        if (movedOuter == outer.Binding.Value || movedParameter == parameter.Binding.Value || movedCapture == captureBinding
+            || movedFree.Binding.Value != free || movedNested.Captures.Value[0].Binding.Value != movedOuter
+            || ((BirLocal)movedNested.Captures.Value[0].Value.Value).Binding.Value != movedOuter
+            || ((BirLocal)movedSuspend.CapValues.Value[0]).Binding.Value != movedOuter
+            || copiedParameterRead.Binding.Value != movedParameter || suspendBody.Binding.Value != movedCapture
+            || !ExecutableLocalBindings.AlphaEquivalent(original, region))
+            throw new InvalidOperationException("Executable instantiation did not copy owned locals and preserve free uses");
+        movedFree.Binding = new BirLocalBinding();
+        if (ExecutableLocalBindings.AlphaEquivalent(original, region))
+            throw new InvalidOperationException("Alpha comparison accepted a different free binding");
+        movedFree.Binding = free;
+        var actual = new BirLocalBinding();
+        engine.RewriteLocalRefs(region, new Dictionary<BirLocalBinding, IBirExpression> {
+            [movedOuter] = Read(actual), [movedParameter] = Read(new BirLocalBinding()),
         });
-        if (suspend.CapValues.Value[0] is not BirLocal { Name.Value: "actual" }
-            || nested.Captures.Value[0].Value.Value is not BirLocal { Name.Value: "actual" }
-            || suspend.Captures.Value[0].Name.Value != "x" || suspendRead.Name.Value != "x" || parameterRead.Name.Value != "x")
-            throw new InvalidOperationException("Caller substitution rewrote a same-spelled inner binding");
+        if (((BirLocal)movedSuspend.CapValues.Value[0]).Binding.Value != actual
+            || ((BirLocal)movedNested.Captures.Value[0].Value.Value).Binding.Value != actual
+            || movedNested.Captures.Value[0].Binding.Value != movedOuter
+            || suspendBody.Binding.Value != movedCapture || copiedParameterRead.Binding.Value != movedParameter)
+            throw new InvalidOperationException("Caller substitution rewrote the body of a deferred construction");
 
-        BirInlineLambda Carrier(string binding, string operand, IBirExpression body) => new() {
+        BirInlineLambda Carrier(BirLocalBinding binding, BirLocalBinding operand, IBirExpression body) => new() {
             Params = Array.Empty<BirLambdaParameter>(), Body = Array.Empty<IBirStatement>(),
-            Captures = new[] { new BirInlineCapture { Name = binding, Type = integer, Value = new BirLocal { Name = operand } } },
+            Captures = new[] { new BirInlineCapture { Mode = "binding", Binding = binding,
+                Name = "captured", Type = integer, Value = Read(operand) } },
             Result = OptionalField<IBirExpression>.Of(body),
         };
-        var callee = Carrier("captured", "location", new BirLocal { Name = "captured" });
-        var leaf = Carrier("innerCallback", "hostCallback", new BirFunctionInvoke {
-            Recv = new BirLocal { Name = "innerCallback" }, Args = Array.Empty<IBirExpression>(),
+        var captured = new BirLocalBinding();
+        var location = new BirLocalBinding();
+        var caller = new BirLocalBinding();
+        var hostFormal = new BirLocalBinding();
+        var leafFormal = new BirLocalBinding();
+        var callee = Carrier(captured, location, Read(captured));
+        var leaf = Carrier(leafFormal, hostFormal, new BirFunctionInvoke {
+            Recv = Read(leafFormal), Args = Array.Empty<IBirExpression>(),
         });
-        // In a scoped carrier a local declaration can live in the Result block.
-        // Its name collides with a separately allocated capture of the caller.
-        var host = Carrier("hostCallback", "outerCallback", new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirVariable { Name = "captured", Type = integer } },
-            Result = leaf,
+        // A local with the capture's display name must not shadow either edge.
+        var shadowLocal = new BirVariable { Name = "captured", Type = integer };
+        var host = Carrier(hostFormal, caller, new BirValueBlock {
+            Stmts = new IBirStatement[] { shadowLocal }, Result = leaf,
         });
-        engine.SpliceLambdaInvokes(host, new Dictionary<string, BirInlineLambda> { ["outerCallback"] = callee });
-        if (host.Captures.Value is not [{ Name.Value: var forwardedName, Value.Value: BirLocal { Name.Value: "location" } }]
-            || forwardedName == "captured"
-            || leaf.Captures.Value is not [{ Name.Value: "captured", Value.Value: BirLocal { Name.Value: var input } }]
-            || input != forwardedName || leaf.Result.Value is not BirValueBlock { Result.Value: BirLocal { Name.Value: "captured" } })
-            throw new InvalidOperationException("Virtual lambda forwarding lost its selected capture across enclosing carriers");
+        engine.SpliceLambdaInvokes(host, new Dictionary<BirLocalBinding, BirInlineLambda> { [caller] = callee });
+        if (host.Captures.Value is not [{ Binding.Value: var forwarded, Value.Value: BirLocal hostValue }]
+            || hostValue.Binding.Value != location || forwarded == shadowLocal.Binding.Value || forwarded == captured
+            || leaf.Captures.Value is not [{ Binding.Value: var leafBinding, Value.Value: BirLocal leafInput }]
+            || leafInput.Binding.Value != forwarded || leafBinding == forwarded
+            || leaf.Result.Value is not BirValueBlock { Result.Value: BirLocal leafRead } || leafRead.Binding.Value != leafBinding)
+            throw new InvalidOperationException("Virtual lambda forwarding lost an explicitly selected capture");
 
-        // The ref slot is created inside a capture operand; a nested method parameter is a different binding.
+        // Ref reads reach their selected declaration once, without turning a
+        // borrowed pointer into the address of that pointer's own variable.
         var refType = new TypeNode.ByRef(integer);
         var address = new BirVariable { Name = "address", Type = refType };
         var valueSlot = new BirVariable { Name = "valueSlot", Type = integer };
-        var load = new BirByRefLoad { Ptr = new BirLocal { Name = "address", Sty = refType }, Elem = integer };
-        var store = new BirByRefStore { Ptr = new BirByRefOf { Inner = new BirLocal { Name = "valueSlot", Sty = integer } },
+        var load = new BirByRefLoad { Ptr = Read(address.Binding.Value, refType), Elem = integer };
+        var store = new BirByRefStore { Ptr = new BirByRefOf { Inner = Read(valueSlot.Binding.Value, integer) },
             Elem = integer, Value = load };
-        var shadow = new BirLocal { Name = "address" };
+        var shadow = new BirParameter { Name = "address" };
+        var helperRead = Read(shadow.Binding.Value);
         var helper = new BirLocalFunction { Decl = new BirFunctionDeclaration {
-            Params = new[] { new BirParameter { Name = "address" } },
-            Body = new IBirStatement[] { new BirReturn { Value = shadow } },
+            Params = new[] { shadow }, Body = new IBirStatement[] { new BirReturn { Value = helperRead } },
         } };
         var operand = new BirValueBlock { Stmts = new IBirStatement[] { address, valueSlot, helper }, Result = store };
-        PrefixLocalsJoint("site$", new BirNewSuspendLambda { CapValues = new IBirExpression[] { operand },
-            Captures = new[] { new BirCaptureDescriptor { Name = "result", Type = integer } } });
-        if (address.Name.Value != "site$address" || load.Ptr.Value is not BirLocal { Name.Value: "site$address" }
-            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "site$valueSlot" } }
-            || shadow.Name.Value != "address")
-            throw new InvalidOperationException("Local rebinding lost a capture operand, ref edge or helper parameter");
-        engine.RewriteLocalRefs(store, new Dictionary<string, IBirExpression> {
-            ["site$address"] = new BirLocal { Name = "callerAddress", Sty = refType },
-            ["site$valueSlot"] = new BirLocal { Name = "callerValue", Sty = integer },
-            ["callerAddress"] = new BirLocal { Name = "otherAddress", Sty = refType },
-            ["callerValue"] = new BirLocal { Name = "otherValue", Sty = integer },
+        var originalAddress = address.Binding;
+        var originalValue = valueSlot.Binding;
+        var originalShadow = shadow.Binding;
+        ExecutableLocalBindings.Freshen(operand);
+        if (address.Binding == originalAddress || valueSlot.Binding == originalValue || shadow.Binding == originalShadow
+            || ((BirLocal)load.Ptr.Value).Binding != address.Binding || helperRead.Binding != shadow.Binding
+            || ((BirLocal)((BirByRefOf)store.Ptr.Value).Inner.Value).Binding != valueSlot.Binding)
+            throw new InvalidOperationException("Local instantiation lost a capture operand, ref edge or helper parameter");
+        var callerAddress = new BirLocalBinding();
+        var callerValue = new BirLocalBinding();
+        engine.RewriteLocalRefs(store, new Dictionary<BirLocalBinding, IBirExpression> {
+            [address.Binding.Value] = Read(callerAddress, refType),
+            [valueSlot.Binding.Value] = Read(callerValue, integer),
+            [callerAddress] = Read(new BirLocalBinding(), refType),
+            [callerValue] = Read(new BirLocalBinding(), integer),
         });
-        if (load.Ptr.Value is not BirLocal { Name.Value: "callerAddress", Sty.Value: TypeNode.ByRef }
-            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal { Name.Value: "callerValue" } })
-            throw new InvalidOperationException("Indirect load/store confused a read of the selected ref slot with the address of a value");
+        if (load.Ptr.Value is not BirLocal { Sty.Value: TypeNode.ByRef } selectedPointer || selectedPointer.Binding.Value != callerAddress
+            || store.Ptr.Value is not BirByRefOf { Inner.Value: BirLocal selectedLocation } || selectedLocation.Binding.Value != callerValue)
+            throw new InvalidOperationException("Indirect load/store confused a ref read with the address of a value");
 
+        var source = new BirVariable { Name = "source", Type = integer, SourceLocal = new BirSourceLocal {
+            Id = "declaration", SourceName = "value", ScopeId = "lexical" } };
         var scopedBody = SourceScopeBinding.InlineBody(new IBirStatement[] {
             new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = true } },
-            new BirVariable { Name = "source", Type = integer, SourceLocal = new BirSourceLocal {
-                Id = "declaration", SourceName = "value", ScopeId = "lexical" } },
-            new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirLocal { Name = "source" }) },
+            source, new BirReturn { Value = Read(source.Binding.Value) },
             new BirSourcePoint { Scope = new BirSourceScope { Id = "lexical", Enter = false } },
         });
         var scopedReturn = engine.RouteReturns(scopedBody.Stmts.Value, false, integer, "debug$");
         if (scopedBody.SourceScope.OrDefault() != "lexical"
             || scopedReturn.Body is not [BirVariable { Name.Value: "source" }]
-            || scopedReturn.Result is not BirLocal { Name.Value: "source" })
+            || scopedReturn.Result is not BirLocal scopedRead || scopedRead.Binding != source.Binding)
             throw new InvalidOperationException("Source scope binding added an inline result spill or lost its declaration slot");
         var hiddenTail = engine.RouteReturns(scopedBody.Stmts.Value.Append<IBirStatement>(new BirSourcePoint()).ToArray(),
             false, integer, "hidden$");
-        if (hiddenTail.Body is not [BirVariable] || hiddenTail.Result is not BirLocal { Name.Value: "source" })
+        if (hiddenTail.Body is not [BirVariable] || hiddenTail.Result is not BirLocal hiddenRead || hiddenRead.Binding != source.Binding)
             throw new InvalidOperationException("A stripped source-provenance boundary added an inline return spill");
 
         var transfer = new BirReturnExpression { Value = OptionalField<IBirExpression>.Of(new BirConstant {
@@ -193,16 +244,18 @@ sealed partial class InlineExpansion
 
         var cell = new TypeNode.Fqn("Cell");
         var captureSlot = new FieldDefinitionIdentity();
-        var request = new InlineBoxRequest("storage", cell.Name, cell, integer, LocalFieldDefinitions.SharedCellStorage.Of(new FieldDefinitionIdentity(), SharedSyntheticSynthesis.CellConstructorId("Cell")),
+        var request = new InlineBoxRequest(source.Binding.Value, cell, integer,
+            LocalFieldDefinitions.SharedCellStorage.Of(new FieldDefinitionIdentity(), SharedSyntheticSynthesis.CellConstructorId("Cell")),
             new() { captureSlot });
         var suspendCapture = new BirNewSuspendLambda {
-            Captures = new[] { new BirCaptureDescriptor { Name = "storage", Type = cell, LocalFieldDefinition = captureSlot } },
-            CapValues = new IBirExpression[] { new BirLocal { Name = "source" } },
+            Captures = new[] { new BirCaptureDescriptor { Name = "storage", Binding = new BirLocalBinding(),
+                Type = cell, LocalFieldDefinition = captureSlot } },
+            CapValues = new IBirExpression[] { Read(source.Binding.Value) },
         };
         var namesake = suspendCapture with {
             Captures = new[] { suspendCapture.Captures.Value[0] with { LocalFieldDefinition = new FieldDefinitionIdentity() } },
         };
-        if (!MaterializedCaptureSources(suspendCapture.DeepClone(), request).SequenceEqual(new[] { "source" })
+        if (!MaterializedCaptureSources(suspendCapture.DeepClone(), request).SequenceEqual(new[] { source.Binding.Value })
             || MaterializedCaptureSources(namesake, request).Any())
             throw new InvalidOperationException("Inline boxing did not follow the selected suspend capture occurrence");
         suspendCapture.CapValues = new IBirExpression[] { new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) } };
@@ -220,18 +273,17 @@ sealed partial class InlineExpansion
             body => new BirForRange { Body = body }, body => new BirWhile { Body = body },
         })
         {
-            var destination = new BirVariable {
-                Name = "result", Type = integer,
-                Init = OptionalField<IBirExpression>.Of(new BirLocal { Name = "__inl$value" }),
-            };
-            var initializerBody = makeBody(new IBirStatement[] {
-                new BirVariable { Name = "__inl$value", Type = new TypeNode.Nullable(integer) }, destination,
-            });
+            var spliced = normalizer.Spliced(new BirVariable { Name = "value", Type = new TypeNode.Nullable(integer) });
+            var notSpliced = new BirVariable { Name = "__inl$value", Type = new TypeNode.Nullable(integer) };
+            var destination = new BirVariable { Name = "result", Type = integer, Init = Read(spliced.Binding.Value) };
+            var unchanged = new BirVariable { Name = "result", Type = integer, Init = Read(notSpliced.Binding.Value) };
+            var initializerBody = makeBody(new IBirStatement[] { spliced, notSpliced, destination, unchanged });
             var initializer = new BirValueBlock { Stmts = new[] { (IBirStatement)initializerBody } };
             normalizer.NormalizeImplicitNullableUnwrap(new BirFileDeclaration {
                 Fields = new[] { new BirFieldDeclaration { Init = OptionalField<IBirExpression>.Of(initializer) } },
             });
-            if (destination.Init.Value is not BirNullableValue { Elem.HasValue: true } unwrapped || unwrapped.Elem.Value != integer)
+            if (destination.Init.Value is not BirNullableValue { Elem.HasValue: true } unwrapped || unwrapped.Elem.Value != integer
+                || unchanged.Init.Value is not BirLocal unchangedRead || unchangedRead.Binding != notSpliced.Binding)
                 throw new InvalidOperationException("Inline nullable normalization missed an initializer's " + ((BirGraphNode)initializerBody).Tag + " body");
         }
         Console.WriteLine("[typed inline hygiene] self-test OK (labels, captures, shadowing, return regions, TV roles, suspend cells, initializer bodies)");

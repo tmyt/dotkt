@@ -193,9 +193,13 @@ if (args[0] == "generate")
     combined["typeParams"] = TypeParameters("U");
     var methodVariable = new JsonObject { ["t"] = "tv", ["scope"] = "method", ["i"] = 0 };
     combined["params"]![0]!["type"]!["m"]!["args"]![0] = methodVariable.DeepClone();
-    combined["params"]!.AsArray().Add(new JsonObject { ["name"] = "value", ["type"] = methodVariable.DeepClone() });
+    var combinedParameters = combined["params"]!.AsArray();
+    var valueIndex = combinedParameters.Count;
+    combinedParameters.Add(new JsonObject { ["name"] = "value", ["type"] = methodVariable.DeepClone() });
     combined["ret"] = methodVariable.DeepClone();
-    combined["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject { ["k"] = "local", ["name"] = "value" } });
+    combined["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
+        ["k"] = "local", ["operand"] = new JsonObject { ["kind"] = "argument", ["index"] = valueIndex },
+    } });
     ownerGenericMethods.Add(combined);
     var combinedOwner = Named("GenericMethods");
     combinedOwner["args"] = new JsonArray(Named("System.String"));
@@ -513,7 +517,7 @@ if (args[0] == "generate")
         ["body"] = new JsonArray(new JsonObject { ["k"] = "return", ["value"] = new JsonObject {
             ["k"] = "cast", ["type"] = Named("System.Int32"), ["e"] = new JsonObject {
                 ["k"] = "delegateInvoke", ["funcType"] = localDelegate.DeepClone(),
-                ["recv"] = new JsonObject { ["k"] = "local", ["name"] = "callback" }, ["args"] = new JsonArray(),
+                ["recv"] = new JsonObject { ["k"] = "local", ["operand"] = new JsonObject { ["kind"] = "argument", ["index"] = 0 } }, ["args"] = new JsonArray(),
                 ["localDelegateInvokeSlot"] = invokeSlot,
             },
         } }),

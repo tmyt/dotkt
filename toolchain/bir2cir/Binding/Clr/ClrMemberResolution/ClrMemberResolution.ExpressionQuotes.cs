@@ -20,17 +20,7 @@ static partial class ClrMemberResolution
         }
         foreach (var root in roots) Discover(root);
         if (sites.Count == 0) return;
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var root in roots)
-            root.Visit(node => {
-                switch (node)
-                {
-                    case BirVariable local: names.Add(local.Name.OrDefault()); break;
-                    case BirParameter parameter: names.Add(parameter.Name.OrDefault()); break;
-                    case BirLocal local: names.Add(local.Name.OrDefault()); break;
-                }
-            });
-        var binder = new ExpressionQuoteBinder(refs, localTypes, roots, names);
+        var binder = new ExpressionQuoteBinder(refs, localTypes, roots);
         foreach (var (slot, quote) in sites) slot.Replace(binder.Lower(quote));
     }
 
@@ -58,15 +48,13 @@ static partial class ClrMemberResolution
         readonly IReadOnlySet<string> localTypes;
         readonly IReadOnlyDictionary<string, IBirTypeDeclaration> declarations;
         readonly IReadOnlyDictionary<FieldDefinitionIdentity, BirFieldDeclaration> fieldDefinitions;
-        readonly HashSet<string> localNames;
         readonly Dictionary<(string Owner, string Name, int Arity, string Signature), MemberRefNode> fixedMembers = new();
 
         internal ExpressionQuoteBinder(ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes,
-            IReadOnlyList<BirFileDeclaration> roots, HashSet<string> localNames)
+            IReadOnlyList<BirFileDeclaration> roots)
         {
             this.refs = refs;
             this.localTypes = localTypes;
-            this.localNames = localNames;
             Expression = refs.PlatformTypeNode("System.Linq.Expressions.Expression");
             ParameterExpression = refs.PlatformTypeNode("System.Linq.Expressions.ParameterExpression");
             MemberExpression = refs.PlatformTypeNode("System.Linq.Expressions.MemberExpression");
@@ -95,10 +83,9 @@ static partial class ClrMemberResolution
             var statements = new List<IBirStatement>();
             BirLocal Store(TypeNode type, IBirExpression value)
             {
-                string name;
-                do name = CallEvalLowering.FreshBindingId(); while (!localNames.Add(name));
-                statements.Add(new BirVariable { Name = name, Type = type, Init = OptionalField<IBirExpression>.Of(value) });
-                return new BirLocal { Name = name, Sty = type };
+                var variable = new BirVariable { Type = type, Init = OptionalField<IBirExpression>.Of(value) };
+                statements.Add(variable);
+                return new BirLocal { Binding = variable.Binding, Sty = type };
             }
 
             var captures = quote.Captures.OrEmpty().Select(capture => {

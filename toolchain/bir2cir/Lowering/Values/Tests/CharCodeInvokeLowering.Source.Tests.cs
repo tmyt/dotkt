@@ -11,11 +11,12 @@ static partial class CharCodeInvokeLowering
         SourceModuleIndex.Declaration? Stdlib(string id) => id == "std-code" ? new("kotlin.CharCodeKt", "code", 1, true) : null;
         var character = new TypeNode.Fqn("kotlin.Char");
         var integer = new TypeNode.Fqn("kotlin.Int") { Classifier = new("kotlin", Array.Empty<string>(), "Int") };
-        var characterRead = new BirLocal { Name = "character", Sty = character };
-        BirCallStatic Code() => new() {
+        var characterInput = new BirParameter { Name = "character", Type = character };
+        var characterRead = new BirLocal { Binding = characterInput.Binding, Sty = character };
+        BirCallStatic Code(BirLocal operand = null) => new() {
             Target = BirStaticTarget.Kotlin("std-code", owner: OptionalField<TypeNode>.Null), Method = "code", Prop = "get",
             Sig = new TypeNode[] { character }, Ret = integer,
-            Args = new IBirExpression[] { characterRead },
+            Args = new IBirExpression[] { operand ?? characterRead },
         };
         var code = Code();
         var absentOwner = Code(); absentOwner.Target = absentOwner.Target.WithOwner(default);
@@ -26,7 +27,7 @@ static partial class CharCodeInvokeLowering
         var shadow = Code(); shadow.Target = shadow.Target.WithDeclarationId("user-code");
         var statements = new[] { code, absentOwner, nullOwnerType, memberOwner, differentGetter, otherExtension, shadow }
             .Select(value => new BirExpressionStatement { Expr = value }).ToArray();
-        var file = File(statements);
+        var file = File(characterInput, statements);
         var method = file.Methods.Value[0];
         var methods = file.Methods.Value;
         var body = method.Body.Value;
@@ -44,30 +45,31 @@ static partial class CharCodeInvokeLowering
 
         var variable = new TypeNode.Tv("method", 0);
         var genericArray = new TypeNode.Array(new TypeNode.Nullable(variable));
-        var receiver = new BirLocal { Name = "function" };
-        var arguments = new IBirExpression[] { Code(), new BirLocal { Name = "value", Sty = variable } };
+        var invokeChar = new BirParameter { Name = "character", Type = character };
+        var functionInput = new BirParameter { Name = "function", Type = new TypeNode.Fn(false, genericArray, [variable], integer) };
+        var valueInput = new BirParameter { Name = "value", Type = variable };
+        var receiver = new BirLocal { Binding = functionInput.Binding };
+        var arguments = new IBirExpression[] { Code(new BirLocal { Binding = invokeChar.Binding, Sty = character }),
+            new BirLocal { Binding = valueInput.Binding, Sty = variable } };
         var invoke = new BirFunctionInvoke {
-            InvokedType = new TypeNode.Fn(false, genericArray, [variable], integer),
+            InvokedType = functionInput.Type,
             Recv = receiver, Args = arguments,
         };
         var invocation = new BirExpressionStatement { Expr = invoke };
         var text = new TypeNode.Fqn("kotlin.String");
+        var reflectiveInput = new BirParameter { Name = "reflective", Type = new TypeNode.Fqn("kotlin.reflect.KFunction0", new TypeNode[] { text }) };
         var reflective = new BirExpressionStatement { Expr = new BirFunctionInvoke {
             InvokedType = new TypeNode.Fn(false, text, []) { Reflective = true },
-            Recv = new BirLocal { Name = "reflective" }, Args = Array.Empty<IBirExpression>(),
+            Recv = new BirLocal { Binding = reflectiveInput.Binding }, Args = Array.Empty<IBirExpression>(),
         } };
-        var ordinary = new BirCallInstance { Target = BirInstanceTarget.Lowered(new TypeNode.Fqn("kotlin.FunctionMeter", [text]) { Assembly = "Audit" }), Method = "invoke",
-            Recv = new BirLocal { Name = "ordinary" }, Args = Array.Empty<IBirExpression>() };
+        var meter = new BirParameter { Name = "ordinary", Type = new TypeNode.Fqn("kotlin.FunctionMeter", [text]) { Assembly = "Audit" } };
+        var ordinary = new BirCallInstance { Target = BirInstanceTarget.Lowered(meter.Type), Method = "invoke",
+            Recv = new BirLocal { Binding = meter.Binding }, Args = Array.Empty<IBirExpression>() };
         var ordinaryStatement = new BirExpressionStatement { Expr = ordinary };
-        var invokeFile = File(invocation, reflective, ordinaryStatement);
+        var invokeFile = File(invokeChar, invocation, reflective, ordinaryStatement);
         var invokeMethod = invokeFile.Methods.Value[0];
         invokeMethod.TypeParams = new[] { new BirTypeParameter { Name = "T" } };
-        invokeMethod.Params = invokeMethod.Params.Value.Concat(new[] {
-            new BirParameter { Name = "function", Type = invoke.InvokedType.Value },
-            new BirParameter { Name = "value", Type = variable },
-            new BirParameter { Name = "reflective", Type = new TypeNode.Fqn("kotlin.reflect.KFunction0", new TypeNode[] { text }) },
-            new BirParameter { Name = "ordinary", Type = ordinary.OwnerType.Value },
-        }).ToArray();
+        invokeMethod.Params = new[] { invokeChar, functionInput, valueInput, reflectiveInput, meter };
         Apply(invokeFile, Stdlib);
         if (invocation.Expr.Value is not BirDelegateInvoke delegated || !ReferenceEquals(delegated.Recv.Value, receiver)
             || !ReferenceEquals(delegated.Args.Value, arguments) || delegated.Args.Value[0] is not BirConvert
@@ -88,10 +90,10 @@ static partial class CharCodeInvokeLowering
         Console.WriteLine("[typed char code/invoke] self-test OK (presence, bottom-up operands, exact function arguments, ownership and opaque payloads)");
     }
 
-    static BirFileDeclaration File(params IBirStatement[] statements) => new() {
+    static BirFileDeclaration File(BirParameter character, params IBirStatement[] statements) => new() {
         FileClass = "CharCodeInvokeProbe", Methods = new[] { new BirFunctionDeclaration {
             Name = "probe", Static = true, DeclarationId = "char-code-invoke-probe",
-            Params = new[] { new BirParameter { Name = "character", Type = new TypeNode.Fqn("kotlin.Char") } },
+            Params = new[] { character },
             Ret = new TypeNode.Fqn("kotlin.Unit"), Body = statements,
         } },
     };

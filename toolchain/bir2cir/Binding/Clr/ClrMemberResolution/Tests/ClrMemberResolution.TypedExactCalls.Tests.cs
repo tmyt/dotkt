@@ -133,8 +133,8 @@ static partial class ClrMemberResolution
             unsuffixed.CreateType();
             var namesake = Path.Combine(scratch.FullName, "DelegateNamesake.dll");
             decoy.Save(namesake);
-            var left = new BirLocal { Name = "left" };
-            var right = new BirLocal { Name = "right" };
+            var left = new BirLocal { Binding = new BirLocalBinding() };
+            var right = new BirLocal { Binding = new BirLocalBinding() };
             using var baseline = ReferenceMetadataIndex.Build([core.Location]);
             using var withNamesake = ReferenceMetadataIndex.Build([namesake, core.Location]);
             foreach (var name in new[] { "System.Delegate", "System.MulticastDelegate" })

@@ -87,11 +87,12 @@ static partial class NullableTvErasureCallRealign
         var call = new BirCallInstance { Target = BirInstanceTarget.Lowered(host), Method = "access", Ret = nullable, Sty = nullable,
             LocalMethodDefinition = definition, Sig = new TypeNode[] { erased },
             TypeArgs = new TypeNode[] { integer }, Args = new IBirExpression[] { argument } };
-        var receiver = new BirLocal { Name = "host", Sty = new TypeNode.Fqn("Host") };
+        var hostParameter = new BirParameter { Name = "host", Type = host };
+        var receiver = new BirLocal { Binding = hostParameter.Binding, Sty = hostParameter.Type };
         call.Recv = OptionalField<IBirExpression>.Of(receiver);
         var value = new BirVariable { Name = "result", Type = nullable, Init = OptionalField<IBirExpression>.Of(call) };
         var caller = Entry("caller", erased, false);
-        caller.Params = new[] { new BirParameter { Name = "host", Type = new TypeNode.Fqn("Host") } };
+        caller.Params = new[] { hostParameter };
         caller.Body = new IBirStatement[] { value };
         file.Methods = file.Methods.Value.Append(caller).ToArray();
         ApplyAfterUnsafeAccessorSynthesis(file, index, type => type.Name == "kotlin.Int", null);
@@ -150,14 +151,15 @@ static partial class NullableTvErasureCallRealign
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "Enclosing" } },
             Fields = new[] { nestedStorage } };
         var nullableInt = new TypeNode.Nullable(integer);
-        var operand = new BirLocal { Name = "input", Sty = integer };
+        var input = new BirParameter { Name = "input", Type = integer };
+        var operand = new BirLocal { Binding = input.Binding, Sty = integer };
         var nestedStore = LocalFieldDefinitions.Select(new BirSetField {
             Name = "display-only", OwnerType = new TypeNode.Fqn("Outer.Inner", [new TypeNode.Fqn("kotlin.String"), nullableInt]),
-            Recv = new BirLocal { Name = "receiver" }, Value = operand,
+            Recv = new BirLocal { Binding = new BirLocalBinding() }, Value = operand,
         }, nestedStorage);
         var nestedFile = new BirFileDeclaration { FileClass = "NestedStorage", Types = new IBirTypeDeclaration[] { nestedOwner }, Methods = new[] {
             new BirFunctionDeclaration { Name = "store", Ret = new TypeNode.Fqn("void"),
-                Params = new[] { new BirParameter { Name = "input", Type = integer } }, Body = new IBirStatement[] { nestedStore } },
+                Params = new[] { input }, Body = new IBirStatement[] { nestedStore } },
         } };
         var nestedIndex = CollectDeclaredMemberRets([nestedFile]);
         TypeOwnershipLowering.ProjectInnerApplications([nestedFile], null);

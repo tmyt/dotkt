@@ -13,7 +13,7 @@ static partial class KotlinHashStorageLowering
         var key = new TypeNode.Fqn("Key", new TypeNode[] { text });
         var value = new TypeNode.Fqn("Value");
         var storage = new TypeNode.Fqn("System.Collections.Generic.Dictionary", new TypeNode[] { key, value });
-        var operand = new BirLocal { Name = "operand" };
+        var operand = new BirLocal { Binding = new BirLocalBinding() };
         var allocation = new BirNewClr { Type = storage, KotlinHashStorageSignature = OptionalField<bool>.Null,
             Args = new IBirExpression[] { operand }, ArgTypes = new TypeNode[] { value } };
         var unmarked = new BirNewClr { Type = storage, Args = Array.Empty<IBirExpression>(), ArgTypes = Array.Empty<TypeNode>() };

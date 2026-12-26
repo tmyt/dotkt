@@ -9,25 +9,26 @@ static partial class DefaultArgSplice
 {
     internal static void SourcePreparationSelfTest()
     {
-        // The two independently compiled modules both allocated the same local slot.
-        const string slot = "dotkt$local0";
-        var callerSlot = new BirLocal { Name = slot, Sty = new TypeNode.Fqn("Counter") };
+        // The two independently compiled modules can use the same display name.
+        const string slot = "counter";
+        var callerSlot = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("Counter") };
+        var payloadSlot = new BirVariable { Name = slot, Type = callerSlot.Sty, Init = new BirDefaultParameter { Idx = 0 } };
         var payload = new BirValueBlock {
-            Stmts = new IBirStatement[] { new BirVariable { Name = slot, Type = callerSlot.Sty,
-                Init = OptionalField<IBirExpression>.Of(new BirDefaultParameter { Idx = 0 }) } },
-            Result = OptionalField<IBirExpression>.Of(new BirLocal { Name = slot, Sty = callerSlot.Sty }),
+            Stmts = new IBirStatement[] { payloadSlot },
+            Result = new BirLocal { Binding = payloadSlot.Binding, Sty = callerSlot.Sty },
         };
-        string SplicedSlot()
+        BirLocalBinding SplicedSlot()
         {
             var copy = (BirValueBlock)SpliceOne(payload, null, null, null, new[] { callerSlot }, new(), "Caller",
                 "Caller", null, null, "bump", 1);
             var local = (BirVariable)copy.Stmts.Value.Single();
-            if (((BirLocal)local.Init.Value).Name.Value != slot || local.Name.Value == slot
-                || ((BirLocal)copy.Result.Value).Name.Value != local.Name.Value)
+            if (((BirLocal)local.Init.Value).Binding.Value != callerSlot.Binding.Value || local.Name.Value != slot
+                || local.Binding.Value == payloadSlot.Binding.Value || local.Binding.Value == callerSlot.Binding.Value
+                || ((BirLocal)copy.Result.Value).Binding.Value != local.Binding.Value)
                 throw new InvalidOperationException("Spliced default conflated caller and payload local bindings");
-            return local.Name.Value;
+            return local.Binding.Value;
         }
-        if (SplicedSlot() == SplicedSlot() || ((BirVariable)payload.Stmts.Value[0]).Name.Value != slot)
+        if (SplicedSlot() == SplicedSlot() || ((BirLocal)payload.Result.Value).Binding.Value != payloadSlot.Binding.Value)
             throw new InvalidOperationException("Repeated default splices shared storage or mutated the producer");
 
         var owned = new TypeNode.Fqn("DefaultClosure");
@@ -62,12 +63,13 @@ static partial class DefaultArgSplice
                 } } },
             },
         };
+        var suspendCapture = new BirCaptureDescriptor { Binding = new BirLocalBinding(), Name = "value", Type = variable };
         var sourceSuspend = new BirNewSuspendLambda {
             Arity = 0, TypeParams = new[] { new BirTypeParameter { Name = "T" } }, TypeArgs = new TypeNode[] { variable },
-            Captures = new[] { new BirCaptureDescriptor { Name = "value", Type = variable } },
+            Captures = new[] { suspendCapture },
             CapValues = new IBirExpression[] { new BirDefaultParameter { Idx = 0 } }, Params = Array.Empty<BirLambdaParameter>(),
             SuspendRet = variable, FuncType = suspendFunction,
-            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Name = "value", Sty = variable } } },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = suspendCapture.Binding, Sty = variable } } },
         };
         var declaration = new BirFunctionDeclaration {
             Name = "defaults", DeclarationId = "defaults", Static = true, Mods = new BirModifiers { Inline = true },
@@ -78,14 +80,15 @@ static partial class DefaultArgSplice
                 new BirParameter { Name = "suspendAction", Type = suspendFunction, Attrs = new[] { DefaultBirCarrier.Create(2, sourceSuspend) } },
             },
         };
+        var callerValue = new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 1) };
         var call = new BirCallInline {
             Owner = new TypeNode.Fqn("FrameDefaults"), Callee = "FrameDefaults.defaults", DeclarationId = "defaults",
             Pc = 3, Ga = 1, TypeArgs = new TypeNode[] { new TypeNode.Tv("method", 1) }, SemanticOwner = "FrameDefaults", RetType = unit,
-            Args = new IBirExpression[] { new BirLocal { Name = "value", Sty = new TypeNode.Tv("method", 1) }, null, null },
+            Args = new IBirExpression[] { new BirLocal { Binding = callerValue.Binding, Sty = callerValue.Type }, null, null },
         };
         var caller = new BirFunctionDeclaration {
             Name = "use", DeclarationId = "use", Static = true, TypeParams = new[] { new BirTypeParameter { Name = "A" }, new BirTypeParameter { Name = "B" } },
-            Params = new[] { new BirParameter { Name = "value", Type = new TypeNode.Tv("method", 1) } }, Ret = unit,
+            Params = new[] { callerValue }, Ret = unit,
             Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } },
         };
         var file = new BirFileDeclaration { FileClass = "FrameDefaults", Methods = new[] { declaration, caller }, Types = Array.Empty<IBirTypeDeclaration>() };
@@ -124,6 +127,8 @@ static partial class DefaultArgSplice
             || preparedClosure.SynthClass.Value.Ret.Value != expectedClosureReturn
             || !preparedClosure.SynthClass.Value._syntheticFrameBound.OrDefault()
             || preparedSuspend.SuspendRet.Value != expectedSuspendReturn || preparedSuspend.DeclarationId.IsPresent
+            || ((BirLocal)((BirReturn)preparedSuspend.Body.Value[0]).Value.Value).Binding.Value != preparedSuspend.Captures.Value[0].Binding.Value
+            || preparedSuspend.Captures.Value[0].Binding.Value == suspendCapture.Binding.Value
             || preparedSuspend.TypeFrame.Value != "dense" || preparedSuspend._suspendDeclarationTypeArgs.Value.Length != preparedSuspend.TypeParams.Value.Length
             || preparedClosure.Captures.Value[0] is not BirDefaultParameter || preparedSuspend.CapValues.Value[0] is not BirDefaultParameter
             || call.Args.Value[1] != null || call.Args.Value[2] != null

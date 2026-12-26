@@ -19,8 +19,25 @@ static partial class CirDeclarationProjection
         return new TypedCirProjection(emitted, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true)).ProjectCirFileDeclaration(graph);
     }
 
-    static CirNode ReadCirNode(JsonNode source) => new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true))
-        .ProjectNode(BirGraphDom.ReadNode(source));
+    static CirNode ReadCirNode(JsonNode source, params int[] argumentBindings)
+    {
+        var node = source.DeepClone();
+        if (node["k"]?.GetValue<string>() != "var")
+            node = new JsonObject { ["k"] = "exprStmt", ["expr"] = node };
+        return ProjectFixtureBody(BirGraphDom.ReadBirFunctionDeclaration(new JsonObject {
+            ["name"] = "probe", ["static"] = true, ["ret"] = TypeJson.Fqn("System.Void"),
+            ["params"] = new JsonArray(argumentBindings.Select(binding =>
+                (JsonNode)new JsonObject { ["binding"] = binding, ["type"] = TypeJson.Fqn("System.Object") }).ToArray()),
+            ["body"] = new JsonArray(node),
+        }));
+    }
+
+    static CirNode ProjectFixtureBody(BirFunctionDeclaration method)
+    {
+        var body = new TypedCirProjection(new HashSet<string>(), new BirTypeLowering.PhysicalTypeContext(null, refBuild: true))
+            .ProjectCirMethod(method).Body.Value.Single();
+        return body is CirExpressionStatement expression ? (CirNode)expression.Expr : (CirNode)body;
+    }
 
     internal static void SelfTest()
     {

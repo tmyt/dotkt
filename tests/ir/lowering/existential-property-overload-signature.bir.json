@@ -17,14 +17,14 @@
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
           "propertyAssociation": "item-int", "declarationId": "fixture-existential-item-int", "static": false, "override": false,
           "virtual": true, "abstract": true, "vis": "public",
-          "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.Int" } }],
+          "params": [{ "binding": 0, "name": "context", "type": { "t": "fqn", "name": "kotlin.Int" } }],
           "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [], "attrs": []
         },
         {
           "name": "item", "propertyName": "item", "propertyAccessor": "get",
           "propertyAssociation": "item-string", "declarationId": "fixture-existential-item-string", "static": false, "override": false,
           "virtual": true, "abstract": true, "vis": "public",
-          "params": [{ "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
+          "params": [{ "binding": 1, "name": "context", "type": { "t": "fqn", "name": "kotlin.String" } }],
           "ret": { "t": "fqn", "name": "kotlin.String" }, "body": [], "attrs": []
         }
       ],
@@ -49,7 +49,7 @@
       "ret": { "t": "fqn", "name": "kotlin.Unit" },
       "body": [
         {
-          "k": "var", "name": "box",
+          "binding": 2, "k": "var", "name": "box",
           "type": { "t": "fqn", "name": "SemanticPropertyBox$dotkt$star" },
           "init": {
             "k": "const", "type": { "t": "fqn", "name": "SemanticPropertyBox$dotkt$star" },
@@ -66,7 +66,7 @@
               "declarationId": "fixture-existential-item-string"
             },
             "virtual": true,
-            "recv": { "k": "local", "name": "box" },
+            "recv": { "k": "local", "binding": 2 },
             "method": "item",
             "prop": "get",
             "sig": [{ "t": "fqn", "name": "kotlin.String" }],

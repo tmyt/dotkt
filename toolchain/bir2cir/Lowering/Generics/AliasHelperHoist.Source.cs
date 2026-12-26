@@ -105,19 +105,20 @@ static partial class AliasHelperHoist
     {
         var ownerArity = ownerParameters?.Length ?? 0;
         TypeNode Rebind(TypeNode type) => RebindRule3Type(type, ownerArity);
-        var method = (BirFunctionDeclaration)source.DeepClone();
+        var method = ExecutableLocalBindings.Instantiate(source);
         RewriteLexicalTypes(method, Rebind);
         var parameters = ownerParameters?.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         if (parameters != null) foreach (var parameter in parameters) RewriteLexicalTypes(parameter, Rebind);
         var all = (parameters ?? Array.Empty<BirTypeParameter>()).Concat(method.TypeParams.OrEmpty()).ToArray();
+        var self = new BirParameter { Name = "__self", Type = Rebind(receiver) };
         var result = new BirFunctionDeclaration { Name = method.Name, Static = true, Override = false,
             Virtual = false, Abstract = false, Vis = "public",
-            Params = new[] { new BirParameter { Name = "__self", Type = Rebind(receiver) } }
+            Params = new[] { self }
                 .Concat(method.Params.OrEmpty()).ToArray(),
             Ret = method.Ret.IsPresent ? method.Ret : OptionalField<TypeNode>.Null,
             Body = method.Body };
         if (all.Length != 0) result.TypeParams = all;
-        foreach (var statement in result.Body.OrEmpty()) RewriteThis((BirGraphValue)statement);
+        foreach (var statement in result.Body.OrEmpty()) RewriteThis((BirGraphValue)statement, self.Binding.Value);
         if (source.DeclarationId.HasValue)
         {
             result.DeclarationId = DeclarationIdentity(source.DeclarationId.Value);
@@ -151,13 +152,13 @@ static partial class AliasHelperHoist
         return found;
     }
 
-    static void RewriteThis(BirGraphValue node)
+    static void RewriteThis(BirGraphValue node, BirLocalBinding self)
     {
         if (node is IBirExecutablePayload) return;
         void Rewrite(BirGraphSlot slot)
         {
-            if (slot.Value is BirThis) slot.Replace(new BirLocal { Name = "__self" });
-            else RewriteThis(slot.Value);
+            if (slot.Value is BirThis) slot.Replace(new BirLocal { Binding = self });
+            else RewriteThis(slot.Value, self);
         }
         if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(Rewrite);
         else node.VisitChildSlots(Rewrite);

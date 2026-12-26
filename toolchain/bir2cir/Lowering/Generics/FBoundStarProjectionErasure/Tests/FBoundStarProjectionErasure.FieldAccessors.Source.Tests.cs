@@ -104,7 +104,8 @@ static partial class FBoundStarProjectionErasure
                 "accessor signature lost the physical owner frame or storage type");
         }
         Require(Access(appended[0]) is BirFieldGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
-            && Access(appended[1]) is BirFieldSetExpression { Recv.Value: BirThis, Value.Value: BirLocal { Name.Value: "value" }, Ret.HasValue: true }
+            && Access(appended[1]) is BirFieldSetExpression { Recv.Value: BirThis, Value.Value: BirLocal input, Ret.HasValue: true }
+            && input.Binding.Value == appended[1].Params.Value[0].Binding.Value
             && Access(appended.Single(method => method.Name.Value == "late$field$get"))
                 is BirLateinitGet { Recv.Value: BirThis, Ret.HasValue: true, Sty.IsPresent: false }
             && !ReferenceEquals(((TypeNode.Fqn)appended[0].Ret.Value).Args, fieldType.Args)

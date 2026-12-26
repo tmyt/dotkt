@@ -34,15 +34,15 @@ static partial class FBoundStarProjectionErasure
         }
 
         Dictionary<BirVariable, TypeNode> destinations = null;
-        Dictionary<string, TypeNode> locals = null;
-        Dictionary<string, TypeNode.Fqn> projectedLocals = null;
-        Dictionary<string, TypeNode> projectedArrays = null;
+        Dictionary<BirLocalBinding, TypeNode> locals = null;
+        Dictionary<BirLocalBinding, TypeNode.Fqn> projectedLocals = null;
+        Dictionary<BirLocalBinding, TypeNode> projectedArrays = null;
         var pending = new List<BirGraphSlot>();
         void Collect(BirGraphSlot slot)
         {
             var node = slot.Value;
             if (node is IBirExecutablePayload) return;
-            if (node is BirVariable variable && variable.Name.HasValue && variable.Type.HasValue
+            if (node is BirVariable variable && variable.Binding.HasValue && variable.Type.HasValue
                 && Physical(SourceCarrierExpressionType(variable.Init.OrDefault() as BirGraphValue)) is TypeNode result)
             {
                 var projected = state.ProjectedType(variable.Init.OrDefault() as BirGraphValue);
@@ -50,9 +50,9 @@ static partial class FBoundStarProjectionErasure
                 if (Matches(variable.Type.Value, result) || Physical(variable.Type.Value) == result)
                 {
                     (destinations ??= new(ReferenceEqualityComparer.Instance))[variable] = result;
-                    (locals ??= new(StringComparer.Ordinal))[variable.Name.Value] = result;
-                    if (projected != null) (projectedLocals ??= new(StringComparer.Ordinal))[variable.Name.Value] = projected;
-                    if (arrayProjection != null) (projectedArrays ??= new(StringComparer.Ordinal))[variable.Name.Value] = arrayProjection;
+                    (locals ??= new())[variable.Binding.Value] = result;
+                    if (projected != null) (projectedLocals ??= new())[variable.Binding.Value] = projected;
+                    if (arrayProjection != null) (projectedArrays ??= new())[variable.Binding.Value] = arrayProjection;
                 }
             }
             node.VisitChildSlots(Collect);
@@ -67,11 +67,11 @@ static partial class FBoundStarProjectionErasure
             var node = slot.Value;
             if (node is BirVariable variable && destinations?.TryGetValue(variable, out var destination) == true)
                 variable.Type = BirGraphValue.CopyType(destination);
-            if (node is BirLocal local && local.Name.OrDefault() is string name && locals?.TryGetValue(name, out var carrier) == true)
+            if (node is BirLocal local && local.Binding.OrDefault() is BirLocalBinding binding && locals?.TryGetValue(binding, out var carrier) == true)
             {
                 local.Sty = BirGraphValue.CopyType(carrier);
-                if (projectedLocals?.TryGetValue(name, out var projected) == true) state.ProjectionFact(local, projected);
-                if (projectedArrays?.TryGetValue(name, out var arrayProjection) == true) state.ArrayProjection(local, arrayProjection);
+                if (projectedLocals?.TryGetValue(binding, out var projected) == true) state.ProjectionFact(local, projected);
+                if (projectedArrays?.TryGetValue(binding, out var arrayProjection) == true) state.ArrayProjection(local, arrayProjection);
             }
             var (target, operand, exact) = node switch {
                 BirCast cast => (cast.Type.OrDefault(), cast.E.OrDefault(), cast._exactBridgeCast.OrDefault()),
@@ -118,7 +118,7 @@ static partial class FBoundStarProjectionErasure
         TypeNode Result(BirGraphValue expression)
         {
             if (Physical(SourceCarrierExpressionType(expression)) is TypeNode direct) return direct;
-            if (expression is BirLocal local && local.Name.HasValue && locals?.TryGetValue(local.Name.Value, out var carrier) == true)
+            if (expression is BirLocal local && local.Binding.HasValue && locals?.TryGetValue(local.Binding.Value, out var carrier) == true)
                 return carrier;
             if (expression is BirValueBlock block) return Result(block.Result.OrDefault() as BirGraphValue);
             if (expression is BirConditional conditional)
