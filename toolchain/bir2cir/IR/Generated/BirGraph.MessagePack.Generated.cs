@@ -4990,42 +4990,43 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<bool> field10 = default;
         OptionalField<TypeNode> field11 = default;
         OptionalField<TypeNode> field12 = default;
-        OptionalField<string> field13 = default;
-        OptionalField<BirTypeParameter[]> field14 = default;
+        OptionalField<TypeNode> field13 = default;
+        OptionalField<string> field14 = default;
         OptionalField<BirTypeParameter[]> field15 = default;
-        OptionalField<TypeNode[]> field16 = default;
-        OptionalField<TypeNode> field17 = default;
-        OptionalField<BirMethodWitness[]> field18 = default;
-        OptionalField<TypeNode> field19 = default;
+        OptionalField<BirTypeParameter[]> field16 = default;
+        OptionalField<TypeNode[]> field17 = default;
+        OptionalField<TypeNode> field18 = default;
+        OptionalField<BirMethodWitness[]> field19 = default;
         OptionalField<TypeNode> field20 = default;
-        OptionalField<bool> field21 = default;
+        OptionalField<TypeNode> field21 = default;
         OptionalField<bool> field22 = default;
         OptionalField<bool> field23 = default;
         OptionalField<bool> field24 = default;
-        OptionalField<BirTypeParameter[]> field25 = default;
-        OptionalField<int> field26 = default;
+        OptionalField<bool> field25 = default;
+        OptionalField<BirTypeParameter[]> field26 = default;
         OptionalField<int> field27 = default;
         OptionalField<int> field28 = default;
-        OptionalField<IBirExpression[]> field29 = default;
-        OptionalField<string> field30 = default;
+        OptionalField<int> field29 = default;
+        OptionalField<IBirExpression[]> field30 = default;
         OptionalField<string> field31 = default;
-        OptionalField<TypeNode[]> field32 = default;
-        OptionalField<CapturedGenericArgument[]> field33 = default;
-        OptionalField<TypeNode> field34 = default;
-        OptionalField<string> field35 = default;
-        OptionalField<IBirExpression[]> field36 = default;
-        OptionalField<int[]> field37 = default;
-        OptionalField<TypeNode> field38 = default;
-        OptionalField<TypeNode[]> field39 = default;
-        OptionalField<TypeNode> field40 = default;
-        OptionalField<bool> field41 = default;
-        OptionalField<TypeNode[]> field42 = default;
-        OptionalField<TypeNode> field43 = default;
+        OptionalField<string> field32 = default;
+        OptionalField<TypeNode[]> field33 = default;
+        OptionalField<CapturedGenericArgument[]> field34 = default;
+        OptionalField<TypeNode> field35 = default;
+        OptionalField<string> field36 = default;
+        OptionalField<IBirExpression[]> field37 = default;
+        OptionalField<int[]> field38 = default;
+        OptionalField<TypeNode> field39 = default;
+        OptionalField<TypeNode[]> field40 = default;
+        OptionalField<TypeNode> field41 = default;
+        OptionalField<bool> field42 = default;
+        OptionalField<TypeNode[]> field43 = default;
+        OptionalField<TypeNode> field44 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 44); if (IrMessagePack.ReadString(ref reader) != "callStatic") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 45); if (IrMessagePack.ReadString(ref reader) != "callStatic") throw new FormatException(); break;
                 case "target":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<BirStaticTarget>.Null : OptionalField<BirStaticTarget>.Of(ReadBirStaticTarget(ref reader, bindings));
@@ -5070,137 +5071,141 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 10);
                     field10 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "companionReceiver":
+                case "collectionReceiverView":
                     Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    field11 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "companionReceiver":
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "sty":
-                    Seen(ref seen, 1UL << 12);
-                    field12 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 13);
+                    field13 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "memberVisibility":
-                    Seen(ref seen, 1UL << 13);
-                    field13 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, 1UL << 14);
+                    field14 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "memberOwnerTypeParams":
-                    Seen(ref seen, 1UL << 14);
-                    field14 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
-                    break;
-                case "memberMethodTypeParams":
                     Seen(ref seen, 1UL << 15);
                     field15 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
                     break;
-                case "memberSignature":
+                case "memberMethodTypeParams":
                     Seen(ref seen, 1UL << 16);
-                    field16 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    field16 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
+                    break;
+                case "memberSignature":
+                    Seen(ref seen, 1UL << 17);
+                    field17 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "memberReturnType":
-                    Seen(ref seen, 1UL << 17);
-                    field17 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 18);
+                    field18 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "projectedMethodWitnesses":
-                    Seen(ref seen, 1UL << 18);
-                    field18 = reader.TryReadNil() ? OptionalField<BirMethodWitness[]>.Null : OptionalField<BirMethodWitness[]>.Of(ReadArray<BirMethodWitness>(ref reader, (ref MessagePackReader reader) => ReadBirMethodWitness(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 19);
+                    field19 = reader.TryReadNil() ? OptionalField<BirMethodWitness[]>.Null : OptionalField<BirMethodWitness[]>.Of(ReadArray<BirMethodWitness>(ref reader, (ref MessagePackReader reader) => ReadBirMethodWitness(ref reader, bindings)));
                     break;
                 case "_erasedValueVariable":
-                    Seen(ref seen, 1UL << 19);
-                    field19 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 20);
+                    field20 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "retSuspendFnTypePre":
-                    Seen(ref seen, 1UL << 20);
-                    field20 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 21);
+                    field21 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "_innerFactoryArguments":
-                    Seen(ref seen, 1UL << 21);
-                    field21 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "declarationReferencedIntrinsic":
                     Seen(ref seen, 1UL << 22);
                     field22 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "declarationReferencedFactory":
+                case "declarationReferencedIntrinsic":
                     Seen(ref seen, 1UL << 23);
                     field23 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "dotktProjectedCollection":
+                case "declarationReferencedFactory":
                     Seen(ref seen, 1UL << 24);
                     field24 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "_resolvedMethodTypeParams":
+                case "dotktProjectedCollection":
                     Seen(ref seen, 1UL << 25);
-                    field25 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
+                    field25 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "_resolvedMethodTypeParams":
+                    Seen(ref seen, 1UL << 26);
+                    field26 = reader.TryReadNil() ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray<BirTypeParameter>(ref reader, (ref MessagePackReader reader) => ReadBirTypeParameter(ref reader, bindings)));
                     break;
                 case "dotktKotlinSigId":
-                    Seen(ref seen, 1UL << 26);
-                    field26 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
-                    break;
-                case "projectedHelperReceiver":
                     Seen(ref seen, 1UL << 27);
                     field27 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
-                case "nullableWitnessCount":
+                case "projectedHelperReceiver":
                     Seen(ref seen, 1UL << 28);
                     field28 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
-                case "nullablePendingWitnesses":
+                case "nullableWitnessCount":
                     Seen(ref seen, 1UL << 29);
-                    field29 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader, bindings)));
+                    field29 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    break;
+                case "nullablePendingWitnesses":
+                    Seen(ref seen, 1UL << 30);
+                    field30 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader, bindings)));
                     break;
                 case "propertyName":
-                    Seen(ref seen, 1UL << 30);
-                    field30 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
-                    break;
-                case "propertyAccessor":
                     Seen(ref seen, 1UL << 31);
                     field31 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "functionCallSignature":
+                case "propertyAccessor":
                     Seen(ref seen, 1UL << 32);
-                    field32 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    field32 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "functionCallSignature":
+                    Seen(ref seen, 1UL << 33);
+                    field33 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "_capturedGenericArgument":
-                    Seen(ref seen, 1UL << 33);
-                    field33 = reader.TryReadNil() ? OptionalField<CapturedGenericArgument[]>.Null : OptionalField<CapturedGenericArgument[]>.Of(ReadArray<CapturedGenericArgument>(ref reader, (ref MessagePackReader reader) => ReadCapturedGenericArgument(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 34);
+                    field34 = reader.TryReadNil() ? OptionalField<CapturedGenericArgument[]>.Null : OptionalField<CapturedGenericArgument[]>.Of(ReadArray<CapturedGenericArgument>(ref reader, (ref MessagePackReader reader) => ReadCapturedGenericArgument(ref reader, bindings)));
                     break;
                 case "_capturedGenericResult":
-                    Seen(ref seen, 1UL << 34);
-                    field34 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 35);
+                    field35 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "_capturedGenericTarget":
-                    Seen(ref seen, 1UL << 35);
-                    field35 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
+                    Seen(ref seen, 1UL << 36);
+                    field36 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "reflectedArguments":
-                    Seen(ref seen, 1UL << 36);
-                    field36 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 37);
+                    field37 = reader.TryReadNil() ? OptionalField<IBirExpression[]>.Null : OptionalField<IBirExpression[]>.Of(ReadArray<IBirExpression>(ref reader, (ref MessagePackReader reader) => ReadBirExpression(ref reader, bindings)));
                     break;
                 case "projectedAddressOperands":
-                    Seen(ref seen, 1UL << 37);
-                    field37 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    Seen(ref seen, 1UL << 38);
+                    field38 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
                 case "calleeRet":
-                    Seen(ref seen, 1UL << 38);
-                    field38 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 39);
+                    field39 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "calleeParams":
-                    Seen(ref seen, 1UL << 39);
-                    field39 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    Seen(ref seen, 1UL << 40);
+                    field40 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "dynRet":
-                    Seen(ref seen, 1UL << 40);
-                    field40 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 41);
+                    field41 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "virtual":
-                    Seen(ref seen, 1UL << 41);
-                    field41 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, 1UL << 42);
+                    field42 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "resolvedMemberParams":
-                    Seen(ref seen, 1UL << 42);
-                    field42 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    Seen(ref seen, 1UL << 43);
+                    field43 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "resolvedMemberReturn":
-                    Seen(ref seen, 1UL << 43);
-                    field43 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 44);
+                    field44 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -5220,39 +5225,40 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             Ret = field8,
             Args = field9,
             SuspendCall = field10,
-            CompanionReceiver = field11,
-            Sty = field12,
-            MemberVisibility = field13,
-            MemberOwnerTypeParams = field14,
-            MemberMethodTypeParams = field15,
-            MemberSignature = field16,
-            MemberReturnType = field17,
-            ProjectedMethodWitnesses = field18,
-            _erasedValueVariable = field19,
-            RetSuspendFnTypePre = field20,
-            _innerFactoryArguments = field21,
-            DeclarationReferencedIntrinsic = field22,
-            DeclarationReferencedFactory = field23,
-            DotktProjectedCollection = field24,
-            _resolvedMethodTypeParams = field25,
-            DotktKotlinSigId = field26,
-            ProjectedHelperReceiver = field27,
-            NullableWitnessCount = field28,
-            NullablePendingWitnesses = field29,
-            PropertyName = field30,
-            PropertyAccessor = field31,
-            FunctionCallSignature = field32,
-            _capturedGenericArgument = field33,
-            _capturedGenericResult = field34,
-            _capturedGenericTarget = field35,
-            ReflectedArguments = field36,
-            ProjectedAddressOperands = field37,
-            CalleeRet = field38,
-            CalleeParams = field39,
-            DynRet = field40,
-            Virtual = field41,
-            ResolvedMemberParams = field42,
-            ResolvedMemberReturn = field43,
+            CollectionReceiverView = field11,
+            CompanionReceiver = field12,
+            Sty = field13,
+            MemberVisibility = field14,
+            MemberOwnerTypeParams = field15,
+            MemberMethodTypeParams = field16,
+            MemberSignature = field17,
+            MemberReturnType = field18,
+            ProjectedMethodWitnesses = field19,
+            _erasedValueVariable = field20,
+            RetSuspendFnTypePre = field21,
+            _innerFactoryArguments = field22,
+            DeclarationReferencedIntrinsic = field23,
+            DeclarationReferencedFactory = field24,
+            DotktProjectedCollection = field25,
+            _resolvedMethodTypeParams = field26,
+            DotktKotlinSigId = field27,
+            ProjectedHelperReceiver = field28,
+            NullableWitnessCount = field29,
+            NullablePendingWitnesses = field30,
+            PropertyName = field31,
+            PropertyAccessor = field32,
+            FunctionCallSignature = field33,
+            _capturedGenericArgument = field34,
+            _capturedGenericResult = field35,
+            _capturedGenericTarget = field36,
+            ReflectedArguments = field37,
+            ProjectedAddressOperands = field38,
+            CalleeRet = field39,
+            CalleeParams = field40,
+            DynRet = field41,
+            Virtual = field42,
+            ResolvedMemberParams = field43,
+            ResolvedMemberReturn = field44,
         };
     }
 
@@ -5260,7 +5266,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirCallStatic(ref MessagePackWriter writer, BirCallStatic value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(2 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._innerFactoryArguments.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value.DeclarationReferencedFactory.IsPresent ? 1 : 0) + (value.DotktProjectedCollection.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DotktKotlinSigId.IsPresent ? 1 : 0) + (value.ProjectedHelperReceiver.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._capturedGenericTarget.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.DynRet.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(2 + (value.CompanionCall.IsPresent ? 1 : 0) + (value.Method.IsPresent ? 1 : 0) + (value.Prop.IsPresent ? 1 : 0) + (value.Sig.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.ShapeTypes.IsPresent ? 1 : 0) + (value.ArgTypes.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.SuspendCall.IsPresent ? 1 : 0) + (value.CollectionReceiverView.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.Sty.IsPresent ? 1 : 0) + (value.MemberVisibility.IsPresent ? 1 : 0) + (value.MemberOwnerTypeParams.IsPresent ? 1 : 0) + (value.MemberMethodTypeParams.IsPresent ? 1 : 0) + (value.MemberSignature.IsPresent ? 1 : 0) + (value.MemberReturnType.IsPresent ? 1 : 0) + (value.ProjectedMethodWitnesses.IsPresent ? 1 : 0) + (value._erasedValueVariable.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value._innerFactoryArguments.IsPresent ? 1 : 0) + (value.DeclarationReferencedIntrinsic.IsPresent ? 1 : 0) + (value.DeclarationReferencedFactory.IsPresent ? 1 : 0) + (value.DotktProjectedCollection.IsPresent ? 1 : 0) + (value._resolvedMethodTypeParams.IsPresent ? 1 : 0) + (value.DotktKotlinSigId.IsPresent ? 1 : 0) + (value.ProjectedHelperReceiver.IsPresent ? 1 : 0) + (value.NullableWitnessCount.IsPresent ? 1 : 0) + (value.NullablePendingWitnesses.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.FunctionCallSignature.IsPresent ? 1 : 0) + (value._capturedGenericArgument.IsPresent ? 1 : 0) + (value._capturedGenericResult.IsPresent ? 1 : 0) + (value._capturedGenericTarget.IsPresent ? 1 : 0) + (value.ReflectedArguments.IsPresent ? 1 : 0) + (value.ProjectedAddressOperands.IsPresent ? 1 : 0) + (value.CalleeRet.IsPresent ? 1 : 0) + (value.CalleeParams.IsPresent ? 1 : 0) + (value.DynRet.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.ResolvedMemberParams.IsPresent ? 1 : 0) + (value.ResolvedMemberReturn.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("callStatic");
         writer.Write("target");
@@ -5378,6 +5384,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 writer.Write(value.SuspendCall.Value);
+            }
+        }
+        if (value.CollectionReceiverView.IsPresent)
+        {
+            writer.Write("collectionReceiverView");
+            if (value.CollectionReceiverView.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.CollectionReceiverView.Value, depth + 1);
             }
         }
         if (value.CompanionReceiver.IsPresent)
@@ -11147,73 +11162,74 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<TypeNode[]> field33 = default;
         OptionalField<bool> field34 = default;
         OptionalField<bool> field35 = default;
-        OptionalField<string> field36 = default;
-        OptionalField<int> field37 = default;
-        OptionalField<TypeNode> field38 = default;
-        OptionalField<int> field39 = default;
-        OptionalField<string> field40 = default;
+        OptionalField<bool> field36 = default;
+        OptionalField<string> field37 = default;
+        OptionalField<int> field38 = default;
+        OptionalField<TypeNode> field39 = default;
+        OptionalField<int> field40 = default;
         OptionalField<string> field41 = default;
         OptionalField<string> field42 = default;
-        OptionalField<bool> field43 = default;
+        OptionalField<string> field43 = default;
         OptionalField<bool> field44 = default;
-        OptionalField<BirRoundtripDeclarationIdentity> field45 = default;
-        OptionalField<SourceBoundsSnapshot> field46 = default;
-        OptionalField<string> field47 = default;
-        OptionalField<BirPendingMemberOrigin> field48 = default;
-        OptionalField<int> field49 = default;
-        OptionalField<BirPendingSlotMetadata> field50 = default;
-        OptionalField<bool> field51 = default;
-        OptionalField<BirInnerConstructorFactory> field52 = default;
-        OptionalField<int[]> field53 = default;
+        OptionalField<bool> field45 = default;
+        OptionalField<BirRoundtripDeclarationIdentity> field46 = default;
+        OptionalField<SourceBoundsSnapshot> field47 = default;
+        OptionalField<string> field48 = default;
+        OptionalField<BirPendingMemberOrigin> field49 = default;
+        OptionalField<int> field50 = default;
+        OptionalField<BirPendingSlotMetadata> field51 = default;
+        OptionalField<bool> field52 = default;
+        OptionalField<BirInnerConstructorFactory> field53 = default;
         OptionalField<int[]> field54 = default;
-        OptionalField<TypeNode> field55 = default;
+        OptionalField<int[]> field55 = default;
         OptionalField<TypeNode> field56 = default;
-        OptionalField<bool> field57 = default;
-        OptionalField<TypeNode[]> field58 = default;
-        OptionalField<TypeNode> field59 = default;
-        OptionalField<bool> field60 = default;
-        OptionalField<OwnerConstraintOverrideBounds> field61 = default;
-        OptionalField<OwnerConstraintDispatchBounds> field62 = default;
-        OptionalField<bool> field63 = default;
-        OptionalField<TypeNode> field64 = default;
-        OptionalField<bool> field65 = default;
+        OptionalField<TypeNode> field57 = default;
+        OptionalField<bool> field58 = default;
+        OptionalField<TypeNode[]> field59 = default;
+        OptionalField<TypeNode> field60 = default;
+        OptionalField<bool> field61 = default;
+        OptionalField<OwnerConstraintOverrideBounds> field62 = default;
+        OptionalField<OwnerConstraintDispatchBounds> field63 = default;
+        OptionalField<bool> field64 = default;
+        OptionalField<TypeNode> field65 = default;
         OptionalField<bool> field66 = default;
         OptionalField<bool> field67 = default;
-        OptionalField<TypeNode> field68 = default;
+        OptionalField<bool> field68 = default;
         OptionalField<TypeNode> field69 = default;
-        OptionalField<string> field70 = default;
-        OptionalField<bool> field71 = default;
-        OptionalField<SourceDeclarationSignature> field72 = default;
-        OptionalField<string> field73 = default;
-        OptionalField<TypeNode> field74 = default;
-        OptionalField<string> field75 = default;
-        OptionalField<SourceBoundsSnapshot> field76 = default;
-        OptionalField<NullableRepresentationFrame> field77 = default;
-        OptionalField<EventPropertySourceFacts> field78 = default;
-        OptionalField<string[]> field79 = default;
-        OptionalField<int[]> field80 = default;
-        OptionalField<string> field81 = default;
-        OptionalField<BirPendingCompanionExtension> field82 = default;
-        OptionalField<BirAttribute[]> field83 = default;
-        OptionalField<bool> field84 = default;
+        OptionalField<TypeNode> field70 = default;
+        OptionalField<string> field71 = default;
+        OptionalField<bool> field72 = default;
+        OptionalField<SourceDeclarationSignature> field73 = default;
+        OptionalField<string> field74 = default;
+        OptionalField<TypeNode> field75 = default;
+        OptionalField<string> field76 = default;
+        OptionalField<SourceBoundsSnapshot> field77 = default;
+        OptionalField<NullableRepresentationFrame> field78 = default;
+        OptionalField<EventPropertySourceFacts> field79 = default;
+        OptionalField<string[]> field80 = default;
+        OptionalField<int[]> field81 = default;
+        OptionalField<string> field82 = default;
+        OptionalField<BirPendingCompanionExtension> field83 = default;
+        OptionalField<BirAttribute[]> field84 = default;
         OptionalField<bool> field85 = default;
         OptionalField<bool> field86 = default;
         OptionalField<bool> field87 = default;
         OptionalField<bool> field88 = default;
-        OptionalField<BirMemberReference> field89 = default;
-        OptionalField<BirMethodImpl[]> field90 = default;
+        OptionalField<bool> field89 = default;
+        OptionalField<BirMemberReference> field90 = default;
         OptionalField<BirMethodImpl[]> field91 = default;
-        OptionalField<bool> field92 = default;
-        OptionalField<BirPInvoke> field93 = default;
-        OptionalField<bool> field94 = default;
+        OptionalField<BirMethodImpl[]> field92 = default;
+        OptionalField<bool> field93 = default;
+        OptionalField<BirPInvoke> field94 = default;
         OptionalField<bool> field95 = default;
         OptionalField<bool> field96 = default;
-        OptionalField<byte[]> field97 = default;
-        OptionalField<bool> field98 = default;
-        OptionalField<int[]> field99 = default;
-        OptionalField<TypeNode> field100 = default;
-        OptionalField<BirAttribute[]> field101 = default;
-        OptionalField<string> field102 = default;
+        OptionalField<bool> field97 = default;
+        OptionalField<byte[]> field98 = default;
+        OptionalField<bool> field99 = default;
+        OptionalField<int[]> field100 = default;
+        OptionalField<TypeNode> field101 = default;
+        OptionalField<BirAttribute[]> field102 = default;
+        OptionalField<string> field103 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -11362,273 +11378,277 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, (UInt128)1 << 35);
                     field35 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "stdlibFactory":
+                case "collectionReceiverView":
                     Seen(ref seen, (UInt128)1 << 36);
-                    field36 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field36 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "stdlibFactory":
+                    Seen(ref seen, (UInt128)1 << 37);
+                    field37 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "lexicalOwnerTypeParamCount":
-                    Seen(ref seen, (UInt128)1 << 37);
-                    field37 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    Seen(ref seen, (UInt128)1 << 38);
+                    field38 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 case "retSuspendFnTypePre":
-                    Seen(ref seen, (UInt128)1 << 38);
-                    field38 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 39);
+                    field39 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "localMethodDefinitionSlot":
-                    Seen(ref seen, (UInt128)1 << 39);
-                    field39 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    Seen(ref seen, (UInt128)1 << 40);
+                    field40 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 case "existentialSourceMember":
-                    Seen(ref seen, (UInt128)1 << 40);
-                    field40 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 41);
+                    field41 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "unsafeTargetDeclarationId":
-                    Seen(ref seen, (UInt128)1 << 41);
-                    field41 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
-                    break;
-                case "unsafeSignatureTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 42);
                     field42 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
-                case "nullableErasureOwnershipKnown":
+                case "unsafeSignatureTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 43);
-                    field43 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field43 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
-                case "roundtripMetadataPending":
+                case "nullableErasureOwnershipKnown":
                     Seen(ref seen, (UInt128)1 << 44);
                     field44 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "roundtripDeclarationIdentity":
+                case "roundtripMetadataPending":
                     Seen(ref seen, (UInt128)1 << 45);
-                    field45 = reader.TryReadNil() ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader, bindings));
+                    field45 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "roundtripDeclarationIdentity":
+                    Seen(ref seen, (UInt128)1 << 46);
+                    field46 = reader.TryReadNil() ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader, bindings));
                     break;
                 case "roundtripMethodBounds":
-                    Seen(ref seen, (UInt128)1 << 46);
-                    field46 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 47);
+                    field47 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "roundtripCallableVisibility":
-                    Seen(ref seen, (UInt128)1 << 47);
-                    field47 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 48);
+                    field48 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "roundtripMemberOrigin":
-                    Seen(ref seen, (UInt128)1 << 48);
-                    field48 = reader.TryReadNil() ? OptionalField<BirPendingMemberOrigin>.Null : OptionalField<BirPendingMemberOrigin>.Of(ReadBirPendingMemberOrigin(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 49);
+                    field49 = reader.TryReadNil() ? OptionalField<BirPendingMemberOrigin>.Null : OptionalField<BirPendingMemberOrigin>.Of(ReadBirPendingMemberOrigin(ref reader, bindings));
                     break;
                 case "roundtripMemberFlags":
-                    Seen(ref seen, (UInt128)1 << 49);
-                    field49 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
+                    Seen(ref seen, (UInt128)1 << 50);
+                    field50 = reader.TryReadNil() ? OptionalField<int>.Null : OptionalField<int>.Of(reader.ReadInt32());
                     break;
                 case "roundtripReturnSlot":
-                    Seen(ref seen, (UInt128)1 << 50);
-                    field50 = reader.TryReadNil() ? OptionalField<BirPendingSlotMetadata>.Null : OptionalField<BirPendingSlotMetadata>.Of(ReadBirPendingSlotMetadata(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 51);
+                    field51 = reader.TryReadNil() ? OptionalField<BirPendingSlotMetadata>.Null : OptionalField<BirPendingSlotMetadata>.Of(ReadBirPendingSlotMetadata(ref reader, bindings));
                     break;
                 case "roundtripSuspend":
-                    Seen(ref seen, (UInt128)1 << 51);
-                    field51 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, (UInt128)1 << 52);
+                    field52 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "existentialInnerConstructorFactory":
-                    Seen(ref seen, (UInt128)1 << 52);
-                    field52 = reader.TryReadNil() ? OptionalField<BirInnerConstructorFactory>.Null : OptionalField<BirInnerConstructorFactory>.Of(ReadBirInnerConstructorFactory(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 53);
+                    field53 = reader.TryReadNil() ? OptionalField<BirInnerConstructorFactory>.Null : OptionalField<BirInnerConstructorFactory>.Of(ReadBirInnerConstructorFactory(ref reader, bindings));
                     break;
                 case "semanticReifiedIndices":
-                    Seen(ref seen, (UInt128)1 << 53);
-                    field53 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
-                    break;
-                case "nullableWitnessIndices":
                     Seen(ref seen, (UInt128)1 << 54);
                     field54 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
-                case "suspendResult":
+                case "nullableWitnessIndices":
                     Seen(ref seen, (UInt128)1 << 55);
-                    field55 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    field55 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    break;
+                case "suspendResult":
+                    Seen(ref seen, (UInt128)1 << 56);
+                    field56 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "suspendTaskResult":
-                    Seen(ref seen, (UInt128)1 << 56);
-                    field56 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 57);
+                    field57 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "suspendTaskOnlyBridge":
-                    Seen(ref seen, (UInt128)1 << 57);
-                    field57 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, (UInt128)1 << 58);
+                    field58 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "suspendSourceParams":
-                    Seen(ref seen, (UInt128)1 << 58);
-                    field58 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 59);
+                    field59 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "suspendSourceRet":
-                    Seen(ref seen, (UInt128)1 << 59);
-                    field59 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 60);
+                    field60 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "dotktValueReturn":
-                    Seen(ref seen, (UInt128)1 << 60);
-                    field60 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, (UInt128)1 << 61);
+                    field61 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "_ownerConstraintOverrideBounds":
-                    Seen(ref seen, (UInt128)1 << 61);
-                    field61 = reader.TryReadNil() ? OptionalField<OwnerConstraintOverrideBounds>.Null : OptionalField<OwnerConstraintOverrideBounds>.Of(OwnerConstraintOverrideBounds.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 62);
+                    field62 = reader.TryReadNil() ? OptionalField<OwnerConstraintOverrideBounds>.Null : OptionalField<OwnerConstraintOverrideBounds>.Of(OwnerConstraintOverrideBounds.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "_ownerConstraintDispatchBounds":
-                    Seen(ref seen, (UInt128)1 << 62);
-                    field62 = reader.TryReadNil() ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 63);
+                    field63 = reader.TryReadNil() ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "_physicalDeclarationSignature":
-                    Seen(ref seen, (UInt128)1 << 63);
-                    field63 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, (UInt128)1 << 64);
+                    field64 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "retKotlinType":
-                    Seen(ref seen, (UInt128)1 << 64);
-                    field64 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 65);
+                    field65 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "_preparedDelegateReturnArgument":
-                    Seen(ref seen, (UInt128)1 << 65);
-                    field65 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "lateinit":
                     Seen(ref seen, (UInt128)1 << 66);
                     field66 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "extensionWrapper":
+                case "lateinit":
                     Seen(ref seen, (UInt128)1 << 67);
                     field67 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "nullableGenericRet":
+                case "extensionWrapper":
                     Seen(ref seen, (UInt128)1 << 68);
-                    field68 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    field68 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "nullableGenericSuspendRet":
+                case "nullableGenericRet":
                     Seen(ref seen, (UInt128)1 << 69);
                     field69 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
-                case "declarationSourceName":
+                case "nullableGenericSuspendRet":
                     Seen(ref seen, (UInt128)1 << 70);
-                    field70 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    field70 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    break;
+                case "declarationSourceName":
+                    Seen(ref seen, (UInt128)1 << 71);
+                    field71 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "declarationSignatureAllocation":
-                    Seen(ref seen, (UInt128)1 << 71);
-                    field71 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, (UInt128)1 << 72);
+                    field72 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "declarationSemanticSignature":
-                    Seen(ref seen, (UInt128)1 << 72);
-                    field72 = reader.TryReadNil() ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.ReadMessagePack(ref reader));
+                    Seen(ref seen, (UInt128)1 << 73);
+                    field73 = reader.TryReadNil() ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.ReadMessagePack(ref reader));
                     break;
                 case "kotlinSourceMember":
-                    Seen(ref seen, (UInt128)1 << 73);
-                    field73 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 74);
+                    field74 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "pendingOverrideOwner":
-                    Seen(ref seen, (UInt128)1 << 74);
-                    field74 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 75);
+                    field75 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "pendingOverrideNativeKey":
-                    Seen(ref seen, (UInt128)1 << 75);
-                    field75 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 76);
+                    field76 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "methodTypeParameterBoundsPre":
-                    Seen(ref seen, (UInt128)1 << 76);
-                    field76 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 77);
+                    field77 = reader.TryReadNil() ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "nullableRepresentationFrame":
-                    Seen(ref seen, (UInt128)1 << 77);
-                    field77 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 78);
+                    field78 = reader.TryReadNil() ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 case "kotlinPropertyAccessorCarrier":
-                    Seen(ref seen, (UInt128)1 << 78);
-                    field78 = reader.TryReadNil() ? OptionalField<EventPropertySourceFacts>.Null : OptionalField<EventPropertySourceFacts>.Of(ReadEventPropertySourceFacts(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 79);
+                    field79 = reader.TryReadNil() ? OptionalField<EventPropertySourceFacts>.Null : OptionalField<EventPropertySourceFacts>.Of(ReadEventPropertySourceFacts(ref reader, bindings));
                     break;
                 case "signatureOverrideDeclarations":
-                    Seen(ref seen, (UInt128)1 << 79);
-                    field79 = reader.TryReadNil() ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray<string>(ref reader, (ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 80);
+                    field80 = reader.TryReadNil() ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray<string>(ref reader, (ref MessagePackReader reader) => IrMessagePack.ReadString(ref reader)));
                     break;
                 case "reflectedWitnessIndices":
-                    Seen(ref seen, (UInt128)1 << 80);
-                    field80 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    Seen(ref seen, (UInt128)1 << 81);
+                    field81 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
                 case "lateinitQuery":
-                    Seen(ref seen, (UInt128)1 << 81);
-                    field81 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 82);
+                    field82 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "roundtripCompanionExtension":
-                    Seen(ref seen, (UInt128)1 << 82);
-                    field82 = reader.TryReadNil() ? OptionalField<BirPendingCompanionExtension>.Null : OptionalField<BirPendingCompanionExtension>.Of(ReadBirPendingCompanionExtension(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 83);
+                    field83 = reader.TryReadNil() ? OptionalField<BirPendingCompanionExtension>.Null : OptionalField<BirPendingCompanionExtension>.Of(ReadBirPendingCompanionExtension(ref reader, bindings));
                     break;
                 case "retAttrs":
-                    Seen(ref seen, (UInt128)1 << 83);
-                    field83 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader, bindings)));
+                    Seen(ref seen, (UInt128)1 << 84);
+                    field84 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader, bindings)));
                     break;
                 case "clrFinal":
-                    Seen(ref seen, (UInt128)1 << 84);
-                    field84 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "specialName":
                     Seen(ref seen, (UInt128)1 << 85);
                     field85 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "suspendBridge":
+                case "specialName":
                     Seen(ref seen, (UInt128)1 << 86);
                     field86 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "clrInterfaceSlotBridge":
+                case "suspendBridge":
                     Seen(ref seen, (UInt128)1 << 87);
                     field87 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "requiresClrOverride":
+                case "clrInterfaceSlotBridge":
                     Seen(ref seen, (UInt128)1 << 88);
                     field88 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "clrOverrideRef":
+                case "requiresClrOverride":
                     Seen(ref seen, (UInt128)1 << 89);
-                    field89 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader, bindings));
+                    field89 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "clrOverrideRef":
+                    Seen(ref seen, (UInt128)1 << 90);
+                    field90 = reader.TryReadNil() ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader, bindings));
                     break;
                 case "clrInterfaceImpls":
-                    Seen(ref seen, (UInt128)1 << 90);
-                    field90 = reader.TryReadNil() ? OptionalField<BirMethodImpl[]>.Null : OptionalField<BirMethodImpl[]>.Of(ReadArray<BirMethodImpl>(ref reader, (ref MessagePackReader reader) => ReadBirMethodImpl(ref reader, bindings)));
-                    break;
-                case "clrBaseImpls":
                     Seen(ref seen, (UInt128)1 << 91);
                     field91 = reader.TryReadNil() ? OptionalField<BirMethodImpl[]>.Null : OptionalField<BirMethodImpl[]>.Of(ReadArray<BirMethodImpl>(ref reader, (ref MessagePackReader reader) => ReadBirMethodImpl(ref reader, bindings)));
                     break;
-                case "extern":
+                case "clrBaseImpls":
                     Seen(ref seen, (UInt128)1 << 92);
-                    field92 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    field92 = reader.TryReadNil() ? OptionalField<BirMethodImpl[]>.Null : OptionalField<BirMethodImpl[]>.Of(ReadArray<BirMethodImpl>(ref reader, (ref MessagePackReader reader) => ReadBirMethodImpl(ref reader, bindings)));
+                    break;
+                case "extern":
+                    Seen(ref seen, (UInt128)1 << 93);
+                    field93 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "pinvoke":
-                    Seen(ref seen, (UInt128)1 << 93);
-                    field93 = reader.TryReadNil() ? OptionalField<BirPInvoke>.Null : OptionalField<BirPInvoke>.Of(ReadBirPInvoke(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 94);
+                    field94 = reader.TryReadNil() ? OptionalField<BirPInvoke>.Null : OptionalField<BirPInvoke>.Of(ReadBirPInvoke(ref reader, bindings));
                     break;
                 case "bodyTerminates":
-                    Seen(ref seen, (UInt128)1 << 94);
-                    field94 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
-                    break;
-                case "independentAliasSlot":
                     Seen(ref seen, (UInt128)1 << 95);
                     field95 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "physicalSlotBridge":
+                case "independentAliasSlot":
                     Seen(ref seen, (UInt128)1 << 96);
                     field96 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
-                case "inlineBir":
+                case "physicalSlotBridge":
                     Seen(ref seen, (UInt128)1 << 97);
-                    field97 = reader.TryReadNil() ? OptionalField<byte[]>.Null : OptionalField<byte[]>.Of(reader.ReadBytes()?.ToArray() ?? throw new FormatException());
+                    field97 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    break;
+                case "inlineBir":
+                    Seen(ref seen, (UInt128)1 << 98);
+                    field98 = reader.TryReadNil() ? OptionalField<byte[]>.Null : OptionalField<byte[]>.Of(reader.ReadBytes()?.ToArray() ?? throw new FormatException());
                     break;
                 case "retNothing":
-                    Seen(ref seen, (UInt128)1 << 98);
-                    field98 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
+                    Seen(ref seen, (UInt128)1 << 99);
+                    field99 = reader.TryReadNil() ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.ReadBoolean());
                     break;
                 case "retNullableFlags":
-                    Seen(ref seen, (UInt128)1 << 99);
-                    field99 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
+                    Seen(ref seen, (UInt128)1 << 100);
+                    field100 = reader.TryReadNil() ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray<int>(ref reader, (ref MessagePackReader reader) => reader.ReadInt32()));
                     break;
                 case "retSuspendFnType":
-                    Seen(ref seen, (UInt128)1 << 100);
-                    field100 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 101);
+                    field101 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "entryPointAttrs":
-                    Seen(ref seen, (UInt128)1 << 101);
-                    field101 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader, bindings)));
+                    Seen(ref seen, (UInt128)1 << 102);
+                    field102 = reader.TryReadNil() ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray<BirAttribute>(ref reader, (ref MessagePackReader reader) => ReadBirAttribute(ref reader, bindings)));
                     break;
                 case "definitionKey":
-                    Seen(ref seen, (UInt128)1 << 102);
-                    field102 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 103);
+                    field103 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 default: throw new FormatException();
             }
@@ -11672,73 +11692,74 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             _syntheticTypeArgs = field33,
             PayloadLift = field34,
             VersionOverload = field35,
-            StdlibFactory = field36,
-            LexicalOwnerTypeParamCount = field37,
-            RetSuspendFnTypePre = field38,
-            LocalMethodDefinitionSlot = field39,
-            ExistentialSourceMember = field40,
-            UnsafeTargetDeclarationId = field41,
-            UnsafeSignatureTargetDeclarationId = field42,
-            NullableErasureOwnershipKnown = field43,
-            RoundtripMetadataPending = field44,
-            RoundtripDeclarationIdentity = field45,
-            RoundtripMethodBounds = field46,
-            RoundtripCallableVisibility = field47,
-            RoundtripMemberOrigin = field48,
-            RoundtripMemberFlags = field49,
-            RoundtripReturnSlot = field50,
-            RoundtripSuspend = field51,
-            ExistentialInnerConstructorFactory = field52,
-            SemanticReifiedIndices = field53,
-            NullableWitnessIndices = field54,
-            SuspendResult = field55,
-            SuspendTaskResult = field56,
-            SuspendTaskOnlyBridge = field57,
-            SuspendSourceParams = field58,
-            SuspendSourceRet = field59,
-            DotktValueReturn = field60,
-            _ownerConstraintOverrideBounds = field61,
-            _ownerConstraintDispatchBounds = field62,
-            _physicalDeclarationSignature = field63,
-            RetKotlinType = field64,
-            _preparedDelegateReturnArgument = field65,
-            Lateinit = field66,
-            ExtensionWrapper = field67,
-            NullableGenericRet = field68,
-            NullableGenericSuspendRet = field69,
-            DeclarationSourceName = field70,
-            DeclarationSignatureAllocation = field71,
-            DeclarationSemanticSignature = field72,
-            KotlinSourceMember = field73,
-            PendingOverrideOwner = field74,
-            PendingOverrideNativeKey = field75,
-            MethodTypeParameterBoundsPre = field76,
-            NullableRepresentationFrame = field77,
-            KotlinPropertyAccessorCarrier = field78,
-            SignatureOverrideDeclarations = field79,
-            ReflectedWitnessIndices = field80,
-            LateinitQuery = field81,
-            RoundtripCompanionExtension = field82,
-            RetAttrs = field83,
-            ClrFinal = field84,
-            SpecialName = field85,
-            SuspendBridge = field86,
-            ClrInterfaceSlotBridge = field87,
-            RequiresClrOverride = field88,
-            ClrOverrideRef = field89,
-            ClrInterfaceImpls = field90,
-            ClrBaseImpls = field91,
-            Extern = field92,
-            Pinvoke = field93,
-            BodyTerminates = field94,
-            IndependentAliasSlot = field95,
-            PhysicalSlotBridge = field96,
-            InlineBir = field97,
-            RetNothing = field98,
-            RetNullableFlags = field99,
-            RetSuspendFnType = field100,
-            EntryPointAttrs = field101,
-            DefinitionKey = field102,
+            CollectionReceiverView = field36,
+            StdlibFactory = field37,
+            LexicalOwnerTypeParamCount = field38,
+            RetSuspendFnTypePre = field39,
+            LocalMethodDefinitionSlot = field40,
+            ExistentialSourceMember = field41,
+            UnsafeTargetDeclarationId = field42,
+            UnsafeSignatureTargetDeclarationId = field43,
+            NullableErasureOwnershipKnown = field44,
+            RoundtripMetadataPending = field45,
+            RoundtripDeclarationIdentity = field46,
+            RoundtripMethodBounds = field47,
+            RoundtripCallableVisibility = field48,
+            RoundtripMemberOrigin = field49,
+            RoundtripMemberFlags = field50,
+            RoundtripReturnSlot = field51,
+            RoundtripSuspend = field52,
+            ExistentialInnerConstructorFactory = field53,
+            SemanticReifiedIndices = field54,
+            NullableWitnessIndices = field55,
+            SuspendResult = field56,
+            SuspendTaskResult = field57,
+            SuspendTaskOnlyBridge = field58,
+            SuspendSourceParams = field59,
+            SuspendSourceRet = field60,
+            DotktValueReturn = field61,
+            _ownerConstraintOverrideBounds = field62,
+            _ownerConstraintDispatchBounds = field63,
+            _physicalDeclarationSignature = field64,
+            RetKotlinType = field65,
+            _preparedDelegateReturnArgument = field66,
+            Lateinit = field67,
+            ExtensionWrapper = field68,
+            NullableGenericRet = field69,
+            NullableGenericSuspendRet = field70,
+            DeclarationSourceName = field71,
+            DeclarationSignatureAllocation = field72,
+            DeclarationSemanticSignature = field73,
+            KotlinSourceMember = field74,
+            PendingOverrideOwner = field75,
+            PendingOverrideNativeKey = field76,
+            MethodTypeParameterBoundsPre = field77,
+            NullableRepresentationFrame = field78,
+            KotlinPropertyAccessorCarrier = field79,
+            SignatureOverrideDeclarations = field80,
+            ReflectedWitnessIndices = field81,
+            LateinitQuery = field82,
+            RoundtripCompanionExtension = field83,
+            RetAttrs = field84,
+            ClrFinal = field85,
+            SpecialName = field86,
+            SuspendBridge = field87,
+            ClrInterfaceSlotBridge = field88,
+            RequiresClrOverride = field89,
+            ClrOverrideRef = field90,
+            ClrInterfaceImpls = field91,
+            ClrBaseImpls = field92,
+            Extern = field93,
+            Pinvoke = field94,
+            BodyTerminates = field95,
+            IndependentAliasSlot = field96,
+            PhysicalSlotBridge = field97,
+            InlineBir = field98,
+            RetNothing = field99,
+            RetNullableFlags = field100,
+            RetSuspendFnType = field101,
+            EntryPointAttrs = field102,
+            DefinitionKey = field103,
         };
     }
 
@@ -11746,7 +11767,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirFunctionDeclaration(ref MessagePackWriter writer, BirFunctionDeclaration value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Override.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.SuspendRet.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.ExplicitClrName.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.ObjectOverride.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.CompanionMemberKind.IsPresent ? 1 : 0) + (value.CompanionSourceName.IsPresent ? 1 : 0) + (value.RetCtxFnType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.EntryPoint.IsPresent ? 1 : 0) + (value.InheritedEventGetter.IsPresent ? 1 : 0) + (value.FakeOverride.IsPresent ? 1 : 0) + (value.InheritedImplementation.IsPresent ? 1 : 0) + (value._syntheticTypeArgs.IsPresent ? 1 : 0) + (value.PayloadLift.IsPresent ? 1 : 0) + (value.VersionOverload.IsPresent ? 1 : 0) + (value.StdlibFactory.IsPresent ? 1 : 0) + (value.LexicalOwnerTypeParamCount.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.ExistentialSourceMember.IsPresent ? 1 : 0) + (value.UnsafeTargetDeclarationId.IsPresent ? 1 : 0) + (value.UnsafeSignatureTargetDeclarationId.IsPresent ? 1 : 0) + (value.NullableErasureOwnershipKnown.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.RoundtripMethodBounds.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripMemberOrigin.IsPresent ? 1 : 0) + (value.RoundtripMemberFlags.IsPresent ? 1 : 0) + (value.RoundtripReturnSlot.IsPresent ? 1 : 0) + (value.RoundtripSuspend.IsPresent ? 1 : 0) + (value.ExistentialInnerConstructorFactory.IsPresent ? 1 : 0) + (value.SemanticReifiedIndices.IsPresent ? 1 : 0) + (value.NullableWitnessIndices.IsPresent ? 1 : 0) + (value.SuspendResult.IsPresent ? 1 : 0) + (value.SuspendTaskResult.IsPresent ? 1 : 0) + (value.SuspendTaskOnlyBridge.IsPresent ? 1 : 0) + (value.SuspendSourceParams.IsPresent ? 1 : 0) + (value.SuspendSourceRet.IsPresent ? 1 : 0) + (value.DotktValueReturn.IsPresent ? 1 : 0) + (value._ownerConstraintOverrideBounds.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.RetKotlinType.IsPresent ? 1 : 0) + (value._preparedDelegateReturnArgument.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0) + (value.ExtensionWrapper.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.NullableGenericSuspendRet.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.DeclarationSemanticSignature.IsPresent ? 1 : 0) + (value.KotlinSourceMember.IsPresent ? 1 : 0) + (value.PendingOverrideOwner.IsPresent ? 1 : 0) + (value.PendingOverrideNativeKey.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.NullableRepresentationFrame.IsPresent ? 1 : 0) + (value.KotlinPropertyAccessorCarrier.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0) + (value.ReflectedWitnessIndices.IsPresent ? 1 : 0) + (value.LateinitQuery.IsPresent ? 1 : 0) + (value.RoundtripCompanionExtension.IsPresent ? 1 : 0) + (value.RetAttrs.IsPresent ? 1 : 0) + (value.ClrFinal.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.SuspendBridge.IsPresent ? 1 : 0) + (value.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (value.RequiresClrOverride.IsPresent ? 1 : 0) + (value.ClrOverrideRef.IsPresent ? 1 : 0) + (value.ClrInterfaceImpls.IsPresent ? 1 : 0) + (value.ClrBaseImpls.IsPresent ? 1 : 0) + (value.Extern.IsPresent ? 1 : 0) + (value.Pinvoke.IsPresent ? 1 : 0) + (value.BodyTerminates.IsPresent ? 1 : 0) + (value.IndependentAliasSlot.IsPresent ? 1 : 0) + (value.PhysicalSlotBridge.IsPresent ? 1 : 0) + (value.InlineBir.IsPresent ? 1 : 0) + (value.RetNothing.IsPresent ? 1 : 0) + (value.RetNullableFlags.IsPresent ? 1 : 0) + (value.RetSuspendFnType.IsPresent ? 1 : 0) + (value.EntryPointAttrs.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Name.IsPresent ? 1 : 0) + (value.SourceName.IsPresent ? 1 : 0) + (value.Static.IsPresent ? 1 : 0) + (value.Override.IsPresent ? 1 : 0) + (value.Virtual.IsPresent ? 1 : 0) + (value.Generated.IsPresent ? 1 : 0) + (value.Params.IsPresent ? 1 : 0) + (value.Ret.IsPresent ? 1 : 0) + (value.Body.IsPresent ? 1 : 0) + (value.TypeParams.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.Mods.IsPresent ? 1 : 0) + (value.SuspendRet.IsPresent ? 1 : 0) + (value.Overrides.IsPresent ? 1 : 0) + (value.ExplicitClrName.IsPresent ? 1 : 0) + (value.KotlinStatic.IsPresent ? 1 : 0) + (value.Abstract.IsPresent ? 1 : 0) + (value.ObjectOverride.IsPresent ? 1 : 0) + (value.Vis.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.CompanionMemberKind.IsPresent ? 1 : 0) + (value.CompanionSourceName.IsPresent ? 1 : 0) + (value.RetCtxFnType.IsPresent ? 1 : 0) + (value.Attrs.IsPresent ? 1 : 0) + (value.Pos.IsPresent ? 1 : 0) + (value.PropertyName.IsPresent ? 1 : 0) + (value.PropertyAccessor.IsPresent ? 1 : 0) + (value.PropertyAssociation.IsPresent ? 1 : 0) + (value.EntryPoint.IsPresent ? 1 : 0) + (value.InheritedEventGetter.IsPresent ? 1 : 0) + (value.FakeOverride.IsPresent ? 1 : 0) + (value.InheritedImplementation.IsPresent ? 1 : 0) + (value._syntheticTypeArgs.IsPresent ? 1 : 0) + (value.PayloadLift.IsPresent ? 1 : 0) + (value.VersionOverload.IsPresent ? 1 : 0) + (value.CollectionReceiverView.IsPresent ? 1 : 0) + (value.StdlibFactory.IsPresent ? 1 : 0) + (value.LexicalOwnerTypeParamCount.IsPresent ? 1 : 0) + (value.RetSuspendFnTypePre.IsPresent ? 1 : 0) + (value.LocalMethodDefinitionSlot.IsPresent ? 1 : 0) + (value.ExistentialSourceMember.IsPresent ? 1 : 0) + (value.UnsafeTargetDeclarationId.IsPresent ? 1 : 0) + (value.UnsafeSignatureTargetDeclarationId.IsPresent ? 1 : 0) + (value.NullableErasureOwnershipKnown.IsPresent ? 1 : 0) + (value.RoundtripMetadataPending.IsPresent ? 1 : 0) + (value.RoundtripDeclarationIdentity.IsPresent ? 1 : 0) + (value.RoundtripMethodBounds.IsPresent ? 1 : 0) + (value.RoundtripCallableVisibility.IsPresent ? 1 : 0) + (value.RoundtripMemberOrigin.IsPresent ? 1 : 0) + (value.RoundtripMemberFlags.IsPresent ? 1 : 0) + (value.RoundtripReturnSlot.IsPresent ? 1 : 0) + (value.RoundtripSuspend.IsPresent ? 1 : 0) + (value.ExistentialInnerConstructorFactory.IsPresent ? 1 : 0) + (value.SemanticReifiedIndices.IsPresent ? 1 : 0) + (value.NullableWitnessIndices.IsPresent ? 1 : 0) + (value.SuspendResult.IsPresent ? 1 : 0) + (value.SuspendTaskResult.IsPresent ? 1 : 0) + (value.SuspendTaskOnlyBridge.IsPresent ? 1 : 0) + (value.SuspendSourceParams.IsPresent ? 1 : 0) + (value.SuspendSourceRet.IsPresent ? 1 : 0) + (value.DotktValueReturn.IsPresent ? 1 : 0) + (value._ownerConstraintOverrideBounds.IsPresent ? 1 : 0) + (value._ownerConstraintDispatchBounds.IsPresent ? 1 : 0) + (value._physicalDeclarationSignature.IsPresent ? 1 : 0) + (value.RetKotlinType.IsPresent ? 1 : 0) + (value._preparedDelegateReturnArgument.IsPresent ? 1 : 0) + (value.Lateinit.IsPresent ? 1 : 0) + (value.ExtensionWrapper.IsPresent ? 1 : 0) + (value.NullableGenericRet.IsPresent ? 1 : 0) + (value.NullableGenericSuspendRet.IsPresent ? 1 : 0) + (value.DeclarationSourceName.IsPresent ? 1 : 0) + (value.DeclarationSignatureAllocation.IsPresent ? 1 : 0) + (value.DeclarationSemanticSignature.IsPresent ? 1 : 0) + (value.KotlinSourceMember.IsPresent ? 1 : 0) + (value.PendingOverrideOwner.IsPresent ? 1 : 0) + (value.PendingOverrideNativeKey.IsPresent ? 1 : 0) + (value.MethodTypeParameterBoundsPre.IsPresent ? 1 : 0) + (value.NullableRepresentationFrame.IsPresent ? 1 : 0) + (value.KotlinPropertyAccessorCarrier.IsPresent ? 1 : 0) + (value.SignatureOverrideDeclarations.IsPresent ? 1 : 0) + (value.ReflectedWitnessIndices.IsPresent ? 1 : 0) + (value.LateinitQuery.IsPresent ? 1 : 0) + (value.RoundtripCompanionExtension.IsPresent ? 1 : 0) + (value.RetAttrs.IsPresent ? 1 : 0) + (value.ClrFinal.IsPresent ? 1 : 0) + (value.SpecialName.IsPresent ? 1 : 0) + (value.SuspendBridge.IsPresent ? 1 : 0) + (value.ClrInterfaceSlotBridge.IsPresent ? 1 : 0) + (value.RequiresClrOverride.IsPresent ? 1 : 0) + (value.ClrOverrideRef.IsPresent ? 1 : 0) + (value.ClrInterfaceImpls.IsPresent ? 1 : 0) + (value.ClrBaseImpls.IsPresent ? 1 : 0) + (value.Extern.IsPresent ? 1 : 0) + (value.Pinvoke.IsPresent ? 1 : 0) + (value.BodyTerminates.IsPresent ? 1 : 0) + (value.IndependentAliasSlot.IsPresent ? 1 : 0) + (value.PhysicalSlotBridge.IsPresent ? 1 : 0) + (value.InlineBir.IsPresent ? 1 : 0) + (value.RetNothing.IsPresent ? 1 : 0) + (value.RetNullableFlags.IsPresent ? 1 : 0) + (value.RetSuspendFnType.IsPresent ? 1 : 0) + (value.EntryPointAttrs.IsPresent ? 1 : 0) + (value.DefinitionKey.IsPresent ? 1 : 0));
         if (value.Name.IsPresent)
         {
             writer.Write("name");
@@ -12099,6 +12120,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 writer.Write(value.VersionOverload.Value);
+            }
+        }
+        if (value.CollectionReceiverView.IsPresent)
+        {
+            writer.Write("collectionReceiverView");
+            if (value.CollectionReceiverView.IsNull) writer.WriteNil();
+            else
+            {
+                writer.Write(value.CollectionReceiverView.Value);
             }
         }
         if (value.StdlibFactory.IsPresent)
@@ -20817,13 +20847,14 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<TypeNode> field7 = default;
         OptionalField<string> field8 = default;
         OptionalField<TypeNode> field9 = default;
-        OptionalField<string> field10 = default;
-        OptionalField<IBirExpression?[]> field11 = default;
+        OptionalField<TypeNode> field10 = default;
+        OptionalField<string> field11 = default;
+        OptionalField<IBirExpression?[]> field12 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
             {
-                case "k": Seen(ref seen, 1UL << 12); if (IrMessagePack.ReadString(ref reader) != "callInline") throw new FormatException(); break;
+                case "k": Seen(ref seen, 1UL << 13); if (IrMessagePack.ReadString(ref reader) != "callInline") throw new FormatException(); break;
                 case "callee":
                     Seen(ref seen, 1UL << 0);
                     field0 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
@@ -20860,17 +20891,21 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 8);
                     field8 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "companionReceiver":
+                case "collectionReceiverView":
                     Seen(ref seen, 1UL << 9);
-                    field9 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
+                    field9 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    break;
+                case "companionReceiver":
+                    Seen(ref seen, 1UL << 10);
+                    field10 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TLayout.ReadType(ref reader));
                     break;
                 case "declarationId":
-                    Seen(ref seen, 1UL << 10);
-                    field10 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
+                    Seen(ref seen, 1UL << 11);
+                    field11 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
                 case "preparedDefaults":
-                    Seen(ref seen, 1UL << 11);
-                    field11 = reader.TryReadNil() ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray<IBirExpression?>(ref reader, (ref MessagePackReader reader) => reader.TryReadNil() ? null : ReadBirExpression(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 12);
+                    field12 = reader.TryReadNil() ? OptionalField<IBirExpression?[]>.Null : OptionalField<IBirExpression?[]>.Of(ReadArray<IBirExpression?>(ref reader, (ref MessagePackReader reader) => reader.TryReadNil() ? null : ReadBirExpression(ref reader, bindings)));
                     break;
                 default: throw new FormatException();
             }
@@ -20887,9 +20922,10 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             Args = field6,
             RetType = field7,
             SemanticOwner = field8,
-            CompanionReceiver = field9,
-            DeclarationId = field10,
-            PreparedDefaults = field11,
+            CollectionReceiverView = field9,
+            CompanionReceiver = field10,
+            DeclarationId = field11,
+            PreparedDefaults = field12,
         };
     }
 
@@ -20897,7 +20933,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirCallInline(ref MessagePackWriter writer, BirCallInline value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(1 + (value.Callee.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.Pc.IsPresent ? 1 : 0) + (value.Ga.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Recvs.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.RetType.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.PreparedDefaults.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(1 + (value.Callee.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.Pc.IsPresent ? 1 : 0) + (value.Ga.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.Recvs.IsPresent ? 1 : 0) + (value.Args.IsPresent ? 1 : 0) + (value.RetType.IsPresent ? 1 : 0) + (value.SemanticOwner.IsPresent ? 1 : 0) + (value.CollectionReceiverView.IsPresent ? 1 : 0) + (value.CompanionReceiver.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.PreparedDefaults.IsPresent ? 1 : 0));
         writer.Write("k");
         writer.Write("callInline");
         if (value.Callee.IsPresent)
@@ -20993,6 +21029,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 IrMessagePack.WriteString(ref writer, value.SemanticOwner.Value);
+            }
+        }
+        if (value.CollectionReceiverView.IsPresent)
+        {
+            writer.Write("collectionReceiverView");
+            if (value.CollectionReceiverView.IsNull) writer.WriteNil();
+            else
+            {
+                CirMessagePack.WriteType(ref writer, value.CollectionReceiverView.Value, depth + 1);
             }
         }
         if (value.CompanionReceiver.IsPresent)

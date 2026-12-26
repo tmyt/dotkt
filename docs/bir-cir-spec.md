@@ -487,6 +487,14 @@ Notes:
   `owner`; only explicit `owner:null` may carry a top-level `calleeOwner`.
   A projected member and an Any-slot marker describe the selected declaration;
   neither selects one. Argument vectors and result stamps stay on the call.
+  A trusted stdlib top-level extension function or accessor declared on the
+  built-in `Collection<*>` has `collectionReceiverView:true` on its BIR
+  declaration. Each selected static call, inline call, and reference wrapper
+  supplies its caller-frame `collectionReceiverView` type: the receiver's
+  Kotlin `Collection<E>` application before conversion to the declared star
+  receiver, or `Collection<*>` when the element view is unknown. The view is a
+  source operation fact, not an extra Kotlin parameter, receiver conversion,
+  or declaration selector. bir2cir consumes it for physical lowering.
   In an embedded body only, bir2cir may publish a `bound` target containing
   the exact external `memberRef` of a generated call instead of a source
   choice. A live local definition or slot is not a portable target.

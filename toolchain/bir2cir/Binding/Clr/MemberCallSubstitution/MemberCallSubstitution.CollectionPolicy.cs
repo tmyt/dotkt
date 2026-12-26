@@ -173,6 +173,8 @@ static partial class MemberCallSubstitution
         return Bound(receiver);
     }
 
+    internal const string ReadOnlyCollectionView = "System.Collections.Generic.IReadOnlyCollection`1";
+
     internal static TypeNode CollectionPreferenceType(TypeNode.Fqn owner, ReferenceMetadataIndex refs, string nativeOwner,
         CollectionOperationPhase phase)
     {
@@ -255,7 +257,7 @@ static partial class MemberCallSubstitution
         });
         if (helper == null || !hasReceiver) return null;
         var native = family switch {
-            0 => "System.Collections.Generic.IReadOnlyCollection`1", 1 => "System.Collections.Generic.IReadOnlySet`1",
+            0 => ReadOnlyCollectionView, 1 => "System.Collections.Generic.IReadOnlySet`1",
             3 => "System.Collections.Generic.IReadOnlyList`1", 4 => "System.Collections.Generic.ISet`1",
             5 => "System.Collections.Generic.ICollection`1", 6 => "System.Collections.Generic.IList`1",
             _ => "System.Collections.Generic.IEnumerable`1",

@@ -976,6 +976,7 @@ data class BirCallStatic(
     val argTypes: List<TypeNode>? = null,
     val ret: TypeNode? = null,
     val suspendCall: Boolean? = null,
+    val collectionReceiverView: TypeNode? = null,
     val companionReceiver: TypeNode? = null,
     val sty: TypeNode? = null,
     val memberVisibility: String? = null,
@@ -1058,6 +1059,10 @@ data class BirCallStatic(
         suspendCall?.let { value ->
             output.append(",\"suspendCall\":")
             output.append(value)
+        }
+        collectionReceiverView?.let { value ->
+            output.append(",\"collectionReceiverView\":")
+            value.writeJson(output, localOrdinals)
         }
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")
@@ -2354,6 +2359,7 @@ data class BirFunctionDeclaration(
     val syntheticTypeArgs: List<TypeNode>? = null,
     val payloadLift: Boolean? = null,
     val versionOverload: Boolean? = null,
+    val collectionReceiverView: Boolean? = null,
     val stdlibFactory: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
@@ -2526,6 +2532,10 @@ data class BirFunctionDeclaration(
         }
         versionOverload?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"versionOverload\":")
+            output.append(value)
+        }
+        collectionReceiverView?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"collectionReceiverView\":")
             output.append(value)
         }
         stdlibFactory?.let { value ->
@@ -4349,6 +4359,7 @@ data class BirCallInline(
     val retType: TypeNode,
     val declarationId: String,
     val semanticOwner: String? = null,
+    val collectionReceiverView: TypeNode? = null,
     val companionReceiver: TypeNode? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
@@ -4389,6 +4400,10 @@ data class BirCallInline(
         semanticOwner?.let { value ->
             output.append(",\"semanticOwner\":")
             TypeNodeJson.writeString(value, output)
+        }
+        collectionReceiverView?.let { value ->
+            output.append(",\"collectionReceiverView\":")
+            value.writeJson(output, localOrdinals)
         }
         companionReceiver?.let { value ->
             output.append(",\"companionReceiver\":")

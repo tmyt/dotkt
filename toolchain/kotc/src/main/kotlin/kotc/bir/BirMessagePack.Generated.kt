@@ -850,7 +850,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallStatic(value: BirCallStatic, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.companionCall == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.collectionReceiverView == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1))
         packer.packString("k")
         packer.packString("callStatic")
         packer.packString("target")
@@ -910,6 +910,10 @@ internal object BirMessagePack {
         value.suspendCall?.let { child ->
             packer.packString("suspendCall")
             packer.packBoolean(child)
+        }
+        value.collectionReceiverView?.let { child ->
+            packer.packString("collectionReceiverView")
+            writeType(child, packer, bindings, depth + 1)
         }
         value.companionReceiver?.let { child ->
             packer.packString("companionReceiver")
@@ -1823,7 +1827,7 @@ internal object BirMessagePack {
 
     private fun writeBirFunctionDeclaration(value: BirFunctionDeclaration, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.name == null) 0 else 1) + (if (value.sourceName == null) 0 else 1) + (if (value.isStatic == null) 0 else 1) + (if (value.isOverride == null) 0 else 1) + (if (value.isVirtual == null) 0 else 1) + (if (value.generated == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.suspendRet == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.explicitClrName == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.objectOverride == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.retCtxFnType == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.propertyName == null) 0 else 1) + (if (value.propertyAccessor == null) 0 else 1) + (if (value.propertyAssociation == null) 0 else 1) + (if (value.entryPoint == null) 0 else 1) + (if (value.inheritedEventGetter == null) 0 else 1) + (if (value.fakeOverride == null) 0 else 1) + (if (value.inheritedImplementation == null) 0 else 1) + (if (value.syntheticTypeArgs == null) 0 else 1) + (if (value.payloadLift == null) 0 else 1) + (if (value.versionOverload == null) 0 else 1) + (if (value.stdlibFactory == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.name == null) 0 else 1) + (if (value.sourceName == null) 0 else 1) + (if (value.isStatic == null) 0 else 1) + (if (value.isOverride == null) 0 else 1) + (if (value.isVirtual == null) 0 else 1) + (if (value.generated == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.suspendRet == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.explicitClrName == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.objectOverride == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.retCtxFnType == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.propertyName == null) 0 else 1) + (if (value.propertyAccessor == null) 0 else 1) + (if (value.propertyAssociation == null) 0 else 1) + (if (value.entryPoint == null) 0 else 1) + (if (value.inheritedEventGetter == null) 0 else 1) + (if (value.fakeOverride == null) 0 else 1) + (if (value.inheritedImplementation == null) 0 else 1) + (if (value.syntheticTypeArgs == null) 0 else 1) + (if (value.payloadLift == null) 0 else 1) + (if (value.versionOverload == null) 0 else 1) + (if (value.collectionReceiverView == null) 0 else 1) + (if (value.stdlibFactory == null) 0 else 1))
         value.name?.let { child ->
             packer.packString("name")
             MessagePackText.write(packer, child)
@@ -1984,6 +1988,10 @@ internal object BirMessagePack {
         }
         value.versionOverload?.let { child ->
             packer.packString("versionOverload")
+            packer.packBoolean(child)
+        }
+        value.collectionReceiverView?.let { child ->
+            packer.packString("collectionReceiverView")
             packer.packBoolean(child)
         }
         value.stdlibFactory?.let { child ->
@@ -3320,7 +3328,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallInline(value: BirCallInline, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(10 + (if (value.semanticOwner == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1))
+        packer.packMapHeader(10 + (if (value.semanticOwner == null) 0 else 1) + (if (value.collectionReceiverView == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1))
         packer.packString("k")
         packer.packString("callInline")
         packer.packString("callee")
@@ -3356,6 +3364,10 @@ internal object BirMessagePack {
         value.semanticOwner?.let { child ->
             packer.packString("semanticOwner")
             MessagePackText.write(packer, child)
+        }
+        value.collectionReceiverView?.let { child ->
+            packer.packString("collectionReceiverView")
+            writeType(child, packer, bindings, depth + 1)
         }
         value.companionReceiver?.let { child ->
             packer.packString("companionReceiver")

@@ -14,6 +14,7 @@ import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.declarations.IrPackageFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
@@ -61,6 +62,7 @@ import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.ir.types.IrSimpleType
+import org.jetbrains.kotlin.ir.types.IrStarProjection
 import org.jetbrains.kotlin.ir.types.typeConstructorParameters
 import org.jetbrains.kotlin.ir.types.IrTypeProjection
 import org.jetbrains.kotlin.ir.types.impl.IrCapturedType
@@ -751,6 +753,30 @@ internal fun BirEmitter.extensionReceiver(call: org.jetbrains.kotlin.ir.expressi
 	return if (idx in 0 until call.arguments.size) call.arguments[idx] else null
 }
 
+/** The trusted stdlib declaration defines whether an extension takes this operation view. */
+internal fun BirEmitter.collectionReceiverDeclaration(declaration: IrSimpleFunction): IrSimpleType? {
+	val collection = irBuiltIns?.collectionClass ?: return null
+	if (declaration.parent !is IrPackageFragment) return null
+	val receiver = extensionReceiverParam(declaration)?.type as? IrSimpleType ?: return null
+	return receiver.takeIf {
+		it.classifier == collection && !it.isMarkedNullable() &&
+			it.arguments.singleOrNull() is IrStarProjection && isStdlibCallable(declaration)
+	}
+}
+
+/** Preserve the caller's application, not the selected declaration's widened parameter type. */
+internal fun BirEmitter.collectionReceiverView(declaration: IrSimpleFunction, receiverType: IrType?): TypeNode? {
+	val star = collectionReceiverDeclaration(declaration) ?: return null
+	val collection = star.classifier.owner as IrClass
+	val view = when {
+		receiverType == null -> null
+		receiverType.classifierOrNull == star.classifier -> receiverType
+		else -> correspondingSupertypeInstantiation(receiverType, collection,
+			allowCapturedArguments = true, skipAmbiguous = true)
+	}
+	return birType(view?.makeNotNull() ?: star)
+}
+
 /** Same index-by-parameter-kind approach as [dispatchReceiver]/[extensionReceiver], for an `IrPropertyReference`
  *  (which has no callee `IrFunction` of its own — the getter's parameter SHAPE is used to index its `arguments`).
  *  `IrMemberAccessExpression.dispatchReceiver`/`.extensionReceiver` (the convenience getters) are ERROR-level
@@ -829,6 +855,7 @@ internal fun BirEmitter.staticCall(
 	shapeTypes: List<TypeNode>? = null, argTypes: List<TypeNode>? = null, ret: TypeNode? = null,
 	companionReceiver: TypeNode? = null, companionCall: Boolean? = null,
 	suspension: SourceCallSuspension = sourceCallSuspension(declaration),
+	collectionReceiverView: TypeNode? = null,
 ): BirCallStatic {
 	val id = declarationIdForPhysicalAllocation(declaration)
 	val key = nativeDeclarationKey(declaration, "methodKey")
@@ -846,7 +873,8 @@ internal fun BirEmitter.staticCall(
 	}
 	return BirCallStatic(target, method, args, prop = prop,
 		sig = sig, typeArgs = typeArgs, shapeTypes = shapeTypes, argTypes = argTypes, ret = ret,
-		companionReceiver = companionReceiver, companionCall = companionCall, suspendCall = suspension.suspendCall)
+		companionReceiver = companionReceiver, companionCall = companionCall, suspendCall = suspension.suspendCall,
+		collectionReceiverView = collectionReceiverView)
 }
 
 /** Construct a target from the selected declaration, never from a rendered call's spelling or signature. */
@@ -905,7 +933,15 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	val selectedTarget = use.declaration
 	val declaration = callableDeclaration(selectedTarget)
 	val node = when (val rendering = renderCall(call, use, declaration)) {
-		is CallRendering.Replacement -> return rendering.node
+		is CallRendering.Replacement -> {
+			val replacement = rendering.node
+			val view = collectionReceiverView(declaration, extensionReceiver(call)?.type) ?: return replacement
+			return when (replacement) {
+				is BirCallStatic -> replacement.copy(collectionReceiverView = view)
+				is BirCallInline -> replacement.copy(collectionReceiverView = view)
+				else -> replacement
+			}
+		}
 		is CallRendering.Instance -> rendering
 	}
 	val function = selectedFunctionApplication(call.symbol.owner, selectedTarget, dispatchReceiver(call)?.type)

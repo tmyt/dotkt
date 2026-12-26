@@ -7,6 +7,51 @@ using DotKt.Cir;
 
 static partial class CollectionHelperBinding
 {
+    static TypeNode ReceiverPreferenceType => new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
+
+    // Install the physical slot before signature capture and indexing. The Kotlin
+    // declaration and its identity still have the upstream star receiver.
+    internal static void PrepareReceiverViews(BirFileDeclaration file)
+    {
+        foreach (var method in file.Methods.OrEmpty())
+            if (method.CollectionReceiverView.OrDefault())
+                method.Params = method.Params.Value.Append(new BirParameter {
+                    Name = "$collectionView", Type = ReceiverPreferenceType,
+                }).ToArray();
+    }
+
+    static IBirExpression Preference(TypeNode.Fqn view, ReferenceMetadataIndex references, string native,
+        MemberCallSubstitution.CollectionOperationPhase phase)
+        => MemberCallSubstitution.CollectionPreferenceType(view, references, native, phase) is { } type
+            ? new BirClassReference { Type = type } : UnknownPreference();
+
+    static void SupplyReceiverView(BirGraphValue node, CollectionSourceContext context, ReferenceMetadataIndex references)
+    {
+        IBirExpression Argument(IBirExpression receiver, TypeNode.Fqn view)
+            => context.ReceiverPreference(receiver) ?? Preference(view, references, MemberCallSubstitution.ReadOnlyCollectionView,
+                MemberCallSubstitution.CollectionOperationPhase.Source);
+        static OptionalField<TypeNode[]> Extend(OptionalField<TypeNode[]> types) =>
+            types.HasValue ? types.Value.Append(ReceiverPreferenceType).ToArray() : default(OptionalField<TypeNode[]>);
+
+        switch (node)
+        {
+            case BirCallStatic call when call.CollectionReceiverView.OrDefault() is TypeNode.Fqn view:
+                call.Args = call.Args.Value.Append(Argument(call.Args.Value[0], view)).ToArray();
+                call.Sig = Extend(call.Sig);
+                call.ShapeTypes = Extend(call.ShapeTypes);
+                call.ArgTypes = Extend(call.ArgTypes);
+                call.CollectionReceiverView = default;
+                break;
+            case BirCallInline inline when inline.CollectionReceiverView.OrDefault() is TypeNode.Fqn view:
+                inline.Args = inline.Args.OrEmpty().Append(Argument(inline.Recvs.Value.Extension.Value, view)).ToArray();
+                inline.Pc = inline.Pc.Value + 1;
+                if (inline.PreparedDefaults.HasValue)
+                    inline.PreparedDefaults = inline.PreparedDefaults.Value.Append(null).ToArray();
+                inline.CollectionReceiverView = default;
+                break;
+        }
+    }
+
     internal static void Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, string> aliases, SourceCollectionInputs captured,
         IReadOnlySet<string> localDeclarationIds = null,
@@ -22,6 +67,7 @@ static partial class CollectionHelperBinding
         {
             if (node == null || node is IBirExecutablePayload or BirAttribute or BirOverride) return node;
             context.VisitChildren(node, (slot, scope) => slot.Replace(Walk(slot.Value, scope)), writes, references);
+            SupplyReceiverView(node, context, references);
             if (node is not BirCallInstance operation || operation.ClrOwnerResolved.OrDefault()
                 || operation.OwnerType.OrDefault() is not TypeNode.Fqn owner || !operation.Args.HasValue) return node;
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
@@ -110,7 +156,7 @@ static partial class CollectionHelperBinding
                     ?? MemberCallSubstitution.SelectCollectionDefault(member, operation.Prop.OrDefault(), arguments.Length,
                         operation.Recv.HasValue, owner, element, projected, preferred);
                 if (plan == null) return operation;
-                request = DescribeCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source);
+                request = DescribeCollectionOperation(plan, operation, references, MemberCallSubstitution.CollectionOperationPhase.Source, context);
             }
             var call = captured.Helpers.Create(request, out var declared);
             // This binding preserves the source result; representation demand
@@ -156,16 +202,15 @@ static partial class CollectionHelperBinding
     }
 
     internal static SourceHelperCall DescribeCollectionOperation(MemberCallSubstitution.CollectionOperationPlan plan, BirCallInstance operation,
-        ReferenceMetadataIndex references, MemberCallSubstitution.CollectionOperationPhase phase)
+        ReferenceMetadataIndex references, MemberCallSubstitution.CollectionOperationPhase phase, CollectionSourceContext context = null)
     {
         IBirExpression Operand(IBirExpression expression) => phase == MemberCallSubstitution.CollectionOperationPhase.Source
             ? expression : (IBirExpression)((BirGraphValue)expression).DeepClone();
         var operands = new List<IBirExpression>();
         if (operation.Recv.HasValue) operands.Add(Operand(operation.Recv.Value));
         if (plan.NativePreference != null)
-            operands.Add(MemberCallSubstitution.CollectionPreferenceType(plan.PreferenceView, references, plan.NativePreference,
-                phase) is { } preference
-                ? new BirClassReference { Type = preference } : UnknownPreference());
+            operands.Add((plan.Family == 0 ? context?.ReceiverPreference(operation.Recv.OrDefault()) : null)
+                ?? Preference(plan.PreferenceView, references, plan.NativePreference, phase));
         if (plan.Family is int family)
             operands.Add(new BirConstant { Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(family) });
         operands.AddRange(operation.Args.OrEmpty().Select(Operand));

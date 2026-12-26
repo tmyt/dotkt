@@ -2003,6 +2003,7 @@ internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: 
 	val parameters = typeParameterDeclarations(acc.typeParameters, includeAnnotations = true).takeIf { it.isNotEmpty() }
 	val companionReceiver = companionReceiverType(acc)
 	BirFunctionDeclaration(name = propName, declarationId = identity, explicitClrName = explicitName,
+		collectionReceiverView = true.takeIf { collectionReceiverDeclaration(acc) != null },
 		propertyName = property.name.asString(), propertyAccessor = kind, propertyAssociation = association,
 		isStatic = true, isOverride = false, isVirtual = false, isAbstract = false, objectOverride = false,
 		vis = visOf(acc), typeParams = parameters, companionReceiver = companionReceiver,
@@ -2813,6 +2814,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	val suspendRet = if (fn.isSuspend) birType(fn.returnType) else null
 	val companionReceiver = companionReceiverType(fn)
 	BirFunctionDeclaration(name = emitName, declarationId = identity, explicitClrName = explicitName,
+		collectionReceiverView = true.takeIf { collectionReceiverDeclaration(fn) != null },
 		versionOverload = true.takeIf { fn.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
 		isStatic = static, kotlinStatic = kotlinStatic, isOverride = isOvr, isVirtual = isVirtual, isAbstract = isAbstract,
 		objectOverride = isAnySlot, vis = vis, typeParams = parameters, mods = mods, suspendRet = suspendRet,

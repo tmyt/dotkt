@@ -506,6 +506,7 @@ sealed class Pipeline
                 // Transfer this root to capture instead of retaining every
                 // original graph alongside its replacement and the DOM output.
                 inputsWithSources[index] = (input.Path, null, input.Suspend);
+                CollectionHelperBinding.PrepareReceiverViews(input.Source);
                 yield return input.Source;
             }
         }

@@ -16,6 +16,11 @@ static partial class CollectionHelperBinding
         internal Dictionary<string, List<TypeNode>> Constraints { get; init; } = new(StringComparer.Ordinal);
         internal NullableRepresentationFrame OwnerFrame;
         internal NullableRepresentationFrame MethodFrame;
+        (BirLocalBinding Receiver, BirLocalBinding Preference)? receiverView;
+
+        internal BirLocal ReceiverPreference(IBirExpression receiver) =>
+            receiverView is { } view && receiver is BirLocal local && local.Binding.OrDefault() == view.Receiver
+                ? new BirLocal { Binding = view.Preference, Sty = ReceiverPreferenceType } : null;
         readonly Func<string, SourceModuleIndex.Declaration?> selectedDeclaration;
         internal CollectionSourceContext(Func<string, SourceModuleIndex.Declaration?> selectedDeclaration = null)
             => this.selectedDeclaration = selectedDeclaration;
@@ -82,7 +87,14 @@ static partial class CollectionHelperBinding
                 result.MethodFrame = null;
             }
             else if (node is BirFunctionDeclaration { Params.HasValue: true } method)
+            {
                 result.MethodFrame = method.NullableRepresentationFrame.OrDefault();
+                if (method.CollectionReceiverView.OrDefault())
+                {
+                    result.receiverView = (method.Params.Value[0].Binding.Value, method.Params.Value[^1].Binding.Value);
+                    method.CollectionReceiverView = default;
+                }
+            }
             else if (node is BirConstructor { Params.HasValue: true } or BirClosureDefinition { Params.HasValue: true })
                 result.MethodFrame = null;
             var typeScope = node switch {
