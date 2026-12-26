@@ -5,6 +5,31 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.43 (2026-12-26)
+
+This stable release includes RC1 below with no further compiler changes.
+It uses Kotlin 2.5.0. Rebuild Kotlin libraries and their consumers together
+from clean sources because local declaration identities in compiler artifacts
+have changed (#2752, #2834).
+
+**Breaking changes:** Put `@ClrName` or `@JvmName` on the original declaration.
+Remove these annotations from overriding functions and from both accessors
+of overriding properties, even the new setter when a `var` overrides a `val`
+(#2746, #2778).
+The CLR storage type of Kotlin's arity-independent `Function<R>` is now
+`object` (#2731). Direct compiler API hosts must use the matching `DotKt.Ir.dll`
+model (#2607, #2608). Migrate custom MSBuild hooks from the removed
+`DotKtBir2Cir` target and backend response-file properties as described below (#2609).
+
+**Behavior changes:** Catch `ArgumentOutOfRangeException` directly for explicit
+CLR calls. Kotlin's `catch (IndexOutOfBoundsException)` no longer matches it
+(#2710). List iterators now throw `ConcurrentModificationException` when they
+detect an external size change (#2714).
+
+Both templates can now restore a private Temurin 21 JRE with
+`--use-bundled-jre`. This is opt-in; installed Java still works, and an
+explicit `DotKtJavaHome` takes precedence (#2800).
+
 ## 0.9.43-rc1 (2026-12-26)
 
 This release candidate uses Kotlin 2.5.0. Rebuild Kotlin libraries and

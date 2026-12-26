@@ -51,7 +51,7 @@ In a new directory, save the Kotlin example as `Program.kt` and create
 `Hello.csproj` next to it:
 
 ```xml
-<Project Sdk="DotKt.Sdk/0.9.42">
+<Project Sdk="DotKt.Sdk/0.9.43">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>

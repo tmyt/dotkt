@@ -21,14 +21,14 @@ Next steps after this page:
   DotKt Kotlin compiler front-end (`kotc`) runs on the JVM, so a Java runtime is required to *build*
   a DotKt project. (Nothing Java is needed to *run* the emitted assembly — it is plain .NET IL.)
   By default the launcher uses `JAVA_HOME`, or `java` on `PATH` if no home is set.
+  You can also [use the bundled JRE](#build-without-installing-java-dotkt-0943-and-later).
   To select an installed runtime for just the compiler, set the MSBuild property `DotKtJavaHome`
   to its home directory (for example, `dotnet build -p:DotKtJavaHome="/opt/java 21"`).
 
 ### Build without installing Java (DotKt 0.9.43 and later)
 
 Use the [feed configuration below](#2-install) and install DotKt.Templates
-0.9.43 or later. The older stable examples below require an installed Java
-runtime. With the newer templates, run
+0.9.43 or later. Then run
 `dotnet new dotkt-cli --use-bundled-jre -o hello` or
 `dotnet new dotkt-mpp --use-bundled-jre -o hello`.
 The switch adds this setting to the project. You can also add it to an existing
@@ -121,7 +121,7 @@ From that workspace, install the templates. **Pin the version** to select a know
 across feed updates:
 
 ```bash
-dotnet new install DotKt.Templates@0.9.42 --nuget-source https://dotkt.utatane.dev/nuget/index.json
+dotnet new install DotKt.Templates@0.9.43 --nuget-source https://dotkt.utatane.dev/nuget/index.json
 ```
 
 The template install's source argument does not configure package restore for generated projects;
@@ -140,7 +140,7 @@ The template generates two files: `hello.csproj` and `Program.kt`. The project u
 `DotKt.Sdk`, so the `.csproj` extension does not make it a C# compilation. The project file:
 
 ```xml
-<Project Sdk="DotKt.Sdk/0.9.42">
+<Project Sdk="DotKt.Sdk/0.9.43">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
