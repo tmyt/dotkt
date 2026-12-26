@@ -172,6 +172,12 @@ def is_nominal_owner(owner):
     return (isinstance(owner, dict) and owner.get("t") == "fqn"
             and isinstance(owner.get("name"), str))
 
+def collection_view_argument(view):
+    if not is_nominal_owner(view) or view["name"] != "kotlin.collections.Collection":
+        return None
+    arguments = view.get("args")
+    return arguments[0] if isinstance(arguments, list) and len(arguments) == 1 and isinstance(arguments[0], dict) else None
+
 
 # #370: the CIR node kinds that EXIST only because a member of another assembly was resolved. bir2cir mints
 # them nowhere else (its own ResolvedOnlyKinds), and ilemit already refuses one that arrives without a
@@ -1600,6 +1606,20 @@ class V:
                     elif (val["kind"] not in ("native", "local") or not isinstance(val.get("selection"), str)
                           or not val["selection"]):
                         self.err(f, p, "an inherited event getter requires a nonempty selected event key")
+                    continue
+                if key == "collectionReceiverView":
+                    if (f.endswith(".bir.json") and o.get("k") in ("callStatic", "callInline")
+                            and collection_view_argument(val) is not None):
+                        self.walk(f, val, p)
+                    elif f.endswith(".bir.json") and role == "declaration" and o.get("static") is True and val is True:
+                        parameters = o.get("params")
+                        receiver = parameters[0] if isinstance(parameters, list) and parameters else None
+                        if (not isinstance(receiver, dict) or not isinstance(receiver.get("mods"), dict)
+                                or receiver["mods"].get("extensionReceiver") is not True
+                                or collection_view_argument(receiver.get("type")) != {"t": "star"}):
+                            self.err(f, p, "collectionReceiverView declaration requires a Collection<*> extension receiver")
+                    else:
+                        self.err(f, p, "collectionReceiverView belongs to a BIR declaration or a selected static/inline call")
                     continue
                 child_role = "signature" if role == "signature" and "t" in o else None
                 if (o.get("k") == "expressionQuote" and key == "tree") or (

@@ -1436,6 +1436,10 @@ private fun BirEmitter.extensionReferenceCall(
 	callArgs: List<BirExpression>,
 	suspension: SourceCallSuspension = sourceCallSuspension(target),
 ): BirCallStatic {
+	val extensionIndex = fn.parameters.indexOfFirst { it.kind == IrParameterKind.ExtensionReceiver }
+	val receiverType = node.arguments.getOrNull(extensionIndex)?.type
+		?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+	val collectionView = collectionReceiverView(target, receiverType)
 	val refTps = fn.typeParameters
 	val refTaArgs = refTps.indices.map { node.typeArguments.getOrNull(it) }
 	val hasRefTa = refTps.isNotEmpty() && refTaArgs.all { it != null }
@@ -1447,10 +1451,10 @@ private fun BirEmitter.extensionReferenceCall(
 			.map { birType(it.type) }
 		return staticCall(target, ownerType = externalFileClass, method = fn.name.asString(), typeArgs = refTa,
 			shapeTypes = declShapeTypes.takeIf { hasRefTa }, argTypes = declShapeTypes.takeUnless { hasRefTa },
-			ret = ret.takeUnless { hasRefTa }, args = callArgs, suspension = suspension)
+			ret = ret.takeUnless { hasRefTa }, args = callArgs, suspension = suspension, collectionReceiverView = collectionView)
 	}
 	return staticCall(target, owner = BirField.Null, method = fn.name.asString(), sig = overloadSignature(fn),
-		typeArgs = refTa, ret = ret.takeIf { hasRefTa }, args = callArgs, suspension = suspension)
+		typeArgs = refTa, ret = ret.takeIf { hasRefTa }, args = callArgs, suspension = suspension, collectionReceiverView = collectionView)
 }
 
 /**
@@ -1732,6 +1736,9 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		// getter's is [recv]. Using the getter's sig for `prop:set` would key a same-name `var`-ext-property overload
 		// to the wrong slot.
 		val sigFn = if (isSetter) setterFn!! else getterFn
+		val receiverType = extBoundRecv?.type
+			?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+		val collectionView = collectionReceiverView(callableDeclaration(sigFn), receiverType)
 		// A generic extension property reference carries the property accessor's OWN resolved type arguments on the
 		// reference node (`List<Int>::lastIndex` -> T=Int). Thread them onto the forwarded accessor call exactly as the
 		// direct value-read path does, so bir2cir/ilemit close the generic method rather than seeing an open `!!T`.
@@ -1746,13 +1753,13 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 				.map { birType(it.type) }
 			return if (hasRefTa)
 				staticCall(sigFn, ownerType = externalExtPropFileClass, method = name, prop = kind, typeArgs = refTa,
-					shapeTypes = declShapeTypes, args = args)
+					shapeTypes = declShapeTypes, args = args, collectionReceiverView = collectionView)
 			else
 				staticCall(sigFn, ownerType = externalExtPropFileClass, method = name, prop = kind, argTypes = declShapeTypes,
-					ret = retT, args = args)
+					ret = retT, args = args, collectionReceiverView = collectionView)
 		}
 		return staticCall(sigFn, owner = BirField.Null, method = name, prop = kind, sig = overloadSignature(sigFn),
-			typeArgs = refTa, ret = retT.takeIf { hasRefTa }, args = args)
+			typeArgs = refTa, ret = retT.takeIf { hasRefTa }, args = args, collectionReceiverView = collectionView)
 	}
 	fun accessorCall(isSetter: Boolean, receiver: BirLocalSlot?, extraArg: BirExpression?): BirCallInstance {
 		val fn = if (isSetter) setterFn!! else getterFn

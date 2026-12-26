@@ -561,6 +561,7 @@
         "ret": {"x-dotkt-representation-role": "Return", "$ref": "#/$defs/type"},
         "args": {"type": "array", "items": {"$ref": "#/$defs/birExpressionNode"}},
         "suspendCall": {"type": "boolean"},
+        "collectionReceiverView": {"$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical", "description": "Selected Kotlin Collection application before widening to the declaration's star receiver."},
         "companionReceiver": {"type": "string", "x-dotkt-kotlin-json-type": true, "$comment": "Frozen source TypeNode. Typed in kotc; the current JSON wire spells the semantic association as an encoded type string."},
         "sty": {"x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type"},
         "memberVisibility": {"type": "string"},
@@ -939,6 +940,7 @@
         "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" },
         "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." },
         "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." },
+        "collectionReceiverView": { "const": true, "description": "Standard library top-level extension with a Kotlin Collection<*> receiver whose operation view is supplied by the caller." },
         "stdlibFactory": { "type": "string", "enum": ["arrayOf"], "description": "Standard factory selected by Kotlin symbol during stdlib compilation only." }
       },
       "required": ["params", "ret", "body"], "additionalProperties": false
@@ -1371,6 +1373,7 @@
         "pc": { "type": "integer" }, "ga": { "type": "integer" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "recvs": { "$ref": "#/$defs/birInlineReceivers" }, "args": { "type": "array", "items": { "oneOf": [{ "$ref": "#/$defs/birExpressionNode" }, { "type": "null" }] } },
         "retType": { "x-dotkt-representation-role": "Declaration", "$ref": "#/$defs/type" }, "semanticOwner": { "type": "string" },
+        "collectionReceiverView": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical", "description": "Selected Kotlin Collection application before widening to the declaration's star receiver." },
         "companionReceiver": { "type": "string", "x-dotkt-kotlin-json-type": true }, "declarationId": { "type": "string" }
       },
       "required": ["k", "callee", "owner", "pc", "ga", "typeArgs", "recvs", "args", "retType", "declarationId"], "additionalProperties": false

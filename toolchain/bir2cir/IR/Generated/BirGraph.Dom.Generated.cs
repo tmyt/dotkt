@@ -1186,6 +1186,7 @@ internal static class BirGraphDom
                 case "ret": break;
                 case "args": break;
                 case "suspendCall": break;
+                case "collectionReceiverView": break;
                 case "companionReceiver": break;
                 case "sty": break;
                 case "memberVisibility": break;
@@ -1235,6 +1236,7 @@ internal static class BirGraphDom
             Ret = Field<TypeNode>(fields, "ret", value => TypeNode.Read(value) ?? throw new FormatException()),
             Args = Field<IBirExpression[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),
             SuspendCall = Field<bool>(fields, "suspendCall", value => value!.GetValue<bool>()),
+            CollectionReceiverView = Field<TypeNode>(fields, "collectionReceiverView", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             Sty = Field<TypeNode>(fields, "sty", value => TypeNode.Read(value) ?? throw new FormatException()),
             MemberVisibility = Field<string>(fields, "memberVisibility", value => value!.GetValue<string>()),
@@ -2263,6 +2265,7 @@ internal static class BirGraphDom
                 case "_syntheticTypeArgs": break;
                 case "payloadLift": break;
                 case "versionOverload": break;
+                case "collectionReceiverView": break;
                 case "stdlibFactory": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
@@ -2370,6 +2373,7 @@ internal static class BirGraphDom
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             PayloadLift = Field<bool>(fields, "payloadLift", value => value!.GetValue<bool>()),
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
+            CollectionReceiverView = Field<bool>(fields, "collectionReceiverView", value => value!.GetValue<bool>()),
             StdlibFactory = Field<string>(fields, "stdlibFactory", value => value!.GetValue<string>()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -3868,6 +3872,7 @@ internal static class BirGraphDom
                 case "args": break;
                 case "retType": break;
                 case "semanticOwner": break;
+                case "collectionReceiverView": break;
                 case "companionReceiver": break;
                 case "declarationId": break;
                 case "preparedDefaults": break;
@@ -3884,6 +3889,7 @@ internal static class BirGraphDom
             Args = Field<IBirExpression?[]>(fields, "args", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!, bindings)).ToArray()),
             RetType = Field<TypeNode>(fields, "retType", value => TypeNode.Read(value) ?? throw new FormatException()),
             SemanticOwner = Field<string>(fields, "semanticOwner", value => value!.GetValue<string>()),
+            CollectionReceiverView = Field<TypeNode>(fields, "collectionReceiverView", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionReceiver = Field<TypeNode>(fields, "companionReceiver", value => TypeNode.Parse(value!.GetValue<string>())),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             PreparedDefaults = Field<IBirExpression?[]>(fields, "preparedDefaults", value => ((JsonArray)value!).Select(item0 => item0 is null ? null : ReadBirExpression(item0!, bindings)).ToArray()),

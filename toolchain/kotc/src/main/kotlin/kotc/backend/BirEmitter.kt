@@ -263,6 +263,10 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		if (ownsSourceCallable(fn)) return compilerStdlibSource
 		val fir = (fn as? org.jetbrains.kotlin.fir.lazy.Fir2IrLazySimpleFunction)?.fir
 			?: (fn.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Function)?.fir
+			?: fn.correspondingPropertySymbol?.owner?.let { property ->
+				(property as? org.jetbrains.kotlin.fir.lazy.Fir2IrLazyProperty)?.fir
+					?: (property.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Property)?.fir
+			}
 		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
 	}
 

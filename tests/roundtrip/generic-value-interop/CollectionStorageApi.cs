@@ -2,6 +2,15 @@ using System.Collections.Generic;
 
 namespace GenericValueInterop;
 
+public sealed class DualCount : IReadOnlyCollection<int>, IReadOnlyCollection<string>
+{
+    int IReadOnlyCollection<int>.Count => 2;
+    int IReadOnlyCollection<string>.Count => 3;
+    IEnumerator<int> IEnumerable<int>.GetEnumerator() => throw new System.InvalidOperationException();
+    IEnumerator<string> IEnumerable<string>.GetEnumerator() => throw new System.InvalidOperationException();
+    System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => throw new System.InvalidOperationException();
+}
+
 public interface ICollectionOverloadSlot { string Pick(object value); }
 public class CollectionOverloadBase { public virtual string Pick(object value) => "base"; }
 #nullable enable
