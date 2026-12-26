@@ -1,5 +1,14 @@
 namespace UnsignedArrayMemberInterop;
 
+public sealed class ArrayReader<T>(T result)
+{
+    public T Read(uint[] values)
+    {
+        values[0] = 37;
+        return result;
+    }
+}
+
 public static class NativeArrays
 {
     public static byte[] Bytes() => [0, 128, byte.MaxValue];

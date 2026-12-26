@@ -26,6 +26,12 @@ class UnsignedArrayMemberTests {
         check(signed[0] == 7 && (opaque as UIntArray)[0] == 7u)
         check(ArraySlot(arrayOf(7u)).opaque() !is UIntArray)
         val rows = arrayOf(values)
+        val projected: Array<*> = rows
+        check(projected[0] is UIntArray && projected[0] is Collection<*>)
+        check(projectedRow(rows)[0] == 7u && boundedRow(rows) is UIntArray)
+        check(readAfter(rows) {} is UIntArray)
+        val genericRows: Array<*> = arrayOf(arrayOf(7u))
+        check(genericRows[0] !is UIntArray && genericRows[0] !is Collection<*>)
         val replacement = intArrayOf(-1)
         val previous = exchangeFirst(rows) { row ->
             check(row.single() == 7u)

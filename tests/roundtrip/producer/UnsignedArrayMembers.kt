@@ -8,6 +8,14 @@ class ArraySlot<T>(val value: T) {
 
 fun unsignedSlot(values: UIntArray) = ArraySlot(values)
 
+fun projectedRow(rows: Array<out UIntArray>) = rows[0]
+fun <T : System.Array> boundedRow(rows: Array<T>): Any = rows[0]
+inline fun <T> readAfter(rows: Array<T>, before: () -> Unit): Any? {
+    val saved = rows
+    before()
+    return saved[0]
+}
+
 fun <T> exchangeFirst(rows: Array<T>, replace: (T) -> T): T {
     val old = rows[0]
     rows[0] = replace(old)

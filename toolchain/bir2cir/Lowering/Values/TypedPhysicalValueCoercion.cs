@@ -894,10 +894,14 @@ static partial class TypedPhysicalValueCoercion
             if (!index.ReferenceBuild && !location && resultUsed && load.ManagedArrayReadWitness is { } witness)
             {
                 load.ManagedArrayReadWitness = null;
-                var value = ArrayRuntimeCall("projectArrayValue", Object, [Object, index.ReflectionType],
-                    Cast(load, Object), new BirClassReference { Type = witness });
-                value.NativeArrayBoundValue = true;
-                return value;
+                if (witness.ArrayBound || KotlinTypeWitness.Variable(load.Elem.OrDefault()) is { } locationType
+                    && (locationType.Scope, locationType.I) != (witness.Ordinary.Scope, witness.Ordinary.I))
+                {
+                    var value = ArrayRuntimeCall("projectArrayValue", Object, [Object, index.ReflectionType],
+                        CoerceExpression(load, Object, scope, index), new BirClassReference { Type = witness.Value });
+                    value.NativeArrayBoundValue = witness.ArrayBound;
+                    return value;
+                }
             }
         }
         if (node is BirByRefStore store)

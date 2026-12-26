@@ -21,6 +21,22 @@ static class UnsignedArrayViewLowering
                 BirGraphStaticType.Surface(value, locals) is TypeNode source &&
                 refs.UnsignedView(source) is { } selected && !IsPhysicalCarrier(source))
                 node.DirectUnsignedArrayView = selected;
+            // The outer Array owns its component contract, even when later
+            // widened to Array<*>. Never tag the shared primitive vector.
+            var element = node switch {
+                BirNewArray literal => literal.Elem.OrDefault(),
+                BirNewArrayInit init => init.Elem.OrDefault(),
+                BirNewArraySized sized => sized.Elem.OrDefault(),
+                BirSpreadConcat pack => pack.Elem.OrDefault(),
+                _ => null,
+            };
+            if (element != null && refs.UnsignedView(element) is { } row)
+                return new BirValueBlock {
+                    FreshArrayWitness = true, Type = new TypeNode.Array(element),
+                    Stmts = new IBirStatement[] { new BirExpressionStatement {
+                        Expr = new BirClassReference { Type = refs.UnsignedCarrier(row, false) } } },
+                    Result = OptionalField<IBirExpression>.Of((IBirExpression)node),
+                };
             return node;
         });
     }
@@ -48,12 +64,19 @@ static class UnsignedArrayViewLowering
             if (node is BirByRefLoad load && load.Elem.OrDefault() is TypeNode.Tv item)
             {
                 var frame = item.Scope == "type" ? ownerFrame : methodFrame;
-                if (frame != null && item.I >= 0 && item.I < frame.PhysicalArity)
+                var rows = item.Scope == "type" ? owners : methods;
+                if (item.I >= 0 && item.I < (frame?.PhysicalArity ?? rows?.Count ?? 0))
                 {
-                    var source = frame.PhysicalSlot(item.I).SourceIndex;
-                    var parameter = item with { I = frame.SourcePosition(source) };
-                    if (frame.StorageIndices.Contains(source) && HasNativeArrayBound(parameter, owners, methods, refs))
-                        load.ManagedArrayReadWitness = frame.Variable(item with { I = source }, NullableRepresentationFrame.Role.Storage);
+                    var source = frame?.PhysicalSlot(item.I).SourceIndex ?? item.I;
+                    var ordinary = item with { I = frame?.SourcePosition(source) ?? source };
+                    if (rows?.ElementAtOrDefault(ordinary.I) is { } row && !row.SpecialConstraints.OrEmpty().Contains("allowsRefStruct"))
+                    {
+                        var arrayBound = HasNativeArrayBound(ordinary, owners, methods, refs);
+                        var storage = frame?.StorageIndices.Contains(source) == true
+                            ? frame.Variable(item with { I = source }, NullableRepresentationFrame.Role.Storage) : null;
+                        if (!arrayBound || storage != null)
+                            load.ManagedArrayReadWitness = (ordinary, storage ?? ordinary, arrayBound);
+                    }
                 }
             }
             node.VisitChildren(child => Walk(child, owners, ownerFrame, methods, methodFrame));

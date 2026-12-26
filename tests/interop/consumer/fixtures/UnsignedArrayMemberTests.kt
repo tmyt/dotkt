@@ -2,6 +2,7 @@
 
 import NUnit.Framework.TestAttribute
 import UnsignedArrayMemberInterop.NativeArrays
+import UnsignedArrayMemberInterop.ArrayReader
 import kotlin.clr.byref
 
 class UnsignedArrayMemberInteropTests {
@@ -42,6 +43,11 @@ class UnsignedArrayMemberInteropTests {
         check(row is UIntArray && row[0] == UInt.MAX_VALUE)
         row[0] = 9u
         check(replacement[0] == 9)
+        val reader: ArrayReader<*> = ArrayReader<String>("read")
+        val view = replacement.asUIntArray()
+        check(reader.Read(view) == "read" && replacement[0] == 37)
+        val cloneable: System.ICloneable = view
+        check(cloneable.Clone() is System.Array)
 
         var b: UByte = 0x80u
         var s: UShort = 0x8000u

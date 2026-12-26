@@ -73,7 +73,7 @@ internal abstract record BirGraphValue
     internal bool FreshArrayWitness { get; set; }
     // Closed over the post-inline frame, before physical array storage erasure.
     internal TypeNode.Tv? ArrayReadWitness { get; set; }
-    internal TypeNode.Tv? ManagedArrayReadWitness { get; set; }
+    internal (TypeNode.Tv Ordinary, TypeNode.Tv Value, bool ArrayBound)? ManagedArrayReadWitness { get; set; }
     // An occurrence keeps this Kotlin semantic view after its direct slot
     // becomes a native vector. A raw CLR vector or generic Array<U> cannot
     // acquire the fact from an otherwise identical stack type.

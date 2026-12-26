@@ -32,10 +32,10 @@ internal fun <T> Array<out T>?.contentDeepHashCodeImpl(): Int {
             is CharArray    -> element.contentHashCode()
             is BooleanArray -> element.contentHashCode()
 
-            is UByteArray   -> element.contentHashCode()
-            is UShortArray  -> element.contentHashCode()
-            is UIntArray    -> element.contentHashCode()
-            is ULongArray   -> element.contentHashCode()
+            // The nested-list contract hashes the Kotlin elements, not
+            // their signed backing bytes (e.g. CLR Byte 255 vs SByte -1).
+            is UByteArray, is UShortArray, is UIntArray, is ULongArray ->
+                AbstractList.orderedHashCode(element as Collection<*>)
 
             else            -> element.hashCode()
         }

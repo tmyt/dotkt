@@ -105,9 +105,10 @@ static partial class TypedPhysicalValueCoercion
             source == null || target == null) return null;
         if (index.References.IsArrayStorageType(target) && source is TypeNode.Fqn { Name: "object" or "System.Object" })
             return Cast(ArrayRuntimeCall("nativeArrayStorage", Object, [Object], expression), target);
-        if (source is not TypeNode.Array && source != target && (value.NativeArrayBoundValue || value.DirectUnsignedArrayView != null)
+        if (source != target && (value.NativeArrayBoundValue || value.DirectUnsignedArrayView != null)
             && index.References.IsArrayStorageInterface(target))
-            return Cast(ArrayRuntimeCall("nativeArrayStorage", Object, [Object], Cast(value, Object)), target);
+            return source is TypeNode.Array ? Cast(value, target)
+                : Cast(ArrayRuntimeCall("nativeArrayStorage", Object, [Object], Cast(value, Object)), target);
         var from = index.References.UnsignedView(source);
         BirGraphValue Unwrap() => source is TypeNode.Fqn ? index.UnsignedOperands(from).Unwrap(expression)
             : index.UnsignedOperands(from).UnwrapOpaque(expression);

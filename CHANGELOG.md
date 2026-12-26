@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Restore the upstream unsigned array collection contracts. Kotlin object and
+  generic slots now preserve the unsigned view, while native array arguments
+  and managed references still share the same live backing storage (#1241).
+
 - Restore upstream Kotlin declarations for `Sequence`, the four unsigned scalar
   types and their vararg array factories. The stdlib build now binds the selected
   Kotlin symbols without adding CLR annotations to common sources (#1199).
