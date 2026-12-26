@@ -22,4 +22,12 @@ public static class NativeArrays
         ints = [7];
         longs = [7];
     }
+
+    public static void TouchScalars(ref byte b, ref ushort s, ref uint i, out ulong l)
+    {
+        b ^= 1;
+        s ^= 2;
+        i ^= 4;
+        l = 0x8000_0000_0000_0008UL;
+    }
 }

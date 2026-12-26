@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Restore upstream Kotlin declarations for `Sequence`, the four unsigned scalar
+  types and their vararg array factories. The stdlib build now binds the selected
+  Kotlin symbols without adding CLR annotations to common sources (#1199).
+
 ## 0.9.43 (2026-12-26)
 
 This stable release includes RC1 below with no further compiler changes.

@@ -25,5 +25,13 @@ class UnsignedArrayMemberInteropTests {
         check(ints.size == 1 && ints.containsAll(listOf(7u)))
         check(longs.size == 1 && longs.containsAll(listOf(7uL)))
         check(signed[0] == -1)
+
+        var b: UByte = 0x80u
+        var s: UShort = 0x8000u
+        var i = 0x8000_0000u
+        var l = 0uL
+        NativeArrays.TouchScalars(byref(b), byref(s), byref(i), byref(l))
+        check(b == 0x81u.toUByte() && s == 0x8002u.toUShort())
+        check(i == 0x8000_0004u && l == 0x8000_0000_0000_0008uL)
     }
 }
