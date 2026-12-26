@@ -17,6 +17,8 @@ static partial class CollectionHelperBinding
         internal NullableRepresentationFrame OwnerFrame;
         internal NullableRepresentationFrame MethodFrame;
         (BirLocalBinding Receiver, BirLocalBinding Preference)? receiverView;
+        internal CollectionSourceContext WithReceiverView(BirFunctionDeclaration method)
+            => this with { receiverView = (method.Params.Value[0].Binding.Value, method.Params.Value[^1].Binding.Value) };
 
         internal BirLocal ReceiverPreference(IBirExpression receiver) =>
             receiverView is { } view && receiver is BirLocal local && local.Binding.OrDefault() == view.Receiver
@@ -91,7 +93,7 @@ static partial class CollectionHelperBinding
                 result.MethodFrame = method.NullableRepresentationFrame.OrDefault();
                 if (method.CollectionReceiverView.OrDefault())
                 {
-                    result.receiverView = (method.Params.Value[0].Binding.Value, method.Params.Value[^1].Binding.Value);
+                    result = result.WithReceiverView(method);
                     method.CollectionReceiverView = default;
                 }
             }

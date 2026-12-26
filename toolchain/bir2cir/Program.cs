@@ -506,7 +506,6 @@ sealed class Pipeline
                 // Transfer this root to capture instead of retaining every
                 // original graph alongside its replacement and the DOM output.
                 inputsWithSources[index] = (input.Path, null, input.Suspend);
-                CollectionHelperBinding.PrepareReceiverViews(input.Source);
                 yield return input.Source;
             }
         }
@@ -539,6 +538,7 @@ sealed class Pipeline
         var signatures = new SourceDeclarationSignatures();
         using var callSignatures = new ReferencedCallSignatures();
         captured = signatures.Capture(captured);
+        CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)
             for (var index = 0; index < captured.Length; index++)
                 captured[index] = LogicalText.ProjectGenericBounds(captured[index]);
@@ -608,7 +608,10 @@ sealed class Pipeline
         // frames still exist. Representation rewrites those owning occurrences
         // in place; restoration keeps the transformed payload, not an old copy.
         var restoreDefaultFrames = DefaultArgSplice.PrepareInlineDefaults(captured, refs,
-            referenceBuild ? null : aliasConstructorDelegations.ApplyMaterialized, node => {
+            node => {
+                CollectionHelperBinding.BindMaterializedReceiverViews(node, refs);
+                return referenceBuild ? node : aliasConstructorDelegations.ApplyMaterialized(node);
+            }, node => {
                 localClassifiers.BindNode(node);
                 bindLocalDefaultFields(node);
             }, localDefaults);

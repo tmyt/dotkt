@@ -2,7 +2,7 @@ import NUnit.Framework.TestAttribute
 import CollectionStorageInterop.RawCollectionEmptiness
 
 private fun collectionViewCount(value: Collection<*>): Int = value.size
-private inline fun <T> Collection<T>.inlineIndices(): IntRange = indices
+private fun <T> Collection<T>.genericIndices(): IntRange = indices
 private fun collectionViewEmpty(value: Collection<*>): Boolean = value.isEmpty()
 private fun mutableCollectionViewCount(value: MutableCollection<*>): Int = value.size
 private fun listUpcastCount(value: Any): Int {
@@ -111,7 +111,7 @@ class CollectionCountViewTests {
         check(integers.size == 2)
         check(strings.size == 3)
         check(integers.indices == 0..1 && strings.indices == 0..2)
-        check(integers.inlineIndices() == 0..1 && strings.inlineIndices() == 0..2)
+        check(integers.genericIndices() == 0..1 && strings.genericIndices() == 0..2)
         var reads = 0
         fun read(): Collection<Int> { reads++; return integers }
         val bound = read()::indices

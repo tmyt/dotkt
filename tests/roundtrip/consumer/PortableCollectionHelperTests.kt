@@ -11,8 +11,11 @@ class PortableCollectionHelperTests {
         val native = System.Collections.Generic.List<Int>()
         native.Add(1); native.Add(2)
         check(collectionIndices(native as Collection<*>) == 0..1)
-        check(typedIndices(listOf(1, 2)) == 0..1)
-        check(typedIndices(listOf("a")) == 0..0)
+        val both: Any = GenericValueInterop.DualCount()
+        val ints = both as Collection<Int>
+        check(defaultIndices(ints) == 0..1)
+        typedIndices(ints) { check(it == 0..1) }
+        typedIndices(both as Collection<String>) { check(it == 0..2) }
         val counted = groupedCounts(listOf("first", null, "first", "last", null)) { it }
         check(counted.keys.toList() == listOf("first", null, "last"))
         check(counted["first"] == 2 && counted[null] == 2 && counted["last"] == 1)

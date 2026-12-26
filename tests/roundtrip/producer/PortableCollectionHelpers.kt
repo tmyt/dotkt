@@ -1,7 +1,11 @@
 package roundtrip.portablecollections
 
 fun collectionIndices(values: Collection<*>): IntRange = values.indices
-inline fun <T> typedIndices(values: Collection<T>): IntRange = values.indices
+fun defaultIndices(values: Collection<Int>, range: IntRange = values.indices) = range
+inline fun <T> typedIndices(values: Collection<T>, range: IntRange = values.indices, checkRange: (IntRange) -> Unit) {
+    checkRange(range)
+    checkRange(values.indices)
+}
 fun <T, K> groupedCounts(values: Iterable<T>, keyOf: (T) -> K): Map<K, Int> = values.groupingBy(keyOf).eachCount()
 fun <T> fillList(values: MutableList<T>, value: T) { values.fill(value) }
 fun <T> shuffleList(values: MutableList<T>) { values.shuffle() }

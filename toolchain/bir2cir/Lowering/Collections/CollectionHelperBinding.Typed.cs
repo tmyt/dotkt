@@ -9,16 +9,22 @@ static partial class CollectionHelperBinding
 {
     static TypeNode ReceiverPreferenceType => new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
 
-    // Install the physical slot before signature capture and indexing. The Kotlin
-    // declaration and its identity still have the upstream star receiver.
-    internal static void PrepareReceiverViews(BirFileDeclaration file)
+    // After semantic capture: this is a physical parameter, never a Kotlin
+    // source occurrence. Allocate it before the module indexes physical slots.
+    internal static void AllocateReceiverViews(IEnumerable<BirFileDeclaration> files)
     {
-        foreach (var method in file.Methods.OrEmpty())
-            if (method.CollectionReceiverView.OrDefault())
-                method.Params = method.Params.Value.Append(new BirParameter {
-                    Name = "$collectionView", Type = ReceiverPreferenceType,
-                }).ToArray();
+        foreach (var file in files)
+            foreach (var method in file.Methods.OrEmpty())
+                if (method.CollectionReceiverView.OrDefault())
+                    method.Params = method.Params.Value.Append(new BirParameter {
+                        Name = "$collectionView", Type = ReceiverPreferenceType,
+                    }).ToArray();
     }
+
+    // Default bodies are opaque during Apply. Bind them when their actual
+    // occurrence enters the consumer's graph, including relocated helpers.
+    internal static void BindMaterializedReceiverViews(BirGraphValue root, ReferenceMetadataIndex references)
+        => root.Visit(node => SupplyReceiverView(node, null, references));
 
     static IBirExpression Preference(TypeNode.Fqn view, ReferenceMetadataIndex references, string native,
         MemberCallSubstitution.CollectionOperationPhase phase)
@@ -28,7 +34,7 @@ static partial class CollectionHelperBinding
     static void SupplyReceiverView(BirGraphValue node, CollectionSourceContext context, ReferenceMetadataIndex references)
     {
         IBirExpression Argument(IBirExpression receiver, TypeNode.Fqn view)
-            => context.ReceiverPreference(receiver) ?? Preference(view, references, MemberCallSubstitution.ReadOnlyCollectionView,
+            => context?.ReceiverPreference(receiver) ?? Preference(view, references, MemberCallSubstitution.ReadOnlyCollectionView,
                 MemberCallSubstitution.CollectionOperationPhase.Source);
         static OptionalField<TypeNode[]> Extend(OptionalField<TypeNode[]> types) =>
             types.HasValue ? types.Value.Append(ReceiverPreferenceType).ToArray() : default(OptionalField<TypeNode[]>);
