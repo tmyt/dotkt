@@ -9,6 +9,7 @@ using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using DotKt.Cir;
 using DotKt.Toolchain;
 
 static class IlEmit
@@ -135,7 +136,7 @@ static class IlEmit
                 new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
                     versions: versions, referenceAssemblyPath: referenceAssemblyPath,
                     deterministic: assemblyOptions?.Deterministic ?? false, assemblyMetadata: assemblyOptions?.AssemblyMetadata)
-                    .EmitAssembly(files.Select(file => file.ReferenceView()).ToList(), library);
+                    .EmitAssembly(files.Select(DeclarationEmission.ReferenceView).ToList(), library);
             return 0;
         }
         catch (Exception ex)

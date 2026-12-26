@@ -1,4 +1,4 @@
-// SHARED across bir2cir / ilemit via a <Compile Link/> (like TypeNode.cs — NOT its own project).
+// Compiled into DotKt.Ir so all tools use the same JSON options.
 // The single source of the JSON depth bound for reading/writing BIR and CIR documents.
 //
 // System.Text.Json defaults MaxDepth to 64. A single function with deeply-nested inlined lambdas/blocks

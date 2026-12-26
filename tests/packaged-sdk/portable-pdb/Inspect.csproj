@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="dll2klib" HintPath="$(DotKtDll2KlibDirectory)/dll2klib.dll" />
+    <Reference Include="DotKt.Ir" HintPath="$(DotKtDll2KlibDirectory)/DotKt.Ir.dll" />
     <Reference Include="MessagePack" HintPath="$(DotKtDll2KlibDirectory)/MessagePack.dll" />
   </ItemGroup>
 </Project>

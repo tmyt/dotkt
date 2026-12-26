@@ -27,5 +27,8 @@ check "$other" no
 touch "$other"
 check "$other" yes 'dll2klib: converting'
 check "$other" no
+touch "$fixture/DotKt.Ir.dll"
+check "$other" yes 'dll2klib: converting'
+check "$other" no
 check "$original" yes
-echo 'PASS  selected KLIB generator changes and unchanged generator no-op'
+echo 'PASS  selected KLIB generator/model changes and unchanged generator no-op'

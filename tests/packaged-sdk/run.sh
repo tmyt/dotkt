@@ -204,6 +204,7 @@ gen_refcheck_src() {
   <ItemGroup>
     <PackageReference Include="System.Reflection.MetadataLoadContext" Version="9.0.0" />
     <Reference Include="dll2klib" HintPath="../reader/dll2klib.dll" />
+    <Reference Include="DotKt.Ir" HintPath="../reader/DotKt.Ir.dll" />
   </ItemGroup>
 </Project>
 EOF
@@ -385,6 +386,7 @@ case_toolchain_assembly_identity() {
 		"tools/bir2cir/bir2cir.dll" \
 		"tools/ilemit/ilemit.dll" \
 		"tools/dll2klib/dll2klib.dll" \
+		"tools/*/DotKt.Ir.dll" \
 		-d "$d"; then
 		fail toolchain-assembly-identity "the three CLR tool assemblies are not present at their shipping paths"; return
 	fi
@@ -398,6 +400,9 @@ case_toolchain_assembly_identity() {
 		if ! dotnet "$REFCHECK/bin/refcheck.dll" --assembly-identity \
 			"$dll" "$VER_PREFIX.0" "$VER_PREFIX.0" "$VER+kotlin-$KOTLIN_VER" >"$d/$tool.log" 2>&1; then
 			failures+="$tool: $(cat "$d/$tool.log")"$'\n'
+		fi
+		if ! cmp -s "$d/tools/bir2cir/DotKt.Ir.dll" "$d/tools/$tool/DotKt.Ir.dll"; then
+			failures+="$tool: missing or inconsistent DotKt.Ir.dll"$'\n'
 		fi
 	done
 	if [[ -n "$missing" ]]; then
@@ -466,6 +471,10 @@ case_exe() {
     <Error Condition="'@(_RelativeReferenceKlib)' != ''" Text="DotKtResolvedKlibReference identity was not absolute: @(_RelativeReferenceKlib)" />
     <Error Condition="'\$(DotKtStdlib)' == '' or !Exists('\$(DotKtStdlib)')" Text="DotKtStdlib was not published as a dedicated property." />
     <Error Condition="'\$(DotKtKotlinVersion)' != '$KOTLIN_VER'" Text="DotKtKotlinVersion was '\$(DotKtKotlinVersion)', expected '$KOTLIN_VER'." />
+  </Target>
+  <Target Name="RecordBackendHostReferences" BeforeTargets="DotKtBir2Cir" DependsOnTargets="DotKtResolveReferenceSets">
+    <WriteLinesToFile File="\$(IntermediateOutputPath)backend-host-refs.txt"
+                      Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
   </Target>
 </Project>
 EOF
@@ -567,6 +576,14 @@ EOF
 		fail exe "a packaged compiler tool still received its generated argument set inline"
 	elif [[ "$actual" == "$expected" ]]; then pass exe
 	else fail exe "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
+
+	local tools="$WS/pkgs/dotkt.toolchain/$VER/tools"
+	if dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \
+		--artifacts-path "$WS/backend-host" \
+		-p:DotKtBir2CirPath="$tools/bir2cir/bir2cir.dll" -p:DotKtIlEmitPath="$tools/ilemit/ilemit.dll" \
+		-- "$d/obj/Debug/net10.0/bir" "$d/obj/Debug/net10.0/backend-host-refs.txt" >"$d/backend-host.log" 2>&1; then
+		pass shared-cir-host
+	else fail shared-cir-host "host could not use a shared CIR object with both packaged CLIs" "$(tail -30 "$d/backend-host.log")"; fi
 
 	# Quiet output contains MSBuild's parsed events, not the compiler's raw stderr.
 	echo 'class C { override fun Post() {} }' > "$d/Broken.kt"

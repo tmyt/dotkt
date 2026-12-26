@@ -182,7 +182,7 @@ static class CirFinalizationTests
         var implementation = files[0].Model;
         if (!implementation.Types.Select(type => type.Name).SequenceEqual(
                 new[] { "AssemblyMarker", "DefinitionDependency", "LiteralToken", "FacadeMarker", "SplitMarker", "PrivateFieldType" }) ||
-            !implementation.ReferenceView().Types.Select(type => type.Name).SequenceEqual(
+            !DeclarationEmission.ReferenceView(implementation).Types.Select(type => type.Name).SequenceEqual(
                 new[] { "AssemblyMarker", "DefinitionDependency", "FacadeMarker", "SplitMarker", "PrivateFieldType" }) ||
             files[1].Model.Attrs.HasValue || !files[2].Model.Attrs.HasValue || !files[3].Model.Attrs.HasValue)
             throw new InvalidOperationException("Compiler attribute definitions must follow local physical references only");

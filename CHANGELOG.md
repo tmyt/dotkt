@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+The managed backend tools now share the `DotKt.Ir.dll` model in `DotKt.Toolchain`.
+Hosts that use `Bir2Cir.Lower` directly should reference the shared assembly (#2607).
+
 Function references expose their Kotlin declaration name through `KCallable.name`.
 Recreating a reference to the same target and receiver can remove it from a
 listener list or unsubscribe it from a CLR event, including references with the

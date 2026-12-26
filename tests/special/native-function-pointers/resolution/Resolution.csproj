@@ -6,5 +6,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="bir2cir"><HintPath>../../../../build/bir2cir-bin/bir2cir.dll</HintPath></Reference>
+    <Reference Include="DotKt.Ir" HintPath="../../../../build/bir2cir-bin/DotKt.Ir.dll" />
   </ItemGroup>
 </Project>

@@ -119,9 +119,9 @@ public static class Bir2Cir
                 ExecutableBirCodec.SelfTest();
                 return 0;
             }
-            // The shared BIR/CIR codec (bir-common) is <Compile Link/>-shared, so it has no project of its own
-            // and no test host. Running its self-tests HERE exercises the exact compiled copy this tool reads and
-            // writes documents with; tests/ir/run-schema.sh drives it beside the document-level freeze checks.
+            // Exercise the shared DotKt.Ir codecs and this tool's BIR/carrier codecs through their live assemblies.
+            // tests/ir/run-schema.sh runs these self-tests beside the document-level schema checks, without
+            // compiling a second copy of the shared model.
             if (args.Length == 1 && args[0] == "--selftest")
             {
                 TypeNodeSelfTest.Run();

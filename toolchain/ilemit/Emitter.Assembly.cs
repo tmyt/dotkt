@@ -112,7 +112,7 @@ sealed partial class Emitter
 
         // Pass 1: DefineType for every file-static-class and every user class.
         var pendingTypes = files.SelectMany(file => file.Types).ToList();
-        var materializedFileClasses = CirFileDeclaration.MaterializedFileClasses(files);
+        var materializedFileClasses = DeclarationEmission.MaterializedFileClasses(files);
         foreach (var file in files)
         {
             if (materializedFileClasses.Contains(file.FileClass))

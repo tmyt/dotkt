@@ -36,8 +36,10 @@ assert_suites packaged-notices THIRD-PARTY-NOTICES.md packagedsdk
 # Conservative fallback remains the compiler FULL set; it must not silently become the release gate.
 assert_suites unrelated-broad-change build-logic/unknown.input "$FULL_SUITES"
 # Shared/upstream compiler inputs must retain the packaged consumer selected by direct backend edits.
-for path in toolchain/bir-common/TypeNode.cs toolchain/kotc/build.gradle.kts toolchain/dll2klib/Program.cs \
-	libraries/stdlib/common/src/generated/_Arrays.kt toolchain/bir-common toolchain/kotc toolchain/dll2klib libraries/stdlib; do
+for path in toolchain/ir/DotKt.Ir.csproj toolchain/ir toolchain/bir-common/TypeNode.cs toolchain/bir-common \
+	toolchain/cir-common/Executable.Model.Generated.cs toolchain/cir-common \
+	toolchain/kotc/build.gradle.kts toolchain/dll2klib/Program.cs libraries/stdlib/common/src/generated/_Arrays.kt \
+	toolchain/kotc toolchain/dll2klib libraries/stdlib; do
 	assert_suites compiler-input-consumers "$path" "$FULL_SUITES packagedsdk"
 	plan="$(bash "$ROOT/scripts/gate.sh" --dry-run "$path")"
 	grep -qx 'clean stdlib rebuild: YES' <<<"$plan" || die "$path must rebuild the baked stdlib"
@@ -46,6 +48,7 @@ assert_suites stdlib-snapshot-test tests/stdlib-common-upstream/upstream-v2.5.0.
 assert_suites source-owned-array-test tests/stdlib-source-array/SourceArrayProbe.kt stdlib_source_array
 assert_suites ilverify-harness tests/ilverify/test_harness.py compiler_tests
 assert_suites trimmed-flow-driver tests/ilverify/trimmed-control-flow/Program.cs targetuniverse
+assert_suites shared-backend-host tests/ir/backend-host/BackendHost.csproj 'targetuniverse packagedsdk'
 for path in tests/support/nunit/cohort.sh tests/support/nunit/record-ir.targets tests/run-nunit-tests.sh; do
 	assert_suites nunit-cohort "$path" 'compiler_tests schema sanity'
 done

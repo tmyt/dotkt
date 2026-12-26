@@ -182,9 +182,9 @@ static class ResolverProbe
         var emitter = Assembly.LoadFrom(Path.GetFullPath(emitterPath));
         var merge = emitter.GetType("IlEmit", throwOnError: true)!
             .GetMethod("MergeByFileClass", BindingFlags.Static | BindingFlags.NonPublic)!;
-        // Use the actual production declaration type/codec from ilemit, not a second linked model assembly.
-        var codec = emitter.GetType("DotKt.Cir.DeclarationJson", throwOnError: true)!;
-        var declaration = emitter.GetType("DotKt.Cir.CirFileDeclaration", throwOnError: true)!;
+        // Follow the emitter's signature to the shared declaration and its production codec.
+        var declaration = merge.GetParameters().Single().ParameterType.GenericTypeArguments.Single();
+        var codec = declaration.Assembly.GetType("DotKt.Cir.DeclarationJson", throwOnError: true)!;
         object Read(string json) => codec.GetMethod("Read")!.Invoke(null, [System.Text.Encoding.UTF8.GetBytes(json)])!;
         JsonNode Inspect(object value) => JsonNode.Parse((string)codec.GetMethod("Write")!.Invoke(null, [value, false])!)!;
         object Root(string file, string name, bool main = false) => Read($$$"""

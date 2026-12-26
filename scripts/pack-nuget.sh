@@ -103,6 +103,12 @@ dotnet build "$ROOT/toolchain/bir2cir"   -c Release -o "$ROOT/build/bir2cir-bin"
 dotnet build "$ROOT/toolchain/dll2klib"   -c Release -o "$ROOT/build/dll2klib-bin"   -v q --nologo
 dotnet build "$ROOT/toolchain/msbuild"   -c Release -o "$ROOT/build/msbuild-bin"   -v q --nologo
 
+# Keep every CLI directory independently runnable, but ship one managed model identity.
+for tool in ilemit dll2klib; do
+    cmp -s "$ROOT/build/bir2cir-bin/DotKt.Ir.dll" "$ROOT/build/$tool-bin/DotKt.Ir.dll" ||
+        die "missing or inconsistent DotKt.Ir.dll in bir2cir-bin and $tool-bin"
+done
+
 # The CLR FRONTEND stdlib KLIB (kotc -classpath) + the stdlib dll pair are REQUIRED package contents (the shipped
 # DotKt.Toolchain.targets needs both dlls: the ref feeds bir2cir's @ClrTypeAlias/@ClrIntrinsic substitution, the rt is
 # the app's copy-local runtime). Use the FINGERPRINT-AWARE need_* builders (scripts/lib.sh), NOT a build-if-missing

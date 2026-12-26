@@ -61,6 +61,9 @@
       <_DotKtIlEmitStamp>$(IntermediateOutputPath)dotkt-ilemit.stamp</_DotKtIlEmitStamp>
       <_DotKtResolvedEmitOptions>$(IntermediateOutputPath)dotkt-resolved-emit-options.json</_DotKtResolvedEmitOptions>
       <_DotKtNativeResources>$(IntermediateOutputPath)dotkt-native.res</_DotKtNativeResources>
+      <!-- Use the model beside the selected CLI, including tool path overrides. -->
+      <_DotKtBir2CirIr>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtBir2Cir)'))))/DotKt.Ir.dll</_DotKtBir2CirIr>
+      <_DotKtIlEmitIr>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtIlEmit)'))))/DotKt.Ir.dll</_DotKtIlEmitIr>
     </PropertyGroup>
     <ItemGroup>
       <FileWrites Include="$(_DotKtIlEmitStamp);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
@@ -137,6 +140,7 @@
     <PropertyGroup Condition="'@(_DotKtKlibReference)' != ''">
       <_DotKtGeneratorReceipt>$(DotKtReferenceKlibPath)/.generator-path</_DotKtGeneratorReceipt>
       <_DotKtSelectedGenerator>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtDll2Klib)'))</_DotKtSelectedGenerator>
+      <_DotKtGeneratorIr>$([System.IO.Path]::GetDirectoryName('$(_DotKtSelectedGenerator)'))/DotKt.Ir.dll</_DotKtGeneratorIr>
     </PropertyGroup>
     <ItemGroup Condition="'$(_DotKtGeneratorReceipt)' != ''">
       <_DotKtProjectionGenerator Include="$(_DotKtSelectedGenerator)" Receipt="$(_DotKtGeneratorReceipt)" />
@@ -152,7 +156,7 @@
        aggregate MSBuild target does not regenerate the whole set. No shared machine-wide cache participates. -->
   <Target Name="DotKtGenerateReferenceKlibs"
           DependsOnTargets="DotKtWriteReferenceKlibRsp"
-          Inputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference);@(_DotKtProjectionGenerator);$(DotKtReferenceKlibResponseFile)"
+          Inputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference);@(_DotKtProjectionGenerator);$(_DotKtGeneratorIr);$(DotKtReferenceKlibResponseFile)"
           Outputs="@(_DotKtKlibReference->'%(KlibPath)');@(_DotKtProjectionGenerator->'%(Receipt)')">
     <Message Importance="high" Text="DotKt: projecting $(_DotKtAllKlibReferenceCount) reference assembly/assemblies -> KLIB (jobs=$(DotKtDll2KlibJobs))" />
     <Exec Command="dotnet &quot;$(DotKtDll2Klib)&quot; --out &quot;$(DotKtReferenceKlibPath)&quot; --jobs &quot;$(DotKtDll2KlibJobs)&quot; @&quot;$(DotKtReferenceKlibResponseFile)&quot;" />
@@ -329,7 +333,7 @@
        through an ordinary-build cache hit. -->
   <Target Name="DotKtBir2Cir" BeforeTargets="DotKtIlEmit"
           DependsOnTargets="KotlinCompile;DotKtResolveReferenceSets;DotKtComputeBir2CirModeStamp"
-          Inputs="$(DotKtIntermediateBirPath)/.stamp;$(DotKtBir2Cir);@(_DotKtStdlibReference->'%(FullPath).links')" Outputs="$(_DotKtBir2CirModeStamp)">
+          Inputs="$(DotKtIntermediateBirPath)/.stamp;$(DotKtBir2Cir);$(_DotKtBir2CirIr);@(_DotKtStdlibReference->'%(FullPath).links')" Outputs="$(_DotKtBir2CirModeStamp)">
     <ItemGroup>
       <_DotKtBir Include="$(DotKtIntermediateBirPath)/*.bir.$(_DotKtBirFormat)" />
       <!-- Inputs only.  The exact compile-reference universe was materialized by DotKtResolveReferenceSets. -->
@@ -407,7 +411,7 @@
        Comparing them only with the stamp, written after emission and its hook, avoids treating the earlier
        implementation write as stale relative to the later reference write. -->
   <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtBir2Cir;DotKtResolveReferenceSets;DotKtComputeEmitOptions"
-          Inputs="$(DotKtIntermediateCirPath)/.stamp;$(DotKtIlEmit);$(DotKtBuildTasks);@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput)"
+          Inputs="$(DotKtIntermediateCirPath)/.stamp;$(DotKtIlEmit);$(_DotKtIlEmitIr);$(DotKtBuildTasks);@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput)"
           Outputs="$(_DotKtIlEmitStamp)">
     <Error Condition="'$(ProduceReferenceAssembly)' == 'true' and '@(_DotKtIntermediateRefAssembly->Count())' != '1'"
            Text="DotKt: reference assembly emission requires one SDK IntermediateRefAssembly path." />

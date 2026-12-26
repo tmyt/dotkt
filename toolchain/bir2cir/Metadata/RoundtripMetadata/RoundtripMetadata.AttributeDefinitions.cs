@@ -4,7 +4,7 @@ static partial class RoundtripMetadata
 {
     internal static void PruneAttributeDefinitions(List<CirFile> files, CirFile definitions)
     {
-        var fileClasses = CirFileDeclaration.MaterializedFileClasses(files.Select(file => file.Model).ToArray());
+        var fileClasses = DeclarationEmission.MaterializedFileClasses(files.Select(file => file.Model).ToArray());
         for (var index = 0; index < files.Count; index++)
         {
             var file = files[index];

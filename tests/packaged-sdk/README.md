@@ -8,6 +8,10 @@ scenario builds a packaged Kotlin producer and a separately compiled Kotlin cons
 These are shell scenarios because package restore, template installation, isolated NuGet state, and separate
 compilation are the behavior under test.
 
+The Exe fixture also runs an in-memory backend host against the restored toolchain: `ilemit` accepts
+the exact CIR objects returned by `Bir2Cir.Lower`. The package inventory check requires identical
+`DotKt.Ir.dll` copies beside all three managed CLIs.
+
 The bundled JRE scenario checks both template switches and builds with a small launcher that
 records the SDK's Java selection and delegates to the installed JDK. It checks Windows launcher
 selection through MSBuild and verifies Unix permission repair and package isolation on Linux.

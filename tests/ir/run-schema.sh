@@ -62,11 +62,9 @@ for file in tests/ir/lowering/*.bir-part.json; do
   property_globs+=("$file")
 done
 
-# The shared BIR/CIR codec (toolchain/bir-common: TypeNode, MemberRefNode) has no project and no test host of
-# its own — it is <Compile Link/>-shared into each tool. `bir2cir --selftest` runs its round-trip and
-# completeness assertions inside the EXACT compiled copy that reads and writes documents, so the contract and
-# the reader that must honour it are checked together rather than one being assumed from the other.
-echo "== verify-schema: shared BIR/CIR codec self-test (toolchain/bir-common) =="
+# `bir2cir --selftest` exercises the shared model and codecs in the exact DotKt.Ir
+# assembly the CLI loads to read and write documents.
+echo "== verify-schema: shared BIR/CIR codec self-test (DotKt.Ir) =="
 BIR2CIR_DLL="build/bir2cir-bin/bir2cir.dll"
 DLL2KLIB_DIR="build/dll2klib-bin"
 if [ ! -f "$BIR2CIR_DLL" ]; then

@@ -39,7 +39,7 @@ internal static class SourceMetadataProjectionTests
         if (actual != expected) throw new Exception("serialized KLIB table changed source UTF-16 units");
     }
     // Inspect the production DLL-to-KLIB projection and actual protobuf facts. The
-    // two tools link separate model copies; the external alias preserves that boundary.
+    // external alias selects the DLL-to-KLIB tool's source metadata projection.
     public static void Run(string json)
     {
         var source = P.BirCarrier.DecodeBody(P.BirCarrier.JsonV1, Encoding.UTF8.GetBytes(json), P.SourceMetadataJson.Read);

@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <Reference Include="bir2cir"><HintPath>$(DotKtBir2CirPath)</HintPath></Reference>
+    <Reference Include="DotKt.Ir" HintPath="$([System.IO.Path]::GetDirectoryName('$(DotKtBir2CirPath)'))/DotKt.Ir.dll" />
   </ItemGroup>
 </Project>
