@@ -54,6 +54,15 @@ from its static Kotlin view: a matching implemented closed preference wins, othe
 family is required. A star supplies no closed preference. Merely transporting an ambiguous value does not open
 its family; null passes through unchanged.
 
+For a top-level stdlib extension declared on `Collection<*>` (including a property getter),
+the call binds the operation view **before** widening to the extension receiver. The selected
+Kotlin declaration and the caller's instantiated Collection view are explicit BIR facts.
+`bir2cir` passes the same closed Count preference as for direct access, or null for a
+star-origin call, in a trailing hidden argument. Only operations on that extension receiver
+binding can use the argument. Callable references bind the view at reference creation;
+inline bodies carry it through type substitution. Ordinary user parameters declared
+`Collection<*>` remain star views. Neither the object nor a subsequent cast records a preference.
+
 Direct Set Count, queries and iteration select the same actual Set family and its Collection/Enumerable parents,
 excluding unrelated List and raw enumeration. The preferred element can match a read-only or mutable Set root;
 mutable-only Sets remain readable, and Kotlin-authored default-member overrides remain authoritative. Widening
