@@ -125,6 +125,16 @@ static partial class LocalFunctionLowering
                     throw new InvalidOperationException($"unbound BIR {((BirGraphNode)node).Tag} declaration id '{id}'");
                 node = RewriteUse(node, binding);
             }
+            if (node is BirCallableReferenceTarget { Kind.Value: "local", DeclarationId.HasValue: true } reference)
+            {
+                if (!bindings.TryGetValue(reference.DeclarationId.Value, out var binding))
+                    throw new InvalidOperationException("Unbound lexical callable reference declaration");
+                var (owner, methodArguments) = AppliedFrame(reference.TypeArgs, binding);
+                reference.Kind = "kotlinStaticMethod";
+                reference.DeclarationId = binding.DeclarationId;
+                reference.Owner = owner;
+                reference.TypeArgs = methodArguments;
+            }
             node.VisitChildSlots(slot => slot.Replace(RewriteUses(slot.Value)));
             return node;
         }
@@ -140,7 +150,23 @@ static partial class LocalFunctionLowering
         // final byref signature below is the sole argument-location contract.
         if (binding.ByRefCaptureSlots.Length != 0 && (!call.Args.HasValue || !call.Sig.HasValue))
             throw new InvalidOperationException("a borrowed local-function capture requires a direct call");
-        var arguments = call?.TypeArgs ?? reference.TypeArgs;
+        var (owner, remaining) = AppliedFrame(call?.TypeArgs ?? reference.TypeArgs, binding);
+        var signature = binding.ParameterTypes.Select(BirGraphValue.CopyType).ToArray();
+        if (call != null)
+            return new BirCallStatic {
+                Target = BirStaticTarget.Kotlin(binding.DeclarationId, owner: OptionalField<TypeNode>.Null, calleeOwner: owner),
+                Method = binding.Name,
+                Sig = signature, TypeArgs = remaining,
+                Args = call.Args, Ret = call.Ret, Sty = call.Sty, SuspendCall = call.SuspendCall, RetSuspendFnTypePre = call.RetSuspendFnTypePre,
+            };
+        return new BirNewDelegate {
+            CalleeOwner = owner, Method = binding.Name, DeclarationId = binding.DeclarationId,
+            Sig = signature, TypeArgs = remaining, FuncType = reference.FuncType,
+        };
+    }
+
+    static (TypeNode.Fqn Owner, OptionalField<TypeNode[]> Methods) AppliedFrame(OptionalField<TypeNode[]> arguments, Binding binding)
+    {
         var ownerArguments = Enumerable.Range(0, binding.OwnerArgPositions.Length).Select(slot => {
             var position = binding.OwnerArgPositions[slot];
             return position >= 0 && arguments.HasValue && position < arguments.Value.Length
@@ -156,17 +182,6 @@ static partial class LocalFunctionLowering
             var retained = arguments.Value.Where((_, index) => !consumed.Contains(index)).Select(BirGraphValue.CopyType).ToArray();
             remaining = retained.Length == 0 ? default : OptionalField<TypeNode[]>.Of(retained);
         }
-        var signature = binding.ParameterTypes.Select(BirGraphValue.CopyType).ToArray();
-        if (call != null)
-            return new BirCallStatic {
-                Target = BirStaticTarget.Kotlin(binding.DeclarationId, owner: OptionalField<TypeNode>.Null, calleeOwner: owner),
-                Method = binding.Name,
-                Sig = signature, TypeArgs = remaining,
-                Args = call.Args, Ret = call.Ret, Sty = call.Sty, SuspendCall = call.SuspendCall, RetSuspendFnTypePre = call.RetSuspendFnTypePre,
-            };
-        return new BirNewDelegate {
-            CalleeOwner = owner, Method = binding.Name, DeclarationId = binding.DeclarationId,
-            Sig = signature, TypeArgs = remaining, FuncType = reference.FuncType,
-        };
+        return (owner, remaining);
     }
 }

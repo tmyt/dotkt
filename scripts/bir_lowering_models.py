@@ -534,6 +534,8 @@ def outputs(root, definitions):
         if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}:
             model += ["    public TypeMetadata? RoundtripTypeFacts { get; set; }"]
         # Live binding facts consumed after physical placement. They are not wire-format BIR fields.
+        if name == "BirSamConversion":
+            model += ["    internal bool KotlinSourceView { get; set; }"]
         if name in {"BirCallStatic", "BirCallInstance", "BirConstrainedCall", "BirNewDelegate", "BirNewBoundDelegate"}:
             model += ["    internal override string? SelectedGenericCallable { get; set; }",
                       "    internal override IReadOnlyDictionary<int, TypeNode>? MaterialMethodArguments { get; set; }"]

@@ -24,6 +24,7 @@ static class BirNodeType
             BirConstant value => value.Type.OrDefault(),
             BirCast value => value.Type.OrDefault(),
             BirSamConversion value => value.Type.OrDefault(),
+            BirCallableReference value => value.FuncType.OrDefault(),
             BirNew value => value.Type.OrDefault(),
             BirNewClr value => value.Type.OrDefault(),
             BirVariable value => value.Type.OrDefault(),

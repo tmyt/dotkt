@@ -29,3 +29,13 @@ interface OtherTaker<T> { fun take(value: T, f: ((T?) -> String)?): String }
 interface JoinedTaker : Taker<Int>, OtherTaker<Int>
 private class PlainTaker : JoinedTaker { override fun take(value: Int, f: ((Int?) -> String)?): String = f?.invoke(value) ?: "none" }
 fun joinedTaker(): JoinedTaker = PlainTaker()
+
+class ReferenceReceiver(val increment: Int) {
+    var count = 0
+    @kotlin.clr.ClrName("UpdateReferenceReceiver")
+    fun update() { count += increment }
+}
+
+fun ReferenceReceiver.referenceFromProducer(): () -> Unit = this::update
+inline fun ReferenceReceiver.inlineReferenceFromProducer(): () -> Unit = this::update
+fun Iterable<String>.iteratorFromProducer(): () -> Iterator<String> = this::iterator

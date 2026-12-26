@@ -11,6 +11,7 @@
 // Top-level names are family-prefixed (`CoroutineClassDelegation`/`CoroutineAdapterReference`/`coroutineAdapterReference`/`coroutineAdapterCapture`).
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
+import kotlin.reflect.KFunction
 
 // ---- il-classdeleg: Kotlin CLASS delegation (`class Foo : Bar by baz`) ----------------------------------------
 interface CoroutineClassDelegationProducer { fun produce(): String; val tag: Int }
@@ -92,6 +93,15 @@ class DelegationCallableReferenceTests {
         assertEquals(2, built.size)
         assertEquals(4, built[0])   // built 4
         assertEquals(5, built[1])   // built 5
+
+        var receiverReads = 0
+        fun receiver(): CoroutineAdapterReferenceSink { receiverReads++; return s }
+        val listeners = mutableListOf<(Int) -> Unit>()
+        listeners.add(receiver()::add)
+        check((listeners.single() as Any) !is KFunction<*>)
+        listeners.single()(6)
+        check(listeners.remove(receiver()::add) && receiverReads == 2)
+        check(coroutineAdapterReferenceLog.last() == "sink 6")
     }
 
     @TestAttribute

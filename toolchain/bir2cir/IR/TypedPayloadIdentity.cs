@@ -115,6 +115,8 @@ static partial class LexicalDeclarationIds
                     case BirLocalFunction value when value.Id.HasValue && locals.TryGetValue(value.Id.Value, out var id): value.Id = id; break;
                     case BirCallLocal value when value.Id.HasValue && locals.TryGetValue(value.Id.Value, out var id): value.Id = id; break;
                     case BirLocalFunctionReference value when value.Id.HasValue && locals.TryGetValue(value.Id.Value, out var id): value.Id = id; break;
+                    case BirCallableReferenceTarget { Kind.Value: "local", DeclarationId.HasValue: true } value
+                        when locals.TryGetValue(value.DeclarationId.Value, out var id): value.DeclarationId = id; break;
                 }
             });
     }

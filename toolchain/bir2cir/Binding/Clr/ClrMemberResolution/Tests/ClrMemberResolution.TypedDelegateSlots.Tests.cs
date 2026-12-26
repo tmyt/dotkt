@@ -151,6 +151,19 @@ static partial class ClrMemberResolution
             var voidInvoke = ((BirClassDefinition)root.Types.Value[1]).Methods.Value.Single();
             Require(voidInvoke.Body.Value is [BirExpressionStatement, BirReturn { Value.IsPresent: false }],
                 "void-to-void SAM adapter returned a Unit value");
+            var kotlinFunction = new TypeNode.Fn(false, objectType, []);
+            var evaluatedSam = new BirSamConversion { Type = voidSlot, FuncType = kotlinFunction, E = samValue };
+            root = (BirFileDeclaration)FunctionValueRepresentation.Apply(File(evaluatedSam), _ => false);
+            evaluatedSam.FuncType = func; // The physical family is not evidence of native origin.
+            Apply(root);
+            var cached = (BirValueBlock)Expression(root, 0);
+            var calls = new List<string>();
+            cached.Visit(node => { if (node is BirCallStatic call) calls.Add(call.Method.Value); });
+            Require(cached.Stmts.Value is [BirVariable { Init.Value: BirCast capture }]
+                && ReferenceEquals(capture.E.Value, samValue)
+                && cached.Result.Value is BirConditional { Then.Value: BirConstant { Value.Value: BirLiteral.NullLiteral } }
+                && calls.Contains("cachedNativeDelegateView") && calls.Contains("publishNativeResultView"),
+                "Kotlin SAM conversion did not share the native delegate view of its once-evaluated input");
             Console.WriteLine("[typed delegate construction] self-test OK (five shapes, SAM, exact bindings, bottom-up ownership and cache scope)");
         }
     });

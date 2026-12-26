@@ -2,6 +2,7 @@ import NUnit.Framework.TestAttribute
 import OperatorViews.*
 import ExplicitOperators.*
 import kotlin.clr.byref
+import kotlin.reflect.KFunction
 
 private infix fun Bits.and(right: Operand<Double>): Double = right.Value + 1.0
 
@@ -110,6 +111,9 @@ class OperatorViewTests {
         check(Left() < Key(1))
         val compare: (StrictOrder, StrictOrder) -> Int = StrictOrder::compareTo
         check(compare(StrictOrder(4), StrictOrder(1)) > 0)
+        check(mutableListOf(compare).remove(StrictOrder::compareTo))
+        val compareGeneric: (PartialOrder<String>, PartialOrder<String>) -> Int = PartialOrder<String>::compareTo
+        check(compareGeneric(a, b) == -1 && mutableListOf(compareGeneric).remove(PartialOrder<String>::compareTo))
         ReadonlyOrder.Trace = ""
         check(ReadonlyOrder.Make(3).compareTo(ReadonlyOrder.Make(2)) == 1)
         check(ReadonlyOrder.Trace == "32<>")
@@ -136,5 +140,10 @@ class OperatorViewTests {
         check((a and Operand<Double>(2.0)) == 3.0)
         val inverse: () -> Bits = a::inv
         check(inverse().Value == -2)
+        val raw: (Bits) -> Boolean = Bits::op_LogicalNot
+        val projected: (Bits) -> Boolean = Bits::not
+        check(raw(Bits(0)) && projected(Bits(0)))
+        check(((raw as Any) as KFunction<*>).name == "op_LogicalNot")
+        check(((projected as Any) as KFunction<*>).name == "not")
     }
 }

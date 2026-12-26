@@ -20,7 +20,7 @@ internal fun BirExpression.yieldsNullAtJoin(): Boolean = when (this) {
     is BirUnaryOperation, is BirNullableHasValue, is BirNullableValue,
     is BirEnumValue, is BirEnumValues, is BirEnumEntries, is BirCompanionValue, is BirClassReference, is BirReflectedType, is BirReflectedParameter,
     is BirNullableNull, is BirDefaultParameter, is BirDefaultReceiver,
-    is BirBindingReference, is BirLocalFunctionReference,
+    is BirBindingReference, is BirLocalFunctionReference, is BirCallableReference,
     is BirBinaryOperation, is BirCast, is BirIsInstance, is BirInstanceOrNull,
     is BirSafeValueCast, is BirConcat, is BirRuntimeClass, is BirNullableWrap,
     is BirArrayGet, is BirArraySet, is BirArrayLength, is BirNewArray,

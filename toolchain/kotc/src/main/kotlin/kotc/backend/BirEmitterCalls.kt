@@ -828,10 +828,10 @@ internal fun BirEmitter.staticCall(
 	prop: String? = null, sig: List<TypeNode>? = null, typeArgs: List<TypeNode>? = null,
 	shapeTypes: List<TypeNode>? = null, argTypes: List<TypeNode>? = null, ret: TypeNode? = null,
 	companionReceiver: TypeNode? = null, companionCall: Boolean? = null,
+	suspension: SourceCallSuspension = sourceCallSuspension(declaration),
 ): BirCallStatic {
 	val id = declarationIdForPhysicalAllocation(declaration)
 	val key = nativeDeclarationKey(declaration, "methodKey")
-	val suspension = sourceCallSuspension(declaration)
 	val producer = if (owner === BirField.Null) calleeOwnerType(declaration) else null
 	val projection = clrExternalMember(declaration)
 	val anySlot = true.takeIf { isAnySlotMethod(declaration) }
@@ -921,6 +921,8 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 			requireNotNull(receiver) { "Selected external instance member has no receiver" }, use.paths)
 		node.superCall == true && node.anySlot == true && selectedTarget.isFakeOverride ->
 			(declaration.parent as? IrClass)?.let { ownerSpec(it, receiver) } ?: node.ownerType
+		receiver != null && functionClassifierOperand(receiver)?.reflective == true ->
+			compilerStdlibType("kotlin.reflect.KFunction", listOf((birType(receiver) as TypeNode.Fn).ret))
 		else -> node.ownerType
 	}
 	// FIR can copy an ancestor's identity annotation onto an imported fake override.
@@ -961,7 +963,17 @@ private fun BirEmitter.eventVisibilityFact(property: IrProperty): String? {
 		visibility else null
 }
 
-internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, arguments: () -> List<BirExpression>): BirExpression? {
+internal sealed interface SelectedReferenceOperation
+internal data class SelectedFlagsOperation(val role: String) : SelectedReferenceOperation
+internal data class SelectedPrimitiveOperation(val role: String, val signature: TypeNode.Fn) : SelectedReferenceOperation {
+	fun invoke(receiver: BirExpression, arguments: List<BirExpression>) =
+		BirPrimitiveOperation(role, requireNotNull(signature.recv), receiver, arguments, signature.params, signature.ret)
+}
+internal data class SelectedEnumOperation(val owner: IrClass, val role: Role) : SelectedReferenceOperation {
+	enum class Role(val operation: String) { Values("enumValues"), Parse("enumParse"), Entries("enumEntries") }
+}
+
+internal fun BirEmitter.selectEnumOperation(declaration: IrSimpleFunction): SelectedEnumOperation? {
 	val owner = declaration.parent as? IrClass ?: return null
 	val property = declaration.correspondingPropertySymbol?.owner
 	if (owner.kind != ClassKind.ENUM_CLASS || declaration.origin != IrDeclarationOrigin.ENUM_CLASS_SPECIAL_MEMBER &&
@@ -969,15 +981,23 @@ internal fun BirEmitter.enumApiInvocation(declaration: IrSimpleFunction, argumen
 		!kotc.frontend.SelectedCallDeclarations.isLibraryEnumOperation(declaration)) return null
 	// The selected synthetic member is Kotlin vocabulary; its CLR target is selected in bir2cir.
 	if (property?.getter === declaration && property.name.asString() == "entries")
-		return kotc.bir.BirEnumEntries(classifierHead(owner))
+		return SelectedEnumOperation(owner, SelectedEnumOperation.Role.Entries)
 	// The origin gate admits only Kotlin's synthesized enum operations; their names decode that closed set.
 	val parameters = declaration.parameters.count { isValueParameter(it) }
-	return when (declaration.name.asString() to parameters) {
-		"values" to 0 -> BirEnumValues(classifierHead(owner))
-		"valueOf" to 1 -> BirEnumParse(type = classifierHead(owner), arg = arguments().single())
+	val role = when (declaration.name.asString() to parameters) {
+		"values" to 0 -> SelectedEnumOperation.Role.Values
+		"valueOf" to 1 -> SelectedEnumOperation.Role.Parse
 		else -> error("Selected synthesized enum operation '${owner.name}.${declaration.name}' has no Kotlin enum role")
 	}
+	return SelectedEnumOperation(owner, role)
 }
+
+internal fun BirEmitter.enumApiInvocation(selection: SelectedEnumOperation, arguments: () -> List<BirExpression>): BirExpression =
+	when (selection.role) {
+		SelectedEnumOperation.Role.Values -> BirEnumValues(classifierHead(selection.owner))
+		SelectedEnumOperation.Role.Parse -> BirEnumParse(type = classifierHead(selection.owner), arg = arguments().single())
+		SelectedEnumOperation.Role.Entries -> kotc.bir.BirEnumEntries(classifierHead(selection.owner))
+	}
 
 private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Selected,
 	declaration: IrSimpleFunction): CallRendering {
@@ -986,7 +1006,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// by IR identity against the frontend-validated tail-call set installed by `method()`.
 	tailrecCtx?.let { ctx -> if (call in ctx.calls) return replacement(tailrecJump(call, ctx)) }
 	val callee = call.symbol.owner
-	enumApiInvocation(callee) { regularArgs(call).map(::expr) }?.let { return replacement(it) }
+	selectEnumOperation(callee)?.let { return replacement(enumApiInvocation(it) { regularArgs(call).map(::expr) }) }
 	// A typeOf operand is a Kotlin type, including nested projections and nullability;
 	// its runtime representation is not the erased class token of a CLR generic argument.
 	if (callee.fqNameWhenAvailable?.asString() == "kotlin.reflect.typeOf"

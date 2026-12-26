@@ -107,6 +107,10 @@ class ClrFlagsEnumTests {
         assertEquals(AccessFlags.ReadWrite, boundOr(AccessFlags.Write))
         assertEquals(AccessFlags.Read, unboundAnd(AccessFlags.ReadWrite, AccessFlags.Read))
         assertEquals(AccessFlags.Read, boundInv().inv())
+        val unboundOr = AccessFlags::or
+        assertEquals("or", unboundOr.name)
+        val operations = mutableListOf<(AccessFlags, AccessFlags) -> AccessFlags>(unboundOr)
+        check(!operations.remove(unboundAnd) && operations.remove(AccessFlags::or))
         assertEquals(
             AccessFlags.ReadWrite,
             combineFlagsUpperBound(AccessFlags.Read, AccessFlags.Write),

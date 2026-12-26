@@ -71,6 +71,8 @@ class EnumerableInteropTests {
         val values: ProjectedEnumerable<Int, String> = TextValues()
         val read: (ProjectedEnumerable<Int, String>) -> Iterator<String> = ProjectedEnumerable<Int, String>::iterator
         assertEquals("kotlin", read(values).next())
+        check(read is kotlin.reflect.KFunction<*> && read.name == "iterator")
+        check(mutableListOf(read).remove(ProjectedEnumerable<Int, String>::iterator))
         var seen = ""
         for (value in values) seen += value
         assertEquals("kotlin", seen)
@@ -86,6 +88,11 @@ class EnumerableInteropTests {
         check(dual.iterator().next() == "typed")
         val raw = dual as System.Collections.IEnumerable
         check(raw.iterator().next() == "raw")
+        val typedView: ClrEnumerable<Any?> = dual
+        val typedIterator: () -> Iterator<Any?> = typedView::iterator
+        val rawIterator: () -> Iterator<Any?> = raw::iterator
+        check(typedIterator().next() == "typed" && rawIterator().next() == "raw")
+        check(!mutableListOf(typedIterator).remove(rawIterator))
         check(firstRawElement(raw) == "raw")
         check(InheritedExplicitRaw().iterator(5) == 5)
         val replacement = OverridesRaw(listOf<Any?>("replacement").iterator())

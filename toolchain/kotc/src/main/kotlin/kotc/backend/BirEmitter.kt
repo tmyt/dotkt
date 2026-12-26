@@ -338,17 +338,19 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		return declarationId(fn)
 	}
 
-	internal fun primitiveOperation(fn: IrSimpleFunction, recv: BirExpression,
-		args: List<BirExpression>): BirPrimitiveOperation? {
+	internal fun selectPrimitiveOperation(fn: IrSimpleFunction): SelectedPrimitiveOperation? {
 		val owner = fn.parent as? IrClass ?: return null
 		// A metadata-only KLIB has no bodies. Use the same built-in operation
 		// contract for its selected primitive members and for the stdlib source.
 		if (!owner.defaultType.isPrimitiveType() || fn.isFakeOverride || fn.isExternal ||
 			fn.modality == Modality.ABSTRACT || fn.name.asString() !in primitiveOperations ||
 			!isStdlibCallable(fn)) return null
-		return BirPrimitiveOperation(fn.name.asString(), birType(owner.defaultType), recv, args,
-			overloadSignature(fn), birType(fn.returnType))
+		return SelectedPrimitiveOperation(fn.name.asString(), TypeNode.Fn(
+			false, birType(fn.returnType), overloadSignature(fn), recv = birType(owner.defaultType)))
 	}
+
+	internal fun primitiveOperation(fn: IrSimpleFunction, recv: BirExpression, args: List<BirExpression>): BirPrimitiveOperation? =
+		selectPrimitiveOperation(fn)?.invoke(recv, args)
 
 	private fun computeDeclarationId(
 		fn: org.jetbrains.kotlin.ir.declarations.IrFunction,

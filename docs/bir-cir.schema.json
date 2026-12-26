@@ -226,7 +226,7 @@
         { "$ref": "#/$defs/birEnumValues" }, { "$ref": "#/$defs/birEnumEntries" }, { "$ref": "#/$defs/birCompanionValue" },
         { "$ref": "#/$defs/birClassReference" }, { "$ref": "#/$defs/birReflectedType" }, { "$ref": "#/$defs/birReflectedParameter" }, { "$ref": "#/$defs/birNullableNull" },
         { "$ref": "#/$defs/birDefaultParameter" }, { "$ref": "#/$defs/birDefaultReceiver" },
-        { "$ref": "#/$defs/birBindingReference" }, { "$ref": "#/$defs/birLocalFunctionReference" },
+        { "$ref": "#/$defs/birBindingReference" }, { "$ref": "#/$defs/birLocalFunctionReference" }, { "$ref": "#/$defs/birCallableReference" },
         { "$ref": "#/$defs/birBinaryOperation" }, { "$ref": "#/$defs/birCast" },
         { "$ref": "#/$defs/birIsInstance" }, { "$ref": "#/$defs/birInstanceOrNull" },
         { "$ref": "#/$defs/birSafeValueCast" }, { "$ref": "#/$defs/birConcat" },
@@ -1525,6 +1525,87 @@
       "properties": { "k": { "const": "localFunRef" }, "id": { "type": "string" }, "funcType": { "$ref": "#/$defs/type" }, "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } } },
       "required": ["k", "id", "funcType"], "additionalProperties": false
     },
+    "birCallableReference": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReference", "domain": "birCore", "role": "expression" },
+      "description": "A selected Kotlin reference and its invocation expression. The reference target is independent of any callable introduced to adapt invocation.",
+      "properties": {
+        "k": { "const": "callableReference" },
+        "funcType": { "$ref": "#/$defs/type" },
+        "sourceName": { "type": "string", "description": "Kotlin reflection name, never used to select or identify a declaration." },
+        "target": { "$ref": "#/$defs/birCallableReferenceTarget" },
+        "bound": { "type": "array", "items": { "$ref": "#/$defs/birCallableReferenceBinding" } },
+        "adaptation": { "$ref": "#/$defs/birCallableReferenceAdaptation" },
+        "hasLexicalCaptures": { "const": true, "description": "The invocation also binds lexical storage, not just the listed reference inputs." },
+        "invocation": { "$ref": "#/$defs/birExpressionNode" }
+      },
+      "required": ["k", "funcType", "sourceName", "target", "bound", "invocation"],
+      "additionalProperties": false
+    },
+    "birCallableReferenceTarget": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceTarget", "domain": "birCoreValues", "loweringProperties": {
+        "declarationOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType",
+          "x-dotkt-json-content": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" } } },
+      "properties": {
+        "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod", "kotlinConstructor", "nativeMethod", "nativeConstructor", "local", "functionInvoke", "flagsOperation", "enumOperation", "primitiveOperation", "iterator", "await"] },
+        "declarationId": { "type": "string", "minLength": 1 },
+        "nativeKey": { "type": "string", "minLength": 1 },
+        "operationRole": { "type": "string", "minLength": 1 },
+        "externalMember": { "$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
+        "awaitProtocol": { "type": "string", "minLength": 1 },
+        "owner": { "$ref": "#/$defs/type" },
+        "typeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-representation-role": "TypeArguments" }
+      },
+      "required": ["kind"], "additionalProperties": false,
+      "oneOf": [
+        { "properties": { "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod"] }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId"] },
+        { "properties": { "kind": { "const": "kotlinConstructor" }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId", "owner"] },
+        { "properties": { "kind": { "const": "nativeMethod" }, "declarationId": false, "operationRole": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },
+        { "properties": { "kind": { "const": "nativeConstructor" }, "declarationId": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },
+        { "properties": { "kind": { "const": "functionInvoke" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["owner"] },
+        { "properties": { "kind": { "const": "flagsOperation" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": { "$ref": "#/$defs/birFlagsOperation/properties/op" }, "externalMember": false, "awaitProtocol": false }, "required": ["owner", "operationRole"] },
+        { "properties": { "kind": { "const": "enumOperation" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": { "enum": ["enumValues", "enumParse", "enumEntries"] }, "externalMember": false, "awaitProtocol": false }, "required": ["owner", "operationRole"] },
+        { "properties": { "kind": { "const": "primitiveOperation" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": { "$ref": "#/$defs/birPrimitiveOperation/properties/op" }, "externalMember": false, "awaitProtocol": false }, "required": ["owner", "operationRole"] },
+        { "properties": { "kind": { "const": "iterator" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": false, "awaitProtocol": false }, "required": ["owner", "externalMember"] },
+        { "properties": { "kind": { "const": "await" }, "declarationId": false, "nativeKey": false, "operationRole": false, "externalMember": false }, "required": ["awaitProtocol"] },
+        { "properties": { "kind": { "const": "local" }, "nativeKey": false, "owner": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId"] }
+      ]
+    },
+    "birCallableReferenceBinding": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceBinding", "domain": "birCoreValues" },
+      "properties": {
+        "position": { "type": "integer", "minimum": 0, "description": "The selected callable's bound input slot, not a CLR argument index." },
+        "value": { "$ref": "#/$defs/birExpressionNode" }
+      },
+      "required": ["position", "value"], "additionalProperties": false
+    },
+    "birCallableReferenceAdaptation": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceAdaptation", "domain": "birCoreValues" },
+      "description": "The FIR-selected forwarding recipe, separate from the invocation body. Adapted values are nonreflective.",
+      "properties": {
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/birCallableReferenceAdaptationArgument" } },
+        "discardsResult": { "const": true },
+        "suspendConversion": { "const": true }
+      },
+      "required": ["arguments"], "additionalProperties": false
+    },
+    "birCallableReferenceAdaptationArgument": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceAdaptationArgument", "domain": "birCoreValues" },
+      "description": "One argument of the selected declaration, forwarded from an adapter input, assembled as a vararg, or omitted.",
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "vararg": { "type": "array", "items": { "$ref": "#/$defs/birCallableReferenceAdaptationElement" } }
+      },
+      "required": [], "additionalProperties": false,
+      "not": { "required": ["input", "vararg"] }
+    },
+    "birCallableReferenceAdaptationElement": {
+      "type": "object", "x-dotkt-model": { "name": "BirCallableReferenceAdaptationElement", "domain": "birCoreValues" },
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "spread": { "const": true }
+      },
+      "required": ["input"], "additionalProperties": false
+    },
     "birValueBlock": {
       "type": "object", "x-dotkt-model": { "name": "BirValueBlock", "domain": "birCore", "role": "expression", "sourceRegions": [{ "statements": "stmts", "result": "result" }], "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "suspendFnTypePre": { "type": "string", "x-dotkt-kotlin-json-type": true }, "sty": { "x-dotkt-representation-role": "ResultStamp", "$ref": "#/$defs/type" }, "sourceScopeContinuation": { "const": true, "$comment": "Physical prefix lifting already emitted this scope's entry; close it only after evaluating this result." } } },
       "properties": {
@@ -2555,7 +2636,8 @@
       "required": ["k", "type"], "additionalProperties": false
     },
     "cirMethodDefinitionNode": {
-      "type": "object", "x-dotkt-model": { "name": "CirMethodDefinition", "domain": "cirExecutable", "roles": ["expression"] },
+      "type": "object", "x-dotkt-model": { "name": "CirMethodDefinition", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": {
+        "pendingCallableTarget": { "$ref": "#/$defs/birCallableReferenceTarget" } } },
       "description": "Read a selected open CLR method definition as a MethodInfo. A module-local definition uses its declaration slot; an external memberRef uses the declaring definition's own identity frame, not the caller's lexical frame.",
       "properties": {
         "k": { "const": "methodDefinition" },
@@ -3401,7 +3483,7 @@
     "nodeKind": {
       "enum": [
         "local", "const", "this", "var", "setLocal",
-        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "objMethod", "primitiveOperation", "irOperation", "flagsOperation", "delegateInvoke",
+        "callInstance", "callStatic", "callInline", "callLocal", "localFunRef", "callableReference", "objMethod", "primitiveOperation", "irOperation", "flagsOperation", "delegateInvoke",
         "binOp", "unaryOp", "conv", "cast", "isInst", "isInstRef", "objEq", "concat", "cond",
         "field", "setField", "staticField", "lateinitIsInitialized",
         "new", "newArray", "newArraySized", "newArrayInit", "arrayGet", "arraySet", "arrayLen",
@@ -3628,7 +3710,8 @@
     "attributeUnencodable": { "type": "object", "x-dotkt-model": { "name": "UnencodableValue" }, "properties": { "a": { "const": "unencodable" } }, "required": ["a"], "additionalProperties": false },
     "cirConstructorDefinition": {
       "type": "object",
-      "x-dotkt-model": { "name": "CirConstructorDefinition", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": { "constructorDeclarationId": { "type": "string" } } },
+      "x-dotkt-model": { "name": "CirConstructorDefinition", "domain": "cirExecutable", "roles": ["expression"], "loweringProperties": { "constructorDeclarationId": { "type": "string" },
+        "pendingCallableTarget": { "$ref": "#/$defs/birCallableReferenceTarget" } } },
       "description": "Read an exact CLR constructor definition as ConstructorInfo. Local constructors use the unconstructed owner and selected constructor ordinal; referenced constructors use a MemberRef in its declaring TypeDef's own frame.",
       "properties": {
         "k": { "const": "constructorDefinition" },

@@ -141,6 +141,14 @@ class SuspendFunctionValueTests {
     fun storedSuspendReferenceInvokesDirectly() {
         val r = ::suspendFunctionValueReferenceWork
         assertEquals(42, blockOn { r(41) })
+        assertEquals("suspendFunctionValueReferenceWork", r.name)
+        val reflection: Any = r
+        check(reflection is kotlin.reflect.KFunction<*>)
+        assertEquals(r.name, reflection.name)
+        @Suppress("UNCHECKED_CAST")
+        val fromAny = reflection as suspend (Int) -> Int
+        assertEquals(42, blockOn { fromAny(41) })
+        check(mutableListOf<suspend (Int) -> Int>(r).remove(::suspendFunctionValueReferenceWork))
         var seen = 0
         suspend fun remember(value: Int) { seen = suspendFunctionValueReferenceWork(value) }
         val write: suspend (Int) -> Unit = ::remember

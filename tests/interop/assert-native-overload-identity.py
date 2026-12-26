@@ -24,6 +24,12 @@ def bare(value):
 def fqn(name):
     return {"t": "fqn", "name": name}
 
+
+def native_instance_calls(value):
+    return (node for node in nodes(value)
+            if node.get("k") in ("clrInstance", "clrGenericInstance") and "memberRef" in node)
+
+
 owners = {"NativeOverloadIdentity.ISlot`1", "NativeOverloadIdentity.IReverseSlot`1"}
 bir_path, cir_path = sys.argv[1:]
 with open(bir_path, encoding="utf-8") as stream:
@@ -52,7 +58,7 @@ for call in bir_calls:
 assert open_controls >= 2, "generic owner call/reference controls disappeared"
 assert seen == {(owner, method) for owner in owners for method in ("Echo", "Plain", "Optional")}, seen
 
-cir_calls = [node for node in nodes(cir) if node.get("memberRef", {}).get("declaringType", {}).get("name") in owners
+cir_calls = [node for node in native_instance_calls(cir) if node["memberRef"]["declaringType"].get("name") in owners
              and node["memberRef"].get("name") in ("Echo", "Plain", "Optional")]
 assert cir_calls, "native operands disappeared from CIR"
 closed_count = 0
@@ -70,16 +76,15 @@ assert closed_count >= 15, ("direct, inherited, reversed or adapter operands dis
 fixture = next(owner for owner in cir["types"] if owner["name"] == "NativeOverloadIdentityTests")
 original = next(method for method in fixture["methods"]
                 if method["name"] == "originalTwoHopCollisionKeepsTheSelectedDeclaration")
-original_calls = [node for node in nodes(original) if node.get("memberRef", {}).get("name") == "Echo"]
+original_calls = [node for node in native_instance_calls(original) if node["memberRef"]["name"] == "Echo"]
 assert len(original_calls) == 1, original_calls
 assert original_calls[0]["memberRef"]["returnType"] == fqn("System.String"), original_calls
 for name, target in (("nativeConstrainedPlain", "Plain"), ("nativeConstrainedEcho", "Echo")):
     method = next(method for method in cir["methods"] if method["name"] == name)
     assert method["params"][0]["type"] == fqn("object"), method
-    calls = [node for node in nodes(method) if node.get("memberRef", {}).get("name") == target]
+    calls = [node for node in native_instance_calls(method) if node["memberRef"]["name"] == target]
     assert len(calls) == 1, calls
     call = calls[0]
-    assert call["k"] in ("clrInstance", "clrGenericInstance"), call
     member = call["memberRef"]
     assert member["assembly"] == "InteropProducer", member
     declaring_type = {**member["declaringType"], "assembly": "InteropProducer"}
@@ -98,41 +103,60 @@ for owner_name, member_name, minimum in (
     ("NativeOverloadIdentity.IIndexedSlot`1", "get_Item", 2),
     ("NativeOverloadIdentity.IReverseIndexedSlot`1", "get_Item", 1),
 ):
-    matches = [node["memberRef"] for node in nodes(cir)
-               if node.get("memberRef", {}).get("declaringType", {}).get("name") == owner_name
+    matches = [node["memberRef"] for node in native_instance_calls(cir)
+               if node["memberRef"]["declaringType"].get("name") == owner_name
                and node["memberRef"].get("name") == member_name]
     assert len(matches) >= minimum, (owner_name, matches)
     for member in matches:
         assert member["parameterTypes"][0] == fqn("System.Int32"), member
         assert member["returnType"] == fqn("System.String"), member
 
-awaiters = [node["memberRef"] for node in nodes(cir)
-            if node.get("memberRef", {}).get("name") == "GetAwaiter"]
+awaiters = [node["memberRef"] for node in native_instance_calls(cir)
+            if node["memberRef"]["name"] == "GetAwaiter"]
 assert len(awaiters) >= 3, awaiters
 assert all(member["declaringType"]["name"] == "System.Threading.Tasks.Task`1"
            and member["returnType"]["name"] == "System.Runtime.CompilerServices.TaskAwaiter`1"
            for member in awaiters), awaiters
-completions = [node["memberRef"] for node in nodes(cir)
-               if node.get("memberRef", {}).get("name") in ("Mirror", "GenericMirror", "Defaulted")]
-completion_frames = Counter()
-for member in completions:
-    frame, = member["declaringType"]["args"]
-    assert frame == fqn(frame["name"]), member
+completion_names = ("Mirror", "GenericMirror", "Defaulted")
+open_owner = {"t": "tv", "scope": "type", "i": 0}
+
+
+def check_completion_member(member, frame):
     assert member["declaringType"] == {
         "t": "fqn", "name": "NativeOverloadIdentity.ICompletedSlot`1", "args": [frame]
     }, member
+    assert member["kind"] == "method", member
     assert member["assembly"] == "InteropProducer" and member["callingConvention"] == "instance", member
-    assert member["parameterTypes"][0] == member["returnType"] == {
-        "t": "tv", "scope": "type", "i": 0
-    }, member
     name = member["name"]
     tail = {"Mirror": [], "GenericMirror": [{"t": "tv", "scope": "method", "i": 0}],
             "Defaulted": [fqn("System.Int32")]}[name]
-    assert member["parameterTypes"][1:] == tail and member["genericArity"] == int(name == "GenericMirror"), member
-    completion_frames[name, frame["name"]] += 1
+    assert member["parameterTypes"] == [open_owner, *tail], member
+    assert member["returnType"] == open_owner and member["genericArity"] == int(name == "GenericMirror"), member
+
+
+completion_frames = Counter()
+for call in native_instance_calls(cir):
+    member = call["memberRef"]
+    if member["name"] not in completion_names:
+        continue
+    frame, = member["declaringType"]["args"]
+    assert "name" in frame and frame == fqn(frame["name"]), member
+    check_completion_member(member, frame)
+    completion_frames[member["name"], frame["name"]] += 1
 assert completion_frames == {
     ("Mirror", "System.String"): 6, ("Mirror", "System.Int64"): 2,
     ("GenericMirror", "System.String"): 3, ("GenericMirror", "System.Int64"): 1,
     ("Defaulted", "System.String"): 1, ("Defaulted", "System.Int64"): 1,
 }, completion_frames
+
+# Callable reflection names the selected declaration on its open owner, not
+# another invocation through a concrete owner application.
+completion_definitions = Counter()
+for node in nodes(cir):
+    if node.get("k") != "methodDefinition" or node.get("memberRef", {}).get("name") not in completion_names:
+        continue
+    member = node["memberRef"]
+    check_completion_member(member, open_owner)
+    completion_definitions[member["name"]] += 1
+assert completion_definitions == {"Mirror": 4, "GenericMirror": 1}, completion_definitions
 print("native overload identities and result signatures survive owner substitution and adapters")

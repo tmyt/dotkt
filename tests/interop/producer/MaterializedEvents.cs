@@ -26,6 +26,9 @@ public class Source {
     public event Action Empty;
     public event Action<object, string> Pair;
     public event Query Requested;
+    public void AddHandler(Action<int> handler) => Changed += handler;
+    public void RemoveHandler(Action<int> handler) => Changed -= handler;
+    public bool LastHandlersMatch() => (Delegate)AddedHandler == (Delegate)RemovedHandler;
     public void Fire(int value) => changed?.Invoke(value);
     public void FireEmpty() => Empty?.Invoke();
     public void FirePair(object sender, string value) => Pair?.Invoke(sender, value);

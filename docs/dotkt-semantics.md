@@ -3261,6 +3261,17 @@ ordinary `expr::member`; each calls the selected declaration with its frontend i
 intact. A member projected from a foreign CLR assembly uses the same compiler-owned closure; bir2cir resolves its
 physical owner, overload, value-type capture conversion, and dispatch slot from the selected CLR declaration.
 
+The adapter is not the reflective declaration. A genuine function reference exposes its Kotlin name through
+`KCallable.name`, including when first stored as an ordinary function value. Ordinary lambdas are not reflective.
+References with the same selected declaration, type application and bound receiver instance compare equal in a
+listener collection when they have the same adaptation and there is no additional lexical capture.
+A reference adapted by Kotlin for default arguments, varargs, result discard or suspend conversion
+does not acquire a reflective view. A second reference with the same adaptation can nevertheless remove the
+first; the equivalent delegate also removes a handler registered with a CLR event. Different receiver instances
+remain distinct even if their own equality methods say otherwise; separately boxed value-type receivers
+are distinct instances. Sharing does not root the callable or its
+receiver. For a suspend reference, starting a coroutine still uses the selected cold state machine.
+
 For `fun <T> invokeNullable(block: (T?) -> String)`, the function slot is `Func<object, object>` whatever
 `T` is. When a callable reference enters it (`invokeNullable<Int>(3, ::handleQ)`), bir2cir gives the synthesized
 target the object-carrier signature and inserts the argument/result conversions inside its forwarding body. The authored
