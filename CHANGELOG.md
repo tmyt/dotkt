@@ -5,6 +5,19 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.43-rc1 (2026-12-26)
+
+This release candidate uses Kotlin 2.5.0. Rebuild Kotlin libraries and
+their consumers together from clean sources. Local references in compiler
+artifacts now identify the selected declaration rather than its spelling
+(#2752, #2834).
+
+**Breaking changes:** Put `@ClrName` or `@JvmName` on the function or
+accessor that introduces a slot, not on its overrides (#2746, #2778).
+The CLR storage type of Kotlin's arity-independent `Function<R>` is now
+`object` (#2731). Recompile direct compiler API hosts with the matching
+shared model assembly and update custom MSBuild hooks as described below.
+
 The managed backend tools now share the `DotKt.Ir.dll` model in `DotKt.Toolchain`.
 Hosts that use `Bir2Cir.Lower` directly should reference the shared assembly (#2607).
 Hosts can pass that result directly to `IlEmit.Emit` to produce an implementation
@@ -12,10 +25,11 @@ DLL, optional reference DLL and portable PDB without writing CIR files (#2608).
 
 SDK builds now run lowering and emission in one MSBuild task (#2609).
 Set `DotKtCirFormat` to `json` or `msgpack` to export CIR for inspection;
-the default build writes none. Custom targets that used `DotKtBir2Cir`,
-`DotKtBir2CirResponseFile` or `DotKtIlEmitResponseFile` must migrate:
-those hooks are gone. Read exported files after `DotKtIlEmit`. The standalone
-command-line tools remain available.
+the default build writes none. The `DotKtBir2Cir` target and the
+`DotKtBir2CirResponseFile` and `DotKtIlEmitResponseFile` properties were
+removed. Read exported files after the `DotKtIlEmit` target. The
+`$(DotKtBir2Cir)` property still selects the lowering DLL, and the
+standalone command-line tools remain available.
 
 Function references expose their Kotlin declaration name through `KCallable.name`.
 Recreating a reference to the same target and receiver can remove it from a
@@ -54,6 +68,9 @@ array elements just like direct indexing (#2865).
 
 Mutable iterators now read and remove through the same selected CLR interface,
 including when a receiver exposes several element types (#2783).
+
+Star-projected Kotlin subclasses now retain the native interface instantiation
+selected by their Kotlin base class, including across assemblies (#1810).
 
 The standard library now reports its upstream Kotlin version and stamps both
 assemblies with the DotKt release version (#2791).
