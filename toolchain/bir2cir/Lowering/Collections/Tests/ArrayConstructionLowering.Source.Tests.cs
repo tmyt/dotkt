@@ -110,9 +110,7 @@ static partial class ArrayConstructionLowering
             var use = new BirExpressionStatement { Expr = call };
             Apply(File([], use));
             if (!ReferenceEquals(use.Expr.Value, call) || ArrayElementOf(foreign) != null
-                || NodeType.ElementOf(foreign, BirTypeLowering.PrimitiveArrayElement) != null
-                || MemberCallSubstitution.TransformStorageField(new BirFieldGet { Name = "storage",
-                    OwnerType = foreign with { Name = "kotlin.UIntArray" }, Recv = new BirLocal { Binding = new BirLocalBinding() } }) != null)
+                || NodeType.ElementOf(foreign, BirTypeLowering.PrimitiveArrayElement) != null)
                 throw new InvalidOperationException("An external namesake was consumed as an array recipe");
         }
         var wrapped = new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"),

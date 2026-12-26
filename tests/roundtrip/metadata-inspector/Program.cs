@@ -576,7 +576,7 @@ if (args.Length == 6 && args[0] == "--representation-types")
 if (args.Length == 5 && args[0] == "--unsigned-array-identities")
 {
     VerifyUnsignedArrayIdentities(args[1], args[2], args[3], args[4]);
-    Console.WriteLine("unsigned array source identities, selected calls and allocated helpers: OK");
+    Console.WriteLine("unsigned array source identities, selected calls and carrier members: OK");
     return;
 }
 
@@ -1125,7 +1125,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     var sourceIds = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
     var queryMethods = new[] { "contains", "containsAll", "isEmpty" };
     var sourceQueryIds = new Dictionary<(string Owner, string Method), string>();
-    var helperDeclarations = new HashSet<MethodDefinitionHandle>();
+    var carrierMembers = new Dictionary<MethodDefinitionHandle, TypeDefinitionHandle>();
     foreach (var owner in new[] { "kotlin.UByteArray", "kotlin.UShortArray", "kotlin.UIntArray", "kotlin.ULongArray" })
     {
         var type = reference.TypeDefinitions.Single(handle => DefinitionName(reference, handle) == owner);
@@ -1146,7 +1146,7 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
             var methodName = reference.GetString(reference.GetMethodDefinition(method).Name);
             if (queryMethods.Contains(methodName, StringComparer.Ordinal)) sourceQueryIds.Add((owner, methodName), identity!);
             if (method == sizeGetter || methodName is "get" or "set" or "iterator" or "contains" or "containsAll" or "isEmpty")
-                helperDeclarations.Add(method);
+                carrierMembers.Add(method, type);
         }
         sourceIds.Add(owner, identities);
     }
@@ -1157,10 +1157,17 @@ static void VerifyUnsignedArrayIdentities(string referencePath, string runtimePa
     using var runtimePe = new PEReader(runtimeStream);
     var runtime = MetadataAttributes.ReadImage(runtimePe);
     var links = StdlibLinkMap.Load(StdlibLinkMap.PathFor(referencePath), reference, runtime);
-    var helpers = helperDeclarations.Select(method => links.Lookup(MetadataTokens.GetToken(method))).ToHashSet();
-    Require(helpers.Count == 28 && helpers.All(token => token != 0 &&
-        (runtime.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).Attributes & MethodAttributes.Static) != 0),
-        "native-array helpers must link to distinct static methods in the shipped image");
+    var shipped = new HashSet<int>();
+    foreach (var (method, owner) in carrierMembers)
+    {
+        var token = links.Lookup(MetadataTokens.GetToken(method));
+        Require(token != 0 && shipped.Add(token), "unsigned array member must have a distinct runtime link");
+        var target = runtime.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token));
+        Require((target.Attributes & MethodAttributes.Static) == 0 &&
+            MetadataTokens.GetToken(target.GetDeclaringType()) == links.Lookup(MetadataTokens.GetToken(owner)),
+            $"{DefinitionName(reference, owner)} member must stay on its selected runtime carrier");
+    }
+    Require(shipped.Count == 28, "missing unsigned array carrier members");
 
     var bir = JsonNode.Parse(File.ReadAllText(birPath))!;
     var selectedOwners = new HashSet<string>(StringComparer.Ordinal);

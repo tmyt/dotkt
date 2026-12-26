@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "$0")/../.." && pwd -P)"
-COMMON="$ROOT/libraries/stdlib/common"
+STDLIB="$ROOT/libraries/stdlib"
 EXPECTED_VERSION="2.5.0"
 MANIFEST="$ROOT/tests/stdlib-common-upstream/upstream-v${EXPECTED_VERSION}.sha256"
 CONFIGURED_VERSION="$(sed -n 's:.*<DotKtKotlinVersion>\([^<]*\)</DotKtKotlinVersion>.*:\1:p' "$ROOT/packaging/DotKt.Versions.props")"
@@ -12,18 +12,17 @@ CONFIGURED_VERSION="$(sed -n 's:.*<DotKtKotlinVersion>\([^<]*\)</DotKtKotlinVers
 	exit 1
 }
 
-actual_paths="$(cd "$COMMON" && find . ! -type d -print | LC_ALL=C sort)"
+# JetBrains/kotlin v2.5.0 (9e595e8c8769c928d75875e38cf9daa27f10105e).
+actual_paths="$(cd "$STDLIB" && find common src unsigned ! -type d -print | LC_ALL=C sort)"
 expected_paths="$(sed -n 's/^[0-9a-f]\{64\}  //p' "$MANIFEST" | LC_ALL=C sort)"
 [[ "$actual_paths" == "$expected_paths" ]] || {
-	echo "stdlib-common-upstream: common source membership differs from upstream Kotlin v$EXPECTED_VERSION"
+	echo "stdlib-common-upstream: mirrored source membership differs from upstream Kotlin v$EXPECTED_VERSION"
 	comm -3 <(printf '%s\n' "$expected_paths") <(printf '%s\n' "$actual_paths")
 	exit 1
 }
 
-(cd "$COMMON" && sha256sum --check --strict "$MANIFEST")
-# Exact original files restored outside common are guarded too; CLR binding-only
-# differences in other files remain separate work rather than source-body overlays.
-# Source: JetBrains/kotlin v2.5.0 (9e595e8c8769c928d75875e38cf9daa27f10105e).
+(cd "$STDLIB" && sha256sum --check --strict "$MANIFEST")
+# Additional files ported verbatim into the CLR platform source set.
 (cd "$ROOT" && sha256sum --check --strict "$ROOT/tests/stdlib-common-upstream/restored-v${EXPECTED_VERSION}.sha256")
 python3 "$ROOT/tests/stdlib-common-upstream/check-unicode-casing.py"
 # UnsignedClr now has a CLR-specific radix tail. Its arithmetic, conversions, and

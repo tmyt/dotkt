@@ -444,10 +444,12 @@ Notes:
   is distinct from an unqualified use and from the `nullable` and `oblivious` annotations. It does
   not change the CLR parameter identity.
 - In the compiler stdlib build only, a Kotlin built-in declaration may carry
-  `stdlibType` (`sequence` on an interface, `ubyte`, `ushort`, `uint` or `ulong` on a class)
+  `stdlibType` (`sequence` on an interface; `ubyte`, `ushort`, `uint`, `ulong`,
+  `ubyteArray`, `ushortArray`, `uintArray` or `ulongArray` on a class)
   or `stdlibFactory: "arrayOf"` on a function. The role belongs to the selected declaration,
-  never to a use or an overload set. bir2cir consumes it to establish the usual type alias
-  or allocation binding before lowering. Neither CIR nor a client KLIB needs the role.
+  never to a use or an overload set. bir2cir consumes it to establish type aliases,
+  unsigned array views and allocation bindings before lowering. Neither CIR nor a
+  client KLIB needs the role.
 - `fn` subsumes both plain and suspend function types; the H2 position metadata is just an `fn` with
   `suspend:true` in a param/return/field slot — no separate `sfunc:` token, no `BirTokenToMeta`.
   kotc BIR contains only that Kotlin function shape and MUST omit `clr`. During type lowering bir2cir

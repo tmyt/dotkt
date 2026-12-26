@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalUnsignedTypes::class)
+
 package DotKt.Runtime.CompilerServices
 
 import kotlin.clr.byref
@@ -218,6 +220,31 @@ internal fun matchesLogicalText(value: Any, target: StarProjectionType): Boolean
     return acceptsTextComponent(target.getElementType()!!, stateOf(value)?.logicalText ?: runtime.getElementType()!!)
 }
 
+// Native array locations store vectors. Only the selected Kotlin type
+// parameter can choose the reverse conversion: signed and unsigned views
+// may share the very same vector.
+@PublishedApi
+internal fun nativeArrayStorage(value: Any?): Any? = when (value) {
+    is UByteArray -> value.asByteArray()
+    is UShortArray -> value.asShortArray()
+    is UIntArray -> value.asIntArray()
+    is ULongArray -> value.asLongArray()
+    else -> value
+}
+
+@PublishedApi
+internal fun readProjectedElement(array: ProjectedArrayVector, index: Int, declared: StarProjectionType): Any? {
+    val value = readProjectedArray(array, index)
+    if (value !is ProjectedArrayVector) return value
+    return when (declared) {
+        UByteArray::class as StarProjectionType -> (value as ByteArray).asUByteArray()
+        UShortArray::class as StarProjectionType -> (value as ShortArray).asUShortArray()
+        UIntArray::class as StarProjectionType -> (value as IntArray).asUIntArray()
+        ULongArray::class as StarProjectionType -> (value as LongArray).asULongArray()
+        else -> value
+    }
+}
+
 @PublishedApi
 internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
     val state = stateOf(array) ?: return array.readElement(index)
@@ -230,7 +257,7 @@ internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
 internal fun writeProjectedArray(array: ProjectedArrayVector, index: Int, value: Any?) {
     val state = stateOf(array)
     val component = state?.element ?: array.starProjectionRuntimeType().getElementType()!!
-    val value = if (value is KotlinFunctionSource) kotlinFunctionSlot(value, component) else value
+    val value = kotlinGenericSlot(value, component)
     if (state == null) {
         // Array.SetValue performs numeric widening and defaults null to zero
         // for non-nullable value types. Neither is a Kotlin array store.

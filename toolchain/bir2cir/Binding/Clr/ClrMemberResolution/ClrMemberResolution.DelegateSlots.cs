@@ -160,8 +160,24 @@ static partial class ClrMemberResolution
     internal sealed record DelegateAdapterPlan(TypeNode.Fn Frame, int Arity, TypeNode Return,
         TypeNode[] Parameters, int? GenericArity, TypeNode[] Arguments, bool PublishReturn = false,
         ReturnedFunction ResultFunction = null, bool PublishArguments = false,
-        TypeNode.Fqn NominalSource = null, BirTypeParameter[] LexicalFrame = null);
+        TypeNode.Fqn NominalSource = null, BirTypeParameter[] LexicalFrame = null,
+        UnsignedArrayCallableBoundary UnsignedArrayBoundary = null);
     internal sealed record ReturnedFunction(TypeNode.Fn Selected, TypeNode.Fqn Slot, TypeNode.Fn Source, bool NativeSource);
+
+    internal static UnsignedArrayCallableBoundary SelectUnsignedArrayCallbackBoundary(ReferenceMetadataIndex refs,
+        UnsignedArrayCallableBoundary source, TypeNode.Fn natural, TypeNode.Fn target)
+    {
+        if (source == null || natural == null || target == null || source.Parameters.Length != natural.DelegateParams.Length
+            || source.Parameters.Length != target.DelegateParams.Length) return null;
+        bool Crosses(UnsignedArrayView view, TypeNode direct, TypeNode opaque) => view != null
+            && SameDelegate(direct, view.Native, refs)
+            && (refs.UnsignedView(opaque) == view || DelegateSlotCore(opaque) is TypeNode.Fqn {
+                Args: null, Name: "object" or "System.Object" });
+        var result = Crosses(source.Result, natural.Ret, target.Ret) ? source.Result : null;
+        var parameters = source.Parameters.Select((view, i) => Crosses(view, natural.DelegateParams[i], target.DelegateParams[i])
+            ? view : null).ToArray();
+        return result != null || parameters.Any(view => view != null) ? new(result, parameters) : null;
+    }
 
     // This is representation policy over immutable TypeNodes, shared by the
     // owning construction and final value-flow consumers.
@@ -270,7 +286,11 @@ static partial class ClrMemberResolution
             string.Join(";", plan.LexicalFrame.Select(p => string.Join(",", p.SpecialConstraints.OrEmpty()) + ":" +
                 string.Join(",", p.Constraints.OrEmpty().Select(TypeNode.ToJson)))) : "")
         + (plan.ResultFunction is {} result ? "|function-result:" + result.NativeSource + ":" + TypeNode.ToJson(result.Selected) : "")
+        + (plan.UnsignedArrayBoundary is { } unsigned ? "|unsigned-array:" + Unsigned(unsigned.Result) + ":" +
+            string.Join(";", unsigned.Parameters.Select(Unsigned)) : "")
         + (plan.PublishReturn ? "|native-array-return" : "") + (plan.PublishArguments ? "|native-array-arguments" : "");
+
+    static string Unsigned(UnsignedArrayView view) => view == null ? "" : TypeNode.ToJson(view.Classifier);
 
     static string DelegateAdapterKey(TypeNode.Fn frame, int arity, TypeNode slotReturn,
         TypeNode[] slotParameters, int? genericArity) =>

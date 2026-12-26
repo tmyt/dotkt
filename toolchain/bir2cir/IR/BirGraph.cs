@@ -71,6 +71,18 @@ internal abstract record BirGraphValue
     // A phase-local block carrying a fresh allocation and its ordinary CLR
     // type token as graph children (so lexical frame rewrites see both).
     internal bool FreshArrayWitness { get; set; }
+    // Closed over the post-inline frame, before physical array storage erasure.
+    internal TypeNode.Tv? ArrayReadWitness { get; set; }
+    // An occurrence keeps this Kotlin semantic view after its direct slot
+    // becomes a native vector. A raw CLR vector or generic Array<U> cannot
+    // acquire the fact from an otherwise identical stack type.
+    internal UnsignedArrayView? DirectUnsignedArrayView { get; set; }
+    internal UnsignedArrayView? UnsignedArrayExtraction { get; set; }
+    internal UnsignedArrayCallableBoundary? UnsignedArrayCallable { get; set; }
+    // An erased Kotlin value has a selected lexical System.Array bound. A
+    // native interface conversion may use its backing vector, unlike an
+    // arbitrary opaque value with the same physical stack type.
+    internal bool NativeArrayBoundValue { get; set; }
     // Shared by a selected method and its same-module uses.
     // Record copies retain the identity without owning a declaration graph edge.
     internal virtual MethodDefinitionIdentity? LocalMethodDefinition { get; set; }

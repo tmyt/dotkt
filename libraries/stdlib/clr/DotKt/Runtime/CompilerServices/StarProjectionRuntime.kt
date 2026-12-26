@@ -460,7 +460,7 @@ private fun starProjectionCloneValueIntrinsic(value: Any): Any = TODO("clr bindi
 // A reflected argument vector holds Kotlin values as Any, where an object that implements a function type
 // is that object itself. A delegate parameter of the selected member takes its callable view instead.
 private fun functionOperands(arguments: Array<Any?>, parameters: Array<StarProjectionParameter>): Array<Any?> =
-    Array(arguments.size) { kotlinFunctionSlot(arguments[it], parameters[it].parameterType) }
+    Array(arguments.size) { kotlinGenericSlot(arguments[it], parameters[it].parameterType) }
 
 private fun hasFunctionOperand(arguments: Array<Any?>): Boolean {
     for (argument in arguments) if (argument is KotlinFunctionSource) return true
@@ -920,7 +920,7 @@ internal fun starProjectionSetField(
     value: Any?,
 ) {
     val field = starProjectionCloseField(receiver, definition, closedViewHint)
-    field.setValue(receiver, kotlinFunctionSlot(value, field.fieldType))
+    field.setValue(receiver, kotlinGenericSlot(value, field.fieldType))
 }
 
 private fun starProjectionCloseField(
@@ -1238,7 +1238,7 @@ internal fun <P> exactMembership(receiver: Any, family: Int, element: Any?, toke
     val readOnly = if (family == 0 || family == 1) receiver as? ExactSet<P> else null
     if (readOnly == null && receiver as? ExactMutableSet<P> == null) return null
     val parameter = token as StarProjectionType
-    val physical = kotlinFunctionSlot(element, parameter)
+    val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) return false
     return if (readOnly != null) readOnly.Contains(physical as P)
         else (receiver as MembershipParent<P>).Contains(physical as P)
@@ -1276,7 +1276,7 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
         contains = erasedProjectedMethod(mutableParent(view), "Contains", 1)
     }
     val selected = contains ?: return null
-    val physical = kotlinFunctionSlot(element, parameter)
+    val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) return false
     return try {
         selected.invoke(receiver, arrayOf(physical)) as Boolean
@@ -1563,7 +1563,7 @@ internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, el
         return before != raw.count
     }
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
-    val physical = kotlinFunctionSlot(element, parameter)
+    val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) return false
     if (selected == null) return (receiver as MembershipParent<P>).Remove(physical as P)
     return try {
@@ -1650,7 +1650,7 @@ internal fun <P> addToView(receiver: Any, selected: StarProjectionType?, element
 // The CLR reflection binder can turn null into default(T) or widen a
 // numeric operand. A Kotlin write must already fit the selected native slot.
 private fun writeOperand(parameter: StarProjectionType, element: Any?): Any? {
-    val physical = kotlinFunctionSlot(element, parameter)
+    val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) throw ClassCastException()
     return physical
 }

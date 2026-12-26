@@ -18,6 +18,21 @@ sealed partial class ReferenceMetadataIndex
                 _ => null,
             };
             if (role == null) continue;
+            UnsignedArrayElementKind? nativeArrayElement = role switch {
+                "ubyteArray" => UnsignedArrayElementKind.UByte,
+                "ushortArray" => UnsignedArrayElementKind.UShort,
+                "uintArray" => UnsignedArrayElementKind.UInt,
+                "ulongArray" => UnsignedArrayElementKind.ULong,
+                _ => null,
+            };
+            if (nativeArrayElement != null)
+            {
+                if (type is not BirClassDefinition array)
+                    throw new InvalidOperationException($"Unsigned-array role '{role}' requires a value class");
+                CaptureUnsignedArrayView(array, nativeArrayElement.Value);
+                array.StdlibType = default;
+                continue;
+            }
             var target = role switch {
                 "sequence" => "System.Collections.Generic.IEnumerable",
                 "ubyte" => "System.Byte",

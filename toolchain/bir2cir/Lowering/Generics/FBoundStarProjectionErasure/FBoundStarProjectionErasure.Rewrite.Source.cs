@@ -114,7 +114,11 @@ static partial class FBoundStarProjectionErasure
         var writable = false;
         if (!typesOnly)
         {
-            if (SourceCarrierExpressionType(node) is TypeNode.Array expression
+            var sourceType = SourceCarrierExpressionType(node);
+            if (node is IBirExpression && !node.NativeArrayBoundValue &&
+                (node.ErasedValueVariableFact.OrDefault() ?? sourceType) is TypeNode.Tv arrayVariable)
+                node.NativeArrayBoundValue = HasNativeArrayBound(arrayVariable, scope, state.References);
+            if (sourceType is TypeNode.Array expression
                 && TryWritableVariantArrayElement(expression.Elem, state.Projection, out var semantic, out _))
                 state.ArrayProjection(node, semantic);
             var array = SourceArrayReceiver(node);
@@ -308,6 +312,21 @@ static partial class FBoundStarProjectionErasure
         if (SourceCallableBody(node).HasValue && SourceCallableHasParameters(node)) NormalizeInnerFactoryLocalsSource(node, state);
     }
 
+    static bool HasNativeArrayBound(TypeNode.Tv variable, SourceBodyScope scope, ReferenceMetadataIndex refs)
+    {
+        var visited = new HashSet<(string Scope, int Index)>();
+        bool Proof(TypeNode type)
+        {
+            type = StripSourceNullability(type);
+            if (refs.IsArrayStorageType(type)) return true;
+            if (type is not TypeNode.Tv tv || !visited.Add((tv.Scope, tv.I))) return false;
+            var parameters = tv.Scope == "type" ? scope.TypeParameters : scope.MethodParameters;
+            return tv.I >= 0 && tv.I < parameters?.Count
+                && parameters[tv.I].Constraints.OrEmpty().Concat(parameters[tv.I].ErasedInnerConstraints.OrEmpty()).Any(Proof);
+        }
+        return Proof(variable);
+    }
+
     static TypeNode RewriteSourceMethodArgument(BirGraphValue call, TypeNode argument, int index,
         SourceRewriteState state, bool bound, bool preserveArray, HashSet<int> closing = null)
     {
@@ -327,6 +346,22 @@ static partial class FBoundStarProjectionErasure
             throw new InvalidOperationException("Selected method arguments disagree with the declaration's representation frame");
         var role = frame?.PhysicalSlot(index).Representation;
         var elementWitness = NullableRepresentationFrame.IsElement(role);
+        BirTypeParameter[] NativeParameters() => call switch {
+            BirGenericInstance c => ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(c, state.References),
+            BirGenericStatic c => ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(c, state.References),
+            BirCallInstance c when identity == null && c.MemberSignature.HasValue => c.MemberMethodTypeParams.OrDefault(),
+            BirCallStatic c when identity == null && c.MemberSignature.HasValue => c.MemberMethodTypeParams.OrDefault(),
+            _ => null,
+        };
+        // The nominal Kotlin value cannot satisfy a native array class
+        // constraint. Use the selected declaration's array storage witness.
+        if (state.References.UnsignedView(argument) is { } unsigned)
+        {
+            var selectedApplication = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
+                identity, frame, owner, call.ApplicationTypeArguments.Value, NativeParameters());
+            if (state.Projection.UnsignedArrayWitness(selectedApplication, index, unsigned) is { } vector)
+                return vector;
+        }
         // Inlining can introduce a projection after the element argument
         // was selected. Finish that argument before treating it as a CLR shape.
         if (elementWitness)
@@ -371,15 +406,8 @@ static partial class FBoundStarProjectionErasure
         closing ??= new();
         if (!closing.Add(index)) return projected;
         var arguments = call.ApplicationTypeArguments.Value;
-        var nativeParameters = call switch {
-            BirGenericInstance c => ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(c, state.References),
-            BirGenericStatic c => ClrMemberResolution.SelectedMethodTypeParametersInPhysicalFrame(c, state.References),
-            BirCallInstance c when identity == null && c.MemberSignature.HasValue => c.MemberMethodTypeParams.OrDefault(),
-            BirCallStatic c when identity == null && c.MemberSignature.HasValue => c.MemberMethodTypeParams.OrDefault(),
-            _ => null,
-        };
         var methodApplication = state.Projection.SelectPhysicalMethodApplication(selected?.Source as BirFunctionDeclaration,
-            identity, frame, owner, arguments, nativeParameters);
+            identity, frame, owner, arguments, NativeParameters());
         var slot = methodApplication.Slot(index);
         var proof = state.Projection.MethodClassWitness(slot,
             i => RewriteSourceMethodArgument(call, arguments[i], i, state, bound, preserveArray, closing),
@@ -588,7 +616,9 @@ static partial class FBoundStarProjectionErasure
         var (target, _, exact) = SourceRuntimeOperation(node);
         var classifier = node is BirClassReference reference && reference.KotlinClassifierRef.OrDefault();
         TypeNode physical = null;
-        if (classifier && StripSourceNullability(target) is TypeNode.Fqn foreign
+        if (classifier && state.References.UnsignedView(StripSourceNullability(target)) is { } unsignedView)
+            physical = state.References.UnsignedCarrier(unsignedView);
+        else if (classifier && StripSourceNullability(target) is TypeNode.Fqn foreign
             && ForeignStarProjectionBinding.OpenClassifierType(foreign, state.References) is { } open)
         {
             physical = open;

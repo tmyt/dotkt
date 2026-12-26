@@ -6,13 +6,13 @@ static partial class FunctionValueRepresentation
 {
     // Declaration records and child vectors retain their actual identity. Only
     // a value-producing invocation needs a new owning expression around it.
-    public static BirGraphValue Apply(BirGraphValue root, ValueTypeOracle isByRefLike)
+    public static BirGraphValue Apply(BirGraphValue root, ValueTypeOracle isByRefLike, ReferenceMetadataIndex refs = null)
     {
         FunctionSignatureIdentity.Capture(root);
-        return WalkSource(root, isByRefLike);
+        return WalkSource(root, isByRefLike, refs);
     }
 
-    static BirGraphValue WalkSource(BirGraphValue node, ValueTypeOracle isByRefLike)
+    static BirGraphValue WalkSource(BirGraphValue node, ValueTypeOracle isByRefLike, ReferenceMetadataIndex refs)
     {
         if (node is IBirExecutablePayload) return node;
         CaptureCallSignature(node);
@@ -24,6 +24,13 @@ static partial class FunctionValueRepresentation
             node.SourceFunctionResult = ClrMemberResolution.ReturnedFunctionType(functionType);
             if (functionType.Ret is TypeNode.Fqn { Args: null } result)
                 node.ClosedCallbackResult ??= result;
+            if (refs != null && functionType is { Suspend: false, Clr: null } && node.UnsignedArrayCallable == null)
+            {
+                var resultView = refs.UnsignedView(functionType.Ret);
+                var parameterViews = functionType.DelegateParams.Select(refs.UnsignedView).ToArray();
+                if (resultView != null || parameterViews.Any(view => view != null))
+                    node.UnsignedArrayCallable = new(resultView, parameterViews);
+            }
         }
         else if (node is IBirExpression && ClrMemberResolution.FunctionTypeOf(node.ResultTypeStamp) is {} produced
             && ClrMemberResolution.ReturnedFunctionType(produced) is { Suspend: false })
@@ -41,7 +48,7 @@ static partial class FunctionValueRepresentation
         node.VisitOwnChildSlots((field, _, slot) => {
             if (PreserveField(field)) return;
             var child = slot.Value;
-            var replacement = WalkSource(child, isByRefLike);
+            var replacement = WalkSource(child, isByRefLike, refs);
             if (!ReferenceEquals(child, replacement)) slot.Replace(replacement);
         });
         // Do not visit this freshly-created cast again in this pass. Its inner

@@ -36,7 +36,7 @@ private class CollectionCopyEnumerator(
     private val element: StarProjectionType
 ) : System.Collections.IEnumerator, System.IDisposable {
     override val Current: Any? get() =
-        kotlinFunctionSlot(if (value == null) enumerator.current() else value.current(), element)
+        kotlinGenericSlot(if (value == null) enumerator.current() else value.current(), element)
     override fun MoveNext(): Boolean = enumerator.MoveNext()
     override fun Reset() = (enumerator as System.Collections.IEnumerator).Reset()
     override fun Dispose() {

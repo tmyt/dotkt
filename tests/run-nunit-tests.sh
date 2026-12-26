@@ -77,7 +77,7 @@ esac
 # Reviewed on the v0.9.8 main baseline at the start of #227. Updating a suite requires updating this number in
 # the same change, making otherwise-silent test proliferation or accidental deletion an explicit review event.
 declare -A EXPECTED_DISCOVERED=(
-	["tests/basic"]=1120
+	["tests/basic"]=1122
 	["tests/coroutines"]=305
 	["tests/roundtrip/consumer"]=876
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=5
@@ -246,7 +246,7 @@ for proj in "${PROJECTS[@]}"; do
 			"$dir/obj/$CONFIGURATION/net10.0/bir/ArrayIteratorCarrierTests.bir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/bir/UnsignedArrayMemberTests.bir.json" \
 			>"$ROOT/build/nunit-$name.unsigned-array-identities.log" 2>&1; then
-			echo "  unsigned array declarations, calls and native helpers retain exact source identities"
+			echo "  unsigned array declarations, calls and carrier members retain exact source identities"
 		else
 			echo "  UNSIGNED ARRAY IDENTITY FAIL — see build/nunit-$name.unsigned-array-identities.log"
 			tail -25 "$ROOT/build/nunit-$name.unsigned-array-identities.log"; rc=1

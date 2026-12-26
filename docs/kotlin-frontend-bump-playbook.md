@@ -65,15 +65,14 @@ distinct root causes behind the ~22 reds (an identity-cast `unbox.any`, a double
 tightening) — bisect, don't lump.
 
 ### 7. Stdlib-source refresh + doc/pin sweep (the second half)
-A *full* bump = compiler + the matching stdlib SOURCE. Replace `libraries/stdlib/common` verbatim from upstream vX;
-do not 3-way-merge CLR adaptations into that subtree. Regenerate
-`tests/stdlib-common-upstream/upstream-vX.sha256`, update its recorded upstream tag/commit and the gate's
-`EXPECTED_VERSION`. Refresh the corresponding `restored-vX.sha256` manifest only after comparing the restored files
-to the new upstream originals, then run `make verify-stdlib-upstream`. Refresh `libraries/stdlib/{src,unsigned/src}`
-by per-file 3-way merge (base = the old tag's blob), preserving genuine Kotlin-semantic changes. CLR annotation
-definitions belong in `libraries/stdlib/clr/common`; platform bodies and binding data belong under `clr/`.
-Some binding annotations still remain in the mirrored sources and need separate restoration work. Physical overload
-collisions belong to the general signature-identity rules.
+A *full* bump = compiler + the matching stdlib SOURCE. Replace `libraries/stdlib/{common,src,unsigned}`
+verbatim from upstream vX. From the **upstream** `libraries/stdlib` directory, use
+`find common src unsigned -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum` to regenerate
+`tests/stdlib-common-upstream/upstream-vX.sha256`. Update the gate's recorded tag/commit and
+`EXPECTED_VERSION`. Refresh `restored-vX.sha256` separately after comparing the verbatim files
+under `clr/` with their upstream originals. Run `make verify-stdlib-upstream`. Keep CLR annotation
+definitions in `libraries/stdlib/clr/common` and platform bodies and binding data under `clr/`.
+Physical overload collisions belong to the general signature-identity rules.
 
 Enumerate genuinely new `expect`s by signature and add only their required CLR actuals. Then do
 the P6 pin/doc sweep. Do the doc sweep only after green (writing "2.X" while the gate is red is premature).

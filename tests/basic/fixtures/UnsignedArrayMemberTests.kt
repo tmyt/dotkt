@@ -2,7 +2,6 @@
 
 import NUnit.Framework.TestAttribute
 import kotlin.collections.contains as arrayContains
-import kotlin.collections.isEmpty as arrayIsEmpty
 
 class UnsignedArrayMemberTests {
     @TestAttribute
@@ -28,9 +27,6 @@ class UnsignedArrayMemberTests {
         check(!bytes.isEmpty() && !shorts.isEmpty() && !ints.isEmpty() && !longs.isEmpty())
         check(ubyteArrayOf().isEmpty() && ushortArrayOf().isEmpty())
         check(uintArrayOf().isEmpty() && ulongArrayOf().isEmpty())
-        check(!bytes.arrayIsEmpty() && !shorts.arrayIsEmpty() && !ints.arrayIsEmpty() && !longs.arrayIsEmpty())
-        check(ubyteArrayOf().arrayIsEmpty() && ushortArrayOf().arrayIsEmpty())
-        check(uintArrayOf().arrayIsEmpty() && ulongArrayOf().arrayIsEmpty())
         check(bytes.isNotEmpty() && ints.isNotEmpty())
     }
 
@@ -53,5 +49,41 @@ class UnsignedArrayMemberTests {
         val empty = uintArrayOf()
         val emptyQuery = empty::containsAll
         check(emptyQuery(emptyList()) && !emptyQuery(listOf(0u)))
+    }
+
+    @TestAttribute
+    fun genericCallbacksKeepTheUnsignedViewAndLiveBacking() {
+        val signed = intArrayOf(-1)
+        val unsigned = signed.asUIntArray()
+        val opaque = erasedCallbackResult { unsigned }
+        check(opaque is Collection<*> && opaque is UIntArray)
+        consumeCallback(unsigned) { it[0] = 42u }
+        check(opaque[0] == 42u && signed[0] == 42)
+        check(erasedCallbackResult<UIntArray?> { null } == null)
+        check(erasedCallbackResult { signed } !is UIntArray)
+    }
+
+    @TestAttribute
+    fun nativeArrayBoundKeepsNativeUseAndTheKotlinView() {
+        val signed = intArrayOf(-1)
+        val holder = UnsignedNativeArrayHolder(signed.asUIntArray())
+        val opaque = holder.opaque()
+        check(opaque is Collection<*> && opaque is UIntArray)
+        check(holder.length() == 1 && holder.cloneLength() == 1)
+        opaque[0] = 42u
+        check(holder.value[0] == 42u && signed[0] == 42)
+        check(UnsignedNativeArrayHolder(signed).opaque() !is UIntArray)
+    }
+}
+
+private fun <T> erasedCallbackResult(callback: () -> T): Any? = callback()
+private fun <T> consumeCallback(value: T, callback: (T) -> Unit) = callback(value)
+
+private class UnsignedNativeArrayHolder<T : System.Array>(val value: T) {
+    fun opaque(): Any = value
+    fun length(): Int = value.Length
+    fun cloneLength(): Int {
+        val cloneable: System.ICloneable = value
+        return (cloneable.Clone() as System.Array).Length
     }
 }

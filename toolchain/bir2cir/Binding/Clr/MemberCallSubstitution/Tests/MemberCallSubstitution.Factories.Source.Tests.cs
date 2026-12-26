@@ -84,15 +84,10 @@ static partial class MemberCallSubstitution
                 && ctor.ArgTypes.Value.Single() == text && ctor.Args.Value.Single() is BirCallStatic {
                     Owner.Value: TypeNode.Fqn { Name: "kotlin.LibraryKt" }, Method.Value: "toString", Sig.Value.Length: 1 },
                 "alias constructor did not preserve its declared CharSequence-to-String conversion");
-            var array = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(integer) };
-            Require(TransformStorageField(new BirFieldGet { Name = "storage", OwnerType = new TypeNode.Fqn("kotlin.UIntArray"), Recv = array })
-                    is BirCast { Type.Value: TypeNode.Array { Elem: TypeNode.Fqn { Name: "kotlin.Int" } } }
-                && TransformNew(new BirNew { Type = new TypeNode.Fqn("kotlin.UIntArray"), Args = new IBirExpression[] { array } }, refs)
-                    is BirCast { Type.Value: TypeNode.Array { Elem: TypeNode.Fqn { Name: "kotlin.UInt" } } }
-                && TransformStaticField(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.String"), ObjectValue = true }, refs)
+            Require(TransformStaticField(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.String"), ObjectValue = true }, refs)
                     is BirConstant { Value.Value: BirLiteral.NullLiteral }
                 && TransformStaticField(new BirStaticFieldGet { OwnerType = new TypeNode.Fqn("kotlin.String"), Name = "INSTANCE" }, refs) == null,
-                "unsigned storage/wrap or erased object value changed");
+                "erased object value changed");
 
             var pack = new BirNewArray { Elem = text, Elems = new IBirExpression[] { Effect("first", text), Effect("second", text) } };
             var referenced = Factory("referenced-array", new IBirExpression[] { pack }, new TypeNode[] { text });

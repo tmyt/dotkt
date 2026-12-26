@@ -1669,6 +1669,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         type is TypeNode.Fqn { Name: "System.Array", DeclarationAssembly: not null } selected
         && SameNominalTypeDefinition(ArrayStorageType, selected);
 
+    internal bool IsArrayStorageInterface(TypeNode type) => type is TypeNode.Fqn { Assembly: not null, Args: null } selected
+        && PhysicalTypeForProof(selected) is { IsInterface: true } definition
+        && definition.IsAssignableFrom(PlatformDefinition("System.Array"));
+
     // The type node of an already selected TypeDef: its exact metadata name in its own (link) scope. An ECMA
     // primitive stays an unscoped primitive token.
     internal TypeNode.Fqn ScopedTypeNode(Type definition, TypeNode[] args = null)
@@ -5063,6 +5067,7 @@ sealed class ReferenceDotKtMetadata
     // conversion for the recorded backing field. An erased primitive has no CLR
     // field to load, so unboxing the selected getter is a conversion.
     public readonly Dictionary<string, (string Property, string GetterId, string Conv)> InlineBacking = new(StringComparer.Ordinal);
+    public readonly Dictionary<string, (TypeNode.Fqn Element, string GetterId)> UnsignedArrayViews = new(StringComparer.Ordinal);
     // Executable defaults are indexed only by the declaration that owns them.
     public readonly Dictionary<string, Dictionary<int, IBirExpression>> KotlinDefaultsByDeclarationId = new(StringComparer.Ordinal);
 
