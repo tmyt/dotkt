@@ -22,6 +22,13 @@ def fqn(name):
 
 root = Path(sys.argv[1])
 probe = json.loads((root / "SourceArrayProbe.bir.json").read_text())
+# Executing the ordinary vararg body can produce the same array as the intrinsic.
+# Check both declarations at the selection boundary, before either is lowered.
+standard = json.loads((root / "UIntArray.bir.json").read_text())
+for file, expected in [(standard, "arrayOf"), (probe, None)]:
+    factory, = [method for method in file["methods"] if method["name"] == "uintArrayOf"]
+    assert factory.get("stdlibFactory") == expected, factory
+
 methods = {method["name"]: method for method in probe["methods"] if method["name"] != "chooseArray"}
 native_array = {**fqn("System.Array"), "assembly": "System.Runtime"}
 families = ["Byte", "Short", "Int", "Long", "Float", "Double", "Char", "Boolean",

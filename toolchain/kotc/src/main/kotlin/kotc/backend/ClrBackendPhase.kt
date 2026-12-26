@@ -64,8 +64,10 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 
 		val messageCollector = configuration?.get(
 			org.jetbrains.kotlin.config.CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY)
+		val compilerStdlibSource = configuration.get(kotc.pipeline.compilerStdlibKlibKey) == true
 		val bir = BirEmitter(messageCollector, result.irBuiltIns, moduleFragment.files.toSet(),
-			configuration.get(declarationModuleKey), configuration.get(kotc.pipeline.compilerStdlibKlibKey) == true)
+			configuration.get(declarationModuleKey), compilerStdlibSource)
+		if (compilerStdlibSource) bir.stdlibBuiltInRoles = StdlibBuiltInRoles.select(result)
 		bir.importedBinding = result.components.annotationsFromPluginRegistrar::getCustomMetadataExtension
 		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
 		bir.constructedOverrides = kotc.frontend.FirOverrideConstructions(result.components)

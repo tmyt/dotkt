@@ -1823,7 +1823,7 @@ internal object BirMessagePack {
 
     private fun writeBirFunctionDeclaration(value: BirFunctionDeclaration, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.name == null) 0 else 1) + (if (value.sourceName == null) 0 else 1) + (if (value.isStatic == null) 0 else 1) + (if (value.isOverride == null) 0 else 1) + (if (value.isVirtual == null) 0 else 1) + (if (value.generated == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.suspendRet == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.explicitClrName == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.objectOverride == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.retCtxFnType == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.propertyName == null) 0 else 1) + (if (value.propertyAccessor == null) 0 else 1) + (if (value.propertyAssociation == null) 0 else 1) + (if (value.entryPoint == null) 0 else 1) + (if (value.inheritedEventGetter == null) 0 else 1) + (if (value.fakeOverride == null) 0 else 1) + (if (value.inheritedImplementation == null) 0 else 1) + (if (value.syntheticTypeArgs == null) 0 else 1) + (if (value.payloadLift == null) 0 else 1) + (if (value.versionOverload == null) 0 else 1))
+        packer.packMapHeader(3 + (if (value.name == null) 0 else 1) + (if (value.sourceName == null) 0 else 1) + (if (value.isStatic == null) 0 else 1) + (if (value.isOverride == null) 0 else 1) + (if (value.isVirtual == null) 0 else 1) + (if (value.generated == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.suspendRet == null) 0 else 1) + (if (value.overrides == null) 0 else 1) + (if (value.explicitClrName == null) 0 else 1) + (if (value.kotlinStatic == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.objectOverride == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.companionMemberKind == null) 0 else 1) + (if (value.companionSourceName == null) 0 else 1) + (if (value.retCtxFnType == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.propertyName == null) 0 else 1) + (if (value.propertyAccessor == null) 0 else 1) + (if (value.propertyAssociation == null) 0 else 1) + (if (value.entryPoint == null) 0 else 1) + (if (value.inheritedEventGetter == null) 0 else 1) + (if (value.fakeOverride == null) 0 else 1) + (if (value.inheritedImplementation == null) 0 else 1) + (if (value.syntheticTypeArgs == null) 0 else 1) + (if (value.payloadLift == null) 0 else 1) + (if (value.versionOverload == null) 0 else 1) + (if (value.stdlibFactory == null) 0 else 1))
         value.name?.let { child ->
             packer.packString("name")
             MessagePackText.write(packer, child)
@@ -1985,6 +1985,10 @@ internal object BirMessagePack {
         value.versionOverload?.let { child ->
             packer.packString("versionOverload")
             packer.packBoolean(child)
+        }
+        value.stdlibFactory?.let { child ->
+            packer.packString("stdlibFactory")
+            MessagePackText.write(packer, child)
         }
     }
 
@@ -2299,7 +2303,7 @@ internal object BirMessagePack {
 
     private fun writeBirInterfaceDefinition(value: BirInterfaceDefinition, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(9 + (if (value.semanticOwner == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1))
+        packer.packMapHeader(9 + (if (value.semanticOwner == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1) + (if (value.stdlibType == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2367,6 +2371,10 @@ internal object BirMessagePack {
         }
         value.definitionKey?.let { child ->
             packer.packString("definitionKey")
+            MessagePackText.write(packer, child)
+        }
+        value.stdlibType?.let { child ->
+            packer.packString("stdlibType")
             MessagePackText.write(packer, child)
         }
     }
@@ -2442,7 +2450,7 @@ internal object BirMessagePack {
 
     private fun writeBirClassDefinition(value: BirClassDefinition, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.iteratorImplementation == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1))
+        packer.packMapHeader(7 + (if (value.generated == null) 0 else 1) + (if (value.localClassifierName == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.typeParams == null) 0 else 1) + (if (value.semanticOwner == null) 0 else 1) + (if (value.isAbstract == null) 0 else 1) + (if (value.vis == null) 0 else 1) + (if (value.mods == null) 0 else 1) + (if (value.properties == null) 0 else 1) + (if (value.attrs == null) 0 else 1) + (if (value.pos == null) 0 else 1) + (if (value.staticSemanticOwner == null) 0 else 1) + (if (value.outerTypeParamCount == null) 0 else 1) + (if (value.outerTypeParamOffset == null) 0 else 1) + (if (value.kotlinCompanion == null) 0 else 1) + (if (value.inheritedDefaultAccessors == null) 0 else 1) + (if (value.inheritedDefaultMethods == null) 0 else 1) + (if (value.inheritedClassMethods == null) 0 else 1) + (if (value.iteratorImplementation == null) 0 else 1) + (if (value.clrEvents == null) 0 else 1) + (if (value.clrEventForwarders == null) 0 else 1) + (if (value.enumRich == null) 0 else 1) + (if (value.richEnum == null) 0 else 1) + (if (value.clrClassAbi == null) 0 else 1) + (if (value.definitionKey == null) 0 else 1) + (if (value.stdlibType == null) 0 else 1))
         packer.packString("name")
         MessagePackText.write(packer, value.name)
         packer.packString("kind")
@@ -2606,6 +2614,10 @@ internal object BirMessagePack {
         }
         value.definitionKey?.let { child ->
             packer.packString("definitionKey")
+            MessagePackText.write(packer, child)
+        }
+        value.stdlibType?.let { child ->
+            packer.packString("stdlibType")
             MessagePackText.write(packer, child)
         }
     }

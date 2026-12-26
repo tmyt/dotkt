@@ -5066,72 +5066,73 @@ internal static partial class BirGraphJson
         OptionalField<TypeNode[]> field33 = default;
         OptionalField<bool> field34 = default;
         OptionalField<bool> field35 = default;
-        OptionalField<int> field36 = default;
-        OptionalField<TypeNode> field37 = default;
-        OptionalField<int> field38 = default;
-        OptionalField<string> field39 = default;
+        OptionalField<string> field36 = default;
+        OptionalField<int> field37 = default;
+        OptionalField<TypeNode> field38 = default;
+        OptionalField<int> field39 = default;
         OptionalField<string> field40 = default;
         OptionalField<string> field41 = default;
-        OptionalField<bool> field42 = default;
+        OptionalField<string> field42 = default;
         OptionalField<bool> field43 = default;
-        OptionalField<BirRoundtripDeclarationIdentity> field44 = default;
-        OptionalField<SourceBoundsSnapshot> field45 = default;
-        OptionalField<string> field46 = default;
-        OptionalField<BirPendingMemberOrigin> field47 = default;
-        OptionalField<int> field48 = default;
-        OptionalField<BirPendingSlotMetadata> field49 = default;
-        OptionalField<bool> field50 = default;
-        OptionalField<BirInnerConstructorFactory> field51 = default;
-        OptionalField<int[]> field52 = default;
+        OptionalField<bool> field44 = default;
+        OptionalField<BirRoundtripDeclarationIdentity> field45 = default;
+        OptionalField<SourceBoundsSnapshot> field46 = default;
+        OptionalField<string> field47 = default;
+        OptionalField<BirPendingMemberOrigin> field48 = default;
+        OptionalField<int> field49 = default;
+        OptionalField<BirPendingSlotMetadata> field50 = default;
+        OptionalField<bool> field51 = default;
+        OptionalField<BirInnerConstructorFactory> field52 = default;
         OptionalField<int[]> field53 = default;
-        OptionalField<TypeNode> field54 = default;
+        OptionalField<int[]> field54 = default;
         OptionalField<TypeNode> field55 = default;
-        OptionalField<bool> field56 = default;
-        OptionalField<TypeNode[]> field57 = default;
-        OptionalField<TypeNode> field58 = default;
-        OptionalField<bool> field59 = default;
-        OptionalField<OwnerConstraintOverrideBounds> field60 = default;
-        OptionalField<OwnerConstraintDispatchBounds> field61 = default;
-        OptionalField<bool> field62 = default;
-        OptionalField<TypeNode> field63 = default;
-        OptionalField<bool> field64 = default;
+        OptionalField<TypeNode> field56 = default;
+        OptionalField<bool> field57 = default;
+        OptionalField<TypeNode[]> field58 = default;
+        OptionalField<TypeNode> field59 = default;
+        OptionalField<bool> field60 = default;
+        OptionalField<OwnerConstraintOverrideBounds> field61 = default;
+        OptionalField<OwnerConstraintDispatchBounds> field62 = default;
+        OptionalField<bool> field63 = default;
+        OptionalField<TypeNode> field64 = default;
         OptionalField<bool> field65 = default;
         OptionalField<bool> field66 = default;
-        OptionalField<TypeNode> field67 = default;
+        OptionalField<bool> field67 = default;
         OptionalField<TypeNode> field68 = default;
-        OptionalField<string> field69 = default;
-        OptionalField<bool> field70 = default;
-        OptionalField<SourceDeclarationSignature> field71 = default;
-        OptionalField<string> field72 = default;
-        OptionalField<TypeNode> field73 = default;
-        OptionalField<string> field74 = default;
-        OptionalField<SourceBoundsSnapshot> field75 = default;
-        OptionalField<NullableRepresentationFrame> field76 = default;
-        OptionalField<EventPropertySourceFacts> field77 = default;
-        OptionalField<string[]> field78 = default;
-        OptionalField<int[]> field79 = default;
-        OptionalField<string> field80 = default;
-        OptionalField<BirPendingCompanionExtension> field81 = default;
-        OptionalField<BirAttribute[]> field82 = default;
-        OptionalField<bool> field83 = default;
+        OptionalField<TypeNode> field69 = default;
+        OptionalField<string> field70 = default;
+        OptionalField<bool> field71 = default;
+        OptionalField<SourceDeclarationSignature> field72 = default;
+        OptionalField<string> field73 = default;
+        OptionalField<TypeNode> field74 = default;
+        OptionalField<string> field75 = default;
+        OptionalField<SourceBoundsSnapshot> field76 = default;
+        OptionalField<NullableRepresentationFrame> field77 = default;
+        OptionalField<EventPropertySourceFacts> field78 = default;
+        OptionalField<string[]> field79 = default;
+        OptionalField<int[]> field80 = default;
+        OptionalField<string> field81 = default;
+        OptionalField<BirPendingCompanionExtension> field82 = default;
+        OptionalField<BirAttribute[]> field83 = default;
         OptionalField<bool> field84 = default;
         OptionalField<bool> field85 = default;
         OptionalField<bool> field86 = default;
         OptionalField<bool> field87 = default;
-        OptionalField<BirMemberReference> field88 = default;
-        OptionalField<BirMethodImpl[]> field89 = default;
+        OptionalField<bool> field88 = default;
+        OptionalField<BirMemberReference> field89 = default;
         OptionalField<BirMethodImpl[]> field90 = default;
-        OptionalField<bool> field91 = default;
-        OptionalField<BirPInvoke> field92 = default;
-        OptionalField<bool> field93 = default;
+        OptionalField<BirMethodImpl[]> field91 = default;
+        OptionalField<bool> field92 = default;
+        OptionalField<BirPInvoke> field93 = default;
         OptionalField<bool> field94 = default;
         OptionalField<bool> field95 = default;
-        OptionalField<byte[]> field96 = default;
-        OptionalField<bool> field97 = default;
-        OptionalField<int[]> field98 = default;
-        OptionalField<TypeNode> field99 = default;
-        OptionalField<BirAttribute[]> field100 = default;
-        OptionalField<string> field101 = default;
+        OptionalField<bool> field96 = default;
+        OptionalField<byte[]> field97 = default;
+        OptionalField<bool> field98 = default;
+        OptionalField<int[]> field99 = default;
+        OptionalField<TypeNode> field100 = default;
+        OptionalField<BirAttribute[]> field101 = default;
+        OptionalField<string> field102 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -5283,269 +5284,273 @@ internal static partial class BirGraphJson
                     Seen(ref seen, (UInt128)1 << 35);
                     field35 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "lexicalOwnerTypeParamCount":
+                case "stdlibFactory":
                     Seen(ref seen, (UInt128)1 << 36);
-                    field36 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    field36 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "lexicalOwnerTypeParamCount":
+                    Seen(ref seen, (UInt128)1 << 37);
+                    field37 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
                 case "retSuspendFnTypePre":
-                    Seen(ref seen, (UInt128)1 << 37);
-                    field37 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 38);
+                    field38 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
                 case "localMethodDefinitionSlot":
-                    Seen(ref seen, (UInt128)1 << 38);
-                    field38 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    Seen(ref seen, (UInt128)1 << 39);
+                    field39 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
                 case "existentialSourceMember":
-                    Seen(ref seen, (UInt128)1 << 39);
-                    field39 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
-                    break;
-                case "unsafeTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 40);
                     field40 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "unsafeSignatureTargetDeclarationId":
+                case "unsafeTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 41);
                     field41 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "nullableErasureOwnershipKnown":
+                case "unsafeSignatureTargetDeclarationId":
                     Seen(ref seen, (UInt128)1 << 42);
-                    field42 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field42 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "roundtripMetadataPending":
+                case "nullableErasureOwnershipKnown":
                     Seen(ref seen, (UInt128)1 << 43);
                     field43 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "roundtripDeclarationIdentity":
+                case "roundtripMetadataPending":
                     Seen(ref seen, (UInt128)1 << 44);
-                    field44 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader, bindings));
+                    field44 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "roundtripDeclarationIdentity":
+                    Seen(ref seen, (UInt128)1 << 45);
+                    field45 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirRoundtripDeclarationIdentity>.Null : OptionalField<BirRoundtripDeclarationIdentity>.Of(ReadBirRoundtripDeclarationIdentity(ref reader, bindings));
                     break;
                 case "roundtripMethodBounds":
-                    Seen(ref seen, (UInt128)1 << 45);
-                    field45 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.Read(ref reader));
+                    Seen(ref seen, (UInt128)1 << 46);
+                    field46 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.Read(ref reader));
                     break;
                 case "roundtripCallableVisibility":
-                    Seen(ref seen, (UInt128)1 << 46);
-                    field46 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 47);
+                    field47 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "roundtripMemberOrigin":
-                    Seen(ref seen, (UInt128)1 << 47);
-                    field47 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPendingMemberOrigin>.Null : OptionalField<BirPendingMemberOrigin>.Of(ReadBirPendingMemberOrigin(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 48);
+                    field48 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPendingMemberOrigin>.Null : OptionalField<BirPendingMemberOrigin>.Of(ReadBirPendingMemberOrigin(ref reader, bindings));
                     break;
                 case "roundtripMemberFlags":
-                    Seen(ref seen, (UInt128)1 << 48);
-                    field48 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
+                    Seen(ref seen, (UInt128)1 << 49);
+                    field49 = reader.TokenType == JsonTokenType.Null ? OptionalField<int>.Null : OptionalField<int>.Of(reader.GetInt32());
                     break;
                 case "roundtripReturnSlot":
-                    Seen(ref seen, (UInt128)1 << 49);
-                    field49 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPendingSlotMetadata>.Null : OptionalField<BirPendingSlotMetadata>.Of(ReadBirPendingSlotMetadata(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 50);
+                    field50 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPendingSlotMetadata>.Null : OptionalField<BirPendingSlotMetadata>.Of(ReadBirPendingSlotMetadata(ref reader, bindings));
                     break;
                 case "roundtripSuspend":
-                    Seen(ref seen, (UInt128)1 << 50);
-                    field50 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, (UInt128)1 << 51);
+                    field51 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "existentialInnerConstructorFactory":
-                    Seen(ref seen, (UInt128)1 << 51);
-                    field51 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirInnerConstructorFactory>.Null : OptionalField<BirInnerConstructorFactory>.Of(ReadBirInnerConstructorFactory(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 52);
+                    field52 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirInnerConstructorFactory>.Null : OptionalField<BirInnerConstructorFactory>.Of(ReadBirInnerConstructorFactory(ref reader, bindings));
                     break;
                 case "semanticReifiedIndices":
-                    Seen(ref seen, (UInt128)1 << 52);
-                    field52 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
-                    break;
-                case "nullableWitnessIndices":
                     Seen(ref seen, (UInt128)1 << 53);
                     field53 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
                     break;
-                case "suspendResult":
+                case "nullableWitnessIndices":
                     Seen(ref seen, (UInt128)1 << 54);
-                    field54 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    field54 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
+                    break;
+                case "suspendResult":
+                    Seen(ref seen, (UInt128)1 << 55);
+                    field55 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
                 case "suspendTaskResult":
-                    Seen(ref seen, (UInt128)1 << 55);
-                    field55 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    Seen(ref seen, (UInt128)1 << 56);
+                    field56 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "suspendTaskOnlyBridge":
-                    Seen(ref seen, (UInt128)1 << 56);
-                    field56 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, (UInt128)1 << 57);
+                    field57 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "suspendSourceParams":
-                    Seen(ref seen, (UInt128)1 << 57);
-                    field57 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 58);
+                    field58 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => TypeNode.ReadJson(ref reader)));
                     break;
                 case "suspendSourceRet":
-                    Seen(ref seen, (UInt128)1 << 58);
-                    field58 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    Seen(ref seen, (UInt128)1 << 59);
+                    field59 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "dotktValueReturn":
-                    Seen(ref seen, (UInt128)1 << 59);
-                    field59 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, (UInt128)1 << 60);
+                    field60 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "_ownerConstraintOverrideBounds":
-                    Seen(ref seen, (UInt128)1 << 60);
-                    field60 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintOverrideBounds>.Null : OptionalField<OwnerConstraintOverrideBounds>.Of(OwnerConstraintOverrideBounds.Read(ref reader));
+                    Seen(ref seen, (UInt128)1 << 61);
+                    field61 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintOverrideBounds>.Null : OptionalField<OwnerConstraintOverrideBounds>.Of(OwnerConstraintOverrideBounds.Read(ref reader));
                     break;
                 case "_ownerConstraintDispatchBounds":
-                    Seen(ref seen, (UInt128)1 << 61);
-                    field61 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.Read(ref reader));
+                    Seen(ref seen, (UInt128)1 << 62);
+                    field62 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.Read(ref reader));
                     break;
                 case "_physicalDeclarationSignature":
-                    Seen(ref seen, (UInt128)1 << 62);
-                    field62 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, (UInt128)1 << 63);
+                    field63 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "retKotlinType":
-                    Seen(ref seen, (UInt128)1 << 63);
-                    field63 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    Seen(ref seen, (UInt128)1 << 64);
+                    field64 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
                 case "_preparedDelegateReturnArgument":
-                    Seen(ref seen, (UInt128)1 << 64);
-                    field64 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
-                    break;
-                case "lateinit":
                     Seen(ref seen, (UInt128)1 << 65);
                     field65 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "extensionWrapper":
+                case "lateinit":
                     Seen(ref seen, (UInt128)1 << 66);
                     field66 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "nullableGenericRet":
+                case "extensionWrapper":
                     Seen(ref seen, (UInt128)1 << 67);
-                    field67 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    field67 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "nullableGenericSuspendRet":
+                case "nullableGenericRet":
                     Seen(ref seen, (UInt128)1 << 68);
                     field68 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
-                case "declarationSourceName":
+                case "nullableGenericSuspendRet":
                     Seen(ref seen, (UInt128)1 << 69);
-                    field69 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field69 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    break;
+                case "declarationSourceName":
+                    Seen(ref seen, (UInt128)1 << 70);
+                    field70 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "declarationSignatureAllocation":
-                    Seen(ref seen, (UInt128)1 << 70);
-                    field70 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, (UInt128)1 << 71);
+                    field71 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "declarationSemanticSignature":
-                    Seen(ref seen, (UInt128)1 << 71);
-                    field71 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.Read(ref reader));
+                    Seen(ref seen, (UInt128)1 << 72);
+                    field72 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceDeclarationSignature>.Null : OptionalField<SourceDeclarationSignature>.Of(SourceDeclarationSignature.Read(ref reader));
                     break;
                 case "kotlinSourceMember":
-                    Seen(ref seen, (UInt128)1 << 72);
-                    field72 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 73);
+                    field73 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "pendingOverrideOwner":
-                    Seen(ref seen, (UInt128)1 << 73);
-                    field73 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    Seen(ref seen, (UInt128)1 << 74);
+                    field74 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "pendingOverrideNativeKey":
-                    Seen(ref seen, (UInt128)1 << 74);
-                    field74 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 75);
+                    field75 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "methodTypeParameterBoundsPre":
-                    Seen(ref seen, (UInt128)1 << 75);
-                    field75 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.Read(ref reader));
+                    Seen(ref seen, (UInt128)1 << 76);
+                    field76 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceBoundsSnapshot>.Null : OptionalField<SourceBoundsSnapshot>.Of(SourceBoundsSnapshot.Read(ref reader));
                     break;
                 case "nullableRepresentationFrame":
-                    Seen(ref seen, (UInt128)1 << 76);
-                    field76 = reader.TokenType == JsonTokenType.Null ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.Read(ref reader));
+                    Seen(ref seen, (UInt128)1 << 77);
+                    field77 = reader.TokenType == JsonTokenType.Null ? OptionalField<NullableRepresentationFrame>.Null : OptionalField<NullableRepresentationFrame>.Of(DotKt.Bir.NullableRepresentationFrame.Read(ref reader));
                     break;
                 case "kotlinPropertyAccessorCarrier":
-                    Seen(ref seen, (UInt128)1 << 77);
-                    field77 = reader.TokenType == JsonTokenType.Null ? OptionalField<EventPropertySourceFacts>.Null : OptionalField<EventPropertySourceFacts>.Of(ReadEventPropertySourceFacts(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 78);
+                    field78 = reader.TokenType == JsonTokenType.Null ? OptionalField<EventPropertySourceFacts>.Null : OptionalField<EventPropertySourceFacts>.Of(ReadEventPropertySourceFacts(ref reader, bindings));
                     break;
                 case "signatureOverrideDeclarations":
-                    Seen(ref seen, (UInt128)1 << 78);
-                    field78 = reader.TokenType == JsonTokenType.Null ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadString(ref reader)));
+                    Seen(ref seen, (UInt128)1 << 79);
+                    field79 = reader.TokenType == JsonTokenType.Null ? OptionalField<string[]>.Null : OptionalField<string[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadString(ref reader)));
                     break;
                 case "reflectedWitnessIndices":
-                    Seen(ref seen, (UInt128)1 << 79);
-                    field79 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
+                    Seen(ref seen, (UInt128)1 << 80);
+                    field80 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
                     break;
                 case "lateinitQuery":
-                    Seen(ref seen, (UInt128)1 << 80);
-                    field80 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 81);
+                    field81 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "roundtripCompanionExtension":
-                    Seen(ref seen, (UInt128)1 << 81);
-                    field81 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPendingCompanionExtension>.Null : OptionalField<BirPendingCompanionExtension>.Of(ReadBirPendingCompanionExtension(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 82);
+                    field82 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPendingCompanionExtension>.Null : OptionalField<BirPendingCompanionExtension>.Of(ReadBirPendingCompanionExtension(ref reader, bindings));
                     break;
                 case "retAttrs":
-                    Seen(ref seen, (UInt128)1 << 82);
-                    field82 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader, bindings)));
+                    Seen(ref seen, (UInt128)1 << 83);
+                    field83 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader, bindings)));
                     break;
                 case "clrFinal":
-                    Seen(ref seen, (UInt128)1 << 83);
-                    field83 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
-                    break;
-                case "specialName":
                     Seen(ref seen, (UInt128)1 << 84);
                     field84 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "suspendBridge":
+                case "specialName":
                     Seen(ref seen, (UInt128)1 << 85);
                     field85 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "clrInterfaceSlotBridge":
+                case "suspendBridge":
                     Seen(ref seen, (UInt128)1 << 86);
                     field86 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "requiresClrOverride":
+                case "clrInterfaceSlotBridge":
                     Seen(ref seen, (UInt128)1 << 87);
                     field87 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "clrOverrideRef":
+                case "requiresClrOverride":
                     Seen(ref seen, (UInt128)1 << 88);
-                    field88 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader, bindings));
+                    field88 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "clrOverrideRef":
+                    Seen(ref seen, (UInt128)1 << 89);
+                    field89 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMemberReference>.Null : OptionalField<BirMemberReference>.Of(ReadBirMemberReference(ref reader, bindings));
                     break;
                 case "clrInterfaceImpls":
-                    Seen(ref seen, (UInt128)1 << 89);
-                    field89 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMethodImpl[]>.Null : OptionalField<BirMethodImpl[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirMethodImpl(ref reader, bindings)));
-                    break;
-                case "clrBaseImpls":
                     Seen(ref seen, (UInt128)1 << 90);
                     field90 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMethodImpl[]>.Null : OptionalField<BirMethodImpl[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirMethodImpl(ref reader, bindings)));
                     break;
-                case "extern":
+                case "clrBaseImpls":
                     Seen(ref seen, (UInt128)1 << 91);
-                    field91 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field91 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirMethodImpl[]>.Null : OptionalField<BirMethodImpl[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirMethodImpl(ref reader, bindings)));
+                    break;
+                case "extern":
+                    Seen(ref seen, (UInt128)1 << 92);
+                    field92 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "pinvoke":
-                    Seen(ref seen, (UInt128)1 << 92);
-                    field92 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPInvoke>.Null : OptionalField<BirPInvoke>.Of(ReadBirPInvoke(ref reader, bindings));
+                    Seen(ref seen, (UInt128)1 << 93);
+                    field93 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirPInvoke>.Null : OptionalField<BirPInvoke>.Of(ReadBirPInvoke(ref reader, bindings));
                     break;
                 case "bodyTerminates":
-                    Seen(ref seen, (UInt128)1 << 93);
-                    field93 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
-                    break;
-                case "independentAliasSlot":
                     Seen(ref seen, (UInt128)1 << 94);
                     field94 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "physicalSlotBridge":
+                case "independentAliasSlot":
                     Seen(ref seen, (UInt128)1 << 95);
                     field95 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "inlineBir":
+                case "physicalSlotBridge":
                     Seen(ref seen, (UInt128)1 << 96);
-                    field96 = reader.TokenType == JsonTokenType.Null ? OptionalField<byte[]>.Null : OptionalField<byte[]>.Of(Convert.FromBase64String(ReadString(ref reader)));
+                    field96 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "inlineBir":
+                    Seen(ref seen, (UInt128)1 << 97);
+                    field97 = reader.TokenType == JsonTokenType.Null ? OptionalField<byte[]>.Null : OptionalField<byte[]>.Of(Convert.FromBase64String(ReadString(ref reader)));
                     break;
                 case "retNothing":
-                    Seen(ref seen, (UInt128)1 << 97);
-                    field97 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, (UInt128)1 << 98);
+                    field98 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "retNullableFlags":
-                    Seen(ref seen, (UInt128)1 << 98);
-                    field98 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
+                    Seen(ref seen, (UInt128)1 << 99);
+                    field99 = reader.TokenType == JsonTokenType.Null ? OptionalField<int[]>.Null : OptionalField<int[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => reader.GetInt32()));
                     break;
                 case "retSuspendFnType":
-                    Seen(ref seen, (UInt128)1 << 99);
-                    field99 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    Seen(ref seen, (UInt128)1 << 100);
+                    field100 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "entryPointAttrs":
-                    Seen(ref seen, (UInt128)1 << 100);
-                    field100 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader, bindings)));
+                    Seen(ref seen, (UInt128)1 << 101);
+                    field101 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirAttribute[]>.Null : OptionalField<BirAttribute[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirAttribute(ref reader, bindings)));
                     break;
                 case "definitionKey":
-                    Seen(ref seen, (UInt128)1 << 101);
-                    field101 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    Seen(ref seen, (UInt128)1 << 102);
+                    field102 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -5589,72 +5594,73 @@ internal static partial class BirGraphJson
             _syntheticTypeArgs = field33,
             PayloadLift = field34,
             VersionOverload = field35,
-            LexicalOwnerTypeParamCount = field36,
-            RetSuspendFnTypePre = field37,
-            LocalMethodDefinitionSlot = field38,
-            ExistentialSourceMember = field39,
-            UnsafeTargetDeclarationId = field40,
-            UnsafeSignatureTargetDeclarationId = field41,
-            NullableErasureOwnershipKnown = field42,
-            RoundtripMetadataPending = field43,
-            RoundtripDeclarationIdentity = field44,
-            RoundtripMethodBounds = field45,
-            RoundtripCallableVisibility = field46,
-            RoundtripMemberOrigin = field47,
-            RoundtripMemberFlags = field48,
-            RoundtripReturnSlot = field49,
-            RoundtripSuspend = field50,
-            ExistentialInnerConstructorFactory = field51,
-            SemanticReifiedIndices = field52,
-            NullableWitnessIndices = field53,
-            SuspendResult = field54,
-            SuspendTaskResult = field55,
-            SuspendTaskOnlyBridge = field56,
-            SuspendSourceParams = field57,
-            SuspendSourceRet = field58,
-            DotktValueReturn = field59,
-            _ownerConstraintOverrideBounds = field60,
-            _ownerConstraintDispatchBounds = field61,
-            _physicalDeclarationSignature = field62,
-            RetKotlinType = field63,
-            _preparedDelegateReturnArgument = field64,
-            Lateinit = field65,
-            ExtensionWrapper = field66,
-            NullableGenericRet = field67,
-            NullableGenericSuspendRet = field68,
-            DeclarationSourceName = field69,
-            DeclarationSignatureAllocation = field70,
-            DeclarationSemanticSignature = field71,
-            KotlinSourceMember = field72,
-            PendingOverrideOwner = field73,
-            PendingOverrideNativeKey = field74,
-            MethodTypeParameterBoundsPre = field75,
-            NullableRepresentationFrame = field76,
-            KotlinPropertyAccessorCarrier = field77,
-            SignatureOverrideDeclarations = field78,
-            ReflectedWitnessIndices = field79,
-            LateinitQuery = field80,
-            RoundtripCompanionExtension = field81,
-            RetAttrs = field82,
-            ClrFinal = field83,
-            SpecialName = field84,
-            SuspendBridge = field85,
-            ClrInterfaceSlotBridge = field86,
-            RequiresClrOverride = field87,
-            ClrOverrideRef = field88,
-            ClrInterfaceImpls = field89,
-            ClrBaseImpls = field90,
-            Extern = field91,
-            Pinvoke = field92,
-            BodyTerminates = field93,
-            IndependentAliasSlot = field94,
-            PhysicalSlotBridge = field95,
-            InlineBir = field96,
-            RetNothing = field97,
-            RetNullableFlags = field98,
-            RetSuspendFnType = field99,
-            EntryPointAttrs = field100,
-            DefinitionKey = field101,
+            StdlibFactory = field36,
+            LexicalOwnerTypeParamCount = field37,
+            RetSuspendFnTypePre = field38,
+            LocalMethodDefinitionSlot = field39,
+            ExistentialSourceMember = field40,
+            UnsafeTargetDeclarationId = field41,
+            UnsafeSignatureTargetDeclarationId = field42,
+            NullableErasureOwnershipKnown = field43,
+            RoundtripMetadataPending = field44,
+            RoundtripDeclarationIdentity = field45,
+            RoundtripMethodBounds = field46,
+            RoundtripCallableVisibility = field47,
+            RoundtripMemberOrigin = field48,
+            RoundtripMemberFlags = field49,
+            RoundtripReturnSlot = field50,
+            RoundtripSuspend = field51,
+            ExistentialInnerConstructorFactory = field52,
+            SemanticReifiedIndices = field53,
+            NullableWitnessIndices = field54,
+            SuspendResult = field55,
+            SuspendTaskResult = field56,
+            SuspendTaskOnlyBridge = field57,
+            SuspendSourceParams = field58,
+            SuspendSourceRet = field59,
+            DotktValueReturn = field60,
+            _ownerConstraintOverrideBounds = field61,
+            _ownerConstraintDispatchBounds = field62,
+            _physicalDeclarationSignature = field63,
+            RetKotlinType = field64,
+            _preparedDelegateReturnArgument = field65,
+            Lateinit = field66,
+            ExtensionWrapper = field67,
+            NullableGenericRet = field68,
+            NullableGenericSuspendRet = field69,
+            DeclarationSourceName = field70,
+            DeclarationSignatureAllocation = field71,
+            DeclarationSemanticSignature = field72,
+            KotlinSourceMember = field73,
+            PendingOverrideOwner = field74,
+            PendingOverrideNativeKey = field75,
+            MethodTypeParameterBoundsPre = field76,
+            NullableRepresentationFrame = field77,
+            KotlinPropertyAccessorCarrier = field78,
+            SignatureOverrideDeclarations = field79,
+            ReflectedWitnessIndices = field80,
+            LateinitQuery = field81,
+            RoundtripCompanionExtension = field82,
+            RetAttrs = field83,
+            ClrFinal = field84,
+            SpecialName = field85,
+            SuspendBridge = field86,
+            ClrInterfaceSlotBridge = field87,
+            RequiresClrOverride = field88,
+            ClrOverrideRef = field89,
+            ClrInterfaceImpls = field90,
+            ClrBaseImpls = field91,
+            Extern = field92,
+            Pinvoke = field93,
+            BodyTerminates = field94,
+            IndependentAliasSlot = field95,
+            PhysicalSlotBridge = field96,
+            InlineBir = field97,
+            RetNothing = field98,
+            RetNullableFlags = field99,
+            RetSuspendFnType = field100,
+            EntryPointAttrs = field101,
+            DefinitionKey = field102,
         };
     }
 
@@ -6349,26 +6355,27 @@ internal static partial class BirGraphJson
         OptionalField<BirPropertyDeclaration[]> field11 = default;
         OptionalField<BirAttribute[]> field12 = default;
         OptionalField<string> field13 = default;
-        OptionalField<TypeNode> field14 = default;
-        OptionalField<SourceTypeFacts> field15 = default;
-        OptionalField<OwnerConstraintDispatchBounds> field16 = default;
-        OptionalField<BirStaticCarrier> field17 = default;
-        OptionalField<BirCompanionCarrier> field18 = default;
-        OptionalField<SourceTypeFacts> field19 = default;
-        OptionalField<bool> field20 = default;
-        OptionalField<BirManagedReferenceContract> field21 = default;
-        OptionalField<BirInheritedDefaultMethod[]> field22 = default;
-        OptionalField<bool> field23 = default;
+        OptionalField<string> field14 = default;
+        OptionalField<TypeNode> field15 = default;
+        OptionalField<SourceTypeFacts> field16 = default;
+        OptionalField<OwnerConstraintDispatchBounds> field17 = default;
+        OptionalField<BirStaticCarrier> field18 = default;
+        OptionalField<BirCompanionCarrier> field19 = default;
+        OptionalField<SourceTypeFacts> field20 = default;
+        OptionalField<bool> field21 = default;
+        OptionalField<BirManagedReferenceContract> field22 = default;
+        OptionalField<BirInheritedDefaultMethod[]> field23 = default;
         OptionalField<bool> field24 = default;
         OptionalField<bool> field25 = default;
         OptionalField<bool> field26 = default;
         OptionalField<bool> field27 = default;
-        OptionalField<string> field28 = default;
-        OptionalField<BirTypeParameter[]> field29 = default;
-        OptionalField<BirDeclarationPosition> field30 = default;
-        OptionalField<BirClrEventBacking[]> field31 = default;
-        OptionalField<TypeNode> field32 = default;
-        OptionalField<BirEnumEntryDeclaration[]> field33 = default;
+        OptionalField<bool> field28 = default;
+        OptionalField<string> field29 = default;
+        OptionalField<BirTypeParameter[]> field30 = default;
+        OptionalField<BirDeclarationPosition> field31 = default;
+        OptionalField<BirClrEventBacking[]> field32 = default;
+        OptionalField<TypeNode> field33 = default;
+        OptionalField<BirEnumEntryDeclaration[]> field34 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -6432,85 +6439,89 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 13);
                     field13 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "kotlinType":
+                case "stdlibType":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
+                    field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "kotlinType":
+                    Seen(ref seen, 1UL << 15);
+                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(ReadFrozenType(ref reader));
                     break;
                 case "kotlinSupertypesPre":
-                    Seen(ref seen, 1UL << 15);
-                    field15 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
+                    Seen(ref seen, 1UL << 16);
+                    field16 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
                     break;
                 case "_ownerConstraintDispatchBounds":
-                    Seen(ref seen, 1UL << 16);
-                    field16 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.Read(ref reader));
+                    Seen(ref seen, 1UL << 17);
+                    field17 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.Read(ref reader));
                     break;
                 case "staticCarrier":
-                    Seen(ref seen, 1UL << 17);
-                    field17 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirStaticCarrier>.Null : OptionalField<BirStaticCarrier>.Of(ReadBirStaticCarrier(ref reader, bindings));
+                    Seen(ref seen, 1UL << 18);
+                    field18 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirStaticCarrier>.Null : OptionalField<BirStaticCarrier>.Of(ReadBirStaticCarrier(ref reader, bindings));
                     break;
                 case "companionCarrier":
-                    Seen(ref seen, 1UL << 18);
-                    field18 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCompanionCarrier>.Null : OptionalField<BirCompanionCarrier>.Of(ReadBirCompanionCarrier(ref reader, bindings));
+                    Seen(ref seen, 1UL << 19);
+                    field19 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCompanionCarrier>.Null : OptionalField<BirCompanionCarrier>.Of(ReadBirCompanionCarrier(ref reader, bindings));
                     break;
                 case "roundtripSupertypesPre":
-                    Seen(ref seen, 1UL << 19);
-                    field19 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
+                    Seen(ref seen, 1UL << 20);
+                    field20 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
                     break;
                 case "roundtripTypeHeaderPending":
-                    Seen(ref seen, 1UL << 20);
-                    field20 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, 1UL << 21);
+                    field21 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "managedReferenceContract":
-                    Seen(ref seen, 1UL << 21);
-                    field21 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirManagedReferenceContract>.Null : OptionalField<BirManagedReferenceContract>.Of(ReadBirManagedReferenceContract(ref reader, bindings));
+                    Seen(ref seen, 1UL << 22);
+                    field22 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirManagedReferenceContract>.Null : OptionalField<BirManagedReferenceContract>.Of(ReadBirManagedReferenceContract(ref reader, bindings));
                     break;
                 case "inheritedDefaultMethods":
-                    Seen(ref seen, 1UL << 22);
-                    field22 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirInheritedDefaultMethod[]>.Null : OptionalField<BirInheritedDefaultMethod[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirInheritedDefaultMethod(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 23);
+                    field23 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirInheritedDefaultMethod[]>.Null : OptionalField<BirInheritedDefaultMethod[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirInheritedDefaultMethod(ref reader, bindings)));
                     break;
                 case "generated":
-                    Seen(ref seen, 1UL << 23);
-                    field23 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
-                    break;
-                case "abstract":
                     Seen(ref seen, 1UL << 24);
                     field24 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "final":
+                case "abstract":
                     Seen(ref seen, 1UL << 25);
                     field25 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "specialName":
+                case "final":
                     Seen(ref seen, 1UL << 26);
                     field26 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "beforeFieldInit":
+                case "specialName":
                     Seen(ref seen, 1UL << 27);
                     field27 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "nestedIn":
+                case "beforeFieldInit":
                     Seen(ref seen, 1UL << 28);
-                    field28 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field28 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "nestedIn":
+                    Seen(ref seen, 1UL << 29);
+                    field29 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "capturedTypeParams":
-                    Seen(ref seen, 1UL << 29);
-                    field29 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirTypeParameter(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 30);
+                    field30 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirTypeParameter(ref reader, bindings)));
                     break;
                 case "pos":
-                    Seen(ref seen, 1UL << 30);
-                    field30 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader, bindings));
+                    Seen(ref seen, 1UL << 31);
+                    field31 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirDeclarationPosition>.Null : OptionalField<BirDeclarationPosition>.Of(ReadBirDeclarationPosition(ref reader, bindings));
                     break;
                 case "clrEvents":
-                    Seen(ref seen, 1UL << 31);
-                    field31 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirClrEventBacking[]>.Null : OptionalField<BirClrEventBacking[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirClrEventBacking(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 32);
+                    field32 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirClrEventBacking[]>.Null : OptionalField<BirClrEventBacking[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirClrEventBacking(ref reader, bindings)));
                     break;
                 case "underlying":
-                    Seen(ref seen, 1UL << 32);
-                    field32 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    Seen(ref seen, 1UL << 33);
+                    field33 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "entries":
-                    Seen(ref seen, 1UL << 33);
-                    field33 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirEnumEntryDeclaration(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 34);
+                    field34 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirEnumEntryDeclaration(ref reader, bindings)));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -6532,26 +6543,27 @@ internal static partial class BirGraphJson
             Properties = field11,
             Attrs = field12,
             DefinitionKey = field13,
-            KotlinType = field14,
-            KotlinSupertypesPre = field15,
-            _ownerConstraintDispatchBounds = field16,
-            StaticCarrier = field17,
-            CompanionCarrier = field18,
-            RoundtripSupertypesPre = field19,
-            RoundtripTypeHeaderPending = field20,
-            ManagedReferenceContract = field21,
-            InheritedDefaultMethods = field22,
-            Generated = field23,
-            Abstract = field24,
-            Final = field25,
-            SpecialName = field26,
-            BeforeFieldInit = field27,
-            NestedIn = field28,
-            CapturedTypeParams = field29,
-            Pos = field30,
-            ClrEvents = field31,
-            Underlying = field32,
-            Entries = field33,
+            StdlibType = field14,
+            KotlinType = field15,
+            KotlinSupertypesPre = field16,
+            _ownerConstraintDispatchBounds = field17,
+            StaticCarrier = field18,
+            CompanionCarrier = field19,
+            RoundtripSupertypesPre = field20,
+            RoundtripTypeHeaderPending = field21,
+            ManagedReferenceContract = field22,
+            InheritedDefaultMethods = field23,
+            Generated = field24,
+            Abstract = field25,
+            Final = field26,
+            SpecialName = field27,
+            BeforeFieldInit = field28,
+            NestedIn = field29,
+            CapturedTypeParams = field30,
+            Pos = field31,
+            ClrEvents = field32,
+            Underlying = field33,
+            Entries = field34,
         };
     }
 
@@ -6934,21 +6946,22 @@ internal static partial class BirGraphJson
         OptionalField<BirRichEnumDeclaration> field29 = default;
         OptionalField<bool> field30 = default;
         OptionalField<string> field31 = default;
-        OptionalField<SourceTypeFacts> field32 = default;
-        OptionalField<OwnerConstraintDispatchBounds> field33 = default;
-        OptionalField<bool> field34 = default;
-        OptionalField<BirStaticCarrier> field35 = default;
-        OptionalField<BirCompanionCarrier> field36 = default;
-        OptionalField<SourceTypeFacts> field37 = default;
-        OptionalField<bool> field38 = default;
-        OptionalField<SourceTypeVector> field39 = default;
-        OptionalField<bool> field40 = default;
+        OptionalField<string> field32 = default;
+        OptionalField<SourceTypeFacts> field33 = default;
+        OptionalField<OwnerConstraintDispatchBounds> field34 = default;
+        OptionalField<bool> field35 = default;
+        OptionalField<BirStaticCarrier> field36 = default;
+        OptionalField<BirCompanionCarrier> field37 = default;
+        OptionalField<SourceTypeFacts> field38 = default;
+        OptionalField<bool> field39 = default;
+        OptionalField<SourceTypeVector> field40 = default;
         OptionalField<bool> field41 = default;
         OptionalField<bool> field42 = default;
-        OptionalField<string> field43 = default;
-        OptionalField<BirTypeParameter[]> field44 = default;
-        OptionalField<TypeNode> field45 = default;
-        OptionalField<BirEnumEntryDeclaration[]> field46 = default;
+        OptionalField<bool> field43 = default;
+        OptionalField<string> field44 = default;
+        OptionalField<BirTypeParameter[]> field45 = default;
+        OptionalField<TypeNode> field46 = default;
+        OptionalField<BirEnumEntryDeclaration[]> field47 = default;
         while (reader.Read() && reader.TokenType != JsonTokenType.EndObject)
         {
             Require(reader, JsonTokenType.PropertyName);
@@ -7084,65 +7097,69 @@ internal static partial class BirGraphJson
                     Seen(ref seen, 1UL << 31);
                     field31 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
-                case "kotlinSupertypesPre":
+                case "stdlibType":
                     Seen(ref seen, 1UL << 32);
-                    field32 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
+                    field32 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    break;
+                case "kotlinSupertypesPre":
+                    Seen(ref seen, 1UL << 33);
+                    field33 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
                     break;
                 case "_ownerConstraintDispatchBounds":
-                    Seen(ref seen, 1UL << 33);
-                    field33 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.Read(ref reader));
+                    Seen(ref seen, 1UL << 34);
+                    field34 = reader.TokenType == JsonTokenType.Null ? OptionalField<OwnerConstraintDispatchBounds>.Null : OptionalField<OwnerConstraintDispatchBounds>.Of(OwnerConstraintDispatchBounds.Read(ref reader));
                     break;
                 case "_syntheticFrameBound":
-                    Seen(ref seen, 1UL << 34);
-                    field34 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, 1UL << 35);
+                    field35 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "staticCarrier":
-                    Seen(ref seen, 1UL << 35);
-                    field35 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirStaticCarrier>.Null : OptionalField<BirStaticCarrier>.Of(ReadBirStaticCarrier(ref reader, bindings));
+                    Seen(ref seen, 1UL << 36);
+                    field36 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirStaticCarrier>.Null : OptionalField<BirStaticCarrier>.Of(ReadBirStaticCarrier(ref reader, bindings));
                     break;
                 case "companionCarrier":
-                    Seen(ref seen, 1UL << 36);
-                    field36 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCompanionCarrier>.Null : OptionalField<BirCompanionCarrier>.Of(ReadBirCompanionCarrier(ref reader, bindings));
+                    Seen(ref seen, 1UL << 37);
+                    field37 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirCompanionCarrier>.Null : OptionalField<BirCompanionCarrier>.Of(ReadBirCompanionCarrier(ref reader, bindings));
                     break;
                 case "roundtripSupertypesPre":
-                    Seen(ref seen, 1UL << 37);
-                    field37 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
+                    Seen(ref seen, 1UL << 38);
+                    field38 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeFacts>.Null : OptionalField<SourceTypeFacts>.Of(SourceTypeFacts.Read(ref reader));
                     break;
                 case "roundtripTypeHeaderPending":
-                    Seen(ref seen, 1UL << 38);
-                    field38 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    Seen(ref seen, 1UL << 39);
+                    field39 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
                 case "dotktKotlinMutableCollectionContract":
-                    Seen(ref seen, 1UL << 39);
-                    field39 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeVector>.Null : OptionalField<SourceTypeVector>.Of(SourceTypeVector.Read(ref reader));
+                    Seen(ref seen, 1UL << 40);
+                    field40 = reader.TokenType == JsonTokenType.Null ? OptionalField<SourceTypeVector>.Null : OptionalField<SourceTypeVector>.Of(SourceTypeVector.Read(ref reader));
                     break;
                 case "final":
-                    Seen(ref seen, 1UL << 40);
-                    field40 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
-                    break;
-                case "specialName":
                     Seen(ref seen, 1UL << 41);
                     field41 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "beforeFieldInit":
+                case "specialName":
                     Seen(ref seen, 1UL << 42);
                     field42 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
                     break;
-                case "nestedIn":
+                case "beforeFieldInit":
                     Seen(ref seen, 1UL << 43);
-                    field43 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
+                    field43 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    break;
+                case "nestedIn":
+                    Seen(ref seen, 1UL << 44);
+                    field44 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "capturedTypeParams":
-                    Seen(ref seen, 1UL << 44);
-                    field44 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirTypeParameter(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 45);
+                    field45 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirTypeParameter[]>.Null : OptionalField<BirTypeParameter[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirTypeParameter(ref reader, bindings)));
                     break;
                 case "underlying":
-                    Seen(ref seen, 1UL << 45);
-                    field45 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
+                    Seen(ref seen, 1UL << 46);
+                    field46 = reader.TokenType == JsonTokenType.Null ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(TypeNode.ReadJson(ref reader));
                     break;
                 case "entries":
-                    Seen(ref seen, 1UL << 46);
-                    field46 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirEnumEntryDeclaration(ref reader, bindings)));
+                    Seen(ref seen, 1UL << 47);
+                    field47 = reader.TokenType == JsonTokenType.Null ? OptionalField<BirEnumEntryDeclaration[]>.Null : OptionalField<BirEnumEntryDeclaration[]>.Of(ReadArray(ref reader, (ref Utf8JsonReader reader) => ReadBirEnumEntryDeclaration(ref reader, bindings)));
                     break;
                 default: throw new FormatException($"Unknown lowering field {key}");
             }
@@ -7182,21 +7199,22 @@ internal static partial class BirGraphJson
             RichEnum = field29,
             ClrClassAbi = field30,
             DefinitionKey = field31,
-            KotlinSupertypesPre = field32,
-            _ownerConstraintDispatchBounds = field33,
-            _syntheticFrameBound = field34,
-            StaticCarrier = field35,
-            CompanionCarrier = field36,
-            RoundtripSupertypesPre = field37,
-            RoundtripTypeHeaderPending = field38,
-            DotktKotlinMutableCollectionContract = field39,
-            Final = field40,
-            SpecialName = field41,
-            BeforeFieldInit = field42,
-            NestedIn = field43,
-            CapturedTypeParams = field44,
-            Underlying = field45,
-            Entries = field46,
+            StdlibType = field32,
+            KotlinSupertypesPre = field33,
+            _ownerConstraintDispatchBounds = field34,
+            _syntheticFrameBound = field35,
+            StaticCarrier = field36,
+            CompanionCarrier = field37,
+            RoundtripSupertypesPre = field38,
+            RoundtripTypeHeaderPending = field39,
+            DotktKotlinMutableCollectionContract = field40,
+            Final = field41,
+            SpecialName = field42,
+            BeforeFieldInit = field43,
+            NestedIn = field44,
+            CapturedTypeParams = field45,
+            Underlying = field46,
+            Entries = field47,
         };
     }
 

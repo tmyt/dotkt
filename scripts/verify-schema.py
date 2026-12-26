@@ -56,6 +56,11 @@ CIR_STORAGE_FIELDS = {kind: {field: descriptor["x-dotkt-storage-projection"]
                       for kind, shape in CIR_NODE_SHAPES.items()}
 CIR_STORAGE_KINDS = set(_definitions["cirStorageKind"]["enum"])
 INLINE_CAPTURE_MODES = set(_definitions["birInlineCapture"]["properties"]["mode"]["enum"])
+STDLIB_TYPE_ROLES = {
+    kind: _definitions[definition]["properties"]["stdlibType"]["enum"]
+    for kind, definition in (("class", "birClassDefinition"), ("interface", "birInterfaceDefinition"))
+}
+STDLIB_FACTORY_ROLES = _definitions["birFunctionDeclaration"]["properties"]["stdlibFactory"]["enum"]
 
 def ordinal(value):
     return type(value) is int and value >= 0
@@ -1643,6 +1648,12 @@ class V:
                 if isinstance(val, str):
                     if key == "type" and clr_owner:
                         pass  # clr*.type is the call OWNER (owner-FQN island §2.2.1), not a value type
+                    elif key == "stdlibType" and is_type_decl and f.endswith(".bir.json"):
+                        if val not in STDLIB_TYPE_ROLES.get(o.get("kind"), ()):
+                            self.err(f, p, f"invalid stdlib classifier role {val!r}")
+                    elif key == "stdlibFactory" and role == "declaration" and f.endswith(".bir.json"):
+                        if val not in STDLIB_FACTORY_ROLES:
+                            self.err(f, p, f"invalid stdlib factory role {val!r}")
                     elif path.endswith("/kotlinCompanion") and key in ("owner", "visibility"):
                         # A declaration fact, not an owner Type slot. Keep the exception path-scoped so a bare
                         # `owner` elsewhere still reddens the gate.

@@ -525,12 +525,12 @@ sealed class Pipeline
             .Select(type => type.Name.OrDefault())
             .Concat(captured.Select(root => root.FileClass.OrDefault()))
             .Where(name => !string.IsNullOrEmpty(name)).ToHashSet(StringComparer.Ordinal));
+        refs.CaptureCompilerRuntimeDeclarations(captured);
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
         UnsafeAccessorLowering.PrepareInlineSuper(captured, refs);
         var declarationParameters = new ReflectedDeclarationParameters(captured, refs);
-        refs.CaptureCompilerRuntimeDeclarations(captured);
         captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
         // physical shaping can rename accessors, companion cores or suspend entries.

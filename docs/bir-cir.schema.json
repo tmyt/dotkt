@@ -938,7 +938,8 @@
         "inheritedImplementation": { "x-dotkt-representation-role": "InheritedImplementation", "$ref": "#/$defs/birInheritedImplementation" },
         "_syntheticTypeArgs": { "x-dotkt-frame-role": "SyntheticApplication", "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-kotlin-name": "syntheticTypeArgs" },
         "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." },
-        "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." }
+        "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." },
+        "stdlibFactory": { "type": "string", "enum": ["arrayOf"], "description": "Standard factory selected by Kotlin symbol during stdlib compilation only." }
       },
       "required": ["params", "ret", "body"], "additionalProperties": false
     },
@@ -1028,7 +1029,8 @@
         "interfaces": { "type": "array", "items": { "$ref": "#/$defs/type" } }, "fields": { "type": "array", "items": { "$ref": "#/$defs/birFieldDeclaration" } },
         "ctors": { "type": "array", "items": { "$ref": "#/$defs/birConstructor" } }, "methods": { "type": "array", "items": { "$ref": "#/$defs/birFunctionDeclaration" } },
         "properties": { "type": "array", "items": { "$ref": "#/$defs/birPropertyDeclaration" } }, "attrs": { "x-dotkt-representation-role": "Attributes", "type": "array", "items": { "$ref": "#/$defs/birAttribute" } },
-        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." }
+        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." },
+        "stdlibType": { "type": "string", "enum": ["sequence"], "description": "Standard interface selected by Kotlin symbol during stdlib compilation only." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods", "properties", "attrs"], "additionalProperties": false
     },
@@ -1085,7 +1087,8 @@
         "clrEventForwarders": { "type": "array", "items": { "$ref": "#/$defs/birClrEventForwarder" } },
         "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" },
         "clrClassAbi": { "const": true, "description": "Source opt-in to an ordinary CLR declaration contract; not an emitted attribute." },
-        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." }
+        "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." },
+        "stdlibType": { "type": "string", "enum": ["ubyte", "ushort", "uint", "ulong"], "description": "Standard scalar selected by Kotlin symbol during stdlib compilation only." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods"], "additionalProperties": false
     },

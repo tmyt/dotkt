@@ -141,6 +141,8 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	private val sourceFragments: Set<IrPackageFragment> = emptySet(),
 	private val declarationModule: String? = null, private val compilerStdlibSource: Boolean = false) {
 
+	internal var stdlibBuiltInRoles: StdlibBuiltInRoles? = null
+
 	private val arrayOwners by lazy { irBuiltIns?.arrays.orEmpty().toSet() }
 
 	internal inner class ArrayOperator(private val owner: IrClass, private val write: Boolean) {
@@ -1367,7 +1369,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// Emit functions and types first (this lifts lambdas into liftedMethods/liftedTypes), then append them.
 		val fnMethods = functions.map { fn ->
 			val method = sourceMethod(fn, static = true)
-			if (fn === entry) method.copy(entryPoint = true) else method
+			when {
+				stdlibBuiltInRoles?.arrayFactories?.contains(fn.symbol) == true -> method.copy(stdlibFactory = "arrayOf")
+				fn === entry -> method.copy(entryPoint = true)
+				else -> method
+			}
 		}
 		// A top-level property's get_/set_<name> as STATIC methods (the receiver, if any, rides `__self`) — emitted
 			// for a NO-backing-field property (an EXTENSION property `val T.p`, or a computed `val p get() = …`) and for
@@ -1400,8 +1406,14 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		// Nested interfaces (recursively, inside classes/interfaces/objects) -> real nested types so a `TimeSource.WithComparableMarks` supertype resolves.
 		val nestedIfaces = nestedParents.flatMap { nestedInterfaces(it) }
 		val typeDefs = (basicEnums + nestedBasicEnums).map { sourceEnumDefinition(it) } +
-			(interfaces + nestedIfaces).map { sourceInterfaceDefinition(it) } +
-			classes.map { sourceClassDefinition(it) } + (objects + nestedObjects).map { sourceClassDefinition(it, isObject = true) } +
+			(interfaces + nestedIfaces).map { iface ->
+				val definition = sourceInterfaceDefinition(iface)
+				stdlibBuiltInRoles?.classifiers?.get(iface.symbol)?.let { definition.copy(stdlibType = it) } ?: definition
+			} +
+			classes.map { klass ->
+				val definition = sourceClassDefinition(klass)
+				stdlibBuiltInRoles?.classifiers?.get(klass.symbol)?.let { definition.copy(stdlibType = it) } ?: definition
+			} + (objects + nestedObjects).map { sourceClassDefinition(it, isObject = true) } +
 			nested.map { sourceClassDefinition(it) } + inners.map { sourceInnerClassDefinition(it) } +
 			semanticCompanions.map { sourceClassDefinition(it, isObject = true) } +
 			(richEnums + nestedRichEnums).flatMap { sourceRichEnumDefinitions(it) } +

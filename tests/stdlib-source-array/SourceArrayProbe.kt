@@ -84,5 +84,10 @@ public fun sourceArrayAliasClone(value: CharArray): CharArray {
     return clone(value) as CharArray
 }
 public fun sourceUnsignedNativeLength(value: UByteArray): Int = value.Length
+
+// Same package, name, vararg shape and result as the standard factory, but a different element type.
+private fun uintArrayOf(vararg values: String): UIntArray = uintArrayOf(values.size.toUInt())
+public fun sourceFactoryOverload(value: String): UIntArray = uintArrayOf(value, value)
+
 public fun <T> sourceGenericNativeLength(value: Array<T>): Int = value.Length
 public fun sourceGenericStringNativeLength(value: Array<String>): Int = sourceGenericNativeLength(value)
