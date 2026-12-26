@@ -114,6 +114,7 @@ jobs:
           build/bir2cir-bin
           build/dll2klib-bin
           build/msbuild-bin
+          build/backend-bin
           build/nunit-metadata-inspector
           build/ci-tools-source-commit.txt
           build/clr-stdlib-frontend-klib
@@ -316,7 +317,7 @@ jobs:
   packaged-sdk:
     needs: prerequisites
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 

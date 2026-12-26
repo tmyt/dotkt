@@ -119,7 +119,9 @@ Keep buffers stable until the call returns. Each call owns its decoded graph;
 results are independent of subsequent calls. Calls are serialized, not reentrant.
 Use distinct basenames for output keys: recognized input suffixes are stripped
 and `.cir.json` is appended as a logical label, not a request to serialize CIR.
-Only the CLI writes intermediate files. SDK inspection JSON remains uncompressed.
+`Bir2Cir.Lower` itself writes no CIR files. The CLI writes CIR files, and the SDK
+can export them explicitly. SDK JSON exports are uncompressed; see
+[CIR files](#cir-files) below for export options.
 
 #### Hosting ilemit
 
@@ -185,8 +187,17 @@ one MessagePack value with the schema's logical string keys and discriminators.
 The frame identifies artifact kind and
 codec, not an internal ABI compatibility version. Trailing payloads are invalid.
 The file suffix selects the reader; binary failure never retries JSON.
-SDK projects select the same format with `DotKtCirFormat` (`msgpack` by default).
-Changing it reruns lowering and emission without recompiling unchanged Kotlin.
+The SDK passes typed CIR from lowering directly to emission in one MSBuild
+task. It does not write or read CIR files by default. Set
+`DotKtCirFormat=json` or `DotKtCirFormat=msgpack` explicitly to export the same
+models used by the emitter. The default export directory is `cir` under the
+inner build's intermediate directory (configuration, target framework and
+runtime identifier where applicable). If overriding it with
+`DotKtIntermediateCirPath`, choose a separate path for each project and inner
+build. The SDK tracks its exported files: changing format, disabling export,
+and cleaning remove files from the previous export, not unrelated files.
+Export refuses to overwrite a file it does not own. Changing export options
+reruns the backend without recompiling unchanged Kotlin.
 
 Optional fields preserve absent, explicit null (only where allowed), and value.
 Opaque byte payloads use MessagePack binary, integral/floating-bit values retain

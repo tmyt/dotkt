@@ -15,11 +15,12 @@
     <DotKtDll2Klib Condition="'$(DotKtDll2Klib)' == ''">$(KotlinClrRoot)/build/dll2klib-bin/dll2klib.dll</DotKtDll2Klib>
     <DotKtBir2Cir Condition="'$(DotKtBir2Cir)' == ''">$(KotlinClrRoot)/build/bir2cir-bin/bir2cir.dll</DotKtBir2Cir>
     <DotKtIlEmit Condition="'$(DotKtIlEmit)' == ''">$(KotlinClrRoot)/build/ilemit-bin/ilemit.dll</DotKtIlEmit>
+    <DotKtBackend Condition="'$(DotKtBackend)' == ''">$(KotlinClrRoot)/build/backend-bin/DotKt.Backend.dll</DotKtBackend>
     <DotKtBuildTasks Condition="'$(DotKtBuildTasks)' == ''">$(KotlinClrRoot)/build/msbuild-bin/DotKt.Build.dll</DotKtBuildTasks>
     <!-- The CLR stdlib (canonical build, mirrors the NUnit runner + dotkt.sh): the RUNTIME
          assembly (real Kotlin bodies) is copy-local and ilemit's runtime ref; the @Clr-metadata REFERENCE assembly
-         feeds bir2cir's @ClrTypeAlias/@ClrIntrinsic substitution (added as a non-copy Reference below, handed to
-         bir2cir by the shared DotKtBir2Cir target). The OLD build/dotkt-stdlib (build-dotkt-stdlib.sh) is retired. -->
+         feeds bir2cir's @ClrTypeAlias/@ClrIntrinsic substitution (added as a non-copy Reference below and passed
+         to the hosted backend). The OLD build/dotkt-stdlib (build-dotkt-stdlib.sh) is retired. -->
     <DotKtStdlibAsm Condition="'$(DotKtStdlibAsm)' == ''">$(KotlinClrRoot)/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll</DotKtStdlibAsm>
     <DotKtRefAsm Condition="'$(DotKtRefAsm)' == ''">$(KotlinClrRoot)/build/clr-stdlib/dll/DotKt.Private.Stdlib.dll</DotKtRefAsm>
     <!-- Mirror Sdk.props: disable .cs globbing and language inference. Kotlin emits the implementation and,
@@ -51,7 +52,7 @@
 
   <!-- The @Clr-metadata REFERENCE stdlib (DotKt.Private.Stdlib): bir2cir reads its @ClrTypeAlias/@ClrIntrinsic labels
        to lower kotlin.* tokens + member calls. NOT copy-local (compile-time only; DotKt.Stdlib above is the runtime).
-       The shared DotKtBir2Cir target picks it up from @(ReferencePath) by file name and hands it to bir2cir. -->
+       The hosted backend receives it in the resolved compile reference set. -->
   <ItemGroup Condition="'$(KotlinClrStdlibRef)' != 'false' and Exists('$(DotKtRefAsm)')">
     <Reference Include="DotKt.Private.Stdlib">
       <HintPath>$(DotKtRefAsm)</HintPath>
@@ -69,16 +70,13 @@
     <Message Importance="high" Text="kotlin/clr: building dll2klib (first run)..." />
     <Exec Command="dotnet build &quot;$(KotlinClrRoot)/toolchain/dll2klib&quot; -c Release -o &quot;$(KotlinClrRoot)/build/dll2klib-bin&quot; -v q --nologo" />
   </Target>
-  <Target Name="EnsureIlEmit" BeforeTargets="DotKtIlEmit" Condition="!Exists('$(DotKtIlEmit)')">
-    <Message Importance="high" Text="kotlin/clr: building ilemit (first run)..." />
-    <Exec Command="dotnet build &quot;$(KotlinClrRoot)/toolchain/ilemit&quot; -c Release -o &quot;$(KotlinClrRoot)/build/ilemit-bin&quot; -v q --nologo" />
+  <Target Name="EnsureDotKtBackend" BeforeTargets="DotKtComputeCompileOptions"
+          Condition="!Exists('$(DotKtBackend)') or !Exists('$(DotKtBir2Cir)') or !Exists('$(DotKtIlEmit)')">
+    <Message Importance="high" Text="kotlin/clr: building hosted backend (first run)..." />
+    <Exec Command="make backend" WorkingDirectory="$(KotlinClrRoot)" />
   </Target>
   <Target Name="EnsureDotKtBuildTasks" BeforeTargets="DotKtComputeCompileOptions;DotKtComputeEmitOptions" Condition="!Exists('$(DotKtBuildTasks)')">
     <Exec Command="dotnet build &quot;$(KotlinClrRoot)/toolchain/msbuild&quot; -c Release -o &quot;$(KotlinClrRoot)/build/msbuild-bin&quot; -v q --nologo" />
-  </Target>
-  <Target Name="EnsureBir2Cir" BeforeTargets="DotKtBir2Cir" Condition="!Exists('$(DotKtBir2Cir)')">
-    <Message Importance="high" Text="kotlin/clr: building bir2cir (first run)..." />
-    <Exec Command="dotnet build &quot;$(KotlinClrRoot)/toolchain/bir2cir&quot; -c Release -o &quot;$(KotlinClrRoot)/build/bir2cir-bin&quot; -v q --nologo" />
   </Target>
   <!-- The CLR frontend stdlib KLIB (kotc -classpath): build once from our CLR stdlib sources if missing. -->
   <Target Name="EnsureKotlinClrFrontendKlib" BeforeTargets="KotlinCompile"

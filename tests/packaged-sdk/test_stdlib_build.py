@@ -134,6 +134,7 @@ class StdlibBuildTests(unittest.TestCase):
             self.write(f"build/{tool}-bin/{tool}.dll", "fixture tool\n")
             self.write(f"build/{tool}-bin/DotKt.Ir.dll", "fixture shared IR\n")
         self.write("build/msbuild-bin/DotKt.Build.dll", "fixture build task\n")
+        self.write("build/backend-bin/DotKt.Backend.dll", "fixture hosted backend\n")
         self.write("refs/Framework.dll", "fixture reference\n")
         self.env = dict(os.environ, PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],
                         TRACE=str(self.trace), DOTKT_TEST_REAL_DOTNET=shutil.which("dotnet"),
@@ -382,7 +383,7 @@ class StdlibBuildTests(unittest.TestCase):
         self.copy("Makefile")
         self.write("toolchain/kotc/build.gradle.kts", "// fixture build\n")
         self.write("settings.gradle.kts", "// fixture settings\n")
-        for tool in ("ilemit", "bir2cir", "dll2klib", "msbuild"):
+        for tool in ("ilemit", "bir2cir", "dll2klib", "msbuild", "backend"):
             self.write(f"toolchain/{tool}/Fixture.cs", "// unchanged compiler source\n")
         for name in ("SdkAssemblyOptions", "AssemblyVersions"):
             self.write(f"toolchain/ilemit/{name}.cs", "// unchanged linked source\n")

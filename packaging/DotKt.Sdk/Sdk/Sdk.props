@@ -38,7 +38,7 @@
 
   <!-- The @Clr-metadata REFERENCE stdlib (DotKt.Private.Stdlib.dll, shipped inside DotKt.Toolchain at
        tools/stdlib/): COMPILE-TIME ONLY, never copied to output — bir2cir reads its @ClrTypeAlias/@ClrIntrinsic
-       labels to lower kotlin.* (the shared DotKtBir2Cir target picks it off @(ReferencePath) by file name).
+       labels to lower kotlin.* (the hosted backend receives it in the resolved compile reference set).
        $(DotKtStdlibRefAsm) comes from DotKt.Toolchain.props (auto-imported via the PackageReference above, i.e.
        already defined by the time this ItemGroup evaluates). Mirrors eng/KotlinClr.targets' non-copy Reference. -->
   <ItemGroup Condition="'$(KotlinClrStdlibRef)' != 'false' and '$(DotKtStdlibRefAsm)' != '' and Exists('$(DotKtStdlibRefAsm)')">

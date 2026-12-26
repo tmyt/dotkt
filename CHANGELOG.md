@@ -10,6 +10,13 @@ Hosts that use `Bir2Cir.Lower` directly should reference the shared assembly (#2
 Hosts can pass that result directly to `IlEmit.Emit` to produce an implementation
 DLL, optional reference DLL and portable PDB without writing CIR files (#2608).
 
+SDK builds now run lowering and emission in one MSBuild task (#2609).
+Set `DotKtCirFormat` to `json` or `msgpack` to export CIR for inspection;
+the default build writes none. Custom targets that used `DotKtBir2Cir`,
+`DotKtBir2CirResponseFile` or `DotKtIlEmitResponseFile` must migrate:
+those hooks are gone. Read exported files after `DotKtIlEmit`. The standalone
+command-line tools remain available.
+
 Function references expose their Kotlin declaration name through `KCallable.name`.
 Recreating a reference to the same target and receiver can remove it from a
 listener list or unsubscribe it from a CLR event, including references with the

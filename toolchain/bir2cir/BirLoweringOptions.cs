@@ -1,0 +1,25 @@
+#nullable enable
+
+public sealed record BirLoweringOptions
+{
+    public required IReadOnlyList<string> CompileReferences { get; init; }
+    public bool Release { get; init; }
+    public bool ReflectionRestricted { get; init; }
+    public Action<BirLoweringDiagnostic>? Diagnostic { get; init; }
+}
+
+public enum BirLoweringDiagnosticKind { Information, Warning, Trace }
+
+public readonly record struct BirLoweringDiagnostic(BirLoweringDiagnosticKind Kind, string Message, string? Code = null);
+
+/// <summary>A lowering failure with a stable diagnostic code and optional source location.</summary>
+public class BirLoweringException : Exception
+{
+    internal BirLoweringException(string code, string? file, int line, int column, string message) : base(message)
+        => (Code, File, Line, Column) = (code, file, line, column);
+
+    public string Code { get; }
+    public string? File { get; }
+    public int Line { get; }
+    public int Column { get; }
+}

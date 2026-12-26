@@ -66,6 +66,14 @@ for consumer in kotlin csharp; do
 </Project>
 EOF
 done
+cat > "$ws/kotlin/RecordCompileReferences.targets" <<'EOF'
+<Project>
+  <Target Name="RecordCompileReferences" BeforeTargets="DotKtPrepareBackend" DependsOnTargets="DotKtResolveReferenceSets">
+    <WriteLinesToFile File="$(IntermediateOutputPath)backend-compile-refs.txt"
+                      Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
+  </Target>
+</Project>
+EOF
 cat > "$ws/kotlin/Program.kt" <<'EOF'
 import refprobe.Bound
 import refprobe.Box
@@ -217,15 +225,15 @@ impl="$lib/bin/Debug/net10.0/Producer.dll"
 ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
-build kotlin "$ws/kotlin/Consumer.ktproj" -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false
+build kotlin "$ws/kotlin/Consumer.ktproj" -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
+    "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets"
 cmp "$ref" "$refint"
 if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
-awk '$0 == "--compile-refs" { getline; print; exit }' "$ws/kotlin/obj/Debug/net10.0/dotkt-bir2cir.rsp" \
-    | tr -d '"' | tr ';' '\n' | grep -Fx "$ref" >/dev/null
+grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 dotnet "$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.
@@ -234,7 +242,7 @@ grep -F '/reference:' "$ws/csharp.log" | grep -F "$ref" >/dev/null
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl"
 for consumer in kotlin csharp; do cmp "$impl" "$ws/$consumer/bin/Debug/net10.0/Producer.dll"; done
 
-state() { stat -c '%y' "$impl" "$ref" "$refint" "$obj/dotkt-ilemit.stamp"; }
+state() { stat -c '%y' "$impl" "$ref" "$refint" "$obj/dotkt-backend.stamp"; }
 before="$(state)"
 build no-op "$lib/Producer.ktproj"
 [[ "$before" == "$(state)" ]]

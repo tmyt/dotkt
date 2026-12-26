@@ -22,7 +22,7 @@ SHELL := /bin/bash
 KOTC       := toolchain/kotc/build/install/kotc/bin/kotc
 TOOLS      := ilemit bir2cir dll2klib
 TOOL_DLLS  := $(foreach t,$(TOOLS),build/$(t)-bin/$(t).dll)
-TOOL_DLLS  += build/msbuild-bin/DotKt.Build.dll
+TOOL_DLLS  += build/msbuild-bin/DotKt.Build.dll build/backend-bin/DotKt.Backend.dll
 IR_PROJ    := toolchain/ir/DotKt.Ir.csproj
 IR_DLL     := toolchain/ir/bin/Release/net10.0/DotKt.Ir.dll
 IR_TOOL_DLLS := $(foreach t,$(TOOLS),build/$(t)-bin/DotKt.Ir.dll)
@@ -40,7 +40,7 @@ tool_src    = $(shell find toolchain/$(1) toolchain/bir-common toolchain/cir-com
 # ==================================================================================================
 # Aggregate targets
 # ==================================================================================================
-.PHONY: all toolchain kotc $(TOOLS) stdlib stdlib-klib stdlib-ref stdlib-rt pack verify-prebuilt-feed verify-prebuilt-tools \
+.PHONY: all toolchain kotc $(TOOLS) backend stdlib stdlib-klib stdlib-ref stdlib-rt pack verify-prebuilt-feed verify-prebuilt-tools \
         verify verify-core verify-tests verify-nunit verify-compile-fail verify-test-corpus verify-integration \
         verify-schema verify-sanity verify-lowering verify-msbuild verify-gate-selection verify-packaged-sdk \
         verify-target-universe verify-csharp14-extension-abi verify-stdlib-upstream verify-stdlib-source-array \
@@ -80,6 +80,12 @@ $(foreach t,$(TOOLS),$(eval $(call TOOL_RULE,$(t))))
 
 build/msbuild-bin/DotKt.Build.dll: force-dotnet-build $(call tool_src,msbuild) toolchain/ilemit/SdkAssemblyOptions.cs toolchain/ilemit/AssemblyVersions.cs
 	dotnet build toolchain/msbuild -c Release -o build/msbuild-bin -v q --nologo
+
+backend: build/backend-bin/DotKt.Backend.dll ## the SDK's in-process backend
+
+# Compile against the built CLI assemblies; the bridge ships without copies of their dependencies.
+build/backend-bin/DotKt.Backend.dll: force-dotnet-build $(call tool_src,backend) | build/bir2cir-bin/bir2cir.dll build/ilemit-bin/ilemit.dll build/msbuild-bin/DotKt.Build.dll
+	dotnet build toolchain/backend -c Release -o build/backend-bin -v q --nologo
 
 # ---- stdlib (klib + ref + rt); see CLAUDE.md "Building the CLR stdlib" -----------------------------
 # Always consult the complete content fingerprints, including tool inputs absent from Make's source lists.
@@ -200,7 +206,7 @@ verify-sanity: ## offline IR-sanity gate (semantic invariants over fresh BIR/CIR
 verify-lowering: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,bir2cir stdlib-rt) ## synthetic BIR -> CIR assertions
 	bash tests/ir/run-lowering.sh
 
-verify-msbuild: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,build/msbuild-bin/DotKt.Build.dll) ## stateful MSBuild integration
+verify-msbuild: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,backend) ## stateful MSBuild integration
 	bash tests/msbuild/run.sh
 
 verify-gate-selection: ## change-aware gate selector policy self-test
@@ -252,7 +258,7 @@ dll2klib-index-benchmark: ## repeatable synthetic benchmark for dll2klib assembl
 clean: clean-tools clean-stdlib clean-pack ## everything below
 
 clean-tools: ## the built tools (kotc install + build/<tool>-bin)
-	rm -rf $(foreach t,$(TOOLS),build/$(t)-bin) toolchain/ir/bin/Release toolchain/kotc/build/install
+	rm -rf $(foreach t,$(TOOLS) backend,build/$(t)-bin) toolchain/ir/bin/Release toolchain/kotc/build/install
 
 clean-stdlib: ## the built stdlib artifacts (klib + ref + rt)
 	rm -rf build/clr-stdlib build/clr-stdlib-rt build/clr-stdlib-frontend-klib

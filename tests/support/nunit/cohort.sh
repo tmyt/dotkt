@@ -45,6 +45,8 @@ nunit_prepare_cohort() {
 nunit_build_project() {
 	local root="$1" configuration="$2" project="$3" name
 	name="${project//\//-}"
+	# The hosted SDK does not write CIR unless asked. Both JSON artifacts
+	# are required inputs to the recorded schema/sanity cohort.
 	dotnet build "$root/$project" -c "$configuration" --no-restore -m:1 -v:normal --nologo \
 		-p:CustomAfterMicrosoftCommonTargets="$root/tests/support/nunit/record-ir.targets" \
 		-p:DotKtBirFormat=json -p:DotKtCirFormat=json -p:DotKtTestIrManifest="$root/build/nunit-ir-corpus.pending" \

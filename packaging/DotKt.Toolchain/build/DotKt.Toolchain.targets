@@ -16,13 +16,12 @@
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.WriteNativeResources" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
+  <UsingTask TaskName="DotKt.Build.RunBackend" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+  <UsingTask TaskName="DotKt.Build.RunBackend" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
   <PropertyGroup>
-    <!-- Incremental stamps for the back-half (#134). The BIR/CIR dirs are glob OUTPUTS (a variable file set), so
-         each back-half target keys its Inputs/Outputs off a stable .stamp instead of the dir glob: KotlinCompile's
-         $(DotKtIntermediateBirPath)/.stamp bumps ONLY on a real recompile, so the whole chain (bir2cir -> ilemit)
-         cascades exactly when the frontend produced new BIR and no-ops otherwise. -->
     <DotKtDll2KlibJobs Condition="'$(DotKtDll2KlibJobs)' == ''">$([System.Environment]::ProcessorCount)</DotKtDll2KlibJobs>
-    <DotKtCirFormat Condition="'$(DotKtCirFormat)' == ''">msgpack</DotKtCirFormat>
     <DotKtBirFormat Condition="'$(DotKtBirFormat)' == ''">msgpack</DotKtBirFormat>
     <!-- CLR targeting packs exceed the upstream CLI's 64-entry ZIP cache. Keep project builds bounded but avoid
          reopening the usual reference universe on every metadata query; zero disables caching. -->
@@ -50,23 +49,19 @@
           Condition="'$(DotKtReferenceKlibResponseFile)' == ''">$(IntermediateOutputPath)dotkt-reference-klibs.rsp</DotKtReferenceKlibResponseFile>
       <DotKtCompilerResponseFile
           Condition="'$(DotKtCompilerResponseFile)' == ''">$(IntermediateOutputPath)dotkt-kotc.rsp</DotKtCompilerResponseFile>
-      <DotKtBir2CirResponseFile
-          Condition="'$(DotKtBir2CirResponseFile)' == ''">$(IntermediateOutputPath)dotkt-bir2cir.rsp</DotKtBir2CirResponseFile>
-      <DotKtIlEmitResponseFile
-          Condition="'$(DotKtIlEmitResponseFile)' == ''">$(IntermediateOutputPath)dotkt-ilemit.rsp</DotKtIlEmitResponseFile>
       <DotKtCompileOptionsManifest
           Condition="'$(DotKtCompileOptionsManifest)' == ''">$(IntermediateOutputPath)dotkt-compile-options.txt</DotKtCompileOptionsManifest>
       <DotKtEmitOptionsManifest
           Condition="'$(DotKtEmitOptionsManifest)' == ''">$(IntermediateOutputPath)dotkt-emit-options.txt</DotKtEmitOptionsManifest>
-      <_DotKtIlEmitStamp>$(IntermediateOutputPath)dotkt-ilemit.stamp</_DotKtIlEmitStamp>
+      <_DotKtBackendStamp>$(IntermediateOutputPath)dotkt-backend.stamp</_DotKtBackendStamp>
+      <_DotKtBirOutputsManifest>$(IntermediateOutputPath)dotkt-bir-outputs.txt</_DotKtBirOutputsManifest>
+      <_DotKtBackendInputsManifest>$(IntermediateOutputPath)dotkt-backend-inputs.txt</_DotKtBackendInputsManifest>
+      <_DotKtCirOutputsManifest>$(IntermediateOutputPath)dotkt-cir-outputs.txt</_DotKtCirOutputsManifest>
       <_DotKtResolvedEmitOptions>$(IntermediateOutputPath)dotkt-resolved-emit-options.json</_DotKtResolvedEmitOptions>
       <_DotKtNativeResources>$(IntermediateOutputPath)dotkt-native.res</_DotKtNativeResources>
-      <!-- Use the model beside the selected CLI, including tool path overrides. -->
-      <_DotKtBir2CirIr>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtBir2Cir)'))))/DotKt.Ir.dll</_DotKtBir2CirIr>
-      <_DotKtIlEmitIr>$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtIlEmit)'))))/DotKt.Ir.dll</_DotKtIlEmitIr>
     </PropertyGroup>
     <ItemGroup>
-      <FileWrites Include="$(_DotKtIlEmitStamp);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
+      <FileWrites Include="$(_DotKtBackendStamp);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest);$(_DotKtCirOutputsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
     </ItemGroup>
   </Target>
 
@@ -114,8 +109,6 @@
       <_DotKtFrontendMetadataInput Include="@(_DotKtKlibReference->'%(KlibPath)')" />
     </ItemGroup>
     <PropertyGroup>
-      <_DotKtCompileReferences>@(_DotKtCompileReference->'%(FullPath)', ';')</_DotKtCompileReferences>
-      <_DotKtRuntimeReferences>@(_DotKtRuntimeReference->'%(FullPath)', ';')</_DotKtRuntimeReferences>
       <!-- DotKtGenerateReferenceKlibs is a partially incremental target: inside its body MSBuild narrows
            @(_DotKtKlibReference) to only the stale input/output pairs. dll2klib still needs the COMPLETE resolved
            universe to derive one consistent arity/delegate catalog for both stale and cached KLIBs. Capture it in
@@ -240,24 +233,29 @@
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(_DotKtCompileReference->'compile-ref=%(FullPath)');@(_DotKtRuntimeReference->'runtime-ref=%(FullPath)')" />
+                      Lines="kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
+  </Target>
+
+  <Target Name="DotKtReadBirOutputs" DependsOnTargets="DotKtInitializeIntermediatePaths">
+    <ReadLinesFromFile File="$(_DotKtBirOutputsManifest)" Condition="Exists('$(_DotKtBirOutputsManifest)')">
+      <Output TaskParameter="Lines" ItemName="_DotKtPreviousBirOutput" />
+    </ReadLinesFromFile>
   </Target>
 
   <!-- Compile every .kt to BIR from the frontend stdlib plus the complete MSBuild-resolved reference-KLIB set.
        Incremental inputs (#50): besides the .kt sources, a recompile must also retrigger when the COMPILER changes
        ($(DotKtCompilerFingerprint) mtime = version proxy), the frontend KLIB changes ($(DotKtStdlib)), any reference KLIB or
-       resolved reference DLL changes (@(_DotKtCompileReference)/
-       @(_DotKtRuntimeReference)), or the per-TFM source set / a non-file compile OPTION changes
+       resolved compile-reference DLL changes (@(_DotKtCompileReference)), or the per-TFM source set / a non-file compile OPTION changes
        ($(DotKtCompileOptionsManifest)). DotKtResolveReferenceSets
-       is a direct dependency so the @(_DotKt*Reference) items exist when these Inputs are evaluated. -->
+       is a direct dependency so the @(_DotKt*Reference) items exist when these Inputs are evaluated.
+       The last actual BIR inventory is an input to the stamp check: a missing file must not turn into a smaller module. -->
   <Target Name="KotlinCompile" BeforeTargets="CoreCompile"
-          DependsOnTargets="DotKtGenerateReferenceKlibs;DotKtResolveReferenceSets;DotKtComputeCompileOptions"
-          Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtStdlibInput);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);@(_DotKtRuntimeReference)"
+          DependsOnTargets="DotKtGenerateReferenceKlibs;DotKtResolveReferenceSets;DotKtComputeCompileOptions;DotKtReadBirOutputs"
+          Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtStdlibInput);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
           Outputs="$(DotKtIntermediateBirPath)/.stamp">
-    <!-- Deletion-safety (#50): the BIR is globbed from $(DotKtIntermediateBirPath), which was never cleaned, so a deleted/renamed .kt
-         left a stale BIR file behind → the deleted class/function survived into the emitted DLL. Wiping the dir on
-         every (already-deemed-necessary) recompile guarantees a fresh BIR set with no orphan artifact. This body only
-         runs when the Inputs/Outputs check above deems a rebuild needed; the .stamp is recreated only after success. -->
+    <!-- A recompile produces a fresh BIR set: no files from deleted or renamed
+         source remain in the directory. Publish its exact inventory before the
+         success stamp so a later missing artifact forces kotc to run again. -->
     <RemoveDir Directories="$(DotKtIntermediateBirPath)" />
     <MakeDir Directories="$(DotKtIntermediateBirPath)" />
     <Message Importance="high" Text="DotKt: compiling @(KotlinCompile->Count()) .kt file(s) -> BIR" />
@@ -301,69 +299,11 @@
     </ItemGroup>
     <Exec Condition="'@(KotlinCompile)' != ''" EnvironmentVariables="@(_DotKtKotcEnvironment)"
           Command="&quot;$(DotKtCompiler)&quot; @&quot;$(DotKtCompilerResponseFile)&quot; $(_DotKtPluginArguments) $(DotKtKotcOptions)" />
+    <ItemGroup>
+      <_DotKtProducedBir Include="$(DotKtIntermediateBirPath)/*.bir.$(_DotKtBirFormat)" />
+    </ItemGroup>
+    <WriteLinesToFile File="$(_DotKtBirOutputsManifest)" Overwrite="true" Lines="@(_DotKtProducedBir->'%(FullPath)')" />
     <Touch Files="$(DotKtIntermediateBirPath)/.stamp" AlwaysCreate="true" />
-  </Target>
-
-  <Target Name="DotKtComputeBir2CirModeStamp" DependsOnTargets="DotKtInitializeIntermediatePaths">
-    <PropertyGroup>
-      <_DotKtCirFormat>$(DotKtCirFormat.ToLowerInvariant())</_DotKtCirFormat>
-      <_DotKtCarrierConfiguration Condition="'$(Configuration)' != 'Release'">Debug</_DotKtCarrierConfiguration>
-      <_DotKtCarrierConfiguration Condition="'$(Configuration)' == 'Release'">Release</_DotKtCarrierConfiguration>
-    </PropertyGroup>
-    <Error Condition="'$(_DotKtCirFormat)' != 'json' and '$(_DotKtCirFormat)' != 'msgpack'"
-           Text="DotKtCirFormat must be json or msgpack." />
-    <PropertyGroup>
-      <!-- A normal build followed by PublishAot/PublishTrimmed must not reuse a lowering that never requested the
-           foreign-star reflection warning. Give reflection-restricted lowering its own incremental output stamp;
-           both modes still touch the ordinary stamp consumed by the downstream emitter. -->
-      <_DotKtReflectionRestrictedArg Condition="'$(PublishAot)' == 'true' or '$(PublishTrimmed)' == 'true'">--reflection-restricted</_DotKtReflectionRestrictedArg>
-      <_DotKtBir2CirModeStamp>$(DotKtIntermediateCirPath)/.stamp</_DotKtBir2CirModeStamp>
-      <_DotKtBir2CirModeStamp Condition="'$(_DotKtReflectionRestrictedArg)' != ''">$(DotKtIntermediateCirPath)/.stamp.reflection-restricted</_DotKtBir2CirModeStamp>
-      <_DotKtBir2CirModeStamp>$(_DotKtBir2CirModeStamp).$(_DotKtCirFormat)</_DotKtBir2CirModeStamp>
-      <_DotKtBir2CirModeStamp>$(_DotKtBir2CirModeStamp).$(_DotKtCarrierConfiguration)</_DotKtBir2CirModeStamp>
-    </PropertyGroup>
-  </Target>
-
-  <!-- Incremental (#134): re-lower when the frontend recompiled
-       ($(DotKtIntermediateBirPath)/.stamp bumps), the stdlib map changed or bir2cir changed. A reference-set
-       change already retriggers KotlinCompile (its Inputs include the resolved refs) and thus the .stamp, so the
-       cascade covers it. Keyed off the .stamp — not the selected BIR glob — because target-body items don't exist when
-       MSBuild evaluates the Inputs, and the .stamp is the compile's single stable up-to-date marker.
-       Reflection-restricted mode has a distinct output stamp so changing publish mode cannot suppress DOTKTSTAR001
-       through an ordinary-build cache hit. -->
-  <Target Name="DotKtBir2Cir" BeforeTargets="DotKtIlEmit"
-          DependsOnTargets="KotlinCompile;DotKtResolveReferenceSets;DotKtComputeBir2CirModeStamp"
-          Inputs="$(DotKtIntermediateBirPath)/.stamp;$(DotKtBir2Cir);$(_DotKtBir2CirIr);@(_DotKtStdlibReference->'%(FullPath).links')" Outputs="$(_DotKtBir2CirModeStamp)">
-    <ItemGroup>
-      <_DotKtBir Include="$(DotKtIntermediateBirPath)/*.bir.$(_DotKtBirFormat)" />
-      <!-- Inputs only.  The exact compile-reference universe was materialized by DotKtResolveReferenceSets. -->
-    </ItemGroup>
-    <RemoveDir Directories="$(DotKtIntermediateCirPath)" />
-    <MakeDir Directories="$(DotKtIntermediateCirPath)" />
-    <Message Importance="high" Text="DotKt: lowering BIR -> CIR" />
-    <PropertyGroup>
-      <_DotKtEscapedCirOutputPath>$(DotKtIntermediateCirPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedCirOutputPath>
-      <_DotKtEscapedCompileReferences>$(_DotKtCompileReferences.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedCompileReferences>
-    </PropertyGroup>
-    <ItemGroup>
-      <_DotKtBir2CirResponseArgument Remove="@(_DotKtBir2CirResponseArgument)" />
-      <_DotKtEscapedBir Remove="@(_DotKtEscapedBir)" />
-      <_DotKtEscapedBir Include="@(_DotKtBir->'%(FullPath)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
-      <_DotKtBir2CirResponseArgument Include="_output"><Value>&quot;$(_DotKtEscapedCirOutputPath)&quot;</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="_format"><Value>--cir-format=$(_DotKtCirFormat)</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="_configuration_option"><Value>--configuration</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="_configuration"><Value>$(_DotKtCarrierConfiguration)</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="_compile_refs_option"><Value>--compile-refs</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="_compile_refs"><Value>&quot;$(_DotKtEscapedCompileReferences)&quot;</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="_reflection_restricted" Condition="'$(_DotKtReflectionRestrictedArg)' != ''"><Value>$(_DotKtReflectionRestrictedArg)</Value></_DotKtBir2CirResponseArgument>
-      <_DotKtBir2CirResponseArgument Include="@(_DotKtEscapedBir)"><Value>&quot;%(Identity)&quot;</Value></_DotKtBir2CirResponseArgument>
-    </ItemGroup>
-    <WriteLinesToFile File="$(DotKtBir2CirResponseFile)"
-                      Lines="@(_DotKtBir2CirResponseArgument->'%(Value)')"
-                      Overwrite="true" />
-    <Exec Condition="'@(_DotKtBir)' != ''"
-          Command="dotnet &quot;$(DotKtBir2Cir)&quot; @&quot;$(DotKtBir2CirResponseFile)&quot;" />
-    <Touch Files="$(DotKtIntermediateCirPath)/.stamp;$(_DotKtBir2CirModeStamp)" AlwaysCreate="true" />
   </Target>
 
   <!-- GetAssemblyAttributes owns SDK defaults, source revision composition and per-attribute opt-outs. Consume its
@@ -407,104 +347,91 @@
     </DotKt.Build.WriteAssemblyOptions>
   </Target>
 
-  <!-- Both images and the optional PDB are inputs to the completion check: a missing or newer artifact invalidates the stamp.
-       Comparing them only with the stamp, written after emission and its hook, avoids treating the earlier
-       implementation write as stale relative to the later reference write. -->
-  <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtBir2Cir;DotKtResolveReferenceSets;DotKtComputeEmitOptions"
-          Inputs="$(DotKtIntermediateCirPath)/.stamp;$(DotKtIlEmit);$(_DotKtIlEmitIr);$(DotKtBuildTasks);@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput)"
-          Outputs="$(_DotKtIlEmitStamp)">
-    <Error Condition="'$(ProduceReferenceAssembly)' == 'true' and '@(_DotKtIntermediateRefAssembly->Count())' != '1'"
-           Text="DotKt: reference assembly emission requires one SDK IntermediateRefAssembly path." />
-    <Error Condition="'$(_DebugSymbolsProduced)' == 'true' and '@(_DotKtPortablePdb->Count())' != '1'"
-           Text="DotKt: Portable PDB emission requires one SDK intermediate symbol path." />
-    <ItemGroup>
-      <_DotKtCir Include="$(DotKtIntermediateCirPath)/*.cir.$(_DotKtCirFormat)" />
-      <!-- The private DotKt.KotlinMetadata resource publishes FIR with direct definition links;
-           [KotlinDotKtAbi] carries lowering facts on the selected rows.
-           NRT System.Runtime.CompilerServices.Nullable* constructors resolve from
-           the target BCL rather than being embedded. So no
-           DotKt.Runtime reference is needed (that pre-stdlib runtime DLL is retired). -->
-    </ItemGroup>
-    <Message Importance="high" Text="DotKt: emitting CIL from CIR -> $(TargetName)$(TargetExt)" />
-    <DotKt.Build.WriteNativeResources InputFile="$(DotKtEmitOptionsManifest)" OutputFile="$(_DotKtResolvedEmitOptions)"
-                                     ResourceFile="$(_DotKtNativeResources)" />
-    <!-- #51: pass the TARGET RID + the SDK's RID fallback graph so ilemit selects the runtimes/<rid>/lib asset the
-         TARGET runtime would load (not the build HOST's) when a copy-local package ships multiple RID builds. RAR
-         gives ilemit ALL RID assets of a RID-impl package; the tool must pick per the target RID. $(RuntimeIdentifier)
-         is empty for a framework-dependent (no-RID) build → ilemit defaults to the host RID (correct). Both properties
-         are set by Microsoft.NET.Sdk before this AfterTargets=CoreCompile target runs; $(RuntimeIdentifierGraphPath)
-         names the SDK's portable graph (or, under UseRidGraph, the full one — same schema). -->
+  <!-- Snapshot options separately from the frontend so switching export or
+       publish modes (including switching back) does not recompile Kotlin. -->
+  <Target Name="DotKtPrepareBackend"
+          DependsOnTargets="KotlinCompile;DotKtResolveReferenceSets;DotKtComputeEmitOptions">
     <PropertyGroup>
-      <_DotKtIlEmitOutputPath>$(IntermediateOutputPath.TrimEnd('/').TrimEnd('\'))</_DotKtIlEmitOutputPath>
-      <_DotKtEscapedIlEmitOutputPath>$(_DotKtIlEmitOutputPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedIlEmitOutputPath>
+      <_DotKtCirFormat>$(DotKtCirFormat.ToLowerInvariant())</_DotKtCirFormat>
+      <_DotKtBackendRelease>false</_DotKtBackendRelease>
+      <_DotKtBackendRelease Condition="'$(Configuration)' == 'Release'">true</_DotKtBackendRelease>
+      <_DotKtReflectionRestricted>false</_DotKtReflectionRestricted>
+      <_DotKtReflectionRestricted Condition="'$(PublishAot)' == 'true' or '$(PublishTrimmed)' == 'true'">true</_DotKtReflectionRestricted>
+      <_DotKtBackendPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtBackend)'))</_DotKtBackendPath>
+      <_DotKtBir2CirPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtBir2Cir)'))</_DotKtBir2CirPath>
+      <_DotKtIlEmitPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtIlEmit)'))</_DotKtIlEmitPath>
+      <_DotKtBir2CirDirectory>$([System.IO.Path]::GetDirectoryName('$(_DotKtBir2CirPath)'))</_DotKtBir2CirDirectory>
+      <_DotKtIlEmitDirectory>$([System.IO.Path]::GetDirectoryName('$(_DotKtIlEmitPath)'))</_DotKtIlEmitDirectory>
+      <_DotKtBackendOutputDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))</_DotKtBackendOutputDirectory>
+      <_DotKtAssemblyOptionsPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_DotKtResolvedEmitOptions)'))</_DotKtAssemblyOptionsPath>
       <_DotKtReferenceAssemblyPath>@(_DotKtIntermediateRefAssembly->'%(FullPath)')</_DotKtReferenceAssemblyPath>
-      <_DotKtEscapedReferenceAssemblyPath>$(_DotKtReferenceAssemblyPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedReferenceAssemblyPath>
       <_DotKtPortablePdbPath>@(_DotKtPortablePdb->'%(FullPath)')</_DotKtPortablePdbPath>
-      <_DotKtEscapedPortablePdbPath>$(_DotKtPortablePdbPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedPortablePdbPath>
-      <_DotKtEscapedAssemblyOptions>$([System.IO.Path]::GetFullPath('$(_DotKtResolvedEmitOptions)').Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedAssemblyOptions>
-      <_DotKtEscapedTargetName>$(TargetName.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedTargetName>
-      <_DotKtEscapedCompileReferences>$(_DotKtCompileReferences.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedCompileReferences>
-      <_DotKtEscapedRuntimeReferences>$(_DotKtRuntimeReferences.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedRuntimeReferences>
-      <_DotKtEscapedTargetFrameworkMoniker>$(TargetFrameworkMoniker.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedTargetFrameworkMoniker>
+      <_DotKtCirExportDirectory Condition="'$(_DotKtCirFormat)' != ''">$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(DotKtIntermediateCirPath)'))</_DotKtCirExportDirectory>
+      <_DotKtCirExportReceipt Condition="'$(_DotKtCirFormat)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(_DotKtCirOutputsManifest)'))</_DotKtCirExportReceipt>
+      <!-- Use the TARGET RID and its SDK-selected fallback graph, not the host RID. -->
+      <_DotKtRidGraphPath Condition="'$(RuntimeIdentifierGraphPath)' != ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(RuntimeIdentifierGraphPath)'))</_DotKtRidGraphPath>
       <_DotKtTargetPlatformAttributeValue
           Condition="'$(GenerateTargetPlatformAttribute)' == 'true' and '$(TargetPlatformIdentifier)' != '' and '$(TargetPlatformVersion)' != ''">$(TargetPlatformIdentifier)$(TargetPlatformVersion)</_DotKtTargetPlatformAttributeValue>
       <_DotKtSupportedOSPlatformAttributeValue
           Condition="'$(GenerateSupportedOSPlatformAttribute)' == 'true' and '$(TargetPlatformIdentifier)' != '' and '$(SupportedOSPlatformVersion)' != '' and '$(SupportedOSPlatformVersion)' != '0.0'">$(TargetPlatformIdentifier)$(SupportedOSPlatformVersion)</_DotKtSupportedOSPlatformAttributeValue>
       <_DotKtSupportedOSPlatformAttributeValue
           Condition="'$(GenerateSupportedOSPlatformAttribute)' == 'true' and '$(TargetPlatformIdentifier)' != '' and '$(SupportedOSPlatformVersion)' == '0.0'">$(TargetPlatformIdentifier)</_DotKtSupportedOSPlatformAttributeValue>
-      <_DotKtEscapedTargetPlatformAttributeValue>$(_DotKtTargetPlatformAttributeValue.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedTargetPlatformAttributeValue>
-      <_DotKtEscapedSupportedOSPlatformAttributeValue>$(_DotKtSupportedOSPlatformAttributeValue.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedSupportedOSPlatformAttributeValue>
-      <_DotKtEscapedRuntimeIdentifier>$(RuntimeIdentifier.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedRuntimeIdentifier>
-      <_DotKtEscapedRuntimeIdentifierGraphPath>$(RuntimeIdentifierGraphPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedRuntimeIdentifierGraphPath>
     </PropertyGroup>
+    <Error Condition="'$(_DotKtCirFormat)' != '' and '$(_DotKtCirFormat)' != 'json' and '$(_DotKtCirFormat)' != 'msgpack'"
+           Text="DotKtCirFormat must be json or msgpack when set." />
+    <Error Condition="'$(ProduceReferenceAssembly)' == 'true' and '@(_DotKtIntermediateRefAssembly->Count())' != '1'"
+           Text="DotKt: reference assembly emission requires one SDK IntermediateRefAssembly path." />
+    <Error Condition="'$(_DebugSymbolsProduced)' == 'true' and '@(_DotKtPortablePdb->Count())' != '1'"
+           Text="DotKt: Portable PDB emission requires one SDK intermediate symbol path." />
     <ItemGroup>
-      <_DotKtIlEmitResponseArgument Remove="@(_DotKtIlEmitResponseArgument)" />
-      <_DotKtIlEmitOutput Remove="@(_DotKtIlEmitOutput)" />
-      <_DotKtEscapedCir Remove="@(_DotKtEscapedCir)" />
-      <_DotKtEscapedCir Include="@(_DotKtCir->'%(FullPath)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
-      <_DotKtIlEmitResponseArgument Include="_output"><Value>&quot;$(_DotKtEscapedIlEmitOutputPath)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_assembly"><Value>&quot;$(_DotKtEscapedTargetName)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_reference_assembly_option" Condition="'$(_DotKtReferenceAssemblyPath)' != ''"><Value>--reference-assembly</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_reference_assembly" Condition="'$(_DotKtReferenceAssemblyPath)' != ''"><Value>&quot;$(_DotKtEscapedReferenceAssemblyPath)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_portable_pdb_option" Condition="'$(_DotKtPortablePdbPath)' != ''"><Value>--portable-pdb</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_portable_pdb" Condition="'$(_DotKtPortablePdbPath)' != ''"><Value>&quot;$(_DotKtEscapedPortablePdbPath)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_assembly_options_option"><Value>--assembly-options</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_assembly_options"><Value>&quot;$(_DotKtEscapedAssemblyOptions)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_jit_debugging_option"><Value>--jit-debugging</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_jit_debugging"><Value>$(_DotKtJitDebugging)</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_compile_refs_option"><Value>--compile-refs</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_compile_refs"><Value>&quot;$(_DotKtEscapedCompileReferences)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_runtime_refs_option"><Value>--runtime-refs</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_runtime_refs"><Value>&quot;$(_DotKtEscapedRuntimeReferences)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_tfm_option"><Value>--target-framework-moniker</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_tfm"><Value>&quot;$(_DotKtEscapedTargetFrameworkMoniker)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_target_platform_option" Condition="'$(_DotKtTargetPlatformAttributeValue)' != ''"><Value>--target-platform</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_target_platform" Condition="'$(_DotKtTargetPlatformAttributeValue)' != ''"><Value>&quot;$(_DotKtEscapedTargetPlatformAttributeValue)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_supported_os_platform_option" Condition="'$(_DotKtSupportedOSPlatformAttributeValue)' != ''"><Value>--supported-os-platform</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_supported_os_platform" Condition="'$(_DotKtSupportedOSPlatformAttributeValue)' != ''"><Value>&quot;$(_DotKtEscapedSupportedOSPlatformAttributeValue)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_rid_option"><Value>--target-rid</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_rid"><Value>&quot;$(_DotKtEscapedRuntimeIdentifier)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_rid_graph_option"><Value>--rid-graph-path</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="_rid_graph"><Value>&quot;$(_DotKtEscapedRuntimeIdentifierGraphPath)&quot;</Value></_DotKtIlEmitResponseArgument>
-      <_DotKtIlEmitResponseArgument Include="@(_DotKtEscapedCir)"><Value>&quot;%(Identity)&quot;</Value></_DotKtIlEmitResponseArgument>
+      <!-- The task loads the selected tool directories, including their shared IR and dependencies. -->
+      <_DotKtBackendToolDependency Include="$(_DotKtBir2CirDirectory)/*.dll;$(_DotKtBir2CirDirectory)/*.deps.json;$(_DotKtIlEmitDirectory)/*.dll;$(_DotKtIlEmitDirectory)/*.deps.json" />
     </ItemGroup>
-    <WriteLinesToFile File="$(DotKtIlEmitResponseFile)"
-                      Lines="@(_DotKtIlEmitResponseArgument->'%(Value)')"
-                      Overwrite="true" />
-    <Exec Command="dotnet &quot;$(DotKtIlEmit)&quot; @&quot;$(DotKtIlEmitResponseFile)&quot;"
-          ConsoleToMSBuild="true" IgnoreExitCode="true">
-      <Output TaskParameter="ExitCode" PropertyName="_DotKtIlEmitExitCode" />
-      <Output TaskParameter="ConsoleOutput" ItemName="_DotKtIlEmitOutput" />
-    </Exec>
-    <Error Condition="'$(_DotKtIlEmitExitCode)' != '0'"
-           Text="ilemit failed (exit $(_DotKtIlEmitExitCode)): @(_DotKtIlEmitOutput, '%0A')" />
+    <ReadLinesFromFile File="$(_DotKtBirOutputsManifest)">
+      <Output TaskParameter="Lines" ItemName="_DotKtBir" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile File="$(_DotKtCirOutputsManifest)" Condition="Exists('$(_DotKtCirOutputsManifest)')">
+      <Output TaskParameter="Lines" ItemName="_DotKtPreviousCirOutput" />
+    </ReadLinesFromFile>
+    <WriteLinesToFile File="$(_DotKtBackendInputsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
+        Lines="task=$(DotKtBuildTasks);backend=$(_DotKtBackendPath);lower=$(_DotKtBir2CirPath);emit=$(_DotKtIlEmitPath);@(_DotKtBackendToolDependency->'tool-dep=%(FullPath)');@(_DotKtRuntimeReference->'runtime-ref=%(FullPath)');release=$(_DotKtBackendRelease);reflection-restricted=$(_DotKtReflectionRestricted);cir-format=$(_DotKtCirFormat);cir-dir=$(_DotKtCirExportDirectory);tfm=$(TargetFrameworkMoniker);platform=$(_DotKtTargetPlatformAttributeValue);supported-os=$(_DotKtSupportedOSPlatformAttributeValue);rid=$(RuntimeIdentifier);rid-graph=$(_DotKtRidGraphPath);hook=$([MSBuild]::Escape($(TargetsTriggeredByCompilation)))" />
+  </Target>
+
+  <!-- A missing or externally changed output invalidates completion. The
+       stamp is written after emission and its hook, so we do not compare
+       the implementation DLL timestamp with the later reference/PDB write. -->
+  <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtPrepareBackend"
+          Inputs="$(DotKtIntermediateBirPath)/.stamp;$(_DotKtBackendInputsManifest);$(_DotKtBackendPath);$(_DotKtBir2CirPath);$(_DotKtIlEmitPath);$(DotKtBuildTasks);@(_DotKtBackendToolDependency);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(_DotKtRidGraphPath);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(_DotKtCirExportReceipt);@(_DotKtPreviousCirOutput)"
+          Outputs="$(_DotKtBackendStamp)">
+    <Delete Files="$(_DotKtBackendStamp)" />
+    <!-- Keep the receipt if deletion fails, so the next attempt still owns
+         any surviving files even if the format or directory has changed. -->
+    <Delete Files="@(_DotKtPreviousCirOutput)" />
+    <Delete Files="$(_DotKtCirOutputsManifest)" />
+    <Message Importance="high" Text="DotKt: lowering BIR and emitting CIL -> $(TargetName)$(TargetExt)" />
+    <DotKt.Build.WriteNativeResources InputFile="$(DotKtEmitOptionsManifest)" OutputFile="$(_DotKtResolvedEmitOptions)"
+                                     ResourceFile="$(_DotKtNativeResources)" />
+    <DotKt.Build.RunBackend BackendPath="$(_DotKtBackendPath)" Bir2CirPath="$(_DotKtBir2CirPath)" IlEmitPath="$(_DotKtIlEmitPath)"
+        BirInputs="@(_DotKtBir)" CompileReferences="@(_DotKtCompileReference)" RuntimeReferences="@(_DotKtRuntimeReference)"
+        OutputDirectory="$(_DotKtBackendOutputDirectory)" AssemblyName="$(TargetName)" AssemblyOptionsPath="$(_DotKtAssemblyOptionsPath)"
+        ReferenceAssemblyPath="$(_DotKtReferenceAssemblyPath)" PortablePdbPath="$(_DotKtPortablePdbPath)" JitDebugging="$(_DotKtJitDebugging)"
+        TargetFrameworkMoniker="$(TargetFrameworkMoniker)" TargetPlatform="$(_DotKtTargetPlatformAttributeValue)"
+        SupportedOsPlatform="$(_DotKtSupportedOSPlatformAttributeValue)" TargetRid="$(RuntimeIdentifier)" RidGraphPath="$(_DotKtRidGraphPath)"
+        Release="$(_DotKtBackendRelease)" ReflectionRestricted="$(_DotKtReflectionRestricted)"
+        CirFormat="$(_DotKtCirFormat)" CirExportDirectory="$(_DotKtCirExportDirectory)" CirOutputsManifest="$(_DotKtCirExportReceipt)" />
     <CallTarget Targets="$(TargetsTriggeredByCompilation)" Condition="'$(TargetsTriggeredByCompilation)' != ''" />
-    <Touch Files="$(_DotKtIlEmitStamp)" AlwaysCreate="true" />
+    <Touch Files="$(_DotKtBackendStamp)" AlwaysCreate="true" />
   </Target>
 
   <!-- `dotnet clean`: wipe project-local compiler state and generated reference KLIBs before CoreClean. -->
   <Target Name="DotKtClean" BeforeTargets="CoreClean" DependsOnTargets="DotKtInitializeIntermediatePaths">
-    <RemoveDir Directories="$(DotKtIntermediateBirPath);$(DotKtIntermediateCirPath);$(DotKtReferenceKlibPath)" />
-    <Delete Files="$(DotKtReferenceKlibResponseFile);$(DotKtCompilerResponseFile);$(IntermediateOutputPath)dotkt-plugins.rsp;$(DotKtBir2CirResponseFile);$(DotKtIlEmitResponseFile);$(DotKtCompileOptionsManifest);$(DotKtEmitOptionsManifest);$(_DotKtIlEmitStamp);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
+    <Delete Files="$(_DotKtBackendStamp)" />
+    <ReadLinesFromFile File="$(_DotKtCirOutputsManifest)" Condition="Exists('$(_DotKtCirOutputsManifest)')">
+      <Output TaskParameter="Lines" ItemName="_DotKtCleanCirOutput" />
+    </ReadLinesFromFile>
+    <Delete Files="@(_DotKtCleanCirOutput)" />
+    <Delete Files="$(_DotKtCirOutputsManifest);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest)" />
+    <RemoveDir Directories="$(DotKtIntermediateBirPath);$(DotKtReferenceKlibPath)" />
+    <Delete Files="$(DotKtReferenceKlibResponseFile);$(DotKtCompilerResponseFile);$(IntermediateOutputPath)dotkt-plugins.rsp;$(DotKtCompileOptionsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
   </Target>
 </Project>

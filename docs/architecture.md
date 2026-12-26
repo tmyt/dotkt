@@ -26,6 +26,16 @@ the assemblies from the same `DotKt.Toolchain` version. The tool folders carry i
 so that each CLI can still run on its own; there is no separate IR package.
 See [Hosting ilemit](bir-cir-spec.md#hosting-ilemit).
 
+The SDK hosts both APIs in one MSBuild task; it still runs kotc and dll2klib
+as separate tools. MSBuild hands the task resolved references, resource and
+assembly options, and output paths. The compiler APIs retain responsibility
+for lowering and emission. For custom hosts, `BirBuffer.Read` reads a supported
+BIR file, and `Bir2Cir.Lower` accepts `BirLoweringOptions` to select Release
+and reflection-restricted semantics and receive diagnostics. Lowering calls
+are serialized within one loaded compiler instance. The standalone
+`bir2cir` and `ilemit` CLIs remain available for inspection and independent
+build pipelines.
+
 The compiler execution runtime is not the emitted target. `ilemit` receives the same exact compile-reference set
 selected by MSBuild, keeps it in one target `MetadataLoadContext`, and treats it as the sole authority for contract
 identity. Runtime references only disambiguate contract/runtime twins and supply deployment assets; they do not add
@@ -33,6 +43,12 @@ compile-time member availability.
 See [Target-reference emission universe](design-target-reference-emission.md).
 
 ## Application build outputs
+
+A no-op build skips the backend. Missing outputs or relevant input changes
+invalidate it; changes confined to emission (such as PDB or assembly resource
+settings) can rerun the backend without running kotc. The task does not depend
+on an in-memory cache surviving across builds. CIR files are opt-in
+[inspection exports](bir-cir-spec.md#cir-files), not a compiler handoff.
 
 The SDK asks for a declaration-only reference assembly only when `ProduceReferenceAssembly` is
 enabled. It uses the same resolved declaration graph as the implementation, preserving signatures,

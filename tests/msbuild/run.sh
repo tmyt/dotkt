@@ -259,12 +259,14 @@ if (( cfg_debug_rc != 0 || cfg_release_rc != 0 )); then
 fi
 for cfg_root in "$cfg_debug_root" "$cfg_release_root"; do
 	if [[ -z "$config_msg" ]] && {
-		[[ ! -f "$cfg_root/bir/.stamp" ]] || [[ ! -f "$cfg_root/cir/.stamp" ]] \
+		[[ ! -f "$cfg_root/bir/.stamp" ]] || [[ ! -f "$cfg_root/dotkt-backend.stamp" ]] \
+			|| [[ ! -f "$cfg_root/dotkt-bir-outputs.txt" ]] \
+			|| [[ ! -f "$cfg_root/dotkt-cir-outputs.txt" ]] \
 			|| [[ ! -f "$cfg_root/klib/ConfigReference.klib" ]] \
 			|| [[ ! -f "$cfg_root/dotkt-reference-klibs.rsp" ]] \
 			|| [[ ! -f "$cfg_root/dotkt-kotc.rsp" ]] \
-			|| [[ ! -f "$cfg_root/dotkt-bir2cir.rsp" ]] \
-			|| [[ ! -f "$cfg_root/dotkt-ilemit.rsp" ]] \
+			|| [[ -e "$cfg_root/dotkt-bir2cir.rsp" ]] \
+			|| [[ -e "$cfg_root/dotkt-ilemit.rsp" ]] \
 			|| [[ ! -f "$cfg_root/dotkt-compile-options.txt" ]] \
 			|| [[ ! -f "$cfg_root/dotkt-emit-options.txt" ]];
 	}; then
@@ -272,23 +274,19 @@ for cfg_root in "$cfg_debug_root" "$cfg_release_root"; do
 	fi
 done
 for cfg_root in "$cfg_debug_root" "$cfg_release_root"; do
-	for rsp in dotkt-kotc.rsp dotkt-bir2cir.rsp dotkt-ilemit.rsp; do
-		if [[ -z "$config_msg" ]] && (( $(wc -c < "$cfg_root/$rsp") <= 8191 )); then
-			config_msg="$rsp did not carry an argument set longer than cmd.exe's 8191-character limit"
-		fi
-	done
+	if [[ -z "$config_msg" ]] && (( $(wc -c < "$cfg_root/dotkt-kotc.rsp") <= 8191 )); then
+		config_msg="dotkt-kotc.rsp did not carry an argument set longer than cmd.exe's 8191-character limit"
+	fi
 done
 if [[ -z "$config_msg" ]] && { ! grep -q 'dotkt-kotc.rsp' "$config/debug-build.log" \
-	|| ! grep -q 'dotkt-bir2cir.rsp' "$config/debug-build.log" \
-	|| ! grep -q 'dotkt-ilemit.rsp' "$config/debug-build.log" \
 	|| ! grep -q 'dotkt-kotc.rsp' "$config/release-build.log" \
-	|| ! grep -q 'dotkt-bir2cir.rsp' "$config/release-build.log" \
-	|| ! grep -q 'dotkt-ilemit.rsp' "$config/release-build.log" \
-	|| grep -Eq 'kotc(\.bat)?"? .* -classpath |bir2cir\.dll" .*--compile-refs|ilemit\.dll" .*--(compile|runtime)-refs' "$config/debug-build.log" "$config/release-build.log"; }; then
-	config_msg="a compiler tool did not use its short response-file invocation"
+	|| ! grep -q 'DotKt: lowering BIR and emitting CIL' "$config/debug-build.log" \
+	|| ! grep -q 'DotKt: lowering BIR and emitting CIL' "$config/release-build.log" \
+	|| grep -Eq 'kotc(\.bat)?"? .* -classpath |dotnet .*[/\\](bir2cir|ilemit)\.dll' "$config/debug-build.log" "$config/release-build.log"; }; then
+	config_msg="kotc did not use its response file or the backend launched a standalone CLI"
 fi
 if [[ -z "$config_msg" ]] && awk '
-	/kotc(\.bat)?"? @|bir2cir\.dll" @|ilemit\.dll" @/ { if (length($0) > 8191) long = 1 }
+	/kotc(\.bat)?"? @/ { if (length($0) > 8191) long = 1 }
 	END { exit long ? 0 : 1 }
 ' "$config/debug-build.log" "$config/release-build.log"; then
 	config_msg="a compiler tool invocation still exceeds cmd.exe's 8191-character limit"
@@ -347,6 +345,8 @@ if [[ -z "$config_msg" ]]; then
 fi
 if [[ -z "$config_msg" ]] && { [[ -e "$cfg_debug_root/bir/DebugConfig.bir.json" ]] \
 	|| [[ ! -f "$cfg_debug_root/bir/DebugRenamed.bir.json" ]] \
+	|| [[ -e "$cfg_debug_root/cir/DebugConfig.cir.json" ]] \
+	|| [[ ! -f "$cfg_debug_root/cir/DebugRenamed.cir.json" ]] \
 	|| ! grep -q 'release-config-marker' "$cfg_release_root/bir/ReleaseConfig.bir.json" \
 	|| [[ "$(stat -c '%Y' "$cfg_release_root/bir/.stamp")" != "$release_bir_stamp_before" ]]; }; then
 	config_msg="Debug rename/deletion cleanup damaged Debug or Release BIR state"
@@ -356,7 +356,9 @@ if [[ -z "$config_msg" ]]; then
 	dotnet clean "$config/app/app.ktproj" -c Debug -v q --nologo >"$config/debug-clean.log" 2>&1 \
 		|| config_msg="Debug clean failed"
 fi
-if [[ -z "$config_msg" ]] && { [[ -e "$cfg_debug_root/bir" ]] || [[ -e "$cfg_debug_root/cir" ]] \
+if [[ -z "$config_msg" ]] && { [[ -e "$cfg_debug_root/bir" ]] || [[ -e "$cfg_debug_root/cir/DebugRenamed.cir.json" ]] \
+	|| [[ -e "$cfg_debug_root/cir/Semicolon;Probe.cir.json" ]] || [[ -e "$cfg_debug_root/dotkt-cir-outputs.txt" ]] \
+	|| [[ -e "$cfg_debug_root/dotkt-bir-outputs.txt" ]] || [[ -e "$cfg_debug_root/dotkt-backend.stamp" ]] \
 	|| [[ -e "$cfg_debug_root/klib" ]] || [[ -e "$cfg_debug_root/dotkt-reference-klibs.rsp" ]] \
 	|| [[ -e "$cfg_debug_root/dotkt-kotc.rsp" ]] \
 	|| [[ -e "$cfg_debug_root/dotkt-bir2cir.rsp" ]] \
@@ -486,6 +488,7 @@ cat > "$rid/app/app.ktproj" <<KTPROJ
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>disable</Nullable>
     <CopyLocalLockFileAssemblies>true</CopyLocalLockFileAssemblies>
+    <DotKtCirFormat>json</DotKtCirFormat>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="DotKt.Tests.Rid.Neutral" Version="1.0.0" />
@@ -493,6 +496,7 @@ cat > "$rid/app/app.ktproj" <<KTPROJ
     <PackageReference Include="DotKt.Tests.Rid.FamilyRids" Version="1.0.0" />
   </ItemGroup>
   <Import Project="$ROOT/eng/KotlinClr.targets" />
+  <Import Project="$ROOT/tests/msbuild/backend-replay-inputs.targets" />
 </Project>
 KTPROJ
 cat > "$rid/app/App.kt" <<'KOTLIN'
@@ -504,8 +508,8 @@ fun exactMarker(): String = ExactRidProbe.TargetOnlyMarker()
 fun familyMarker(): String = FamilyRidProbe.FamilyOnlyMarker()
 KOTLIN
 
-# -v n keeps ilemit's RID-selection diagnostics in the build log; the two replays below copy the generated response
-# file and rerun the same tool with one argument changed.
+# -v n retains hosted RID-selection diagnostics; the standalone replays below
+# reuse these resolved references and the explicit CIR export.
 rid_rc=0
 dotnet build "$rid/app/app.ktproj" -r "$rid_target" -v n --nologo >"$rid/build.log" 2>&1 || rid_rc=$?
 rid_asm="$rid/app/bin/Debug/net10.0/$rid_target/app.dll"
@@ -513,7 +517,7 @@ rid_intermediate="$rid/app/obj/Debug/net10.0/$rid_target"
 rid_msg=""
 if (( rid_rc != 0 )); then
 	rid_msg="the -r $rid_target build failed (exit $rid_rc)"
-elif [[ ! -f "$rid_intermediate/bir/.stamp" || ! -f "$rid_intermediate/cir/.stamp" \
+elif [[ ! -f "$rid_intermediate/bir/.stamp" || ! -f "$rid_intermediate/dotkt-backend.stamp" \
 	|| ! -d "$rid_intermediate/klib" || ! -f "$rid_intermediate/dotkt-reference-klibs.rsp" \
 	|| ! -f "$rid_intermediate/dotkt-compile-options.txt" ]]; then
 	rid_msg="compiler intermediates are not rooted under the RID-specific IntermediateOutputPath"
@@ -530,29 +534,31 @@ elif ! LC_ALL=C grep -qa 'TargetOnlyMarker' "$rid_asm" || ! LC_ALL=C grep -qa 'F
 	rid_msg="the emitted assembly does not reference the RID-asset-only marker members"
 fi
 
-# Two replays of the emit step. Both copy the generated response file and change one argument; the CIR and resolved
-# reference set stay exactly what MSBuild produced, so neither needs a second build.
-rid_rsp="$rid_intermediate/dotkt-ilemit.rsp"
-if [[ -z "$rid_msg" ]] && [[ ! -s "$rid_rsp" ]]; then
-	rid_msg="ilemit did not materialize its response file under the RID-specific IntermediateOutputPath"
+# Compare with standalone CLI emission from the identical CIR and resolved references.
+rid_manifest="$rid_intermediate/dotkt-backend-inputs.txt"
+rid_manifest_value() { sed -n "s/^$1=//p" "$rid_manifest"; }
+if [[ -z "$rid_msg" ]] && { [[ "$(rid_manifest_value rid)" != "$rid_target" ]] \
+	|| [[ ! -f "$(rid_manifest_value rid-graph)" ]] \
+	|| [[ ! -s "$rid_intermediate/replay-compile-refs.txt" ]] \
+	|| [[ ! -s "$rid_intermediate/replay-runtime-refs.txt" ]]; }; then
+	rid_msg="missing SDK-selected RID, RID graph, or backend reference sets"
 fi
-rsp_value_after() { # <option> <response-file>
-	awk -v option="$1" '$0 == option { getline; print; exit }' "$2"
-}
-if [[ -z "$rid_msg" ]]; then
-	compile_refs_arg="$(rsp_value_after --compile-refs "$rid_rsp")"
-	[[ -n "$compile_refs_arg" && "$compile_refs_arg" != '""' ]] \
-		|| rid_msg="the ilemit response file does not carry the non-empty MSBuild compile-reference universe"
-fi
-rid_replay() { # <log-name> <literal response-file line to replace> <replacement>; echoes the exit status
-	local name="$1" from="$2" to="$3" line rc=0 found=0 replay_rsp="$rid/replay-$1.rsp"
-	: > "$replay_rsp"
-	while IFS= read -r line || [[ -n "$line" ]]; do
-		if [[ "$line" == "$from" ]]; then line="$to"; found=1; fi
-		printf '%s\n' "$line" >> "$replay_rsp"
-	done < "$rid_rsp"
-	(( found != 0 )) || { echo "substitution-failed"; return; }
-	( cd "$rid/app" && dotnet "$ILEMIT_DLL" @"$replay_rsp" ) >"$rid/$name.log" 2>&1 || rc=$?
+rid_replay() { # <log-name> <target RID> <RID graph>; echoes the exit status
+	local name="$1" target="$2" graph="$3" rc=0 replay_rsp="$rid/replay-$1.rsp"
+	python3 - "$rid_intermediate" "$rid/replay-$name" "$target" "$graph" "$replay_rsp" "$(rid_manifest_value tfm)" <<'PYTHON'
+from pathlib import Path
+import json, sys
+obj, out, rid, graph, response, tfm = sys.argv[1:]
+obj = Path(obj)
+refs = lambda kind: ';'.join((obj / f'replay-{kind}-refs.txt').read_text().splitlines())
+cir = sorted((obj / 'cir').glob('*.cir.json'), key=lambda path: str(path).lower())
+assert cir
+args = [out, 'app', '--compile-refs', refs('compile'), '--runtime-refs', refs('runtime'),
+        '--target-rid', rid, '--rid-graph-path', graph, '--target-framework-moniker', tfm,
+        '--assembly-options', obj / 'dotkt-resolved-emit-options.json', *cir]
+Path(response).write_text('\n'.join(json.dumps(str(arg), ensure_ascii=False) for arg in args) + '\n')
+PYTHON
+	dotnet "$ILEMIT_DLL" @"$replay_rsp" >"$rid/$name.log" 2>&1 || rc=$?
 	echo "$rc"
 }
 
@@ -560,13 +566,8 @@ rid_replay() { # <log-name> <literal response-file line to replace> <replacement
 # hard-coded family chain instead of the portable graph's #import closure; that last-resort path must still reach the
 # family asset, so the same two selections (and a successful emit) must come out.
 if [[ -z "$rid_msg" ]]; then
-	rid_graph_arg="$(rsp_value_after --rid-graph-path "$rid_rsp")"
-	rid_bi_rc=substitution-failed
-	[[ -z "$rid_graph_arg" ]] \
-		|| rid_bi_rc="$(rid_replay builtin-chain "$rid_graph_arg" "\"$rid/absent-rid-graph.json\"")"
-	if [[ "$rid_bi_rc" == "substitution-failed" ]]; then
-		rid_msg="the ilemit invocation no longer carries --rid-graph-path — the MSBuild RID-graph plumbing is gone"
-	elif [[ "$rid_bi_rc" != "0" ]]; then
+	rid_bi_rc="$(rid_replay builtin-chain "$rid_target" "$rid/absent-rid-graph.json")"
+	if [[ "$rid_bi_rc" != "0" ]]; then
 		rid_msg="the built-in RID fallback chain (no RID graph on disk) did not emit (exit $rid_bi_rc)"
 	elif ! grep -qF "selected runtimes/$rid_target/lib asset for target $rid_target" "$rid/builtin-chain.log" \
 		|| ! grep -qF "selected runtimes/$rid_family/lib asset for target $rid_target" "$rid/builtin-chain.log"; then
@@ -579,10 +580,8 @@ fi
 # the sole source of type/member meaning; a runtime implementation may not remove a member from that universe. The
 # changed selection diagnostic is therefore the discriminating fact, while the output remains contract-shaped.
 if [[ -z "$rid_msg" ]]; then
-	rid_neg_rc="$(rid_replay negative "\"$rid_target\"" "\"$rid_host\"")"
-	if [[ "$rid_neg_rc" == "substitution-failed" ]]; then
-		rid_msg="the ilemit invocation no longer carries --target-rid \"$rid_target\" — the MSBuild target-RID plumbing is gone"
-	elif [[ "$rid_neg_rc" != "0" ]]; then
+	rid_neg_rc="$(rid_replay negative "$rid_host" "$(rid_manifest_value rid-graph)")"
+	if [[ "$rid_neg_rc" != "0" ]]; then
 		rid_msg="negative control failed to emit against the unchanged compile contract at host RID $rid_host (exit $rid_neg_rc)"
 	elif ! grep -qF "selected RID-neutral lib asset for target $rid_host" "$rid/negative.log"; then
 		rid_msg="negative control did not select the RID-neutral runtime placeholder for host RID $rid_host"

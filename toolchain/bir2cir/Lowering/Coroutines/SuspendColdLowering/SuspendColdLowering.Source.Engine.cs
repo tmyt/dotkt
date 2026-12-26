@@ -31,8 +31,9 @@ static partial class SuspendColdLowering
             {
                 if (_isLambda)
                 {
-                    Console.Error.WriteLine($"bir2cir: WARNING suspend-lowering: suspend lambda '{_smType}' is not segmentable "
-                        + $"({reason}) — emitting a call-time-throw SuspendLambda state machine. The lambda COMPILES; invoking it throws NotSupportedException.");
+                    _module.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Warning,
+                        $"bir2cir: WARNING suspend-lowering: suspend lambda '{_smType}' is not segmentable "
+                        + $"({reason}) — emitting a call-time-throw SuspendLambda state machine. The lambda COMPILES; invoking it throws NotSupportedException."));
                     AllocateLambdaCaptures();
                     foreach (var parameter in _params) Spill(parameter.Binding, parameter.Name, parameter.ValueType, RoleParam);
                     var stub = new List<IBirStatement> { new BirExpressionStatement { Expr = ThrowOnFailure() } };
@@ -40,8 +41,9 @@ static partial class SuspendColdLowering
                     types.Add(SmTypeLambda(stub.ToArray()));
                     return Finish();
                 }
-                Console.Error.WriteLine($"bir2cir: WARNING suspend-lowering: '{(_ownerClass ?? _fileClass)}.{_name}' is not segmentable "
-                    + $"({reason}) — emitting a call-time-throw cold entry. The suspend fun COMPILES; invoking it throws NotSupportedException.");
+                _module.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Warning,
+                    $"bir2cir: WARNING suspend-lowering: '{(_ownerClass ?? _fileClass)}.{_name}' is not segmentable "
+                    + $"({reason}) — emitting a call-time-throw cold entry. The suspend fun COMPILES; invoking it throws NotSupportedException."));
                 AddColdEntry(ColdEntryStub(reason));
                 return Finish();
             }

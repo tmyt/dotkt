@@ -10,7 +10,7 @@ the real thing) and replaces only the backend, lowering Kotlin IR → CIL that r
 |---|---|
 | `DotKt.Sdk` | The MSBuild SDK: build Kotlin (`.kt`) projects to .NET assemblies. Pulls in the toolchain (build-only) and the runtime stdlib. |
 | `DotKt.Sdk.Mpp` | The SDK for multiplatform projects (common/actual `expect`/`actual` in one CLR compilation). |
-| `DotKt.Toolchain` | The compiler toolchain (`kotc`, `bir2cir`, `ilemit`, `dll2klib`) + the frontend stdlib klib + the compile-time stdlib reference assembly. Build-only. |
+| `DotKt.Toolchain` | The compiler tools (`kotc`, `bir2cir`, `ilemit`, `dll2klib`), the hosted SDK backend, the frontend stdlib klib and the compile-time stdlib reference assembly. Build-only. |
 | `DotKt.Stdlib` | The Kotlin standard library **runtime** assembly (`DotKt.Stdlib.dll`) apps link and ship against. |
 | `DotKt.Templates` | `dotnet new` project templates (`dotkt-cli`, `dotkt-mpp`). |
 
@@ -60,3 +60,13 @@ not duplicate `$(DotKtStdlib)` inside the item or synthesize a second "complete 
 consumer that needs kotc's complete frontend classpath composes `$(DotKtStdlib)` with the returned item set.
 
 Names beginning with `_DotKt` and the layout below `$(DotKtToolchainDir)` remain private implementation details.
+
+The SDK lowers and emits in one MSBuild task without writing CIR. To inspect
+the same graph that it emitted, build with `-p:DotKtCirFormat=json` or
+`-p:DotKtCirFormat=msgpack`. Exports default to `cir` under the current
+configuration and target's intermediate directory. If you set
+`DotKtIntermediateCirPath`, keep it distinct for each project, configuration
+and target. The SDK cleans up only its own exports and refuses to overwrite
+an unrelated file. Changing export settings does not recompile unchanged
+Kotlin. The standalone `bir2cir` and `ilemit` CLIs still support file-based
+workflows.

@@ -22,8 +22,13 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
     bool physicalInitialized;
     bool disposed;
 
-    internal ReferenceMetadataUniverse(ManagedReferenceCatalog catalog) =>
+    readonly Action<BirLoweringDiagnostic> diagnostic;
+
+    internal ReferenceMetadataUniverse(ManagedReferenceCatalog catalog, Action<BirLoweringDiagnostic> diagnostic = null)
+    {
         this.catalog = catalog ?? throw new ArgumentNullException(nameof(catalog));
+        this.diagnostic = diagnostic;
+    }
 
     internal MetadataReader ModuleMetadata(Module module)
     {
@@ -199,7 +204,8 @@ sealed partial class ReferenceMetadataUniverse : IDisposable
                 try { loaded.Add(referencesContext.LoadFromAssemblyPath(entry.Path)); }
                 catch (Exception error)
                 {
-                    Console.Error.WriteLine($"bir2cir: warning: could not load reference into the metadata context: {entry.Path} — {error.GetType().Name}: {error.Message}");
+                    diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Warning,
+                        $"bir2cir: warning: could not load reference into the metadata context: {entry.Path} — {error.GetType().Name}: {error.Message}"));
                 }
             }
             references = loaded.AsReadOnly();

@@ -80,9 +80,10 @@ public static partial class IlEmit
             : string.Equals(assemblyOptions.OutputType, "Library", StringComparison.OrdinalIgnoreCase);
         var deterministic = assemblyOptions?.Deterministic ?? options.Deterministic;
         var nativeResources = assemblyOptions?.NativeResource == null ? null : SdkNativeResources.Create(assemblyOptions);
-        void ReportReference(ManagedReferenceCatalog.DiagnosticKind kind, string message) =>
-            options.Diagnostic?.Invoke(new(kind == ManagedReferenceCatalog.DiagnosticKind.Warning
-                ? IlEmitDiagnosticKind.Warning : IlEmitDiagnosticKind.Information, message));
+        // Catalog notices (including unreadable copy-local files and RID fallbacks) do not
+        // diagnose emitted code. Preserve the SDK's message severity; compile errors still throw.
+        void ReportReference(ManagedReferenceCatalog.DiagnosticKind _, string message) =>
+            options.Diagnostic?.Invoke(new(IlEmitDiagnosticKind.Information, message));
         using var target = new TargetReferenceUniverse(options.CompileReferences, options.RuntimeReferences,
             options.TargetRid, options.RidGraphPath, ReportReference);
         new Emitter(outDir, options.AssemblyName, target, mode, options.TargetFrameworkMoniker, options.TargetPlatform,

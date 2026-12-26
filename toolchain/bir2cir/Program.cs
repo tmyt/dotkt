@@ -31,10 +31,27 @@ public static class Bir2Cir
         ArgumentNullException.ThrowIfNull(inputs);
         ArgumentNullException.ThrowIfNull(compileReferences);
         if (inputs.Count == 0) throw new ArgumentException("Expected at least one BIR input", nameof(inputs));
+        return Lower(inputs, new BirLoweringOptions { CompileReferences = compileReferences, Release = release });
+    }
 
-        var options = new LoweringOptions(compileReferences, BuildStdlibMode.App, false, release);
-        var result = LowerModule(inputs, options);
+    /// <summary>Lower named BIR inputs with explicit application build policy and diagnostics.</summary>
+    /// <remarks>The input sequence is enumerated once during the synchronous, serialized call.</remarks>
+    public static IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
+        IEnumerable<BirBuffer> inputs, BirLoweringOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(inputs);
+        ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(options.CompileReferences);
+        var result = LowerModule(RequireInputs(inputs), new LoweringOptions(options.CompileReferences, BuildStdlibMode.App,
+            options.ReflectionRestricted, options.Release, options.Diagnostic));
         return result.CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
+    }
+
+    static IEnumerable<BirBuffer> RequireInputs(IEnumerable<BirBuffer> inputs)
+    {
+        using var enumerator = inputs.GetEnumerator();
+        if (!enumerator.MoveNext()) throw new ArgumentException("Expected at least one BIR input", nameof(inputs));
+        do { yield return enumerator.Current; } while (enumerator.MoveNext());
     }
 
     static (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) LowerModule(
@@ -73,23 +90,19 @@ public static class Bir2Cir
 
     static BirBuffer ReadInput(string input)
     {
-        var path = Path.GetFullPath(input);
-        if (path.EndsWith(".bir.msgpack", StringComparison.Ordinal))
-        {
-            var content = File.ReadAllBytes(path);
-            return new BirBuffer(path, content, BirFileCodec.MessagePackFormat(content));
-        }
-        if (path.EndsWith(".bir.json.deflate", StringComparison.Ordinal))
-            return new BirBuffer(path, File.ReadAllBytes(path), BirFormat.JsonDeflate);
-        if (path.EndsWith(".json", StringComparison.Ordinal))
-            return new BirBuffer(path, File.ReadAllBytes(path), BirFormat.Json);
-        throw new UsageException($"bir2cir: unknown BIR input format: {path}");
+        try { return BirBuffer.Read(input); }
+        catch (NotSupportedException ex) { throw new UsageException($"bir2cir: {ex.Message}"); }
     }
 
     static void Run(DriverOptions options)
     {
         Directory.CreateDirectory(options.OutDir);
-        var (birFiles, cirFiles, refCount) = LowerModule(options.Inputs.Select(ReadInput), options.Lowering);
+        var (birFiles, cirFiles, refCount) = LowerModule(options.Inputs.Select(ReadInput), options.Lowering with
+        {
+            TraceSuspends = Environment.GetEnvironmentVariable("DOTKT_BIR2CIR_DEBUG_SUSPEND") == "1",
+            Diagnostic = diagnostic => Console.Error.WriteLine(diagnostic.Code == null
+                ? diagnostic.Message : $"bir2cir: warning {diagnostic.Code}: {diagnostic.Message}"),
+        });
         foreach (var file in cirFiles)
         {
             var name = options.CirFormat == DotKt.Cir.CirFileFormat.MessagePack
@@ -428,26 +441,26 @@ sealed class Pipeline
         IEnumerable<(string Path, BirFileDeclaration Source)> inputs)
     {
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
-            metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild);
+            metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild,
+            diagnostic: _options.Diagnostic, traceSuspends: _options.TraceSuspends);
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize();
         // Report foreign scan failures here. Corrupt trusted metadata fails
         // admission; an unavailable dependency on a trusted declaration is
         // reported if a consumer selects that declaration.
         var diagnostics = refs.Diagnostics.ToList();
-        foreach (var d in diagnostics) Console.Error.WriteLine($"bir2cir: WARNING ref-scan diagnostic: {d}");
+        foreach (var d in diagnostics)
+            _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Information, $"bir2cir: WARNING ref-scan diagnostic: {d}"));
         var module = LoadBirFiles(inputs, _options.RefBuild, _options.SubstituteStdlibBuild,
             _options.StdlibMode == BuildStdlibMode.App, refs);
         var cirFiles = TransformFiles(module, refs);
         if (_options.ReflectionRestricted
             && (ForeignStarProjectionBinding.UsedRuntimeFallback || StarProjectionLowering.UsedRuntimeFallback))
-            Console.Error.WriteLine(
-                "bir2cir: warning DOTKTSTAR001: a CLR star projection uses reflection; "
-                + "NativeAOT/trimming must preserve the referenced generic type and member metadata");
+            _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Warning, "a CLR star projection uses reflection; "
+                + "NativeAOT/trimming must preserve the referenced generic type and member metadata", "DOTKTSTAR001"));
         if (_options.ReflectionRestricted && _enumRuntimeLookup)
-            Console.Error.WriteLine(
-                "bir2cir: warning DOTKTENUM001: a generic enum operation uses reflection; "
-                + "NativeAOT/trimming must preserve the enum declaration and its generated API metadata");
+            _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Warning, "a generic enum operation uses reflection; "
+                + "NativeAOT/trimming must preserve the enum declaration and its generated API metadata", "DOTKTENUM001"));
         // Validate the physical graph once, at its producer.
         CheckCirSanity(cirFiles);
         return (module.Files, cirFiles, refs.Count);
@@ -1051,7 +1064,7 @@ sealed class Pipeline
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, callSignatures.ProjectColdCall, SelectedStdlibDeclaration);
+            suspendTransitions, callSignatures.ProjectColdCall, SelectedStdlibDeclaration, _options.Diagnostic);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
@@ -1866,7 +1879,7 @@ sealed class Pipeline
 enum BuildStdlibMode { App, Metadata, Runtime }
 
 sealed record LoweringOptions(IReadOnlyList<string> CompileReferences, BuildStdlibMode StdlibMode,
-    bool ReflectionRestricted, bool Release)
+    bool ReflectionRestricted, bool Release, Action<BirLoweringDiagnostic> Diagnostic = null, bool TraceSuspends = false)
 {
     // The pure-Kotlin REFERENCE stdlib surface (`--build-stdlib=metadata` -> DotKt.Private.Stdlib.dll) keeps kotlin.*
     // type tokens verbatim and squashes bodies to a throw; EVERY other invocation — the runtime stdlib build and all

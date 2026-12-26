@@ -13,6 +13,7 @@
     <DotKtCompilerFingerprint Condition="'$(DotKtCompilerFingerprint)' == ''">$(DotKtToolchainDir)kotc/lib/kotc.jar</DotKtCompilerFingerprint>
     <DotKtBir2Cir Condition="'$(DotKtBir2Cir)' == ''">$(DotKtToolchainDir)bir2cir/bir2cir.dll</DotKtBir2Cir>
     <DotKtIlEmit Condition="'$(DotKtIlEmit)' == ''">$(DotKtToolchainDir)ilemit/ilemit.dll</DotKtIlEmit>
+    <DotKtBackend Condition="'$(DotKtBackend)' == ''">$(DotKtToolchainDir)backend/DotKt.Backend.dll</DotKtBackend>
     <DotKtBuildTasks Condition="'$(DotKtBuildTasks)' == ''">$(DotKtToolchainDir)msbuild/DotKt.Build.dll</DotKtBuildTasks>
     <LanguageTargets Condition="'$(LanguageTargets)' == ''">$(MSBuildThisFileDirectory)../buildShared/DotKt.Language.targets</LanguageTargets>
     <DotKtDll2Klib Condition="'$(DotKtDll2Klib)' == ''">$(DotKtToolchainDir)dll2klib/dll2klib.dll</DotKtDll2Klib>

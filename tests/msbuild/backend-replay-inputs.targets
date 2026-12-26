@@ -1,0 +1,9 @@
+<Project>
+  <!-- Standalone CLI replays use the reference sets already selected by MSBuild. -->
+  <Target Name="RecordBackendReplayInputs" AfterTargets="DotKtIlEmit">
+    <WriteLinesToFile File="$(IntermediateOutputPath)replay-compile-refs.txt"
+        Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)replay-runtime-refs.txt"
+        Lines="@(_DotKtRuntimeReference->'%(FullPath)')" Overwrite="true" WriteOnlyWhenDifferent="true" />
+  </Target>
+</Project>

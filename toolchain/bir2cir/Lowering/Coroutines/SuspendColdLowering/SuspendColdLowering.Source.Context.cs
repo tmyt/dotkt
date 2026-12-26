@@ -20,6 +20,7 @@ static partial class SuspendColdLowering
         internal SourceDeclarationTransitions Transitions { get; }
         internal Action<BirCallStatic, BirCallStatic, TypeNode> ProjectCallSignature { get; }
         internal Func<string, SourceModuleIndex.Declaration?> SelectedStdlibDeclaration { get; }
+        internal Action<BirLoweringDiagnostic> Diagnostic { get; }
         internal IReadOnlyList<SourceNamedEntry> NamedEntries { get; private set; }
         readonly Dictionary<MethodDefinitionIdentity, MethodDefinitionIdentity> coldDefinitions = new();
         internal MethodDefinitionIdentity ColdDefinitionOf(MethodDefinitionIdentity selected)
@@ -52,7 +53,8 @@ static partial class SuspendColdLowering
             IDictionary<string, string> physicalDeclarationSources,
             SourceDeclarationTransitions transitions,
             Action<BirCallStatic, BirCallStatic, TypeNode> projectCallSignature,
-            Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration = null)
+            Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration = null,
+            Action<BirLoweringDiagnostic> diagnostic = null)
         {
             Roots = roots; References = references; EmittedTypeNames = emittedTypeNames;
             AppBuild = appBuild; ExistentialOwners = existentialOwners; IsValue = isValue ?? (_ => false);
@@ -61,6 +63,7 @@ static partial class SuspendColdLowering
             Transitions = transitions ?? throw new ArgumentNullException(nameof(transitions));
             ProjectCallSignature = projectCallSignature ?? throw new ArgumentNullException(nameof(projectCallSignature));
             SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;
+            Diagnostic = diagnostic;
             var entries = new List<SourceNamedEntry>();
             var helpers = new List<SourceHelperDeclaration>();
             foreach (var file in roots)

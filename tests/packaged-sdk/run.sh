@@ -472,7 +472,7 @@ case_exe() {
     <Error Condition="'\$(DotKtStdlib)' == '' or !Exists('\$(DotKtStdlib)')" Text="DotKtStdlib was not published as a dedicated property." />
     <Error Condition="'\$(DotKtKotlinVersion)' != '$KOTLIN_VER'" Text="DotKtKotlinVersion was '\$(DotKtKotlinVersion)', expected '$KOTLIN_VER'." />
   </Target>
-  <Target Name="RecordBackendHostReferences" BeforeTargets="DotKtBir2Cir" DependsOnTargets="DotKtResolveReferenceSets">
+  <Target Name="RecordBackendHostReferences" BeforeTargets="DotKtPrepareBackend" DependsOnTargets="DotKtResolveReferenceSets">
     <WriteLinesToFile File="\$(IntermediateOutputPath)backend-host-refs.txt"
                       Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
     <WriteLinesToFile File="\$(IntermediateOutputPath)backend-host-runtime-refs.txt"
@@ -557,21 +557,23 @@ EOF
 	elif ! manifest_error="$(compare_klib_manifest_versions \
 		"$WS/pkgs/dotkt.toolchain/$VER/tools/kotlin-stdlib-clr-frontend.klib" "$projected_klib")"; then
 		fail exe "projected KLIB manifest does not match the pinned frontend" "$manifest_error"
-	elif [[ ! -s "$d/obj/Debug/net10.0/dotkt-kotc.rsp" \
-		|| ! -s "$d/obj/Debug/net10.0/dotkt-bir2cir.rsp" \
-		|| ! -s "$d/obj/Debug/net10.0/dotkt-ilemit.rsp" ]]; then
-		fail exe "packaged compiler pipeline did not materialize all three response files"
-	elif (( $(wc -c < "$d/obj/Debug/net10.0/dotkt-kotc.rsp") <= 8191 \
-		|| $(wc -c < "$d/obj/Debug/net10.0/dotkt-bir2cir.rsp") <= 8191 \
-		|| $(wc -c < "$d/obj/Debug/net10.0/dotkt-ilemit.rsp") <= 8191 )); then
-		fail exe "a packaged response-file fixture no longer exceeds cmd.exe's 8191-character limit"
+	elif [[ ! -f "$d/obj/Debug/net10.0/dotkt-backend.stamp" \
+		|| ! -s "$WS/pkgs/dotkt.toolchain/$VER/tools/backend/DotKt.Backend.dll" \
+		|| ! -s "$d/obj/Debug/net10.0/dotkt-kotc.rsp" \
+		|| -e "$d/obj/Debug/net10.0/dotkt-bir2cir.rsp" \
+		|| -e "$d/obj/Debug/net10.0/dotkt-ilemit.rsp" \
+		|| -e "$d/obj/Debug/net10.0/dotkt-cir-outputs.txt" \
+		|| -n "$(find "$d/obj/Debug/net10.0" -name '*.cir.*' -print -quit)" ]]; then
+		fail exe "default SDK build must finish the hosted backend without response files or a CIR export"
+	elif (( $(wc -c < "$d/obj/Debug/net10.0/dotkt-kotc.rsp") <= 8191 )); then
+		fail exe "the kotc response-file fixture no longer exceeds cmd.exe's 8191-character limit"
 	elif ! grep -qx -- '-classpath' "$d/obj/Debug/net10.0/dotkt-kotc.rsp"; then
 		fail exe "kotc response file did not carry the frontend classpath option"
 	elif ! grep -qx -- '-Xklib-zip-file-accessor-cache-limit=256' "$d/obj/Debug/net10.0/dotkt-kotc.rsp"; then
 		fail exe "kotc response file did not carry the SDK KLIB cache limit"
-	elif ! grep -qx -- '--compile-refs' "$d/obj/Debug/net10.0/dotkt-bir2cir.rsp" \
-		|| ! grep -qx -- '--runtime-refs' "$d/obj/Debug/net10.0/dotkt-ilemit.rsp"; then
-		fail exe "back-end response files did not carry the resolved reference sets"
+	elif [[ ! -s "$d/obj/Debug/net10.0/backend-host-refs.txt" \
+		|| ! -s "$d/obj/Debug/net10.0/backend-host-runtime-refs.txt" ]]; then
+		fail exe "resolved compile/runtime references were not recorded for CLI parity"
 	elif ! grep -q 'App;Response.kt' "$d/obj/Debug/net10.0/dotkt-kotc.rsp"; then
 		fail exe "packaged response file lost the punctuation-containing source path"
 	elif grep -Eq 'kotc(\.bat)?"? .* -classpath |bir2cir\.dll" .*--compile-refs|ilemit\.dll" .*--(compile|runtime)-refs' "$d/run.build.log"; then
@@ -602,6 +604,19 @@ EOF
 		|| ! grep -Fq "Broken.kt(1,11): error NOTHING_TO_OVERRIDE: 'Post' overrides nothing." "$d/diagnostics.log"; then
 		fail diagnostics "MSBuild did not preserve Kotlin diagnostic codes and locations" "$(tail -20 "$d/diagnostics.log")"
 	else pass diagnostics; fi
+
+	# The hosted backend reports typed lowering diagnostics directly to MSBuild.
+	mv "$d/Broken.kt" "$d/Broken.disabled"
+	cp "$ROOT/tests/compile-fail/PInvokeUnsupportedType.kt" "$d/"
+	if (cd "$d" && dotnet build --no-restore -v:q -tl:off -clp:NoSummary) \
+		>"$d/backend-diagnostics.log" 2>&1; then
+		fail backend-diagnostics "hosted build succeeded despite an unsupported P/Invoke"
+	elif ! grep -F 'PInvokeUnsupportedType.kt(4,' "$d/backend-diagnostics.log" \
+		| grep -F "error DOTKTPINVOKE001: P/Invoke 'unsupportedPInvoke' string return requires an explicit CharSet or MarshalAs encoding" >/dev/null \
+		|| [[ -e "$obj/dotkt-backend.stamp" ]]; then
+		fail backend-diagnostics "hosted lowering lost the source diagnostic or reported success" \
+			"$(tail -20 "$d/backend-diagnostics.log")"
+	else pass backend-diagnostics; fi
 }
 
 # ---------------------------------------------------------------------------------------------------------
@@ -631,6 +646,7 @@ EOF
   <PropertyGroup>
     <OutputType>Library</OutputType>
     <TargetFrameworks>net10.0;net10.0-windows</TargetFrameworks>
+    <DotKtCirFormat>msgpack</DotKtCirFormat>
     <Nullable>disable</Nullable>
   </PropertyGroup>
   <!-- Deliberately give only one inner build a custom reference. This proves the outer target aggregates each
@@ -898,7 +914,7 @@ EOF
 	# only one TFM must then invalidate exactly that inner build, remove its stale BIR/CIR, and leave the sibling
 	# TFM's stamps untouched.
 	local net10_bir_stamp="$net10_obj/bir/.stamp" windows_bir_stamp="$windows_obj/bir/.stamp"
-	local net10_cir_stamp="$net10_obj/cir/.stamp" windows_cir_stamp="$windows_obj/cir/.stamp"
+	local net10_cir_stamp="$net10_obj/dotkt-backend.stamp" windows_cir_stamp="$windows_obj/dotkt-backend.stamp"
 	local before_net10_bir before_windows_bir before_net10_cir before_windows_cir before_net10_dll before_windows_dll
 	before_net10_bir="$(stat -c %y "$net10_bir_stamp")"
 	before_windows_bir="$(stat -c %y "$windows_bir_stamp")"
@@ -1052,7 +1068,7 @@ EOF
 	local condll; condll="$(find "$con/bin" -name 'Consumer.dll' | head -1)"
 	[[ -f "$condll" ]] || { fail library "consumer dll not emitted"; return; }
 	local outdir="${condll%/*}" runtime_refs
-	runtime_refs="$(awk '$0 == "--runtime-refs" { getline; print; exit }' "$con/obj/Debug/net10.0/dotkt-ilemit.rsp")"
+	runtime_refs="$(sed -n 's/^runtime-ref=//p' "$con/obj/Debug/net10.0/dotkt-backend-inputs.txt")"
 	if [[ "$runtime_refs" != *MyDotKtLib.dll* || "$runtime_refs" != *DotKt.Stdlib.dll* ||
 	      "$runtime_refs" == *DotKt.Private.Stdlib.dll* || -e "$outdir/MyDotKtLib.dll" || -e "$outdir/DotKt.Stdlib.dll" ]]; then
 		fail library "emit-time runtime references must be independent of output copying" "$runtime_refs"; return

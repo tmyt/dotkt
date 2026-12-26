@@ -73,26 +73,32 @@ EOF
 
 control() { dotnet build "$ws/control/Oracle.csproj" -v:q "$@"; }
 build() { dotnet build "$ws/lib/Lib.ktproj" -v:minimal "$@" | tee "$ws/result.log"; }
+frontend_state() { stat -c '%y' "$ws/lib/obj/Debug/net10.0/bir/.stamp"; }
+check_resource_edit() {
+  grep -Fq 'DotKt: lowering BIR and emitting CIL' "$ws/result.log"
+  grep -q "Compared $1 resources" "$ws/result.log"
+  [[ "$front_before" == "$(frontend_state)" ]] || { echo 'resource edit recompiled Kotlin' >&2; exit 1; }
+  if grep -Fq 'DotKt: compiling' "$ws/result.log"; then exit 1; fi
+}
 control
 build
 grep -q 'Compared 5 resources' "$ws/result.log"
+front_before="$(frontend_state)"
 build --no-restore
 if grep -Eq 'DotKt: (compiling|lowering|emitting)' "$ws/result.log"; then exit 1; fi
 for dir in "$ws/control" "$ws/lib"; do printf 'changed' >> "$dir/Data/sample file.bin"; done
 control --no-restore
 build --no-restore
-grep -q 'Compared 5 resources' "$ws/result.log"
-if grep -Eq 'DotKt: (compiling|lowering)' "$ws/result.log"; then exit 1; fi
+check_resource_edit 5
 for dir in "$ws/control" "$ws/lib"; do
   printf '<root><data name="Greeting"><value>Updated</value></data></root>' > "$dir/Labels.resx"
 done
 control --no-restore
 build --no-restore -t:Compile
-grep -q 'Compared 5 resources' "$ws/result.log"
-if grep -Eq 'DotKt: (compiling|lowering)' "$ws/result.log"; then exit 1; fi
+check_resource_edit 5
 control --no-restore -p:RemoveBlob=true
 build --no-restore -p:RemoveBlob=true
-grep -q 'Compared 4 resources' "$ws/result.log"
+check_resource_edit 4
 touch "$ws/lib/extra" "$ws/lib/extra.fr.txt"
 if build --no-restore -p:Duplicate=true; then exit 1; fi
 grep -q "duplicate manifest resource name '!Custom'" "$ws/result.log"
