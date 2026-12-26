@@ -397,7 +397,7 @@ static partial class TypedPhysicalValueCoercion
             if (RepresentationOperand(Graph(value), source, selected, index) is IBirExpression view)
                 return index.DelegateAdapters.AdaptFunctionView(index.Document, view, selectedFunction, slot, nativeExport: nativeExport);
         }
-        return Expression(Coerce(Graph(value), target, scope, index));
+        return Expression(Coerce(Graph(value), target, scope, index, nativeExport));
     }
 
     // A fixed ref slot cannot accept a covariant reference or a converted
@@ -466,22 +466,23 @@ static partial class TypedPhysicalValueCoercion
         return expression is BirThrowExpression or BirReturnExpression;
     }
 
-    static BirGraphValue Coerce(BirGraphValue value, TypeNode target, Scope scope, Index index)
+    static BirGraphValue Coerce(BirGraphValue value, TypeNode target, Scope scope, Index index, bool nativeExport = false)
     {
         if (TransfersControl(value)) return value;
         target = SignatureValueTypes.Of(target);
         bool ArmNeedsConversion(IBirExpression arm) => arm != null && !TransfersControl(Graph(arm))
-            && NeedsConversion(ExprType(Graph(arm), scope, index), target, index);
+            && (Graph(arm).DirectUnsignedArrayView != null || NeedsConversion(ExprType(Graph(arm), scope, index), target, index));
         if (target != null && value is BirConditional { Type.HasValue: false } conditional
             && (Underlying(target) is TypeNode.Fn { Suspend: false }
                 || ArmNeedsConversion(conditional.Then.OrDefault()) || ArmNeedsConversion(conditional.Else.OrDefault())))
         {
-            if (conditional.Then.HasValue) conditional.Then = Field(CoerceExpression(conditional.Then.Value, target, scope, index));
-            if (conditional.Else.HasValue) conditional.Else = Field(CoerceExpression(conditional.Else.Value, target, scope, index));
+            if (conditional.Then.HasValue) conditional.Then = Field(CoerceExpression(conditional.Then.Value, target, scope, index, nativeExport: nativeExport));
+            if (conditional.Else.HasValue) conditional.Else = Field(CoerceExpression(conditional.Else.Value, target, scope, index, nativeExport: nativeExport));
             conditional.Type = target;
             return conditional;
         }
         var got = ExprType(value, scope, index);
+        if (ConvertUnsignedValue(value, got, target, index, nativeExport) is { } unsigned) return unsigned;
         if (value is IBirExpression operand
             && NullableTvErasureCallRealign.CoerceForPhysicalNullableSlot(operand, got, target,
                 index.IsValue, index.References) is BirGraphValue nullable)
@@ -570,13 +571,13 @@ static partial class TypedPhysicalValueCoercion
         if (to is TypeNode.Tv slot && from != to && (from is TypeNode.Tv or TypeNode.Fn { Suspend: false }
             || from is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" }))
         {
-            if (value is BirCallStatic callSite
-                && callSite.Owner.OrDefault() is TypeNode.Fqn { Name: FunctionValueRepresentation.FunctionRuntime }
-                && callSite.Method.OrDefault() == "kotlinFunctionSlot" && callSite.Args.OrDefault() is [_, BirClassReference witness]
+            if (value is BirCallStatic { RuntimeStaticSlot: {
+                    Owner.Name: FunctionValueRepresentation.FunctionRuntime, Name: "kotlinGenericSlot" } } callSite
+                && callSite.Args.OrDefault() is [_, BirClassReference witness]
                 && witness.Type.OrDefault() == slot) return null;
             var original = from is TypeNode.Fn ? RuntimeFunctionCall(value, null, index) : value;
             TypeNode[] signature = [Object, index.ReflectionType];
-            return LocalRuntimeStaticCalls.Call(FunctionValueRepresentation.FunctionRuntime, "kotlinFunctionSlot",
+            return LocalRuntimeStaticCalls.Call(FunctionValueRepresentation.FunctionRuntime, "kotlinGenericSlot",
                 Object, signature, !index.LocalFunctionRuntime, Cast(original, Object), new BirClassReference { Type = slot });
         }
         if (to is TypeNode.Fn { Suspend: false } function && from is TypeNode.Fqn or TypeNode.Tv)
@@ -734,13 +735,15 @@ static partial class TypedPhysicalValueCoercion
         var statements = new List<IBirStatement> { builder };
         foreach (var part in spread.Parts.OrEmpty())
             statements.Add(new BirExpressionStatement { Expr = ArrayRuntimeCall("appendProjectedSpread", Void,
-                [Object, Object, flag], Local(), CoerceExpression(part.E.Value, Object, scope, index),
+                [Object, Object, flag], Local(), CoerceExpression(part.E.Value, Object, scope, index,
+                    nativeExport: part.Spread.OrDefault()),
                 new BirConstant { Type = flag, Value = new BirLiteral.BooleanLiteral(part.Spread.OrDefault()) }) });
         var length = ArrayRuntimeCall("projectedSpreadSize", NativeIndex, [Object], Local());
         IBirExpression allocation = witness != null ? AllocateWithWitness(witness, vector, length, index)
             : new BirNewArraySized { Elem = vector.Elem, Size = Field(length) };
         var packed = ArrayRuntimeCall("finishProjectedSpread", index.NativeVector, [Object, index.NativeVector], Local(), allocation);
-        return new BirValueBlock { Type = vector, Stmts = statements.ToArray(), Result = Field(Cast(packed, vector)) };
+        return new BirValueBlock { Type = vector, Stmts = statements.ToArray(), Result = Field(Cast(packed, vector)),
+            DirectUnsignedArrayView = spread.DirectUnsignedArrayView };
     }
 
     static BirLocalBinding NativeParameterBinding(BirGraphValue declaration) => declaration switch {
@@ -849,7 +852,7 @@ static partial class TypedPhysicalValueCoercion
                 var plain = index.PlainLocalClass(element);
                 IBirExpression ReadAt(IBirExpression vector, IBirExpression position) => plain
                     ? TypedGenericArrayStorageLowering.PlainClassAccess(vector, position, null, element, index.References)
-                    : TypedGenericArrayStorageLowering.Read(vector, position, element, index.References);
+                    : TypedGenericArrayStorageLowering.Read(vector, position, element, index.References, node.ArrayReadWitness);
                 switch (node)
                 {
                     case BirArrayGet read: return Graph(ReadAt(array, read.Index.Value));
@@ -888,6 +891,18 @@ static partial class TypedPhysicalValueCoercion
                 if (load.Elem.HasValue) CheckNullableLocation(reference.Of, load.Elem.Value);
                 load.Elem = reference.Of;
             }
+            if (!index.ReferenceBuild && !location && resultUsed && load.ManagedArrayReadWitness is { } witness)
+            {
+                load.ManagedArrayReadWitness = null;
+                if (witness.ArrayBound || KotlinTypeWitness.Variable(load.Elem.OrDefault()) is { } locationType
+                    && (locationType.Scope, locationType.I) != (witness.Ordinary.Scope, witness.Ordinary.I))
+                {
+                    var value = ArrayRuntimeCall("projectArrayValue", Object, [Object, index.ReflectionType],
+                        CoerceExpression(load, Object, scope, index), new BirClassReference { Type = witness.Value });
+                    value.NativeArrayBoundValue = witness.ArrayBound;
+                    return value;
+                }
+            }
         }
         if (node is BirByRefStore store)
         {
@@ -919,6 +934,10 @@ static partial class TypedPhysicalValueCoercion
             if (node is BirCast cast) cast.ExactNativeCollectionTarget = default;
             else if (node is BirInstanceOrNull safe) safe.ExactNativeCollectionTarget = default;
         }
+        if (!index.ReferenceBuild && node is BirCast { UnsignedArrayExtraction: { } extraction } native)
+            return index.UnsignedOperands(extraction).Unwrap(native.E.Value);
+        if (node is BirCast castToVector && RecoverDirectUnsignedValue(castToVector, scope, index) is { } recovered)
+            return recovered;
         CoerceInputs(node, scope, index);
         // isinst consumes an object. A concrete value target must also turn its
         // boxed match (or null) into the physical Nullable<T> result.
@@ -999,7 +1018,7 @@ static partial class TypedPhysicalValueCoercion
             var preamble = StageNativeArrayOperands(invoke, target, invoke.Args.Value, signature, scope, index, foreign: true,
                 conditionalDelegate: !invoke.SourceClrBoundary);
             return preamble == null ? result : new BirValueBlock { Type = ExprType(result, scope, index) ?? Void,
-                Stmts = preamble, Result = Field(Expression(result)) };
+                Stmts = preamble, Result = Field(Expression(result)), DirectUnsignedArrayView = result.DirectUnsignedArrayView };
         }
         if (call is not (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNativeStatic or BirNativeInstance or
             BirGenericStatic or BirGenericInstance or BirNew or BirNewClr)) return result;
@@ -1013,7 +1032,7 @@ static partial class TypedPhysicalValueCoercion
         var statements = StageNativeArrayOperands(call, member, operands, ParameterTypes(call), scope, index, foreign,
             kotlin && virtualBoundary == null, virtualBoundary: virtualBoundary);
         return statements == null ? result : new BirValueBlock { Type = ExprType(result, scope, index) ?? Void,
-            Stmts = statements, Result = Field(Expression(result)) };
+            Stmts = statements, Result = Field(Expression(result)), DirectUnsignedArrayView = result.DirectUnsignedArrayView };
     }
 
     static bool IsForeignOwner(TypeNode type, Index index) => type is TypeNode.Fqn owner &&
@@ -1237,8 +1256,9 @@ static partial class TypedPhysicalValueCoercion
         {
             case BirExpressionStatement statement:
                 if (statement.Expr.HasValue) statement.Expr = Expr(statement.Expr.Value, false); return;
-            case BirByRefOf address when address.Inner.OrDefault() is BirArrayGet element:
-                address.Inner = Field(Expression(Rewrite(element, scope, index, location: true)));
+            case BirByRefOf address when Graph(address.Inner.OrDefault()) is BirGraphValue addressable
+                    && addressable is BirArrayGet or BirByRefLoad:
+                address.Inner = Field(Expression(Rewrite(addressable, scope, index, location: true)));
                 return;
             case BirReturn exit:
                 if (exit.Value.HasValue) exit.Value = Expr(exit.Value.Value, !IsVoid(scope.Return)); return;
@@ -1285,10 +1305,11 @@ static partial class TypedPhysicalValueCoercion
                 // read from it. Consult the selected signature before walking
                 // an indexed argument (its receiver and index still evaluate).
                 var supplied = Arguments(node);
-                var signature = supplied?.Any(a => a is BirArrayGet) == true ? ParameterTypes(node) : null;
+                static bool LocationCandidate(BirGraphValue value) => value is BirArrayGet or BirByRefLoad { ManagedArrayReadWitness: not null };
+                var signature = supplied?.Any(a => LocationCandidate(Graph(a))) == true ? ParameterTypes(node) : null;
                 node.VisitChildSlots(slot => {
                     var child = slot.Value;
-                    var pos = signature != null && child is BirArrayGet read ? Array.FindIndex(supplied, a => ReferenceEquals(a, read)) : -1;
+                    var pos = signature != null && LocationCandidate(child) ? Array.FindIndex(supplied, a => ReferenceEquals(a, child)) : -1;
                     var pointer = pos >= 0 && pos < signature.Length ? SignatureValueTypes.Of(signature[pos]) as TypeNode.ByRef : null;
                     var rewritten = Rewrite(child, scope, index, location: pointer != null);
                     if (pointer != null && rewritten is BirArrayGet indexed)
@@ -1362,7 +1383,9 @@ static partial class TypedPhysicalValueCoercion
             ? OptionalField<IBirExpression>.Of(CoerceExpression(value.Value, target, scope, index, selected)) : value;
         OptionalField<IBirExpression> Cross(OptionalField<IBirExpression> value, TypeNode target, bool native, TypeNode selected = null)
         {
-            var converted = C(value, target, selected);
+            var converted = native && value.HasValue && target != null
+                ? Field(CoerceExpression(value.Value, target, scope, index, selected, nativeExport: true))
+                : C(value, target, selected);
             if (!native || !converted.HasValue) return converted;
             if (target is TypeNode.Array)
                 return Field(Cast(ArrayRuntimeCall("exposeProjectedArray", index.NativeVector, [index.NativeVector], converted.Value), target));
@@ -1394,7 +1417,8 @@ static partial class TypedPhysicalValueCoercion
             return Cross(value, target, foreign && MayHoldArray(target, index), selected);
         }
         OptionalField<IBirExpression> AsKotlinObject(OptionalField<IBirExpression> value) =>
-            value.HasValue && RepresentationOperand(Graph(value.Value), ExprType(Graph(value.Value), scope, index), Object, index)
+            value.HasValue && (ConvertUnsignedValue(Graph(value.Value), ExprType(Graph(value.Value), scope, index), Object, index)
+                ?? RepresentationOperand(Graph(value.Value), ExprType(Graph(value.Value), scope, index), Object, index))
                 is { } original ? Field(Expression(original)) : value;
         OptionalField<IBirExpression> ReturnValue(OptionalField<IBirExpression> value) =>
             scope.NativeCallbackReturn is { } fn && value.HasValue
@@ -1411,13 +1435,18 @@ static partial class TypedPhysicalValueCoercion
                 ValidateNativePointerConversion(ExprType(Graph(value.Lhs.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.Rhs.OrDefault()), scope, index), Object); break;
             case BirIsInstance value:
+                if (value.Type.OrDefault() is not TypeNode.Array && index.References?.IsArrayStorageType(value.Type.OrDefault()) != true)
+                    value.E = AsKotlinObject(value.E);
                 if (RepresentationOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } tested)
                     value.E = Field(Expression(tested));
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index.References); break;
             case BirRuntimeClass value:
+                value.E = AsKotlinObject(value.E);
                 ValidateNativePointerConversion(ExprType(Graph(value.E.OrDefault()), scope, index), Object); break;
             case BirInstanceOrNull value:
+                if (value.Type.OrDefault() is not TypeNode.Array && index.References?.IsArrayStorageType(value.Type.OrDefault()) != true)
+                    value.E = AsKotlinObject(value.E);
                 var exactSafe = value.ExactNativeCollectionTarget.OrDefault();
                 value.ExactNativeCollectionTarget = default;
                 if (RepresentationOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } safe)
@@ -1435,6 +1464,9 @@ static partial class TypedPhysicalValueCoercion
                 foreach (var part in value.Parts.OrEmpty()) ValidateNativePointerConversion(ExprType(Graph(part), scope, index), Object); break;
             case BirCast { BoxPhysical: true }: break;
             case BirCast value:
+                if (ConvertUnsignedValue(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index),
+                        value.Type.OrDefault(), index) is IBirExpression unsigned)
+                    value.E = Field(unsigned);
                 var exactView = value.ExactNativeCollectionTarget.OrDefault();
                 value.ExactNativeCollectionTarget = default;
                 if (RepresentationOperand(Graph(value.E.OrDefault()), ExprType(Graph(value.E.OrDefault()), scope, index), value.Type.OrDefault(), index) is { } converted)
@@ -1497,6 +1529,14 @@ static partial class TypedPhysicalValueCoercion
             };
             if (target != null) SetReceiver(node, CoerceExpression(receiver, target, scope, index));
         }
+        else if (node is BirCallInstance { Recv.HasValue: true } localCall &&
+            index.References?.UnsignedView(localCall.OwnerType.OrDefault()) is { } view)
+            localCall.Recv = Field(CoerceExpression(localCall.Recv.Value,
+                index.References.UnsignedCarrier(view, false), scope, index));
+        else if (node is BirFieldGet { Recv.HasValue: true } field &&
+            index.References?.UnsignedView(field.OwnerType.OrDefault()) is { } fieldView)
+            field.Recv = Field(CoerceExpression(field.Recv.Value,
+                index.References.UnsignedCarrier(fieldView, false), scope, index));
     }
 
     static void CoerceDelegateArguments(BirDelegateInvoke node, Scope scope, Index index)
@@ -1555,6 +1595,15 @@ static partial class TypedPhysicalValueCoercion
         var objectGeneric = invocation && actual is TypeNode.Tv && declared is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" };
         if (!resultUsed && actual != null && (plainCall || objectGeneric))
         { ReplaceResultStamps(node, actual); return node; }
+        if (resultUsed && node.DirectUnsignedArrayView is { } view && declared is TypeNode.Array && actual != declared &&
+            (index.References.UnsignedView(actual) == view || invocation && actual is TypeNode.Tv
+                or TypeNode.Fqn { Args: null, Name: "System.Object" or "object" }))
+        {
+            ReplaceResultStamps(node, actual);
+            var operands = index.UnsignedOperands(view);
+            return actual is TypeNode.Fqn && index.References.UnsignedView(actual) == view
+                ? operands.Unwrap(Expression(node)) : operands.UnwrapOpaque(Expression(node));
+        }
         if (node is BirFieldGet or BirStaticFieldGet or BirLateinitGet
             && declared is TypeNode.Tv && actual is TypeNode.Tv && declared != actual)
         { ReplaceResultStamps(node, actual); return node; }

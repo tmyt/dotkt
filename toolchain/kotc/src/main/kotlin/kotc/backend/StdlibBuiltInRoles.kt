@@ -21,6 +21,7 @@ import org.jetbrains.kotlin.resolve.ArrayFqNames
 internal class StdlibBuiltInRoles private constructor(
 	val classifiers: Map<IrClassSymbol, String>,
 	val arrayFactories: Set<IrSimpleFunctionSymbol>,
+	val unsignedArrays: Set<IrClassSymbol>,
 ) {
 	companion object {
 		@OptIn(InternalSymbolFinderAPI::class, UnsafeDuringIrConstructionAPI::class)
@@ -51,10 +52,13 @@ internal class StdlibBuiltInRoles private constructor(
 			)
 			val classifiers = mutableMapOf(sequence to "sequence")
 			val factories = mutableSetOf<IrSimpleFunctionSymbol>()
+			val unsignedArrays = mutableSetOf<IrClassSymbol>()
 			for ((kind, symbol, role) in unsigned) {
 				val element = sourceClass(symbol, kind.classId)
 				val array = sourceClass(builtIns.unsignedTypesToUnsignedArrays[kind], kind.arrayClassId)
 				check(classifiers.put(element, role) == null) { "Multiple compiler stdlib roles for '${kind.classId}'" }
+				check(classifiers.put(array, role + "Array") == null) { "Multiple compiler stdlib roles for '${kind.arrayClassId}'" }
+				unsignedArrays.add(array)
 
 				val name = ArrayFqNames.UNSIGNED_TYPE_TO_ARRAY.getValue(kind.classId.asSingleFqName())
 				val id = CallableId(StandardClassIds.BASE_KOTLIN_PACKAGE, name)
@@ -69,7 +73,7 @@ internal class StdlibBuiltInRoles private constructor(
 				}
 				check(factories.add(factory)) { "Multiple compiler stdlib array roles for '$id'" }
 			}
-			return StdlibBuiltInRoles(classifiers, factories)
+			return StdlibBuiltInRoles(classifiers, factories, unsignedArrays)
 		}
 
 		// IrSimpleType.equals can equate classifiers by FqName, even across modules.

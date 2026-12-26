@@ -26,9 +26,12 @@ static class TypedGenericArrayStorageLowering
         => LocalRuntimeStaticCalls.Call(RuntimeOwner, method, result, signature, null, operands);
 
     internal static BirCast Read(IBirExpression receiver, IBirExpression index, TypeNode result,
-        ReferenceMetadataIndex refs) => new() {
-        Type = result, Sty = result, E = Runtime("readProjectedArray", Type("System.Object"),
-            [refs.ArrayStorageType, Type("System.Int32")], receiver, index),
+        ReferenceMetadataIndex refs, TypeNode.Tv witness = null) => new() {
+        Type = result, Sty = result, E = witness == null
+            ? Runtime("readProjectedArray", Type("System.Object"), [refs.ArrayStorageType, Type("System.Int32")], receiver, index)
+            : Runtime("readProjectedElement", Type("System.Object"),
+                [refs.ArrayStorageType, Type("System.Int32"), refs.PlatformTypeNode("System.Type")],
+                receiver, index, new BirClassReference { Type = witness }),
     };
 
     internal static BirCallStatic Store(BirArraySet store, IBirExpression value, ReferenceMetadataIndex refs) =>
@@ -95,10 +98,10 @@ static class TypedGenericArrayStorageLowering
         if (receiverType is TypeNode.Nullable nullable) receiverType = nullable.Of;
         if (refs?.IsArrayStorageType(receiverType) != true) return node;
         return node switch {
-            BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value, refs),
+            BirArrayGet value => Read(receiver, value.Index.Value, value.Elem.Value, refs, node.ArrayReadWitness),
             BirArraySet value => Store(value, value.Value.Value, refs),
             BirArrayLength => Call(refs, "get_Length", receiver, []),
-            BirForArray value => Loop(value, receiver, refs, (a, i) => Read(a, i, value.Elem.Value, refs)),
+            BirForArray value => Loop(value, receiver, refs, (a, i) => Read(a, i, value.Elem.Value, refs, node.ArrayReadWitness)),
             _ => node,
         };
     }

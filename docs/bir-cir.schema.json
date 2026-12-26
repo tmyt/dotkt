@@ -1090,7 +1090,7 @@
         "enumRich": { "type": "boolean" }, "richEnum": { "$ref": "#/$defs/birRichEnumDeclaration" },
         "clrClassAbi": { "const": true, "description": "Source opt-in to an ordinary CLR declaration contract; not an emitted attribute." },
         "definitionKey": { "type": "string", "description": "Opaque compilation-local link from the FIR class to this declaration." },
-        "stdlibType": { "type": "string", "enum": ["ubyte", "ushort", "uint", "ulong"], "description": "Standard scalar selected by Kotlin symbol during stdlib compilation only." }
+        "stdlibType": { "type": "string", "enum": ["ubyte", "ushort", "uint", "ulong", "ubyteArray", "ushortArray", "uintArray", "ulongArray"], "description": "Standard unsigned scalar or array selected by Kotlin symbol during stdlib compilation only." }
       },
       "required": ["name", "kind", "base", "interfaces", "fields", "ctors", "methods"], "additionalProperties": false
     },

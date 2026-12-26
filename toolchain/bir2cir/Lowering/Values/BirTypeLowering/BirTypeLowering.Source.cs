@@ -11,6 +11,7 @@ static partial class BirTypeLowering
     {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(context);
+        if (!context.RefBuild) UnsignedArrayViewLowering.RecordDirectValues(root, context.References);
         Project(root, force: false);
 
         void Project(BirGraphValue node, bool force)

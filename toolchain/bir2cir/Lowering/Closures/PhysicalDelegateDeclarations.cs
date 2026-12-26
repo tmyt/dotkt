@@ -31,7 +31,11 @@ sealed partial class PhysicalDelegateDeclarations
         // each invocation edge (including a nested delegate) in its own direction.
         if (plan.Parameters != null && plan.NominalSource == null)
             for (var i = 0; i < arguments.Length; i++)
-                if (!plan.Frame.DelegateParams[i].Equals(plan.Parameters[i]))
+                if (plan.UnsignedArrayBoundary?.Parameters[i] is { } unsigned)
+                    arguments[i] = new BirCast { Type = plan.Frame.DelegateParams[i], BoxPhysical = true,
+                        E = new BirCast { Type = unsigned.Native, E = OptionalField<IBirExpression>.Of(arguments[i]),
+                            DirectUnsignedArrayView = unsigned } };
+                else if (!plan.Frame.DelegateParams[i].Equals(plan.Parameters[i]))
                     arguments[i] = new BirCast { Type = plan.Frame.DelegateParams[i], E = OptionalField<IBirExpression>.Of(arguments[i]) };
         var receiver = LocalFieldDefinitions.Select(new BirFieldGet {
             OwnerType = self, Recv = new BirThis(), Name = storage.Name,
@@ -51,6 +55,11 @@ sealed partial class PhysicalDelegateDeclarations
         };
         if (plan.NominalSource != null && SignatureValueTypes.Of(plan.Return) is TypeNode.ByRef)
             call = new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(call) };
+        if (plan.UnsignedArrayBoundary?.Result is { } unsignedResult)
+            call = new BirValueBlock { Type = unsignedResult.Native, DirectUnsignedArrayView = unsignedResult,
+                Stmts = Array.Empty<IBirStatement>(), Result = new BirCast {
+                    Type = unsignedResult.Native, BoxPhysical = true, E = OptionalField<IBirExpression>.Of(call),
+                } };
         IBirStatement[] body;
         if (plan.Parameters == null)
             body = new IBirStatement[] {

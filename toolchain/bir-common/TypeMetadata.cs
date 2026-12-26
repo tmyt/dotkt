@@ -11,6 +11,7 @@ using MessagePack;
 namespace DotKt.Bir;
 
 internal enum KotlinTypeRole { None = 0, Authored = 1, Implementation = 2, FileFacade = 3 }
+internal enum UnsignedArrayElementKind { UByte = 1, UShort = 2, UInt = 3, ULong = 4 }
 
 [Flags]
 internal enum KotlinTypeFlags
@@ -30,12 +31,13 @@ internal sealed record TypeMetadata(
     StaticTypeMetadata? Statics = null,
     RichEnumMetadata? RichEnum = null,
     int? SingletonField = null,
-    ValueStorageMetadata? ValueStorage = null)
+    ValueStorageMetadata? ValueStorage = null,
+    UnsignedArrayElementKind? UnsignedArrayElement = null)
 {
     internal bool IsEmpty => Role == KotlinTypeRole.None && Flags == KotlinTypeFlags.None &&
         Visibility is null && InnerCaptured is null && Representation is null && Hierarchy is null &&
         ManagedReference is null && Companion is null && Statics is null && RichEnum is null
-        && SingletonField is null && ValueStorage is null;
+        && SingletonField is null && ValueStorage is null && UnsignedArrayElement is null;
     internal bool HasFlag(KotlinTypeFlags flag) => (Flags & flag) != 0;
 
     // T4 is the explicit Kotlin type of this representation. Neither the
@@ -99,7 +101,7 @@ internal static class TypeMetadataCodec
     internal const string AttributeName = CompilerCarrierCatalog.DotKtAbi;
     private const int Role = 0, Flags = 1, Visibility = 2, InnerCaptured = 3, Representation = 4, Hierarchy = 5;
     private const int Companion = 6, Statics = 7, ManagedReference = 8, RichEnum = 9;
-    private const int SingletonField = 10, ValueStorage = 11;
+    private const int SingletonField = 10, ValueStorage = 11, UnsignedArrayElement = 12;
     private static readonly char[] ForbiddenCompanionNameCharacters = ['.', '/', '\\', '<', '>', ':', '[', ']', '$'];
     private const KotlinTypeFlags SupportedFlags = KotlinTypeFlags.Object |
         KotlinTypeFlags.Value | KotlinTypeFlags.ConstructedDispatch | KotlinTypeFlags.IndependentFrame;
@@ -118,7 +120,7 @@ internal static class TypeMetadataCodec
             (value.Hierarchy is null ? 0 : 1) + (value.Companion is null ? 0 : 1) +
             (value.Statics is null ? 0 : 1) + (value.ManagedReference is null ? 0 : 1) +
             (value.RichEnum is null ? 0 : 1) + (value.SingletonField is null ? 0 : 1)
-            + (value.ValueStorage is null ? 0 : 1));
+            + (value.ValueStorage is null ? 0 : 1) + (value.UnsignedArrayElement is null ? 0 : 1));
         if (value.Role != KotlinTypeRole.None) { writer.Write(Role); writer.Write((int)value.Role); }
         if (value.Flags != KotlinTypeFlags.None) { writer.Write(Flags); writer.Write((int)value.Flags); }
         if (value.Visibility is { } visibility) { writer.Write(Visibility); IrMessagePack.WriteString(ref writer, visibility); }
@@ -148,6 +150,13 @@ internal static class TypeMetadataCodec
             writer.WriteArrayHeader(rich.Entries.Length);
             foreach (var entry in rich.Entries) IrMessagePack.WriteString(ref writer, entry);
             writer.Write(rich.Rows);
+        }
+        // Definition row placeholders are terminal. Earlier metadata must
+        // precede a payload whose final bytes receive FieldDef/MethodDef tokens.
+        if (value.UnsignedArrayElement is { } unsigned)
+        {
+            writer.Write(UnsignedArrayElement);
+            writer.Write((int)unsigned);
         }
         if (value.SingletonField is { } singleton)
         {
@@ -186,7 +195,7 @@ internal static class TypeMetadataCodec
         {
             var reader = new MessagePackReader(BirCarrier.LogicalMessagePack(codec, content, BirCarrier.DotKtAbiV1));
             var count = reader.ReadMapHeader();
-            if (count is < 1 or > ValueStorage + 1) throw new FormatException("invalid field count");
+            if (count is < 1 or > UnsignedArrayElement + 1) throw new FormatException("invalid field count");
             var role = KotlinTypeRole.None;
             var flags = KotlinTypeFlags.None;
             string? visibility = null;
@@ -199,11 +208,12 @@ internal static class TypeMetadataCodec
             RichEnumMetadata? richEnum = null;
             int? singleton = null;
             ValueStorageMetadata? valueStorage = null;
+            UnsignedArrayElementKind? unsignedArrayElement = null;
             var seen = 0;
             for (var i = 0; i < count; i++)
             {
                 var key = reader.ReadInt32();
-                if (key is < Role or > ValueStorage || (seen & (1 << key)) != 0)
+                if (key is < Role or > UnsignedArrayElement || (seen & (1 << key)) != 0)
                     throw new FormatException("unknown or duplicate field");
                 seen |= 1 << key;
                 switch (key)
@@ -236,11 +246,14 @@ internal static class TypeMetadataCodec
                         valueStorage = new(property, BinaryPrimitives.ReadInt32LittleEndian(rows),
                             rows.Length == sizeof(int) ? null : BinaryPrimitives.ReadInt32LittleEndian(rows.AsSpan(sizeof(int))));
                         break;
+                    case UnsignedArrayElement:
+                        unsignedArrayElement = (UnsignedArrayElementKind)reader.ReadInt32();
+                        break;
                 }
             }
             if (!reader.End) throw new FormatException("trailing type data");
             var value = new TypeMetadata(role, flags, visibility, innerCaptured, representation, hierarchy, managedReference,
-                companion, statics, richEnum, singleton, valueStorage);
+                companion, statics, richEnum, singleton, valueStorage, unsignedArrayElement);
             Validate(value);
             if (innerCaptured > physicalArity || managedReference is not null && managedReference.Slots.Length != physicalArity)
                 throw new FormatException("type metadata does not match the physical generic frame");
@@ -430,5 +443,9 @@ internal static class TypeMetadataCodec
             (string.IsNullOrEmpty(reference.Owner) ||
              reference.Slots.IsDefaultOrEmpty || reference.Slots.Any(slot => slot < 0) || reference.Slots.Distinct().Count() != reference.Slots.Length))
             throw new FormatException("invalid managed-reference contract");
+        if (value.UnsignedArrayElement is { } element &&
+            (value.ValueStorage?.GetterToken is null || !value.HasFlag(KotlinTypeFlags.Value) ||
+             element is < UnsignedArrayElementKind.UByte or > UnsignedArrayElementKind.ULong))
+            throw new FormatException("invalid unsigned-array view contract");
     }
 }

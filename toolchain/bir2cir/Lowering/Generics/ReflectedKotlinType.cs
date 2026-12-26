@@ -69,7 +69,13 @@ static class ReflectedKotlinType
     internal static void BindKnownLiteral(BirClassReference reference, ReferenceMetadataIndex references)
     {
         if (!reference.ReifiedLiteral.HasValue || KotlinTypeWitness.Variable(reference.Type.Value) != null) return;
-        if ((RepresentationLiteral(reference.Type.Value, references)
+        if (references?.UnsignedView(reference.Type.Value) != null) {
+            // Keep the selected Kotlin head in any executable payload. The
+            // classifier projection later names the nominal carrier, not its storage.
+            reference.KotlinClassifierRef = true;
+            reference.ReifiedLiteral = default;
+        }
+        else if ((RepresentationLiteral(reference.Type.Value, references)
             ?? CollectionLiteral(reference.Type.Value, references)) is { } token) {
             reference.Type = token;
             reference.ReifiedLiteral = default;
@@ -133,7 +139,8 @@ static class ReflectedKotlinType
         return Call("reflectedType", [String, classifierType, Boolean, new TypeNode.Array(projection)],
             [new BirConstant { Type = String, Value = new BirLiteral.TextLiteral(name) },
              new BirClassReference { Type = RepresentationLiteral(core, helpers.References)
-                ?? CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier },
+                ?? CollectionLiteral(core, helpers.References) ?? selectClassifier?.Invoke(classifier) ?? classifier,
+                KotlinClassifierRef = helpers.References?.UnsignedView(core) != null ? OptionalField<bool>.Of(true) : default },
              new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(nullable) },
              new BirNewArray { Elem = projection, Elems = projections ?? arguments.Select(Project).ToArray() }],
             helpers.StdlibClassifier(KTypeName));

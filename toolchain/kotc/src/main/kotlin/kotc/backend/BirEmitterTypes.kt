@@ -80,7 +80,6 @@ import org.jetbrains.kotlin.ir.types.isBoxedArray
 import org.jetbrains.kotlin.ir.types.isPrimitiveType
 import org.jetbrains.kotlin.ir.types.isUnsignedType
 import org.jetbrains.kotlin.ir.util.isPrimitiveArray
-import org.jetbrains.kotlin.ir.util.isUnsignedArray
 import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.util.defaultType
 import org.jetbrains.kotlin.ir.types.makeNotNull
@@ -212,7 +211,7 @@ private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 	// "IntArray/UByteArray IS an array of Int/UByte" is a REPRESENTATION decision that belongs in bir2cir (it
 	// decomposes this token to `Array(elem)`). The array intrinsics (arrayGet/arraySet/forArray) + the sized ctor
 	// are likewise bir2cir-derived off it. Unsigned mirrors signed exactly, in ALL builds (no build-mode gate).
-	if (t.isPrimitiveArray() || t.isUnsignedArray()) return TypeNode.Fqn(t.classFqName!!.asString())
+	if (t.isPrimitiveArray() || selectsUnsignedArray(t.classifierOrNull)) return TypeNode.Fqn(t.classFqName!!.asString())
 	val fqp = t.classFqName?.asString()
 	// kotlin.text.Regex stays its bare `kotlin.*` FQN here (falls through to the user-class `@kotlin.text.Regex`
 	// path below); bir2cir substitutes it to System.Text.RegularExpressions.Regex off the stdlib's @ClrTypeAlias
@@ -363,7 +362,7 @@ private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>
 	val scope = selectedClassifierIdentity(klass)?.assembly?.takeUnless {
 		!preserveAuthority && it == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY &&
 			(name in scalarVocabulary || name in CLR_COMPILE_TIME_INTRINSIC_CLASSES || klass.defaultType.isBoxedArray ||
-				klass.defaultType.isPrimitiveArray() || klass.defaultType.isUnsignedArray())
+				klass.defaultType.isPrimitiveArray() || selectsUnsignedArray(klass.symbol))
 	}
 	return TypeNode.Fqn(name, args, sourceClassifier(klass, name),
 		kotlinAssembly = scope)
@@ -468,12 +467,16 @@ internal fun BirEmitter.argElemNullable(at: IrType): TypeNode = birType(at)
 internal fun BirEmitter.constant(c: IrConst): kotc.bir.BirConstant =
 	kotc.bir.BirConstant(birType(c.type), kotc.bir.BirLiteral.fromValue(c.value))
 
-/** True if `t` is an array kotc emits array initialization, length or iteration intrinsics for: a reference
- *  `Array<T>`, a signed primitive array, or an unsigned specialized array (`UByteArray`/…, #76 — native like
- *  signed, in ALL builds). Array-ness is read from the IR type system
- *  (`isBoxedArray`/`isPrimitiveArray`/`isUnsignedArray`), NOT a kotlin.* FQN table. */
+/** Unsigned-array vocabulary denotes the selected Kotlin built-in only.
+ *  Actualized source symbols can differ from the built-in symbol's expect view. */
+private fun BirEmitter.selectsUnsignedArray(symbol: org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol?): Boolean =
+	symbol is org.jetbrains.kotlin.ir.symbols.IrClassSymbol &&
+		(irBuiltIns?.unsignedTypesToUnsignedArrays?.values?.any { it === symbol } == true ||
+			stdlibBuiltInRoles?.unsignedArrays?.any { it === symbol } == true)
+
+/** True if `t` is an array kotc emits array initialization, length or iteration intrinsics for. */
 internal fun BirEmitter.isArrayType(t: IrType): Boolean =
-	t.isBoxedArray || t.isPrimitiveArray() || t.isUnsignedArray()
+	t.isBoxedArray || t.isPrimitiveArray() || selectsUnsignedArray(t.classifierOrNull)
 
 /** A value-type primitive OR an unsigned inline-class primitive (`kotlin.UInt`/…) — the set whose operators
  *  lower to raw CIL / whose receiver+args need value coercion. Read from the IR, not a FQN table. */

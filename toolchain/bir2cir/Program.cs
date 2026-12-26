@@ -823,7 +823,8 @@ sealed class Pipeline
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
             BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);
             NullableGenericErasure.Apply(source, isValueFqn, nullableHierarchyProjections);
-            captured[sourceIndexInModule] = (BirFileDeclaration)FunctionValueRepresentation.Apply(source, refs.IsByRefLikeFqn);
+            captured[sourceIndexInModule] = (BirFileDeclaration)FunctionValueRepresentation.Apply(source, refs.IsByRefLikeFqn,
+                referenceBuild ? null : refs);
             if (!referenceBuild)
                 ErasedElementValues.ApplyScalarCalls(captured[sourceIndexInModule], refs, isValueFqn,
                     genericRepresentations, call => scalarSlots.Result(call, refs));
@@ -896,7 +897,8 @@ sealed class Pipeline
             // roots; the owning file's original source-use flow stays untouched.
             ClrEventSubscriptionBinding.Apply(source, refs, out var materializedEventHandles);
             foreach (var materialized in materializedEventHandles)
-                materialized.Slot.Replace(FunctionValueRepresentation.Apply(materialized.Slot.Value, refs.IsByRefLikeFqn));
+                materialized.Slot.Replace(FunctionValueRepresentation.Apply(materialized.Slot.Value, refs.IsByRefLikeFqn,
+                    referenceBuild ? null : refs));
             var sourceUses = sourceUseViews[index];
             NullableTvErasureCallRealign.ApplyMaterialized(materializedEventHandles, sourceUses, isValueFqn, refs);
             var eventClosures = ClosureSynthesis.ApplyMaterialized(source, materializedEventHandles, refs, scalarSlots.ProjectMethod);
@@ -1420,8 +1422,10 @@ sealed class Pipeline
         var capturedInvocations = CapturedGenericInvocation.PrepareLocalDeclarations(captured,
             flattenMissingOwners: substituteStdlibBuild);
         KClassMemberBinding.BindDeclarations(captured, localExistentialOwners, refs);
+        if (!referenceBuild) refs.CapturePhysicalUnsignedArrayViews(captured);
         foreach (var source in captured)
         {
+            if (!referenceBuild) UnsignedArrayViewLowering.RecordManagedArrayReads(source, refs);
             RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
                 suspendTransitions.ReportMetadataIdentityTransfer);
             SuspendResidueLowering.DropModifier(source);

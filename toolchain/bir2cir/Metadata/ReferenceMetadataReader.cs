@@ -430,9 +430,14 @@ static class ReferenceMetadataReader
                     {
                         var backing = type.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly)
                             .Single(field => field.MetadataToken == storage.FieldToken);
-                        if (storage.GetterToken is { } getter && InlineFieldConv(backing.FieldType) is { } conv)
-                            metadata.InlineBacking.Add(exactPhysicalOwner, (storage.Property,
-                                ModuleFacts.GetValue(type.Module, ReadModuleFacts).Identities[getter].Id, conv));
+                        if (storage.GetterToken is { } getter)
+                        {
+                            var getterId = ModuleFacts.GetValue(type.Module, ReadModuleFacts).Identities[getter].Id;
+                            if (typeFacts.UnsignedArrayElement is { } element)
+                                metadata.UnsignedArrayViews.Add(exactPhysicalOwner, (UnsignedArrayView.PhysicalElement(element), getterId));
+                            else if (InlineFieldConv(backing.FieldType) is { } conv)
+                                metadata.InlineBacking.Add(exactPhysicalOwner, (storage.Property, getterId, conv));
+                        }
                     }
 
                     // MethodSemantics is an association table. Index it once per Type instead of rescanning every

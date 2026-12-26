@@ -2,6 +2,7 @@
 
 import NUnit.Framework.TestAttribute
 import UnsignedArrayMemberInterop.NativeArrays
+import UnsignedArrayMemberInterop.ArrayReader
 import kotlin.clr.byref
 
 class UnsignedArrayMemberInteropTests {
@@ -25,6 +26,28 @@ class UnsignedArrayMemberInteropTests {
         check(ints.size == 1 && ints.containsAll(listOf(7u)))
         check(longs.size == 1 && longs.containsAll(listOf(7uL)))
         check(signed[0] == -1)
+
+        val saved: Collection<UInt> = ints
+        val after = NativeArrays.ReplaceDuringCallback(byref(ints), System.Action {
+            check(ints[0] == UInt.MAX_VALUE)
+            ints = uintArrayOf(42u)
+        })
+        check(saved.single() == 7u && after.single() == 42u)
+        after[0] = 23u
+        check(ints[0] == 23u)
+        check(NativeArrays.RawArray() !is UIntArray)
+        val rows = arrayOf(uintArrayOf(1u))
+        val replacement = intArrayOf(-1)
+        check(NativeArrays.Exchange(rows, replacement.asUIntArray()) === rows)
+        val row: Any = rows[0]
+        check(row is UIntArray && row[0] == UInt.MAX_VALUE)
+        row[0] = 9u
+        check(replacement[0] == 9)
+        val reader: ArrayReader<*> = ArrayReader<String>("read")
+        val view = replacement.asUIntArray()
+        check(reader.Read(view) == "read" && replacement[0] == 37)
+        val cloneable: System.ICloneable = view
+        check(cloneable.Clone() is System.Array)
 
         var b: UByte = 0x80u
         var s: UShort = 0x8000u

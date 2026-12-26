@@ -7,6 +7,28 @@
 
 package kotlin.collections
 
+// A member cannot satisfy an explicit import alias. Keep the four public
+// extension entry points; the upstream members own their implementation.
+@SinceKotlin("1.3")
+@ExperimentalUnsignedTypes
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
+public fun UIntArray.isEmpty(): Boolean = this.isEmpty()
+
+@SinceKotlin("1.3")
+@ExperimentalUnsignedTypes
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
+public fun ULongArray.isEmpty(): Boolean = this.isEmpty()
+
+@SinceKotlin("1.3")
+@ExperimentalUnsignedTypes
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
+public fun UByteArray.isEmpty(): Boolean = this.isEmpty()
+
+@SinceKotlin("1.3")
+@ExperimentalUnsignedTypes
+@Suppress("EXTENSION_SHADOWED_BY_MEMBER")
+public fun UShortArray.isEmpty(): Boolean = this.isEmpty()
+
 /**
  * Returns the array if it's not `null`, or an empty array otherwise.
  * @sample samples.collections.Arrays.Usage.arrayOrEmpty

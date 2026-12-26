@@ -16,9 +16,16 @@ static partial class KotlinRuntimeTypeWitness
             _ => false,
         };
         RewriteClassifierOperations(root, operation => {
-            var target = operation.Type.OrDefault();
+            var source = operation.Type.OrDefault();
+            var target = source;
             while (target is TypeNode.Nullable or TypeNode.Oblivious)
                 target = target is TypeNode.Nullable n ? n.Of : ((TypeNode.Oblivious)target).Of;
+            if (refs.UnsignedView(target) is { } view && operation.Operand.HasValue)
+            {
+                var exact = operation.Node is BirCast cast && cast._exactBridgeCast.OrDefault()
+                    || operation.Node is BirIsInstance { ExactDispatchOwner: true };
+                return exact ? operation.Node : LowerUnsignedArray(operation, source, view, refs);
+            }
             if (!operation.Classifier.HasValue && !CheckArray(target, operation.IsTest || operation.Reified.OrDefault()))
                 return operation.Node;
             var input = new BirVariable { Type = NullableAny,
@@ -94,5 +101,43 @@ static partial class KotlinRuntimeTypeWitness
                 operation.IsTest ? Boolean : dynamicTarget ? new TypeNode.Fqn("object") : new TypeNode.Nullable(target));
             return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result) };
         });
+    }
+
+    static BirValueBlock LowerUnsignedArray(ClassifierOperation operation, TypeNode source,
+        UnsignedArrayView view, ReferenceMetadataIndex refs)
+    {
+        // The operand crosses an ordinary Kotlin object slot. A typed view
+        // becomes its nominal carrier, whereas unrelated CLR vectors stay raw.
+        var input = new BirVariable { Type = NullableAny, Init = operation.Operand };
+        var carrier = refs.UnsignedCarrier(view, referenceBuild: false);
+        var nullable = source is TypeNode.Nullable;
+        BirLocal Read() => new() { Binding = input.Binding, Sty = NullableAny };
+        BirIsInstance Test(bool admitsNull) => new() {
+            Type = carrier, E = Read(), NullMatches = admitsNull ? OptionalField<bool>.Of(true) : default,
+        };
+        IBirExpression Native() =>
+            UnsignedArrayViewLowering.NativeValue(view, new BirCast { Type = carrier, E = Read() });
+
+        BirIf ThrowWhen(IBirExpression condition, string exception) => new() {
+            Branches = new[] { new BirBranch { Cond = OptionalField<IBirExpression>.Of(condition), Body = new IBirStatement[] { new BirThrow {
+                Value = ClrMemberResolution.RuntimeConstruction(refs, exception, [], []),
+            } } } },
+        };
+        IBirExpression IsNull() => new BirObjectEquals { Lhs = Read(), Rhs = NullValue() };
+        var statements = new List<IBirStatement> { input };
+        var resultType = operation.IsTest ? Boolean
+            : operation.IsCast || nullable ? source : new TypeNode.Nullable(source);
+        IBirExpression result;
+        if (operation.IsCast)
+        {
+            if (!nullable) statements.Add(ThrowWhen(IsNull(), "kotlin.NullPointerException"));
+            statements.Add(ThrowWhen(new BirUnaryOperation { Op = "!", E = Test(nullable) }, "kotlin.ClassCastException"));
+            result = nullable ? Choose(IsNull(), NullValue(), Native(), resultType) : Native();
+        }
+        else if (operation.IsTest)
+            result = Test(nullable || ((BirIsInstance)operation.Node).NullMatches.OrDefault());
+        else
+            result = Choose(Test(false), Native(), NullValue(), resultType);
+        return new BirValueBlock { Type = resultType, Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result) };
     }
 }

@@ -84,11 +84,17 @@ static partial class ClrMemberResolution
             return value;
         }
         if (ClrDeclarationMatching.IsVoidNode(natural.Ret) && SlotInvokeReturn(refs, target) is TypeNode result && !ClrDeclarationMatching.IsVoidNode(result))
-            return Adapt((IBirExpression)value, target, VoidDelegateAdapterPlan(refs, localCarriers, natural, target, result), alwaysArguments: false);
+            return Adapt((IBirExpression)value, target, KotlinBoundary(VoidDelegateAdapterPlan(refs, localCarriers, natural, target, result),
+                PhysicalFunctionShape(refs, target, includeNominal: true)), alwaysArguments: false);
         if (PhysicalFunctionShape(refs, target, includeNominal: true) is TypeNode.Fn signatureType
             && NeedsSlotAdapter(refs, localCarriers, natural, signatureType))
-            return Adapt((IBirExpression)value, target, ReturnedFunctionPlan(refs, value.SourceFunctionResult, natural, signatureType)
-                ?? BoxedDelegateAdapterPlan(natural, signatureType, refs), alwaysArguments: true);
+            return Adapt((IBirExpression)value, target, KotlinBoundary(
+                ReturnedFunctionPlan(refs, value.SourceFunctionResult, natural, signatureType)
+                    ?? BoxedDelegateAdapterPlan(natural, signatureType, refs), signatureType), alwaysArguments: true);
+
+        DelegateAdapterPlan KotlinBoundary(DelegateAdapterPlan plan, TypeNode.Fn signature) => !metadataBuild && !value.SourceClrBoundary
+            ? plan with { UnsignedArrayBoundary = SelectUnsignedArrayCallbackBoundary(refs, value.UnsignedArrayCallable, natural, signature) }
+            : plan;
 
         // Only the constructor binding follows this retarget operation. Target
         // method/Invoke facts already selected for the natural callable stay intact.

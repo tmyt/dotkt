@@ -88,6 +88,8 @@ static partial class BirTypeLowering
         // explicitly choose Value instead of acquiring Kotlin's Unit convention.
         if (role == PhysicalSlotRole.Return && IsKotlinUnitToken(type))
             return VoidType;
+        if (role == PhysicalSlotRole.Owner && context.References?.UnsignedView(type) is { } view)
+            return context.References.UnsignedCarrier(view, !force && context.RefBuild);
         if (role == PhysicalSlotRole.Owner && type is TypeNode.Fqn { Args: null } owner
             && UsesCompilerVocabulary(owner) && PrimArrayElem.ContainsKey(owner.Name)) return owner;
         if (role == PhysicalSlotRole.Delegate && type is TypeNode.Fn function)

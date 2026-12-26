@@ -1,6 +1,9 @@
 @file:OptIn(ExperimentalUnsignedTypes::class)
 
 import NUnit.Framework.TestAttribute
+import kotlin.clr.ClrField
+import kotlin.clr.ClrRef
+import kotlin.clr.byref
 import kotlin.collections.contains as arrayContains
 import kotlin.collections.isEmpty as arrayIsEmpty
 
@@ -53,5 +56,78 @@ class UnsignedArrayMemberTests {
         val empty = uintArrayOf()
         val emptyQuery = empty::containsAll
         check(emptyQuery(emptyList()) && !emptyQuery(listOf(0u)))
+    }
+
+    @TestAttribute
+    fun genericCallbacksKeepTheUnsignedViewAndLiveBacking() {
+        val signed = intArrayOf(-1)
+        val unsigned = signed.asUIntArray()
+        val opaque = erasedCallbackResult { unsigned }
+        check(opaque is Collection<*> && opaque is UIntArray)
+        consumeCallback(unsigned) { it[0] = 42u }
+        check(opaque[0] == 42u && signed[0] == 42)
+        check(erasedCallbackResult<UIntArray?> { null } == null)
+        check(erasedCallbackResult { signed } !is UIntArray)
+    }
+
+    @TestAttribute
+    fun nativeArrayBoundKeepsNativeUseAndTheKotlinView() {
+        val signed = intArrayOf(-1)
+        val holder = UnsignedNativeArrayHolder(signed.asUIntArray())
+        val opaque = holder.opaque()
+        check(opaque is Collection<*> && opaque is UIntArray)
+        check(holder.length() == 1 && holder.cloneLength() == 1)
+        opaque[0] = 42u
+        check(holder.value[0] == 42u && signed[0] == 42)
+        check(UnsignedNativeArrayHolder(signed).opaque() !is UIntArray)
+    }
+
+    @TestAttribute
+    fun genericNativeArrayAddressReadsTheSelectedKotlinView() {
+        val signed = intArrayOf(-1)
+        var slot = uintArrayOf(5u)
+        val previous = readGenericArrayLocation(byref(slot))
+        replaceArrayLocation(byref(slot), signed.asUIntArray())
+        val typed = readArrayLocation(byref(slot))
+        val opaque = eraseArrayLocation(byref(slot))
+        check(previous[0] == 5u && opaque is Collection<*> && opaque is UIntArray)
+        typed[0] = 42u
+        check(opaque[0] == 42u && slot[0] == 42u && signed[0] == 42)
+
+        val field = UnsignedArrayLocation(uintArrayOf(10u))
+        val rows = arrayOf(uintArrayOf(20u))
+        val fromField = readGenericArrayLocation(byref(field.value))
+        val fromElement = readGenericArrayLocation(byref(rows[0]))
+        replaceGenericArrayLocation(byref(field.value), slot)
+        replaceFirstArrayLocation(rows, slot)
+        val fieldView = eraseGenericArrayLocation(byref(field.value))
+        val elementView = eraseGenericArrayLocation(byref(rows[0]))
+        check(fromField[0] == 10u && fromElement[0] == 20u)
+        check(fieldView is UIntArray && elementView is UIntArray)
+        fieldView[0] = 43u
+        check(elementView[0] == 43u && field.value[0] == 43u && rows[0][0] == 43u && signed[0] == 43)
+    }
+}
+
+private fun <T> erasedCallbackResult(callback: () -> T): Any? = callback()
+private fun <T> consumeCallback(value: T, callback: (T) -> Unit) = callback(value)
+private fun <T : System.Array> replaceArrayLocation(slot: ClrRef<T>, replacement: T) { slot.value = replacement }
+private fun <T : System.Array> readArrayLocation(slot: ClrRef<T>): T = slot.value
+private fun <T : System.Array> eraseArrayLocation(slot: ClrRef<T>): Any = slot.value
+private fun <T> replaceGenericArrayLocation(slot: ClrRef<T>, replacement: T) { slot.value = replacement }
+private fun <T> readGenericArrayLocation(slot: ClrRef<T>): T = slot.value
+private fun <T> eraseGenericArrayLocation(slot: ClrRef<T>): Any? = slot.value
+private inline fun <reified T> replaceFirstArrayLocation(rows: Array<T>, replacement: T) {
+    replaceGenericArrayLocation(byref(rows[0]), replacement)
+}
+
+private class UnsignedArrayLocation(seed: UIntArray) { @ClrField var value = seed }
+
+private class UnsignedNativeArrayHolder<T : System.Array>(val value: T) {
+    fun opaque(): Any = value
+    fun length(): Int = value.Length
+    fun cloneLength(): Int {
+        val cloneable: System.ICloneable = value
+        return (cloneable.Clone() as System.Array).Length
     }
 }
