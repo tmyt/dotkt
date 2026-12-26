@@ -99,15 +99,17 @@ if len(loops) != 1 or loop_ops != ["writeProjectedArray"] or accesses != [
     raise SystemExit(f"initializer loop did not write to projected Producer$star[]: {loop_ops!r}, {accesses!r}")
 
 writable_parameter = method("writeProjectedProducerParameter")
-if writable_parameter.get("params", [{}])[0].get("type") != array(producer_carrier):
+if writable_parameter.get("static") is not True or [
+    param.get("type") for param in writable_parameter.get("params", [])
+] != [array(producer_carrier)]:
     raise SystemExit(
-        f"writable projected parameter did not expose Producer$star[]: {writable_parameter.get('params')!r}"
+        f"expected one static Producer$star[] parameter: {writable_parameter.get('params')!r}"
     )
 parameter_writes = [(vector, receiver) for op, vector, receiver in storage_accesses(writable_parameter, objects)
                     if op == "writeProjectedArray"]
-if len(parameter_writes) != 2 or any(vector != array(producer_carrier) or receiver.get("name") != "values"
-                                     for vector, receiver in parameter_writes):
-    raise SystemExit(f"writable projected parameter stores were not Producer$star: {parameter_writes!r}")
+parameter_operand = {"k": "local", "operand": {"kind": "argument", "index": 0}}
+if parameter_writes != [(array(producer_carrier), parameter_operand)] * 2:
+    raise SystemExit(f"expected two projected writes to Producer$star[] argument 0: {parameter_writes!r}")
 
 writable_storage = method("mutableProjectedProducerStorage")
 sized_allocations = [
