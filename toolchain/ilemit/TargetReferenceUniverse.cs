@@ -18,20 +18,27 @@ sealed class TargetReferenceUniverse : IDisposable
     public IReadOnlyList<string> ReferencePaths { get; }
 
     public TargetReferenceUniverse(IEnumerable<string> paths, IEnumerable<string> runtimePaths = null,
-        string targetRid = null, string ridGraphPath = null)
+        string targetRid = null, string ridGraphPath = null,
+        Action<ManagedReferenceCatalog.DiagnosticKind, string> diagnostic = null)
     {
-        var catalog = ManagedReferenceCatalog.Create(paths, "ilemit target");
+        var catalog = ManagedReferenceCatalog.Create(paths, "ilemit target", diagnostic: diagnostic);
         _ = ManagedReferenceCatalog.Create(runtimePaths, "ilemit runtime", runtimeSelection: true,
-            targetRid: targetRid, ridGraphPath: ridGraphPath);
+            targetRid: targetRid, ridGraphPath: ridGraphPath, diagnostic: diagnostic);
         _context = catalog.CreateMetadataLoadContext();
-        ReferencePaths = catalog.Paths.ToArray();
-        _assemblies = catalog.Paths.Select(LoadExact).ToArray();
-        _assemblySet = new HashSet<Assembly>(_assemblies);
+        try
+        {
+            ReferencePaths = catalog.Paths.ToArray();
+            _assemblies = catalog.Paths.Select(LoadExact).ToArray();
+            _assemblySet = new HashSet<Assembly>(_assemblies);
 
-        // MetadataLoadContext accepts a core assembly name before any type is requested. Force the fundamental
-        // identity now so a malformed/incomplete target set fails at the CLI boundary, not halfway through emit.
-        _ = CoreAssembly.GetType("System.Object", throwOnError: true, ignoreCase: false)
-            ?? throw new InvalidOperationException("ilemit target: core assembly does not define System.Object");
+            // Force the fundamental identity before any emission into the target module.
+            _ = CoreType("System.Object");
+        }
+        catch
+        {
+            _context.Dispose();
+            throw;
+        }
     }
 
     Assembly LoadExact(string path)

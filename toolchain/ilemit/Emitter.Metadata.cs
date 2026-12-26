@@ -156,7 +156,8 @@ sealed partial class Emitter
         }
         catch (Exception ex) when (ex is NotSupportedException || ex is ArgumentException)
         {
-            Console.Error.WriteLine($"ilemit: skipping un-encodable custom attribute [{attr}]: {ex.GetType().Name}: {ex.Message}");
+            _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Warning,
+                $"ilemit: skipping un-encodable custom attribute [{attr}]: {ex.GetType().Name}: {ex.Message}"));
             return null;
         }
     }

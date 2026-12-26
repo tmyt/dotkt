@@ -14,8 +14,10 @@ sealed partial class Emitter
 {
     CirMethod _entryPoint;
 
-    public void EmitAssembly(List<CirFileDeclaration> documents, bool library = false)
+    public void EmitAssembly(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> inputs, bool library)
     {
+        _inputs = inputs;
+        var documents = inputs.Select(file => file.Model).ToList();
         var files = IlEmit.MergeByFileClass(documents);
         // A library can contain unrelated main functions. Only a PE startup
         // request consumes the compiler's entry markers.
@@ -364,13 +366,16 @@ sealed partial class Emitter
             // it, `val X: Any = SomeEnum.ENTRY` stored the raw ordinal (int) into an object field as a null ref.
             // #84: the type initializer emits USER initializer expressions (which may carry full CFG), so guard each
             // field's emit with a `.cctor(<field>)` breadcrumb — a throw here names the failing field like a body throw.
-            _ctxType = ti.TB?.Name; _ctxNode = null; _ctxPos = PosOf(ti.Def.Pos.OrDefault());
+            _ctxType = ti.TB?.Name;
             foreach (var f in inits)
             {
                 // Each CIR initializer has its own local and label namespace.
                 _locals.Clear();
                 var fname = f.Name;
                 _ctxMethod = ".cctor(" + fname + ")";
+                _ctxNode = null;
+                _ctxPos = PosOf(f.Pos.OrDefault() ?? ti.Def.Pos.OrDefault());
+                _ctxDefinition = f;
                 var fb = ti.DeclaredFields[f];
                 GuardBody(() => { PrescanCfgLabels([f.Init.Value]); EmitStoreCoerced(f.Init.Value, fb.FieldType); MaybeVolatile(fb); EmitField(_il, OpCodes.Stsfld, fb); });
             }
@@ -931,7 +936,8 @@ sealed partial class Emitter
         AtomicFile.Write(dllPath, writeImage);
         if (_stdlibAssembly)
             AtomicFile.Write(dllPath + ".definitions", stream => DefinitionRows.Write(stream, dllPath, EmittedRows()));
-        Console.WriteLine(_referenceAssemblyPath == null ? $"emitted {_asmName}.dll" : $"emitted reference assembly {dllPath}");
+        _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Progress,
+            _referenceAssemblyPath == null ? $"emitted {_asmName}.dll" : $"emitted reference assembly {dllPath}"));
     }
 
     IEnumerable<(int Token, string Key)> EmittedRows()

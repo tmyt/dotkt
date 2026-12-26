@@ -37,6 +37,7 @@ sealed class ManagedReferenceCatalog
         name != null && CanonicalRuntimeSyntheticTypes.Contains(name);
 
     public sealed record Entry(string Path, AssemblyName Identity);
+    public enum DiagnosticKind { Information, Warning }
 
     public IReadOnlyList<Entry> Entries { get; }
     public IReadOnlyList<string> Paths { get; }
@@ -110,8 +111,9 @@ sealed class ManagedReferenceCatalog
     /// </summary>
     public static ManagedReferenceCatalog Create(IEnumerable<string> paths, string toolName,
         bool runtimeSelection = false, bool refStdlibAliasesRuntime = false,
-        string targetRid = null, string ridGraphPath = null)
+        string targetRid = null, string ridGraphPath = null, Action<DiagnosticKind, string> diagnostic = null)
     {
+        diagnostic ??= (_, message) => Console.Error.WriteLine(message);
         // Phase 1: normalise the raw paths to (path, identity) candidates, dropping duplicates / non-managed /
         // satellite assemblies.  Identity-level conflict handling differs between the two sets, so it happens
         // in phase 2 where we can group by simple name.
@@ -134,17 +136,20 @@ sealed class ManagedReferenceCatalog
                 case RefLoadKind.Managed:
                     break;
                 case RefLoadKind.Native:
-                    Console.Error.WriteLine($"{toolName}: skipping non-managed reference {Path.GetFileName(full)} ({detail})");
+                    diagnostic(DiagnosticKind.Information,
+                        $"{toolName}: skipping non-managed reference {Path.GetFileName(full)} ({detail})");
                     continue;
                 case RefLoadKind.Broken when runtimeSelection:
-                    Console.Error.WriteLine($"{toolName}: skipping unreadable copy-local reference {Path.GetFileName(full)} ({detail})");
+                    diagnostic(DiagnosticKind.Warning,
+                        $"{toolName}: skipping unreadable copy-local reference {Path.GetFileName(full)} ({detail})");
                     continue;
                 case RefLoadKind.Broken:
                     throw new ArgumentException(
                         $"{toolName}: reference is not a readable managed assembly (corrupt/truncated PE): {full} — {detail}. " +
                         "A supplied reference that fails to load is fatal; it is NOT silently reclassified as non-managed.");
                 case RefLoadKind.IoError when runtimeSelection:
-                    Console.Error.WriteLine($"{toolName}: skipping unreadable copy-local reference {Path.GetFileName(full)} (I/O error: {detail})");
+                    diagnostic(DiagnosticKind.Warning,
+                        $"{toolName}: skipping unreadable copy-local reference {Path.GetFileName(full)} (I/O error: {detail})");
                     continue;
                 default: // RefLoadKind.IoError
                     throw new ArgumentException(
@@ -166,7 +171,8 @@ sealed class ManagedReferenceCatalog
             // classification rules in every target.
             if (!string.IsNullOrEmpty(identity.CultureName))
             {
-                Console.Error.WriteLine($"{toolName}: skipping satellite reference {Path.GetFileName(full)} ({identity.CultureName})");
+                diagnostic(DiagnosticKind.Information,
+                    $"{toolName}: skipping satellite reference {Path.GetFileName(full)} ({identity.CultureName})");
                 continue;
             }
             candidates.Add(new Entry(full, identity));
@@ -211,7 +217,7 @@ sealed class ManagedReferenceCatalog
                 throw new ArgumentException(
                     $"{toolName}: conflicting references with assembly name '{name}': " +
                     string.Join(" and ", list.Select(e => e.Path)));
-            entries.Add(SelectRuntimeAsset(name, list, toolName, effectiveRid, ridChain.Value));
+            entries.Add(SelectRuntimeAsset(name, list, toolName, effectiveRid, ridChain.Value, diagnostic));
         }
 
         // Ref-READER twin collapse (#73): a consumed cross-module DotKt library is emitted by ilemit against the
@@ -235,7 +241,7 @@ sealed class ManagedReferenceCatalog
                 e => string.Equals(e.Identity.Name, RuntimeStdlibName, StringComparison.OrdinalIgnoreCase));
             if (runtimeTwin != null)
             {
-                Console.Error.WriteLine(
+                diagnostic(DiagnosticKind.Information,
                     $"{toolName}: ref-reader collapse — dropping runtime stdlib twin {RuntimeStdlibName} " +
                     $"({runtimeTwin.Path}); a {RuntimeStdlibName} reference resolves to the reference twin {RefStdlibName}");
                 entries.Remove(runtimeTwin);
@@ -271,7 +277,7 @@ sealed class ManagedReferenceCatalog
     // PlatformNotSupported placeholder.  `targetRid`/`chain` are the RID being COMPILED FOR (host RID when the caller
     // passed none) — NOT the machine ilemit happens to run on, so a cross-target build selects the right asset.
     static Entry SelectRuntimeAsset(string name, List<Entry> candidates, string toolName,
-        string targetRid, IReadOnlyList<string> chain)
+        string targetRid, IReadOnlyList<string> chain, Action<DiagnosticKind, string> diagnostic)
     {
         // rank: lower is better.  A RID-neutral lib asset (no runtimes/<rid>/lib segment) ranks after the whole
         // chain; a RID asset outside the chain (incompatible with the target) is excluded.
@@ -291,13 +297,13 @@ sealed class ManagedReferenceCatalog
         {
             var chosen = ranked[0].entry;
             var rid = ExtractRid(chosen.Path);
-            Console.Error.WriteLine(
+            diagnostic(DiagnosticKind.Information,
                 $"{toolName}: '{name}' has {candidates.Count} RID builds; selected {(rid == null ? "RID-neutral lib" : "runtimes/" + rid + "/lib")} asset for target {targetRid}");
             return chosen;
         }
         // No RID-compatible asset and no neutral lib.  This should not happen for a target-appropriate copy-local set
         // (RAR only copies compatible RID assets).  Fall back to the first candidate rather than hard-fail, and say so.
-        Console.Error.WriteLine(
+        diagnostic(DiagnosticKind.Warning,
             $"{toolName}: WARNING '{name}' has no RID-compatible asset for target {targetRid} " +
             $"(candidates: {string.Join(", ", candidates.Select(e => ExtractRid(e.Path) ?? "lib"))}); using {candidates[0].Path}");
         return candidates[0];

@@ -12,7 +12,7 @@ using System.Reflection.PortableExecutable;
 using DotKt.Cir;
 using DotKt.Toolchain;
 
-static class IlEmit
+public static partial class IlEmit
 {
     static int Main(string[] args)
     {
@@ -28,7 +28,6 @@ static class IlEmit
         if (args.Length < 3) { Console.Error.WriteLine("usage: ilemit <out-dir> <asmName> --compile-refs <dll;dll;...> [--build-stdlib=metadata|runtime] [--runtime-refs <dll;dll;...>] [--jit-debugging <true|false>] [--target-framework-moniker <framework>] [--target-platform <platform>] [--supported-os-platform <platform>] [--target-rid <rid>] [--rid-graph-path <json>] [--assembly-options <json>] [--reference-assembly <dll>] [--portable-pdb <pdb>] <file.cir.json|file.cir.msgpack>..."); return 1; }
         var outDir = args[0];
         var asmName = args[1];
-        Directory.CreateDirectory(outDir);
         // `--runtime-refs <dll;...>`: the exact implementation-assembly set selected by MSBuild (or a direct
         // script). It disambiguates contract/runtime twins already present in --compile-refs and never adds metadata
         // availability; deployment still copies those files beside the output.
@@ -99,53 +98,43 @@ static class IlEmit
             return 1;
         }
         // #84 Phase 1: give ilemit a diagnostic boundary. On any failure, print a clean one-line
-        // `ilemit: <Type>.<method>: <message>` naming the declaration being emitted (carried by CirEmitException,
-        // thrown per-method in EmitAssembly) instead of a raw unhandled .NET stack trace. ILEMIT_TRACE keeps the
-        // full stack for debugging (rethrow), matching the existing crash-localizer flag (Emitter.Trace).
+        // `ilemit: <Type>.<method>: <message>` naming the declaration being emitted instead of a raw stack trace.
+        // ILEMIT_TRACE enables pass breadcrumbs and keeps the full stack for debugging.
+        var trace = Environment.GetEnvironmentVariable("ILEMIT_TRACE") != null;
         try
         {
-            var implementationPath = Path.GetFullPath(Path.Combine(outDir, asmName + ".dll"));
-            var pathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-            if (referenceAssemblyPath != null)
+            var files = new List<(string, CirFileDeclaration)>();
+            foreach (var path in bir)
             {
-                referenceAssemblyPath = Path.GetFullPath(referenceAssemblyPath);
-                if (string.Equals(referenceAssemblyPath, implementationPath, pathComparison))
-                    throw new InvalidOperationException("Reference assembly must have a distinct output path.");
+                try { files.Add((path, CirFileCodec.Read(path))); }
+                catch (Exception ex) { throw new InvalidDataException($"Cannot read CIR '{path}': {ex.Message}", ex); }
             }
-            if (portablePdbPath != null)
+            EmitCore(files, new IlEmitOptions
             {
-                portablePdbPath = Path.GetFullPath(portablePdbPath);
-                if (string.Equals(portablePdbPath, implementationPath, pathComparison) ||
-                    string.Equals(portablePdbPath, referenceAssemblyPath, pathComparison))
-                    throw new InvalidOperationException("Portable PDB must have a distinct output path.");
-            }
-            using var target = new TargetReferenceUniverse(compileRefs, runtimeRefs, targetRid, ridGraphPath);
-            var files = new List<DotKt.Cir.CirFileDeclaration>();
-            foreach (var path in bir) files.Add(DotKt.Cir.CirFileCodec.Read(path));
-            var assemblyOptions = assemblyOptionsPath == null ? null : SdkAssemblyOptions.Read(assemblyOptionsPath);
-            var versions = assemblyOptions?.Versions();
-            var library = string.Equals(assemblyOptions?.OutputType, "Library", StringComparison.OrdinalIgnoreCase);
-            var nativeResources = assemblyOptions?.NativeResource == null ? null : SdkNativeResources.Create(assemblyOptions);
-            new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
-                nativeResources, versions, jitDebugging, portablePdbPath: portablePdbPath,
-                deterministic: assemblyOptions?.Deterministic ?? false, managedResources: assemblyOptions?.ManagedResources,
-                assemblyMetadata: assemblyOptions?.AssemblyMetadata)
-                .EmitAssembly(files, library);
-            // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
-            if (referenceAssemblyPath != null)
-                new Emitter(outDir, asmName, target, mode, targetFrameworkMoniker, targetPlatform, supportedOsPlatform,
-                    versions: versions, referenceAssemblyPath: referenceAssemblyPath,
-                    deterministic: assemblyOptions?.Deterministic ?? false, assemblyMetadata: assemblyOptions?.AssemblyMetadata)
-                    .EmitAssembly(files.Select(DeclarationEmission.ReferenceView).ToList(), library);
+                OutputDirectory = outDir, AssemblyName = asmName, CompileReferences = compileRefs,
+                RuntimeReferences = runtimeRefs, TargetRid = targetRid, RidGraphPath = ridGraphPath,
+                TargetFrameworkMoniker = targetFrameworkMoniker, TargetPlatform = targetPlatform,
+                SupportedOsPlatform = supportedOsPlatform, AssemblyOptionsPath = assemblyOptionsPath,
+                ReferenceAssemblyPath = referenceAssemblyPath, PortablePdbPath = portablePdbPath,
+                JitDebugging = jitDebugging, Trace = trace, Diagnostic = WriteDiagnostic,
+            }, mode);
             return 0;
         }
         catch (Exception ex)
         {
-            if (Environment.GetEnvironmentVariable("ILEMIT_TRACE") != null) throw;   // full stack for debugging
-            Console.Error.WriteLine(ex is CirEmitException ce
-                ? $"ilemit: {ce.Decl}: {ce.Message}"
-                : $"ilemit: {ex.Message}");
+            if (trace) throw;
+            Console.Error.WriteLine($"ilemit: {ex.Message}");
             return 1;
+        }
+    }
+
+    static void WriteDiagnostic(IlEmitDiagnostic diagnostic)
+    {
+        if (diagnostic.Kind == IlEmitDiagnosticKind.Progress) Console.Out.WriteLine(diagnostic.Message);
+        else
+        {
+            Console.Error.WriteLine(diagnostic.Message);
+            if (diagnostic.Kind == IlEmitDiagnosticKind.Trace) Console.Error.Flush();
         }
     }
 
@@ -188,11 +177,10 @@ static class IlEmit
 
 
 // #84 Phase 1: a failure during body emission, tagged with WHICH declaration (`Type.method [node]`) was being
-// emitted. Thrown per-method by EmitAssembly's body-emit guard; caught in IlEmit.Main for a clean one-line message.
+// emitted. Both CLI and hosted callers get the breadcrumb without having to extract private exception fields.
 sealed class CirEmitException : Exception
 {
-    public string Decl { get; }
-    public CirEmitException(string decl, string message, Exception inner) : base(message, inner) { Decl = decl; }
+    public CirEmitException(string decl, string message, Exception inner) : base($"{decl}: {message}", inner) { }
 }
 
 sealed partial class Emitter
@@ -221,8 +209,9 @@ sealed partial class Emitter
     // Crash localizer: Reflection.Emit can hard-CRASH the process (access violation, 0xC0000005) — uncatchable — on a
     // pathological reference (e.g. a WinRT/COM projection type) rather than throwing. With ILEMIT_TRACE set, each pass
     // step prints (flushed) to stderr, so the LAST line before the crash names the culprit type/method.
-    static readonly bool Trace = Environment.GetEnvironmentVariable("ILEMIT_TRACE") != null;
-    internal static void T(string m) { if (Trace) { Console.Error.WriteLine("[ilemit] " + m); Console.Error.Flush(); } }
+    readonly Action<IlEmitDiagnostic> _diagnostic;
+    readonly bool _trace;
+    void T(string message) { if (_trace) _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Trace, "[ilemit] " + message)); }
 
     // #84 Phase 1 diagnostic breadcrumb: the declaration (and current node kind) being emitted, so a throw deep in
     // resolution surfaces as `ilemit: <Type>.<method> [node]: <message>`. Set at EmitMethodBody/EmitCtorBody head,
@@ -231,14 +220,41 @@ sealed partial class Emitter
     string _ctxMethod;
     string _ctxNode;
     // #112 Phase 2: the decl's originating `File.kt:line` (from the CIR decl's `pos`), prefixed onto the breadcrumb so
-    // an emit throw reads `ilemit: File.kt:42: Foo.bar [node]: <message>`. Null when the decl carries no `pos`
-    // (a synthetic with no source) -> the breadcrumb degrades to the pre-#112 `Type.method` form.
+    // an emit throw reads `ilemit: File.kt:42: Foo.bar [node]: <message>`. Without a source position, the
+    // original input label provides context even if its file class was merged with another input.
     string _ctxPos;
-    internal string CurrentDecl =>
-        (_ctxPos != null ? _ctxPos + ": " : "")
-        + (_ctxType ?? "?") + "." + (_ctxMethod ?? "?") + (_ctxNode != null ? " [" + _ctxNode + "]" : "");
+    object _ctxDefinition;
+    IReadOnlyList<(string OutputName, CirFileDeclaration Model)> _inputs;
+    internal string CurrentDecl
+    {
+        get
+        {
+            var source = _ctxPos ?? OriginalInputName();
+            return (string.IsNullOrEmpty(source) ? "" : source + ": ")
+                + (_ctxType ?? "?") + "." + (_ctxMethod ?? "?") + (_ctxNode != null ? " [" + _ctxNode + "]" : "");
+        }
+    }
 
-    static string PosOf(DotKt.Cir.CirSourcePosition position)
+    string OriginalInputName()
+    {
+        foreach (var (name, file) in _inputs)
+        {
+            if (Contains(file)) return name;
+            foreach (var type in file.Types)
+                if (Contains(type)) return name;
+        }
+        return null;
+
+        bool Contains(ICirContainer container) => _ctxDefinition switch
+        {
+            CirMethod method => container.DeclaredMethods.Any(item => ReferenceEquals(item, method)),
+            CirConstructor ctor => container.DeclaredConstructors.Any(item => ReferenceEquals(item, ctor)),
+            CirField field => container.DeclaredFields.Any(item => ReferenceEquals(item, field)),
+            _ => false,
+        };
+    }
+
+    static string PosOf(CirSourcePosition position)
         => position == null ? null : Path.GetFileName(position.F)
             + (position.L.HasValue && position.L.Value >= 0 ? ":" + position.L.Value : "");
 
@@ -283,7 +299,8 @@ sealed partial class Emitter
         AssemblyVersions versions = null, bool? jitDebugging = null, string referenceAssemblyPath = null,
         string portablePdbPath = null, bool deterministic = false,
         IReadOnlyList<SdkAssemblyOptions.ManagedResource> managedResources = null,
-        IReadOnlyDictionary<string, string> assemblyMetadata = null)
+        IReadOnlyDictionary<string, string> assemblyMetadata = null, Action<IlEmitDiagnostic> diagnostic = null,
+        bool trace = false)
     {
         _outDir = outDir; _asmName = asmName; _target = target;
         NativeSignatures = new(nominal: NativeSignatureLeaf);
@@ -298,6 +315,8 @@ sealed partial class Emitter
         _referenceAssemblyPath = referenceAssemblyPath;
         _portablePdbPath = portablePdbPath;
         _deterministic = deterministic;
+        _diagnostic = diagnostic;
+        _trace = trace;
         _methodRetType = Bcl("System.Void");
         _stdlibAssembly = mode != BuildStdlibMode.App;       // both the metadata and runtime twins are stdlib artifacts
     }

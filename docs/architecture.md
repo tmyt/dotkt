@@ -20,10 +20,11 @@ Kotlin source + stdlib frontend KLIB ------------> kotc -> BIR -> bir2cir -> CIR
 | `bir2cir` | BIR, stdlib reference assembly, referenced CLR assemblies | Kotlin-to-CLR type/call substitution, inline and suspend lowering, CIR production | Frontend symbol resolution |
 | `ilemit` | CIR, exact target compile references, and temporary runtime references | Mechanical CIL emission through `System.Reflection.Emit`; target metadata encoding | Kotlin-language or stdlib-binding policy, target inference from its execution runtime |
 
-`Bir2Cir.Lower` returns CIR objects from `DotKt.Ir.dll` (the existing `DotKt.Cir` namespace).
-Hosts using the model directly should reference that assembly from the same `DotKt.Toolchain`
-version as their tools. The tool folders carry identical copies so that each CLI can still run
-on its own. There is no separate IR package or public in-process emission entry point yet.
+`Bir2Cir.Lower` returns CIR objects from `DotKt.Ir.dll` (the existing `DotKt.Cir` namespace),
+and `IlEmit.Emit` consumes the same objects without a file or codec handoff. Hosts should reference
+the assemblies from the same `DotKt.Toolchain` version. The tool folders carry identical IR copies
+so that each CLI can still run on its own; there is no separate IR package.
+See [Hosting ilemit](bir-cir-spec.md#hosting-ilemit).
 
 The compiler execution runtime is not the emitted target. `ilemit` receives the same exact compile-reference set
 selected by MSBuild, keeps it in one target `MetadataLoadContext`, and treats it as the sole authority for contract

@@ -10,9 +10,12 @@ static class SdkResReader
 {
     public static ResourceDirectory Read(string sdkAssembly, string resourcePath, Stream input)
     {
+        if (string.IsNullOrEmpty(sdkAssembly))
+            throw new InvalidDataException("A Win32 RES input requires the selected SDK's Microsoft.CodeAnalysis assembly.");
+        var context = new AssemblyLoadContext("DotKt SDK resource reader", isCollectible: true);
         try
         {
-            var api = new SdkResourceRecords(sdkAssembly);
+            var api = new SdkResourceRecords(context.LoadFromAssemblyPath(Path.GetFullPath(sdkAssembly)));
             var root = new ResourceDirectory(0u);
             using var completeReads = new CompleteReadStream(input);
             var records = (IEnumerable)api.Read.Invoke(null, [completeReads]);
@@ -33,11 +36,16 @@ static class SdkResReader
         }
         catch (TargetInvocationException ex) when (ex.InnerException is { } cause)
         {
-            throw new InvalidDataException($"Cannot read Win32 RES '{resourcePath}': {cause.Message}", cause);
+            // An SDK exception can carry Roslyn types/frames. Retain its diagnostic, not the collectible context.
+            throw new InvalidDataException($"Cannot read Win32 RES '{resourcePath}': {cause.Message}");
         }
         catch (EndOfStreamException ex)
         {
             throw new InvalidDataException($"Truncated Win32 RES '{resourcePath}'.", ex);
+        }
+        finally
+        {
+            context.Unload();
         }
     }
 
@@ -63,18 +71,15 @@ static class SdkResReader
         readonly FieldInfo _ordinal;
         readonly FieldInfo _text;
 
-        public SdkResourceRecords(string assemblyPath)
+        public SdkResourceRecords(Assembly provider)
         {
-            if (string.IsNullOrEmpty(assemblyPath))
-                throw new InvalidDataException("A Win32 RES input requires the selected SDK's Microsoft.CodeAnalysis assembly.");
-            var provider = AssemblyLoadContext.Default.LoadFromAssemblyPath(assemblyPath);
             var reader = provider.GetType("Microsoft.CodeAnalysis.CvtResFile");
             var resource = provider.GetType("Microsoft.CodeAnalysis.RESOURCE");
             var identifier = provider.GetType("Microsoft.CodeAnalysis.RESOURCE_STRING");
             // member-lookup-residual: selected SDK's RES reader API, not a CLR member emitted into the program
             Read = reader?.GetMethod("ReadResFile", BindingFlags.Static | BindingFlags.NonPublic, [typeof(Stream)]);
             if (resource == null || identifier == null || Read?.ReturnType != typeof(List<>).MakeGenericType(resource))
-                throw MissingContract(assemblyPath);
+                throw MissingContract(provider.Location);
             Type = RequireField(resource, "pstringType", identifier);
             Name = RequireField(resource, "pstringName", identifier);
             Language = RequireField(resource, "LanguageId", typeof(ushort));
@@ -86,7 +91,7 @@ static class SdkResReader
             {
                 // member-lookup-residual: SDK native resource record fields, not Kotlin or generated CLR members
                 var field = owner.GetField(name, InternalField);
-                return field?.FieldType == type ? field : throw MissingContract(assemblyPath);
+                return field?.FieldType == type ? field : throw MissingContract(provider.Location);
             }
         }
 
