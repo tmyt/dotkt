@@ -119,7 +119,9 @@ Keep buffers stable until the call returns. Each call owns its decoded graph;
 results are independent of subsequent calls. Calls are serialized, not reentrant.
 Use distinct basenames for output keys: recognized input suffixes are stripped
 and `.cir.json` is appended as a logical label, not a request to serialize CIR.
-Only the CLI writes intermediate files. SDK inspection JSON remains uncompressed.
+`Bir2Cir.Lower` itself writes no CIR files. The CLI writes CIR files, and the SDK
+can export them explicitly. SDK JSON exports are uncompressed; see
+[CIR files](#cir-files) below for export options.
 
 #### Hosting ilemit
 
