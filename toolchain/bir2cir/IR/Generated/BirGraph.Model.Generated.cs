@@ -13996,6 +13996,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<TypeNode[]> _syntheticTypeArgs { get; set; }
     public OptionalField<bool> PayloadLift { get; set; }
     public OptionalField<bool> VersionOverload { get; set; }
+    public OptionalField<string> StdlibFactory { get; set; }
     public OptionalField<int> LexicalOwnerTypeParamCount { get; set; }
     public OptionalField<TypeNode> RetSuspendFnTypePre { get; set; }
     public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
@@ -14190,6 +14191,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (PropertyAccessor.HasValue) { visit((string)PropertyAccessor.Value); }
         if (PropertyAssociation.HasValue) { visit((string)PropertyAssociation.Value); }
         if (_syntheticTypeArgs.HasValue) { foreach (var item0 in _syntheticTypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
+        if (StdlibFactory.HasValue) { visit((string)StdlibFactory.Value); }
         if (ExistentialSourceMember.HasValue) { visit((string)ExistentialSourceMember.Value); }
         if (UnsafeTargetDeclarationId.HasValue) { visit((string)UnsafeTargetDeclarationId.Value); }
         if (UnsafeSignatureTargetDeclarationId.HasValue) { visit((string)UnsafeSignatureTargetDeclarationId.Value); }
@@ -14701,6 +14703,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(_syntheticTypeArgs, value._syntheticTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(PayloadLift, value.PayloadLift, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
+            && EqualField(StdlibFactory, value.StdlibFactory, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(LexicalOwnerTypeParamCount, value.LexicalOwnerTypeParamCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(RetSuspendFnTypePre, value.RetSuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
@@ -14806,6 +14809,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "_syntheticTypeArgs", _syntheticTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "payloadLift", PayloadLift, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteBooleanValue(value); });
+        WriteOptional(writer, "stdlibFactory", StdlibFactory, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "lexicalOwnerTypeParamCount", LexicalOwnerTypeParamCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "retSuspendFnTypePre", RetSuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
@@ -14913,6 +14917,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (_syntheticTypeArgs.IsPresent) result["_syntheticTypeArgs"] = _syntheticTypeArgs.IsNull ? null : new JsonArray(_syntheticTypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (PayloadLift.IsPresent) result["payloadLift"] = PayloadLift.IsNull ? null : JsonValue.Create(PayloadLift.Value);
         if (VersionOverload.IsPresent) result["versionOverload"] = VersionOverload.IsNull ? null : JsonValue.Create(VersionOverload.Value);
+        if (StdlibFactory.IsPresent) result["stdlibFactory"] = StdlibFactory.IsNull ? null : JsonValue.Create(StdlibFactory.Value);
         if (LexicalOwnerTypeParamCount.IsPresent) result["lexicalOwnerTypeParamCount"] = LexicalOwnerTypeParamCount.IsNull ? null : JsonValue.Create(LexicalOwnerTypeParamCount.Value);
         if (RetSuspendFnTypePre.IsPresent) result["retSuspendFnTypePre"] = RetSuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(RetSuspendFnTypePre.Value));
         if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
@@ -16294,6 +16299,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
     public OptionalField<BirPropertyDeclaration[]> Properties { get; set; }
     public OptionalField<BirAttribute[]> Attrs { get; set; }
     public OptionalField<string> DefinitionKey { get; set; }
+    public OptionalField<string> StdlibType { get; set; }
     public OptionalField<TypeNode> KotlinType { get; set; }
     public OptionalField<SourceTypeFacts> KotlinSupertypesPre { get; set; }
     public OptionalField<OwnerConstraintDispatchBounds> _ownerConstraintDispatchBounds { get; set; }
@@ -16386,6 +16392,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
         if (Base.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Base.Value, visit); }
         if (Interfaces.HasValue) { foreach (var item0 in Interfaces.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
         if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
+        if (StdlibType.HasValue) { visit((string)StdlibType.Value); }
         if (NestedIn.HasValue) { visit((string)NestedIn.Value); }
         if (Underlying.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Underlying.Value, visit); }
     }
@@ -16665,6 +16672,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
             && EqualField(Properties, value.Properties, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Attrs, value.Attrs, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(StdlibType, value.StdlibType, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(KotlinType, value.KotlinType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(KotlinSupertypesPre, value.KotlinSupertypesPre, (left, right) => left.FrozenText == right.FrozenText)
             && EqualField(_ownerConstraintDispatchBounds, value._ownerConstraintDispatchBounds, (left, right) => left.FrozenText == right.FrozenText)
@@ -16702,6 +16710,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
         WriteOptional(writer, "properties", Properties, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "attrs", Attrs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "stdlibType", StdlibType, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "kotlinType", KotlinType, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "kotlinSupertypesPre", KotlinSupertypesPre, (writer, value) => { SourceTypeFacts.Write(writer, value); });
         WriteOptional(writer, "_ownerConstraintDispatchBounds", _ownerConstraintDispatchBounds, (writer, value) => { OwnerConstraintDispatchBounds.Write(writer, value); });
@@ -16741,6 +16750,7 @@ internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclarati
         if (Properties.IsPresent) result["properties"] = Properties.IsNull ? null : new JsonArray(Properties.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (Attrs.IsPresent) result["attrs"] = Attrs.IsNull ? null : new JsonArray(Attrs.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
+        if (StdlibType.IsPresent) result["stdlibType"] = StdlibType.IsNull ? null : JsonValue.Create(StdlibType.Value);
         if (KotlinType.IsPresent) result["kotlinType"] = KotlinType.IsNull ? null : JsonValue.Create(TypeNode.ToJson(KotlinType.Value));
         if (KotlinSupertypesPre.IsPresent) result["kotlinSupertypesPre"] = KotlinSupertypesPre.IsNull ? null : SourceTypeFacts.ToDom(KotlinSupertypesPre.Value);
         if (_ownerConstraintDispatchBounds.IsPresent) result["_ownerConstraintDispatchBounds"] = _ownerConstraintDispatchBounds.IsNull ? null : OwnerConstraintDispatchBounds.ToDom(_ownerConstraintDispatchBounds.Value);
@@ -17644,6 +17654,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
     public OptionalField<BirRichEnumDeclaration> RichEnum { get; set; }
     public OptionalField<bool> ClrClassAbi { get; set; }
     public OptionalField<string> DefinitionKey { get; set; }
+    public OptionalField<string> StdlibType { get; set; }
     public OptionalField<SourceTypeFacts> KotlinSupertypesPre { get; set; }
     public OptionalField<OwnerConstraintDispatchBounds> _ownerConstraintDispatchBounds { get; set; }
     public OptionalField<bool> _syntheticFrameBound { get; set; }
@@ -17748,6 +17759,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (Vis.HasValue) { visit((string)Vis.Value); }
         if (StaticSemanticOwner.HasValue) { visit((string)StaticSemanticOwner.Value); }
         if (DefinitionKey.HasValue) { visit((string)DefinitionKey.Value); }
+        if (StdlibType.HasValue) { visit((string)StdlibType.Value); }
         if (NestedIn.HasValue) { visit((string)NestedIn.Value); }
         if (Underlying.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Underlying.Value, visit); }
     }
@@ -18104,6 +18116,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
             && EqualField(RichEnum, value.RichEnum, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(ClrClassAbi, value.ClrClassAbi, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DefinitionKey, value.DefinitionKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(StdlibType, value.StdlibType, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(KotlinSupertypesPre, value.KotlinSupertypesPre, (left, right) => left.FrozenText == right.FrozenText)
             && EqualField(_ownerConstraintDispatchBounds, value._ownerConstraintDispatchBounds, (left, right) => left.FrozenText == right.FrozenText)
             && EqualField(_syntheticFrameBound, value._syntheticFrameBound, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
@@ -18154,6 +18167,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         WriteOptional(writer, "richEnum", RichEnum, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "clrClassAbi", ClrClassAbi, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "definitionKey", DefinitionKey, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "stdlibType", StdlibType, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "kotlinSupertypesPre", KotlinSupertypesPre, (writer, value) => { SourceTypeFacts.Write(writer, value); });
         WriteOptional(writer, "_ownerConstraintDispatchBounds", _ownerConstraintDispatchBounds, (writer, value) => { OwnerConstraintDispatchBounds.Write(writer, value); });
         WriteOptional(writer, "_syntheticFrameBound", _syntheticFrameBound, (writer, value) => { writer.WriteBooleanValue(value); });
@@ -18206,6 +18220,7 @@ internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
         if (RichEnum.IsPresent) result["richEnum"] = RichEnum.IsNull ? null : ((BirGraphValue)RichEnum.Value).ToDom(bindings, projected);
         if (ClrClassAbi.IsPresent) result["clrClassAbi"] = ClrClassAbi.IsNull ? null : JsonValue.Create(ClrClassAbi.Value);
         if (DefinitionKey.IsPresent) result["definitionKey"] = DefinitionKey.IsNull ? null : JsonValue.Create(DefinitionKey.Value);
+        if (StdlibType.IsPresent) result["stdlibType"] = StdlibType.IsNull ? null : JsonValue.Create(StdlibType.Value);
         if (KotlinSupertypesPre.IsPresent) result["kotlinSupertypesPre"] = KotlinSupertypesPre.IsNull ? null : SourceTypeFacts.ToDom(KotlinSupertypesPre.Value);
         if (_ownerConstraintDispatchBounds.IsPresent) result["_ownerConstraintDispatchBounds"] = _ownerConstraintDispatchBounds.IsNull ? null : OwnerConstraintDispatchBounds.ToDom(_ownerConstraintDispatchBounds.Value);
         if (_syntheticFrameBound.IsPresent) result["_syntheticFrameBound"] = _syntheticFrameBound.IsNull ? null : JsonValue.Create(_syntheticFrameBound.Value);

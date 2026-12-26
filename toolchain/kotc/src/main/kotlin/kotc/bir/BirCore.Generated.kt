@@ -2353,7 +2353,8 @@ data class BirFunctionDeclaration(
     val inheritedImplementation: BirInheritedImplementation? = null,
     val syntheticTypeArgs: List<TypeNode>? = null,
     val payloadLift: Boolean? = null,
-    val versionOverload: Boolean? = null
+    val versionOverload: Boolean? = null,
+    val stdlibFactory: String? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -2526,6 +2527,10 @@ data class BirFunctionDeclaration(
         versionOverload?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"versionOverload\":")
             output.append(value)
+        }
+        stdlibFactory?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"stdlibFactory\":")
+            TypeNodeJson.writeString(value, output)
         }
         output.append('}')
     }
@@ -2947,7 +2952,8 @@ data class BirInterfaceDefinition(
     val vis: String? = null,
     val mods: BirModifiers? = null,
     val typeParams: List<TypeParameterDeclaration>? = null,
-    val definitionKey: String? = null
+    val definitionKey: String? = null,
+    val stdlibType: String? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -3027,6 +3033,10 @@ data class BirInterfaceDefinition(
         output.append(']')
         definitionKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"definitionKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        stdlibType?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"stdlibType\":")
             TypeNodeJson.writeString(value, output)
         }
         output.append('}')
@@ -3164,7 +3174,8 @@ data class BirClassDefinition(
     val enumRich: Boolean? = null,
     val richEnum: BirRichEnumDeclaration? = null,
     val clrClassAbi: Boolean? = null,
-    val definitionKey: String? = null
+    val definitionKey: String? = null,
+    val stdlibType: String? = null
 ) : BirTypeDeclaration {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -3345,6 +3356,10 @@ data class BirClassDefinition(
         }
         definitionKey?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"definitionKey\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        stdlibType?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"stdlibType\":")
             TypeNodeJson.writeString(value, output)
         }
         output.append('}')

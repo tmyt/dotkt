@@ -140,6 +140,14 @@ sealed partial class ReferenceMetadataIndex
         var types = roots.SelectMany(root => root.Types.OrEmpty()).Where(owner => owner.Name.HasValue).ToArray();
         var byName = types.ToDictionary(owner => owner.Name.Value, StringComparer.Ordinal);
         _compilerRuntimeSourceTypes = byName.Keys.ToHashSet(StringComparer.Ordinal);
+        _compilerRuntimeSourceConstructors = types
+            .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
+                .Select(ctor => (Owner: owner.Name.Value, Constructor: new RuntimeSourceConstructor(
+                    ctor.DeclarationId.Value, ctor.Primary.HasValue ? ctor.Primary.Value : null,
+                    ctor.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray()))))
+            .ToLookup(row => row.Owner, row => row.Constructor, StringComparer.Ordinal);
+        NormalizeStdlibBindings(roots, types);
+
         _compilerSourceAliases = new(StringComparer.Ordinal);
         _compilerSourceRepresentations = new(StringComparer.Ordinal);
         foreach (var owner in types)
@@ -167,12 +175,6 @@ sealed partial class ReferenceMetadataIndex
             _compilerSourceAliases.Add(classifier.Name.Value, new(alias, classifier.Kind.OrDefault() ?? "class",
                 classifier.TypeParams.OrEmpty().Length, typeAlias));
 
-        _compilerRuntimeSourceConstructors = types
-            .SelectMany(owner => owner.Ctors.OrEmpty().Where(ctor => ctor.DeclarationId.HasValue)
-                .Select(ctor => (Owner: owner.Name.Value, Constructor: new RuntimeSourceConstructor(
-                    ctor.DeclarationId.Value, ctor.Primary.HasValue ? ctor.Primary.Value : null,
-                    ctor.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray()))))
-            .ToLookup(row => row.Owner, row => row.Constructor, StringComparer.Ordinal);
         _compilerRuntimeSourceInstanceMethods = types
             .SelectMany(owner => owner.Methods.OrEmpty().Where(method =>
                     method.DeclarationId.HasValue && !method.Static.OrDefault()

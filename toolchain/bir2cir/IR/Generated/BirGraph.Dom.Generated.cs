@@ -2263,6 +2263,7 @@ internal static class BirGraphDom
                 case "_syntheticTypeArgs": break;
                 case "payloadLift": break;
                 case "versionOverload": break;
+                case "stdlibFactory": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
                 case "localMethodDefinitionSlot": break;
@@ -2369,6 +2370,7 @@ internal static class BirGraphDom
             _syntheticTypeArgs = Field<TypeNode[]>(fields, "_syntheticTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             PayloadLift = Field<bool>(fields, "payloadLift", value => value!.GetValue<bool>()),
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
+            StdlibFactory = Field<string>(fields, "stdlibFactory", value => value!.GetValue<string>()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
@@ -2711,6 +2713,7 @@ internal static class BirGraphDom
                 case "properties": break;
                 case "attrs": break;
                 case "definitionKey": break;
+                case "stdlibType": break;
                 case "kotlinType": break;
                 case "kotlinSupertypesPre": break;
                 case "_ownerConstraintDispatchBounds": break;
@@ -2749,6 +2752,7 @@ internal static class BirGraphDom
             Properties = Field<BirPropertyDeclaration[]>(fields, "properties", value => ((JsonArray)value!).Select(item0 => ReadBirPropertyDeclaration(item0!, bindings)).ToArray()),
             Attrs = Field<BirAttribute[]>(fields, "attrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
+            StdlibType = Field<string>(fields, "stdlibType", value => value!.GetValue<string>()),
             KotlinType = Field<TypeNode>(fields, "kotlinType", value => TypeNode.Parse(value!.GetValue<string>())),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
@@ -2953,6 +2957,7 @@ internal static class BirGraphDom
                 case "richEnum": break;
                 case "clrClassAbi": break;
                 case "definitionKey": break;
+                case "stdlibType": break;
                 case "kotlinSupertypesPre": break;
                 case "_ownerConstraintDispatchBounds": break;
                 case "_syntheticFrameBound": break;
@@ -3004,6 +3009,7 @@ internal static class BirGraphDom
             RichEnum = Field<BirRichEnumDeclaration>(fields, "richEnum", value => ReadBirRichEnumDeclaration(value!, bindings)),
             ClrClassAbi = Field<bool>(fields, "clrClassAbi", value => value!.GetValue<bool>()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
+            StdlibType = Field<string>(fields, "stdlibType", value => value!.GetValue<string>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
             _syntheticFrameBound = Field<bool>(fields, "_syntheticFrameBound", value => value!.GetValue<bool>()),

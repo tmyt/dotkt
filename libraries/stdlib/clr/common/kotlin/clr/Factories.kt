@@ -3,7 +3,6 @@
  * Use of this source code is governed by the Apache 2.0 license that can be found in the license/LICENSE.txt file.
  */
 
-// Array factory declarations are shared by common unsigned-array sources and CLR builtins.
 package kotlin.clr
 
 // Marks an array FACTORY top-level function (`arrayOf`/`intArrayOf`/.../`arrayOfNulls`): a call to it CONSTRUCTS a native

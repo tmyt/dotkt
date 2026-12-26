@@ -38,6 +38,8 @@ foreach (var method in new[] { "sourceArrayDelegatedClone", "sourceArrayBoundClo
 }
 Require((int)Call("sourceArrayUnboundLength", chars)! == 3, "unbound native property reference");
 Require((int)Call("sourceUnsignedNativeLength", new byte[] { 1, 2 })! == 2, "unsigned native member");
+Require(Call("sourceFactoryOverload", "x") is uint[] { Length: 1 } resultArray && resultArray[0] == 2u,
+    "only the selected unsigned factory acquires allocation semantics");
 Require((int)Call("sourceGenericStringNativeLength", new[] { "a", "b" })! == 2, "open generic native member");
 var clone = (char[])Call("sourceArrayClone", chars)!;
 Require(!ReferenceEquals(clone, chars) && clone.SequenceEqual(chars), "native Clone");

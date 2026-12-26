@@ -11,10 +11,8 @@
 // A non-core target declares the assembly that supplies its CLR definition.
 // A same-named TypeDef in another assembly cannot satisfy that binding.
 //
-// This marker lives in the COMMON fragment (`clr/common/`), not the platform fragment: the unsigned value classes
-// (UInt/UByte/UShort/ULong) are declared in common (`unsigned/src`, no platform actual) yet must carry @ClrTypeAlias to
-// be substituted to System.UInt32/Byte/UInt16/UInt64. A platform-only declaration is invisible to common sources, so the
-// annotation must be common; platform code (the primitive `actual`s in clr/builtins) still sees it (platform ⊇ common).
+// For built-ins implemented entirely in common Kotlin, bir2cir supplies the same binding
+// on the selected stdlib declaration without changing the upstream source.
 package kotlin.clr
 
 @Target(AnnotationTarget.CLASS)
