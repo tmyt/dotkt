@@ -25,10 +25,11 @@ DLL, optional reference DLL and portable PDB without writing CIR files (#2608).
 
 SDK builds now run lowering and emission in one MSBuild task (#2609).
 Set `DotKtCirFormat` to `json` or `msgpack` to export CIR for inspection;
-the default build writes none. Custom targets that used `DotKtBir2Cir`,
-`DotKtBir2CirResponseFile` or `DotKtIlEmitResponseFile` must migrate:
-those hooks are gone. Read exported files after `DotKtIlEmit`. The standalone
-command-line tools remain available.
+the default build writes none. The `DotKtBir2Cir` target and the
+`DotKtBir2CirResponseFile` and `DotKtIlEmitResponseFile` properties were
+removed. Read exported files after the `DotKtIlEmit` target. The
+`$(DotKtBir2Cir)` property still selects the lowering DLL, and the
+standalone command-line tools remain available.
 
 Function references expose their Kotlin declaration name through `KCallable.name`.
 Recreating a reference to the same target and receiver can remove it from a
