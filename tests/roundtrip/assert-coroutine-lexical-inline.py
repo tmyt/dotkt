@@ -3,15 +3,7 @@ import json
 import sys
 from pathlib import Path
 
-
-def walk(value):
-    if isinstance(value, dict):
-        yield value
-        for child in value.values():
-            yield from walk(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from walk(child)
+from cir_operands import objects as walk
 
 
 producer, source, consumer = [json.loads(Path(path).read_text()) for path in sys.argv[1:]]
@@ -29,15 +21,53 @@ for name in methods:
                    for node in walk(consumer)), f"ordinary wrapper call remains: {name}"
 
 carrier = {"t": "fqn", "name": owner + "$star", "assembly": "RoundtripProducer"}
-temps = [node for node in walk(consumer) if node.get("k") == "var"
-         and node.get("name", "").endswith("$this") and node.get("type") == carrier]
-assert len(temps) == 4, "missing actual spliced receiver temporaries"
-aliases = [node for node in walk(consumer) if node.get("k") == "var"
-           and "$dotkt$local" in node.get("name", "") and node.get("type") == carrier]
-assert len(aliases) == 2, "spliced alias locations did not retain their operational carrier"
-captures = [field for declaration in consumer["types"] for field in declaration.get("fields", [])
-            if field.get("name") == "__outer" and field.get("type") == carrier]
-assert len(captures) == 2, "spliced closure receiver fields did not retain their operational carrier"
+capture_fields = [(declaration, field) for declaration in consumer["types"]
+                  for field in declaration.get("fields", []) if field.get("type") == carrier]
+assert len(capture_fields) == 2, "spliced closure receiver fields did not retain their operational carrier"
+captures = {declaration["name"]: (declaration, field) for declaration, field in capture_fields}
+
+
+def carrier_getters(body):
+    return [node for node in walk(body) if node.get("k") == "callInstance"
+            and node.get("method") == "get_value" and node.get("ownerType") == carrier]
+
+
+def read_carrier(value, slots):
+    assert value["k"] == "local" and value["operand"]["kind"] == "local", value
+    declaration = slots[value["operand"]["index"]]
+    assert declaration["type"] == carrier, declaration
+    return declaration
+
+
+used_captures = set()
+for caller in ("inlineImportedContinuation", "importedContinuationValuesRetainContextAndResultDispatch"):
+    method, = [node for node in walk(consumer) if node.get("name") == caller and "body" in node]
+    body = method["body"]
+    slots = {node["slot"]: node for node in walk(body) if node.get("k") == "var"}
+    getter, = carrier_getters(body)
+    alias = read_carrier(getter["recv"], slots)
+    alias_receiver = read_carrier(alias["init"], slots)
+    source_receiver = read_carrier(alias_receiver["init"], slots)
+    assert source_receiver["init"]["k"] == "new", source_receiver
+
+    new, = [node for node in walk(body)
+            if node.get("k") == "new" and node.get("type", {}).get("name") in captures]
+    closure, field = captures[new["type"]["name"]]
+    used_captures.add(closure["name"])
+    field_slot = field["localFieldDefinitionSlot"]
+    closure_getter, = carrier_getters(closure["methods"])
+    assert closure_getter["recv"]["k"] == "field" and closure_getter["recv"]["localFieldDefinitionSlot"] == field_slot
+    ctor = closure["ctors"][new["localCtorIndex"]]
+    store, = [node for node in walk(ctor["body"]) if node.get("k") == "setField"
+              and node.get("localFieldDefinitionSlot") == field_slot]
+    assert store["value"]["k"] == "local" and store["value"]["operand"]["kind"] == "argument", store
+    capture_index = store["value"]["operand"]["index"]
+    assert ctor["params"][capture_index]["type"] == new["argTypes"][capture_index] == carrier
+    closure_receiver = read_carrier(new["args"][capture_index], slots)
+    assert read_carrier(closure_receiver["init"], slots) is source_receiver, caller
+    assert len({node["slot"] for node in (alias, alias_receiver, closure_receiver, source_receiver)}) == 4, caller
+assert len(used_captures) == 2 and used_captures == captures.keys(), +    "Result and Continuation must each splice their own receiver capture"
+
 assert not any(node.get("t") == "fqn" and node.get("name") == owner for node in walk(consumer)), \
     "a constructed source owner leaked into an operational consumer slot"
 print("both imported inline aliases/closures splice with consistent Result/Continuation receiver carriers")

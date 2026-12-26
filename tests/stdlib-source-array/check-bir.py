@@ -45,10 +45,20 @@ native = [node for node in nodes(methods["sourceArrayNativeLength"]["body"])
 assert len(native) == 1 and native[0]["target"]["ownerType"] == native_array, native
 assert native[0]["recv"]["type"] == native_array, native
 key = native[0]["target"]["nativeMethodKey"]
-lifted = [node for node in nodes(probe["types"])
-          if node.get("k") == "callInstance" and node.get("method") == "Length"
-          and node.get("recv", {}).get("name") == "receiver"]
-assert lifted and all(node["target"]["ownerType"] == native_array and node["target"]["nativeMethodKey"] == key for node in lifted), lifted
+reference, = [node for node in nodes(methods["sourceArrayUnboundLength"]["body"])
+              if node.get("k") == "new" and "propertyFunction" in node]
+lifted_type, = [declaration for declaration in probe["types"]
+                if any(ctor.get("declarationId") == reference["constructorDeclarationId"]
+                       for ctor in declaration.get("ctors", []))]
+for entry in ("get", "invoke"):
+    method, = [method for method in lifted_type["methods"] if method["name"] == entry]
+    receiver, = method["params"]
+    assert receiver["type"] == fqn("kotlin.CharArray"), receiver
+    call, = [node for node in nodes(method["body"])
+             if node.get("k") == "callInstance" and node.get("method") == "Length"]
+    recv = call["recv"]
+    assert recv["k"] == "local" and recv["binding"] == receiver["binding"], (entry, recv, receiver)
+    assert call["target"]["ownerType"] == native_array and call["target"]["nativeMethodKey"] == key, call
 bound = [node for node in nodes(methods["sourceArrayBound"]["body"]) if node.get("method") == "boundedArray"]
 assert len(bound) == 1 and bound[0]["typeArgs"] == [fqn("kotlin.CharArray")], bound
 assert bound[0]["memberMethodTypeParams"][0]["constraints"] == [native_array], bound
