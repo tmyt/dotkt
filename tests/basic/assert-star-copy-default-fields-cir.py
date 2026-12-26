@@ -50,7 +50,10 @@ for helper, star_owner in (
     if len(methods) != 1:
         raise SystemExit(f"CIR: found {len(methods)} {helper} helpers, expected 1")
 
-    body = methods[0].get("body", [])
+    method = methods[0]
+    if method.get("static") is not True or len(method.get("params", [])) != 1:
+        raise SystemExit(f"CIR: {helper} must be static with one source parameter")
+    body = method.get("body", [])
     star_fields = [
         node
         for node in objects(body)
@@ -70,9 +73,7 @@ for helper, star_owner in (
         if node.get("k") == "callInstance"
         and isinstance(node.get("ownerType"), dict)
         and node["ownerType"].get("name") == star_owner
-        and isinstance(node.get("recv"), dict)
-        and node["recv"].get("k") == "local"
-        and node["recv"].get("name") == "source"
+        and node.get("recv") == {"k": "local", "operand": {"kind": "argument", "index": 0}}
         and node.get("sig") == []
     ]
     returns = sorted(
