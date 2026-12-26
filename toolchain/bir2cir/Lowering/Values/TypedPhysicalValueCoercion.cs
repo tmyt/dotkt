@@ -891,6 +891,14 @@ static partial class TypedPhysicalValueCoercion
                 if (load.Elem.HasValue) CheckNullableLocation(reference.Of, load.Elem.Value);
                 load.Elem = reference.Of;
             }
+            if (!index.ReferenceBuild && !location && resultUsed && load.ManagedArrayReadWitness is { } witness)
+            {
+                load.ManagedArrayReadWitness = null;
+                var value = ArrayRuntimeCall("projectArrayValue", Object, [Object, index.ReflectionType],
+                    Cast(load, Object), new BirClassReference { Type = witness });
+                value.NativeArrayBoundValue = true;
+                return value;
+            }
         }
         if (node is BirByRefStore store)
         {
@@ -1244,8 +1252,9 @@ static partial class TypedPhysicalValueCoercion
         {
             case BirExpressionStatement statement:
                 if (statement.Expr.HasValue) statement.Expr = Expr(statement.Expr.Value, false); return;
-            case BirByRefOf address when address.Inner.OrDefault() is BirArrayGet element:
-                address.Inner = Field(Expression(Rewrite(element, scope, index, location: true)));
+            case BirByRefOf address when Graph(address.Inner.OrDefault()) is BirGraphValue addressable
+                    && addressable is BirArrayGet or BirByRefLoad:
+                address.Inner = Field(Expression(Rewrite(addressable, scope, index, location: true)));
                 return;
             case BirReturn exit:
                 if (exit.Value.HasValue) exit.Value = Expr(exit.Value.Value, !IsVoid(scope.Return)); return;
@@ -1292,10 +1301,11 @@ static partial class TypedPhysicalValueCoercion
                 // read from it. Consult the selected signature before walking
                 // an indexed argument (its receiver and index still evaluate).
                 var supplied = Arguments(node);
-                var signature = supplied?.Any(a => a is BirArrayGet) == true ? ParameterTypes(node) : null;
+                static bool LocationCandidate(BirGraphValue value) => value is BirArrayGet or BirByRefLoad { ManagedArrayReadWitness: not null };
+                var signature = supplied?.Any(a => LocationCandidate(Graph(a))) == true ? ParameterTypes(node) : null;
                 node.VisitChildSlots(slot => {
                     var child = slot.Value;
-                    var pos = signature != null && child is BirArrayGet read ? Array.FindIndex(supplied, a => ReferenceEquals(a, read)) : -1;
+                    var pos = signature != null && LocationCandidate(child) ? Array.FindIndex(supplied, a => ReferenceEquals(a, child)) : -1;
                     var pointer = pos >= 0 && pos < signature.Length ? SignatureValueTypes.Of(signature[pos]) as TypeNode.ByRef : null;
                     var rewritten = Rewrite(child, scope, index, location: pointer != null);
                     if (pointer != null && rewritten is BirArrayGet indexed)

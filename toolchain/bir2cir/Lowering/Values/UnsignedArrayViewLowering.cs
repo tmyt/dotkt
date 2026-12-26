@@ -25,6 +25,59 @@ static class UnsignedArrayViewLowering
         });
     }
 
+    // The declaration still owns its physical frame here. Capture only the
+    // Kotlin value witness: the exact CLR location comes from the managed
+    // reference itself and may use an independent physical witness.
+    internal static void RecordManagedArrayReads(BirFileDeclaration root, ReferenceMetadataIndex refs)
+    {
+        void Walk(BirGraphValue node, IReadOnlyList<BirTypeParameter> owners, NullableRepresentationFrame ownerFrame,
+            IReadOnlyList<BirTypeParameter> methods, NullableRepresentationFrame methodFrame)
+        {
+            if (node is IBirExecutablePayload) return;
+            if (node is IBirTypeDeclaration owner)
+            {
+                owners = TypeParameterFrame.Declarations(owner).ToArray();
+                ownerFrame = NullableRepresentationViews.TypeFacts(node)?.NullableFrame;
+                methods = null; methodFrame = null;
+            }
+            else if (node is BirFunctionDeclaration method)
+            {
+                methods = method.TypeParams.OrEmpty();
+                methodFrame = method.NullableRepresentationFrame.OrDefault();
+            }
+            if (node is BirByRefLoad load && load.Elem.OrDefault() is TypeNode.Tv item)
+            {
+                var frame = item.Scope == "type" ? ownerFrame : methodFrame;
+                if (frame != null && item.I >= 0 && item.I < frame.PhysicalArity)
+                {
+                    var source = frame.PhysicalSlot(item.I).SourceIndex;
+                    var parameter = item with { I = frame.SourcePosition(source) };
+                    if (frame.StorageIndices.Contains(source) && HasNativeArrayBound(parameter, owners, methods, refs))
+                        load.ManagedArrayReadWitness = frame.Variable(item with { I = source }, NullableRepresentationFrame.Role.Storage);
+                }
+            }
+            node.VisitChildren(child => Walk(child, owners, ownerFrame, methods, methodFrame));
+        }
+        Walk(root, null, null, null, null);
+    }
+
+    internal static bool HasNativeArrayBound(TypeNode.Tv variable, IReadOnlyList<BirTypeParameter> owners,
+        IReadOnlyList<BirTypeParameter> methods, ReferenceMetadataIndex refs)
+    {
+        var visited = new HashSet<(string Scope, int Index)>();
+        bool Proof(TypeNode type)
+        {
+            while (type is TypeNode.Nullable or TypeNode.Oblivious)
+                type = type is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)type).Of;
+            if (refs.IsArrayStorageType(type)) return true;
+            if (type is not TypeNode.Tv tv || !visited.Add((tv.Scope, tv.I))) return false;
+            var parameters = tv.Scope == "type" ? owners : methods;
+            return tv.I >= 0 && tv.I < parameters?.Count
+                && parameters[tv.I].Constraints.OrEmpty().Concat(parameters[tv.I].ErasedInnerConstraints.OrEmpty()).Any(Proof);
+        }
+        return Proof(variable);
+    }
+
     static bool IsPhysicalCarrier(TypeNode type) => type switch {
         TypeNode.Mod modifier => IsPhysicalCarrier(modifier.Of),
         TypeNode.Nullable nullable => IsPhysicalCarrier(nullable.Of),

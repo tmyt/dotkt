@@ -117,6 +117,8 @@ static partial class TypedPhysicalValueCoercion
             // without mistaking an already-opaque Kotlin box for that vector.
             if (from != null && value.DirectUnsignedArrayView == from)
                 return Unwrap();
+            if (value.NativeArrayBoundValue)
+                return ArrayRuntimeCall("nativeArrayStorage", Object, [Object], Cast(value, Object));
             return null;
         }
         if (from != null && (target is TypeNode.Array || index.References.IsArrayStorageType(target))

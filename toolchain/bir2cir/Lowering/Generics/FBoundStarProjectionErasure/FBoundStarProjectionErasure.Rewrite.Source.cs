@@ -117,7 +117,8 @@ static partial class FBoundStarProjectionErasure
             var sourceType = SourceCarrierExpressionType(node);
             if (node is IBirExpression && !node.NativeArrayBoundValue &&
                 (node.ErasedValueVariableFact.OrDefault() ?? sourceType) is TypeNode.Tv arrayVariable)
-                node.NativeArrayBoundValue = HasNativeArrayBound(arrayVariable, scope, state.References);
+                node.NativeArrayBoundValue = UnsignedArrayViewLowering.HasNativeArrayBound(arrayVariable,
+                    scope.TypeParameters, scope.MethodParameters, state.References);
             if (sourceType is TypeNode.Array expression
                 && TryWritableVariantArrayElement(expression.Elem, state.Projection, out var semantic, out _))
                 state.ArrayProjection(node, semantic);
@@ -310,21 +311,6 @@ static partial class FBoundStarProjectionErasure
             call.Virtual = true;
         slot.Replace(node);
         if (SourceCallableBody(node).HasValue && SourceCallableHasParameters(node)) NormalizeInnerFactoryLocalsSource(node, state);
-    }
-
-    static bool HasNativeArrayBound(TypeNode.Tv variable, SourceBodyScope scope, ReferenceMetadataIndex refs)
-    {
-        var visited = new HashSet<(string Scope, int Index)>();
-        bool Proof(TypeNode type)
-        {
-            type = StripSourceNullability(type);
-            if (refs.IsArrayStorageType(type)) return true;
-            if (type is not TypeNode.Tv tv || !visited.Add((tv.Scope, tv.I))) return false;
-            var parameters = tv.Scope == "type" ? scope.TypeParameters : scope.MethodParameters;
-            return tv.I >= 0 && tv.I < parameters?.Count
-                && parameters[tv.I].Constraints.OrEmpty().Concat(parameters[tv.I].ErasedInnerConstraints.OrEmpty()).Any(Proof);
-        }
-        return Proof(variable);
     }
 
     static TypeNode RewriteSourceMethodArgument(BirGraphValue call, TypeNode argument, int index,

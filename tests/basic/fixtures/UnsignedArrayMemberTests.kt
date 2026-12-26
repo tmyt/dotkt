@@ -1,6 +1,8 @@
 @file:OptIn(ExperimentalUnsignedTypes::class)
 
 import NUnit.Framework.TestAttribute
+import kotlin.clr.ClrRef
+import kotlin.clr.byref
 import kotlin.collections.contains as arrayContains
 
 class UnsignedArrayMemberTests {
@@ -74,10 +76,25 @@ class UnsignedArrayMemberTests {
         check(holder.value[0] == 42u && signed[0] == 42)
         check(UnsignedNativeArrayHolder(signed).opaque() !is UIntArray)
     }
+
+    @TestAttribute
+    fun genericNativeArrayAddressReadsTheSelectedKotlinView() {
+        val signed = intArrayOf(-1)
+        var slot = uintArrayOf(5u)
+        replaceArrayLocation(byref(slot), signed.asUIntArray())
+        val typed = readArrayLocation(byref(slot))
+        val opaque = eraseArrayLocation(byref(slot))
+        check(opaque is Collection<*> && opaque is UIntArray)
+        typed[0] = 42u
+        check(opaque[0] == 42u && slot[0] == 42u && signed[0] == 42)
+    }
 }
 
 private fun <T> erasedCallbackResult(callback: () -> T): Any? = callback()
 private fun <T> consumeCallback(value: T, callback: (T) -> Unit) = callback(value)
+private fun <T : System.Array> replaceArrayLocation(slot: ClrRef<T>, replacement: T) { slot.value = replacement }
+private fun <T : System.Array> readArrayLocation(slot: ClrRef<T>): T = slot.value
+private fun <T : System.Array> eraseArrayLocation(slot: ClrRef<T>): Any = slot.value
 
 private class UnsignedNativeArrayHolder<T : System.Array>(val value: T) {
     fun opaque(): Any = value

@@ -1425,6 +1425,7 @@ sealed class Pipeline
         if (!referenceBuild) refs.CapturePhysicalUnsignedArrayViews(captured);
         foreach (var source in captured)
         {
+            if (!referenceBuild) UnsignedArrayViewLowering.RecordManagedArrayReads(source, refs);
             RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
                 suspendTransitions.ReportMetadataIdentityTransfer);
             SuspendResidueLowering.DropModifier(source);

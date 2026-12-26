@@ -233,8 +233,11 @@ internal fun nativeArrayStorage(value: Any?): Any? = when (value) {
 }
 
 @PublishedApi
-internal fun readProjectedElement(array: ProjectedArrayVector, index: Int, declared: StarProjectionType): Any? {
-    val value = readProjectedArray(array, index)
+internal fun readProjectedElement(array: ProjectedArrayVector, index: Int, declared: StarProjectionType): Any? =
+    projectArrayValue(readProjectedArray(array, index), declared)
+
+@PublishedApi
+internal fun projectArrayValue(value: Any?, declared: StarProjectionType): Any? {
     if (value !is ProjectedArrayVector) return value
     return when (declared) {
         UByteArray::class as StarProjectionType -> (value as ByteArray).asUByteArray()
