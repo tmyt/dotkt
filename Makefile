@@ -225,7 +225,7 @@ verify-pinvoke: $(VERIFY_FEED) ## Kotlin DllImport -> MethodImport/runtime + dll
 	python3 tests/special/pinvoke/test-harness.py
 	bash tests/special/pinvoke/run.sh
 
-verify-stdlib-upstream: ## offline byte-for-byte common stdlib check against the selected Kotlin snapshot
+verify-stdlib-upstream: ## offline byte-for-byte check of the common, src and unsigned stdlib mirrors
 	bash tests/stdlib-common-upstream/run.sh
 
 verify-stdlib-source-array: $(VERIFY_TOOLS) ## source-owned stdlib array contracts and unchanged declaration metadata

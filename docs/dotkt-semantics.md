@@ -2882,26 +2882,30 @@ in both directions, exactly parallel to the wider unsigned widths (`UInt16↔USh
 
 Consequences:
 - A .NET `byte` member (return/param/field) surfaces to Kotlin as **`UByte`**, and a `byte[]` as **`UByteArray`** (the
-  specialized primitive array — a native `System.Byte[]`, **not** `Array<UByte>` and **not** a value-class wrapper). A
+  specialized primitive array — a native `System.Byte[]` at the CLR boundary, **not** `Array<UByte>`). A
   .NET byte value `200` reads as `UByte 200`, where the previous lossy collapse to signed `Byte` gave `-56`. This makes
   `UByte`/`UByteArray` round-trip faithfully through a DotKt emit → re-consume cycle.
-- `UByteArray` is represented at runtime as a native `System.Byte[]` (like `ByteArray` is `System.SByte[]`); its
-  `ubyteArrayOf`/indexing/`size`/iteration are native array operations, not calls on a wrapper object.
+- Direct `UByteArray` storage uses a native `System.Byte[]` (like `ByteArray` uses `System.SByte[]`).
+  The same distinction applies at 16, 32 and 64 bits. Kotlin `Any`, interface and generic slots retain the
+  unsigned array's value-class identity and its upstream `Collection` and `Iterable` contracts. The carrier
+  holds the original vector; it does not copy elements or attach a global view to the vector. A signed array,
+  `Array<UInt>` or raw CLR array received as `Any` does not thereby become a Kotlin `UIntArray`.
+  A saved view keeps its own backing if a native `ref` or `out` call replaces the variable's vector.
 - CLR compilation implicitly opts in to `kotlin.ExperimentalUnsignedTypes`, including the `UByteArray`,
   `UShortArray`, `UIntArray` and `ULongArray` APIs routinely exposed by native interop. Direct CLI and SDK
   compilation share this platform policy; a source or compiler opt-in remains valid but is not required.
   Upstream annotations are unchanged, and unrelated experimental APIs still require their own opt-in.
   This does not change other Kotlin targets or unsigned values' representation and semantics.
-- Native arrays cannot host Kotlin instance method bodies. `bir2cir` places those bodies in static helpers with an
-  explicit native-array receiver, for generic, primitive, and unsigned arrays alike. `iterator()` keeps its Kotlin
-  implementation and live array storage; unsigned iterators produce unsigned elements rather than borrowing the
-  signed array's iterator. The frontend retains these declarations, and `ilemit` consumes the exact helper calls.
-  Native-array `equals`, `hashCode` and `toString` use the CLR array's Object slots, including unsigned arrays;
-  the erased unsigned value-class wrapper does not supply separate Object-method bodies.
+- Native arrays cannot host Kotlin instance method bodies. For generic and signed primitive arrays,
+  `bir2cir` places those bodies in static helpers with an explicit native-array receiver. For unsigned
+  arrays, the selected value class provides the instance members. Its iterator reads live storage and
+  produces unsigned elements rather than borrowing the signed array's iterator. `ilemit` consumes the
+  selected CLR calls without choosing a representation.
 - When consuming the frontend stdlib KLIB, all Kotlin array classifiers expose `System.Array` as their
   CLR-platform base during frontend type checking.
   Primitive, unsigned and generic arrays can be assigned or passed to that base, including through a generic
-  upper bound. Overload resolution sees the same relation; no copy or argument adapter is introduced. The selected
+  upper bound. Overload resolution sees the same relation. For an unsigned view this passes the same
+  backing array, not a copy of its elements. The selected
   CLR declaration still owns its exact parameter type. This does not make unrelated values such as strings or
   collections assignable to `System.Array`, or change Kotlin array element variance or storage rules.
   Its public instance members and inherited statics are available too: for example `xs.Length`, `xs.Clone()`

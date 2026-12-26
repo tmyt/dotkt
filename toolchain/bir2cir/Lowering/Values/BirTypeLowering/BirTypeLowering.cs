@@ -179,12 +179,10 @@ static partial class BirTypeLowering
         ["kotlin.UShort"] = "ushort",
     };
 
-    // A specialized primitive array FQN -> its element FQN. kotc emits the faithful `kotlin.IntArray` /
-    // `kotlin.UIntArray` identity (like signed IntArray, #76 unified the unsigned set to the same faithful shape —
-    // no value-class decomposition in kotc); bir2cir DECOMPOSES it to `Array(elem)` here (the representation
-    // decision) in EVERY build — the element then lowers to the CLR primitive (app/rt: Int->System.Int32,
-    // UByte->System.Byte) or stays kotlin.* (ref) like any other type-arg. ArrayConstructionLowering uses the SAME
-    // map to derive the sized ctor + the array intrinsics' element.
+    // Kotlin built-in specialized array vocabulary and its element vocabulary.
+    // Direct slots use the corresponding native vector. The unsigned
+    // declaration additionally owns a distinct nominal classifier and carrier
+    // in semantic positions, selected through its view descriptor.
     public static readonly IReadOnlyDictionary<string, string> PrimArrayElem = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         ["kotlin.IntArray"] = "kotlin.Int",
@@ -195,14 +193,16 @@ static partial class BirTypeLowering
         ["kotlin.CharArray"] = "kotlin.Char",
         ["kotlin.ByteArray"] = "kotlin.Byte",
         ["kotlin.ShortArray"] = "kotlin.Short",
-        // #76: the unsigned specialized arrays lower to the UNSIGNED native array (byte[]/ushort[]/uint[]/ulong[]),
-        // uniformly with signed. Their value-class `.storage` backing (the SIGNED array) + the wrap-ctor over a
-        // signed array are erased to a same-underlying-primitive reinterpret cast in MemberCallSubstitution.
+        // Unsigned direct vectors use unsigned native elements. Their
+        // value-class backing keeps the same live vector via CLR reduced-element compatibility.
         ["kotlin.UByteArray"] = "kotlin.UByte",
         ["kotlin.UShortArray"] = "kotlin.UShort",
         ["kotlin.UIntArray"] = "kotlin.UInt",
         ["kotlin.ULongArray"] = "kotlin.ULong",
     };
+
+    internal static bool IsSignedPrimitiveArray(string owner) => PrimArrayElem.TryGetValue(owner, out var element) &&
+        element is not ("kotlin.UByte" or "kotlin.UShort" or "kotlin.UInt" or "kotlin.ULong");
 
 
     internal static bool UsesReadOnlyCollectionFace(string name) =>
@@ -390,6 +390,8 @@ static partial class BirTypeLowering
                 // The head has already been selected; its application arguments still need physical lowering.
                 return selected with { Classifier = null,
                     Args = selected.Args?.Select(a => LowerType(a, context, force, typeArg: true)).ToArray() };
+            case TypeNode.Fqn array when typeArg && context.References?.UnsignedView(array) is { } view:
+                return context.References.UnsignedCarrier(view, !force && context.RefBuild);
             case TypeNode.Fqn { Args: null } array when UsesCompilerVocabulary(array)
                 && PrimArrayElem.TryGetValue(array.Name, out var element):
                 // The compiler stdlib's specialized arrays have structural
@@ -495,6 +497,9 @@ static partial class BirTypeLowering
                 return fn.Suspend ? ObjectType : LowerFnDelegate(fn, context, force);
             case TypeNode.Nullable n:
                 {
+                    if (context.References?.UnsignedView(n.Of) is { } view)
+                        return typeArg ? new TypeNode.Nullable(context.References.UnsignedCarrier(view, !force && context.RefBuild))
+                            : LowerType(n.Of, context, force, typeArg: false);
                     // #37/#48: a VALUE `T?` stays `System.Nullable<T>` (ilemit builds it — the inner is kept verbatim in the
                     // ref build, lowered to the CLR primitive otherwise); a REFERENCE `T?` is STRIPPED to the bare lowered
                     // inner in EVERY build — a CLR reference is nullable in IL regardless, and its `?` was already emitted as

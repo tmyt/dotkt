@@ -157,10 +157,11 @@ internal fun kotlinFunctionView(value: Any?, arity: Int): Any? {
     } finally { exitFunctionViews(cell) }
 }
 
-// A generic value slot can close over the original nominal class or over
-// its callable delegate. Keep the original unless the exact slot admits a view.
+// Keep the nominal Kotlin value unless the selected physical slot requires
+// its callable delegate or its native backing vector.
 @PublishedApi
-internal fun kotlinFunctionSlot(value: Any?, slot: StarProjectionType): Any? {
+internal fun kotlinGenericSlot(value: Any?, slot: StarProjectionType): Any? {
+    if (slot.isSzArray) return nativeArrayStorage(value)
     if (value !is KotlinFunctionSource) return value
     return nominalSlot(value, slot)
 }

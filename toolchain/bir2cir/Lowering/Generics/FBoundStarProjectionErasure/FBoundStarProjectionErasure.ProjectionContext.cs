@@ -288,6 +288,33 @@ static partial class FBoundStarProjectionErasure
             return new(WitnessBinder.Method, owner, identity, local, frame, parameters, arguments);
         }
 
+        // A Kotlin unsigned array normally closes a generic slot with its
+        // nominal value class. Only the selected slot's array constraint or
+        // element role makes it a physical vector witness instead.
+        internal TypeNode.Array UnsignedArrayWitness(PhysicalWitnessApplication entry, int index, UnsignedArrayView view)
+        {
+            var selected = entry.Slot(index);
+            if (NullableRepresentationFrame.IsElement(selected.Role?.Representation)) return view.Native;
+
+            bool HasArrayBound(WitnessSlot slot, HashSet<int> visiting) => visiting.Add(slot.Index)
+                && slot.Formal?.Constraints.OrEmpty().Any(bound => StripSourceNullability(bound) switch {
+                    TypeNode.Tv variable when variable.Scope == entry.Scope && variable.I >= 0 && variable.I < entry.Arguments.Length
+                        => HasArrayBound(entry.Slot(variable.I), visiting),
+                    var core => References.IsArrayStorageType(core) || References.UnsignedView(core) == view
+                        || TypeNodeDataEquality.Equal(core, view.Native),
+                }) == true;
+
+            if (HasArrayBound(selected, new())) return view.Native;
+            if (selected.Role is not { } role || entry.Layout.SourcePosition(role.SourceIndex) == index) return null;
+            // A constrained storage companion inherits native interface proofs
+            // from its source parameter. An unconstrained storage companion is
+            // independent: it can publish the Kotlin view even when the primary
+            // argument is a native array witness.
+            if (role.Representation is NullableRepresentationFrame.Role.Storage or NullableRepresentationFrame.Role.NullableStorage
+                && selected.Formal?.Constraints.OrEmpty().Length is not > 0) return null;
+            return HasArrayBound(entry.Slot(entry.Layout.SourcePosition(role.SourceIndex)), new()) ? view.Native : null;
+        }
+
         internal sealed record StorageWitness(TypeNode.Fqn Class, (int OwnerIndex, TypeNode.Fqn Bound)[] Required)
         {
             internal TypeNode.Fqn[] Interfaces => Required.Select(r => r.Bound).Distinct().ToArray();

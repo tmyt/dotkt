@@ -13,7 +13,7 @@ import DotKt.Runtime.CompilerServices.equalityEntryAccess
 import DotKt.Runtime.CompilerServices.ProjectedEnumeratorCurrent
 import DotKt.Runtime.CompilerServices.projectedEnumeratorCurrent
 import DotKt.Runtime.CompilerServices.erasedProjectedMethod
-import DotKt.Runtime.CompilerServices.kotlinFunctionSlot
+import DotKt.Runtime.CompilerServices.kotlinGenericSlot
 import DotKt.Runtime.CompilerServices.kotlinFunctionObject
 import DotKt.Runtime.CompilerServices.projectedFamilyEnumeratorMethod
 import DotKt.Runtime.CompilerServices.projectedParentCollectionCount
@@ -119,7 +119,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
 
     fun Contains(key: Any?): Boolean {
         if (raw != null) return raw.Contains(key)
-        val k = kotlinFunctionSlot(key, keyType!!)
+        val k = kotlinGenericSlot(key, keyType!!)
         if (!nativeSlotAccepts(keyType, k)) return false
         if (direct != null) return direct.ContainsKey(k as K)
         return invokeMap(erasedProjectedMethod(view!!, "ContainsKey", 1), source, arrayOf(k)) as Boolean
@@ -127,7 +127,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
 
     fun rawGet(key: Any?, missing: Any? = null): Any? {
         if (raw != null) return if (raw.Contains(key)) raw.rawGet(key) else missing
-        val k = kotlinFunctionSlot(key, keyType!!)
+        val k = kotlinGenericSlot(key, keyType!!)
         if (!nativeSlotAccepts(keyType, k)) return missing
         if (direct != null) {
             // Initialize an out slot with default(V), not null unboxed to a value type.
@@ -141,8 +141,8 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
 
     fun rawSet(key: Any?, value: Any?) {
         if (raw != null) { raw.rawSet(key, value); return }
-        val k = kotlinFunctionSlot(key, keyType!!)
-        val v = kotlinFunctionSlot(value, valueType!!)
+        val k = kotlinGenericSlot(key, keyType!!)
+        val v = kotlinGenericSlot(value, valueType!!)
         if (!nativeSlotAccepts(keyType, k) || !nativeSlotAccepts(valueType, v))
             throw ClassCastException("Value does not fit the native dictionary contract")
         if (direct != null) direct.set(k as K, v as V)
@@ -151,7 +151,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
 
     fun rawRemove(key: Any?) {
         if (raw != null) { raw.rawRemove(key); return }
-        val k = kotlinFunctionSlot(key, keyType!!)
+        val k = kotlinGenericSlot(key, keyType!!)
         if (!nativeSlotAccepts(keyType, k)) return
         if (direct != null) direct.Remove(k as K)
         else invokeMap(erasedProjectedMethod(view!!, "Remove", 1), source, arrayOf(k))

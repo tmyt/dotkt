@@ -222,7 +222,19 @@ static partial class NullableRepresentationDemand
                                 foreach (var i in inherited.StorageIndices)
                                     method.Signature.Add(new TypeNode.Tv("method", i), RepresentationRole.Storage);
                         void DemandValue(TypeNode value) { if (value is TypeNode.Tv { Scope: "method" } variable) method.Signature.Add(variable, RepresentationRole.Storage); }
-                        foreach (var parameter in method.View.ValueParameters) { DemandValue(parameter.Type.OrDefault()); DemandValue(parameter.KotlinType.OrDefault()); }
+                        foreach (var parameter in method.View.ValueParameters)
+                        {
+                            var type = parameter.Type.OrDefault();
+                            DemandValue(type);
+                            DemandValue(parameter.KotlinType.OrDefault());
+                            // A Kotlin caller can leave a generic array in a
+                            // native location and the body (or an override)
+                            // can read it into a Kotlin value slot.
+                            if (references != null && type is TypeNode.ByRef { Of: TypeNode.Tv variable }
+                                && UnsignedArrayViewLowering.HasNativeArrayBound(variable, owner.View.Parameters.OrEmpty(),
+                                    method.TypeParameters, references))
+                                method.Signature.Add(variable, RepresentationRole.Storage);
+                        }
                         DemandValue(method.View.Return);
                         DemandValue(method.View.SourceReturn);
                     }

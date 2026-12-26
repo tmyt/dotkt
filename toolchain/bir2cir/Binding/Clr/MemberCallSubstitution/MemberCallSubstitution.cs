@@ -12,25 +12,6 @@ static partial class MemberCallSubstitution
     // them is recognized before an external ancestor PropertyInfo is considered (notably a Kotlin newslot overriding a
     // non-virtual CLR property); its physical name is consumed only after the declaration rename passes have run.
     static IReadOnlyDictionary<string, string> _localPropertyAccessors = new Dictionary<string, string>();
-    // #76: the four unsigned specialized array value classes -> their SIGNED backing-array element FQN. kotc emits
-    // `kotlin.U*Array` as a faithful array identity (like signed IntArray) and STOPS emitting/decomposing the value
-    // class; bir2cir OWNS both the native representation (via PrimArrayElem -> the UNSIGNED native array byte[]/uint[]/
-    // ...) AND the value-class `.storage` erasure. The backing field `storage` is declared as the SIGNED array
-    // (UByteArray.storage : ByteArray = sbyte[], UIntArray.storage : IntArray = int[], ...). Since same-size same-
-    // underlying-primitive arrays are assignment-compatible (ECMA-335 array-element-compatible-with — byte[]<->sbyte[],
-    // ushort[]<->short[], uint[]<->int[], ulong[]<->long[]), a `storage` read is a runtime-valid reinterpret cast of
-    // the receiver to the signed array, and the wrap-ctor(storage: SignedArray) is the inverse reinterpret to the
-    // unsigned native array — NOT a real field access / construction. These nodes appear ONLY in the runtime-stdlib
-    // self-build (consumer code never touches `.storage`); the ref build squashes bodies so it needs nothing here, and
-    // MemberCallSubstitution runs on the !RefBuild path only.
-    static readonly IReadOnlyDictionary<string, string> UnsignedArraySignedElem = new Dictionary<string, string>(StringComparer.Ordinal)
-    {
-        ["kotlin.UByteArray"] = "kotlin.Byte",
-        ["kotlin.UShortArray"] = "kotlin.Short",
-        ["kotlin.UIntArray"] = "kotlin.Int",
-        ["kotlin.ULongArray"] = "kotlin.Long",
-    };
-
     // A star-projection/erased type-arg token: `object`/`kotlin.Any`, possibly nullable/oblivious-wrapped (a star K/V
     // projects to `Any?`, i.e. `{t:nullable,of:kotlin.Any}` post-#48). Used by the Map<*,*> extension guard (#74a).
     static bool IsErasedAny(TypeNode t) => t switch

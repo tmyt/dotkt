@@ -126,7 +126,16 @@ internal fun <T> FirSession.withSourceArrayBases(arrays: List<FirRegularClass>,
     action: (Map<FirRegularClass, List<FirTypeRef>>) -> T): T {
     val original = arrays.associateWith { it.superTypeRefs.toList() }
     val coreBase = coreClassifierId(nativeArrayBase) ?: return action(original)
-    return withArrayBaseOverrides(original.mapValues { (_, bases) -> bases + nativeArrayBaseRef(coreBase) }) { action(original) }
+    return withArrayBaseOverrides(original.mapValues { (_, bases) ->
+        // FIR falls back to Any for implicit constructor delegation when the
+        // source lists only interfaces. Keep that target ahead of the lookup-only
+        // array edge, which must never select the declaration's base constructor.
+        val withConstructorBase = if (bases.any {
+                (it.coneType as? ConeClassLikeType)?.lookupTag?.toSymbol(this)?.fullyExpandedClass(this)
+                    ?.fir?.classKind == org.jetbrains.kotlin.descriptors.ClassKind.CLASS
+            }) bases else bases + builtinTypes.anyType
+        withConstructorBase + nativeArrayBaseRef(coreBase)
+    }) { action(original) }
 }
 
 internal fun <T> FirSession.withArrayBaseOverrides(bases: Map<FirRegularClass, List<FirTypeRef>>, action: () -> T): T {

@@ -36,11 +36,21 @@ class ArrayMetadataProbe {
                     for (int index : declaration.getSupertypeIdList()) bases.add(table.get(index));
                     List<String> actual = bases.stream().map(type ->
                         names.getQualifiedClassName(type.getClassName())).toList();
-                    if (!actual.equals(List.of("kotlin/Any")))
+                    boolean unsigned = simple.startsWith("U");
+                    if (!actual.equals(List.of(unsigned ? "kotlin/collections/Collection" : "kotlin/Any")))
                         throw new AssertionError("declaration inheritance changed: " + name + actual);
+                    if (unsigned) {
+                        var collection = bases.get(0);
+                        if (collection.getArgumentCount() != 1)
+                            throw new AssertionError("missing collection element: " + name);
+                        var arg = collection.getArgument(0);
+                        var element = arg.hasType() ? arg.getType() : table.get(arg.getTypeId());
+                        if (!names.getQualifiedClassName(element.getClassName()).equals(name.substring(0, name.length() - "Array".length())))
+                            throw new AssertionError("wrong unsigned collection element: " + name);
+                    }
                     if (declaration.getTypeParameterCount() != (simple.equals("Array") ? 1 : 0))
                         throw new AssertionError("array generic frame changed: " + name);
-                    if (Flags.IS_VALUE_CLASS.get(declaration.getFlags()) != simple.startsWith("U"))
+                    if (Flags.IS_VALUE_CLASS.get(declaration.getFlags()) != unsigned)
                         throw new AssertionError("array value class status changed: " + name);
                 }
             }

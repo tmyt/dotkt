@@ -695,6 +695,9 @@ static partial class FBoundStarProjectionErasure
         {
             var (nativeOwner, nativeArguments) = context.NativeArgumentLayout(context.NativeArgumentOwner(application));
             var frame = nativeOwner ? null : context.ClassApplicationLayout(application);
+            CarrierProjectionContext.PhysicalWitnessApplication? witnessFrame = null;
+            CarrierProjectionContext.PhysicalWitnessApplication Selected() =>
+                witnessFrame ??= context.SelectPhysicalClassApplication(application);
             // A retained generic head carries native witnesses as well as value
             // companions. Its recorded physical frame applies equally to a new,
             // its value slot, and an exact lexical declaration owner.
@@ -703,6 +706,10 @@ static partial class FBoundStarProjectionErasure
                 var role = frame?.PhysicalSlot(index).Representation;
                 var ordinary = role is NullableRepresentationFrame.Role.Ordinary or NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NonNull;
                 var element = NullableRepresentationFrame.IsElement(role);
+                if (!boundDeclaration && !sourceOverrideOwner && (!nativeOwner || nativeArguments)
+                    && refs.UnsignedView(argument) is { } unsigned
+                    && context.UnsignedArrayWitness(Selected(), index, unsigned) is { } witness)
+                    return witness;
                 var exact = nativeArguments && (PreservesNativeWitnessHead(argument, context) || IsExactNativeArrayWitness(argument, context))
                     || context.NativeProofs?.ExactTypeArgument(application, index) == true;
                 // A native construction consumes a CLR argument, not the opaque value
@@ -723,7 +730,6 @@ static partial class FBoundStarProjectionErasure
             // A bound such as B : A needs A's chosen CLR argument, even when B
             // comes first in the declaration. Start recursive edges at the ordinary projection.
             bool[] visited = null;
-            CarrierProjectionContext.PhysicalWitnessApplication? witnessFrame = null;
             TypeNode Close(int i)
             {
                 if (visited?[i] == true || StripSourceNullability(application.Args[i]) is not TypeNode.Fqn { Args.Length: > 0 })
@@ -732,8 +738,7 @@ static partial class FBoundStarProjectionErasure
                 visited[i] = true;
                 if (!context.NeedsClassWitness(application.Args[i], physical[i]))
                     return physical[i];
-                witnessFrame ??= context.SelectPhysicalClassApplication(application);
-                return physical[i] = context.ClassConstrainedArgument(witnessFrame.Value.Slot(i), physical[i], Close,
+                return physical[i] = context.ClassConstrainedArgument(Selected().Slot(i), physical[i], Close,
                     nativeArguments ? physical : null);
             }
             for (int i = 0; i < physical.Length; ++i) Close(i);

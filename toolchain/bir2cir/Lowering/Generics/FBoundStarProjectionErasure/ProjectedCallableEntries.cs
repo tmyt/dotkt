@@ -853,7 +853,8 @@ sealed partial class ProjectedCallableEntries
     void BindRemainingApplications(BirFileDeclaration[] files)
     {
         foreach (var file in files) file.Visit(n => {
-            if (n.MethodWitnessFacts.HasValue || n.MaterialMethodArguments != null || n is BirCallInstance s && s.Super.OrDefault())
+            if (n.MethodWitnessFacts.HasValue || n.MaterialMethodArguments != null || n is BirCallInstance s && s.Super.OrDefault()
+                || !referenceBuild && n.SelectedGenericCallable is { } selected && Find(selected) is { } target && RequiresArrayLocation(n, target))
                 Bind(n, default, default);
         });
     }
@@ -1090,7 +1091,8 @@ sealed partial class ProjectedCallableEntries
                         method.Visit(n => Bind(n, new(owner == null ? [] : TypeParameterFrame.Declarations(owner).ToArray(), []),
                             new(method.TypeParams.OrEmpty(), [])));
                     else method.Visit(n => {
-                        if (n.SelectedGenericCallable is {} selected && Find(selected)?.Plan.ReferenceIndices is { Length: > 0 })
+                        if (n.SelectedGenericCallable is {} selected && Find(selected) is { } target
+                            && (target.Plan.ReferenceIndices.Length > 0 || RequiresArrayLocation(n, target)))
                             Bind(n, new(owner == null ? [] : TypeParameterFrame.Declarations(owner).ToArray(), []),
                                 new(method.TypeParams.OrEmpty(), []));
                     });
@@ -1358,7 +1360,7 @@ sealed partial class ProjectedCallableEntries
             && v.I < parameters.Length && parameters[v.I].Constraints.OrEmpty().Contains(bound);
         var application = target.Plan.Close(actual, ownerArgs, node.MethodWitnessFacts.OrEmpty(),
             target.Original, target.Representations, node is BirCallInstance super && super.Super.OrDefault() ||
-                locationBody && target.Plan.AddressOperands.Length != 0 || RequiresNullableSplit() ||
+                locationBody && target.Plan.AddressOperands.Length != 0 || RequiresArrayLocation(node, target) || RequiresNullableSplit() ||
                 target.Plan.NativeIndices.Any(i => Material(i) != actual[i]) ||
                 target.Plan.ReferenceIndices.Any(i => Upper(i, false, actual[i]) != actual[i] || Upper(i, true, Material(i)) != Material(i)),
             (t, b, rows) => Proof(t, b, ownerScope, methodScope, rows), Declares,
@@ -1467,5 +1469,30 @@ sealed partial class ProjectedCallableEntries
             default: throw new InvalidOperationException("Expected a selected generic call");
         }
         return true;
+    }
+
+    // Neither a closed unsigned classifier nor an open Kotlin element type
+    // determines a CLR pointee. Use the projected entry if the selected
+    // address operand must carry independent array storage evidence.
+    bool RequiresArrayLocation(BirGraphValue node, Entry target)
+    {
+        var operands = node switch {
+            BirCallStatic c => c.Args.OrDefault(), BirCallInstance c => c.Args.OrDefault(),
+            BirConstrainedCall c => c.Args.OrDefault(), _ => null,
+        };
+        if (operands == null || node.ApplicationTypeArguments.OrDefault() is not { } actual
+            || actual.Length != target.Original.Length) return false;
+        foreach (var position in target.Plan.AddressOperands)
+        {
+            if (SignatureValueTypes.Of(target.Signature[position]) is not TypeNode.ByRef { Of: TypeNode.Tv { Scope: "method" } formal }
+                || (uint)formal.I >= (uint)actual.Length) continue;
+            var source = target.Representations is { } frame ? frame.SourcePosition(frame.PhysicalSlot(formal.I).SourceIndex) : formal.I;
+            if (references.UnsignedView(actual[source]) != null) return true;
+            var operand = operands[position];
+            var location = operand is BirByRefOf address ? address.Inner.OrDefault() : operand;
+            if (location is BirArrayGet read && read.Elem.OrDefault() is { } pointee
+                && !TypeNodeDataEquality.Equal(pointee, actual[formal.I])) return true;
+        }
+        return false;
     }
 }

@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalUnsignedTypes::class)
+
 package DotKt.Runtime.CompilerServices
 
 import kotlin.clr.byref
@@ -19,7 +21,11 @@ private class ProjectedArrayTable<K : Any, V : Any> {
     @kotlin.clr.ClrIntrinsic("TryGetValue") fun find(key: K, value: ClrRef<V?>): Boolean = error("CLR binding")
 }
 
-private class ProjectedArrayState(val element: StarProjectionType, val logicalText: StarProjectionType? = null) {
+private class ProjectedArrayState(
+    val element: StarProjectionType,
+    val logicalText: StarProjectionType? = null,
+    val rowView: StarProjectionType? = null,
+) {
     var overrides: MutableMap<Int, Any>? = null
     var exported = false
     var addressed: MutableSet<Int>? = null
@@ -194,6 +200,8 @@ internal fun allocateProjectedArray(ordinary: StarProjectionType, element: StarP
     val result = allocateVector(if (exact) ordinary else element, size)
     if (ordinary.hasTextLeaf())
         projectedArrays.add(result, ProjectedArrayState(element, ordinary))
+    else if (element.isSzArray && ordinary != element)
+        projectedArrays.add(result, ProjectedArrayState(element, rowView = ordinary))
     else prepareKotlinArrayCopy(result)
     return result
 }
@@ -218,11 +226,42 @@ internal fun matchesLogicalText(value: Any, target: StarProjectionType): Boolean
     return acceptsTextComponent(target.getElementType()!!, stateOf(value)?.logicalText ?: runtime.getElementType()!!)
 }
 
+// Native array locations store vectors. Only the selected Kotlin type
+// parameter can choose the reverse conversion: signed and unsigned views
+// may share the very same vector.
+@PublishedApi
+internal fun nativeArrayStorage(value: Any?): Any? = when (value) {
+    is UByteArray -> value.asByteArray()
+    is UShortArray -> value.asShortArray()
+    is UIntArray -> value.asIntArray()
+    is ULongArray -> value.asLongArray()
+    else -> value
+}
+
+@PublishedApi
+internal fun readProjectedElement(array: ProjectedArrayVector, index: Int, declared: StarProjectionType): Any? =
+    projectArrayValue(readProjectedArray(array, index), declared)
+
+@PublishedApi
+internal fun projectArrayValue(value: Any?, declared: StarProjectionType): Any? {
+    if (value !is ProjectedArrayVector) return value
+    return when (declared) {
+        UByteArray::class as StarProjectionType -> (value as ByteArray).asUByteArray()
+        UShortArray::class as StarProjectionType -> (value as ShortArray).asUShortArray()
+        UIntArray::class as StarProjectionType -> (value as IntArray).asUIntArray()
+        ULongArray::class as StarProjectionType -> (value as LongArray).asULongArray()
+        else -> value
+    }
+}
+
 @PublishedApi
 internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
     val state = stateOf(array) ?: return array.readElement(index)
     enterArrayState(state)
-    try { return state.overrides?.get(index) ?: array.readElement(index) }
+    try {
+        val value = state.overrides?.get(index) ?: array.readElement(index)
+        return if (state.rowView == null) value else projectArrayValue(value, state.rowView)
+    }
     finally { exitArrayState(state) }
 }
 
@@ -230,7 +269,7 @@ internal fun readProjectedArray(array: ProjectedArrayVector, index: Int): Any? {
 internal fun writeProjectedArray(array: ProjectedArrayVector, index: Int, value: Any?) {
     val state = stateOf(array)
     val component = state?.element ?: array.starProjectionRuntimeType().getElementType()!!
-    val value = if (value is KotlinFunctionSource) kotlinFunctionSlot(value, component) else value
+    val value = kotlinGenericSlot(value, component)
     if (state == null) {
         // Array.SetValue performs numeric widening and defaults null to zero
         // for non-nullable value types. Neither is a Kotlin array store.
@@ -407,8 +446,9 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
 internal fun prepareKotlinArrayCopy(destination: Any, source: Any? = null) {
     val vector = destination as ProjectedArrayVector
     val component = vector.starProjectionRuntimeType().getElementType()!!
-    val text = if (source == null) null else stateOf(source as ProjectedArrayVector)?.logicalText
-    if (text != null) projectedArrays.add(vector, ProjectedArrayState(component, text))
+    val origin = if (source == null) null else stateOf(source as ProjectedArrayVector)
+    if (origin?.logicalText != null || origin?.rowView != null)
+        projectedArrays.add(vector, ProjectedArrayState(component, origin.logicalText, origin.rowView))
     else if (component.isRowComponent() || component.isGenericType && runtimeKClass(component) != component)
         registerProjectedArray(vector)
 }

@@ -39,7 +39,6 @@ static partial class MemberCallSubstitution
             BirCallInstance value => TransformCall(value, refs, context) ?? value,
             BirCallStatic value => TransformCall(value, refs, context, localIntrinsics) ?? value,
             BirStaticFieldGet value => TransformStaticField(value, refs) as BirGraphValue ?? value,
-            BirFieldGet value => TransformStorageField(value) as BirGraphValue ?? value,
             _ => node,
         };
     }

@@ -11,15 +11,6 @@ static partial class MemberCallSubstitution
     static OptionalField<IBirExpression> FactoryExpression(IBirExpression expression)
         => expression == null ? OptionalField<IBirExpression>.Null : OptionalField<IBirExpression>.Of(expression);
 
-    internal static IBirExpression TransformStorageField(BirFieldGet node)
-    {
-        if (node.Name.OrDefault() != "storage" || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
-            || !BirTypeLowering.UsesCompilerVocabulary(owner)
-            || !UnsignedArraySignedElem.TryGetValue(owner.Name, out var signedElement)) return null;
-        return new BirCast { Type = new TypeNode.Array(new TypeNode.Fqn(signedElement)),
-            E = FactoryExpression(FactoryClone(node.Recv.OrDefault())) };
-    }
-
     internal static IBirExpression TransformStaticField(BirStaticFieldGet node, ReferenceMetadataIndex refs)
     {
         if (!node.ObjectValue.OrDefault() || node.OwnerType.OrDefault() is not TypeNode.Fqn owner
@@ -31,12 +22,11 @@ static partial class MemberCallSubstitution
     {
         if (node.Type.OrDefault() is not TypeNode.Fqn owner) return null;
         var arguments = node.Args.OrEmpty();
-        // The sized form has already been consumed by ArrayConstructionLowering.
-        // A surviving unsigned-array one-argument construction is its storage wrap.
-        if (arguments.Length == 1 && UnsignedArraySignedElem.ContainsKey(owner.Name)
-            && ArrayConstructionLowering.ArrayElementOf(owner) is { } unsignedElement)
-            return new BirCast { Type = new TypeNode.Array(unsignedElement),
-                E = FactoryExpression(FactoryClone(arguments[0])) };
+        // The selected primary constructor introduces the view over its
+        // existing signed backing. Other constructors do not inherit that role.
+        if (refs.UnsignedView(owner) is { } view && node.ConstructorDeclarationId.OrDefault() == view.ConstructorId)
+            return new BirCast { Type = view.Native, DirectUnsignedArrayView = view,
+                E = FactoryExpression(FactoryClone(arguments.Single())) };
         var viaAlias = refs.TryResolveClrOwner(owner, out _, out var kind);
         if (!viaAlias)
         {
@@ -81,8 +71,7 @@ static partial class MemberCallSubstitution
         var owner = (TypeNode.Fqn)construction.Type.Value;
         var count = construction.Args.Value.Length;
         if (!refs.TryResolveClrOwner(owner, out _, out var kind) || kind is "struct" or "enum"
-            || count == 1 && (refs.IsInlineValueClass(owner)
-                || UnsignedArraySignedElem.ContainsKey(owner.Name) && ArrayConstructionLowering.ArrayElementOf(owner) != null))
+            || count == 1 && refs.IsInlineValueClass(owner))
             return null;
         var signature = CtorArgTypes(construction.ArgTypes.OrDefault(), count);
         if (MapsAwayLoadFactor(signature, count)) signature = [signature[0]];
@@ -175,6 +164,7 @@ static partial class MemberCallSubstitution
         }
         else return null;
         if (arrayKind == null) return null;
+        var directView = refs.UnsignedView(node.Sty.OrDefault() ?? node.Ret.OrDefault());
         var arrayFrame = local != null ? local.Frame : refs.NullableMethodFrame(declarationId);
         TypeNode componentWitness = null;
         if (arrayFrame != null && typeArguments != null && arrayFrame.SourceArity == 1)
@@ -203,6 +193,7 @@ static partial class MemberCallSubstitution
             var element = componentWitness ?? ArrayConstructionLowering.ArrayElementOf(node.Ret.OrDefault());
             return element == null || arguments.Length < 1 ? null : new BirNewArraySized {
                 Elem = CanonicalArrayElem(element), Size = FactoryExpression(FactoryClone(arguments[0])),
+                DirectUnsignedArrayView = directView,
             };
         }
         var wrapper = arguments.Length == 1 ? arguments[0] as BirNewArray : null;
@@ -217,9 +208,11 @@ static partial class MemberCallSubstitution
                 : new BirSpreadConcat { Parts = new[] { new BirSpreadPart { Spread = true,
                     E = FactoryExpression(FactoryClone(arguments[0])) } } };
             spread.Elem = FactoryType(canonical);
+            spread.DirectUnsignedArrayView = directView;
             return spread;
         }
-        return new BirNewArray { Elem = FactoryType(canonical), Elems = (wrapper?.Elems.OrEmpty() ?? Array.Empty<IBirExpression>()).Select(FactoryClone).ToArray() };
+        return new BirNewArray { Elem = FactoryType(canonical), Elems = (wrapper?.Elems.OrEmpty() ?? Array.Empty<IBirExpression>()).Select(FactoryClone).ToArray(),
+            DirectUnsignedArrayView = directView };
     }
 
     internal static BirSpreadConcat TransformSpread(BirSpreadConcat spread)

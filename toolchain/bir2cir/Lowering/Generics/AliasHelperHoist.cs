@@ -8,7 +8,7 @@ static partial class AliasHelperHoist
     internal static string DeclarationIdentity(string sourceIdentity) => sourceIdentity + IdentitySuffix;
 
     internal static bool IsNativeArrayOwner(string owner) =>
-        owner != null && (owner == "kotlin.Array" || BirTypeLowering.PrimArrayElem.ContainsKey(owner));
+        owner != null && (owner == "kotlin.Array" || BirTypeLowering.IsSignedPrimitiveArray(owner));
 
     internal static bool UsesNativeArrayObjectSlot(string owner, bool objectSlot) =>
         objectSlot && IsNativeArrayOwner(owner);

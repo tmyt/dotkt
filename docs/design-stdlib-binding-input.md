@@ -126,10 +126,9 @@ Never match a second time by spelling. Hold no symbols across compilations.
 
 ## Verification
 
-- `make verify-stdlib-upstream` checks the complete Sequence and unsigned
-  scalar sources against Kotlin 2.5.0. The array factory declarations match
-  upstream too, but those four files still have separate changes to
-  `Collection` inheritance and members ([#1241](https://github.com/tmyt/dotkt/issues/1241)).
+- `make verify-stdlib-upstream` checks the complete `common/`, `src/` and
+  `unsigned/` trees against Kotlin 2.5.0, including file membership. Platform
+  actuals and binding inputs live outside these mirrors.
 - `tests/stdlib-source-array` builds a same-package vararg overload alongside
   the real stdlib and executes it from CLR. The regular interop and roundtrip
   suites cover all widths, native storage, ref/out, lazy Sequence views and

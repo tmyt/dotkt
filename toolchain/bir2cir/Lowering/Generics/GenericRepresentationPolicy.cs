@@ -248,6 +248,14 @@ sealed partial class GenericRepresentationPolicy
 
     internal IEnumerable<(TypeNode Bound, bool Erased)> StorageBoundRows(TypeNode bound)
     {
+        // A CLR array witness and its Kotlin value need not have the same
+        // interfaces. Keep the exact Array bound on the ordinary argument;
+        // storage retains it for native dispatch, not as a CLR proof.
+        if (_references?.IsArrayStorageType(bound) == true)
+        {
+            yield return (bound, true);
+            yield break;
+        }
         // A Kotlin value can use an existential storage type that implements no single
         // closed construction of this native interface. Its proof belongs to the native use.
         bool StorageProof(TypeNode proof) => CanReferenceStorageProof(proof) && !NeedsNativeWitness(proof);
