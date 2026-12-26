@@ -20,6 +20,7 @@ assembly, runtime_dir, log = map(Path, sys.argv[1:])
 module = json.loads((runtime_dir / "UuidClr.cir.json").read_text())
 method, = [entry for entry in module["methods"] if entry["name"] == "secureRandomBytes"]
 destination, = method["params"]
+assert method["static"] is True
 assert destination["type"] == {"t": "array", "elem": {"t": "fqn", "name": "System.SByte"}}
 nodes = list(walk(method["body"]))
 rng_type = {"t": "fqn", "name": "System.Security.Cryptography.RandomNumberGenerator"}
@@ -57,20 +58,27 @@ def is_view(node):
             and node.get("calleeRet") == byte_array and len(node["args"]) == 1)
 
 
+def operand_key(node):
+    operand = node["operand"]
+    return operand["kind"], operand["index"]
+
+
 definitions = {}
 for node in nodes:
-    if node.get("k") in ("var", "setLocal"):
-        definitions.setdefault(node["name"], []).append(node.get("init", node.get("value")))
+    if node.get("k") == "var":
+        definitions.setdefault(("local", node["slot"]), []).append(node.get("init"))
+    elif node.get("k") == "setLocal":
+        definitions.setdefault(operand_key(node), []).append(node["value"])
 
 
 def origins(node, seen=frozenset()):
     kind = node.get("k")
     if kind == "local":
-        name = node["name"]
-        if name == destination["name"]:
+        key = operand_key(node)
+        if key == ("argument", 0):
             return {"destination"}
-        assert name not in seen and name in definitions, f"unresolved entropy operand: {name}"
-        return set().union(*(origins(value, seen | {name}) for value in definitions[name]))
+        assert key not in seen and key in definitions, f"unresolved entropy operand: {key}"
+        return set().union(*(origins(value, seen | {key}) for value in definitions[key]))
     if node == create:
         return {"rng"}
     if is_view(node):
