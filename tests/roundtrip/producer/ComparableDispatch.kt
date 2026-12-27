@@ -51,6 +51,12 @@ fun <T : Comparable<T>> compareReferenceImported(left: T, right: T): Int {
     return operation(right)
 }
 
+@kotlin.clr.ClrName("\$comparableDispatch\$0")
+fun <T> compareSelectedReference(left: Comparable<T>, right: T): Int {
+    val operation = left::compareTo
+    return operation(right)
+}
+
 fun maximumOrder(): ComparisonOrder = maxOf(ComparisonOrder.FIRST, ComparisonOrder.SECOND)
 
 fun <T : Enum<T>> compareEnumBound(left: T, right: T): Int = left.compareTo(right)

@@ -41,13 +41,11 @@ foreach (var (inputIndex, typeName, expected) in cases) {
     using var scanner = (IDisposable)Activator.CreateInstance(scannerType,
         [input, pe, reader, arities, null, delegates, companions, inners, publicTypes, views])!;
     var names = Activator.CreateInstance(tool.GetType("NameTable", true)!)!;
-    object ScannerField(string name) => scannerType.GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scanner)!;
-    var decoder = Activator.CreateInstance(tool.GetType("SignatureDecoder", true)!,
-        [reader, names, ScannerField("_attrs"), arities, delegates, companions, inners,
-            ScannerField("_signatureSeeds"), ScannerField("_externalSignatureDecoders"), publicTypes, null])!;
+    var decoder = scannerType.GetMethod("FragmentSignatures", BindingFlags.Instance | BindingFlags.NonPublic)!
+        .Invoke(scanner, [names])!;
     var handle = reader.TypeDefinitions.Single(h => reader.GetString(reader.GetTypeDefinition(h).Name) == typeName);
     var projected = scannerType.GetMethod("ReadClass", BindingFlags.Instance | BindingFlags.NonPublic)!
-        .Invoke(scanner, [handle, reader.GetTypeDefinition(handle), names, decoder, null, null])!;
+        .Invoke(scanner, [handle, reader.GetTypeDefinition(handle), names, decoder, null, null, null])!;
     object Get(object obj, string property) => obj.GetType().GetProperty(property)!.GetValue(obj)!;
     object[] Items(object obj, string property) => ((IEnumerable)Get(obj, property)).Cast<object>().ToArray();
     string Text(object index) => (string)names.GetType().GetMethod("StringValue")!.Invoke(names, [index])!;

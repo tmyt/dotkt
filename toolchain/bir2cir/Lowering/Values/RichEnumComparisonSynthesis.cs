@@ -25,7 +25,14 @@ static class RichEnumComparisonSynthesis
             var selectedBase = references?.CompilerRuntimeConstructor(RuntimeBase) ?? (new TypeNode.Fqn(RuntimeBase), null);
             var owner = declaration.Name.Value;
             var ordinal = EnumValueLowering.RichInstanceField(declaration, declaration.RichEnum.Value.Ordinal.Value);
-            var names = ComparableRepresentationLowering.ReservedMethodNames(declaration.Methods.OrEmpty());
+            // These bridges are named before physical allocation. Reserve both
+            // the current BIR spelling and the user's fixed CLR spelling.
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var method in declaration.Methods.OrEmpty())
+            {
+                if (method.Name.HasValue) names.Add(method.Name.Value);
+                if (method.ExplicitClrName.HasValue) names.Add(method.ExplicitClrName.Value);
+            }
             var suffix = 0;
             string FreshName()
             {

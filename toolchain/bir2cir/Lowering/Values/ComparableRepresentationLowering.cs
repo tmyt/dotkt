@@ -9,16 +9,16 @@ using DotKt.Cir;
 
 // Kotlin Comparable admits both a generic CLR comparison implementation and native CLR enums,
 // which only implement non-generic IComparable. A CLR generic constraint cannot express that union.
-// Keep the source bound in metadata and author an ordinary, verifier-clean dispatch helper.
+// Keep the source bound in metadata and pass the selected argument type to shared stdlib dispatch.
 static class ComparableRepresentationLowering
 {
+    const string RuntimeOwner = "kotlin.comparisons.ComparisonsKt";
+    const string RuntimeMethod = "clrTypedCompareTo";
     static readonly TypeNode Object = new TypeNode.Fqn("kotlin.Any");
     static readonly TypeNode Result = new TypeNode.Fqn("kotlin.Int");
-    static readonly TypeNode.Fqn NativeObject = new("System.Object");
-    static readonly TypeNode.Fqn NativeResult = new("System.Int32");
-    static readonly TypeNode.Fn NativeEnumComparison = new(false, Result, [Object, Object]);
-    static readonly TypeNode.Fn ErasedComparison = new(false, Result, [Object, new TypeNode.Nullable(Object)]);
     static readonly TypeNode Parameter = new TypeNode.Tv("method", 0);
+    // Physical slot lowering mutates each call's signature in place.
+    static TypeNode[] ComparisonSignature => [Object, Parameter];
     sealed record ComparisonRoles(TypeNode.Fqn Comparable, TypeNode.Fqn Enum,
         Func<string> ComparableSlot, Func<string> EnumSlot, Func<TypeNode.Fqn, TypeNode.Fqn, bool> SameDefinition)
     {
@@ -33,51 +33,38 @@ static class ComparableRepresentationLowering
                 () => references.CompilerRuntimeInstanceSlot("kotlin.Comparable", "compareTo", 1, ownerArity: 1).Identity,
                 () => references.CompilerRuntimeInstanceSlot("kotlin.Enum", "compareTo", 1, ownerArity: 1).Identity,
                 references.SameNominalTypeDefinition),
-            (member, arity) => references.CompilerRuntimeInstanceSlot(RichEnumComparisonSynthesis.Face, member, arity));
+            (member, arity) => references.CompilerRuntimeInstanceSlot(RichEnumComparisonSynthesis.Face, member, arity),
+            () => new SourceHelperBinder(roots, references).Select(RuntimeOwner, RuntimeMethod, 1, ComparisonSignature));
 
     static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
-        ReferenceMetadataIndex references, ComparisonRoles roles, Func<string, int, ReferenceMetadataIndex.RuntimeInstanceSlot> selectEnumSlot)
+        ReferenceMetadataIndex references, ComparisonRoles roles, Func<string, int, ReferenceMetadataIndex.RuntimeInstanceSlot> selectEnumSlot,
+        Func<SourceHelperBinder.Selected> selectDispatch)
     {
-        var enriched = roots.Select(root => RichEnumComparisonSynthesis.Apply(root, selectEnumSlot, references)).ToArray();
-        var helperNames = enriched.Where(root => root.FileClass.HasValue)
-            .GroupBy(root => root.FileClass.Value).ToDictionary(group => group.Key, group => {
-                var names = ReservedMethodNames(group.SelectMany(root => root.Methods.OrEmpty()));
-                var suffix = 0;
-                string name;
-                do { name = "$comparableDispatch$" + suffix++; } while (names.Contains(name));
-                return name;
-            });
-        var inserted = new HashSet<string>(StringComparer.Ordinal);
-        return enriched.Select(root =>
+        SourceHelperBinder.Selected dispatch = null;
+        return roots.Select(root =>
         {
+            root = RichEnumComparisonSynthesis.Apply(root, selectEnumSlot, references);
             if (!root.FileClass.HasValue) return root;
-            var owner = root.FileClass.Value;
-            var input = root.Methods.HasValue ? root : root with { Methods = Array.Empty<BirFunctionDeclaration>() };
-            var helperName = helperNames[owner];
-            var identity = "dotkt-comparable-dispatch:" + owner + ":" + helperName;
-            var used = false;
-            BirGraphValue Rewrite(BirGraphValue node)
-            {
-                if (node is BirAttribute or BirOverride) return node;
-                node = node.RewriteChildren(Rewrite);
-                if (node is not BirCallInstance call || ComparisonContract(call, roles) is not TypeNode.Fqn comparable
-                    || call.Args.OrDefault() is not { Length: 1 } args) return node;
-                var argument = comparable.Args[0];
-                if (argument is TypeNode.Projection projection) argument = projection.Of;
-                if (argument is TypeNode.Star) argument = Object;
-                used = true;
-                return new BirCallStatic {
-                    Target = BirStaticTarget.Kotlin(identity, owner: new TypeNode.Fqn(owner)), Method = helperName,
-                    TypeArgs = new[] { argument }, Sig = new[] { Object, Parameter },
-                    Args = new[] { new BirCast { Type = Object, E = call.Recv }, args[0] }, Ret = Result, Sty = Result,
-                };
-            }
-            var rewritten = (BirFileDeclaration)Rewrite(input);
-            if (used && inserted.Add(owner)) rewritten = rewritten with {
-                Methods = rewritten.Methods.Value.Append(Helper(references, helperName, identity, selectEnumSlot("compareEnumTo", 1))).ToArray(),
-            };
+            var rewritten = (BirFileDeclaration)Rewrite(root);
             return referenceBuild ? rewritten : (BirFileDeclaration)EraseBounds(rewritten, roles);
         }).ToArray();
+
+        BirGraphValue Rewrite(BirGraphValue node)
+        {
+            if (node is BirAttribute or BirOverride) return node;
+            node = node.RewriteChildren(Rewrite);
+            if (node is not BirCallInstance call || ComparisonContract(call, roles) is not TypeNode.Fqn comparable
+                || call.Args.OrDefault() is not { Length: 1 } args) return node;
+            var argument = comparable.Args[0];
+            if (argument is TypeNode.Projection projection) argument = projection.Of;
+            if (argument is TypeNode.Star) argument = Object;
+            // Keep the authored declaration so normal call lowering supplies
+            // its physical generic frame, including any additional storage slots.
+            dispatch ??= selectDispatch();
+            return dispatch.Call(ComparisonSignature, [new BirCast { Type = Object, E = call.Recv }, args[0]],
+                Result, [argument])
+                with { Sty = Result };
+        }
     }
 
     static TypeNode.Fqn ComparisonContract(BirCallInstance call, ComparisonRoles roles)
@@ -109,109 +96,25 @@ static class ComparableRepresentationLowering
             .SingleOrDefault();
     }
 
-    static BirFunctionDeclaration Helper(ReferenceMetadataIndex references, string name, string identity,
-        ReferenceMetadataIndex.RuntimeInstanceSlot enumSlot)
-    {
-        var enumFace = enumSlot.Owner;
-        var generic = ClrMemberResolution.CoreOwner(references, "System.IComparable`1", new[] { Parameter });
-        var nativeEnum = ClrMemberResolution.CoreOwner(references, "System.Enum");
-        var receiver = new BirParameter { Name = "receiver", Type = Object };
-        var other = new BirParameter { Name = "other", Type = Parameter };
-        BirLocal Read(BirParameter parameter) => new() { Binding = parameter.Binding };
-        BirCast Convert(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
-        BirIsInstance Is(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
-        BirConditional Choose(IBirExpression condition, IBirExpression yes, IBirExpression no) => new() {
-            Type = Result, Cond = OptionalField<IBirExpression>.Of(condition),
-            Then = OptionalField<IBirExpression>.Of(yes), Else = OptionalField<IBirExpression>.Of(no),
-        };
-        BirNativeInstance Compare(TypeNode owner, TypeNode argument) => new() {
-            Type = owner, Method = "CompareTo", Recv = Convert(owner, Read(receiver)),
-            NativeMethodKey = ClrMemberResolution.AuthoredMethodKey(references, owner, "CompareTo",
-                instance: true, methodArity: 0, new[] { argument }),
-            ArgTypes = new[] { argument }, Args = new IBirExpression[] { Convert(argument, Read(other)) }, Ret = Result,
-        };
-        BirCallStatic CompareNativeEnum() => LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt",
-            "kotlinEnumCompareTo", NativeEnumComparison, NativeResult, [NativeObject, NativeObject],
-            Convert(Object, Read(receiver)), Convert(Object, Read(other)));
-        BirCallStatic CompareErased() => LocalRuntimeStaticCalls.KotlinCall("kotlin.comparisons.ComparisonsKt",
-            "clrErasedCompareTo", ErasedComparison, NativeResult, [NativeObject, NativeObject],
-            Convert(Object, Read(receiver)), Convert(new TypeNode.Nullable(Object), Read(other)));
-        BirCallStatic CompareStrings(IBirExpression left, IBirExpression right)
-        {
-            var text = new TypeNode.Fqn("kotlin.String");
-            var nativeText = new TypeNode.Fqn("System.String");
-            return LocalRuntimeStaticCalls.KotlinCall("kotlin.comparisons.ComparisonsKt", "clrStringCompare",
-                new TypeNode.Fn(false, Result, [text, text]), NativeResult, [nativeText, nativeText], left, right);
-        }
-        BirConditional KotlinComparison(string type, Func<IBirExpression, IBirExpression, BirCallStatic> compare,
-            IBirExpression otherwise)
-        {
-            var operand = new TypeNode.Fqn(type);
-            var comparison = compare(Convert(operand, Read(receiver)), Convert(operand, Convert(Object, Read(other))));
-            return Choose(new BirConditional {
-                    Type = new TypeNode.Fqn("kotlin.Boolean"),
-                    Cond = Is(operand, Read(receiver)),
-                    Then = Is(operand, Convert(Object, Read(other))),
-                    Else = new BirConstant {
-                        Type = new TypeNode.Fqn("kotlin.Boolean"), Value = new BirLiteral.BooleanLiteral(false),
-                    },
-                }, comparison with { Ret = Result, Sty = Result }, otherwise);
-        }
-        var dispatch = Choose(Is(enumFace, Read(receiver)),
-            enumSlot.Call(Convert(enumFace, Read(receiver)), [Object], [Convert(Object, Read(other))], Result),
-            Choose(Is(generic, Read(receiver)), Compare(generic, Parameter),
-            Choose(Is(nativeEnum, Read(receiver)), CompareNativeEnum(), CompareErased())));
-        // Both native comparison slots disagree with Kotlin for floating-point and
-        // string pairs. Keep authored implementations and invalid arguments on the
-        // existing dispatch paths by testing both operands.
-        return new BirFunctionDeclaration {
-            Name = name, DeclarationId = identity, Static = true, Vis = "public", Generated = true,
-            Virtual = false, Override = false, Abstract = false,
-            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ret = Result,
-            Attrs = new[] { new BirAttribute {
-                Attr = new TypeNode.Fqn("System.Runtime.CompilerServices.CompilerGeneratedAttribute"),
-                Args = Array.Empty<IBirAttributeValue>(),
-            } },
-            Params = new[] { receiver, other },
-            Body = new IBirStatement[] { new BirReturn {
-                Value = KotlinComparison("kotlin.Double", (a, b) => FaithfulHints.FloatCall("clrDoubleCompare", a, b),
-                    KotlinComparison("kotlin.Float", (a, b) => FaithfulHints.FloatCall("clrFloatCompare", a, b),
-                    KotlinComparison("kotlin.String", CompareStrings, dispatch))),
-            } },
-        };
-    }
-
     static BirGraphValue EraseBounds(BirGraphValue node, ComparisonRoles roles) => SourceConstraintErasure.Apply(node, constraints => {
         var retained = constraints.Where(bound => !roles.IsComparable(bound)).ToArray();
         return (retained, retained.Length != constraints.Length);
     }, includeEmptyBounds: false);
 
-    // Helpers are named before physical allocation. Reserve both the current BIR spelling
-    // and the user's fixed CLR spelling; only our synthesized implementation may move.
-    internal static HashSet<string> ReservedMethodNames(IEnumerable<BirFunctionDeclaration> methods)
-    {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var method in methods)
-        {
-            if (method.Name.HasValue) names.Add(method.Name.Value);
-            if (method.ExplicitClrName.HasValue) names.Add(method.ExplicitClrName.Value);
-        }
-        return names;
-    }
-
     // Authored sparse self-test inputs cross the same typed consumer boundary.
     static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot(string member = "compareEnumTo", int arity = 1) =>
         new(new TypeNode.Fqn(RichEnumComparisonSynthesis.Face), "fixture-enum-" + member, member, false);
-    // The dispatch helper's native comparison is selected from the core library.
     static readonly Lazy<ReferenceMetadataIndex> FixtureReferences =
         new(() => ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
     static readonly ComparisonRoles FixtureRoles = new(new("kotlin.Comparable"), new("kotlin.Enum"),
         () => "fixture-comparable-compare", () => "fixture-enum-compare",
         (left, right) => FixtureReferences.Value.SameNominalTypeDefinition(left, right));
+    static readonly SourceHelperBinder.Selected FixtureDispatch = new(new TypeNode.Fqn(RuntimeOwner) { KotlinAssembly = "FixtureStdlib" },
+        RuntimeMethod, "fixture-typed-comparison", Result);
     internal static BirFileDeclaration[] ApplySelfTest(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild) =>
-        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureRoles, FixtureComparisonSlot);
+        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureRoles, FixtureComparisonSlot, () => FixtureDispatch);
 
-    internal static JsonObject[] ApplyFixtures(IEnumerable<JsonNode> roots, bool referenceBuild)
+    static BirFileDeclaration[] ApplyFixtures(IEnumerable<JsonNode> roots, bool referenceBuild)
     {
         var inputs = roots.Select(root => BirGraphJson.ReadFile(Encoding.UTF8.GetBytes(root.ToJsonString(BirJson.Writer)))).ToArray();
         var before = inputs.Select(input => input.ToDom()).ToArray();
@@ -219,7 +122,7 @@ static class ComparableRepresentationLowering
         for (var index = 0; index < inputs.Length; index++)
             if (!JsonNode.DeepEquals(before[index], inputs[index].ToDom()))
                 throw new InvalidOperationException("Comparison rewrote its caller-owned typed input graph");
-        return outputs.Select(root => root.ToDom()).ToArray();
+        return outputs;
     }
 
     internal static void SelfTest()
@@ -264,22 +167,6 @@ static class ComparableRepresentationLowering
                 || !JsonNode.DeepEquals(before, declaration.ToDom()))
                 throw new InvalidOperationException("Source bound carrier/ownership changed for " + declaration.GetType().Name);
         }
-        var typedHelper = Helper(FixtureReferences.Value,
-            "typedComparison", "typed-comparison", FixtureComparisonSlot());
-        var selectedHelpers = new List<BirCallStatic>();
-        BirCallInstance enumCall = null;
-        typedHelper.Visit(node => {
-            if (node is BirCallStatic call) selectedHelpers.Add(call);
-            if (node is BirCallInstance callInstance) enumCall = callInstance;
-        });
-        if (typedHelper.DeclarationId.Value != "typed-comparison"
-            || typedHelper.TypeParams.Value.Single().Name.Value != "T"
-            || enumCall?.DeclarationId.OrDefault() != FixtureComparisonSlot().Identity
-            || selectedHelpers.Count != 5
-            || selectedHelpers.Any(call => call.TypeArgs.IsPresent || call.Args.Value.Length != 2
-                || call.RuntimeStaticSlot is not { RequireLocal: false, ReferenceSignature.Params.Length: 2,
-                    Return: TypeNode.Fqn { Name: "System.Int32" } }))
-            throw new InvalidOperationException("Typed comparison construction lost its exact helper declarations or frames");
         var first = JsonNode.Parse("""
         {"fileClass":"Comparisons","methods":[{"name":"first","static":true,
          "typeParams":[{"name":"T","constraints":[{"t":"fqn","name":"kotlin.Comparable",
@@ -293,57 +180,42 @@ static class ComparableRepresentationLowering
           "args":[{"k":"callStatic","target":{"kind":"kotlin","owner":null,"declarationId":"ReadRight"},"method":"ReadRight"}]}}]}]}
         """).AsObject();
         var second = first.DeepClone().AsObject();
+        var textArgument = new TypeNode.Fqn("kotlin.String");
+        second["fileClass"] = "OtherComparisons";
         second["methods"][0]["name"] = "second";
+        second["methods"][0]["body"][0]["value"]["target"]["ownerType"]["args"][0] =
+            TypeJson.Write(new TypeNode.Projection("in", textArgument));
         var sourceBounds = first["methods"][0]["typeParams"][0]["constraints"].DeepClone();
         var otherBounds = first["methods"][0]["typeParams"][1]["constraints"].DeepClone();
-        first["methods"].AsArray().Add(new JsonObject { ["name"] = "$comparableDispatch$0", ["generated"] = false,
+        first["methods"].AsArray().Add(new JsonObject { ["name"] = "authored", ["explicitClrName"] = "$comparableDispatch$0",
             ["params"] = new JsonArray(), ["ret"] = TypeJson.Fqn("kotlin.Unit"), ["body"] = new JsonArray() });
         var rewrittenFixtures = ApplyFixtures(new JsonNode[] { first, second }, referenceBuild: false);
-        first = rewrittenFixtures[0]; second = rewrittenFixtures[1];
-        var helpers = new[] { first, second }.SelectMany(root => root["methods"].AsArray().OfType<JsonObject>())
-            .Where(method => method["generated"]?.GetValue<bool>() == true
-                && Text(method["name"]).StartsWith("$comparableDispatch$", StringComparison.Ordinal)).ToArray();
-        if (helpers.Length != 1 || Text(helpers[0]["name"]) != "$comparableDispatch$1")
-            throw new InvalidOperationException("Comparable dispatch duplicated a shared facade helper");
-        foreach (var root in new[] { first, second })
+        if (rewrittenFixtures[0].Methods.Value is not [_, { ExplicitClrName.Value: "$comparableDispatch$0" }]
+            || rewrittenFixtures[1].Methods.Value.Length != 1)
+            throw new InvalidOperationException("Comparable dispatch changed authored declarations or generated a local helper");
+        TypeNode[] previousSignature = null;
+        foreach (var (root, expectedArgument) in rewrittenFixtures.Zip(new TypeNode[] { Parameter, textArgument }))
         {
-            var method = root["methods"][0];
-            var call = method["body"][0]["value"];
+            var declaration = root.Methods.Value[0];
+            if (declaration.Body.Value.Single() is not BirReturn { Value.Value: BirCallStatic call }
+                || call.TypeArgs.OrEmpty().Single() != expectedArgument
+                || call.DeclarationId.OrDefault() != FixtureDispatch.Identity || call.Owner.OrDefault() != FixtureDispatch.Owner
+                || call.Method.OrDefault() != FixtureDispatch.Method || call.Ret.OrDefault() != Result
+                || !call.Sig.OrEmpty().SequenceEqual(ComparisonSignature)
+                || call.Args.Value is not [BirCast { E.Value: BirCallStatic { Method.Value: "ReadLeft" } },
+                    BirCallStatic { Method.Value: "ReadRight" }])
+                throw new InvalidOperationException("Comparable dispatch lost its runtime contract, selected argument, or evaluation order");
+
+            if (ReferenceEquals(previousSignature, call.Sig.Value))
+                throw new InvalidOperationException("Comparable calls share a mutable signature");
+            previousSignature = call.Sig.Value;
+            var method = declaration.ToDom();
             var bounds = JsonNode.Parse(Text(method[NullableGenericErasure.MethodTypeParameterBoundsPre]));
-            if (Text(call["k"]) != "callStatic"
-                || Text(call["args"][0]["e"]["method"]) != "ReadLeft"
-                || Text(call["args"][1]["method"]) != "ReadRight"
-                || method["typeParams"][0]["constraints"].AsArray().Count != 0
+            if (method["typeParams"][0]["constraints"].AsArray().Count != 0
                 || !JsonNode.DeepEquals(bounds["bounds"]["0"], sourceBounds)
                 || !JsonNode.DeepEquals(bounds["bounds"]["1"], otherBounds))
-                throw new InvalidOperationException("Comparable dispatch lost evaluation or source bound metadata");
+                throw new InvalidOperationException("Comparable dispatch lost source bound metadata");
         }
-        var dispatch = helpers[0]["body"][0]["value"];
-        var receiverBinding = helpers[0]["params"][0]["binding"]!.GetValue<int>();
-        var otherBinding = helpers[0]["params"][1]["binding"]!.GetValue<int>();
-        if (receiverBinding == otherBinding) throw new InvalidOperationException("Comparable dispatch shares its two formals");
-        foreach (var (primitive, comparison) in new[] {
-            ("kotlin.Double", "clrDoubleCompare"), ("kotlin.Float", "clrFloatCompare"), ("kotlin.String", "clrStringCompare") })
-        {
-            if (TypeJson.OwnerName(dispatch["cond"]["cond"]["type"]) != primitive
-                || dispatch["cond"]["cond"]["e"]["binding"]?.GetValue<int>() != receiverBinding
-                || TypeJson.OwnerName(dispatch["cond"]["then"]["type"]) != primitive
-                || dispatch["cond"]["then"]["e"]["e"]["binding"]?.GetValue<int>() != otherBinding
-                || Text(dispatch["then"]["method"]) != comparison
-                || TypeJson.OwnerName(dispatch["then"]["ret"]) != "kotlin.Int"
-                || dispatch["then"]["args"].AsArray().Count != 2)
-                throw new InvalidOperationException("Comparable dispatch lost Kotlin ordering for " + primitive);
-            dispatch = dispatch["else"];
-        }
-        var branch = dispatch["else"];
-        if (TypeJson.Read(branch["then"]["type"]) != ClrMemberResolution.CoreOwner(FixtureReferences.Value, "System.IComparable`1", [Parameter])
-            || !JsonNode.DeepEquals(branch["cond"]["type"], branch["then"]["type"])
-            || Text(branch["then"]["nativeMethodKey"]) == null
-            || TypeJson.Read(branch["else"]["cond"]["type"]) != ClrMemberResolution.CoreOwner(FixtureReferences.Value, "System.Enum")
-            || Text(branch["else"]["then"]["method"]) != "kotlinEnumCompareTo"
-            || TypeJson.OwnerName(branch["else"]["else"]["target"]["owner"]) != "kotlin.comparisons.ComparisonsKt"
-            || Text(branch["else"]["else"]["method"]) != "clrErasedCompareTo")
-            throw new InvalidOperationException("Comparable dispatch lost generic-first/erased dispatch order");
         var inherited = new BirCallInstance {
             Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("kotlin.Enum", new[] { new TypeNode.Tv("method", 1) }), FixtureRoles.EnumSlot(), overrides: new[] { new BirOverride {
                 Owner = new TypeNode.Fqn("kotlin.Comparable", new[] { new TypeNode.Tv("type", 0) }),
@@ -399,7 +271,7 @@ static class ComparableRepresentationLowering
                 || target.LocalOverrideTarget != (slot.Reference == null ? slot.Identity : null))
                 throw new InvalidOperationException("Rich enum MethodImpl lost its selected declaration");
         }
-        enumRoot = ApplyFixtures(new JsonNode[] { enumRoot }, referenceBuild: false)[0];
+        enumRoot = ApplyFixtures(new JsonNode[] { enumRoot }, referenceBuild: false)[0].ToDom();
         var enumBridge = enumRoot["types"][0]["methods"][0];
         if (BirTypeLowering.PhysicalHead("kotlin.Enum", "System.Object", new[] { Parameter })
                 is not TypeNode.Fqn { Name: "System.Object", Args: null }
@@ -419,7 +291,7 @@ static class ComparableRepresentationLowering
             || !KotlinPropertyAccessors.IsPhysicalSlotBridge(enumBridge.AsObject())
             || Text(enumBridge["clrInterfaceImpls"][0]["member"]) != "compareEnumTo")
             throw new InvalidOperationException("Enum comparison lost the shared value view or the producer's ordinal map");
-        Console.WriteLine("[comparable representation] self-test OK (shared facade, evaluation, source bounds, generic-first dispatch, inherited owner frame)");
+        Console.WriteLine("[comparable representation] self-test OK (shared runtime contract, evaluation, source bounds, inherited owner frame)");
     }
 
     static string Text(JsonNode node) => (node as JsonValue)?.TryGetValue<string>(out var value) == true ? value : null;
