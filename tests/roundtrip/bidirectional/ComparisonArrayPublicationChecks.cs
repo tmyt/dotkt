@@ -3,6 +3,8 @@ using System;
 static class ComparisonArrayPublicationChecks
 {
     sealed class InheritsKotlin : KotlinArrayComparison { }
+    sealed class InheritsExact : KotlinArrayComparison, IComparable<object> { }
+    sealed class InheritsReflected : KotlinArraySlot, IComparable<Array> { }
 
     internal static void Run()
     {
@@ -16,7 +18,8 @@ static class ComparisonArrayPublicationChecks
             if (!ComparisonArrayPublicationKt.checkNativeArrayComparison(receiver))
                 throw new InvalidOperationException($"Comparison lost the repaired array or selected slot: {receiver.GetType()}");
 
-        if (ComparisonArrayPublicationKt.compareKotlinOnlyArray(new InheritsKotlin()) != 42)
-            throw new InvalidOperationException("The C# subclass did not retain its inherited Kotlin comparison");
+        foreach (var receiver in new object[] { new InheritsKotlin(), new InheritsExact(), new InheritsReflected() })
+            if (ComparisonArrayPublicationKt.compareKotlinOnlyArray(receiver) != 42)
+                throw new InvalidOperationException($"Lost inherited Kotlin comparison: {receiver.GetType()}");
     }
 }
