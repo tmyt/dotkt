@@ -203,10 +203,12 @@ static class TargetRuntimeCapabilitiesTests
         var decoy = Create("OrderedDictionaryDecoy", "decoy", validAdd: true);
         var selected = Create(CollectionsScope, "selected", validAdd: true);
         var wrong = Create(CollectionsScope, "wrong", validAdd: false);
+        var restrictedValue = Create(CollectionsScope, "struct-value", validAdd: true, structValue: true);
 
         Query(null, false);
         Query(selected, true);
         Query(wrong, false);
+        Query(restrictedValue, false);
         Query(selected, true);
 
         void Query(string framework, bool expected)
@@ -216,12 +218,18 @@ static class TargetRuntimeCapabilitiesTests
                 "ordered dictionary availability did not use the scoped constructor and Add declarations");
         }
 
-        string Create(string assemblyName, string filename, bool validAdd)
+        string Create(string assemblyName, string filename, bool validAdd, bool structValue = false)
         {
             var assembly = FixtureAssembly(assemblyName);
             var module = assembly.DefineDynamicModule(assemblyName + ".dll");
             var type = module.DefineType(OrderedDictionaryName, TypeAttributes.Public);
             var slots = type.DefineGenericParameters("TKey", "TValue");
+            if (structValue)
+            {
+                slots[1].SetGenericParameterAttributes(GenericParameterAttributes.NotNullableValueTypeConstraint
+                    | GenericParameterAttributes.DefaultConstructorConstraint);
+                slots[1].SetBaseTypeConstraint(typeof(ValueType));
+            }
             var ctor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard,
                 [typeof(int), typeof(IEqualityComparer<>).MakeGenericType(slots[0])]);
             var il = ctor.GetILGenerator();

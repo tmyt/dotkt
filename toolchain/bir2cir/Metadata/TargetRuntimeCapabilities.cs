@@ -31,17 +31,26 @@ sealed partial class TargetRuntimeCapabilities(ReferenceMetadataIndex references
         var empty = references.CoreType("System.Void");
         if (dictionary is not { IsPublic: true, IsClass: true, IsAbstract: false, IsGenericTypeDefinition: true }
             || comparer is not { IsPublic: true, IsInterface: true, IsGenericTypeDefinition: true }
-            || dictionary.GetGenericArguments() is not [var key, var value] || comparer.GetGenericArguments().Length != 1
+            || dictionary.GetGenericArguments() is not [var key, var value]
+            || comparer.GetGenericArguments() is not [var compared]
+            || !AcceptsAnyStorage(key) || !AcceptsAnyStorage(value) || !AcceptsAnyStorage(compared)
             || integer == null || empty == null)
             return false;
         var keyComparer = comparer.MakeGenericType(key);
         return dictionary.GetConstructors(DeclaredInstance).Count(ctor =>
                 HasSignature(ctor, CallingConventions.Standard | CallingConventions.HasThis, [integer, keyComparer])
-                && SignatureValueTypes.IsVoid(references.LinkMethodSignature(ctor, required: true).Return)) == 1
+                && references.LinkMethodSignature(ctor, required: true).Return is TypeNode.Fqn returnType
+                && SignatureValueTypes.IsVoid(returnType)) == 1
             && dictionary.GetMethods(DeclaredInstance).Count(method => method.Name == "Add"
                 && HasSignature(method, CallingConventions.Standard | CallingConventions.HasThis, [key, value])
                 && HasReturn(method, empty)) == 1;
     }
+
+    // Kotlin's non-null key and unrestricted value can both use reference
+    // or value storage. Nullability annotations do not restrict CLR binding.
+    static bool AcceptsAnyStorage(Type slot)
+        => (slot.GenericParameterAttributes & GenericParameterAttributes.SpecialConstraintMask) == GenericParameterAttributes.None
+            && slot.GetGenericParameterConstraints().Length == 0;
 
     internal AccessorEncoding UnsafeAccessor(AccessorKind kind, bool named)
     {
