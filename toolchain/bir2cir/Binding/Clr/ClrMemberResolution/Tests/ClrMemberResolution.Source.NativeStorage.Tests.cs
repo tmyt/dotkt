@@ -265,6 +265,18 @@ static partial class ClrMemberResolution
             using var eventPe = new PEReader(File.OpenRead(eventAssembly.Location));
             using var eventRefs = ReferenceMetadataIndex.Build(
                 [typeof(object).Assembly.Location, Assembly.Load("System.Runtime").Location, eventAssembly.Location]);
+            var superRoot = eventRefs.ScopedTypeNode(typeof(NativeStorageSuperRoot<>), [text]);
+            var superStart = eventRefs.ScopedTypeNode(typeof(NativeStorageSuperHiding<,>), [integer, text]);
+            var superBody = eventRefs.ScopedTypeNode(typeof(NativeStorageSuperOverride<>), [text]);
+            var superRead = new BirPropertyGet { Type = superRoot, Name = "Value", Super = true, Recv = new BirThis() };
+            var superWrite = new BirPropertySet { Type = superRoot, Name = "Value", Super = true, Recv = new BirThis(),
+                Value = new BirLocal { Binding = new BirLocalBinding(), Sty = text } };
+            SelectProjectedStorage(eventRefs, superRead, superStart);
+            var rootSetter = eventRefs.ResolveSelectedType(superRoot).GetProperty("Value").GetSetMethod();
+            LinkSelectedNativeProperty(eventRefs, superWrite, superRoot, rootSetter, superStart);
+            Need(ExactDeclaringOwner(superRead.SelectedStorage.Value) == superBody && superRead.Dispatch.Value == "call"
+                && ExactDeclaringOwner(superWrite.MemberRef.Value) == superBody && superWrite.Dispatch.Value == "call",
+                "qualified get/set used a same-name NewSlot or lost the selected override's constructed frame");
             var ambiguousOwner = Type(nameof(INativeStorageAmbiguousEvents)) with { Assembly = eventScope };
             var selectedInterface = Type(nameof(INativeStorageEventRight)) with { Assembly = eventScope };
             var selectedEvent = typeof(INativeStorageEventRight).GetEvent("Changed").GetAddMethod();
@@ -394,6 +406,9 @@ static partial class ClrMemberResolution
 }
 
 class NativeStoragePropertyBase { public virtual object Slot { get; set; } }
+class NativeStorageSuperRoot<T> { public virtual T Value { get; set; } }
+class NativeStorageSuperOverride<T> : NativeStorageSuperRoot<T> { public override T Value { get; set; } }
+class NativeStorageSuperHiding<TUnused, T> : NativeStorageSuperOverride<T> { public new virtual T Value { get; set; } }
 class NativeStorageNearestField : NativeStoragePropertyBase { public new object Slot = null; }
 class NativeStorageFieldBase { public object Slot = null; }
 class NativeStorageNearestProperty : NativeStorageFieldBase { public new object Slot { get; set; } }

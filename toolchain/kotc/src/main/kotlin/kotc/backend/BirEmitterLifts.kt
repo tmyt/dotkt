@@ -1036,7 +1036,6 @@ private fun BirEmitter.functionReferenceInvocation(
 		if (regs.size != resolvedFuncType.params.size)
 			return unsupported(node, "this bound member function reference",
 				"its use-site function arity does not match the resolved declaration")
-		val owner = ownerSpec(ownerClass, boundRecv.type)
 		// A companion value is compiler representation vocabulary rather than an ordinary capturable CLR value. Use a
 		// compiler-owned static adapter whose body retains the semantic companion receiver; bir2cir resolves that receiver
 		// and the member association together. The adapter, unlike the authored member, may safely follow an open delegate
@@ -1107,17 +1106,17 @@ private fun BirEmitter.functionReferenceInvocation(
 		val receiverStorage = closureCaptureStorage("__recv", selfT)
 		val recv = receiverStorage.readClosureCapture(TypeNode.Fqn(cname, typeArgs), sty = selfT)
 		val declaration = physicalIdentityDeclaration
-		val declarationOwner = declaration.parent as? IrClass
-		val externalDeclaration = declarationOwner?.let { isExternalNetType(it) } == true
-		val signature = overloadSignature(if (externalDeclaration) declaration else fn)
-		val callOwner = if (externalDeclaration) selectedMemberOwner(declarationOwner!!, boundRecv.type, selectedApplication) else owner
+		val declarationOwner = declaration.parent as IrClass
+		val externalDeclaration = isExternalNetType(declarationOwner)
+		val signature = overloadSignature(declaration)
+		val ownerApplication = selectedMemberOwnerType(declarationOwner, boundRecv.type, selectedApplication)
+		val callOwner = if (externalDeclaration) birType(ownerApplication) else ownerSpec(declarationOwner, ownerApplication)
 		val resultType = resolvedFuncType.ret
-		val overrideTarget = if (externalDeclaration) declaration else fn
 		val overrideFacts = if (projectedMethodKey != null) null
-			else inMemberDeclarationFrame(overrideTarget) { overrideDeclarations(overrideTarget) }
+			else inMemberDeclarationFrame(declaration) { overrideDeclarations(declaration) }
 		fun adapterCall() = if (flagsOperation != null)
 			BirFlagsOperation(flagsOperation, callOwner, recv, arguments, regs.map { birType(it.type) }, resultType, sty = resultType)
-		else if (!isExternalNetType(ownerClass) || memberDeclarationIdentity != null)
+		else if (!externalDeclaration || memberDeclarationIdentity != null)
 			BirCallInstance(instanceTarget(callOwner, memberDeclarationIdentity, projectedMethodKey, overrideFacts,
 				externalMember, true.takeIf { isAnySlotMethod(fn) }),
 				virtual = virtual, recv = recv, method = fn.name.asString(),
@@ -1127,10 +1126,7 @@ private fun BirEmitter.functionReferenceInvocation(
 			// A projected CLR member without a DotKt declaration identity still needs the adapter. Emit the same neutral
 			// external-call facts as an ordinary invocation; bir2cir resolves their physical member representation.
 			val argTypes = regs.map { birType(it.type) }
-			val physicalOwner = importedTypeHead(ownerClass)?.copy(args = (selfT as? TypeNode.Fqn)?.args)
-				?: error("validated external bound reference lost its physical owner")
-			val selectedOwner = if (externalDeclaration) callOwner else physicalOwner
-			BirCallInstance(instanceTarget(selectedOwner, null, projectedMethodKey, overrideFacts,
+			BirCallInstance(instanceTarget(callOwner, null, projectedMethodKey, overrideFacts,
 				externalMember, true.takeIf { isAnySlotMethod(fn) }),
 				virtual = virtual, recv = recv, method = fn.name.asString(),
 				sig = signature, typeArgs = referenceTypeArgs.takeIf { it.isNotEmpty() }, argTypes = argTypes,
@@ -1140,7 +1136,7 @@ private fun BirEmitter.functionReferenceInvocation(
 			?: selectedFunctionApplication(fn, declaration, boundRecv.type)?.let {
 				BirFunctionInvoke(it, recv, arguments, sty = resultType)
 			} ?: primitiveOperation?.invoke(recv, arguments)?.copy(sty = resultType)
-			?: memberVisibilityStamped(if (externalDeclaration) declaration else fn, adapterCall())
+			?: memberVisibilityStamped(declaration, adapterCall())
 		val body = if (resolvedFuncType.ret == TypeNode.Fqn("kotlin.Unit")) BirExpressionStatement(call) else BirReturn(call)
 		val synthClass = BirClosureDefinition(cname, listOf(receiverStorage), invokeParams,
 			resolvedFuncType.ret, listOf(body), typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() },
@@ -1720,11 +1716,6 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 					?: error("field property reference '$name' has no receiver type")
 			fieldDeclarationOwner(getterFn, receiverType)
 		}
-		bound && importedCompanion != null -> importedCompanion
-		bound && semanticCompanionType != null -> semanticCompanionType
-		bound && companionCaptureClass != null -> ownerSpec(companionCaptureClass, boundRecv!!.type)
-		bound && declClass != null -> ownerSpec(declClass, boundRecv!!.type)
-		unbound && declClass != null -> recordedOwner?.let(::birType) ?: recvTypeNode ?: OBJ
 		else -> OBJ
 	}
 	// A top-level EXTENSION property: its getter/setter is a static `<name>` accessor (a `prop:get`/`prop:set` marker
@@ -1764,7 +1755,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		return staticCall(sigFn, owner = BirField.Null, method = name, prop = kind, sig = overloadSignature(sigFn),
 			typeArgs = refTa, ret = retT.takeIf { hasRefTa }, args = args, collectionReceiverView = collectionView)
 	}
-	fun accessorCall(isSetter: Boolean, receiver: BirLocalSlot?, extraArg: BirExpression?): BirCallInstance {
+	fun accessorCall(isSetter: Boolean, receiver: BirLocalSlot?, extraArg: BirExpression?): BirExpression {
 		val fn = if (isSetter) setterFn!! else getterFn
 		val virtual = fn.isVirtualInstanceMember()
 		val args = listOfNotNull(extraArg)
@@ -1772,22 +1763,28 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 		// A lifted access must retain the same selected declaration and instantiated override edges as a direct
 		// access. The fake override's dispatch owner alone does not identify the declaration's storage or slot.
 		val declaration = callableDeclaration(fn)
+		val selectedClass = declaration.parent as IrClass
+		// A recorded lookup-only application takes precedence for binding; the lift still captures
+		// or accepts the receiver type authored at the reference site.
+		val receiverType = recordedOwner ?: boundRecv?.type
+			?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
+			?: error("Selected property reference has no receiver type")
+		if (!isSetter) enumPropertyRead(declaration, receiverType) { recvExprIn(receiver) }?.let { return it }
 		val declarationIdentity = declarationIdForPhysicalAllocation(declaration)
 		val key = nativeDeclarationKey(declaration, "methodKey")
-		val selectedOwner = if (key != null) {
-			// A lookup-only frontend relation is not a declared supertype.
-			// Its selected application is retained separately from the callable's receiver type.
-			val receiverType = recordedOwner ?: boundRecv?.type
-				?: ((node.type as? IrSimpleType)?.arguments?.firstOrNull() as? IrTypeProjection)?.type
-				?: error("Selected external property reference has no receiver type")
-			externalMemberDeclarationOwner(declaration, receiverType)
-		} else memberOwner
-		val externalCompanion = true.takeIf { companionCaptureClass?.let { clrExternalOwner(it) != null } == true }
+		val ownCompanion = bound && selectedClass === companionCaptureClass
+		val selectedOwner = when {
+			key != null -> externalMemberDeclarationOwner(declaration, receiverType)
+			ownCompanion && importedCompanion != null -> importedCompanion
+			ownCompanion && semanticCompanionType != null -> semanticCompanionType
+			else -> ownerSpec(selectedClass, selectedMemberOwnerType(selectedClass, receiverType))
+		}
+		val externalCompanion = true.takeIf { ownCompanion && importedCompanion != null }
 		return BirCallInstance(instanceTarget(selectedOwner, declarationIdentity, key,
-			if (key != null) null else inMemberDeclarationFrame(fn) { overrideDeclarations(fn) },
+			if (key != null) null else inMemberDeclarationFrame(declaration) { overrideDeclarations(declaration) },
 			clrExternalMember(declaration), null),
 			virtual = virtual, recv = recvExprIn(receiver),
-			method = name, prop = kind, sig = overloadSignature(if (key != null) declaration else fn),
+			method = name, prop = kind, sig = overloadSignature(declaration),
 			args = args, companionCall = externalCompanion)
 	}
 	// A field-backed member property (`@ClrField`) reads/writes its backing field directly — the SAME

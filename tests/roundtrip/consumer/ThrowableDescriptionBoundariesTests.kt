@@ -25,8 +25,12 @@ class ThrowableDescriptionBoundariesTests {
         val caught = try { throw source } catch (failure: Throwable) { failure }
         val caughtDescription = sourceThrowableDescription(caught)
         val causeMessage = causeOnlyMessage(source)
-        val nullMessage = NativeMessageDescription(null) as Throwable
-        val emptyMessage = NativeMessageDescription("") as Throwable
+        val nativeNullMessage = NativeMessageDescription(null)
+        val nativeEmptyMessage = NativeMessageDescription("")
+        check(nativeNullMessage.message == null)
+        check(nativeEmptyMessage.message == "" && nativeEmptyMessage.Message == "")
+        val nullMessage = nativeNullMessage as Throwable
+        val emptyMessage = nativeEmptyMessage as Throwable
         val actual = listOf(typed, opaque, generic, caughtDescription, causeMessage,
             sourceThrowableDescription(nullMessage), sourceThrowableDescription(emptyMessage))
         check(actual == listOf(expected, expected, expected, expected, expected,
