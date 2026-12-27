@@ -7,11 +7,13 @@ static partial class UnsafeAccessorLowering
     static void RequireSourceAccess(bool value, string message)
     { if (!value) throw new InvalidOperationException("Typed lexical access: " + message); }
     // Generated accessors bind [UnsafeAccessor] in the configured System.Runtime contract.
-    static readonly Lazy<ReferenceMetadataIndex> SourceTestReferences = new(() =>
+    static readonly Lazy<ReferenceMetadataIndex> SourceTestReferences = new(() => BuildSourceTestReferences());
+    static ReferenceMetadataIndex BuildSourceTestReferences(BirTargetRuntime runtime = null)
     {
         var core = typeof(object).Assembly.Location;
-        return ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")]);
-    });
+        return ReferenceMetadataIndex.Build([core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")],
+            targetRuntime: runtime);
+    }
 
     static BirExpressionStatement SourceTestStatement(IBirExpression expression)
         => new() { Expr = OptionalField<IBirExpression>.Of(expression) };
@@ -75,8 +77,11 @@ static partial class UnsafeAccessorLowering
         var targetType = new BirClassDefinition { Name = "Target", TypeParams = new[] { new BirTypeParameter {
             Name = "T", Constraints = new TypeNode[] { new TypeNode.Fqn("System.IDisposable") } } }, Methods = new[] { target } };
         var root = new BirFileDeclaration { FileClass = "Caller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { targetType } };
+        SourceMethodRelaySelfTest((BirFileDeclaration)root.DeepClone());
+        SourceMethodRelayFactsSelfTest();
         var transitions = new SourceAccessTestTransitions();
-        ApplyAll(new[] { root }, SourceTestReferences.Value, transitions);
+        using var references = BuildSourceTestReferences(BirTargetRuntime.FromFrameworkMoniker(".NETCoreApp,Version=v9.0"));
+        ApplyAll(new[] { root }, references, transitions);
         var rewritten = (BirCallStatic)SourceTestExpression(caller, 0);
         var repeated = (BirCallStatic)SourceTestExpression(caller, 1);
         var holder = (BirClassDefinition)transitions.Types.Single();
@@ -99,9 +104,155 @@ static partial class UnsafeAccessorLowering
             && !first.MemberVisibility.IsPresent && !first.MemberMethodTypeParams.IsPresent, "continuing call result or consumed facts changed");
         SourceFieldAndConstructorSelfTest(genericCaller: false);
         SourceFieldAndConstructorSelfTest(genericCaller: true);
+        SourceGenericStorageRelaySelfTest();
         SourceConstructorScopeSelfTest();
         SelectedForwarderTargetSourceSelfTest();
         Console.WriteLine("[typed UnsafeAccessor] self-test OK (owning operands, exact frames, immediate births, cache and storage)");
+    }
+
+    static void SourceMethodRelaySelfTest(BirFileDeclaration root)
+    {
+        var host = root.Types.Value.Single();
+        var target = host.Methods.Value.Single();
+        var caller = root.Methods.Value.Single();
+        var first = (BirCallInstance)SourceTestExpression(caller, 0);
+        var second = (BirCallInstance)SourceTestExpression(caller, 1);
+        first.Virtual = second.Virtual = true;
+        var closedType = first.Sty.Value;
+        var owner = first.OwnerType.Value;
+        var receiverType = new TypeNode.Tv("method", 0);
+        var receiverParameter = SourceParameter("constrained", receiverType);
+        caller.TypeParams = new[] { new BirTypeParameter { Name = "B", Constraints = new[] { owner } } };
+        caller.Params = caller.Params.Value.Append(receiverParameter).ToArray();
+        var constrainedReceiver = SourceLocal(receiverParameter);
+        var constrained = new BirConstrainedCall {
+            Target = BirConstrainedTarget.Kotlin(owner, first.DeclarationId), Method = first.Method,
+            Virtual = true, RecvType = receiverType, Recv = constrainedReceiver,
+            Args = new IBirExpression[] { SourceLocal(caller.Params.Value[1]) }, Sig = first.Sig,
+            TypeArgs = first.TypeArgs, Ret = closedType, Sty = closedType,
+        };
+        var nonvirtual = second with { Virtual = false, Recv = SourceLocal(caller.Params.Value[2]),
+            Args = new IBirExpression[] { SourceLocal(caller.Params.Value[3]) } };
+        var boundReceiver = SourceLocal(caller.Params.Value[0]);
+        var function = new TypeNode.Fn(false, closedType, new[] { closedType });
+        var bound = new BirNewBoundDelegate { OwnerType = first.OwnerType, Recv = boundReceiver,
+            Method = first.Method, DeclarationId = first.DeclarationId, Sig = first.Sig, TypeArgs = first.TypeArgs,
+            FuncType = function, Virtual = true };
+        caller.Body = caller.Body.Value.Concat(new[] {
+            SourceTestStatement(bound), SourceTestStatement(constrained), SourceTestStatement(nonvirtual),
+        }).ToArray();
+
+        var transitions = new SourceAccessTestTransitions();
+        ApplyAll([root], SourceTestReferences.Value, transitions);
+        RequireSourceAccess(transitions.Methods.Count == 2, "one private target requires distinct virtual and nonvirtual relays");
+        var relay = transitions.Methods[0];
+        var nonvirtualRelay = transitions.Methods[1];
+        var forwarded = (BirCallInstance)((BirReturn)relay.Body.Value.Single()).Value.Value;
+        var nonvirtualForwarded = (BirCallInstance)((BirReturn)nonvirtualRelay.Body.Value.Single()).Value.Value;
+        var rewritten = (BirCallInstance)SourceTestExpression(caller, 0);
+        var repeated = (BirCallInstance)SourceTestExpression(caller, 1);
+        var rebound = (BirNewBoundDelegate)SourceTestExpression(caller, 2);
+        var constrainedCall = (BirConstrainedCall)SourceTestExpression(caller, 3);
+        var nonvirtualCall = (BirCallInstance)SourceTestExpression(caller, 4);
+        RequireSourceAccess(transitions.Types.Count == 0 && ReferenceEquals(host.Methods.Value[1], relay)
+            && target.Vis.Value == "private" && relay.Vis.Value == "internal" && !relay.Extern.OrDefault()
+            && relay.ProjectedAccessBinding == null && relay.LocalBodyEntry?.Id == relay.DeclarationId.Value,
+            "generic access relay did not remain a local body on the selected host");
+        RequireSourceAccess(ReferenceEquals(rewritten.Recv.Value, first.Recv.Value) && ReferenceEquals(rewritten.Args.Value, first.Args.Value)
+            && rewritten.OwnerType.Value == first.OwnerType.Value && repeated.LocalMethodDefinition == rewritten.LocalMethodDefinition
+            && rebound.LocalMethodDefinition == rewritten.LocalMethodDefinition && ReferenceEquals(rebound.Recv.Value, boundReceiver)
+            && rebound.OwnerType.Value == owner && rebound.CalleeOwner.Value == owner && !rebound.Virtual.Value
+            && rebound.TypeArgs.Value.SequenceEqual(bound.TypeArgs.Value) && rebound.FuncType.Value == function,
+            "generic relay lost the caller's owner, operands or reused MethodDef");
+        RequireSourceAccess(ReferenceEquals(constrainedCall.Recv.Value, constrainedReceiver)
+            && ReferenceEquals(constrainedCall.Args.Value, constrained.Args.Value)
+            && constrainedCall.Iface.Value == owner && constrainedCall.RecvType.Value == receiverType
+            && constrainedCall.TypeArgs.Value.SequenceEqual(constrained.TypeArgs.Value)
+            && constrainedCall.Ret.Value == closedType && constrainedCall.Virtual.Value
+            && constrainedCall.LocalMethodDefinition == rewritten.LocalMethodDefinition
+            && !constrainedCall.SuspendFunctionReturnFact.IsPresent,
+            "constrained relay lost its receiver, closed application, dispatch or selected MethodDef");
+        RequireSourceAccess(!nonvirtualCall.Virtual.Value && !nonvirtualForwarded.Virtual.Value
+            && ReferenceEquals(nonvirtualCall.LocalMethodDefinition, nonvirtualRelay.LocalMethodDefinition)
+            && ReferenceEquals(nonvirtualForwarded.LocalMethodDefinition, target.LocalMethodDefinition),
+            "nonvirtual call reused the virtual relay or changed its target dispatch");
+        RequireSourceAccess(forwarded.Virtual.Value && forwarded.Recv.Value is BirThis
+            && forwarded.TypeArgs.Value is [TypeNode.Tv { Scope: "method", I: 0 }]
+            && forwarded.OwnerType.Value is TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
+            && ReferenceEquals(forwarded.LocalMethodDefinition, target.LocalMethodDefinition)
+            && relay.TypeParams.Value[0].StructurallyEquals(target.TypeParams.Value[0])
+            && relay.NullableGenericRet.Value == target.NullableGenericRet.Value,
+            "generic relay lost the selected dispatch, open slots, constraints or nullable return");
+    }
+
+    static void SourceMethodRelayFactsSelfTest()
+    {
+        var refs = SourceTestReferences.Value;
+        var unit = new TypeNode.Fqn("kotlin.Unit");
+        var integer = new TypeNode.Fqn("kotlin.Int");
+        var owner = new TypeNode.Fqn("Receiver");
+        TypeNode Container(TypeNode argument) => new TypeNode.Fqn("Invariant", [argument]);
+        var invariant = Container(new TypeNode.Tv("method", 0));
+        var projected = Container(new TypeNode.Star());
+        foreach (var isStatic in new[] { true, false })
+        {
+            var value = SourceParameter("value", projected);
+            var receiver = SourceParameter("receiver", owner);
+            var defaultValue = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(12) };
+            var signatureAttribute = new BirAttribute { Attr = new TypeNode.Fqn("Probe.Parameter") };
+            var target = new BirFunctionDeclaration { Name = "invoke", DeclarationId = "original", Static = isStatic,
+                Vis = "private", TypeParams = new[] { new BirTypeParameter { Name = "M" } },
+                Ret = unit, DotktValueReturn = true, Params = new[] { SourceParameter("value", invariant),
+                    SourceParameter("count", integer) with { Attrs = new[] { signatureAttribute },
+                        DefaultBir = new BirDefaultBody { Index = 1, Body = defaultValue } } } };
+            var actuals = new IBirExpression[] { SourceLocal(value) with { Sty = projected },
+                new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(7) } };
+            IBirExpression call = isStatic
+                ? new BirCallStatic { Target = BirStaticTarget.Kotlin("original", owner: owner), Method = target.Name,
+                    Args = actuals, Sig = new[] { invariant, integer }, TypeArgs = new[] { integer }, Sty = unit }
+                : new BirCallInstance { Target = BirInstanceTarget.Kotlin(owner, "original"), Method = target.Name,
+                    Args = actuals, Sig = new[] { invariant, integer }, TypeArgs = new[] { integer }, Sty = unit,
+                    Recv = SourceLocal(receiver), Virtual = true };
+            var root = new BirFileDeclaration { FileClass = "AccessSite",
+                Methods = new[] { new BirFunctionDeclaration { Name = "read", Params = new[] { receiver, value },
+                    Body = new IBirStatement[] { SourceTestStatement(call) } } },
+                Types = new IBirTypeDeclaration[] {
+                    new BirClassDefinition { Kind = "class", Name = owner.Name, Methods = new[] { target } },
+                    new BirClassDefinition { Kind = "class", Name = "Invariant", TypeParams = new[] { new BirTypeParameter { Name = "E" } } },
+                } };
+            root = CapturedGenericInvocation.PreserveSourceFacts([DefaultBirCarrier.FreezeSourceDefaults(root)], refs).Single();
+            var caller = root.Methods.Value.Single();
+            target = root.Types.Value[0].Methods.Value.Single();
+            var original = (BirGraphValue)SourceTestExpression(caller, 0);
+            var (arguments, result, witnessTarget) = Capture(original);
+            RequireSourceAccess(arguments.OrEmpty() is [var captured] && captured.Argument.Value == 0
+                && captured.OwnerPositions.Value is [0] && result.Value == unit && witnessTarget.Value == "original"
+                && target.Params.Value[1].Attrs.Value.Any(DefaultBirCarrier.IsDefault), "capture/default fixture missed its source facts");
+            var transitions = new SourceAccessTestTransitions();
+            ApplyAll([root], refs, transitions);
+            var relay = transitions.Methods.Single();
+            var replacement = (BirGraphValue)SourceTestExpression(caller, 0);
+            var (keptArguments, keptResult, keptTarget) = Capture(replacement);
+            RequireSourceAccess(ReferenceEquals(arguments.Value, keptArguments.Value)
+                && keptResult.Value == result.Value && keptTarget.Value == witnessTarget.Value
+                && ReferenceEquals(replacement.LocalMethodDefinition, relay.LocalMethodDefinition)
+                && replacement.SelectedGenericCallable == relay.LocalBodyEntry?.Id,
+                "generic capture witnesses did not stay on the original declaration across relay selection");
+            RequireSourceAccess(relay.DotktValueReturn.Value
+                && relay.Body.Value is [BirReturn { Value.HasValue: true } returned]
+                && ReferenceEquals(((BirGraphValue)returned.Value.Value).LocalMethodDefinition, target.LocalMethodDefinition),
+                "Unit-valued relay discarded the selected call result");
+            RequireSourceAccess(relay.Params.Value[1].Attrs.Value is [var retained] && retained.StructurallyEquals(signatureAttribute)
+                && target.Params.Value[1].Attrs.Value.Any(DefaultBirCarrier.IsDefault),
+                "relay copied the executable default or removed a parameter attribute from the selected declaration");
+        }
+
+        static (OptionalField<CapturedGenericArgument[]>, OptionalField<TypeNode>, OptionalField<string>) Capture(BirGraphValue call) =>
+            call switch {
+                BirCallStatic s => (s._capturedGenericArgument, s._capturedGenericResult, s._capturedGenericTarget),
+                BirCallInstance i => (i._capturedGenericArgument, i._capturedGenericResult, i._capturedGenericTarget),
+                _ => throw new InvalidOperationException("Expected the original relay call form"),
+            };
     }
 
     static void SelectedForwarderTargetSourceSelfTest()

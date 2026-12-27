@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Emit a valid private stdlib reference assembly with its declaration metadata
+  intact, and verify it alongside the runtime stdlib without exclusions (#2896).
+
 - Preserve erased comparison in `compareValues` and its selector callers when a
   CLR value implements `IComparable<object>`. Explicit typed comparisons still
   use their selected slot (#2884).
@@ -17,6 +20,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 - Compare references to a captured local function by the selected declaration while keeping
   each invocation's captured state separate (#2869).
+
+- Release intercepted continuations on synchronous coroutine completion, including
+  reentrant completion when the release callback throws (#2898).
 
 - Support NativeAOT calls such as `reverse()` and `removeLast()` through
   `MutableList<*>` backed by a DotKt-created list of value types (#2842).

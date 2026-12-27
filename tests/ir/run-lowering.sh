@@ -32,8 +32,8 @@
 #   value. `nullable-tv-reference-array-return` pins the explicit System.Array -> String[] result projection so a following
 #   generic use keeps its reference element instead of settling its method type argument to object.
 #
-#   A generic owner's companion statics live on one non-generic physical carrier, including while reference bodies are
-#   retained long enough to emit field initializers. `reference-generic-static-self-init` pins the self-call owner.
+#   A generic owner's companion statics live on one non-generic physical carrier, including the retained CIR
+#   initializer expressions of reference builds. `reference-generic-static-self-init` pins the self-call owner.
 #
 #   Layer ownership (the void-to-value delegate adaptation) — a Kotlin `Unit` lambda lowers to a void-returning
 #   delegate, and no method pointer is delegate-compatible with a slot whose `Invoke` returns. bir2cir authors the

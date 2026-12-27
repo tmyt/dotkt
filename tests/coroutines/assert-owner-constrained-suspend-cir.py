@@ -63,10 +63,24 @@ forwarded = [operand(cold["body"], forward, arg) for arg in forward["args"]]
 assert forwarded == [{"k": "local", "operand": {"kind": "argument", "index": i}}
                      for i, _ in enumerate(cold["params"])]
 implementation, = [m for m in owner["methods"] if m["name"] == forward["method"]]
-resume, = [n for n in objects(implementation["body"])
-           if n.get("k") == "callInstance" and n["method"] == "invokeSuspend"]
-state = resume["ownerType"]
-construction, = [n for n in objects(implementation["body"]) if n.get("k") == "new" and n["type"] == state]
+initial, = [n for n in objects(implementation["body"])
+            if n.get("k") == "callInstance" and n["method"] == "invokeSuspendInitial"]
+base = "kotlin.coroutines.clr.internal.BaseContinuationImpl"
+obj = {"t": "fqn", "name": "System.Object"}
+assert initial["memberRef"] == {
+    "kind": "method", "assembly": "DotKt.Stdlib", "declaringType": {"t": "fqn", "name": base},
+    "name": "invokeSuspendInitial", "genericArity": 0, "callingConvention": "instance",
+    "parameterTypes": [obj], "returnType": obj,
+}
+assert not initial.get("virtual", False)
+assert len(initial["args"]) == 1 and operand(implementation["body"], initial, initial["args"][0])["value"] == {"a": "null"}
+state_local, = [n for n in implementation["body"] if n.get("k") == "var" and n.get("init", {}).get("k") == "new"]
+state = state_local["type"]
+construction = state_local["init"]
+assert construction["type"] == state
+assert operand(implementation["body"], initial, initial["recv"]) == {
+    "k": "local", "operand": {"kind": "local", "index": state_local["slot"]},
+}
 assert state["args"] == [owner_arg, *(method_arg(i) for i in range(4))], state
 assert types[state["name"]]["base"]["name"] == "kotlin.coroutines.clr.internal.ContinuationImpl"
 assert construction["args"] == [{"k": "this"}, *forwarded]

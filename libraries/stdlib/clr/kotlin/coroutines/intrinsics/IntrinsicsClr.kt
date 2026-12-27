@@ -2,7 +2,7 @@
 // (kotlin.coroutines.clr.internal — docs/design-coroutine-cold-core-task-bridge.md §11): a suspend
 // function VALUE is (post-P3) a cold state-machine instance extending BaseContinuationImpl, so
 //   createCoroutineUnintercepted  = sm.create(completion)             [REAL body now]
-//   startCoroutineUninterceptedOrReturn = sm.create(...).invokeSuspend(Unit)  [REAL for all arities: 0/1
+//   startCoroutineUninterceptedOrReturn = sm.create(...).invokeSuspendInitial(Unit)  [REAL for all arities: 0/1
 //     use the fixed create() fast paths; arity >= 2 uses the general create(args, completion) protocol via
 //     startSuspendUninterceptedOrReturnN(fn, arrayOf(args...), completion)]
 //   intercepted                   = ContinuationImpl.intercepted() — real interceptor dispatch (#7 Part B):

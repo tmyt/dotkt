@@ -22,10 +22,9 @@ using DotKt.Cir;
 // uses for a concrete-but-not-segmentable member. `bodyTerminates` records that the authored body cannot fall through,
 // so no synthetic trailing return follows it.
 //
-// The REFERENCE build does not run this pass (Program.cs): RefBodySquash replaces EVERY body there with the
-// metadata-only `throw NotImplementedException()`, which is already the physical body of a declaration that cannot be
-// executed, and the ref build keeps kotlin.* type tokens verbatim — an authored `NotSupportedException(kotlin.String)`
-// would have no CLR constructor to bind.
+// The REFERENCE build does not run this pass (Program.cs): it does not retain executable implementations.
+// The emitter writes `ldnull; throw` for concrete managed reference members, without a constructor call
+// that could depend on physically substituted signatures.
 //
 // An APP build has neither mechanism — every suspend declaration is lowered, unconditionally, and a non-segmentable
 // shape gets a call-time-throw COLD ENTRY rather than a retained original. A survivor there is a cold-lowering MISS, so

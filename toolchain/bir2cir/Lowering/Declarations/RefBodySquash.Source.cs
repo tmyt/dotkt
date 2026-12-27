@@ -2,6 +2,10 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+// Retire ordinary executable bodies after capturing Kotlin metadata so they
+// need not finish physical lowering against the reference vocabulary. This
+// is not PE body emission: ilemit stubs the complete set of body regions,
+// including the separate constructor prologues and field initializers.
 static partial class RefBodySquash
 {
     internal static void Squash(BirFileDeclaration file, ReferenceMetadataIndex references, Action<BirGraphValue> retireDiscardedSubtree)

@@ -90,6 +90,18 @@ static class TargetRuntimeCapabilitiesTests
         Compile(targetReferences, unknown, "System.Runtime", "System.Runtime", genericHost: false);
         if (olderReferences != null) Compile(olderReferences, floor8, "System.Runtime", "System.Runtime", genericHost: false);
 
+        VerifyMethodRelay(olderReferences ?? targetReferences, floor8, floor9);
+
+        using (var references = ReferenceMetadataIndex.Build(targetReferences))
+            MemberCallSubstitution.StdlibLeavesSourceSelfTest(references, legacySurface: false);
+        if (olderReferences != null)
+        {
+            using var references = ReferenceMetadataIndex.Build(olderReferences);
+            Require(!references.RuntimeCapabilities.SupportsOrderedDictionary(),
+                "a compiler reference pack without OrderedDictionary enabled the optional declarations");
+            MemberCallSubstitution.StdlibLeavesSourceSelfTest(references, legacySurface: true);
+        }
+
         var fixture = Directory.CreateTempSubdirectory("dotkt-target-accessors-");
         try
         {
@@ -104,6 +116,7 @@ static class TargetRuntimeCapabilitiesTests
             var attributeB = AccessorImage(folder, "AccessorAttributeB", typeB, typeof(string));
             var facadeA = RuntimeFacade(folder, attributeA, kindA);
             var facadeB = RuntimeFacade(folder, attributeB, kindB);
+            VerifyOrderedDictionarySurface(folder, core, facadeA, kindA, attributeA);
             // Keep both pairs present as decoys. Only System.Runtime's forwarders distinguish the compile sets.
             string[] candidates = [core, kindA, kindB, attributeA, attributeB];
             Compile([.. candidates, facadeA], floor8, "AccessorAttributeA", "AccessorKindA", genericHost: false);
@@ -144,6 +157,74 @@ static class TargetRuntimeCapabilitiesTests
 
     static CirMethod SelectedHelper(CirMethod[] methods, CirCallStatic call) =>
         methods.Single(method => call.LocalMethodDefinitionSlot.HasValue && method.LocalMethodDefinitionSlot == call.LocalMethodDefinitionSlot);
+
+    static void VerifyMethodRelay(string[] references, BirTargetRuntime floor8, BirTargetRuntime floor9)
+    {
+        const string ownerName = "RelayOwner";
+        const string id = "selected-relay-target";
+        var owner = new TypeNode.Fqn(ownerName);
+        var text = new TypeNode.Fqn("kotlin.String");
+        var formal = new TypeNode.Tv("method", 0);
+        var sourceParameter = new BirParameter { Name = "value", Type = formal };
+        var target = new BirFunctionDeclaration {
+            Name = "selected", Vis = "private", Static = true, DeclarationId = id,
+            Ret = formal, Params = new[] { sourceParameter },
+            Body = new IBirStatement[] { new BirReturn { Value = new BirLocal { Binding = sourceParameter.Binding, Sty = formal } } },
+            TypeParams = new[] { new BirTypeParameter { Name = "M", Constraints = new TypeNode[] { text } } },
+        };
+        var decoy = RuntimeMethodDefinitions.CloneForNewDefinitions(target);
+        decoy.Name = "pick"; decoy.DeclarationId = "decoy-relay-target";
+        var input = new BirParameter { Name = "value", Type = text };
+        var call = new BirCallStatic {
+            Target = BirStaticTarget.Kotlin(id, OptionalField<TypeNode>.Null, calleeOwner: owner), Method = "pick",
+            TypeArgs = new TypeNode[] { text }, Sig = new TypeNode[] { formal },
+            Args = new IBirExpression[] { new BirLocal { Binding = input.Binding, Sty = text } }, Ret = text, Sty = text, MemberVisibility = "private",
+        };
+        var file = new BirFileDeclaration {
+            FileClass = "RelayCaller", Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Name = ownerName, Kind = "class", Vis = "public", Methods = new[] { decoy, target } },
+            },
+            Methods = new[] { new BirFunctionDeclaration {
+                Name = "call", Vis = "public", Static = true, Ret = text, DeclarationId = "relay-caller",
+                Params = new[] { input }, Body = new IBirStatement[] { new BirReturn { Value = call } },
+            } },
+        };
+        var inputFile = new BirBuffer("method-relay-target", BirFileCodec.Encode(file), BirFormat.MessagePack);
+        CirFileDeclaration Lower(BirTargetRuntime floor) => Bir2Cir.Lower([inputFile], new BirLoweringOptions {
+            CompileReferences = references, TargetRuntime = floor,
+        }).Single(f => f.Model.FileClass == "RelayCaller").Model;
+        static CirCallStatic ReturnedCall(CirMethod method)
+        {
+            var expression = ((CirReturn)method.Body.Value.Single()).Value.Value;
+            while (expression is CirCast cast) expression = cast.E;
+            return (CirCallStatic)expression;
+        }
+        var old = Lower(floor8);
+        var host = old.Types.Single(t => t.Name == ownerName);
+        var caller = old.Methods.Single(m => m.Name == "call");
+        var outer = ReturnedCall(caller);
+        var relay = SelectedHelper(host.Methods.Value, outer);
+        var inner = ReturnedCall(relay);
+        var selected = SelectedHelper(host.Methods.Value, inner);
+        Require(selected.Name == target.Name.Value && selected.Vis.OrDefault() == "private"
+            && relay.Vis.OrDefault() == "internal" && relay.Static && !relay.Extern.OrDefault()
+            && relay.Params.Select(p => p.Type).SequenceEqual(selected.Params.Select(p => p.Type))
+            && relay.Ret == selected.Ret && relay.TypeParams.OrEmpty().Length == selected.TypeParams.OrEmpty().Length
+            && relay.TypeParams.OrEmpty().Zip(selected.TypeParams.OrEmpty()).All(p => p.First.Constraints.OrEmpty().SequenceEqual(p.Second.Constraints.OrEmpty())),
+            "relay changed the selected declaration, visibility, or physical signature");
+        Require(outer.Args.Length == 1 && inner.Args.Length == 1
+            && outer.Owner.OrDefault() is TypeNode.Fqn { Name: ownerName }
+            && inner.Owner.OrDefault() is TypeNode.Fqn { Name: ownerName }
+            && outer.TypeArgs.OrEmpty().Length == relay.TypeParams.OrEmpty().Length
+            && outer.TypeArgs.Value[0] == caller.Params.Single().Type
+            && inner.TypeArgs.OrEmpty().SequenceEqual(Enumerable.Range(0, selected.TypeParams.OrEmpty().Length)
+                .Select(i => (TypeNode)new TypeNode.Tv("method", i))),
+            "static relay changed its open method frame or added a dummy receiver operand");
+        var modern = Lower(floor9);
+        Require(modern.Types.Single(t => t.Name == ownerName).Methods.Value.All(m => m.Vis.OrDefault() != "internal")
+            && modern.Methods.Any(m => m.Extern.OrDefault() && m.Attrs.OrEmpty().Any(a => a.Attr is TypeNode.Fqn { Name: AttributeName })),
+            "generic relay replaced a supported accessor");
+    }
 
     static BirBuffer AccessorProbe()
     {
@@ -186,6 +267,53 @@ static class TargetRuntimeCapabilitiesTests
 
     static PersistedAssemblyBuilder FixtureAssembly(string scope) =>
         new(new AssemblyName(scope) { Version = new(99, 0) }, typeof(object).Assembly);
+
+    static void VerifyOrderedDictionarySurface(string folder, params string[] common)
+    {
+        var decoy = Create("OrderedDictionaryDecoy", "decoy", validAdd: true);
+        var selected = Create(CollectionsScope, "selected", validAdd: true);
+        var wrong = Create(CollectionsScope, "wrong", validAdd: false);
+        var restrictedValue = Create(CollectionsScope, "struct-value", validAdd: true, structValue: true);
+
+        Query(null, false);
+        Query(selected, true);
+        Query(wrong, false);
+        Query(restrictedValue, false);
+        Query(selected, true);
+
+        void Query(string framework, bool expected)
+        {
+            using var references = ReferenceMetadataIndex.Build(framework == null ? [.. common, decoy] : [.. common, decoy, framework]);
+            Require(references.RuntimeCapabilities.SupportsOrderedDictionary() == expected,
+                "ordered dictionary availability did not use the scoped constructor and Add declarations");
+        }
+
+        string Create(string assemblyName, string filename, bool validAdd, bool structValue = false)
+        {
+            var assembly = FixtureAssembly(assemblyName);
+            var module = assembly.DefineDynamicModule(assemblyName + ".dll");
+            var type = module.DefineType(OrderedDictionaryName, TypeAttributes.Public);
+            var slots = type.DefineGenericParameters("TKey", "TValue");
+            if (structValue)
+            {
+                slots[1].SetGenericParameterAttributes(GenericParameterAttributes.NotNullableValueTypeConstraint
+                    | GenericParameterAttributes.DefaultConstructorConstraint);
+                slots[1].SetBaseTypeConstraint(typeof(ValueType));
+            }
+            var ctor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard,
+                [typeof(int), typeof(IEqualityComparer<>).MakeGenericType(slots[0])]);
+            var il = ctor.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
+            il.Emit(OpCodes.Ret);
+            type.DefineMethod("Add", MethodAttributes.Public, typeof(void), validAdd ? slots : [slots[1], slots[0]])
+                .GetILGenerator().Emit(OpCodes.Ret);
+            type.CreateType();
+            var file = Path.Combine(folder, filename + ".System.Collections.dll");
+            assembly.Save(file);
+            return file;
+        }
+    }
 
     static string KindImage(string folder, string scope, out Type type)
     {

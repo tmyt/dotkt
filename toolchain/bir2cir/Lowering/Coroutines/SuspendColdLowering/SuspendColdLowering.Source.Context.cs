@@ -40,6 +40,24 @@ static partial class SuspendColdLowering
         internal TypeNode.Fqn ContinuationOf(TypeNode argument) =>
             References.CompilerRuntimeDeclaration(ContinuationFqn) with { Args = [BirGraphValue.CopyType(argument)] };
         internal bool ContinuationBaseIsLocal => References.OwnsStdlibRuntimeDeclaration(ContinuationImplFqn);
+        static TypeNode NullableAny() => new TypeNode.Nullable(AnyTn);
+        ReferenceMetadataIndex.RuntimeInstanceSlot invokeSuspendSlot;
+        ReferenceMetadataIndex.RuntimeInstanceSlot invokeSuspendInitialSlot;
+        readonly ReferenceMetadataIndex.RuntimeInstanceSlot[] createSlots = new ReferenceMetadataIndex.RuntimeInstanceSlot[3];
+        internal ReferenceMetadataIndex.RuntimeInstanceSlot InvokeSuspendSlot => invokeSuspendSlot ??=
+            References.CompilerRuntimeInstanceSlot(BaseContinuationImplFqn, "invokeSuspend", [NullableAny()]);
+        internal ReferenceMetadataIndex.RuntimeInstanceSlot InvokeSuspendInitialSlot => invokeSuspendInitialSlot ??=
+            References.CompilerRuntimeInstanceSlot(BaseContinuationImplFqn, "invokeSuspendInitial", [NullableAny()]);
+        internal ReferenceMetadataIndex.RuntimeInstanceSlot CreateSlot(int arity)
+        {
+            var completion = ContinuationOf(new TypeNode.Star());
+            var role = Math.Min(arity, 2);
+            return createSlots[role] ??= References.CompilerRuntimeInstanceSlot(BaseContinuationImplFqn, "create", role switch {
+                0 => [completion],
+                1 => [NullableAny(), completion],
+                _ => [new TypeNode.Array(NullableAny()), completion],
+            });
+        }
         internal HashSet<IBirTypeDeclaration> ConsumedIntrinsicClosures { get; } = new(ReferenceEqualityComparer.Instance);
         internal IReadOnlyDictionary<string, BirTypeParameter[]> LambdaOwnerParameters { get; private set; }
         internal bool Stage0Complete { get; private set; }
@@ -178,7 +196,7 @@ static partial class SuspendColdLowering
             : SourceFunctionInput(File, Owner);
         internal sealed record Lambda(BirFileDeclaration File, IBirTypeDeclaration Owner,
             BirNewSuspendLambda Declaration, string StateMachineName, BirTypeParameter[] DeclarationParameters,
-            int OwnerParameterCount, bool BaseIsLocal, bool Restricted)
+            int OwnerParameterCount, bool Restricted)
             : SourceFunctionInput(File, Owner);
     }
 
