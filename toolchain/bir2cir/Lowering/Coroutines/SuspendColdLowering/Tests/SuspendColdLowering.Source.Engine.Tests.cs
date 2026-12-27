@@ -34,6 +34,7 @@ static partial class SuspendColdLowering
                     Ctors = new[] { Row(BaseContinuationImplFqn, "completion", true, completion) },
                     Methods = new[] {
                         Method("invokeSuspend", "raw", any, any),
+                        Method("invokeSuspendInitial", "initial", any, any),
                         Method("create", "none", unitCompletion, starCompletion),
                         Method("create", "one", unitCompletion, any, starCompletion),
                         Method("create", "many", unitCompletion, new TypeNode.Array(any), starCompletion),
@@ -169,19 +170,22 @@ static partial class SuspendColdLowering
                 && !suspended.Any(statement => SourceAny((BirGraphValue)statement, node => node is BirSetField)),
                 "a suspending invocation changed the machine it had already handed over");
 
-            var namedMachine = generator.SmType(Array.Empty<IBirStatement>(), out var invokeSuspend);
-            var entry = generator.ColdEntrySm(invokeSuspend);
-            var firstAllocation = ((BirVariable)entry.Body.Value[0]).Init.Value;
+            var namedMachine = generator.SmType(Array.Empty<IBirStatement>());
+            var invokeSuspend = namedMachine.Methods.Value.Single(method => method.Name.Value == "invokeSuspend");
+            var entry = generator.ColdEntrySm();
+            var stateLocal = (BirVariable)entry.Body.Value[0];
+            var firstAllocation = stateLocal.Init.Value;
             Check(namedMachine.Ctors.Value.Length == 1
                 && firstAllocation is BirNew { LocalCtorIndex: { HasValue: true, Value: 0 }, Type.Value: TypeNode.Fqn entryOwner }
                 && entryOwner.Name == namedMachine.Name.Value,
                 "named entry did not select its generated machine constructor");
-            Check(namedMachine.Methods.Value.Contains(invokeSuspend)
-                && invokeSuspend.ClrBaseImpls.Value.Single().LocalOverrideTarget == "invokeSuspend:raw"
+            Check(invokeSuspend.ClrBaseImpls.Value.Single().LocalOverrideTarget == "invokeSuspend:raw"
                 && entry.Body.Value[1] is BirReturn { Value.Value: BirCallInstance dispatch }
-                && dispatch.LocalMethodDefinition != null
-                && ReferenceEquals(dispatch.LocalMethodDefinition, invokeSuspend.LocalMethodDefinition),
-                "named entry did not keep the selected machine MethodDef");
+                && dispatch.DeclarationId.OrDefault() == "invokeSuspendInitial:initial"
+                && dispatch.Recv.Value is BirLocal selectedState && selectedState.Binding.Value == stateLocal.Binding.Value
+                && !dispatch.Virtual.Value
+                && dispatch.Args.Value.Single() is BirConstant { Value.Value: BirLiteral.NullLiteral },
+                "named entry did not pass the allocated state and raw null to the selected initial entry");
 
             // A no-suspension lambda still has a real SM/create protocol. Each
             // actual donor body moves once; object ABI stores use typed casts.
