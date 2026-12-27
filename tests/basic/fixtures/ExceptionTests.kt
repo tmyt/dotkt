@@ -48,6 +48,7 @@ fun excSafeDiv(a: Int, b: Int): Int {
 // ---- il-customexc : user exception : System.Exception (base ctor chain, .message -> .Message, catch by base) --
 class ExcAppErr(val code: Int) : Exception("error " + code)
 class ExcRtErr(m: String) : RuntimeException(m)
+private class ExcImportedTimeout : System.TimeoutException("kotlin-subtype")
 // RuntimeException(cause) is an @ClrTypeAlias constructor adapter carried by the stdlib ref DLL. A consuming module
 // must expand its declaration-authored `(cause?.toString(), cause)` vector before resolving System.Exception::.ctor.
 class ExcCauseErr(cause: Throwable) : RuntimeException(cause)
@@ -187,6 +188,26 @@ class ExceptionTests {
         assertEquals("reordered", reordered.message)
         assertTrue(reordered.cause === cause)
         assertEquals(42, excCustomRisky(21))         // 42
+    }
+
+    @TestAttribute
+    fun inheritedPropertiesOnImportedExceptions() {
+        val cause = System.Exception("underlying")
+        val timeout = System.TimeoutException("timeout", cause)
+        val caught = try {
+            throw timeout
+        } catch (e: System.Exception) {
+            check(e.message == "timeout")
+            check(e.Message == "timeout")
+            check(e.cause === cause)
+            e
+        }
+        val source: Throwable = caught
+        check(source.message == "timeout")
+        check(timeout.message == "timeout")
+        check(timeout.Message == "timeout")
+        check(timeout.cause === cause)
+        check(ExcImportedTimeout().message == "kotlin-subtype")
     }
 
     @TestAttribute

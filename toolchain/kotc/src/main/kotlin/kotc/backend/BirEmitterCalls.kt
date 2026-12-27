@@ -1580,11 +1580,12 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// (a .NET event has no plain-Kotlin call form — CLR-only vocab, by design). An INHERITED .NET member (e.g.
 	// `appError.Message`) is a fake-override whose `parent` is the Kotlin subclass, so resolve through the fake
 	// override to the real .NET declaring type. Conversely an imported receiver can inherit a
-	// Kotlin member. Its imported dispatch view does not own the selected member's signature.
-	val clrHead = (declaration.parent as? IrClass)?.let(::importedTypeHead)
-		?: declaringClass?.let(::importedTypeHead)
-		// A restored external Kotlin companion may carry a CLR owner annotation; keep that exact owner identity.
-		?: declaringClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let(::importedTypeHead)
+	// Kotlin member. Read the origin from the declaration supplying the member's
+	// identity, never from the imported receiver's dispatch view.
+	val declarationClass = declaration.parent as? IrClass
+	val clrHead = declarationClass?.let(::importedTypeHead)
+		// An external companion may use its own containing declaration's projection.
+		?: declarationClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let(::importedTypeHead)
 	val selectedStaticOwner = if (dispatchReceiver(call) == null)
 		kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset, name, "call") else null
 	val clrType = clrHead?.let { selectedStaticOwner?.let(::birType) ?: it }
