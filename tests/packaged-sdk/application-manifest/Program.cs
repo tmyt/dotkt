@@ -20,6 +20,17 @@ try
             if (!expected.SequenceEqual(Versions(file)))
                 throw new InvalidDataException("Managed versions differ from " + args[1] + ": " + file);
     }
+    else if (args[0] == "--version-options")
+    {
+        // Read the task's output with the same physical option model as the emitter.
+        var options = SdkAssemblyOptions.Read(args[4]);
+        var versions = options.Versions();
+        var actual = new[] { versions.Identity.ToString(), options.Attribute("AssemblyFileVersion"),
+            options.Attribute("AssemblyInformationalVersion") };
+        var expected = args.Skip(1).Take(3).Select(v => v == "<absent>" ? null : v);
+        if (!expected.SequenceEqual(actual))
+            throw new InvalidDataException("Unexpected resolved versions: " + string.Join(" / ", actual));
+    }
     else if (args[0] == "--managed")
     {
         var expected = args.Skip(1).Take(3).Select(v => v == "<absent>" ? null : v).Append(null).ToArray();

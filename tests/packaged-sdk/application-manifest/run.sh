@@ -36,6 +36,7 @@ printf '%s\n' 'public static class Program { public static void Main() => System
 dotnet build "$FIXTURE/ManifestInspector.csproj" -o "$ws/inspector" -v:q --nologo > "$ws/inspector.log" 2>&1
 inspect() { dotnet "$ws/inspector/ManifestInspector.dll" "$@"; }
 inspect --writer
+cp "$REPO/tests/packaged-sdk/probe-emit-options.targets" "$kt/Directory.Build.targets"
 build() {
   local project="$1" stage="$2"; shift 2
   local no_csc=()
@@ -112,15 +113,27 @@ bash "$REPO/tests/run-ilverify.sh" "$kt/$out/App.dll"
 defaults=(-p:ApplicationManifest= -p:AssemblyName=App -p:Title=ResourceTest -p:Product=ResourceProduct
   -p:Company=ResourceCompany -p:Copyright=ResourceCopyright -p:FileVersion=3.4.5.6
   -p:InformationalVersion=7.8.9-preview -p:IncludeSourceRevisionInInformationalVersion=false)
+check_pe() {
+  inspect --resources "$1" "$kt/$out/App.dll"
+  inspect --managed-match "$1" "$kt/$out/App.dll"
+  inspect --kotlin "$kt/$out/App.dll"
+}
 pair() {
   local stage="$1"; shift
   build "$kt/App.ktproj" "$stage" "${defaults[@]}" "$@"
   build "$cs/Control.csproj" "control-$stage" --no-incremental "${defaults[@]}" "$@"
-  inspect --resources "$cs/$out/App.dll" "$kt/$out/App.dll"
-  inspect --managed-match "$cs/$out/App.dll" "$kt/$out/App.dll"
-  inspect --kotlin "$kt/$out/App.dll"
+  check_pe "$cs/$out/App.dll"
+}
+# Returning to the same native payload still needs an incremental Kotlin build,
+# but the independent C# oracle for that payload already exists.
+default_payload() {
+  local stage="$1"; shift
+  build "$kt/App.ktproj" "$stage" "${defaults[@]}" "$@"
+  check_pe "$ws/default/App.dll"
 }
 pair defaults
+mkdir "$ws/default"
+cp "$cs/$out/App.dll" "$cs/$out/App.exe" "$kt/$obj/dotkt-native.res" "$ws/default/"
 inspect --default "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 3.4.5.6 7.8.9-preview "$kt/$out/App.dll" "$kt/$out/App.exe"
 before="$(state)"; front_before="$(frontend_state)"
@@ -140,9 +153,13 @@ front_before="$(frontend_state)"
 pair disabled -p:NoWin32Manifest=true
 inspect --absent "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 3.4.5.6 7.8.9-preview "$kt/$out/App.dll" "$kt/$out/App.exe"
-pair enabled -p:NoWin32Manifest=false
-inspect --default "$kt/$out/App.dll" "$kt/$out/App.exe"
+# Explicit false selects the same resources as the default. Compare the actual
+# generated RES; the following build also verifies re-enabling in both PEs.
+dotnet msbuild "$kt/App.ktproj" -t:ProbeEmitOptions -nologo -v:q \
+  -p:DotKtEmitOptionsManifest="$obj/probe.txt" "${defaults[@]}" -p:NoWin32Manifest=false > "$ws/enabled.log" 2>&1
+cmp "$ws/default/dotkt-native.res" "$kt/$obj/probe.res"
 pair versions -p:FileVersion=8.7.6.5 -p:InformationalVersion=9.8.7-test
+inspect --default "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 8.7.6.5 9.8.7-test "$kt/$out/App.dll" "$kt/$out/App.exe"
 for project in "$kt/App.ktproj" "$cs/Control.csproj"; do
   dotnet publish "$project" -c Debug --no-restore -v:q --nologo "${defaults[@]}" \
@@ -159,7 +176,7 @@ inspect --library --absent "$kt/$out/App.dll"
 inspect --version 3.4.5.6 7.8.9-preview "$kt/$out/App.dll"
 [[ "$front_before" == "$(frontend_state)" ]] || { echo 'native resource options recompiled Kotlin' >&2; exit 1; }
 # No apphost: the managed PE still carries SDK-selected resources, but cannot change the dotnet host's policy.
-pair no-apphost -p:UseAppHost=false
+default_payload no-apphost -p:UseAppHost=false
 inspect --default "$kt/$out/App.dll"
 # A complete .res replaces generated resources rather than being overlaid with defaults. Exercise named
 # resources and a non-neutral language as well as switching to an older input and then clearing it.
@@ -191,7 +208,7 @@ inspect --resources "$cs/$out/App.exe" "$kt/$out/App.exe"
 inspect --write-res-high-ids "$manifests/high-id.res" high-id-payload
 build "$kt/App.ktproj" high-id-resource "${defaults[@]}" "-p:Win32Resource=$manifests/high-id.res"
 inspect --resource-payload '#60000/#50000/#1033' high-id-payload "$kt/$out/App.dll" "$kt/$out/App.exe"
-pair cleared-resource -p:Win32Resource=
+default_payload cleared-resource -p:Win32Resource=
 inspect --default "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 3.4.5.6 7.8.9-preview "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --write-icon "$manifests/first.ico" 4294901760
@@ -200,8 +217,8 @@ pair icon "-p:ApplicationIcon=$manifests/first.ico"
 inspect --resources "$cs/$out/App.exe" "$kt/$out/App.exe"
 pair switched-icon "-p:ApplicationIcon=$manifests/second.ico"
 inspect --resources "$cs/$out/App.exe" "$kt/$out/App.exe"
-pair cleared-icon -p:ApplicationIcon=
-inspect --resources "$cs/$out/App.exe" "$kt/$out/App.exe"
+default_payload cleared-icon -p:ApplicationIcon=
+inspect --resources "$ws/default/App.exe" "$kt/$out/App.exe"
 [[ "$front_before" == "$(frontend_state)" ]] || { echo 'resource or icon edits recompiled Kotlin' >&2; exit 1; }
 bash "$REPO/tests/run-ilverify.sh" "$kt/$out/App.dll"
 echo 'application-manifest: PASS (explicit/default/disabled, VERSIONINFO, C# parity, final DLL/apphost/build/publish, incremental)'

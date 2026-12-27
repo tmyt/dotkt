@@ -1651,6 +1651,7 @@ case_application_manifest() {
 
 case_managed_versions() {
 	if bash "$ROOT/tests/packaged-sdk/managed-versions/run.sh" "$FEED" "$VER" "$WS/managed-versions" \
+			"$WS/application-manifest/inspector/ManifestInspector.dll" \
 			>"$WS/managed-versions.log" 2>&1; then
 		pass managed-versions
 	else
