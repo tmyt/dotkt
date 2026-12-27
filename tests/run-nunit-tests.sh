@@ -81,7 +81,7 @@ declare -A EXPECTED_DISCOVERED=(
 	["tests/coroutines"]=306
 	["tests/roundtrip/consumer"]=877
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=5
-	["tests/roundtrip/bidirectional/consumer"]=74
+	["tests/roundtrip/bidirectional/consumer"]=77
 	["tests/interop/consumer"]=602
 )
 

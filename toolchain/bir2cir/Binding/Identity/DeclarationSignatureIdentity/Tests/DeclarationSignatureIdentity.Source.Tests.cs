@@ -253,8 +253,9 @@ static partial class DeclarationSignatureIdentity
                 "implicit signature bridge changed output signature or invented source identity");
             if (includeNative)
                 Require(first.ClrInterfaceImpls.Value.Length == 0 && first.ClrBaseImpls.Value.Length == 0
+                    && !SelectedPhysicalSlots(first).Any()
                     && admitted.Skip(1).All(row => row.TypeParams.IsNull && row.DotktValueReturn.IsPresent && !row.DotktValueReturn.Value),
-                    "native descriptor optional presence was lost");
+                    "native descriptor retained obsolete body selection or lost optional presence");
         }
         Console.Error.WriteLine("[source declaration signatures] self-test OK (nominal allocation, constructor/call handoffs, exact slot births/retirement)");
     }

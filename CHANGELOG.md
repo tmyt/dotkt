@@ -21,6 +21,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Support NativeAOT calls such as `reverse()` and `removeLast()` through
   `MutableList<*>` backed by a DotKt-created list of value types (#2842).
 
+- Keep Kotlin-only map reads from publishing array results while still
+  validating those results at CLR entry points (#2906).
+
 - Let compiler hosts specify a target runtime contract via
   `BirLoweringOptions.TargetRuntime` or `bir2cir --target-framework-moniker`.
   This does not change which targets the SDK supports (#2550).

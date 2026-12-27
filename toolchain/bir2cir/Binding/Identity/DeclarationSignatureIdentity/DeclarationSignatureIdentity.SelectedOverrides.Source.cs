@@ -69,6 +69,12 @@ static partial class DeclarationSignatureIdentity
                 publishMethods(file, owner, new[] { bridge });
                 attachedTo = bridge;
                 descriptors = Array.Empty<BirMethodImpl>();
+                // The authored body no longer directly implements this native
+                // entry. The bridge's own MethodImpl now proves the crossing.
+                if (method.DeclarationId.OrDefault() is { } id && PhysicalSlots.TryGetValue(id, out var slots))
+                    slots.RemoveAll(slot => slot.IsInterface == isInterface
+                        && TypeNodeDataEquality.Equal(slot.Descriptor.Owner.OrDefault(), descriptor.Owner.OrDefault())
+                        && ClrMemberResolution.SameSelectedMethodImplDeclaration(slot.Descriptor, descriptor, refs));
             }
             var attached = (BirMethodImpl)descriptor.DeepClone();
             if (isInterface) attachedTo.ClrInterfaceImpls = descriptors.Append(attached).ToArray();
@@ -168,7 +174,7 @@ static partial class DeclarationSignatureIdentity
                 }
                 if (method.DeclarationId.OrDefault() is string sourceId && (plan.Parameters.ContainsKey(sourceId) || Renamed(method))
                     && PhysicalSlots.TryGetValue(sourceId, out var selectedPhysicalSlots))
-                    foreach (var slot in selectedPhysicalSlots)
+                    foreach (var slot in selectedPhysicalSlots.ToArray())
                         BindSlot(file, owner, method, slot.Descriptor, slot.IsInterface, DescriptorKey(slot.Descriptor));
                 if (DeclarationIdentityBinding.IsInheritedAwaitProjection(method.DeclarationId.OrDefault()) && Renamed(method))
                 {

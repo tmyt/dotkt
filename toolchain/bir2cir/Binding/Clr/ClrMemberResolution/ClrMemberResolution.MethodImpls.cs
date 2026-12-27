@@ -12,6 +12,40 @@ using DotKt.Cir;
 // an already selected declaration to the reached owner frame; a slot signature cannot select a member.
 static partial class ClrMemberResolution
 {
+    internal static bool ImplementsSelectedNativeSlotImplicitly(BirFunctionDeclaration method,
+        IReadOnlyList<BirFunctionDeclaration> siblings, IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs)
+    {
+        if (method.SelectedNativeOverrides is not { Count: > 0 } overrides
+            || refs == null || !method.Ret.HasValue || !method.Params.HasValue) return false;
+        var parameters = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+        foreach (var (owner, _, key) in overrides)
+        {
+            if (ResolveOwnerType(owner, refs) is not { } definition
+                || ReferenceMetadataReader.IsDotKtEmittedAssembly(definition.Assembly))
+                continue;
+            var selected = ClrDeclarationMatching.DeclaredForNativeKey(refs, definition, key);
+            // Validate reuse of the selected MethodDef: an authored Kotlin
+            // method with a different CLR signature can be called by an
+            // adapter but does not itself implement that native entry.
+            if (!selected.IsVirtual || selected.IsFinal || selected.IsStatic != method.Static.OrDefault()
+                || selected.Name != method.Name.OrDefault()
+                || selected.GetGenericArguments().Length != method.TypeParams.OrEmpty().Length
+                || (definition.IsInterface ? method.Vis.OrDefault() != "public" : !method.Override.OrDefault())
+                || !ExternalMethodImplSlotMatches(localTypes, refs, selected, definition, owner.Args, parameters, method.Ret.Value))
+                continue;
+            var application = SelectedPhysicalSlotKey(owner, refs);
+            // An explicit MethodImpl can supersede implicit dispatch even
+            // when both bodies have the same CLR signature.
+            var routed = siblings.Any(other => !ReferenceEquals(other, method)
+                && (definition.IsInterface ? other.ClrInterfaceImpls : other.ClrBaseImpls).OrEmpty().Any(slot =>
+                    SelectedPhysicalSlotKey(slot.Owner.OrDefault(), refs) == application
+                    && (slot.SelectedReferenceMethod is { } linked ? linked == selected
+                        : slot.MemberRef.HasValue && refs.IsSelectedMethodImplOperand(slot.MemberRef.Value, selected))));
+            if (!routed) return true;
+        }
+        return false;
+    }
+
     static void ResolveExternalBaseMethodImpls(ReferenceMetadataIndex bindingReferences, BirGraphValue node, IReadOnlySet<string> localTypes)
     {
         if (node == null || node is IBirExecutablePayload) return;
