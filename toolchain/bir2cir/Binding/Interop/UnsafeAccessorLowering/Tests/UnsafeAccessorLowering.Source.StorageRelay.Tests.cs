@@ -15,12 +15,13 @@ static partial class UnsafeAccessorLowering
 
         foreach (var floor in new[] { 8, 9 })
         {
+            var enclosing = new BirClassDefinition { Name = "StorageOuter", Kind = "class" };
             var storage = new BirFieldDeclaration {
                 Name = "slot", Type = second, Vis = "private", Volatile = true, ReadOnly = true,
                 NullableGeneric = new TypeNode.Nullable(second),
             };
             var constant = new BirFieldDeclaration { Name = "constant", Type = first, Vis = "private", InitOnly = true };
-            var shared = new BirFieldDeclaration { Name = "shared", Type = first, Vis = "private", Static = true };
+            var shared = new BirFieldDeclaration { Name = "shared", Type = first, Vis = "private", Static = true, Lateinit = true };
             // This definition owns the hidden storage argument after closure layout.
             var witness = SourceParameter("witness", first);
             var input = SourceParameter("value", second);
@@ -32,8 +33,8 @@ static partial class UnsafeAccessorLowering
                 Body = new IBirStatement[] { initialized },
             };
             var host = new BirClassDefinition {
-                Name = open.Name, Kind = "struct",
-                CapturedTypeParams = new[] { new BirTypeParameter { Name = "Outer" } },
+                Name = open.Name, Kind = "class", NestedIn = enclosing.Name, Vis = "private",
+                CapturedTypeParams = new[] { new BirTypeParameter { Name = "Outer", SpecialConstraints = new[] { "class" } } },
                 TypeParams = new[] { new BirTypeParameter { Name = "Own" } },
                 Fields = new[] { storage, constant, shared },
                 Ctors = new[] {
@@ -66,15 +67,29 @@ static partial class UnsafeAccessorLowering
             // The declaration's current full signature controls the factory, not this frozen source signature.
             var allocate = new BirNew { Type = closed, LocalCtorIndex = 1, ConstructorDeclarationId = ctor.DeclarationId,
                 MemberSignature = new TypeNode[] { second }, Args = new IBirExpression[] { closedInput, closedWitness } };
+            var expressionValue = new BirLocal { Binding = new BirLocalBinding(), Sty = number };
+            var expressionWrite = LocalFieldDefinitions.Select(new BirFieldSetExpression {
+                OwnerType = closed, Name = storage.Name, Recv = SourceLocal(receiver), Value = expressionValue,
+            }, storage);
+            var staticValue = new BirLocal { Binding = new BirLocalBinding(), Sty = text };
+            var staticWrite = LocalFieldDefinitions.Select(new BirStaticFieldSet {
+                OwnerType = closed, Name = shared.Name, Value = staticValue,
+            }, shared);
+            var lateinit = LocalFieldDefinitions.Select(new BirLateinitGet {
+                OwnerType = closed, Static = true, Name = shared.Name, LateinitSourceName = "sharedSource",
+            }, shared);
             var caller = new BirFunctionDeclaration { Name = "run", Params = new[] { receiver }, Body = new IBirStatement[] {
                 SourceTestStatement(read), write, SourceTestStatement(address), SourceTestStatement(readConstant),
                 SourceTestStatement(readShared), SourceTestStatement(allocate),
+                SourceTestStatement(expressionWrite), SourceTestStatement(staticWrite), SourceTestStatement(lateinit),
             } };
-            var root = new BirFileDeclaration { FileClass = "RelayCaller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { host } };
+            var callerType = new BirClassDefinition { Name = "StorageCaller", Kind = "class", NestedIn = enclosing.Name, Methods = new[] { caller } };
+            var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { enclosing, callerType, host } };
             var transitions = new SourceAccessTestTransitions();
             using var references = BuildSourceTestReferences(BirTargetRuntime.FromFrameworkMoniker($".NETCoreApp,Version=v{floor}.0"));
             var namesake = new BirClassDefinition {
-                Name = host.Name, Kind = host.Kind, CapturedTypeParams = host.CapturedTypeParams, TypeParams = host.TypeParams,
+                Name = host.Name, Kind = host.Kind, NestedIn = host.NestedIn, Vis = host.Vis,
+                CapturedTypeParams = host.CapturedTypeParams, TypeParams = host.TypeParams,
                 Ctors = new[] {
                     new BirConstructor { DeclarationId = "namesake", Vis = "private",
                         Params = new[] { SourceParameter("value", second), SourceParameter("witness", first) } },
@@ -86,7 +101,7 @@ static partial class UnsafeAccessorLowering
             if (floor == 9)
             {
                 RequireSourceAccess(host.Methods.OrEmpty().Length == 0 && transitions.Types.Count == 4
-                    && transitions.Types.All(holder => holder.Methods.Value[0].Extern.Value),
+                    && transitions.Types.All(holder => holder.NestedIn == enclosing.Name && holder.Methods.Value[0].Extern.Value),
                     "capable runtime stopped using the existing constructed UnsafeAccessor encoding");
                 continue;
             }
@@ -112,17 +127,18 @@ static partial class UnsafeAccessorLowering
             RequireSourceAccess(load.Volatile.Value && store.Volatile.Value && ReferenceEquals(store.Value.Value, valueArg)
                 && ReferenceEquals(Relay(Pointer(store)), fieldRelay)
                 && ReferenceEquals(Relay(Pointer(liveAddress.Inner.Value)), fieldRelay)
-                && ReferenceEquals(((BirByRefOf)addressCall.Args.Value.Single()).Inner.Value, target)
-                && ReferenceEquals(((BirByRefOf)Pointer(store).Args.Value.Single()).Inner.Value, writeTarget)
+                && ReferenceEquals(addressCall.Args.Value.Single(), target)
+                && ReferenceEquals(Pointer(store).Args.Value.Single(), writeTarget)
                 && addressCall.Ret.Value == new TypeNode.ByRef(number)
-                && SourceTypeKey(fieldRelay.Params.Value.Single().Type.Value) == SourceTypeKey(new TypeNode.ByRef(open))
+                && SourceTypeKey(fieldRelay.Params.Value.Single().Type.Value) == SourceTypeKey(open)
                 && fieldRelay.Ret.Value == new TypeNode.ByRef(second)
                 && fieldRelay.NullableErasureOwnershipKnown.Value
                 && fieldRelay.NullableGenericRet.Value is TypeNode.ByRef { Of: TypeNode.Nullable { Of: TypeNode.Tv { I: 1 } } },
-                "field relay copied a struct receiver or lost the mutable address, volatility or closed field type");
+                "field relay changed the receiver, mutable address, volatility or closed field type");
             var exactField = (BirFieldGet)((BirByRefOf)Result(fieldRelay)).Inner.Value;
             RequireSourceAccess(ReferenceEquals(exactField.LocalFieldDefinition, storage.LocalFieldDefinition)
-                && exactField.Recv.Value is BirByRefLoad, "field relay addresses different storage");
+                && exactField.Recv.Value is BirLocal local && ReferenceEquals(local.Binding.Value, fieldRelay.Params.Value.Single().Binding.Value),
+                "field relay addresses different storage or uses a different receiver");
             var getter = (BirCallStatic)SourceTestExpression(caller, 3);
             RequireSourceAccess(getter.Ret.Value == text && Result(Relay(getter)) is BirFieldGet actual
                 && ReferenceEquals(actual.LocalFieldDefinition, constant.LocalFieldDefinition),
@@ -132,6 +148,16 @@ static partial class UnsafeAccessorLowering
                 && ((BirByRefOf)Result(Relay(staticAddress))).Inner.Value is BirStaticFieldGet staticRead
                 && ReferenceEquals(staticRead.LocalFieldDefinition, shared.LocalFieldDefinition),
                 "static storage did not retain its selected FieldDef and constructed owner");
+            var storedExpression = (BirByRefStore)SourceTestExpression(caller, 6);
+            var storedStatic = (BirByRefStore)SourceTestExpression(caller, 7);
+            var lateinitRead = (BirLateinitGet)SourceTestExpression(caller, 8);
+            RequireSourceAccess(ReferenceEquals(storedExpression.Value.Value, expressionValue)
+                && ReferenceEquals(Relay(Pointer(storedExpression)), fieldRelay) && storedExpression.Volatile.Value
+                && ReferenceEquals(storedStatic.Value.Value, staticValue)
+                && ReferenceEquals(Relay(Pointer(storedStatic)), Relay(staticAddress))
+                && lateinitRead.LateinitSourceName.Value == "sharedSource"
+                && ReferenceEquals(Relay(Pointer(lateinitRead.Value.Value)), Relay(staticAddress)),
+                "relocated store or lateinit read lost its exact storage, value or initialization check");
             var factory = (BirCallStatic)SourceTestExpression(caller, 5);
             var factoryRelay = Relay(factory);
             var made = (BirNew)Result(factoryRelay);

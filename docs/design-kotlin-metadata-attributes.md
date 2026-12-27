@@ -372,7 +372,7 @@ lives follows from the owner's genericity:
 | physical owner | placement | physical identity |
 |---|---|---|
 | non-generic | `nested` | nested in the owner, named `$` + source name (`p.Host+$Factory`) |
-| generic (own or captured slots) | `sidecar` | top-level beside the owner, the owner's `+` nesting path flattened to `$`, then the reserved `$companion$` marker (`p.Host$companion$Factory`, `p.Outer$Inner$companion$Factory`) |
+| generic (own or captured slots) | `sidecar` | normally top-level, with the owner's `+` nesting path flattened to `$` followed by `$companion$`. If a CLR nested access restriction applies, place the same frame-free carrier inside the required enclosing scope (e.g. `p.Outer+Inner$companion$Factory`). |
 
 A nested TypeDef of a generic type redeclares every enclosing slot, so a nested carrier of `Foo<T>` would be a
 *different closed type* — and therefore a different singleton and a different static region — for `Foo<int>` than for
@@ -380,8 +380,8 @@ A nested TypeDef of a generic type redeclares every enclosing slot, so a nested 
 `T` as a parameter of its own, so the carrier is hoisted out of the owner instead. The outer source-name field remains
 an ordinary CLR static, of which a generic owner has one per closed instantiation; each is initialized from the single
 carrier singleton, so `Foo<int>.Companion` and `Foo<string>.Companion` read the same reference and share companion
-state. Leaving the owner costs the carrier CLR nested access to the owner's private declarations; the ordinary
-`[UnsafeAccessor]` projection restores every such lexical edge without widening any target member.
+state. Leaving the owner costs the carrier CLR nested access to the owner's private declarations; the lexical-access
+lowering chooses an `[UnsafeAccessor]` or a legal declaring-type relay without widening any target declaration.
 A basic CLR enum still owns the nested carrier and round-trips as an enum, but has no outer source-name CLR field:
 ECMA-335 enum types cannot own the `.cctor` needed to initialize that reference-valued accessor. Degrading the enum to
 a class would lose enum-entry semantics, so the C# accessor is explicitly deferred for this owner kind.

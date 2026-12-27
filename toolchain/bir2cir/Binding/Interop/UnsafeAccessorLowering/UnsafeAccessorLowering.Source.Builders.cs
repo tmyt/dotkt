@@ -99,6 +99,8 @@ static partial class UnsafeAccessorLowering
         {
             // TYPE variables stay on a physical holder, never on the accessor
             // method: UnsafeAccessor matches the exact target declaration frame.
+            var holderParent = SourceAccessorHolderParent(context, owner with { Args = null }, result, declarationSignature,
+                ownerParameters, methodParameters);
             string holderName;
             do { holderName = "dotkt$unsafe$holder$" + System.Threading.Interlocked.Increment(ref _counter); }
             while (context.Hosts.ContainsKey(holderName));
@@ -127,6 +129,7 @@ static partial class UnsafeAccessorLowering
             StampSourceNullableOwnership(wrapper, nullableReturn, ownershipKnown);
             var holder = new BirClassDefinition {
                 Name = holderName, Kind = "class", Generated = true, Vis = "internal", TypeParams = holderFrame,
+                NestedIn = holderParent == null ? default : OptionalField<string>.Of(holderParent),
                 Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
                 Ctors = Array.Empty<BirConstructor>(), Methods = new[] { accessor, wrapper },
                 Properties = Array.Empty<BirPropertyDeclaration>(), Attrs = Array.Empty<BirAttribute>(),
@@ -138,6 +141,27 @@ static partial class UnsafeAccessorLowering
         }
         context.Accessors.Add(cacheKey, definition);
         return definition;
+    }
+
+    static string SourceAccessorHolderParent(SourceAccessContext context, TypeNode owner, TypeNode result, TypeNode[] parameters,
+        BirTypeParameter[] ownerFrame, BirTypeParameter[] methodFrame)
+    {
+        IBirTypeDeclaration Resolve(string name) => context.Hosts.GetValueOrDefault(name)?.Type;
+        var scopes = new HashSet<string>(StringComparer.Ordinal);
+        void Add(TypeNode type) => BirGraphNameFields.VisitTypeNodes(type, item => {
+            if (item is TypeNode.Fqn { DeclarationAssembly: null } local && Resolve(local.Name) is { } declaration
+                && LocalTypeAccessPlacement.RequiredScope(declaration, Resolve) is { } scope)
+                scopes.Add(scope);
+        });
+        Add(owner);
+        Add(result);
+        foreach (var parameter in parameters) Add(parameter);
+        foreach (var generic in (ownerFrame ?? []).Concat(methodFrame ?? []))
+            foreach (var constraint in generic.Constraints.OrEmpty())
+                Add(constraint);
+        if (scopes.Count == 0) return null;
+        return scopes.SingleOrDefault(candidate => scopes.All(scope => SourcePrivateAccess(candidate, scope, context.Hosts)))
+            ?? throw new InvalidOperationException("UnsafeAccessor holder signature has no common CLR access scope");
     }
 
     static BirCallStatic SourceAccessorCall(SourceHost caller, SourceAccessor definition, TypeNode.Fqn target,

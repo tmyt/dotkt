@@ -141,7 +141,6 @@ static partial class UnsafeAccessorLowering
         var identity = LocalFieldDefinitions.IdentityOf(field);
         var host = selectedHost.Occurrences.Single(candidate => candidate.Fields.Any(actual => ReferenceEquals(actual, field)));
         var isStatic = field.Static.OrDefault();
-        var byrefReceiver = !isStatic && host.Type.Kind.OrDefault() == "struct";
         var valueGetter = field.InitOnly.OrDefault();
         TypeNode Result(TypeNode type) => valueGetter ? type : new TypeNode.ByRef(type);
         if (!context.FieldRelays.TryGetValue(identity, out var relay))
@@ -150,7 +149,7 @@ static partial class UnsafeAccessorLowering
             var fieldType = field.Type.Value;
             var volatility = field.Volatile;
             BirParameter[] parameters = isStatic ? [] : new[] {
-                SourceParameter("receiver", byrefReceiver ? new TypeNode.ByRef(openOwner) : openOwner),
+                SourceParameter("receiver", openOwner),
             };
             IBirExpression storage;
             if (isStatic)
@@ -158,15 +157,10 @@ static partial class UnsafeAccessorLowering
                     OwnerType = openOwner, Name = field.Name, Ret = CopySourceType(fieldType), Volatile = volatility,
                 }, identity);
             else
-            {
-                IBirExpression input = SourceLocal(parameters[0]);
-                if (byrefReceiver)
-                    input = new BirByRefLoad { Ptr = OptionalField<IBirExpression>.Of(input), Elem = CopySourceType(openOwner) };
                 storage = LocalFieldDefinitions.Select(new BirFieldGet {
-                    OwnerType = openOwner, Name = field.Name, Recv = OptionalField<IBirExpression>.Of(input),
+                    OwnerType = openOwner, Name = field.Name, Recv = SourceLocal(parameters[0]),
                     Ret = CopySourceType(fieldType), Volatile = volatility,
                 }, identity);
-            }
             var body = valueGetter ? storage : new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(storage) };
             var unitValue = valueGetter && SignatureValueTypes.IsUnitOrVoid(fieldType);
             relay = SourceRelayDeclaration(host, field.Name.Value, isStatic: true, parameters, Result(fieldType), body,
@@ -176,9 +170,7 @@ static partial class UnsafeAccessorLowering
             host.Append(relay, context.Transitions);
             context.FieldRelays.Add(identity, relay);
         }
-        IBirExpression[] arguments = isStatic ? [] : new[] {
-            byrefReceiver ? new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(receiver) } : receiver,
-        };
+        IBirExpression[] arguments = isStatic ? [] : new[] { receiver };
         return LocalRelayStaticCall(owner, relay, arguments,
             CopySourceTypes(relay.Params.Value.Select(FunctionSignatureIdentity.SignatureType)), Result(actualType));
     }
