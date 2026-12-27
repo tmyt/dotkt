@@ -24,10 +24,11 @@ static partial class SuspendColdLowering
         using var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }, runtimeStdlibBuild: true);
         ReferenceMetadataIndex.AddPrimitiveTestAliases(references);
         references.AsFixtureCompileStdlib("test-primitive-aliases");
-        var runtimeTypes = new HashSet<string> { ContinuationFqn, ContinuationImplFqn, "kotlin.Result" };
+        var runtimeTypes = new HashSet<string> { ContinuationFqn, BaseContinuationImplFqn, ContinuationImplFqn, "kotlin.Result" };
         references.SetLocalEmittedTypes(runtimeTypes);
         references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
-            Types = new IBirTypeDeclaration[] { TestContinuationDeclaration(), new BirClassDefinition {
+            Types = new IBirTypeDeclaration[] { TestContinuationDeclaration(),
+                SourceFunGen.TestContinuationBases().Single(type => type.Name.Value == BaseContinuationImplFqn), new BirClassDefinition {
                 Name = ContinuationImplFqn,
                 Methods = new[] {
                     new BirFunctionDeclaration {

@@ -401,6 +401,15 @@ suspend fun f(x: Int): String        (in class C / top-level file class FKt)
   invokeSuspend loop + completion chaining + exception capture; `SuspendLambda` adds the
   create/invoke protocol for suspend lambdas. These are plain (non-suspend) Kotlin classes.
 
+The portable resume loop carries `Result<Any?>` through the completion chain. It unwraps the
+result only to call the raw `invokeSuspend` entry. A suspended step returns without releasing its
+interceptor; a returned value or thrown exception becomes `Result.success` or `Result.failure`
+before release and handoff. The CLR bases remain public for subclasses in other DLLs. `bir2cir`
+selects `invokeSuspend`, the `create` overload for the lambda's arity, and `intercepted` on the
+configured stdlib using its local declaration registry or the existing Kotlin callable metadata in
+the stripped reference. Those declaration identities drive the exact CLR override and call operands
+without consulting method bodies.
+
 ### Cross-assembly cold-call ABI
 
 - The cold entry is a PUBLIC method named `<kotlinName>$dotkt_suspend`, emitted next to the bridge
@@ -520,9 +529,10 @@ coroutine intrinsics (`suspendCoroutine*`, left un-lowered in stdlib
 builds because their call sites are reconstructed inline). A concrete declaration that is not admitted keeps no
 emittable body: `SuspendResidueLowering` replaces it with an explicit `throw NotSupportedException(...)` in CIR — as
 it does for the stdlib self-build's RETAINED original beside its cold entry. Two shapes are deliberately outside that
-pass: an ABSTRACT declaration, which declares a slot and no body, and the REFERENCE build, whose bodies are all
-replaced by `RefBodySquash`'s metadata-only `throw NotImplementedException()` anyway. The `suspend` modifier itself is
-dropped once the `Suspend` flag has been recorded in `[KotlinDotKtAbi]`, so no Kotlin coroutine vocabulary reaches ilemit.
+pass: an ABSTRACT declaration, which declares a slot and no body, and the REFERENCE build, which does not retain
+executable implementations. The emitter writes `ldnull; throw` for concrete managed reference members.
+The `suspend` modifier itself is dropped once the `Suspend` flag has been recorded in `[KotlinDotKtAbi]`, so no Kotlin
+coroutine vocabulary reaches ilemit.
 An app build has no such residue, and a survivor there is refused in bir2cir.
 
 **Consequences (all deletions land in the same change):**

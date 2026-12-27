@@ -10,11 +10,12 @@ using DotKt.Cir;
 // Method/ctor body emission: control-flow prescan, arg/return coercion, array elem access, addr-of.
 sealed partial class Emitter
 {
-    // A concrete MethodDef in a reference assembly has a throwing stub, including constructors.
+    // A concrete MethodDef in a reference output has a throwing stub, including constructors.
+    // The private stdlib uses the same bodies without the SDK reference-assembly marker.
     // Abstract, runtime-implemented and P/Invoke declarations never enter body emission.
     bool EmitReferenceStub(ILGenerator il)
     {
-        if (_referenceAssemblyPath == null) return false;
+        if (!_stubBodies) return false;
         il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Throw);
         return true;

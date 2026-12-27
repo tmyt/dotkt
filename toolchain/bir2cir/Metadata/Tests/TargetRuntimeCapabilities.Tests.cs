@@ -92,6 +92,16 @@ static class TargetRuntimeCapabilitiesTests
 
         VerifyMethodRelay(olderReferences ?? targetReferences, floor8, floor9);
 
+        using (var references = ReferenceMetadataIndex.Build(targetReferences))
+            MemberCallSubstitution.StdlibLeavesSourceSelfTest(references, legacySurface: false);
+        if (olderReferences != null)
+        {
+            using var references = ReferenceMetadataIndex.Build(olderReferences);
+            Require(!references.RuntimeCapabilities.SupportsOrderedDictionary(),
+                "a compiler reference pack without OrderedDictionary enabled the optional declarations");
+            MemberCallSubstitution.StdlibLeavesSourceSelfTest(references, legacySurface: true);
+        }
+
         var fixture = Directory.CreateTempSubdirectory("dotkt-target-accessors-");
         try
         {
@@ -106,6 +116,7 @@ static class TargetRuntimeCapabilitiesTests
             var attributeB = AccessorImage(folder, "AccessorAttributeB", typeB, typeof(string));
             var facadeA = RuntimeFacade(folder, attributeA, kindA);
             var facadeB = RuntimeFacade(folder, attributeB, kindB);
+            VerifyOrderedDictionarySurface(folder, core, facadeA, kindA, attributeA);
             // Keep both pairs present as decoys. Only System.Runtime's forwarders distinguish the compile sets.
             string[] candidates = [core, kindA, kindB, attributeA, attributeB];
             Compile([.. candidates, facadeA], floor8, "AccessorAttributeA", "AccessorKindA", genericHost: false);
@@ -256,6 +267,53 @@ static class TargetRuntimeCapabilitiesTests
 
     static PersistedAssemblyBuilder FixtureAssembly(string scope) =>
         new(new AssemblyName(scope) { Version = new(99, 0) }, typeof(object).Assembly);
+
+    static void VerifyOrderedDictionarySurface(string folder, params string[] common)
+    {
+        var decoy = Create("OrderedDictionaryDecoy", "decoy", validAdd: true);
+        var selected = Create(CollectionsScope, "selected", validAdd: true);
+        var wrong = Create(CollectionsScope, "wrong", validAdd: false);
+        var restrictedValue = Create(CollectionsScope, "struct-value", validAdd: true, structValue: true);
+
+        Query(null, false);
+        Query(selected, true);
+        Query(wrong, false);
+        Query(restrictedValue, false);
+        Query(selected, true);
+
+        void Query(string framework, bool expected)
+        {
+            using var references = ReferenceMetadataIndex.Build(framework == null ? [.. common, decoy] : [.. common, decoy, framework]);
+            Require(references.RuntimeCapabilities.SupportsOrderedDictionary() == expected,
+                "ordered dictionary availability did not use the scoped constructor and Add declarations");
+        }
+
+        string Create(string assemblyName, string filename, bool validAdd, bool structValue = false)
+        {
+            var assembly = FixtureAssembly(assemblyName);
+            var module = assembly.DefineDynamicModule(assemblyName + ".dll");
+            var type = module.DefineType(OrderedDictionaryName, TypeAttributes.Public);
+            var slots = type.DefineGenericParameters("TKey", "TValue");
+            if (structValue)
+            {
+                slots[1].SetGenericParameterAttributes(GenericParameterAttributes.NotNullableValueTypeConstraint
+                    | GenericParameterAttributes.DefaultConstructorConstraint);
+                slots[1].SetBaseTypeConstraint(typeof(ValueType));
+            }
+            var ctor = type.DefineConstructor(MethodAttributes.Public, CallingConventions.Standard,
+                [typeof(int), typeof(IEqualityComparer<>).MakeGenericType(slots[0])]);
+            var il = ctor.GetILGenerator();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Call, typeof(object).GetConstructor(Type.EmptyTypes)!);
+            il.Emit(OpCodes.Ret);
+            type.DefineMethod("Add", MethodAttributes.Public, typeof(void), validAdd ? slots : [slots[1], slots[0]])
+                .GetILGenerator().Emit(OpCodes.Ret);
+            type.CreateType();
+            var file = Path.Combine(folder, filename + ".System.Collections.dll");
+            assembly.Save(file);
+            return file;
+        }
+    }
 
     static string KindImage(string folder, string scope, out Type type)
     {

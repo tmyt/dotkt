@@ -43,6 +43,12 @@ if Path(sys.argv[0]).name == "kotc":
     else:
         kind = "shared" if "clr-stdlib-shared" in output.parts else ("rt" if "clr-stdlib-rt" in output.parts else "ref")
         output = output / "partial.bir.json"
+    if "DOTKT_TEST_ORDERED_DICTIONARY" in os.environ:
+        map_copy, = (a for a in args if not a.startswith("-") and a.endswith("/NativeMapCopies.kt"))
+        assert "-Xfragment-sources=clr:" + map_copy in args
+        assert not any(a.endswith(".kt.inc") for a in args)
+        with open(os.environ["TRACE"] + ".map-copies", "a") as trace:
+            trace.write(json.dumps([kind, map_copy, Path(map_copy).read_text()]) + "\n")
 elif args[0] == "msbuild":
     dotnet = os.environ["DOTKT_TEST_REAL_DOTNET"]
     os.execv(dotnet, [dotnet, *args])  # Real property evaluation, never compiler/tool builds.
@@ -63,6 +69,10 @@ elif args[0] in ("build", "pack"):
             # A changed deterministic PDB ID also changes the DLL's debug directory, which is part of
             # the backend DLL fingerprint even though its C# implementation sources are unchanged.
             dll.write_text(dll.name + " " + os.environ["DOTKT_TEST_SOURCE_REVISION"])
+    sys.exit(0)
+elif args[1] == "--stdlib-ordered-dictionary":
+    assert args[2:] == ["--compile-refs", os.environ["FRAMEWORK_COMPILE_REFS"]]
+    print(os.environ.get("DOTKT_TEST_ORDERED_DICTIONARY", "absent"))
     sys.exit(0)
 elif args[1] == "--link-stdlib":
     stage, kind = "link", "rt"
@@ -142,6 +152,7 @@ class StdlibBuildTests(unittest.TestCase):
                         FRAMEWORK_COMPILE_REFS=str(self.root / "refs/Framework.dll"))
         self.env.pop("DOTKT_BUILD_KLIB", None)
         self.env.pop("DOTKT_BUILD_CONFIGURATION", None)
+        self.env.pop("DOTKT_TEST_ORDERED_DICTIONARY", None)
         self.env.pop("FAIL_STAGE", None)
 
     def copy(self, name):
@@ -194,6 +205,32 @@ class StdlibBuildTests(unittest.TestCase):
         options = json.loads(Path(after["rt:ilemit"]).read_text())
         self.assertEqual(options["assemblyMetadata"], {"KotlinVersion": version})
         self.assertIn("+kotlin-" + version, options["attributes"][2]["value"])
+
+    def test_ordered_dictionary_source_matches_target_in_every_builder(self):
+        base = "libraries/stdlib/clr/kotlin/collections/NativeMapCopies.kt"
+        fragment = base.removesuffix(".kt") + ".OrderedDictionary.kt.inc"
+        self.copy(base)
+        self.copy(fragment)
+        trace = Path(str(self.trace) + ".map-copies")
+        for capability in ("present", "absent"):
+            with self.subTest(capability=capability):
+                self.env["DOTKT_TEST_ORDERED_DICTIONARY"] = capability
+                # A new compile catalog must refresh the capability, even if
+                # the optional source staged by an earlier build still exists.
+                self.write("refs/Framework.dll", capability + " target catalog\n")
+                trace.unlink(missing_ok=True)
+                result = self.run_bash("bash scripts/build-stdlib.sh --emit && "
+                                       "bash scripts/build-stdlib-klib.sh && "
+                                       "bash scripts/build-stdlib-ref.sh && bash scripts/build-stdlib-rt.sh")
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                entries = list(map(json.loads, trace.read_text().splitlines()))
+                self.assertEqual([kind for kind, _, _ in entries], ["shared", "klib", "ref", "rt"])
+                expected = (self.root / base).read_text()
+                if capability == "present":
+                    expected += (self.root / fragment).read_text()
+                for _, source, content in entries:
+                    self.assertEqual(Path(source).name, "NativeMapCopies.kt")
+                    self.assertEqual(content, expected)
 
     def assert_failed_at(self, result, stage):
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -487,9 +524,8 @@ class StdlibBuildTests(unittest.TestCase):
                 path.write_text(f"changed {tool} shared IR content\n")
                 os.utime(path, ns=(previous.st_atime_ns, previous.st_mtime_ns))
 
-                expected = ["refs:dll2klib", *STAGES] if tool == "dll2klib" else [
-                    stage for stage in STAGES if not stage.startswith("klib:")
-                ]
+                expected = (["refs:dll2klib", *STAGES] if tool == "dll2klib" else list(STAGES) if tool == "bir2cir"
+                            else [stage for stage in STAGES if not stage.startswith("klib:")])
                 result = self.run_bash(command)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual([c for c in self.calls() if ":" in c], expected)

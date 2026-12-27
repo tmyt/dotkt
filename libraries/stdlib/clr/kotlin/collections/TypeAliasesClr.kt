@@ -198,10 +198,6 @@ private class ArrayListSubList<E>(
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.Dictionary", "System.Collections")
 internal abstract class ClrNativeHashMap<K, V> : MutableMap<K, V>
 
-@kotlin.clr.ClrTypeAlias("System.Collections.Generic.OrderedDictionary", "System.Collections")
-internal abstract class ClrNativeOrderedMap<K, V> : MutableMap<K, V>
-
-
 @SinceKotlin("1.1")
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.HashSet", "System.Collections")
 public actual class HashSet<E> : MutableSet<E> {

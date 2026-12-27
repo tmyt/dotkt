@@ -146,7 +146,7 @@ static partial class SuspendColdLowering
             else if (input is SourceFunctionInput.Lambda lambda)
             {
                 _isLambda = true; _lambda = lambda.Declaration; _restrictedBase = lambda.Restricted;
-                _baseIsLocal = lambda.BaseIsLocal; _arity = _lambda.Arity.OrDefault();
+                _arity = _lambda.Arity.OrDefault();
                 _name = _smType = lambda.StateMachineName;
                 if (lambda.OwnerParameterCount < 0 || lambda.OwnerParameterCount > lambda.DeclarationParameters.Length)
                     throw new InvalidOperationException($"suspend lambda '{_smType}' has an invalid owner capture frame");
