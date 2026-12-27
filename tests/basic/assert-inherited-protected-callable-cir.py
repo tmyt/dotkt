@@ -24,12 +24,23 @@ if len(sys.argv) != 2:
 with open(sys.argv[1], encoding="utf-8") as stream:
     root = json.load(stream)
 
+def require_local_definition(call):
+    owner = next(type_def for type_def in root["types"] if type_def["name"] == call["ownerType"]["name"])
+    slot = call.get("localMethodDefinitionSlot")
+    targets = [method for method in owner["methods"]
+               if slot is not None and method.get("localMethodDefinitionSlot") == slot]
+    if len(targets) != 1 or targets[0]["name"] != call["method"]:
+        raise SystemExit(f"call does not select the local MethodDef of its declared owner: {call!r}")
+
+
 physical_object = {"t": "fqn", "name": "object"}
 closure_calls = [node for owner in root["types"] if owner.get("nestedIn")
                  for node in objects(owner.get("methods", [])) if node.get("k") == "callInstance"
                  and node.get("method") in {"echo", "select", "selectMutable"}]
 if Counter(call["method"] for call in closure_calls) != Counter({"echo": 1, "select": 1, "selectMutable": 1}):
     raise SystemExit(f"callable closures lost their exact direct targets: {closure_calls!r}")
+for call in closure_calls:
+    require_local_definition(call)
 call = next(call for call in closure_calls if call["method"] == "echo")
 if (call.get("ownerType") != {"t": "fqn", "name": "ProtectedNullableCallable", "args": [{"t": "fqn", "name": "System.Int32"}]}
         or call.get("sig") != [physical_object] or call.get("ret") != physical_object
@@ -63,6 +74,7 @@ expected_public_owner = {
 }
 if public_call.get("ownerType") != expected_public_owner or public_call.get("sig") != [physical_object]:
     raise SystemExit(f"inherited public call disagrees with its local MethodDef owner/ABI: {public_call!r}")
+require_local_definition(public_call)
 public_owner = next(owner for owner in root["types"] if owner.get("name") == "PublicNullableCallable")
 carrier_bridges = [method for method in public_owner["methods"]
                    if any(slot.get("owner") == {"t": "fqn", "name": "PublicNullableCallable$star"}
@@ -76,5 +88,6 @@ if len(bridge_calls) != 1 or bridge_calls[0].get("ownerType") != {
         "t": "fqn", "name": "PublicNullableCallable", "args": [{"t": "tv", "scope": "type", "i": 0}]
 } or bridge_calls[0].get("sig") != [physical_object]:
     raise SystemExit(f"public carrier bridge lost its selected declaration: {bridge_calls!r}")
+require_local_definition(bridge_calls[0])
 
 print("inherited callable references use their local base MethodDef owner and physical ABI")

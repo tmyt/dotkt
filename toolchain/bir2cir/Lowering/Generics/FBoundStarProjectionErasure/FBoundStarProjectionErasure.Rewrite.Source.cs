@@ -224,7 +224,7 @@ static partial class FBoundStarProjectionErasure
                 ConstructionHeadSlot(facts, field)
                 || node is BirMemberReference && field == "declaringType"
                 || (ArrayComponentTypeSlot(facts, field) || NativeLocationTypeSlot(facts, field)) && PreservesNativeWitnessHead(type, state.Projection)
-                || ExactLexicalTypeSlot(facts, field) && !(facts.ExactOuter && sharedOuter && field != "ownerType")
+                || ExactReceiverTypeSlot(facts, field) && !(facts.ExactOuter && sharedOuter && field != "ownerType")
                 || facts.TypeDefinition && field is "base" or "interfaces"
                 || node is BirFunctionDeclaration && field == "pendingOverrideOwner"
                 || node is BirEventAdd or BirEventRemove && field == "nativeDeclaringOwner"
