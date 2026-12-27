@@ -33,12 +33,10 @@ static partial class ClrMemberResolution
             // owner and storage role. Resolve that recipe here, where the
             // property node is authored, not in its downstream consumer.
             case BirPropertyGet read:
-                WriteNativeStorage(read, SelectNativePropertyStorage(null, refs, AuthoredStorageOwner(refs, read.Type.OrDefault()), read.Name.Value,
-                    false, read.Static.OrDefault(), read.Super.OrDefault()));
+                SelectAuthoredStorage(refs, read);
                 break;
             case BirPropertySet write:
-                WriteNativeStorage(write, SelectNativePropertyStorage(null, refs, AuthoredStorageOwner(refs, write.Type.OrDefault()), write.Name.Value,
-                    true, write.Static.OrDefault(), write.Super.OrDefault()));
+                SelectAuthoredStorage(refs, write);
                 break;
             case BirNativeStatic call:
                 call.NativeMethodKey = AuthoredMethodKey(refs, call.Type.OrDefault(), call.Method.Value, false,
@@ -82,6 +80,14 @@ static partial class ClrMemberResolution
     static TypeNode AuthoredStorageOwner(ReferenceMetadataIndex refs, TypeNode owner) =>
         owner is TypeNode.Fqn named && refs.IsAliasedOwner(named) ? PhysicalBindingSignature(refs, [owner])[0] : owner;
 
+    static void SelectAuthoredStorage(ReferenceMetadataIndex refs, BirPropertyGet read, TypeNode.Fqn superQualifier = null) =>
+        WriteNativeStorage(read, SelectNativePropertyStorage(null, refs, AuthoredStorageOwner(refs, read.Type.OrDefault()), read.Name.Value,
+            false, read.Static.OrDefault(), read.Super.OrDefault(), superQualifier));
+
+    static void SelectAuthoredStorage(ReferenceMetadataIndex refs, BirPropertySet write, TypeNode.Fqn superQualifier = null) =>
+        WriteNativeStorage(write, SelectNativePropertyStorage(null, refs, AuthoredStorageOwner(refs, write.Type.OrDefault()), write.Name.Value,
+            true, write.Static.OrDefault(), write.Super.OrDefault(), superQualifier));
+
     static TypeNode ProjectedStorageSourceApplication(ReferenceMetadataIndex refs, TypeNode owner)
     {
         // Scoped Kotlin layouts are handled by physical signature lowering.
@@ -98,14 +104,14 @@ static partial class ClrMemberResolution
     // mapped receiver need not implement the pictured CLR construction.
     // Keep an existential source receiver view separate from that selected
     // row. Ordinary receivers can take the selected physical dispatch view.
-    internal static void SelectProjectedStorage(ReferenceMetadataIndex refs, BirGraphValue node)
+    internal static void SelectProjectedStorage(ReferenceMetadataIndex refs, BirGraphValue node, TypeNode.Fqn superQualifier = null)
     {
         switch (node)
         {
             case BirPropertyGet read:
                 var readOwner = read.Type;
                 read.Type = ProjectedStorageSourceApplication(refs, readOwner.OrDefault());
-                Authored(refs, read);
+                SelectAuthoredStorage(refs, read, superQualifier);
                 read.SelectedStorage = read.MemberRef;
                 read.MemberRef = default;
                 if (ForeignStarProjectionBinding.IsForeignStarType(readOwner.OrDefault(), refs)) read.Type = readOwner;
@@ -113,7 +119,7 @@ static partial class ClrMemberResolution
             case BirPropertySet write:
                 var writeOwner = write.Type;
                 write.Type = ProjectedStorageSourceApplication(refs, writeOwner.OrDefault());
-                Authored(refs, write);
+                SelectAuthoredStorage(refs, write, superQualifier);
                 write.SelectedStorage = write.MemberRef;
                 write.MemberRef = default;
                 if (ForeignStarProjectionBinding.IsForeignStarType(writeOwner.OrDefault(), refs)) write.Type = writeOwner;

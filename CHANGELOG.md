@@ -9,11 +9,17 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   CLR value implements `IComparable<object>`. Explicit typed comparisons still
   use their selected slot (#2884).
 
+- Reject incompatible Kotlin array elements before a CLR comparison can
+  observe them. Kotlin implementations retain their original view (#2883).
+
 - Compare references to a captured local function by the selected declaration while keeping
   each invocation's captured state separate (#2869).
 
 - Support NativeAOT calls such as `reverse()` and `removeLast()` through
   `MutableList<*>` backed by a DotKt-created list of value types (#2842).
+
+- Use restricted continuations for suspend lambdas whose `@RestrictsSuspension`
+  receiver is declared in the same assembly (#2899).
 
 - Let compiler hosts specify a target runtime contract via
   `BirLoweringOptions.TargetRuntime` or `bir2cir --target-framework-moniker`.
@@ -26,6 +32,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Restore upstream Kotlin declarations for `Sequence`, the four unsigned scalar
   types and their vararg array factories. The stdlib build now binds the selected
   Kotlin symbols without adding CLR annotations to common sources (#1199).
+
+- Fix Kotlin access to inherited members on CLR receivers, including
+  `exception.message`, `exception::message` and calls to the selected base
+  property implementation through `super` (#2886).
 
 ## 0.9.43 (2026-12-26)
 

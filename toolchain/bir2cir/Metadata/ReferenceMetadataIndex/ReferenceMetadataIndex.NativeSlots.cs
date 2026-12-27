@@ -468,6 +468,10 @@ sealed partial class ReferenceMetadataIndex
         return NativeDefaultSlotBody(target, interfaces) is { Method.IsAbstract: false };
     }
 
+    internal MetadataMethodSlot NativeClassSuperBody(MetadataMethodSlot target, MetadataInterfaceOwner qualifier) =>
+        MappedNativeSlotBody(NativeClassSlotRoot(target), qualifier, interfaceSlot: false, out _)
+        ?? throw new InvalidOperationException($"Class '{qualifier.Definition}' does not inherit selected CLR slot '{target.Method}'");
+
     MetadataMethodSlot? NativeDefaultSlotBody(MetadataMethodSlot target, IEnumerable<MetadataInterfaceOwner> interfaces)
     {
         // A more specific interface can implement or reabstract the selected

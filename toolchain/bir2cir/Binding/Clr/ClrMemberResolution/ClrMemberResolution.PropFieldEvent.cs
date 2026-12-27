@@ -51,7 +51,7 @@ static partial class ClrMemberResolution
             ((TypeNode.Fqn)selected.DeclaringType.Value).Args ?? []);
 
     static NativeStorageSelection SelectNativePropertyStorage(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences, TypeNode owner, string name,
-        bool write, bool isStatic, bool superCall)
+        bool write, bool isStatic, bool superCall, TypeNode.Fqn superQualifier = null)
     {
         if (owner is not TypeNode.Fqn ownerFqn)
             throw new InvalidOperationException($"bir2cir: clrProp{(write ? "Set" : "Get")} owner is not a .NET FQN slot ({TypeNode.ToJson(owner)})");
@@ -60,30 +60,48 @@ static partial class ClrMemberResolution
         var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.FlattenHierarchy
             | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
         if (FindPropAccessor(open, name, write, flags) is { } accessor)
-        {
-            var reference = ClrMemberReferences.MemberRefOf(bindingReferences, bindingLocalTypes, accessor,
-                MemberRefNode.Kinds.PropertyAccessor, open, ownerFqn.Args);
-            var target = NativeAccessorReceiver(open, accessor, ownerFqn, reference);
-            return new(target, "accessor", reference.Name, reference,
-                isStatic ? null : Dispatch(accessor, open, superCall), write);
-        }
+            return SelectNativePropertyAccessor(bindingReferences, bindingLocalTypes, open, ownerFqn, accessor,
+                write, superCall, superQualifier);
         if (FindFieldMember(open, name, flags) is { } field)
             return new(ownerFqn, "field", null, ClrMemberReferences.FieldRefOf(bindingReferences, bindingLocalTypes, field, open, ownerFqn.Args), null, write);
         throw new InvalidOperationException($"bir2cir: no readable/writable property, accessor method, or field '{name}' on .NET type '{open}' (clrProp{(write ? "Set" : "Get")})");
     }
 
     internal static void LinkSelectedNativeProperty(ReferenceMetadataIndex refs, BirGraphValue node,
-        TypeNode.Fqn declaringOwner, MethodInfo accessor)
+        TypeNode.Fqn declaringOwner, MethodInfo accessor, TypeNode.Fqn superQualifier = null)
     {
-        var definition = accessor.DeclaringType;
-        var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor,
-            MemberRefNode.Kinds.PropertyAccessor, definition, declaringOwner.Args);
         bool superCall = node is BirPropertyGet read ? read.Super.OrDefault() : ((BirPropertySet)node).Super.OrDefault();
-        var dispatch = accessor.IsStatic ? null : Dispatch(accessor, definition, superCall);
-        var selected = new NativeStorageSelection(declaringOwner, "accessor", reference.Name, reference, dispatch,
-            Write: node is BirPropertySet);
+        var selected = SelectNativePropertyAccessor(refs, null, accessor.DeclaringType, declaringOwner, accessor,
+            node is BirPropertySet, superCall, superQualifier);
         if (node is BirPropertyGet getter) WriteNativeStorage(getter, selected);
         else WriteNativeStorage((BirPropertySet)node, selected);
+    }
+
+    static NativeStorageSelection SelectNativePropertyAccessor(ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes,
+        Type open, TypeNode.Fqn owner, MethodInfo accessor, bool write, bool superCall, TypeNode.Fqn superQualifier)
+    {
+        var reference = ClrMemberReferences.MemberRefOf(refs, localTypes, accessor,
+            MemberRefNode.Kinds.PropertyAccessor, open, owner.Args);
+        var receiver = NativeAccessorReceiver(open, accessor, owner, reference);
+        // A virtual get/set can name its original slot: callvirt enters the override.
+        // Super needs the actual body in that slot at the qualified class, not a
+        // new property lookup there (which can hit a hidden member).
+        if (superCall && superQualifier != null && accessor.IsVirtual && !accessor.DeclaringType.IsInterface
+            && PhysicalBindingSignature(refs, [superQualifier], currentFrames: true)[0] is TypeNode.Fqn qualified
+            && ResolveOwnerType(qualified, refs) is { IsInterface: false } start)
+        {
+            var slot = PropertySlot(refs, accessor, ExactDeclaringOwner(reference));
+            var body = refs.NativeClassSuperBody(slot, refs.MetadataInterfaceRoot(start, qualified.Args ?? []));
+            if (!IsPublicOrProtected(body.Method))
+                throw new InvalidOperationException($"Cannot call inaccessible CLR super accessor '{body.Method}' nonvirtually");
+            accessor = body.Method;
+            open = body.Owner.Definition;
+            reference = ClrMemberReferences.MemberRefOf(refs, localTypes, accessor,
+                MemberRefNode.Kinds.PropertyAccessor, open, body.Owner.Owner.Args);
+            receiver = ExactDeclaringOwner(reference);
+        }
+        return new(receiver, "accessor", reference.Name, reference,
+            accessor.IsStatic ? null : Dispatch(accessor, open, superCall), write);
     }
 
     // Carrier views match the selected accessor and its closed declaring application. A bound
