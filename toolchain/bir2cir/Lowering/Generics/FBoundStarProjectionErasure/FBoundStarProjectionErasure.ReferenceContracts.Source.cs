@@ -7,9 +7,11 @@ using DeclarationBinding = CurrentDeclarationBindings.DeclarationBinding;
 static partial class FBoundStarProjectionErasure
 {
     static SourceReferenceContract CreateReferenceContractSource(Owner owner, BirParameter[] originals,
-        OptionalField<string> declaration, BirFunctionDeclaration slot, CarrierRealizationContext context)
+        OptionalField<string> declaration, BirFunctionDeclaration slot, CarrierRealizationContext context,
+        TypeNode.ByRef referenceResult = null)
     {
         var dependencies = SourceReferenceOwnerSlots(originals);
+        if (referenceResult != null) VisitSourceReferenceVariables(referenceResult.Of, dependencies);
         if (dependencies.Count == 0) return null;
         var ownerParameters = TypeParameterFrame.Declarations(context.Definition(owner)).ToArray();
         var indices = dependencies.OrderBy(index => index).ToArray();
@@ -35,9 +37,11 @@ static partial class FBoundStarProjectionErasure
         }
         foreach (var parameter in slot.TypeParams.OrEmpty())
             parameter.RewriteOwnTypeFieldsInPlace((_, _, type) => ReindexSourceReferenceVariables(type, mapping));
+        if (referenceResult != null) slot.Ret = ReindexSourceReferenceVariables(referenceResult, mapping);
         var name = owner.ErasedName + "$ref$" + Convert.ToHexString(Encoding.UTF8.GetBytes(slot.Name.OrDefault()));
         var allocated = context.Demand.AllocateTypeName(name);
         var invoker = ReferenceInvokerSource(allocated, indices.Length, slot);
+        if (referenceResult != null) invoker.Vis = "internal";
         var slotId = slot.DeclarationId.OrDefault() ?? slot.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault()
             ?? DeclarationIdentityBinding.PhysicalOnlyId(allocated, "reference-slot");
         if (!slot.DeclarationId.HasValue && !slot.RoundtripDeclarationIdentity.HasValue)
@@ -58,7 +62,8 @@ static partial class FBoundStarProjectionErasure
         var root = context.Root(owner);
         var (scope, visibility) = context.ExistentialPlacement(root, source);
         if (scope != null) definition.NestedIn = scope;
-        if (visibility != null) definition.Vis = visibility;
+        if (referenceResult != null) definition.Vis = "internal";
+        else if (visibility != null) definition.Vis = visibility;
         context.AttachType(root, definition);
         context.Bindings.GetSource(slot);
         var implemented = new TypeNode.Fqn(allocated, indices.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());

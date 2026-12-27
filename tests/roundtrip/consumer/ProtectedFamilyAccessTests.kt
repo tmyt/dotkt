@@ -75,6 +75,7 @@ class ProtectedFamilyAccessTests {
     }
 
     private fun protectedFieldBoundsKeepTheirActualReceiverAndStorage() {
+        checkProjectedProtectedStorage()
         check(PlainFamily().update(GenericFamily<String>()) == 20)
         val strings = ImportedFamily("caller")
         val numbers = ImportedFamily(13)
