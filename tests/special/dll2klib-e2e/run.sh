@@ -28,10 +28,11 @@ case "${OS:-}" in
 esac
 
 need_kotc
-need_fe_klib
+# The frontend KLIB embeds definition identities from the private reference.
+# Refresh its backend inputs before selecting either stdlib image or the KLIB.
 build_tool bir2cir
 build_tool ilemit
-need_stdlib_ref
+need_fe_klib
 need_stdlib_rt
 need_dotnet_reference_sets
 

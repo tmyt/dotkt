@@ -229,7 +229,8 @@ static partial class KotlinOverrideSlotBridge
 
     internal static Func<TypeNode.Fqn, bool> InheritedOwnerMatcher(TypeNode.Fqn selected, ReferenceMetadataIndex refs)
     {
-        if (selected.DeclarationAssembly == null) return reached => reached.Name == selected.Name;
+        if (selected.DeclarationAssembly == null)
+            return reached => reached.DeclarationAssembly == null && reached.Name == selected.Name;
         var definition = refs?.DefinitionOf(selected);
         return reached => definition != null && reached.DeclarationAssembly != null
             && refs.DefinitionOf(reached) == definition;

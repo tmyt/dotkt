@@ -59,6 +59,19 @@ else:
     selected_base = base + "`2" if mode == "consumer" else base
     require(derived in types, f"Missing actual derived declaration: {derived}")
     own_methods = types[derived].get("methods", [])
+    if mode == "consumer":
+        across, = [m for m in own_methods if m["name"] == "incrementAcrossBound"]
+        access = [node["memberRef"] for node in walk(across["body"])
+                  if node.get("k") == "callInstance" and node.get("ownerType", {}).get("name") == base + "$star"]
+        require({len(slot["parameterTypes"]) for slot in access} == {0, 1},
+                "Projected field read/write lost the selected carrier slots")
+        fixed = "roundtriptests.protectedfamily.FixedFamily"
+        address, = [m for m in types[fixed]["methods"] if m["name"] == "incrementAddressViaBound"]
+        require(any(arg.get("k") == "field" and arg.get("memberRef", {}).get("name") == "raw"
+                    and arg.get("recv", {}).get("type", {}).get("name") == fixed
+                    for call in walk(address["body"]) if call.get("k") == "callStatic"
+                    for param, arg in zip(call["sig"], call["args"]) if param["t"] == "byRef"),
+                "Field address lost its qualifying class receiver")
     reference_name = "inheritedBaseBound" if mode == "consumer" else "inheritedBound"
     references = [method for method in own_methods if method.get("name") == reference_name]
     require(len(references) == 1, "Missing actual inherited non-overridden callable reference")

@@ -157,7 +157,7 @@ static partial class ConstrainedTypeParameterReceiverBinding
         Type = BirGraphValue.CopyType(type), E = OptionalField<IBirExpression>.Of(value),
     };
 
-    static void SetSourceReceiver(BirGraphValue node, BirCast receiver)
+    internal static void SetSourceReceiver(BirGraphValue node, BirCast receiver)
     {
         switch (node)
         {

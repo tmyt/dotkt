@@ -334,6 +334,13 @@ internal fun exposeProjectedArray(array: ProjectedArrayVector?): ProjectedArrayV
 
 private val projectedArrayBatchGate = Any()
 
+// The traversal's collection receives only these identity keys. The array
+// never crosses a storage/comparer boundary, even when a row appears twice.
+private class ArrayPublicationIdentity(val array: ProjectedArrayVector) {
+    override fun equals(other: Any?): Boolean = other is ArrayPublicationIdentity && array === other.array
+    override fun hashCode(): Int = equalityIdentityHash(array)
+}
+
 private fun StarProjectionType.isRowComponent(): Boolean =
     isArray || this == (ProjectedArrayVector::class as StarProjectionType)
 
@@ -357,32 +364,75 @@ internal fun mayNeedArrayPublication(value: Any?): Boolean =
 // roots eligible Kotlin virtual MethodDefs for metadata-trimmed execution.
 @PublishedApi
 internal fun virtualTargetPublishesArrays(target: Any): Boolean {
-    val method = try { (target as FunctionDelegate).dispatchMethod() }
+    val delegate = target as FunctionDelegate
+    val method = try { delegate.dispatchMethod() }
         catch (_: UnsupportedOperationException) { return true }
-    val owner = method.declaringType ?: return true
-    return !isCompilerType(owner)
+    return !isReferenceEqualityImplementation(method) && targetPublishesArrays(delegate.boundTarget(), method)
 }
 
-// The reflective caller already selected the interface MethodDef. Classify its
-// implementation without changing which MethodInfo the caller invokes.
-internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectionMethod): Boolean {
-    val contract = method.declaringType ?: return true
-    val mapping = try {
-        (receiver.starProjectionRuntimeType() as System.Type).GetInterfaceMap(contract as System.Type)
-    } catch (_: UnsupportedOperationException) {
-        return true
-    } catch (_: IllegalArgumentException) {
-        return true
-    }
-    val slot = method as System.Reflection.MethodInfo
-    val interfaceMethods = mapping.InterfaceMethods
-    for (i in interfaceMethods.indices) {
-        if (!interfaceMethods[i].Equals(slot)) continue
-        val owner = mapping.TargetMethods[i]?.DeclaringType ?: return true
-        return !isCompilerType(owner as StarProjectionType)
-    }
-    return true
+private fun targetPublishesArrays(receiver: Any?, method: StarProjectionMethod): Boolean {
+    val owner = method.declaringType ?: return true
+    return !isCompilerType(owner) && (receiver == null || !isKotlinHashSetElementTarget(receiver, method, owner))
 }
+
+@kotlin.clr.ClrRefFunctionCarrier
+private fun refFunctionCarrier(): StarProjectionType = error("compiler-authored delegate token")
+
+private val unaryAction = (System.Action1<Any?> { } as System.Object).GetType().GetGenericTypeDefinition()
+private val binaryAction = (System.Action2<Any?, Any?> { _, _ -> } as System.Object).GetType().GetGenericTypeDefinition()
+private val unaryFunction = (System.Func2<Any?, Boolean> { false } as System.Object).GetType().GetGenericTypeDefinition()
+// CompareTo has a fixed Int32 result. NativeAOT does not share this delegate
+// instantiation with the Boolean predicates.
+private val comparisonFunction = (System.Func2<Any?, Int> { 0 } as System.Object).GetType().GetGenericTypeDefinition()
+private val refFunction = refFunctionCarrier().getGenericTypeDefinition()
+
+// Only operations with an observed input get here. Bind the exact selected
+// slot without asking for reflection metadata for other implementations of
+// this interface. The actual call (including out writes) still uses Invoke.
+internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectionMethod): Boolean {
+    val bound = try {
+        bindObservedSlot(receiver, method)
+    } catch (_: UnsupportedOperationException) {
+        // A runtime-only value type (e.g. the out V of TryGetValue) may have
+        // no native delegate instantiation. As with missing dispatch metadata,
+        // a slot we cannot inspect must be treated as a publication boundary.
+        return true
+    }
+    return virtualTargetPublishesArrays(bound)
+}
+
+private fun bindObservedSlot(receiver: Any, method: StarProjectionMethod): Any {
+    val parameters = method.getParameters()
+    val first = parameters[0].parameterType
+    val result = method.returnType
+    val carrier = when {
+        parameters.size == 2 -> {
+            val second = parameters[1].parameterType
+            if (second.isByRef)
+                refFunction.makeGenericType(arrayOf(first, second.getElementType()!!, result))
+            else (binaryAction as StarProjectionType).makeGenericType(arrayOf(first, second))
+        }
+        result == (System.Void::class as StarProjectionType) ->
+            (unaryAction as StarProjectionType).makeGenericType(arrayOf(first))
+        result == (Int::class as StarProjectionType) ->
+            (comparisonFunction as StarProjectionType).makeGenericType(arrayOf(first, result))
+        else -> (unaryFunction as StarProjectionType).makeGenericType(arrayOf(first, result))
+    }
+    return (method as System.Reflection.MethodInfo).CreateDelegate(carrier as System.Type, receiver)
+}
+
+// The caller has already selected this CLR interface operation and evaluated
+// and converted its operands. Publish operands as one batch, not the
+// reflection transport vector; Invoke can still write its out/ref entries.
+internal fun invokeObservedInterface(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? {
+    if (arguments.any { mayNeedArrayPublication(it) } && interfaceTargetPublishesArrays(receiver, method))
+        exposeProjectedArrays(arguments)
+    return invokeSelectedInterface(method, receiver, arguments)
+}
+
+internal fun invokeSelectedInterface(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? =
+    try { method.invoke(receiver, arguments) }
+    catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
 
 // Multiple operands are published by one call. Keep all participating states
 // locked from validation through commit. Only a batch acquires more than one
@@ -399,10 +449,10 @@ internal fun exposeProjectedArguments(arrays: Array<Any?>, indexedArrays: Array<
 
 private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any?>?, indices: IntArray?) {
     val states = mutableListOf<ProjectedArrayState>()
-    val pending = mutableListOf<ProjectedArrayVector>()
-    val seen = mutableSetOf<ProjectedArrayVector>()
+    val pending = mutableListOf<ArrayPublicationIdentity>()
+    val seen = mutableSetOf<ArrayPublicationIdentity>()
     val whole = mutableListOf<ProjectedArrayState>()
-    for (operand in arrays) if (operand is ProjectedArrayVector) pending.add(operand)
+    for (operand in arrays) if (operand is ProjectedArrayVector) pending.add(ArrayPublicationIdentity(operand))
     var acquired = 0
     enterArrayState(projectedArrayBatchGate)
     try {
@@ -423,8 +473,9 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
         }
         var next = 0
         while (next < pending.size) {
-            val array = pending[next++]
-            if (!seen.add(array)) continue
+            val item = pending[next++]
+            if (!seen.add(item)) continue
+            val array = item.array
             val state = stateOf(array)
             if (state != null) {
                 states.add(state)
@@ -440,7 +491,7 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
                 var i = 0
                 while (i < array.length) {
                     val row = array.read(i++)
-                    if (row is ProjectedArrayVector) pending.add(row)
+                    if (row is ProjectedArrayVector) pending.add(ArrayPublicationIdentity(row))
                 }
             }
         }

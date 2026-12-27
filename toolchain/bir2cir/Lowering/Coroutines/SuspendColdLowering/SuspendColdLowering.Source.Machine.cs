@@ -12,11 +12,10 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
-        BirClassDefinition SmType(IBirStatement[] invokeBody, out BirFunctionDeclaration invoke) =>
-            BuildMachine(invokeBody, lambda: false, out invoke);
-        BirClassDefinition SmTypeLambda(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: true, out _);
+        BirClassDefinition SmType(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: false);
+        BirClassDefinition SmTypeLambda(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: true);
 
-        BirClassDefinition BuildMachine(IBirStatement[] invokeBody, bool lambda, out BirFunctionDeclaration invoke)
+        BirClassDefinition BuildMachine(IBirStatement[] invokeBody, bool lambda)
         {
             var fields = _fieldDecls.ToArray();
             var parameters = new List<BirParameter>();
@@ -43,7 +42,7 @@ static partial class SuspendColdLowering
             }
             var completion = new BirParameter { Name = CompletionParameter, Type = ContAny() };
             parameters.Add(completion);
-            invoke = new BirFunctionDeclaration {
+            var invoke = new BirFunctionDeclaration {
                 Name = "invokeSuspend", Static = false, Override = true, Virtual = false, Abstract = false,
                 Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn, Binding = _resumeResult } },
                 Ret = AnyTn, Body = invokeBody, Attrs = Array.Empty<BirAttribute>(),

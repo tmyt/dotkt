@@ -9,6 +9,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="../ListGetDispatchChecks.cs" Link="ListGetDispatchChecks.cs" />
+    <Compile Include="../ComparisonArrayPublicationChecks.cs" Link="ComparisonArrayPublicationChecks.cs" />
   </ItemGroup>
   <!-- The full gate uses the DLLs from its existing test build, without compiling the producer graph twice. -->
   <ItemGroup Condition="'$(VerifiedInput)' != ''">

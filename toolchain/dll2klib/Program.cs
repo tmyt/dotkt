@@ -1686,6 +1686,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
         var binding = ScopedExternalAnnotation(names, handle);
         result.ClassAnnotation.Add(binding);
+        if (RestrictsSuspension(handle, names) is { } restriction)
+            result.ClassAnnotation.Add(restriction);
         if (isAnnotation)
             result.ClassAnnotation.Add(KotlinMarkerAnnotations(handle, names));
         result.Flags |= 1;

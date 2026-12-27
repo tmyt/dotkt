@@ -3011,7 +3011,7 @@ internal object BirMessagePack {
 
     private fun writeBirNewSuspendLambda(value: BirNewSuspendLambda, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(9 + (if (value.typeArgs == null) 0 else 1) + (if (value.externalCompanionOwner == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1))
+        packer.packMapHeader(9 + (if (value.typeArgs == null) 0 else 1) + (if (value.externalCompanionOwner == null) 0 else 1) + (if (value.companionCaptureOwner == null) 0 else 1) + (if (value.restrictedSuspension == null) 0 else 1))
         packer.packString("k")
         packer.packString("newSuspendLambda")
         packer.packString("arity")
@@ -3065,6 +3065,10 @@ internal object BirMessagePack {
         value.companionCaptureOwner?.let { child ->
             packer.packString("companionCaptureOwner")
             writeType(child, packer, bindings, depth + 1)
+        }
+        value.restrictedSuspension?.let { child ->
+            packer.packString("restrictedSuspension")
+            packer.packBoolean(child)
         }
     }
 

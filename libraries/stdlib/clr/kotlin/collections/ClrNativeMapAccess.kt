@@ -5,8 +5,7 @@ package kotlin.collections
 import System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute
 import System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes
 import DotKt.Runtime.CompilerServices.StarProjectionType
-import DotKt.Runtime.CompilerServices.StarProjectionMethod
-import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
+import DotKt.Runtime.CompilerServices.invokeObservedInterface
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.nativeSlotAccepts
 import DotKt.Runtime.CompilerServices.equalityEntryAccess
@@ -79,16 +78,16 @@ private fun nativeMapView(source: Any, preferred: ClrNativeMapViewPreference?, f
 internal fun nativeMapDescriptionView(source: Any, preferred: Any?): StarProjectionType? =
     nativeMapView(source, preferred as ClrNativeMapViewPreference?, failOnAmbiguity = false)
 
-private fun invokeMap(method: StarProjectionMethod, source: Any, arguments: Array<Any?>): Any? =
-    try { method.invoke(source, arguments) }
-    catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
-
 // Exact closed CLR calls use the actual interface, not the Kotlin Map alias (which is erased).
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IDictionary")
 private interface DictionarySlots<K, V> {
+    @kotlin.clr.ClrVirtualArrayPublication
     fun ContainsKey(key: K): Boolean
+    @kotlin.clr.ClrVirtualArrayPublication
     fun TryGetValue(key: K, value: ClrRef<V>): Boolean
+    @kotlin.clr.ClrVirtualArrayPublication
     @kotlin.clr.ClrIntrinsic("set_Item") fun set(key: K, value: V)
+    @kotlin.clr.ClrVirtualArrayPublication
     fun Remove(key: K): Boolean
 }
 
@@ -122,7 +121,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         val k = kotlinGenericSlot(key, keyType!!)
         if (!nativeSlotAccepts(keyType, k)) return false
         if (direct != null) return direct.ContainsKey(k as K)
-        return invokeMap(erasedProjectedMethod(view!!, "ContainsKey", 1), source, arrayOf(k)) as Boolean
+        return invokeObservedInterface(erasedProjectedMethod(view!!, "ContainsKey", 1), source, arrayOf(k)) as Boolean
     }
 
     fun rawGet(key: Any?, missing: Any? = null): Any? {
@@ -135,7 +134,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
             return if (direct.TryGetValue(k as K, byref(slot.Value))) slot.Value else missing
         }
         val args = arrayOf<Any?>(k, null)
-        return if (invokeMap(erasedProjectedMethod(view!!, "TryGetValue", 2), source, args) as Boolean)
+        return if (invokeObservedInterface(erasedProjectedMethod(view!!, "TryGetValue", 2), source, args) as Boolean)
             kotlinFunctionObject(args[1]) else missing
     }
 
@@ -146,7 +145,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         if (!nativeSlotAccepts(keyType, k) || !nativeSlotAccepts(valueType, v))
             throw ClassCastException("Value does not fit the native dictionary contract")
         if (direct != null) direct.set(k as K, v as V)
-        else invokeMap(erasedProjectedMethod(view!!, "set_Item", 2), source, arrayOf(k, v))
+        else invokeObservedInterface(erasedProjectedMethod(view!!, "set_Item", 2), source, arrayOf(k, v))
     }
 
     fun rawRemove(key: Any?) {
@@ -154,7 +153,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         val k = kotlinGenericSlot(key, keyType!!)
         if (!nativeSlotAccepts(keyType, k)) return
         if (direct != null) direct.Remove(k as K)
-        else invokeMap(erasedProjectedMethod(view!!, "Remove", 1), source, arrayOf(k))
+        else invokeObservedInterface(erasedProjectedMethod(view!!, "Remove", 1), source, arrayOf(k))
     }
 
     @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.ICollection`1", "System.Runtime")
@@ -163,7 +162,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         if (direct != null) { (source as DictionaryCollection<ClrAuthoredMapPair<K, V>>).Clear(); return }
         for (parent in view!!.getInterfaces()) {
             if (parent.isGenericType && parent.getGenericTypeDefinition() == System.Collections.Generic.ICollection::class as StarProjectionType) {
-                invokeMap(erasedProjectedMethod(parent, "Clear", 0), source, emptyArray())
+                invokeObservedInterface(erasedProjectedMethod(parent, "Clear", 0), source, emptyArray())
                 return
             }
         }
@@ -175,7 +174,7 @@ internal class ClrNativeMapAccess<K, V>(private val source: Any, preferred: Any?
         if (direct != null)
             return ExactMapCursor((source as ClrEnumerable<ClrAuthoredMapPair<K, V>>).GetEnumerator())
         val selected = projectedFamilyEnumeratorMethod(view!!)
-        val enumerator = invokeMap(selected, source, emptyArray())!!
+        val enumerator = invokeObservedInterface(selected, source, emptyArray())!!
         return ProjectedMapCursor(enumerator as ClrRawEnumerator, projectedEnumeratorCurrent(enumerator, selected))
     }
 }
@@ -200,10 +199,10 @@ private class ExactMapCursor<K, V>(private val cursor: ClrEnumerator<ClrAuthored
 private class ProjectedMapCursor(cursor: ClrRawEnumerator, private val current: ProjectedEnumeratorCurrent) : ClrNativeMapCursor(cursor) {
     override fun key(): Any? {
         val entry = current.current()!!
-        return kotlinFunctionObject(invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).key, entry, emptyArray()))
+        return kotlinFunctionObject(invokeObservedInterface(equalityEntryAccess(entry.starProjectionRuntimeType()).key, entry, emptyArray()))
     }
     override fun value(): Any? {
         val entry = current.current()!!
-        return kotlinFunctionObject(invokeMap(equalityEntryAccess(entry.starProjectionRuntimeType()).value, entry, emptyArray()))
+        return kotlinFunctionObject(invokeObservedInterface(equalityEntryAccess(entry.starProjectionRuntimeType()).value, entry, emptyArray()))
     }
 }
