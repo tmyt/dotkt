@@ -49,6 +49,9 @@ fun excSafeDiv(a: Int, b: Int): Int {
 class ExcAppErr(val code: Int) : Exception("error " + code)
 class ExcRtErr(m: String) : RuntimeException(m)
 private class ExcImportedTimeout : System.TimeoutException("kotlin-subtype")
+private class ExcImportedArgument : System.ArgumentException("bad", "p") {
+    override val message get() = "E: " + super.message
+}
 // RuntimeException(cause) is an @ClrTypeAlias constructor adapter carried by the stdlib ref DLL. A consuming module
 // must expand its declaration-authored `(cause?.toString(), cause)` vector before resolving System.Exception::.ctor.
 class ExcCauseErr(cause: Throwable) : RuntimeException(cause)
@@ -207,7 +210,11 @@ class ExceptionTests {
         check(timeout.message == "timeout")
         check(timeout.Message == "timeout")
         check(timeout.cause === cause)
+        check((timeout::message).get() == "timeout")
+        check(System.TimeoutException::message.get(timeout) == "timeout")
+        (timeout::printStackTrace)()
         check(ExcImportedTimeout().message == "kotlin-subtype")
+        check(ExcImportedArgument().message == "E: " + System.ArgumentException("bad", "p").Message)
     }
 
     @TestAttribute

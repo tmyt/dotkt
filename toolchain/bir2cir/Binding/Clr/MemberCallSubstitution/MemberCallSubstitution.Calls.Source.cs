@@ -10,9 +10,11 @@ static partial class MemberCallSubstitution
     {
         internal readonly BirCallStatic Static;
         internal readonly BirCallInstance Instance;
+        readonly IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy;
         internal BirGraphValue Graph => (BirGraphValue)Static ?? Instance;
         internal SourceCall(BirCallStatic call) { Static = call; }
-        internal SourceCall(BirCallInstance call) { Instance = call; }
+        internal SourceCall(BirCallInstance call, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null)
+        { Instance = call; this.hierarchy = hierarchy; }
         internal OptionalField<string> Method { get => Static != null ? Static.Method : Instance.Method; set { if (Static != null) Static.Method = value; else Instance.Method = value; } }
         internal OptionalField<string> Prop { get => Static != null ? Static.Prop : Instance.Prop; set { if (Static != null) Static.Prop = value; else Instance.Prop = value; } }
         internal OptionalField<TypeNode[]> Sig { get => Static != null ? Static.Sig : Instance.Sig; set { if (Static != null) Static.Sig = value; else Instance.Sig = value; } }
@@ -31,6 +33,22 @@ static partial class MemberCallSubstitution
         internal OptionalField<IBirExpression[]> Args => Static != null ? Static.Args : Instance.Args;
         internal BirOverride[] Overrides => Instance?.Overrides.OrEmpty() ?? Array.Empty<BirOverride>();
         internal OptionalField<bool> Super => Instance?.Super ?? default;
+        internal TypeNode.Fqn ReferencedSuperQualifier(ReferenceMetadataIndex refs)
+        {
+            var qualifier = Instance?.SuperQualifier.OrDefault() as TypeNode.Fqn;
+            // Local authored overrides still call their selected Kotlin declaration. If the
+            // selection instead mapped to CLR storage, pass the first referenced class frame
+            // to the native slot walk. A local interface has no such class frame.
+            while (qualifier != null && qualifier.DeclarationAssembly == null && !refs.IsAliasedOwner(qualifier))
+            {
+                if (hierarchy?.GetValueOrDefault(qualifier.Name) is not { Kind: "class", Base: { } parent } local)
+                    return null;
+                var args = SupertypeGraph.EffectiveArgs(qualifier, local.Arity)
+                    ?? throw new InvalidOperationException($"Super qualifier '{qualifier.Name}' has no constructed application");
+                qualifier = (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(parent, args);
+            }
+            return qualifier;
+        }
         internal bool HasIdentity(out string name, out string kind) => KotlinPropertyAccessors.TryCallIdentity(
             PropertyName.OrDefault(), PropertyAccessor.OrDefault(), Method.OrDefault(), Prop.OrDefault(), out name, out kind);
         internal void PreserveIdentity(string name, string kind)
@@ -44,8 +62,8 @@ static partial class MemberCallSubstitution
         CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, LocalIntrinsic> localIntrinsics = null)
         => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context)
-        => TransformCall(new SourceCall(node), refs, true, context);
+        CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null)
+        => TransformCall(new SourceCall(node, hierarchy), refs, true, context);
 
     static BirOverride[] SelectedInheritedAliasEdges(BirOverride[] edges)
     {
@@ -606,8 +624,9 @@ static partial class MemberCallSubstitution
             && ForeignStarProjectionBinding.IsForeignStarType(view, refs))
             owner = view;
         var result = ClrPropNode(node, owner, property, access, member, arguments, role, forceStatic);
-        if (accessor != null) ClrMemberResolution.LinkSelectedNativeProperty(refs, result, declaringOwner, accessor);
-        else ClrMemberResolution.SelectProjectedStorage(refs, result);
+        var qualifier = !forceStatic && node.Super.OrDefault() ? node.ReferencedSuperQualifier(refs) : null;
+        if (accessor != null) ClrMemberResolution.LinkSelectedNativeProperty(refs, result, declaringOwner, accessor, qualifier);
+        else ClrMemberResolution.SelectProjectedStorage(refs, result, qualifier);
         return result;
     }
 

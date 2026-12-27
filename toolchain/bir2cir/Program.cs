@@ -917,7 +917,7 @@ sealed class Pipeline
             if (!referenceBuild)
                 MemberCallSubstitution.Apply(source, refs, isValueFqn,
                     localPropertyDeclarations, genericRepresentations, localFactories, sourceIndex.DeclarationIds, localIntrinsics,
-                    SelectedStdlibDeclaration, projectionWrites);
+                    SelectedStdlibDeclaration, projectionWrites, sourceHierarchy);
         }
 
         localEventDeclarations.ReleaseSourceRecipes();
