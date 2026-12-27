@@ -146,6 +146,8 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   a writable reference of a different type. Passing a jagged vector also publishes its rows. If any array operand fails its check,
   none of that call's new locations are published. A CLR-created vector enforces its component rule
   from the start. An output-only `out` argument replacing an array variable does not publish its previous vector.
+  The same publication rule applies when the stdlib dispatches to a native equality, dictionary, or set
+  implementation. An inherited Kotlin body and the identity-only default `Object.Equals` do not expose elements.
   Captured generic calls retain their declaration-owned construction witnesses independently of carrier parameters;
   erasing a value slot must not replace the selected method's captured type frame with its upper bound.
   For example, when a method takes both `Key<T>` and a Kotlin `MutableList<T>`, the key's
