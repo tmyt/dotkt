@@ -150,7 +150,7 @@ _toolstamp() {
 		| awk '{print $1}'
 }
 # Every stdlib artifact includes the exact framework declaration catalog and its dll2klib projector.
-# klib adds kotc + sources (no IL: ilemit/bir2cir are irrelevant to its bytes). ref adds the backend tools;
+# klib also uses bir2cir's target declaration capability query, but does not emit IL. ref adds the emitter;
 # rt also consumes the REF dll through bir2cir's compile-reference set.
 _stdlib_reference_stamp() {
 	need_tool dll2klib
@@ -170,7 +170,7 @@ _toolstamp_with_configuration() {
 	{ stdlib_build_configuration; printf '%s\n' "$DOTKT_TARGET_FRAMEWORK_MONIKER"; _toolstamp_with_stdlib_references "$@"; } \
 		| sha256sum | awk '{print $1}'
 }
-_toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-klib.sh"; }
+_toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "$BIR2CIR_DLL" "${BIR2CIR_DLL%/*}/DotKt.Ir.dll" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-klib.sh"; }
 _toolstamp_backend() {
 	# Fingerprint the dependencies loaded by each CLI, not the shared project's build output.
 	_toolstamp_with_configuration "$KOTC_INSTALL_DIR" \
@@ -252,6 +252,36 @@ collect_stdlib_sources() {
 	STDLIB_SRC+=("${version_files[0]}")
 	mapfile -t STDLIB_UNSIGNED < <(find "$ROOT/libraries/stdlib/unsigned/src" -name '*.kt')
 	mapfile -t STDLIB_CLR      < <(find "$ROOT/libraries/stdlib/clr" -name '*.kt' ! -path "$ROOT/libraries/stdlib/clr/common/*")
+	need_tool bir2cir
+	need_dotnet_reference_sets
+	local ordered_dictionary
+	ordered_dictionary="$(dotnet "$BIR2CIR_DLL" --stdlib-ordered-dictionary --compile-refs "$FRAMEWORK_COMPILE_REFS")" \
+		|| die "could not inspect the target OrderedDictionary contract"
+	case "$ordered_dictionary" in
+		present)
+			local source="$STDLIB_SRC_DIR/clr/kotlin/collections/NativeMapCopies.kt"
+			local fragment="${source%.kt}.OrderedDictionary.kt.inc"
+			local selected="$ROOT/build/clr-stdlib-sources/NativeMapCopies.kt"
+			local staged
+			mkdir -p "${selected%/*}"
+			staged="$(mktemp "$selected.XXXXXX")"
+			# Keep the existing NativeMapCopiesKt facade; expose one source to FIR.
+			if ! cat "$source" "$fragment" > "$staged"; then
+				rm -f "$staged"
+				die "could not assemble the stdlib map copy declarations"
+			fi
+			mv -f "$staged" "$selected"
+			local index
+			for index in "${!STDLIB_CLR[@]}"; do
+				if [[ "${STDLIB_CLR[index]}" == "$source" ]]; then
+					STDLIB_CLR[index]="$selected"
+					break
+				fi
+			done
+			;;
+		absent) ;;
+		*) die "unrecognized target OrderedDictionary capability result: $ordered_dictionary" ;;
+	esac
 	local all=("${STDLIB_COMMON[@]}" "${STDLIB_SRC[@]}" "${STDLIB_UNSIGNED[@]}")
 	STDLIB_COMMON_CSV="$(IFS=,; echo "${all[*]}")"
 }

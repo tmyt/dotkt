@@ -14036,6 +14036,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<bool> VersionOverload { get; set; }
     public OptionalField<bool> CollectionReceiverView { get; set; }
     public OptionalField<string> StdlibFactory { get; set; }
+    public OptionalField<bool> CompilerSuppliedBody { get; set; }
     public OptionalField<int> LexicalOwnerTypeParamCount { get; set; }
     public OptionalField<TypeNode> RetSuspendFnTypePre { get; set; }
     public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
@@ -14744,6 +14745,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(CollectionReceiverView, value.CollectionReceiverView, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(StdlibFactory, value.StdlibFactory, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(CompilerSuppliedBody, value.CompilerSuppliedBody, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(LexicalOwnerTypeParamCount, value.LexicalOwnerTypeParamCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(RetSuspendFnTypePre, value.RetSuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
@@ -14851,6 +14853,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "collectionReceiverView", CollectionReceiverView, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "stdlibFactory", StdlibFactory, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "compilerSuppliedBody", CompilerSuppliedBody, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "lexicalOwnerTypeParamCount", LexicalOwnerTypeParamCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "retSuspendFnTypePre", RetSuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
@@ -14960,6 +14963,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (VersionOverload.IsPresent) result["versionOverload"] = VersionOverload.IsNull ? null : JsonValue.Create(VersionOverload.Value);
         if (CollectionReceiverView.IsPresent) result["collectionReceiverView"] = CollectionReceiverView.IsNull ? null : JsonValue.Create(CollectionReceiverView.Value);
         if (StdlibFactory.IsPresent) result["stdlibFactory"] = StdlibFactory.IsNull ? null : JsonValue.Create(StdlibFactory.Value);
+        if (CompilerSuppliedBody.IsPresent) result["compilerSuppliedBody"] = CompilerSuppliedBody.IsNull ? null : JsonValue.Create(CompilerSuppliedBody.Value);
         if (LexicalOwnerTypeParamCount.IsPresent) result["lexicalOwnerTypeParamCount"] = LexicalOwnerTypeParamCount.IsNull ? null : JsonValue.Create(LexicalOwnerTypeParamCount.Value);
         if (RetSuspendFnTypePre.IsPresent) result["retSuspendFnTypePre"] = RetSuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(RetSuspendFnTypePre.Value));
         if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);
@@ -16327,6 +16331,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
 internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclaration
 {
     public TypeMetadata? RoundtripTypeFacts { get; set; }
+    internal bool OwnsPhysicalVariance { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> SemanticOwner { get; set; }
@@ -21244,6 +21249,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
     public OptionalField<TypeNode> FuncType { get; set; }
     public OptionalField<TypeNode> ExternalCompanionOwner { get; set; }
     public OptionalField<TypeNode> CompanionCaptureOwner { get; set; }
+    public OptionalField<bool> RestrictedSuspension { get; set; }
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> TypeFrame { get; set; }
     public OptionalField<TypeNode[]> _suspendDeclarationTypeArgs { get; set; }
@@ -21540,6 +21546,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
             && EqualField(FuncType, value.FuncType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(ExternalCompanionOwner, value.ExternalCompanionOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(RestrictedSuspension, value.RestrictedSuspension, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(TypeFrame, value.TypeFrame, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(_suspendDeclarationTypeArgs, value._suspendDeclarationTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -21559,6 +21566,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         WriteOptional(writer, "funcType", FuncType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "externalCompanionOwner", ExternalCompanionOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "restrictedSuspension", RestrictedSuspension, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "typeFrame", TypeFrame, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "_suspendDeclarationTypeArgs", _suspendDeclarationTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -21580,6 +21588,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (FuncType.IsPresent) result["funcType"] = FuncType.IsNull ? null : TypeNode.Write(FuncType.Value);
         if (ExternalCompanionOwner.IsPresent) result["externalCompanionOwner"] = ExternalCompanionOwner.IsNull ? null : TypeNode.Write(ExternalCompanionOwner.Value);
         if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : TypeNode.Write(CompanionCaptureOwner.Value);
+        if (RestrictedSuspension.IsPresent) result["restrictedSuspension"] = RestrictedSuspension.IsNull ? null : JsonValue.Create(RestrictedSuspension.Value);
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (TypeFrame.IsPresent) result["typeFrame"] = TypeFrame.IsNull ? null : JsonValue.Create(TypeFrame.Value);
         if (_suspendDeclarationTypeArgs.IsPresent) result["_suspendDeclarationTypeArgs"] = _suspendDeclarationTypeArgs.IsNull ? null : new JsonArray(_suspendDeclarationTypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());

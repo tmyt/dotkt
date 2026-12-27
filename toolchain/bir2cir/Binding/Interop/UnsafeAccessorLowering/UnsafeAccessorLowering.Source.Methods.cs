@@ -131,6 +131,8 @@ static partial class UnsafeAccessorLowering
         else if (target?.Params.HasValue == true) signature = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         if (context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             edge.Static, scope, signature.Append(declaredReturn))) return node;
+        if (NeedsSourceMethodRelay(target, targetHost, context))
+            return RewriteSourceMethodRelay(node, edge, owner, targetHost, target, result, context);
         var key = $"{caller.Name}|method|{SourceOpenOwnerKey(owner)}|{targetName}|{edge.Static}|{arity}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(declaredReturn) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? AccessorKind.StaticMethod : AccessorKind.Method, owner,
@@ -202,6 +204,17 @@ static partial class UnsafeAccessorLowering
             ?? (access.FuncType.OrDefault() is TypeNode.Fn fn ? fn.Ret : new TypeNode.Fqn("kotlin.Unit"));
         if (context.Allows(caller, access.Recv.OrDefault(), owner, target?.Vis.OrDefault() ?? visibility,
             false, scope, signature.Append(result))) return access;
+        if (NeedsSourceMethodRelay(target, host, context))
+        {
+            var relay = EnsureSourceMethodRelay(host, target, access.Virtual.OrDefault(), context);
+            return access with {
+                OwnerType = CopySourceType(owner), CalleeOwner = CopySourceType(owner),
+                Method = relay.Name, DeclarationId = relay.DeclarationId, Virtual = false,
+                Sig = CopySourceTypes(relay.Params.Value.Select(FunctionSignatureIdentity.SignatureType)),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(relay),
+                SelectedGenericCallable = relay.LocalBodyEntry?.Id,
+            };
+        }
         var key = $"{caller.Name}|bound|{SourceOpenOwnerKey(owner)}|{name}|{arity}|{id}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
         var definition = EnsureSourceAccessor(caller, context, key, name, AccessorKind.Method, owner,
@@ -235,14 +248,19 @@ static partial class UnsafeAccessorLowering
         var id = access.ConstructorDeclarationId.OrDefault();
         if (host != null)
         {
-            if (host.Type == null || ClrMemberResolution.SelectedLocalConstructorIndex(host.Type, id, access.LocalCtorIndex) is not int ordinal)
+            var relayNeeded = NeedsGenericRelay(host, context, AccessorKind.Constructor, named: false);
+            var selectedHost = relayNeeded ? SourceConstructorHost(host, id, access.LocalCtorIndex) : host;
+            if (selectedHost?.Type == null
+                || ClrMemberResolution.SelectedLocalConstructorIndex(selectedHost.Type, id, access.LocalCtorIndex) is not int ordinal)
             {
                 if (visibility is "private" or "protected")
                     throw new InvalidOperationException($"UnsafeAccessor constructor on '{owner.Name}' has no selected local MethodDef");
                 return access;
             }
-            var target = host.Type.Ctors.Value[ordinal];
+            var target = selectedHost.Constructors[ordinal];
             if (target.Vis.OrDefault() is not ("private" or "protected")) return access;
+            if (relayNeeded)
+                return SourceConstructorRelayCall(selectedHost, target, ordinal, owner, access.Args.OrEmpty(), context);
             id = target.DeclarationId.OrDefault();
             signature = target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
         }
@@ -263,5 +281,38 @@ static partial class UnsafeAccessorLowering
         var definition = EnsureSourceAccessor(caller, context, key, null, AccessorKind.Constructor, owner, frame, null,
             OpenSourceOwner(owner, frame?.Length ?? 0), signature, false, host != null ? id : null, localTarget: host != null);
         return SourceAccessorCall(caller, definition, owner, access.Args.OrEmpty(), owner);
+    }
+
+    static SourceHost SourceConstructorHost(SourceHost host, string id, OptionalField<int> index)
+    {
+        if (id == null && !index.HasValue) return null;
+        // A source ID identifies the occurrence that owns this declaration.
+        // An ordinal alone describes a slot on an already selected owner.
+        var candidates = host.Occurrences.Where(occurrence => occurrence.Type != null && occurrence.Constructors.Length != 0);
+        if (id != null)
+            candidates = candidates.Where(occurrence => occurrence.Constructors.Any(ctor => ctor.DeclarationId.OrDefault() == id));
+        return candidates.SingleOrDefault();
+    }
+
+    static BirCallStatic SourceConstructorRelayCall(SourceHost host, BirConstructor constructor, int ordinal,
+        TypeNode.Fqn owner, IBirExpression[] arguments, SourceAccessContext context)
+    {
+        if (!context.ConstructorRelays.TryGetValue(constructor, out var relay))
+        {
+            var constructed = SourceSelfType(host);
+            var parameters = SourceRelayParameters(constructor.Params.OrEmpty());
+            var allocation = new BirNew {
+                Type = constructed, Args = parameters.Select(parameter => (IBirExpression)SourceLocal(parameter)).ToArray(),
+                ArgTypes = CopySourceTypes(parameters.Select(FunctionSignatureIdentity.SignatureType)),
+                ConstructorDeclarationId = constructor.DeclarationId, LocalCtorIndex = ordinal,
+            };
+            relay = SourceRelayDeclaration(host, null, isStatic: true, parameters, constructed, allocation);
+            relay.UnsafeSignatureTargetDeclarationId = constructor.DeclarationId;
+            StampSourceNullableOwnership(relay, nullableReturn: null, known: true);
+            host.Append(relay, context.Transitions);
+            context.ConstructorRelays.Add(constructor, relay);
+        }
+        return LocalRelayStaticCall(owner, relay, arguments,
+            CopySourceTypes(relay.Params.Value.Select(FunctionSignatureIdentity.SignatureType)), owner);
     }
 }

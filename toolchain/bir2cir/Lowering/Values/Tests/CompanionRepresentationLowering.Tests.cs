@@ -67,6 +67,7 @@ static class CompanionRepresentationLoweringTests
         SplicedUses(local);
         ExternalUses();
         NestedPlacementOrder();
+        HoistedPlacementAccessScope(platform);
         ScopedAliasOwners();
         Console.WriteLine("[companion representation] self-test OK (uses, selected owners, independent nodes, placement order)");
     }
@@ -293,6 +294,43 @@ static class CompanionRepresentationLoweringTests
             || child.SemanticOwner.Value != "Outer$companion$Named"
             || value.Expr.Value is not BirStaticFieldGet { OwnerType.Value: TypeNode.Fqn { Name: "Outer.<companion:Named>.Child.$Named" } })
             throw new InvalidOperationException("Nested companion binding lost association order or exact physical ownership");
+    }
+
+    static void HoistedPlacementAccessScope(ReferenceMetadataIndex platform)
+    {
+        var enclosing = new BirClassDefinition { Kind = "class", Name = "Parent", Vis = "public" };
+        var restricted = new BirClassDefinition { Kind = "class", Name = "Parent.Secret", SemanticOwner = "Parent", Vis = "private" };
+        var hidden = Generic("Parent.Secret.Box", restricted.Name.Value);
+        var accessible = Generic("Parent.Open", enclosing.Name.Value);
+        var hiddenCompanion = Companion(hidden);
+        var accessibleCompanion = Companion(accessible);
+        var use = new BirExpressionStatement { Expr = Value(hiddenCompanion.Name.Value) };
+        var root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
+            enclosing, restricted, hidden, hiddenCompanion, accessible, accessibleCompanion,
+        }, Methods = new[] { new BirFunctionDeclaration { Name = "use", Body = new IBirStatement[] { use } } } };
+
+        var local = CompanionRepresentationLowering.Apply([root], platform);
+        var carrier = local.Associations.Single(association => association.OwnerName == hidden.Name.Value);
+        if (carrier.PhysicalParent != enclosing.Name.Value || hiddenCompanion.NestedIn.Value != carrier.PhysicalParent
+            || carrier.PhysicalName != "Parent.Secret$Box$companion$Named" || TypeParameterFrame.Count(hiddenCompanion) != 0
+            || restricted.Vis.Value != "private" || hidden.SemanticOwner.Value != restricted.Name.Value
+            || accessibleCompanion.Name.Value != "Parent$Open$companion$Named" || accessibleCompanion.NestedIn.IsPresent
+            || use.Expr.Value is not BirStaticFieldGet load || !ReferenceEquals(load.LocalFieldDefinition, carrier.Singleton.LocalFieldDefinition)
+            || load.OwnerType.Value != new TypeNode.Fqn(carrier.PhysicalName)
+            || hidden.Attrs.OrEmpty().Single(attr => attr.Attr.OrDefault() is TypeNode.Fqn {
+                Name: RoundtripMetadata.RuntimeCompanionAttribute,
+            }).Args.OrEmpty() is not [BirClassReference { Type.Value: TypeNode.Fqn selected }] || selected.Name != carrier.PhysicalName)
+            throw new InvalidOperationException("Hoisted companion lost its CLR access scope, singleton or type link");
+
+        static BirClassDefinition Generic(string name, string parent) => new() {
+            Kind = "class", Name = name, SemanticOwner = parent, Vis = "public",
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+        };
+        static BirClassDefinition Companion(BirClassDefinition owner) => new() {
+            Kind = "class", Name = owner.Name.Value + ".<companion:Named>",
+            Ctors = new[] { PrimaryConstructor(owner.Name.Value + "-primary") },
+            KotlinCompanion = new BirKotlinCompanion { Owner = owner.Name.Value, Name = "Named", Visibility = "public" },
+        };
     }
 }
 

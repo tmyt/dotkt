@@ -1,7 +1,17 @@
 namespace ScopeCase;
 
 [kotlin.coroutines.RestrictsSuspension]
-public sealed class RestrictedReceiver { }
+public class RestrictedReceiver
+{
+    public RestrictedReceiverAwaiter GetAwaiter() => new();
+}
+public sealed class InheritedRestrictedReceiver : RestrictedReceiver { }
+public sealed class RestrictedReceiverAwaiter : System.Runtime.CompilerServices.INotifyCompletion
+{
+    public bool IsCompleted => false;
+    public int GetResult() => 49;
+    public void OnCompleted(System.Action continuation) => continuation();
+}
 
 public interface IValue { int Read(); }
 public interface ISource<out T> { T Produce(); }

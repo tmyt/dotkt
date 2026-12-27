@@ -193,6 +193,17 @@ class SuspendMemberTests {
             add("b")
         }
         assertEquals("a-b", ss.joinToString("-"))          // a-b
+
+        val restricted: suspend SuspendMemberRestrictedCollector<Unit>.() -> Int = { 1 }
+        val completion = object : Continuation<Int> {
+            override val context = object : kotlin.coroutines.AbstractCoroutineContextElement(
+                object : CoroutineContext.Key<CoroutineContext.Element> {}) {}
+            override fun resumeWith(result: Result<Int>) { error("restricted lambda should not have started") }
+        }
+        val failure = runCatching {
+            restricted.startCoroutine(SuspendMemberRestrictedCollector<Unit>(), completion)
+        }.exceptionOrNull()
+        check(failure is IllegalArgumentException)
     }
 
     @TestAttribute

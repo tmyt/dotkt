@@ -102,6 +102,7 @@ import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import org.jetbrains.kotlin.ir.IrBuiltIns
+import org.jetbrains.kotlin.name.ClassId
 import java.io.File
 import java.security.MessageDigest
 
@@ -270,11 +271,22 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
 	}
 
+	internal fun isStdlibClassifier(klass: IrClass, role: ClassId): Boolean {
+		if (klass.getPackageFragment() in sourceFragments)
+			return compilerStdlibSource && klass.classId == role
+		return selectedClassifierIdentity(klass)?.let {
+			it.logical == role && it.assembly == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY
+		} == true
+	}
+
 	internal fun isStackBufferAllocation(fn: IrSimpleFunction): Boolean =
 		fn.fqNameWhenAvailable?.asString() == "kotlin.clr.stackBuffer" && isStdlibCallable(fn)
 
 	internal fun ownsSourceCallable(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn.getPackageFragment() in sourceFragments && (fn !is IrSimpleFunction || !isInheritedSynthetic(fn))
+	internal fun hasCompilerSuppliedOverrideBody(fn: IrSimpleFunction): Boolean =
+		ownsSourceCallable(fn) && fn.body == null && !fn.isExternal && fn.modality != Modality.ABSTRACT &&
+			(fn.overriddenSymbols.isNotEmpty() || !constructedOverrides?.forMethod(fn).isNullOrEmpty())
 	internal fun ownsInheritedAbstractDeclaration(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): Boolean =
 		fn is IrSimpleFunction && fn.modality == Modality.ABSTRACT && isInheritedSynthetic(fn) && fn.getPackageFragment() in sourceFragments &&
 			(fn.parent as? IrClass)?.let { it.kind != ClassKind.INTERFACE && !isExternalNetType(it) } == true
@@ -337,10 +349,10 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		// Concrete inherited views resolve to the selected implementation. Retained abstract class obligations
 		// instead own a declaration signature, including its generic frame and any overload discriminator.
 		if (fn.isFakeOverride) return null
-		// Kotlin supplies body-less primitive operations as built-in vocabulary, not emitted declarations.
-		// Keep real primitive declarations (e.g. source-authored conversion bodies) on the ordinary identity path.
+		// Preserve the authored override's identity even if its body is
+		// compiler-supplied. Other bodyless primitive operations are vocabulary.
 		if (owner.defaultType.isPrimitiveType() && fn.body == null && !fn.isExternal
-			&& fn.modality != Modality.ABSTRACT) return null
+			&& fn.modality != Modality.ABSTRACT && !hasCompilerSuppliedOverrideBody(fn)) return null
 		return declarationId(fn)
 	}
 

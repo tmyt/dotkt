@@ -225,7 +225,7 @@ cache invalidation. Grouping fields does not permit later writers.
 | Companion / static declaration hosts | `companionStaticByPhysicalOwner`, `singletonCompanionCarrierBySemanticOwner`, `semanticOwnerByCompanionCarrier`, `companionCarrierByPhysicalOwner`, `companionSourceNameByPhysicalOwner`, `companionExtensionMembers`, `companionPhysicalOwnerBySemanticType`, `genericStaticCarrierBySemanticOwner`, `genericStaticCarriers`, `companionSemanticTypeByPhysicalOwner` |
 | Declaration frames / constraints | `ownerArity`, `ownerTypeParams`, `ownerTypeParamDeclarations`, `ownerNullableFrames`, `kotlinConstructorOwnerFrames`, `publicParameterlessConstructibleOwners`, `publicParameterlessConstructiblePhysicalOwners`, `ownerCtorParams`, `ownerTypeParamConstraints`, `ownerTypeParamBounds`, `innerCapturedCount`, `innerSemanticOwner` |
 | Member / constructor / hierarchy identity | `membersByOwner`, `membersByPhysicalOwner`, `methodImplsByBody`, `declarationById`, `ctorsByOwner`, `aliasConstructorAdaptersByOwner`, `referenceTypeShapes`, `referenceTypeShapesByPhysicalOwner`, `exactPhysicalTypeByDottedName`, `physicalTypeBySemanticName` |
-| Compiler binding facts | `helperTypes`, `restrictsSuspension`, `inlineBacking`, `collectionFactories`; top-level intrinsic and byref bindings belong to the selected declaration |
+| Compiler binding facts | `helperTypes`, `inlineBacking`, `collectionFactories`; top-level intrinsic and byref bindings belong to the selected declaration |
 | Default / inline payload authority | Index `executablePayloads` delegates to `ReferenceExecutablePayloads` for declaration-identified default and inline bodies. Other defaults are read from the selected MethodDef. Construction is the only catalog writer; every query returns an independent graph |
 
 Payload lookup returns source ingredients for the owning splice/admission
@@ -320,6 +320,14 @@ entry/closure/helper inventories, source return/field snapshots,
 ends source roots/anchors after terminal handoff. Source transitions own clone,
 replace, retire and publish operations; a state-machine builder returns methods,
 types and declaration projections rather than mutating an unrelated pass.
+
+The selected Kotlin suspend literal evaluated as a value owns its
+restricted-suspension fact. It follows the receiver's selected class or
+interface and its supertypes, not a type parameter's bounds. A compiler-only
+callable for an inline argument does not change the host's coroutine protocol.
+Forwarding references also do not infer a restriction from a captured receiver
+or the target.
+Restricted machines use the common continuation context and resume without interception.
 
 `SourceSignatures`, physical parameter/source-link maps, reference queries and
 carrier-owner facts are external authorities passed into that context. Cold

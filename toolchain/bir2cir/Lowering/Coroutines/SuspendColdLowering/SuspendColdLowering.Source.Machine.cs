@@ -12,11 +12,10 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
-        BirClassDefinition SmType(IBirStatement[] invokeBody, out BirFunctionDeclaration invoke) =>
-            BuildMachine(invokeBody, lambda: false, out invoke);
-        BirClassDefinition SmTypeLambda(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: true, out _);
+        BirClassDefinition SmType(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: false);
+        BirClassDefinition SmTypeLambda(IBirStatement[] invokeBody) => BuildMachine(invokeBody, lambda: true);
 
-        BirClassDefinition BuildMachine(IBirStatement[] invokeBody, bool lambda, out BirFunctionDeclaration invoke)
+        BirClassDefinition BuildMachine(IBirStatement[] invokeBody, bool lambda)
         {
             var fields = _fieldDecls.ToArray();
             var parameters = new List<BirParameter>();
@@ -43,12 +42,12 @@ static partial class SuspendColdLowering
             }
             var completion = new BirParameter { Name = CompletionParameter, Type = ContAny() };
             parameters.Add(completion);
-            invoke = new BirFunctionDeclaration {
-                Name = "invokeSuspend", Static = false, Override = _baseIsLocal, Virtual = false, Abstract = false,
+            var invoke = new BirFunctionDeclaration {
+                Name = "invokeSuspend", Static = false, Override = true, Virtual = false, Abstract = false,
                 Vis = "public", Params = new[] { new BirParameter { Name = ResumeResultParameter, Type = AnyTn, Binding = _resumeResult } },
                 Ret = AnyTn, Body = invokeBody, Attrs = Array.Empty<BirAttribute>(),
             };
-            if (!_baseIsLocal) PendRuntimeBaseOverride(invoke);
+            BindRuntimeBaseOverride(invoke, _module.InvokeSuspendSlot);
             var methods = new List<BirFunctionDeclaration> { invoke };
             if (lambda) methods.AddRange(CreateMethods());
             methods.AddRange(_awaitResumeMethods);
@@ -136,22 +135,20 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration CreateMethod(BirParameter[] parameters, IBirStatement[] body)
         {
-            var method = new BirFunctionDeclaration { Name = "create", Static = false, Override = _baseIsLocal,
+            var method = new BirFunctionDeclaration { Name = "create", Static = false, Override = true,
                 Virtual = false, Abstract = false, Vis = "public", Params = parameters,
                 Ret = ContUnit(), Body = body, Attrs = Array.Empty<BirAttribute>() };
-            if (!_baseIsLocal) PendRuntimeBaseOverride(method);
+            BindRuntimeBaseOverride(method, _module.CreateSlot(_arity));
             return method;
         }
 
-        // The machine overrides a slot the compiler names on the configured
-        // stdlib's continuation base. Select that slot where it is authored.
-        void PendRuntimeBaseOverride(BirFunctionDeclaration method)
-        {
-            var owner = _refs.CompilerRuntimeDeclaration(BaseContinuationImplFqn);
-            method.PendingOverrideOwner = owner;
-            method.PendingOverrideNativeKey = ClrMemberResolution.AuthoredMethodKey(_refs, owner, method.Name.Value, true, 0,
-                method.Params.Value.Select(parameter => parameter.Type.Value).ToArray());
-        }
+        // Carry the selected Kotlin declaration (local or imported) through physical MethodImpl binding.
+        void BindRuntimeBaseOverride(BirFunctionDeclaration method, ReferenceMetadataIndex.RuntimeInstanceSlot slot) =>
+            method.ClrBaseImpls = new[] { slot.Bind(new BirMethodImpl {
+                Member = slot.Reference is { } selected ? _refs.EmittedMethodOf(selected).Name : slot.Member,
+                Arity = 0, Params = method.Params.Value.Select(parameter => BirGraphValue.CopyType(parameter.Type.Value)).ToArray(),
+                Ret = BirGraphValue.CopyType(method.Ret.Value),
+            }) };
 
         // This is the original lexical move, not generic callee substitution.
         // In particular a donor lambda declaration keeps its separate frame.

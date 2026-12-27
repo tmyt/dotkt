@@ -1,0 +1,6 @@
+package kotlin.coroutines
+
+annotation class RestrictsSuspension
+
+@RestrictsSuspension
+class KotlinNamesakeSuspendReceiver

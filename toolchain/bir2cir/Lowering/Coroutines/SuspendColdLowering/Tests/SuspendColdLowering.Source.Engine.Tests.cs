@@ -12,8 +12,7 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
-        // The stdlib's continuation bases with their selected constructor rows,
-        // for fixtures that compile as the stdlib which owns them.
+        // The selected continuation base declarations for fixtures compiling as their owner.
         internal static IBirTypeDeclaration[] TestContinuationBases()
         {
             var completion = new BirParameter {
@@ -23,9 +22,28 @@ static partial class SuspendColdLowering
                 DeclarationId = owner + ":" + role, Primary = primary, Params = parameters };
             BirClassDefinition Lambda(string name) => new() { Kind = "class", Name = name, Ctors = new[] {
                 Row(name, "arity", true, new BirParameter { Name = "arity", Type = IntTn }, completion) } };
+            var any = new TypeNode.Nullable(AnyTn);
+            var starCompletion = new TypeNode.Fqn(ContinuationFqn, [new TypeNode.Star()]);
+            var unitCompletion = new TypeNode.Fqn(ContinuationFqn, [UnitTn]);
+            BirFunctionDeclaration Method(string name, string role, TypeNode result, params TypeNode[] parameters) => new() {
+                Name = name, DeclarationId = name + ":" + role, Static = false, Ret = result,
+                Params = parameters.Select(type => new BirParameter { Type = type }).ToArray(),
+            };
             return new IBirTypeDeclaration[] {
                 new BirClassDefinition { Kind = "class", Name = BaseContinuationImplFqn,
-                    Ctors = new[] { Row(BaseContinuationImplFqn, "completion", true, completion) } },
+                    Ctors = new[] { Row(BaseContinuationImplFqn, "completion", true, completion) },
+                    Methods = new[] {
+                        Method("invokeSuspend", "raw", any, any),
+                        Method("invokeSuspendInitial", "initial", any, any),
+                        Method("create", "none", unitCompletion, starCompletion),
+                        Method("create", "one", unitCompletion, any, starCompletion),
+                        Method("create", "many", unitCompletion, new TypeNode.Array(any), starCompletion),
+                        Method("create", "non-null", unitCompletion, AnyTn, starCompletion)
+                            with { Name = "createNonNull", DeclarationSourceName = "create" },
+                        Method("create", "foreign", unitCompletion,
+                            new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any") { KotlinAssembly = "Foreign" }), starCompletion),
+                        Method("create", "unrelated", unitCompletion, new TypeNode.Fqn("kotlin.String"), starCompletion),
+                    } },
                 new BirClassDefinition { Kind = "class", Name = ContinuationImplFqn,
                     Ctors = new[] { Row(ContinuationImplFqn, "completion", false, completion) } },
                 Lambda(SuspendLambdaFqn), Lambda(RestrictedSuspendLambdaFqn),
@@ -152,28 +170,33 @@ static partial class SuspendColdLowering
                 && !suspended.Any(statement => SourceAny((BirGraphValue)statement, node => node is BirSetField)),
                 "a suspending invocation changed the machine it had already handed over");
 
-            var namedMachine = generator.SmType(Array.Empty<IBirStatement>(), out var invokeSuspend);
-            var entry = generator.ColdEntrySm(invokeSuspend);
-            var firstAllocation = ((BirVariable)entry.Body.Value[0]).Init.Value;
+            var namedMachine = generator.SmType(Array.Empty<IBirStatement>());
+            var invokeSuspend = namedMachine.Methods.Value.Single(method => method.Name.Value == "invokeSuspend");
+            var entry = generator.ColdEntrySm();
+            var stateLocal = (BirVariable)entry.Body.Value[0];
+            var firstAllocation = stateLocal.Init.Value;
             Check(namedMachine.Ctors.Value.Length == 1
                 && firstAllocation is BirNew { LocalCtorIndex: { HasValue: true, Value: 0 }, Type.Value: TypeNode.Fqn entryOwner }
                 && entryOwner.Name == namedMachine.Name.Value,
                 "named entry did not select its generated machine constructor");
-            Check(namedMachine.Methods.Value.Contains(invokeSuspend)
+            Check(invokeSuspend.ClrBaseImpls.Value.Single().LocalOverrideTarget == "invokeSuspend:raw"
                 && entry.Body.Value[1] is BirReturn { Value.Value: BirCallInstance dispatch }
-                && dispatch.LocalMethodDefinition != null
-                && ReferenceEquals(dispatch.LocalMethodDefinition, invokeSuspend.LocalMethodDefinition),
-                "named entry did not keep the selected machine MethodDef");
+                && dispatch.DeclarationId.OrDefault() == "invokeSuspendInitial:initial"
+                && dispatch.Recv.Value is BirLocal selectedState && selectedState.Binding.Value == stateLocal.Binding.Value
+                && !dispatch.Virtual.Value
+                && dispatch.Args.Value.Single() is BirConstant { Value.Value: BirLiteral.NullLiteral },
+                "named entry did not pass the allocated state and raw null to the selected initial entry");
 
             // A no-suspension lambda still has a real SM/create protocol. Each
             // actual donor body moves once; object ABI stores use typed casts.
-            for (var arity = 0; arity <= 2; arity++)
+            foreach (var (arity, restricted) in new[] { (0, false), (1, false), (2, false), (2, true) })
             {
                 var result = Ret(IntConst(arity));
                 var parameters = Enumerable.Range(0, arity).Select(index => new BirLambdaParameter { Name = "p" + index, Type = IntTn }).ToArray();
                 var lambda = new BirNewSuspendLambda { Arity = arity, Params = parameters, Captures = Array.Empty<BirCaptureDescriptor>(),
                     SuspendRet = IntTn, Body = new IBirStatement[] { result } };
-                var input = new SourceFunctionInput.Lambda(file, null, lambda, "EngineLambda" + arity, [], 0, context.ContinuationBaseIsLocal, false);
+                var input = new SourceFunctionInput.Lambda(file, null, lambda,
+                    "EngineLambda" + arity + (restricted ? "Restricted" : ""), [], 0, restricted);
                 var built = new SourceFunGen(context, input).Build();
                 var machine = (BirClassDefinition)built.Types.Single();
                 var invoke = machine.Methods.Value.Single(candidate => candidate.Name.Value == "invokeSuspend");
@@ -188,9 +211,10 @@ static partial class SuspendColdLowering
                     && machine.Fields.Value.Select(field => field.Name.Value).SequenceEqual(
                         new[] { StateLabelField }.Concat(parameters.Select(parameter => parameter.Name.Value)))
                     && create.Params.Value.Length == (arity == 0 ? 1 : 2)
-                    // A local continuation base is overridden as a local slot; only an
-                    // imported base pends a selected CLR slot.
-                    && !create.PendingOverrideOwner.IsPresent && !create.PendingOverrideNativeKey.IsPresent
+                    && machine.Base.Value is TypeNode.Fqn baseType
+                    && baseType.Name == (restricted ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn)
+                    && create.ClrBaseImpls.Value.Single().LocalOverrideTarget
+                        == (arity == 0 ? "create:none" : arity == 1 ? "create:one" : "create:many")
                     && machine.Ctors.Value[0].ThisArgs.IsPresent
                     && !machine.Ctors.Value[0].ThisArgs.HasValue,
                     "lambda body move, field order, create arity, local base slot or explicit null changed");

@@ -2396,7 +2396,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		// Abstract inherited obligations retain the frontend's selected signature too. A fake override can combine
 		// a wide class declaration with a narrower interface result; dropping it loses the Kotlin contract.
 		.filter { it.correspondingPropertySymbol == null && (!it.isFakeOverride || it.modality == Modality.ABSTRACT) &&
-			(it.body != null || it.modality == Modality.ABSTRACT || it.isExternal) }
+			(it.body != null || it.modality == Modality.ABSTRACT || it.isExternal || hasCompilerSuppliedOverrideBody(it)) }
 		// The method twin of `inheritedStatic` below: a static of a BASE type has nothing to emit here.
 		.filter { !isInheritedStaticFunction(it) }
 		.map { sourceMethod(it, static = isKotlinStaticFunction(it)) }
@@ -2756,6 +2756,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	// collectTailRecursionCalls. Restored after the body so a nested/sibling fn is unaffected.
 	val savedTailrec = tailrecCtx
 	val isAbstract = fn.modality == Modality.ABSTRACT && fn.body == null
+	val compilerSuppliedBody = hasCompilerSuppliedOverrideBody(fn)
 	val tailrecStart: Int? = if (!isAbstract && fn.isTailrec) {
 		val tc = collectTailRecursionCalls(fn, { false }, { false }).ir
 		if (tc.isNotEmpty()) cfgFresh().also { tailrecCtx = BirEmitter.TailrecCtx(tc, it, fn) } else null
@@ -2785,7 +2786,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	// #6 non-null parameter PRECONDITIONS run at entry, BEFORE the tailrec label so a self-tail-jump does not re-check.
 	// An abstract declaration has no entry at which they can run. Keep its BIR body empty, symmetrically with
 	// sourceAccessor, rather than asking ilemit to discard executable statements from an abstract CLR slot.
-	val body = if (isAbstract) emptyList() else preconditionChecks(fn) + coreBody
+	val body = if (isAbstract || compilerSuppliedBody) emptyList() else preconditionChecks(fn) + coreBody
 	val selfParam = extRecv?.let { receiver!!.parameter(birType(it.type), mods = BirModifiers(isExtensionReceiver = true),
 		attrs = sourceAttributes(it.annotations)) }
 	val ps = listOfNotNull(selfParam) + sourceParameters(fn.parameters, ownerFn = fn)
@@ -2821,7 +2822,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 		companionReceiver = companionReceiver, companionMemberKind = "function".takeIf { companionReceiver != null },
 		companionSourceName = fn.name.asString().takeIf { companionReceiver != null }, params = ps, ret = birType(fn.returnType),
 		retCtxFnType = returnContextFunctionCount(fn), body = body, attrs = sourceAttributes(fn.annotations),
-		overrides = overrideDeclarations(fn), pos = sourcePosition(fn))
+		overrides = overrideDeclarations(fn), pos = sourcePosition(fn), compilerSuppliedBody = true.takeIf { compilerSuppliedBody })
 }
 
 private fun BirEmitter.reportPInvokeError(fn: IrSimpleFunction, detail: String) {

@@ -11,7 +11,30 @@ static partial class FBoundStarProjectionErasure
             Ret = BirGraphValue.CopyType(result), PropertyName = name, PropertyAccessor = role,
         };
 
-    static BirGraphValue BindProjectedFieldStorageSource(BirGraphValue node, SourceRewriteState state)
+    static TypeNode.Fqn ProtectedFieldQualifier(BirGraphValue node, IBirExpression receiver, TypeNode.Fqn owner,
+        SourceBodyScope scope, SourceRewriteState state)
+    {
+        var visibility = node switch {
+            BirFieldGet n => n.MemberVisibility.OrDefault(),
+            BirSetField n => n.MemberVisibility.OrDefault(),
+            BirFieldSetExpression n => n.MemberVisibility.OrDefault(),
+            BirLateinitGet n when !n.Static.OrDefault() => n.MemberVisibility.OrDefault(),
+            _ => null,
+        };
+        if (visibility != "protected" || receiver is not BirGraphValue value ||
+            (value.ErasedValueVariableFact.OrDefault() ?? SourceCarrierExpressionType(value)) is not TypeNode.Tv variable)
+            return null;
+        var matches = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
+        VisitConstraintBounds(variable, scope.TypeParameters, scope.MethodParameters, bound => {
+            // The erased companion bound is not an additional qualifying class.
+            if (!ContainsExistentialProjection(bound) && state.ProjectArguments(bound, owner) != null)
+                matches.TryAdd(SupertypeGraph.TypeKey(bound), bound);
+        });
+        return matches.Count == 1 ? matches.Values.Single() : null;
+    }
+
+    static BirGraphValue BindProjectedFieldStorageSource(BirGraphValue node, SourceRewriteState state,
+        SourceBodyScope scope = null)
     {
         var (ownerType, name, receiver, value, result) = node switch {
             BirFieldGet field => (field.OwnerType.OrDefault(), field.Name.OrDefault(), field.Recv.OrDefault(),
@@ -24,8 +47,21 @@ static partial class FBoundStarProjectionErasure
                 field.Value.OrDefault(), field.MemberType.OrDefault()),
             _ => (null, null, null, null, null),
         };
-        if (ownerType is not TypeNode.Fqn owner || name == null || receiver == null
-            || node is BirFieldGet addressed && addressed._nativeFieldAddress.OrDefault() || SourceExactOuter(node)
+        if (ownerType is not TypeNode.Fqn owner || name == null || receiver == null) return node;
+        if (scope != null && ProtectedFieldQualifier(node, receiver, owner, scope, state) is { } qualifier)
+        {
+            var direct = qualifier.Args is not { Length: > 0 } ? qualifier : owner.Args is not { Length: > 0 } ? owner : null;
+            var qualified = new BirCast { Type = BirGraphValue.CopyType(direct ?? qualifier), E = OptionalField<IBirExpression>.Of(receiver) };
+            // A nominal class proves family access for the actual storage. A
+            // projected receiver is usable only by the selected carrier slot;
+            // do not change the operand of a surviving direct field access.
+            if (direct != null)
+                ConstrainedTypeParameterReceiverBinding.SetSourceReceiver(node, qualified);
+            else
+                state.ProjectionFact(qualified, qualifier);
+            receiver = qualified;
+        }
+        if (node is BirFieldGet addressed && addressed._nativeFieldAddress.OrDefault() || SourceExactOuter(node)
             || receiver is BirThis && (owner.DeclarationAssembly == null || owner.Args == null ||
                 state.References.OwnerConstructorPlan(owner) == null)
             || SourceExactOuter((BirGraphValue)receiver) && !state.SharedOuters.Contains(owner.Name)) return node;

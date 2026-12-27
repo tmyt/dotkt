@@ -2269,6 +2269,7 @@ internal static class BirGraphDom
                 case "versionOverload": break;
                 case "collectionReceiverView": break;
                 case "stdlibFactory": break;
+                case "compilerSuppliedBody": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
                 case "localMethodDefinitionSlot": break;
@@ -2377,6 +2378,7 @@ internal static class BirGraphDom
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
             CollectionReceiverView = Field<bool>(fields, "collectionReceiverView", value => value!.GetValue<bool>()),
             StdlibFactory = Field<string>(fields, "stdlibFactory", value => value!.GetValue<string>()),
+            CompilerSuppliedBody = Field<bool>(fields, "compilerSuppliedBody", value => value!.GetValue<bool>()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),
@@ -3516,6 +3518,7 @@ internal static class BirGraphDom
                 case "funcType": break;
                 case "externalCompanionOwner": break;
                 case "companionCaptureOwner": break;
+                case "restrictedSuspension": break;
                 case "declarationId": break;
                 case "typeFrame": break;
                 case "_suspendDeclarationTypeArgs": break;
@@ -3535,6 +3538,7 @@ internal static class BirGraphDom
             FuncType = Field<TypeNode>(fields, "funcType", value => TypeNode.Read(value) ?? throw new FormatException()),
             ExternalCompanionOwner = Field<TypeNode>(fields, "externalCompanionOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
             CompanionCaptureOwner = Field<TypeNode>(fields, "companionCaptureOwner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            RestrictedSuspension = Field<bool>(fields, "restrictedSuspension", value => value!.GetValue<bool>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
             TypeFrame = Field<string>(fields, "typeFrame", value => value!.GetValue<string>()),
             _suspendDeclarationTypeArgs = Field<TypeNode[]>(fields, "_suspendDeclarationTypeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
