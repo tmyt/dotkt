@@ -46,10 +46,17 @@ public sealed class ReversedMultiComparable : System.IComparable<RightComparison
     int System.IComparable<LeftComparison>.CompareTo(LeftComparison other) => 17;
 }
 
-public sealed class DualComparable : System.IComparable, System.IComparable<DualComparable>
+public sealed class ObjectAndSelfComparable : System.IComparable<object>, System.IComparable<ObjectAndSelfComparable>
+{
+    int System.IComparable<object>.CompareTo(object other) => 21;
+    int System.IComparable<ObjectAndSelfComparable>.CompareTo(ObjectAndSelfComparable other) => 42;
+}
+
+public sealed class DualComparable : System.IComparable, System.IComparable<DualComparable>, System.IComparable<object>
 {
     int System.IComparable.CompareTo(object other) => 41;
     int System.IComparable<DualComparable>.CompareTo(DualComparable other) => 53;
+    int System.IComparable<object>.CompareTo(object other) => 67;
 }
 
 public sealed class ThrowingComparable : System.IComparable<ThrowingComparable>

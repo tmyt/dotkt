@@ -47,6 +47,9 @@ internal abstract record BirGraphValue
     // keep it until final value coercion; it is not source or wire metadata.
     // Compiler-authored runtime operations are not source CLR publication sites.
     internal bool SourceClrBoundary { get; set; }
+    // A selected native virtual occurrence consumes the stdlib source directive.
+    // Like SourceClrBoundary, this fact does not enter source or wire metadata.
+    internal bool VirtualArrayPublication { get; set; }
     // A selected physical box transports a CLR slot unchanged, without
     // converting a published delegate to its original Kotlin callable.
     internal bool BoxPhysical { get; set; }

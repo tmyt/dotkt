@@ -63,7 +63,15 @@ static partial class MemberCallSubstitution
         => TransformCall(new SourceCall(node), refs, false, context, localIntrinsics);
     internal static BirGraphValue TransformCall(BirCallInstance node, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null)
-        => TransformCall(new SourceCall(node, hierarchy), refs, true, context);
+    {
+        var selected = node.DeclarationId.OrDefault();
+        var result = TransformCall(new SourceCall(node, hierarchy), refs, true, context);
+        // The native declaration is selected here, but its physical dispatch
+        // is stamped later. The publication pass consumes only virtual calls.
+        if (result is BirNativeInstance native && refs.SelectsVirtualArrayPublication(selected))
+            native.VirtualArrayPublication = true;
+        return result;
+    }
 
     static BirOverride[] SelectedInheritedAliasEdges(BirOverride[] edges)
     {

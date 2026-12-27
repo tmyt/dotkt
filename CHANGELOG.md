@@ -5,6 +5,13 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve erased comparison in `compareValues` and its selector callers when a
+  CLR value implements `IComparable<object>`. Explicit typed comparisons still
+  use their selected slot (#2884).
+
+- Reject incompatible Kotlin array elements before a CLR comparison can
+  observe them. Kotlin implementations retain their original view (#2883).
+
 - Compare references to a captured local function by the selected declaration while keeping
   each invocation's captured state separate (#2869).
 
