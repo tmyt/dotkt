@@ -1,17 +1,17 @@
-<!-- Cross-targeting half of the public reference-KLIB resolution contract. Reference selection and projection
-     belong to TFM-specific inner builds: the outer build only dispatches and aggregates the returned public items. -->
+<!-- Inner builds own their classpaths; the outer build only aggregates their ordered results. -->
 <Project>
-  <Target Name="DotKtResolveKlibReferences"
+  <Target Name="DotKtResolveFrontendClasspath"
           DependsOnTargets="_ComputeTargetFrameworkItems"
-          Returns="@(DotKtResolvedKlibReference)">
+          Returns="@(DotKtResolvedFrontendClasspath)"
+          KeepDuplicateOutputs="true">
     <ItemGroup>
-      <DotKtResolvedKlibReference Remove="@(DotKtResolvedKlibReference)" />
+      <DotKtResolvedFrontendClasspath Remove="@(DotKtResolvedFrontendClasspath)" />
     </ItemGroup>
     <MSBuild Projects="@(_InnerBuildProjects)"
              Condition="'@(_InnerBuildProjects)' != ''"
-             Targets="DotKtResolveKlibReferences"
+             Targets="DotKtResolveFrontendClasspath"
              BuildInParallel="$(BuildInParallel)">
-      <Output ItemName="DotKtResolvedKlibReference" TaskParameter="TargetOutputs" />
+      <Output ItemName="DotKtResolvedFrontendClasspath" TaskParameter="TargetOutputs" />
     </MSBuild>
   </Target>
 </Project>

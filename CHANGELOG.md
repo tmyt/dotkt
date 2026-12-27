@@ -5,6 +5,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking MSBuild change (#2908):** Use `DotKtResolveFrontendClasspath` and
+  `@(DotKtResolvedFrontendClasspath)` in editor and analysis integrations. The
+  returned classpath contains the stdlib first, then projected references for
+  each target. This replaces `DotKtResolveKlibReferences`,
+  `@(DotKtResolvedKlibReference)`, and `$(DotKtStdlib)`.
+
 - Emit a valid private stdlib reference assembly with its declaration metadata
   intact, and verify it alongside the runtime stdlib without exclusions (#2896).
 

@@ -1,5 +1,4 @@
-<!-- Toolchain identity and the embedded frontend-stdlib KLIB are configuration-independent package facts. Make
-     those public properties available to cross-targeting outer builds as well as TFM-specific inner builds. -->
+<!-- The outer build shares toolchain identity, but never selects a frontend stdlib. -->
 <Project>
   <Import Project="$(MSBuildThisFileDirectory)../buildShared/DotKt.Toolchain.public.props" />
 </Project>

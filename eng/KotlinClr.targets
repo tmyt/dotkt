@@ -11,7 +11,7 @@
     <DotKtCompiler Condition="'$(DotKtCompiler)' == ''">$(KotlinClrRoot)/toolchain/kotc/build/install/kotc/bin/kotc</DotKtCompiler>
     <DotKtCompilerFingerprint Condition="'$(DotKtCompilerFingerprint)' == ''">$(KotlinClrRoot)/toolchain/kotc/build/install/kotc/lib/kotc.jar</DotKtCompilerFingerprint>
     <!-- kotc -classpath: the CLR FRONTEND KLIB built FROM our CLR stdlib sources for the common frontend. -->
-    <DotKtStdlib Condition="'$(DotKtStdlib)' == ''">$(KotlinClrRoot)/build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib</DotKtStdlib>
+    <_DotKtFrontendStdlibKlib>$(KotlinClrRoot)/build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib</_DotKtFrontendStdlibKlib>
     <DotKtDll2Klib Condition="'$(DotKtDll2Klib)' == ''">$(KotlinClrRoot)/build/dll2klib-bin/dll2klib.dll</DotKtDll2Klib>
     <DotKtBir2Cir Condition="'$(DotKtBir2Cir)' == ''">$(KotlinClrRoot)/build/bir2cir-bin/bir2cir.dll</DotKtBir2Cir>
     <DotKtIlEmit Condition="'$(DotKtIlEmit)' == ''">$(KotlinClrRoot)/build/ilemit-bin/ilemit.dll</DotKtIlEmit>
@@ -79,8 +79,8 @@
     <Exec Command="dotnet build &quot;$(KotlinClrRoot)/toolchain/msbuild&quot; -c Release -o &quot;$(KotlinClrRoot)/build/msbuild-bin&quot; -v q --nologo" />
   </Target>
   <!-- The CLR frontend stdlib KLIB (kotc -classpath): build once from our CLR stdlib sources if missing. -->
-  <Target Name="EnsureKotlinClrFrontendKlib" BeforeTargets="KotlinCompile"
-          Condition="!Exists('$(DotKtStdlib)') and Exists('$(KotlinClrRoot)/scripts/build-stdlib-klib.sh')">
+  <Target Name="EnsureKotlinClrFrontendKlib" BeforeTargets="DotKtResolveFrontendClasspath"
+          Condition="!Exists('$(_DotKtFrontendStdlibKlib)') and Exists('$(KotlinClrRoot)/scripts/build-stdlib-klib.sh')">
     <Message Importance="high" Text="kotlin/clr: building CLR frontend stdlib KLIB (first run)..." />
     <Exec Command="bash &quot;$(KotlinClrRoot)/scripts/build-stdlib-klib.sh&quot;" WorkingDirectory="$(KotlinClrRoot)" />
   </Target>

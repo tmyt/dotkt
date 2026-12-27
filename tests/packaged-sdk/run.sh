@@ -450,26 +450,13 @@ case_exe() {
   <ItemGroup>
     <RuntimeHostConfigurationOption Include="System.Text.Json.JsonSerializer.IsReflectionEnabledByDefault" Value="false" />
   </ItemGroup>
-  <!-- Public toolchain-extension contract: the target returns only KLIBs projected from this TFM's resolved
-       references. The embedded frontend stdlib remains available through its dedicated property. -->
-  <Target Name="AssertDotKtKlibReferences"
+  <!-- Record the public result without assembling a second classpath. The shell probe compares kotc's input. -->
+  <Target Name="AssertDotKtFrontendClasspath"
           BeforeTargets="KotlinCompile"
-          DependsOnTargets="DotKtResolveKlibReferences">
-    <ItemGroup>
-      <_MissingReferenceKlib Include="@(DotKtResolvedKlibReference)" Condition="!Exists('%(FullPath)')" />
-      <_ReferenceWithoutSource Include="@(DotKtResolvedKlibReference)"
-                               Condition="'%(SourceAssembly)' == '' or !Exists('%(SourceAssembly)')" />
-      <_WrongReferenceTfm Include="@(DotKtResolvedKlibReference)"
-                          Condition="'%(TargetFramework)' != '\$(TargetFramework)'" />
-      <_RelativeReferenceKlib Include="@(DotKtResolvedKlibReference)"
-                              Condition="'%(Identity)' != '%(FullPath)'" />
-    </ItemGroup>
-    <Error Condition="'@(DotKtResolvedKlibReference)' == ''" Text="DotKtResolvedKlibReference was not published." />
-    <Error Condition="'@(_MissingReferenceKlib)' != ''" Text="DotKtResolvedKlibReference contains missing files: @(_MissingReferenceKlib)" />
-    <Error Condition="'@(_ReferenceWithoutSource)' != ''" Text="DotKtResolvedKlibReference lost SourceAssembly: @(_ReferenceWithoutSource)" />
-    <Error Condition="'@(_WrongReferenceTfm)' != ''" Text="DotKtResolvedKlibReference has the wrong TargetFramework: @(_WrongReferenceTfm)" />
-    <Error Condition="'@(_RelativeReferenceKlib)' != ''" Text="DotKtResolvedKlibReference identity was not absolute: @(_RelativeReferenceKlib)" />
-    <Error Condition="'\$(DotKtStdlib)' == '' or !Exists('\$(DotKtStdlib)')" Text="DotKtStdlib was not published as a dedicated property." />
+          DependsOnTargets="DotKtResolveFrontendClasspath">
+    <WriteLinesToFile File="\$(IntermediateOutputPath)resolved-frontend-classpath.txt"
+                      Lines="@(DotKtResolvedFrontendClasspath->'%(TargetFramework)|%(RuntimeIdentifier)|%(Kind)|%(Identity)|%(SourceAssembly)')"
+                      Overwrite="true" />
     <Error Condition="'\$(DotKtKotlinVersion)' != '$KOTLIN_VER'" Text="DotKtKotlinVersion was '\$(DotKtKotlinVersion)', expected '$KOTLIN_VER'." />
   </Target>
   <Target Name="RecordBackendHostReferences" BeforeTargets="DotKtPrepareBackend" DependsOnTargets="DotKtResolveReferenceSets">
@@ -578,6 +565,9 @@ EOF
 		fail exe "packaged response file lost the punctuation-containing source path"
 	elif grep -Eq 'kotc(\.bat)?"? .* -classpath |bir2cir\.dll" .*--compile-refs|ilemit\.dll" .*--(compile|runtime)-refs' "$d/run.build.log"; then
 		fail exe "a packaged compiler tool still received its generated argument set inline"
+	elif ! python3 "$ROOT/tests/packaged-sdk/assert-frontend-classpath.py" \
+			"$d/obj/Debug/net10.0/resolved-frontend-classpath.txt" net10.0 "$d/obj/Debug/net10.0/dotkt-kotc.rsp" >"$d/classpath.log" 2>&1; then
+		fail exe "returned classpath differs from compiler arguments" "$(cat "$d/classpath.log")"
 	elif [[ "$actual" == "$expected" ]]; then pass exe
 	else fail exe "output mismatch" "$(printf -- '--- expected ---\n%s\n--- actual ---\n%s' "$expected" "$actual")"; fi
 
@@ -621,8 +611,7 @@ EOF
 
 # ---------------------------------------------------------------------------------------------------------
 # Case: multi-target-klib-references — invoke the public target on the CROSS-TARGETING outer build. The
-# buildMultiTargeting package asset must dispatch to every inner TFM and aggregate only the generated KLIBs,
-# preserving the TFM and source-assembly metadata that lets an LSP keep the reference universes separate.
+# The cross-targeting asset aggregates entire inner classpaths, even when multiple TFMs share the same stdlib.
 # ---------------------------------------------------------------------------------------------------------
 case_multitarget_klib_references() {
 	local d="$WS/multitarget-klib-references"; mkdir -p "$d"; cp "$NUGET_CONFIG" "$d/nuget.config"
@@ -664,34 +653,24 @@ EOF
   </ItemGroup>
   <Target Name="AssertDotKtMultiTargetKlibReferences">
     <!-- Consume TargetOutputs directly so this probe pins the public outer target's Returns contract. -->
-    <CallTarget Targets="DotKtResolveKlibReferences">
-      <Output TaskParameter="TargetOutputs" ItemName="_ReturnedKlibReference" />
+    <CallTarget Targets="DotKtResolveFrontendClasspath">
+      <Output TaskParameter="TargetOutputs" ItemName="_ReturnedFrontendClasspath" />
     </CallTarget>
     <ItemGroup>
-      <_Net10Klib Include="@(_ReturnedKlibReference)" Condition="'%(TargetFramework)' == 'net10.0'" />
-      <_Net10WindowsKlib Include="@(_ReturnedKlibReference)" Condition="'%(TargetFramework)' == 'net10.0-windows'" />
-      <_Net10ConditionalReference Include="@(_ReturnedKlibReference)"
+      <_ReturnedStdlib Include="@(_ReturnedFrontendClasspath)" Condition="'%(Kind)' == 'Stdlib'" />
+      <_Net10ConditionalReference Include="@(_ReturnedFrontendClasspath)"
                                   Condition="'%(TargetFramework)' == 'net10.0' and '%(Filename)' == 'OuterOnlyReference'" />
-      <_UnexpectedWindowsConditionalReference Include="@(_ReturnedKlibReference)"
+      <_UnexpectedWindowsConditionalReference Include="@(_ReturnedFrontendClasspath)"
                                               Condition="'%(TargetFramework)' == 'net10.0-windows' and '%(Filename)' == 'OuterOnlyReference'" />
-      <_MissingKlib Include="@(_ReturnedKlibReference)" Condition="!Exists('%(FullPath)')" />
-      <_RelativeKlib Include="@(_ReturnedKlibReference)" Condition="'%(Identity)' != '%(FullPath)'" />
-      <_MissingSourceAssembly Include="@(_ReturnedKlibReference)"
-                              Condition="'%(SourceAssembly)' == '' or !Exists('%(SourceAssembly)')" />
     </ItemGroup>
-    <Error Condition="'@(_Net10Klib)' == ''" Text="No net10.0 KLIB references were returned." />
-    <Error Condition="'@(_Net10WindowsKlib)' == ''" Text="No net10.0-windows KLIB references were returned." />
+    <Error Condition="'@(_ReturnedStdlib->Count())' != '2' or '@(_ReturnedStdlib->Distinct()->Count())' != '1'"
+           Text="The same frontend stdlib path must be returned for both inner builds: @(_ReturnedStdlib)." />
     <Error Condition="'@(_Net10ConditionalReference)' == ''" Text="The net10.0-only reference was not returned for net10.0." />
     <Error Condition="'@(_UnexpectedWindowsConditionalReference)' != ''" Text="The net10.0-only reference leaked into net10.0-windows." />
-    <Error Condition="'@(_MissingKlib)' != ''" Text="Returned KLIB does not exist: @(_MissingKlib)" />
-    <Error Condition="'@(_RelativeKlib)' != ''" Text="Returned KLIB identity was not absolute: @(_RelativeKlib)" />
-    <Error Condition="'@(_MissingSourceAssembly)' != ''" Text="Returned item lost SourceAssembly: @(_MissingSourceAssembly)" />
-    <Error Condition="'\$(DotKtStdlib)' == '' or !Exists('\$(DotKtStdlib)')"
-           Text="DotKtStdlib was not published to the outer build as a dedicated property." />
-    <Error Condition="'\$(DotKtStdlibRefAsm)' != ''"
-           Text="TFM-specific toolchain properties leaked into the outer build: DotKtStdlibRefAsm='\$(DotKtStdlibRefAsm)'." />
+    <Error Condition="'\$(_DotKtFrontendStdlibKlib)' != '' or '\$(DotKtStdlibRefAsm)' != ''"
+           Text="TFM-specific stdlib properties leaked into the outer build." />
     <WriteLinesToFile File="$d/resolved.txt"
-                      Lines="@(_ReturnedKlibReference->'%(TargetFramework)|%(RuntimeIdentifier)|%(FullPath)|%(SourceAssembly)')"
+                      Lines="@(_ReturnedFrontendClasspath->'%(TargetFramework)|%(RuntimeIdentifier)|%(Kind)|%(Identity)|%(SourceAssembly)')"
                       Overwrite="true" />
   </Target>
 </Project>
@@ -752,8 +731,8 @@ EOF
 		fail multi-target-klib-references "outer target failed" "$(tail -40 "$d/resolve.log")"; return
 	fi
 	if [[ ! -s "$d/resolved.txt" ]] \
-		|| ! grep -q "^net10\\.0||$d/obj/Debug/net10\\.0/klib/" "$d/resolved.txt" \
-		|| ! grep -q "^net10\\.0-windows||$d/obj/Debug/net10\\.0-windows/klib/" "$d/resolved.txt"; then
+		|| ! grep -q "^net10\\.0||Reference|$d/obj/Debug/net10\\.0/klib/" "$d/resolved.txt" \
+		|| ! grep -q "^net10\\.0-windows||Reference|$d/obj/Debug/net10\\.0-windows/klib/" "$d/resolved.txt"; then
 		fail multi-target-klib-references "outer target did not preserve TFM-specific KLIB paths" "$(cat "$d/resolved.txt" 2>/dev/null)"; return
 	fi
 	if ! dotnet build "$d/App.ktproj" --no-restore -m -v q --nologo >"$d/build.log" 2>&1; then
@@ -761,6 +740,10 @@ EOF
 	fi
 	local net10_obj="$d/obj/Debug/net10.0" windows_obj="$d/obj/Debug/net10.0-windows"
 	local net10_dll="$d/bin/Debug/net10.0/App.dll" windows_dll="$d/bin/Debug/net10.0-windows/App.dll"
+	if ! python3 "$ROOT/tests/packaged-sdk/assert-frontend-classpath.py" "$d/resolved.txt" \
+			net10.0 "$net10_obj/dotkt-kotc.rsp" net10.0-windows "$windows_obj/dotkt-kotc.rsp" >"$d/classpath.log" 2>&1; then
+		fail multi-target-klib-references "returned classpaths differ from compiler arguments" "$(cat "$d/classpath.log")"; return
+	fi
 	if [[ ! -f "$net10_dll" || ! -f "$windows_dll" \
 		|| ! -f "$net10_obj/bir/Net10Only.bir.msgpack" \
 		|| -e "$windows_obj/bir/Net10Only.bir.msgpack" \
