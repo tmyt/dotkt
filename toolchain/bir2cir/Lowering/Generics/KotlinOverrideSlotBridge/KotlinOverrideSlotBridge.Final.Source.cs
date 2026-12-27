@@ -418,12 +418,22 @@ static partial class KotlinOverrideSlotBridge
                 BindSelectedLocalSlot(descriptor, slot.SelectedLocal);
                 return descriptor;
             }
-            if (!needsSignature && definition.Kind == "class" && selectedBody == null
-                && IsNativeSlotOwner(slot.DescriptorSpec, defs, refs))
+            if (!needsSignature && definition.Kind == "class" && selectedBody == null && implementation.Source is { } body)
             {
-                var nativeDescriptor = Descriptor();
-                nativeDescriptor.RewriteOwnTypeFieldsInPlace((_, _, type) => context.Physical(type));
-                DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(implementation.Source, nativeDescriptor,slot.IsInterface);
+                var native = IsNativeSlotOwner(slot.DescriptorSpec, defs, refs);
+                var implicitDispatch = !needsProperty && !needsInterface && !needsBase
+                    && (slot.ReferenceMethod != null || !slot.IsInterface && slot.SelectedLocal != null);
+                if (native || implicitDispatch)
+                {
+                    var descriptor = Descriptor();
+                    descriptor.RewriteOwnTypeFieldsInPlace((_, _, type) => context.Physical(type));
+                    if (native) DeclarationSignatureIdentity.RecordSelectedPhysicalSlot(body, descriptor, slot.IsInterface);
+                    // Signature allocation uses the source ID before publication.
+                    // Dispatch needs the same slot on the surviving MethodDef,
+                    // and also records reuse of selected Kotlin class slots.
+                    if (implicitDispatch)
+                        (RuntimeMethodDefinitions.IdentityOf(body).ImplicitDispatchSlots ??= []).Add((descriptor, slot.IsInterface));
+                }
             }
             if (!needsSignature && !needsProperty && !needsInterface && !needsBase) return;
             if (!slot.IsInterface)

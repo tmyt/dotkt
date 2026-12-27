@@ -472,6 +472,48 @@ sealed partial class ReferenceMetadataIndex
         MappedNativeSlotBody(NativeClassSlotRoot(target), qualifier, interfaceSlot: false, out _)
         ?? throw new InvalidOperationException($"Class '{qualifier.Definition}' does not inherit selected CLR slot '{target.Method}'");
 
+    // A local subclass starts with its referenced base's actual CLR dispatch
+    // map. Only the metadata slot resolver can attest the body of these slots;
+    // the Kotlin source override chain may go through a different MethodDef.
+    internal IEnumerable<(MetadataMethodSlot Slot, MethodInfo[] ClassSlots)> InheritedNativeResultSlots(TypeNode.Fqn baseType,
+        IReadOnlySet<MethodInfo> selected)
+    {
+        if (LinkedSlotDefinition(baseType) is not { IsInterface: false } definition) yield break;
+        var root = MetadataInterfaceRoot(definition, baseType.Args ?? []);
+        var frames = MetadataClassFrames(root).Select(frame => frame.Closed).ToArray();
+        var shapes = selected.Select(method => (Arity: method.GetGenericArguments().Length,
+            Parameters: method.GetParameters().Length)).ToHashSet();
+        bool Native(Type type) => !IsDotKtEmittedAssembly(type.Assembly);
+        foreach (var face in MetadataInterfaceAncestors(frames).Where(face => Native(face.Definition)))
+        foreach (var method in face.Definition.GetMethods(DeclaredInstanceSlots).Where(method => method.IsVirtual
+            && shapes.Any(shape => HasMethodPrefix(method, shape.Arity, shape.Parameters))))
+        {
+            var slot = new MetadataMethodSlot(face, method);
+            if (MappedNativeSlotBody(slot, root, interfaceSlot: true, out _) is { Method.IsFinal: false } body
+                && Lineage(body) is { } chain && chain.Any(selected.Contains))
+                yield return (slot, chain);
+        }
+        foreach (var frame in frames)
+        foreach (var method in selected.Where(method => method.DeclaringType == frame.Definition))
+        {
+            var slot = NativeClassSlotRoot(new(frame, method));
+            if (!Native(slot.Owner.Definition)) continue;
+            if (MappedNativeSlotBody(slot, root, interfaceSlot: false, out _) is { Method.IsFinal: false } body)
+                yield return (slot, Lineage(body).Append(slot.Method).Distinct().ToArray());
+        }
+
+        MethodInfo[] Lineage(MetadataMethodSlot body)
+        {
+            var methods = new List<MethodInfo> { body.Method };
+            while (NativeReuseTarget(body) is { Method.IsFinal: false } parent)
+            {
+                methods.Add(parent.Method);
+                body = parent;
+            }
+            return methods.ToArray();
+        }
+    }
+
     MetadataMethodSlot? NativeDefaultSlotBody(MetadataMethodSlot target, IEnumerable<MetadataInterfaceOwner> interfaces)
     {
         // A more specific interface can implement or reabstract the selected
