@@ -15,9 +15,8 @@
 //    (`object invokeSuspend(object result)`). The raw protocol IS the JVM's erased form: a success is
 //    the plain value, a failure is the boxed `Result.Failure`. SM prologues rethrow a failed resume via
 //    [throwOnFailure] (this file), mirroring the JVM SM's `ResultKt.throwOnFailure($result)`.
-//  - Everything is `public`: the generated SMs live in OTHER assemblies (app dlls), so the bases must be
-//    CLR-public (the JVM uses `@PublishedApi internal`, a JVM-module notion with no CLR equivalent). The
-//    `.clr.internal` package name carries the "not user API" contract.
+//  - The bases are CLR-public because generated state machines inherit them across assemblies.
+//    The initial entry is Kotlin-internal and exposed to generated CLR callers via `@PublishedApi`.
 //  - Interceptor dispatch IS implemented (#7 Part B): [ContinuationImpl.intercepted] consults
 //    context[ContinuationInterceptor] and wraps `this` via interceptContinuation (cached), and
 //    [BaseContinuationImpl.resumeWith] calls [releaseIntercepted] on SM termination — the real JVM protocol.
@@ -83,11 +82,25 @@ public abstract class BaseContinuationImpl(
      */
     public abstract fun invokeSuspend(result: Any?): Any?
 
+    /** Runs the initial step without resuming [completion] on a direct return or throw. */
+    @PublishedApi
+    internal fun invokeSuspendInitial(result: Any?): Any? {
+        var suspended = false
+        try {
+            val value = invokeSuspend(result)
+            suspended = value === COROUTINE_SUSPENDED
+            return value
+        } finally {
+            // A suspended frame owns its intercepted continuation until its resumed termination.
+            if (!suspended) releaseIntercepted()
+        }
+    }
+
     /**
      * Releases the intercepted continuation when this state machine terminates. No-op on the base
      * ([RestrictedContinuationImpl] pins EmptyCoroutineContext, no interceptor); [ContinuationImpl]
      * overrides it to call the interceptor's [ContinuationInterceptor.releaseInterceptedContinuation].
-     * Invoked by [resumeWith] once [invokeSuspend] returns a real (non-suspended) outcome.
+     * Invoked by [invokeSuspendInitial] or [resumeWith] when the frame terminates without suspending.
      */
     public open fun releaseIntercepted() {}
 
@@ -208,13 +221,13 @@ public fun throwOnFailure(result: Any?) {
  */
 public fun <T> startSuspendUninterceptedOrReturn(fn: Any?, completion: Continuation<T>): Any? {
     val sm = coldStateMachine(fn, "startCoroutineUninterceptedOrReturn")
-    return (sm.create(completion) as BaseContinuationImpl).invokeSuspend(Unit)
+    return (sm.create(completion) as BaseContinuationImpl).invokeSuspendInitial(Unit)
 }
 
 /** The receiver (arity-1) form of [startSuspendUninterceptedOrReturn]. */
 public fun <R, T> startSuspendUninterceptedOrReturn(fn: Any?, receiver: R, completion: Continuation<T>): Any? {
     val sm = coldStateMachine(fn, "startCoroutineUninterceptedOrReturn")
-    return (sm.create(receiver, completion) as BaseContinuationImpl).invokeSuspend(Unit)
+    return (sm.create(receiver, completion) as BaseContinuationImpl).invokeSuspendInitial(Unit)
 }
 
 /**
@@ -224,7 +237,7 @@ public fun <R, T> startSuspendUninterceptedOrReturn(fn: Any?, receiver: R, compl
  */
 public fun <T> startSuspendUninterceptedOrReturnN(fn: Any?, args: Array<Any?>, completion: Continuation<T>): Any? {
     val sm = coldStateMachine(fn, "startCoroutineUninterceptedOrReturn")
-    return (sm.create(args, completion) as BaseContinuationImpl).invokeSuspend(Unit)
+    return (sm.create(args, completion) as BaseContinuationImpl).invokeSuspendInitial(Unit)
 }
 
 // --- F2: cross-module suspendCoroutine app-drive bridges ---------------------------------------------

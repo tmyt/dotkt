@@ -42,9 +42,12 @@ static partial class SuspendColdLowering
         internal bool ContinuationBaseIsLocal => References.OwnsStdlibRuntimeDeclaration(ContinuationImplFqn);
         static TypeNode NullableAny() => new TypeNode.Nullable(AnyTn);
         ReferenceMetadataIndex.RuntimeInstanceSlot invokeSuspendSlot;
+        ReferenceMetadataIndex.RuntimeInstanceSlot invokeSuspendInitialSlot;
         readonly ReferenceMetadataIndex.RuntimeInstanceSlot[] createSlots = new ReferenceMetadataIndex.RuntimeInstanceSlot[3];
         internal ReferenceMetadataIndex.RuntimeInstanceSlot InvokeSuspendSlot => invokeSuspendSlot ??=
             References.CompilerRuntimeInstanceSlot(BaseContinuationImplFqn, "invokeSuspend", [NullableAny()]);
+        internal ReferenceMetadataIndex.RuntimeInstanceSlot InvokeSuspendInitialSlot => invokeSuspendInitialSlot ??=
+            References.CompilerRuntimeInstanceSlot(BaseContinuationImplFqn, "invokeSuspendInitial", [NullableAny()]);
         internal ReferenceMetadataIndex.RuntimeInstanceSlot CreateSlot(int arity)
         {
             var completion = ContinuationOf(new TypeNode.Star());

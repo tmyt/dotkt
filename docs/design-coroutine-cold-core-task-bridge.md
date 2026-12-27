@@ -410,6 +410,10 @@ configured stdlib using its local declaration registry or the existing Kotlin ca
 the stripped reference. Those declaration identities drive the exact CLR override and call operands
 without consulting method bodies.
 
+Named cold entries and unintercepted suspend-value kickoff share a CLR-callable, Kotlin-internal
+initial step on the base. It releases an intercepted continuation on synchronous return or throw
+without resuming the completion; if it returns the suspension sentinel, the resumed path owns release.
+
 ### Cross-assembly cold-call ABI
 
 - The cold entry is a PUBLIC method named `<kotlinName>$dotkt_suspend`, emitted next to the bridge
