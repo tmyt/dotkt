@@ -196,7 +196,7 @@ static partial class SuspendColdLowering
             : SourceFunctionInput(File, Owner);
         internal sealed record Lambda(BirFileDeclaration File, IBirTypeDeclaration Owner,
             BirNewSuspendLambda Declaration, string StateMachineName, BirTypeParameter[] DeclarationParameters,
-            int OwnerParameterCount, bool BaseIsLocal, bool Restricted)
+            int OwnerParameterCount, bool Restricted)
             : SourceFunctionInput(File, Owner);
     }
 
