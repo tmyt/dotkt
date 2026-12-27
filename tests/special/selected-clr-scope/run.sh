@@ -71,26 +71,33 @@ for codec in json msgpack; do
                 | any(.attrs[]; .memberRef.declaringType.name == "kotlin.annotation.Target"
                     and .memberRef.assembly == "DotKt.Stdlib")' \
                 "$output/obj/Release/net10.0/cir/SelectedScope.cir.json" >/dev/null
-            jq -e '[.types[] | select((.base.name // "") | endswith("SuspendLambda")) | .base.name] == [
-                "kotlin.coroutines.clr.internal.SuspendLambda",
-                "kotlin.coroutines.clr.internal.SuspendLambda",
-                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
-                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
-                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
-                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
-                "kotlin.coroutines.clr.internal.SuspendLambda"]' \
-                "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
-            jq -e '[.. | objects | select(.k? == "newSuspendLambda") | .restrictedSuspension // false]
-                == [false, false, true, true, true, true, false]' \
+            jq -e '
+                [.. | objects | select(.k? == "newSuspendLambda")] as $lambdas
+                | any($lambdas[]; .restrictedSuspension == true and .funcType.recv.name == "ScopeCase.RestrictedReceiver")
+                and any($lambdas[]; .restrictedSuspension == true and .funcType.recv.name == "ScopeCase.InheritedRestrictedReceiver")
+                and any($lambdas[]; .restrictedSuspension != true and .funcType.recv.t == "tv")
+                and any($lambdas[]; .restrictedSuspension != true and .funcType.recv.name == "kotlin.coroutines.KotlinNamesakeSuspendReceiver")
+                and all($lambdas[] | select(.restrictedSuspension == true); .funcType.recv != null)
+            ' \
                 "$output/obj/Release/net10.0/bir/Suspension.bir.json" >/dev/null
             jq -e '
                 def continuation: .name == "kotlin.coroutines.Continuation$star" and .assembly == "DotKt.Stdlib";
-                [.types[] | select((.base.name // "") | endswith("SuspendLambda"))]
-                | length == 7 and all(.[];
+                [.types[] | select((.base.name // "") | endswith("SuspendLambda"))] as $machines
+                | any($machines[]; .base.name == "kotlin.coroutines.clr.internal.SuspendLambda")
+                and all($machines[];
                     ([.methods[] | select(.name == "create")]
                         | length == 1 and (.[0].ret | continuation)
                             and (.[0].params[-1].type | continuation))
                     and (.ctors | length == 1 and (.[0].params[-1].type | continuation)))
+                and ([$machines[] | select(.base.name == "kotlin.coroutines.clr.internal.RestrictedSuspendLambda")] as $restricted
+                    | all($restricted[];
+                        all(.. | objects | .memberRef? | objects;
+                            .declaringType.name != "kotlin.coroutines.clr.internal.ContinuationImpl"))
+                    and any($restricted[].methods[] | select(.name | startswith("$awaitOnDone$"));
+                        any(.. | objects | .memberRef? | objects;
+                            .name == "resumeWith" and .assembly == "DotKt.Stdlib"
+                            and .declaringType.name == "kotlin.coroutines.Continuation`1"
+                            and .declaringType.args[0].name == "System.Object")))
             ' "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
             jq -es '
                 def context: .name == "kotlin.coroutines.CoroutineContext" and .assembly == "DotKt.Stdlib";

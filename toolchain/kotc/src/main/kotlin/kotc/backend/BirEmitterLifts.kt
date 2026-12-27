@@ -67,7 +67,6 @@ import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
-import org.jetbrains.kotlin.ir.symbols.IrClassifierSymbol
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
 import org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI
 import org.jetbrains.kotlin.ir.types.IrType
@@ -312,23 +311,21 @@ private fun BirEmitter.localFunctionTypeOperands(
 	fn: IrSimpleFunction, captures: List<IrValueDeclaration>, body: List<IrType>,
 ): List<IrType> = captures.map { it.type } + localFunctionOwnParams(fn).map { it.type } + fn.returnType + body
 
-// Use the extension receiver's Kotlin declaration, not the lowered delegate argument order.
-// The selected annotation must be the stdlib marker, even when a different assembly claims its spelling.
+// A suspend literal evaluated as a value owns its selected extension receiver.
+// Inline argument carriers have no such value, even if later represented by a
+// callable. A reference or adapter forwards a call under the caller's protocol.
 @OptIn(UnsafeDuringIrConstructionAPI::class)
-private fun BirEmitter.restrictedSuspension(fn: IrSimpleFunction): Boolean? {
-	val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrClassifierSymbol, Boolean>())
+private fun BirEmitter.restrictedSuspendLiteral(fn: IrSimpleFunction): Boolean? {
+	val seen = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrClassSymbol, Boolean>())
 	fun restricted(type: IrType): Boolean {
-		val classifier = type.classifierOrNull ?: return false
+		// Kotlin selects the receiver's class, not a type parameter's upper bounds.
+		val classifier = type.classOrNull ?: return false
 		if (!seen.add(classifier)) return false
-		return when (classifier) {
-			is IrClassSymbol -> classifier.owner.annotations.any { annotation ->
-				annotation.type.classOrNull?.owner?.let {
-					isStdlibClassifier(it, StandardClassIds.Annotations.RestrictsSuspension)
-				} == true
-			} || classifier.owner.superTypes.any(::restricted)
-			is IrTypeParameterSymbol -> classifier.owner.superTypes.any(::restricted)
-			else -> false
-		}
+		return classifier.owner.annotations.any { annotation ->
+			annotation.type.classOrNull?.owner?.let {
+				isStdlibClassifier(it, StandardClassIds.Annotations.RestrictsSuspension)
+			} == true
+		} || classifier.owner.superTypes.any(::restricted)
 	}
 	return true.takeIf { extensionReceiverParam(fn)?.type?.let(::restricted) == true }
 }
@@ -351,6 +348,7 @@ private fun BirEmitter.restrictedSuspension(fn: IrSimpleFunction): Boolean? {
 private fun BirEmitter.suspendLambda(
 	fn: IrSimpleFunction, functionType: TypeNode.Fn = funcTypeOf(fn),
 	bound: Map<IrValueParameter, IrExpression> = emptyMap(),
+	restrictedSuspension: Boolean? = null,
 ): BirNewSuspendLambda {
 	// Own params in delegate order (contexts, extension receiver, then regulars) — matches lambdaParameters + bir2cir's
 	// create() views (arity 0/1 = fixed create() slots, arity >= 2 = create(args, completion)). arity = the count.
@@ -414,7 +412,7 @@ private fun BirEmitter.suspendLambda(
 		} finally {
 			shadowCap.forEach { (d, prev) -> if (prev != null) captureSubst[d] = prev else captureSubst.remove(d) }
 		}
-		BirNewSuspendLambda(arity = ownParams.size, restrictedSuspension = restrictedSuspension(fn), captures = captureDescriptors,
+		BirNewSuspendLambda(arity = ownParams.size, restrictedSuspension = restrictedSuspension, captures = captureDescriptors,
 			capValues = capValueSlots, params = parameters, suspendRet = resultType,
 			typeParams = typeParameters, typeArgs = typeArguments, body = body, funcType = functionType)
 	}
@@ -433,7 +431,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 	// (captures/params/body-with-suspendCall-tags); the SM lowering is downstream. Any arity N flows through
 	// suspendLambda now; restricted-suspension builders (sequence{}/iterator{}) go through it too — bir2cir gives
 	// them the RestrictedSuspendLambda base.
-	if (fn.isSuspend) return suspendLambda(fn)
+	if (fn.isSuspend) return suspendLambda(fn, restrictedSuspension = restrictedSuspendLiteral(fn))
 	val ftype = funcTypeOf(fn)
 	val captures = capturedVars(fn)
 	if (captures.isEmpty()) {
@@ -1437,7 +1435,7 @@ private fun BirEmitter.suspendFunctionRef(
 	val typeArgs = liftedTypeArguments(freeTps)
 	val localCompanionCaptureOwner = semanticCompanionType
 		?: companionClass?.takeIf { externalCompanionOwner == null }?.let(::classifierHead)
-	return BirNewSuspendLambda(arity = physicalParamTypes.size, restrictedSuspension = restrictedSuspension(fn),
+	return BirNewSuspendLambda(arity = physicalParamTypes.size,
 		captures = captures, params = parameters, suspendRet = ret,
 		typeParams = typeParameters, body = listOf(body), funcType = fnType,
 		capValues = capValues, typeArgs = typeArgs, externalCompanionOwner = externalCompanionOwner, companionCaptureOwner = localCompanionCaptureOwner)
