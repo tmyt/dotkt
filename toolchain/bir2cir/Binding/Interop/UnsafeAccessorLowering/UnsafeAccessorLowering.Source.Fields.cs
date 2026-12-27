@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using AccessorKind = TargetRuntimeCapabilities.AccessorKind;
 
 static partial class UnsafeAccessorLowering
 {
@@ -96,7 +97,7 @@ static partial class UnsafeAccessorLowering
         var name = target?.Name.OrDefault() ?? edge.Name;
         var key = $"{caller.Name}|field|{SourceOpenOwnerKey(owner)}|{name}|{isStatic}|{SourceTypeKey(fieldType)}";
         var nullableReturn = target?.NullableGeneric.OrDefault() is { } nullable ? new TypeNode.ByRef(nullable) : null;
-        var definition = EnsureSourceAccessor(caller, context, key, name, isStatic ? 4 : 3, owner,
+        var definition = EnsureSourceAccessor(caller, context, key, name, isStatic ? AccessorKind.StaticField : AccessorKind.Field, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References), null,
             new TypeNode.ByRef(fieldType), Array.Empty<TypeNode>(), true, nullableReturn: nullableReturn, ownershipKnown: target != null);
         var pointer = SourceAccessorCall(caller, definition, owner,

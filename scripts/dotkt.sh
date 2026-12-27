@@ -110,7 +110,8 @@ DOTKT_DECLARATION_MODULE="$out_name" "$KOTC" "${kts[@]}" -no-stdlib -classpath "
 # 3. bir2cir: BIR -> CIR (the single type-lowering path; mode is env-gated, not a flag). Reads the
 #    @Clr-metadata REFERENCE stdlib for the @ClrTypeAlias/@ClrIntrinsic substitution.
 info "lowering BIR -> CIR" >&2
-dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$bir_compile_refs" "$bir"/*.bir.msgpack >/dev/null
+dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$bir_compile_refs" \
+	--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$bir"/*.bir.msgpack >/dev/null
 
 # 4. ilemit: CIR -> CIL. Gets the RUNTIME stdlib (real Kotlin bodies); [Kotlin*] attrs synthesized per-assembly.
 #    --target-rid (#51): when cross-targeting, pick the target runtime's runtimes/<rid>/lib copy-local asset instead of

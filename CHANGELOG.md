@@ -12,11 +12,18 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   CLR value implements `IComparable<object>`. Explicit typed comparisons still
   use their selected slot (#2884).
 
+- Reject incompatible Kotlin array elements before a CLR comparison can
+  observe them. Kotlin implementations retain their original view (#2883).
+
 - Compare references to a captured local function by the selected declaration while keeping
   each invocation's captured state separate (#2869).
 
 - Support NativeAOT calls such as `reverse()` and `removeLast()` through
   `MutableList<*>` backed by a DotKt-created list of value types (#2842).
+
+- Let compiler hosts specify a target runtime contract via
+  `BirLoweringOptions.TargetRuntime` or `bir2cir --target-framework-moniker`.
+  This does not change which targets the SDK supports (#2550).
 
 - Restore the upstream unsigned array collection contracts. Kotlin object and
   generic slots now preserve the unsigned view, while native array arguments

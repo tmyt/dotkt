@@ -16,6 +16,7 @@ public static class HostedBackend
                 new BirLoweringOptions
                 {
                     CompileReferences = request.CompileReferences,
+                    TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(request.TargetFrameworkMoniker),
                     Release = request.Release,
                     ReflectionRestricted = request.ReflectionRestricted,
                     Diagnostic = d => report(new(d.Kind == BirLoweringDiagnosticKind.Warning

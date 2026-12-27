@@ -11,7 +11,9 @@ var inputs = Directory.GetFiles(birDirectory, "*.bir.msgpack").Order(StringCompa
     .Select(BirBuffer.Read).ToArray();
 var compileRefs = File.ReadAllLines(compileList);
 var runtimeRefs = File.ReadAllLines(runtimeList);
-var lowered = Bir2Cir.Lower(inputs, compileRefs);
+var lowered = Bir2Cir.Lower(inputs, new BirLoweringOptions {
+    CompileReferences = compileRefs, TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(framework),
+});
 var integer = new TypeNode.Fqn("System.Int32");
 
 CirConstant Literal(int value) => new() { Type = integer, Value = new AttributeArgument.Int32Value(value) };

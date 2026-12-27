@@ -13,6 +13,9 @@ when two `System.Type` objects have the same `FullName`.
 identities into CIR. `ilemit` encodes those identities. The compiler's own execution TFM does not
 select the framework written to a user assembly.
 
+See the [target runtime capability design](design-target-runtime-capabilities.md)
+for how lowering should select between representations when framework contracts differ.
+
 ## Target context
 
 `ilemit` requires `--compile-refs` and constructs one long-lived `MetadataLoadContext` through

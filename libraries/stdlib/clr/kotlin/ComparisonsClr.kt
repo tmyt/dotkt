@@ -9,7 +9,10 @@ import DotKt.Runtime.CompilerServices.KotlinComparableSlot
 import DotKt.Runtime.CompilerServices.NativeEnumValue
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.StarProjectionType
+import DotKt.Runtime.CompilerServices.exposeProjectedValue
+import DotKt.Runtime.CompilerServices.interfaceTargetPublishesArrays
 import DotKt.Runtime.CompilerServices.kotlinEnumCompareTo
+import DotKt.Runtime.CompilerServices.mayNeedArrayPublication
 import DotKt.Runtime.CompilerServices.starProjectionHasView
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
@@ -18,12 +21,14 @@ import kotlin.clrFloatCompare
 
 @kotlin.clr.ClrTypeAlias("System.IComparable")
 private interface ExactComparable<T> {
+    @kotlin.clr.ClrVirtualArrayPublication
     fun CompareTo(other: T): Int
 }
 
 @kotlin.clr.ClrTypeAlias("System.IComparable")
 internal interface ClrRawComparable {
     @kotlin.clr.ClrIntrinsic("CompareTo")
+    @kotlin.clr.ClrVirtualArrayPublication
     fun compareTo(other: Any?): Int
 }
 
@@ -128,6 +133,8 @@ internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
     // explicit implementations and inherited implementations must both work.
     for (method in view.getMethods()) {
         if (method.name != "CompareTo" || method.isStatic || method.getParameters().size != 1) continue
+        if (mayNeedArrayPublication(b) && interfaceTargetPublishesArrays(a, method))
+            exposeProjectedValue(b)
         return try {
             method.invoke(a, arrayOf<Any?>(b)) as Int
         } catch (failure: StarProjectionInvocationException) {

@@ -363,6 +363,27 @@ internal fun virtualTargetPublishesArrays(target: Any): Boolean {
     return !isCompilerType(owner)
 }
 
+// The reflective caller already selected the interface MethodDef. Classify its
+// implementation without changing which MethodInfo the caller invokes.
+internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectionMethod): Boolean {
+    val contract = method.declaringType ?: return true
+    val mapping = try {
+        (receiver.starProjectionRuntimeType() as System.Type).GetInterfaceMap(contract as System.Type)
+    } catch (_: UnsupportedOperationException) {
+        return true
+    } catch (_: IllegalArgumentException) {
+        return true
+    }
+    val slot = method as System.Reflection.MethodInfo
+    val interfaceMethods = mapping.InterfaceMethods
+    for (i in interfaceMethods.indices) {
+        if (!interfaceMethods[i].Equals(slot)) continue
+        val owner = mapping.TargetMethods[i]?.DeclaringType ?: return true
+        return !isCompilerType(owner as StarProjectionType)
+    }
+    return true
+}
+
 // Multiple operands are published by one call. Keep all participating states
 // locked from validation through commit. Only a batch acquires more than one
 // state; serializing that acquisition also handles reversed and aliased inputs.

@@ -41,6 +41,7 @@ These documents describe current implementation decisions or approved work that 
 - [design-nunit-test-harness.md](design-nunit-test-harness.md)
 - [design-stdlib-compilation.md](design-stdlib-compilation.md)
 - [design-target-reference-emission.md](design-target-reference-emission.md)
+- [design-target-runtime-capabilities.md](design-target-runtime-capabilities.md) — .NET 8 and 9 targeting plan
 
 ## Maintainer guide
 
