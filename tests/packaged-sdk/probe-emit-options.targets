@@ -1,0 +1,8 @@
+<Project>
+  <!-- Run the packaged tasks without generating Kotlin code or touching the real
+       incremental options and native-resource files. -->
+  <Target Name="ProbeEmitOptions" DependsOnTargets="DotKtComputeEmitOptions">
+    <DotKt.Build.WriteNativeResources InputFile="$(DotKtEmitOptionsManifest)"
+        OutputFile="$(IntermediateOutputPath)probe.json" ResourceFile="$(IntermediateOutputPath)probe.res" />
+  </Target>
+</Project>

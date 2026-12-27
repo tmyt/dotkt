@@ -20,6 +20,31 @@ try
             if (!expected.SequenceEqual(Versions(file)))
                 throw new InvalidDataException("Managed versions differ from " + args[1] + ": " + file);
     }
+    else if (args[0] == "--version-options")
+    {
+        // Read the task's output with the same physical option model as the emitter.
+        var options = SdkAssemblyOptions.Read(args[4]);
+        var versions = options.Versions();
+        var values = new Dictionary<string, string> { ["AssemblyVersion"] = args[1] };
+        if (args[2] != "<absent>") values.Add("AssemblyFileVersion", args[2]);
+        if (args[3] != "<absent>") values.Add("AssemblyInformationalVersion", args[3]);
+        if (versions.Identity.ToString() != args[1] || versions.Attributes.Count != values.Count - 1)
+            throw new InvalidDataException("Unexpected assembly version or attribute count");
+        foreach (var (name, value) in values.Where(v => v.Key != "AssemblyVersion"))
+        {
+            var (_, bytes) = versions.Attributes.Single(a => a.TypeName == "System.Reflection." + name + "Attribute");
+            var blob = new BlobBuilder();
+            new System.Reflection.Metadata.Ecma335.BlobEncoder(blob).CustomAttributeSignature(
+                fixedArgs => fixedArgs.AddArgument().Scalar().Constant(value), namedArgs => namedArgs.Count(0));
+            if (!bytes.SequenceEqual(blob.ToArray()))
+                throw new InvalidDataException("Unexpected encoded " + name);
+        }
+        foreach (var name in new[] { "AssemblyCompany", "AssemblyProduct", "AssemblyTitle" })
+            values.Add(name, "Versioned");
+        var expected = ResourceWriterProbe.Oracle("Versioned.dll", Microsoft.CodeAnalysis.OutputKind.ConsoleApplication, values);
+        if (!File.ReadAllBytes(options.NativeResource).SequenceEqual(expected))
+            throw new InvalidDataException("Generated version resource differs from C#");
+    }
     else if (args[0] == "--managed")
     {
         var expected = args.Skip(1).Take(3).Select(v => v == "<absent>" ? null : v).Append(null).ToArray();

@@ -5,6 +5,21 @@ using Microsoft.CodeAnalysis.CSharp;
 
 static class ResourceWriterProbe
 {
+    public static byte[] Oracle(string fileName, OutputKind kind, Dictionary<string, string> values)
+    {
+        var source = new StringBuilder();
+        foreach (var (name, value) in values)
+            source.Append("[assembly: System.Reflection.").Append(name).Append("Attribute(")
+                .Append(SymbolDisplay.FormatLiteral(value, quote: true)).AppendLine(")]");
+        var oracle = CSharpCompilation.Create(Path.GetFileNameWithoutExtension(fileName), [CSharpSyntaxTree.ParseText(source.ToString())],
+            [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
+            new CSharpCompilationOptions(kind, moduleName: fileName));
+        using var expected = oracle.CreateDefaultWin32Resources(true, true, null, null);
+        using var expectedBytes = new MemoryStream();
+        expected.CopyTo(expectedBytes);
+        return expectedBytes.ToArray();
+    }
+
     public static void Run()
     {
         var cases = new Dictionary<string, string>[]
@@ -28,24 +43,15 @@ static class ResourceWriterProbe
                 OutputType = isDll ? "Library" : "Exe", Deterministic = true };
             foreach (var (name, value) in values)
                 options.Attributes.Add(new("System.Reflection." + name + "Attribute", value, "", ""));
-            var source = new StringBuilder();
-            foreach (var (name, value) in values)
-                source.Append("[assembly: System.Reflection.").Append(name).Append("Attribute(")
-                    .Append(SymbolDisplay.FormatLiteral(value, quote: true)).AppendLine(")]");
             var kind = isDll ? OutputKind.DynamicallyLinkedLibrary : OutputKind.ConsoleApplication;
-            var oracle = CSharpCompilation.Create("Example", [CSharpSyntaxTree.ParseText(source.ToString())],
-                [MetadataReference.CreateFromFile(typeof(object).Assembly.Location)],
-                new CSharpCompilationOptions(kind, moduleName: options.OutputFileName));
-            using var expected = oracle.CreateDefaultWin32Resources(true, true, null, null);
+            var expected = Oracle(options.OutputFileName, kind, values);
             var empty = CSharpCompilation.Create("Example", options: new CSharpCompilationOptions(kind, moduleName: options.OutputFileName));
             using var actual = empty.CreateDefaultWin32Resources(false, true, null, null);
             SdkVersionResourceWriter.Append(actual, options, options.Versions().Identity, isDll);
             actual.Position = 0;
-            using var expectedBytes = new MemoryStream();
             using var actualBytes = new MemoryStream();
-            expected.CopyTo(expectedBytes);
             actual.CopyTo(actualBytes);
-            if (!expectedBytes.ToArray().SequenceEqual(actualBytes.ToArray()))
+            if (!expected.SequenceEqual(actualBytes.ToArray()))
                 throw new Exception("SDK VERSIONINFO writer differs from C# attribute oracle: "
                     + options.OutputType + ": " + string.Join("; ", values.Select(pair => pair.Key + "=" + pair.Value)));
         }

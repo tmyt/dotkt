@@ -39,14 +39,22 @@ the local feed; the SDK-selected `Microsoft.NETCore.App.Host.*` pack may come fr
 cache. Explicit `.res` inputs are checked against the selected SDK's Roslyn; COFF is not a supported
 input. The test inspects Windows PE files on the build host; it does not execute Windows UI or validate OS policy.
 
-The managed-version scenario compares the actual Assembly table and version attributes with a same-target
-C# control: SDK defaults and explicit overrides, Version prefix/suffix, SourceRevisionId composition,
-generation opt-outs, quoting, wildcard expansion, no-op/incremental changes, Library/publish output and
-separately compiled Kotlin/C# consumers with nonzero AssemblyRef versions. The manifest scenario also
-compares managed versions alongside the native resources, keeping these distinct surfaces coherent.
+The manifest and managed-version scenarios use the same inspector in the packaged gate. The
+manifest scenario reuses the matching default C# control when re-enabling the manifest or
+clearing resources or icons. It checks the actual Kotlin outputs at each transition.
 
-The JIT-debugging scenario checks Debug/Release defaults, explicit `Optimize` overrides and independent
-symbol settings against actual assembly `DebuggableAttribute` metadata and same-target C# controls.
+The managed-version scenario runs the SDK's emit-option and native-resource tasks directly for
+version prefix/suffix, revision composition, attribute spellings, opt-outs and duplicate rejection.
+It checks the encoded version attributes and compares VERSIONINFO bytes with the same SDK's
+Roslyn writer without compiling either application for each permutation.
+Real Kotlin and C# outputs check defaults, explicit changes, quoting, empty attributes, disabling and
+restoring generation, and library publication. Kotlin builds also check wildcard expansion,
+incremental invalidation and no-op behavior. Separately compiled Kotlin and C# consumers check
+nonzero AssemblyRef versions and execution.
+
+The JIT-debugging scenario checks configuration, optimization and independent symbol choices in the
+SDK's resolved options. Debug/Release defaults and overrides also run against real assembly
+`DebuggableAttribute` metadata and same-target C# controls.
 It verifies target-BCL identity, rejects unintended Edit and Continue/symbol-store flags, runs the Kotlin
 outputs, and checks no-op builds plus emission-only invalidation when optimization changes.
 
