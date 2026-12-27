@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Ordinary Kotlin reads of CLR `ref` returns now copy the value at the call site,
+  including generic methods. Use `var x by byref(m())` to keep a live reference.
+
 ## 0.9.44-rc1 (2026-12-27)
 
 This release candidate uses Kotlin 2.5.0. Rebuild Kotlin libraries and their

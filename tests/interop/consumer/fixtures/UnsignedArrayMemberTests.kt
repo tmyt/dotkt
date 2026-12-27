@@ -15,6 +15,8 @@ class UnsignedArrayMemberInteropTests {
         check(bytes.containsAll(listOf<UByte>(0u, 128u, UByte.MAX_VALUE)))
         check(shorts.containsAll(listOf<UShort>(0u, 32768u, UShort.MAX_VALUE)))
         check(ints.containsAll(listOf(0u, 2147483648u, UInt.MAX_VALUE)))
+        val copied: Any = NativeArrays.RefInts()
+        check(copied is UIntArray && NativeArrays.RefInts().containsAll(listOf(UInt.MAX_VALUE)))
         check(longs.containsAll(listOf(0uL, 9223372036854775808uL, ULong.MAX_VALUE)))
         val signed = ints.asIntArray()
         NativeArrays.Touch(bytes, shorts, ints, longs)
