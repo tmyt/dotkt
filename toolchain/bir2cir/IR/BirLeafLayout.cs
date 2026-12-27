@@ -5,39 +5,38 @@ using MessagePack;
 
 namespace DotKt.Bir.Lowering;
 
-// In a published executable, an operand bound to this image is the actual
-// metadata token. Only the selected declaration fields use this codec; text
-// and splice-local declarations keep their ordinary BIR representation.
+// In a published executable, a producer-local definition uses its metadata
+// token and a selected private stdlib definition uses its portable key.
+// Foreign definitions, literals and splice-local declarations are unchanged.
 internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
 {
     internal static readonly BirGraphMessagePack<TLayout> Plain = new();
     readonly Guid? _module;
     readonly DefinitionOperands? _operands;
     readonly IReadOnlyDictionary<string, string>? _definitions;
+    readonly StdlibDefinitionScope _stdlibDefinitions;
 
-    internal BirGraphMessagePack(Guid? module = null) => _module = module;
-    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions)
+    internal BirGraphMessagePack(Guid? module = null, StdlibDefinitionScope stdlibDefinitions = null) =>
+        (_module, _stdlibDefinitions) = (module, stdlibDefinitions);
+    internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, StdlibDefinitionScope stdlibDefinitions)
     {
         _definitions = definitions;
-        _operands = new(definitions);
+        _operands = StdlibDefinitionScope.PublicationOperands(definitions, stdlibDefinitions);
+        _stdlibDefinitions = stdlibDefinitions;
     }
 
     string ReadDefinition(ref MessagePackReader reader) =>
-        reader.NextMessagePackType == MessagePackType.Binary
-            ? DefinitionOperands.Read(ref reader, _module!.Value)
-            : IrMessagePack.ReadString(ref reader);
+        StdlibDefinitionScope.Resolve(DefinitionOperands.ReadSelected(ref reader, _module), _stdlibDefinitions);
 
-    void WriteDefinition(ref MessagePackWriter writer, string id)
-    {
-        if (_operands?.TryWrite(ref writer, id) != true) IrMessagePack.WriteString(ref writer, id);
-    }
+    void WriteDefinition(ref MessagePackWriter writer, string id) =>
+        DefinitionOperands.WriteSelected(ref writer, new(id), _operands);
 
     internal void Publish(BirOpaqueBytes bytes, BirGraphValue body)
     {
         // A saved inline body can itself own parameters with opaque defaults.
         body.Visit(node => {
             if (node is BirAttribute attribute && DefaultBirCarrier.IsDefault(attribute))
-                new EmbeddedBirMessagePack(_definitions!).Publish((BirOpaqueBytes)attribute.Args.Value[2],
+                new EmbeddedBirMessagePack(_definitions!, _stdlibDefinitions).Publish((BirOpaqueBytes)attribute.Args.Value[2],
                     (BirGraphValue)DefaultBirCarrier.Decode(attribute));
         });
         var writer = new MessagePackWriter(_operands!.Output);
@@ -45,8 +44,13 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         else if (body is BirConstructorAdapterPayload adapter) WriteBirConstructorAdapterPayload(ref writer, adapter, 0);
         else WriteBirExpression(ref writer, (IBirExpression)body, 0);
         writer.Flush();
-        if (_operands!.Fixups.Count == 0) return;
         bytes.Bytes = _operands!.Output.WrittenSpan.ToArray();
+        if (_operands.Fixups.Count == 0)
+        {
+            bytes.TokenOffsets = default;
+            bytes.TokenKeys = default;
+            return;
+        }
         bytes.TokenOffsets = _operands.Fixups.Select(r => r.Offset).ToArray();
         bytes.TokenKeys = _operands.Fixups.Select(r => r.Key).ToArray();
     }

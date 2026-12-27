@@ -198,7 +198,8 @@ static partial class RoundtripMetadata
         PendingTypeVariance typeVariance = null, bool publishPhysicalFieldIdentities = false,
         bool reportDefinitionRows = false, Dictionary<string, string> definitions = null,
         IReadOnlySet<string> firLinks = null,
-        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null, bool stdlibReference = false)
+        IReadOnlyDictionary<BirFunctionDeclaration, string> nativeNames = null, bool stdlibReference = false,
+        StdlibDefinitionScope stdlibDefinitions = null)
     {
         if (file.RoundtripMetadataPending.OrDefault() && !runtimeMode)
             file.Attrs = Add(file.Attrs, TypeMetadataAttribute(new TypeMetadata(KotlinTypeRole.FileFacade)));
@@ -360,7 +361,8 @@ static partial class RoundtripMetadata
                     links?.NativeSlots.Contains(method) == true || record?.Signature != null && fir?.HasSameSlots(record.Signature) == true, fir);
                 var slots = SlotIdentity(method, ownerFrame, record, firLinks as FirLinks);
                 var positional = ((MemberFlags)method.RoundtripMemberFlags.OrDefault() & MemberFlags.NonPositionalSlots) == 0;
-                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role, definitions, firLinks);
+                FinalizeMethodMetadata(method, ownerFrame, physicalOwnerArity, record, runtimeMode, accessor, inherited, role,
+                    definitions, firLinks, stdlibDefinitions);
                 FinalizeMethodSlotMetadata(method, ownerFrame, slots, fir, positional);
                 method.RoundtripDeclarationIdentity = default;
             }

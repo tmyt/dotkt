@@ -725,7 +725,6 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 	val contractReference = (declaration as? IrSimpleFunction)
 		?.takeIf { !it.isFakeOverride && !ownsSourceCallable(it) && isStdlibCallable(it) }
 		?.let { importedBinding(it, STDLIB_CONTRACT_REFERENCE_ROLE)?.decodeToString() }
-	val stdlibSourceId = stdlibCallableSourceId(declaration)
 	val (plan, reference) = withCallPlan(node) {
 		val bound = selectionSite.arguments.mapIndexedNotNull { index, input ->
 			input ?: return@mapIndexedNotNull null
@@ -752,12 +751,12 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 			nativeKey != null -> BirCallableReferenceTarget("nativeMethod", nativeKey = nativeKey, owner = requireNotNull(application),
 				typeArgs = typeArgs, externalMember = projection)
 			source is IrConstructor -> BirCallableReferenceTarget("kotlinConstructor", declarationId(declaration),
-				owner = requireNotNull(application), typeArgs = typeArgs, stdlibSourceId = stdlibSourceId)
+				owner = requireNotNull(application), typeArgs = typeArgs)
 			contractReference != null -> BirCallableReferenceTarget("stdlibContractMethod", contractReference, owner = application, typeArgs = typeArgs)
 			dispatch < 0 -> BirCallableReferenceTarget("kotlinStaticMethod", declarationId(declaration),
-				owner = application, typeArgs = typeArgs, stdlibSourceId = stdlibSourceId)
+				owner = application, typeArgs = typeArgs)
 			else -> BirCallableReferenceTarget("kotlinMethod", declarationId(declaration),
-				owner = application, typeArgs = typeArgs, stdlibSourceId = stdlibSourceId)
+				owner = application, typeArgs = typeArgs)
 		}
 		BirCallableReference(function, source.name.asString(), target, bound, invoke,
 			adaptation = adaptation?.recipe,

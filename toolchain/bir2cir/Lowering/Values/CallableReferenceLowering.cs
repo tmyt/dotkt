@@ -2,6 +2,7 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using DotKt.Toolchain;
+using System.Reflection.Metadata;
 
 // The typed invocation and the reflection view are two representations of
 // the same produced Kotlin value. The existing invocation keeps its own
@@ -48,7 +49,7 @@ static class CallableReferenceLowering
                 "nativeMethod" when target.ExternalMember.HasValue =>
                     ProtocolToken(ProtocolFamily.ProjectedMethod, [MethodToken(target, refs, localIntrinsics)]),
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(tokenTarget, refs, localIntrinsics),
-                "stdlibContractMethod" => StdlibDeclarationToken(target.DeclarationId.Value),
+                "stdlibContractMethod" => StdlibDeclarationToken(refs.SelectedStdlibDefinitionKey(target.DeclarationId.Value)),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
                 "flagsOperation" => ProtocolToken(ProtocolFamily.Flags, [TextValue(target.OperationRole.Value)]),
@@ -115,10 +116,10 @@ static class CallableReferenceLowering
     static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
         Vector(Object, identities.Prepend(Number((int)family)));
 
-    // A source identity is a scalar string, disjoint from MethodBase and
+    // A portable declaration key is a scalar string, disjoint from MethodBase and
     // the compound protocol arrays. It also stays scalar when a pending
     // method definition is bound inside an already built adaptation token.
-    static BirConstant StdlibDeclarationToken(string sourceId) => TextValue(sourceId);
+    static BirConstant StdlibDeclarationToken(StdlibDefinitionKey key) => TextValue(key.TokenText());
 
     static BirNewArray AdaptedToken(IBirExpression token, BirCallableReferenceAdaptation adaptation)
     {
@@ -220,17 +221,19 @@ static class CallableReferenceLowering
         if (useLinkedHelper && !refs.CompilesStdlib
             && refs.EmittedMethodOf(source, requireCounterpart: false) is System.Reflection.MethodInfo physical)
             return RuntimeMethodDefinitions.SelectExternal(physical, refs);
-        // The private row is selected exactly, but its ordinal is not an
-        // equality key: libraries built against other stdlib families meet here.
-        return StdlibDeclarationToken(target.StdlibSourceId.Value);
+        var key = refs.CompilesStdlib
+            ? refs.OwnedStdlibDefinitionKey(HandleKind.MethodDefinition, target.DeclarationId.Value)
+            : refs.SelectedStdlibDefinitionKey(ReferenceMetadataReader.ReadMethodDefinitionId(source));
+        return StdlibDeclarationToken(key);
     }
 
     static IBirExpression ConstructorToken(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
     {
         if (target.Kind.Value == "kotlinConstructor" && target.Owner.Value is TypeNode.Fqn alias && HasErasedOwner(alias, refs))
-            // No executable constructor handle describes this selection. The
-            // source ID travels with an inline body even across stdlib families.
-            return StdlibDeclarationToken(target.StdlibSourceId.Value);
+            // No executable constructor handle describes this selection.
+            return StdlibDeclarationToken(refs.CompilesStdlib
+                ? refs.OwnedStdlibDefinitionKey(HandleKind.MethodDefinition, target.DeclarationId.Value)
+                : refs.SelectedStdlibDefinitionKey(target.DeclarationId.Value));
         return new BirConstructorDefinition {
             PendingCallableTarget = FreezeSelection(target),
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),

@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Buffers;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -8,12 +9,25 @@ using MessagePack;
 
 namespace DotKt.Bir;
 
+// A read operand retains a portable key until the consumer selects its stdlib.
+// A local row can already be identified by the module that owns the blob.
+internal readonly record struct DefinitionOperand
+{
+    internal string? Identity { get; }
+    internal StdlibDefinitionKey? StdlibKey { get; }
+
+    internal DefinitionOperand(string identity) => Identity = identity;
+    internal DefinitionOperand(StdlibDefinitionKey key) => StdlibKey = key;
+}
+
 // The owner of the serialized blob provides the module. A reference into
 // that image needs just the typed token; ilemit fills it after assigning rows.
-internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> keys)
+internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> keys,
+    Func<string, StdlibDefinitionKey?>? selectStdlib = null)
 {
     internal readonly ArrayBufferWriter<byte> Output = new();
     internal readonly List<(int Offset, string Key)> Fixups = new();
+    readonly Func<string, StdlibDefinitionKey?>? _selectStdlib = selectStdlib;
 
     internal bool TryWrite(ref MessagePackWriter writer, string id)
     {
@@ -32,8 +46,39 @@ internal sealed class DefinitionOperands(IReadOnlyDictionary<string, string> key
     internal static string Read(ref MessagePackReader reader, Guid module)
     {
         if (reader.NextMessagePackType != MessagePackType.Binary) return IrMessagePack.ReadString(ref reader);
-        var token = System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.FirstSpan);
+        var token = BinaryPrimitives.ReadInt32LittleEndian(reader.ReadBytes()!.Value.FirstSpan);
         return $"{module:N}:{token:X8}";
+    }
+
+    internal static void WriteSelected(ref MessagePackWriter writer, DefinitionOperand operand, DefinitionOperands? operands)
+    {
+        var key = operand.StdlibKey;
+        if (operand.Identity is { } identity)
+        {
+            if (operands?.TryWrite(ref writer, identity) == true) return;
+            key = operands?._selectStdlib?.Invoke(identity);
+            if (key == null)
+            {
+                IrMessagePack.WriteString(ref writer, identity);
+                return;
+            }
+        }
+        Span<byte> digest = stackalloc byte[StdlibDefinitionKey.Size];
+        key!.Value.WriteBytes(digest);
+        writer.Write(digest);
+    }
+
+    internal static DefinitionOperand ReadSelected(ref MessagePackReader reader, Guid? module)
+    {
+        if (reader.NextMessagePackType != MessagePackType.Binary) return new(IrMessagePack.ReadString(ref reader));
+        var bytes = reader.ReadBytes()!.Value;
+        if (bytes.Length != sizeof(int) && bytes.Length != StdlibDefinitionKey.Size)
+            throw new InvalidDataException("Invalid selected definition operand");
+        Span<byte> payload = stackalloc byte[StdlibDefinitionKey.Size];
+        bytes.CopyTo(payload);
+        return bytes.Length == sizeof(int)
+            ? new($"{module!.Value:N}:{BinaryPrimitives.ReadInt32LittleEndian(payload):X8}")
+            : new(StdlibDefinitionKey.FromBytes(payload));
     }
 }
 
