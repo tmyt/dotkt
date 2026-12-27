@@ -111,7 +111,7 @@ static partial class TypedPhysicalValueCoercion
                     "As", 2, [new TypeNode.ByRef(new TypeNode.Tv("method", 0))]);
             }
             return new() { Type = ClrMemberResolution.ExactDeclaringOwner(asReference), Method = asReference.Name, TypeArgs = new[] { from, to },
-                MemberRef = asReference, Args = new[] { address } };
+                MemberRef = asReference, Args = new[] { address }, Ret = new TypeNode.ByRef(to) };
         }
         internal IReadOnlyDictionary<string, string> LocalCarriers;
         internal IReadOnlySet<string> LocalTypes;
@@ -1591,31 +1591,31 @@ static partial class TypedPhysicalValueCoercion
                 args[i] = Cast(Graph(argument), targets[i]);
     }
 
-    static TypeNode.ByRef RefReturn(BirGraphValue node)
-    {
-        var member = Member(node);
-        if (member?.ReturnType.OrDefault() is not (TypeNode.ByRef or TypeNode.Mod)) return null;
-        return SignatureValueTypes.Of(Close(member.ReturnType.Value, OwnerArgs(member), MethodArgs(node))) as TypeNode.ByRef;
-    }
-
     static BirGraphValue CoerceDeclaredResult(BirGraphValue node, Scope scope, Index index, bool resultUsed, bool location)
     {
         var declared = DeclaredResult(node);
         var plainCall = node is BirCallStatic or BirCallInstance or BirConstrainedCall;
         var invocation = plainCall || node is BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance;
+        if (declared == null && !invocation && node is not BirPropertyGet) return node;
+        var actual = PhysicalResult(node, scope, index);
         // A selected ref return produces an address. A Kotlin read copies the
         // closed element at this point, before any later argument can mutate it.
         // A bare byrefLoad is an lvalue; the block makes this copy an rvalue
         // even when a struct receiver subsequently needs an address.
-        if ((invocation || node is BirPropertyGet) && RefReturn(node) is { } pointer)
+        if ((invocation || node is BirPropertyGet) && actual is TypeNode.ByRef or TypeNode.Mod
+            && SignatureValueTypes.Of(actual) is TypeNode.ByRef pointer)
         {
+            var function = SelectedFunctionResult(node);
             ReplaceResultStamps(node, pointer);
             if (location || SignatureValueTypes.Of(declared) is TypeNode.ByRef) return node;
-            return new BirValueBlock { Type = pointer.Of, Stmts = Array.Empty<IBirStatement>(),
-                Result = new BirByRefLoad { Ptr = Field(Expression(node)), Elem = pointer.Of } };
+            // A copied value still needs the same representation conversions
+            // as a by-value return (e.g. a native unsigned array vs its box).
+            actual = pointer.Of;
+            node = new BirValueBlock { Type = actual, Stmts = Array.Empty<IBirStatement>(),
+                DirectUnsignedArrayView = node.DirectUnsignedArrayView,
+                Result = new BirByRefLoad { Ptr = Field(Expression(node)), Elem = actual, ProjectedFunctionResult = function } };
         }
         if (declared == null) return node;
-        var actual = PhysicalResult(node, scope, index);
         var objectGeneric = invocation && actual is TypeNode.Tv && declared is TypeNode.Fqn { Args: null, Name: "object" or "System.Object" };
         if (!resultUsed && actual != null && (plainCall || objectGeneric))
         { ReplaceResultStamps(node, actual); return node; }
@@ -1727,7 +1727,7 @@ static partial class TypedPhysicalValueCoercion
 
     static TypeNode.ByRef ManagedAddress(IBirExpression value, Scope scope, Index index) => value switch {
         BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance or BirCallStatic or BirCallInstance
-            or BirConstrainedCall or BirPropertyGet => RefReturn(Graph(value)),
+            or BirConstrainedCall or BirPropertyGet => ExprType(Graph(value), scope, index) as TypeNode.ByRef,
         BirValueBlock block => ManagedAddress(block.Result.OrDefault(), scope, index),
         BirLocal l when l.Binding.HasValue && scope.ManagedAddresses.Contains(l.Binding.Value) => ExprType(l, scope, index) as TypeNode.ByRef,
         _ => null,
@@ -1909,6 +1909,7 @@ static partial class TypedPhysicalValueCoercion
             case BirPropertyGet value: value.Ret = R(value.Ret); value.Sty = S(value.Sty); break;
             case BirFieldSetExpression value: value.Ret = R(value.Ret); break;
             case BirCallLocal value: value.Ret = R(value.Ret); value.Sty = S(value.Sty); break;
+            case BirValueBlock value: value.Type = type; break;
             default: throw new InvalidOperationException("Unaccounted physical result " + node.GetType().Name);
         }
     }
