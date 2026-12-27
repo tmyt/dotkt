@@ -82,22 +82,21 @@ import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import java.io.File
 
-/** AXIS ① (#75 finding 5): TRUE iff [call] passes a lambda literal to a FUNCTION-TYPED regular param. Gating on the
- *  PARAM's declared type being a function type (`birType(p.type) is TypeNode.Fn`) — the SAME predicate
- *  `isInlineWithLambda` (BirEmitterDeclarations) uses to stash the `[KotlinInline]` payload — keeps the splice trigger
- *  and the payload-travel predicate CONSISTENT: a call splices ⟺ the callee is stashed. A lambda passed to a GENERIC/
- *  `Any` param (`inline fun <T> hold(x: T); hold({ 1 })`) is NOT function-typed, so the callee is never stashed → it
- *  must fall through to the plain call, NOT attempt a splice (which would fail-loud on the missing payload — a crash on
- *  legal Kotlin). Declaration/call slots are index-aligned — NOT `regularArgs.zip` (regularArgs drops null defaulted
- *  slots, misaligning param↔arg). AXIS ① is modifier-blind (noinline/crossinline are
- *  AXIS ② in the emitters). */
+/** AXIS ①: a lambda literal or forwarded carrier in a declared function slot can trigger a splice. The slot test
+ *  is the same one [isInlineWithLambda] uses for stashing the payload. It deliberately includes `noinline`: deciding
+ *  which arguments are carriers in the splice is separate. Keep the IR slot indices, including omitted defaults. */
 private fun BirEmitter.hasLambdaArg(call: IrCall, callee: IrSimpleFunction): Boolean {
 	return callee.parameters.withIndex().any { (i, p) ->
 		val a = call.arguments.getOrNull(i)
-		p.kind == IrParameterKind.Regular && birType(p.type) is TypeNode.Fn &&
+		p.isRegularFunctionParameter() &&
 			(a is IrFunctionExpression || isForwardedInlineParam(a))
 	}
 }
+
+/** AXIS ② for parameters of an inline declaration: normal and `crossinline` function parameters carry inline
+ *  lambdas; `noinline` and ordinary value parameters (even `T` instantiated as a function type) hold values. */
+internal fun IrValueParameter.isInlineLambdaParameter(): Boolean =
+	!isNoinline && isRegularFunctionParameter()
 
 /** F3 (#62): TRUE iff [arg] is a bare `IrGetValue` FORWARDING one of the enclosing INLINE fn's own inline value-
  *  parameters into a function-typed slot — the `inline fun outer(block)=inner(block)` composition shape. Widens
@@ -110,7 +109,7 @@ internal fun BirEmitter.isForwardedInlineParam(arg: IrExpression?): Boolean {
 	if (arg !is IrGetValue) return false
 	val vp = arg.symbol.owner as? IrValueParameter ?: return false
 	val owner = vp.parent as? IrFunction ?: return false
-	return owner.isInline && !vp.isNoinline && birType(vp.type) is TypeNode.Fn
+	return owner.isInline && vp.isInlineLambdaParameter()
 }
 
 /** Statements of a function/lambda body (block body, or a single-expression `= expr` body). */
@@ -152,8 +151,8 @@ private fun BirEmitter.inlineArgument(
 ): BirExpression? =
 	when {
 		arg == null -> omittedVararg(call, param, callPlan(call))
-		arg is IrFunctionExpression && !param.isNoinline -> emitInlineLambdaCarrier(arg)
-		isForwardedInlineParam(arg) -> expr(arg)
+		arg is IrFunctionExpression && param.isInlineLambdaParameter() -> emitInlineLambdaCarrier(arg)
+		isForwardedInlineParam(arg) && param.isInlineLambdaParameter() -> expr(arg)
 		else -> {
 			val role = "argument '${param.name.asString()}' of '$label'"
 			val address = addressSlotExpr(arg, param)

@@ -1195,14 +1195,15 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		})
 		node.acceptChildrenVoid(object : IrVisitorVoid() {
 			override fun visitElement(element: IrElement) {
-				// The call is visited before its argument functions. Both ordinary and crossinline arguments
-				// carry deferred capture facts; noinline is an ordinary delegate value from the outset.
-				if (element is IrCall && element.symbol.owner.isInline) {
-					val callee = element.symbol.owner
-					callee.parameters.forEachIndexed { index, parameter ->
-						if (parameter.kind == IrParameterKind.Regular && !parameter.isNoinline &&
-							birType(parameter.type) is TypeNode.Fn) {
-							(element.arguments.getOrNull(index) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
+				// Only inline lambda carriers have deferred captures. The inherited dispatch view can substitute
+				// a type parameter with a function type, so use the same declaration as argument emission.
+				if (element is IrCall && element.arguments.any { it is IrFunctionExpression }) {
+					val callee = selectedCallDeclaration(element)
+					if (callee.isInline) {
+						callee.parameters.forEachIndexed { index, parameter ->
+							if (parameter.isInlineLambdaParameter()) {
+								(element.arguments.getOrNull(index) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
+							}
 						}
 					}
 				}

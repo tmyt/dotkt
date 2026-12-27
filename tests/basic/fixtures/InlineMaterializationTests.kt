@@ -17,9 +17,11 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 // ---- il-inheritedgenericinline : inherited member inline on a GENERIC owner -------------------------------------
 abstract class InlineMaterializationContainer<E>(val value: E) {
     inline fun transform(block: (E) -> E): E = block(value)
+    inline fun pass(input: E, block: (E) -> E): E = block(input)
 }
 class InlineMaterializationIntBox(v: Int) : InlineMaterializationContainer<Int>(v)
 class InlineMaterializationStrBox(v: String) : InlineMaterializationContainer<String>(v)
+class InlineMaterializationFunctionBox : InlineMaterializationContainer<() -> Int>({ 0 })
 fun <T : InlineMaterializationContainer<Int>> inlineMaterializationViaBound(t: T): Int = t.transform { it + 12 }
 
 // ---- il-inlcompose : transitive forwarding of an inline PARAM through a user top-level inline -------------------
@@ -66,6 +68,11 @@ class InlineMaterializationTests {
         assertEquals(42, InlineMaterializationIntBox(20).transform { it + 22 })      // 42
         assertEquals("abcd", InlineMaterializationStrBox("ab").transform { it + "cd" }) // abcd
         assertEquals(42, inlineMaterializationViaBound(InlineMaterializationIntBox(30)))                // 42
+
+        var current = 0
+        val read = InlineMaterializationFunctionBox().pass({ current }) { it }
+        current = 42
+        assertEquals(42, read())
     }
 
     @TestAttribute
