@@ -46,8 +46,10 @@ static partial class CompanionRepresentationLowering
                 throw new InvalidOperationException($"semantic companion '{ownerName}.{sourceName}' has no owner declaration");
             var physicalOwner = PhysicalMetadataName(owner, ResolveOwner);
             var hoisted = owner.CapturedTypeParams.OrEmpty().Length + owner.TypeParams.OrEmpty().Length != 0;
-            var physicalName = hoisted ? physicalOwner.Replace('+', '$') + HoistedMarker + sourceName
-                : sourceOwner + ".$" + sourceName;
+            var physicalParent = hoisted ? LocalTypeAccessPlacement.RequiredScope(owner, ResolveOwner) : owner.Name.Value;
+            var physicalName = !hoisted ? sourceOwner + ".$" + sourceName
+                : physicalParent == null ? physicalOwner.Replace('+', '$') + HoistedMarker + sourceName
+                : NestedSidecarName(physicalParent, physicalOwner, sourceName, ResolveOwner);
             if (!byName.TryAdd(physicalName, companion))
                 throw new InvalidOperationException($"reserved physical companion type identity '{physicalName}' is already declared");
             var constructor = companion.Ctors.OrEmpty().Single(ctor => ctor.Primary.OrDefault());
@@ -60,7 +62,7 @@ static partial class CompanionRepresentationLowering
                 },
             };
             var association = new Association(declarationOwnerName, ownerName, semanticName, sourceName, visibility,
-                physicalName, hoisted, singleton);
+                physicalName, physicalParent, singleton);
             if (owner is BirClassDefinition ownerClass) ownerClass.KotlinCompanion = default;
             Materialize(owner, companion, association, references);
             associations.Add(association);
@@ -124,21 +126,30 @@ static partial class CompanionRepresentationLowering
     static string Required(string value, string key) => value
         ?? throw new InvalidOperationException($"malformed companion fact: '{key}' is required");
 
-
     static string PhysicalMetadataName(IBirTypeDeclaration type, Func<string, IBirTypeDeclaration> resolveOwner)
     {
         var name = type.Name.OrDefault() ?? throw new InvalidOperationException("companion owner has no physical name");
-        var parentName = type.NestedIn.OrDefault() ?? type.SemanticOwner.OrDefault();
+        var parentName = LocalTypeAccessPlacement.Parent(type);
         if (parentName == null) return name;
         var parent = resolveOwner(parentName);
         return (parent == null ? parentName : PhysicalMetadataName(parent, resolveOwner))
             + "+" + name[(name.LastIndexOf('.') + 1)..];
     }
 
+    static string NestedSidecarName(string parent, string physicalOwner, string sourceName,
+        Func<string, IBirTypeDeclaration> resolveOwner)
+    {
+        // Placement was already selected by the parent edge. Only the
+        // carrier's reserved short name comes from its owner's relative path.
+        var prefix = (resolveOwner(parent) is { } declaration ? PhysicalMetadataName(declaration, resolveOwner) : parent) + "+";
+        var suffix = physicalOwner[prefix.Length..].Replace('+', '$');
+        return parent + "." + suffix + HoistedMarker + sourceName;
+    }
+
     static void Materialize(IBirTypeDeclaration owner, BirClassDefinition companion, Association association, ReferenceMetadataIndex references)
     {
         companion.Name = association.PhysicalName;
-        companion.NestedIn = association.Hoisted ? default : OptionalField<string>.Of(association.OwnerName);
+        companion.NestedIn = association.PhysicalParent == null ? default : OptionalField<string>.Of(association.PhysicalParent);
         companion.KotlinCompanion = default;
         companion.Vis = "public";
         companion.Generated = true;

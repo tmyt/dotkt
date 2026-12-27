@@ -104,6 +104,7 @@ static partial class UnsafeAccessorLowering
             && !first.MemberVisibility.IsPresent && !first.MemberMethodTypeParams.IsPresent, "continuing call result or consumed facts changed");
         SourceFieldAndConstructorSelfTest(genericCaller: false);
         SourceFieldAndConstructorSelfTest(genericCaller: true);
+        SourceGenericStorageRelaySelfTest();
         SourceConstructorScopeSelfTest();
         SelectedForwarderTargetSourceSelfTest();
         Console.WriteLine("[typed UnsafeAccessor] self-test OK (owning operands, exact frames, immediate births, cache and storage)");

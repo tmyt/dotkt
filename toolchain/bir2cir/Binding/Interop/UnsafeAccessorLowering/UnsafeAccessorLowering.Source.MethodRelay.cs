@@ -5,10 +5,36 @@ using AccessorKind = TargetRuntimeCapabilities.AccessorKind;
 
 static partial class UnsafeAccessorLowering
 {
+    static bool NeedsGenericRelay(SourceHost host, SourceAccessContext context, AccessorKind kind,
+        bool named, int methodArity = 0) =>
+        (methodArity != 0 || host?.Type != null && TypeParameterFrame.Count(host.Type) != 0)
+        && !context.References.RuntimeCapabilities.SupportsGenericUnsafeAccessor(kind, named);
+
     static bool NeedsSourceMethodRelay(BirFunctionDeclaration target, SourceHost host, SourceAccessContext context) =>
-        target != null && (target.TypeParams.OrEmpty().Length != 0 || host.Type != null && TypeParameterFrame.Count(host.Type) != 0)
-        && !context.References.RuntimeCapabilities.SupportsGenericUnsafeAccessor(
-            target.Static.OrDefault() ? AccessorKind.StaticMethod : AccessorKind.Method, named: true);
+        target != null && NeedsGenericRelay(host, context,
+            target.Static.OrDefault() ? AccessorKind.StaticMethod : AccessorKind.Method, named: true,
+            methodArity: target.TypeParams.OrEmpty().Length);
+
+    // The relay sees operands already supplied by its caller. Preserve
+    // their declaration slots without publishing another default evaluator.
+    static BirParameter[] SourceRelayParameters(IEnumerable<BirParameter> parameters) =>
+        parameters.Select(p => ExecutableLocalBindings.Instantiate(p with {
+            Default = default, DefaultBir = default,
+            Attrs = p.Attrs.HasValue ? p.Attrs.Value.Where(attribute => !DefaultBirCarrier.IsDefault(attribute)).ToArray() : p.Attrs,
+        })).ToArray();
+
+    static BirFunctionDeclaration SourceRelayDeclaration(SourceHost host, string memberName, bool isStatic,
+        BirParameter[] parameters, TypeNode result, IBirExpression body, OptionalField<bool> unitValue = default)
+    {
+        var name = AccessorName(memberName) + "$relay";
+        return new() {
+            Name = name, Generated = true, GeneratedNameCanMove = true, Static = isStatic, Vis = "internal",
+            Override = false, Virtual = false, Abstract = false,
+            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(host.Name, "access-relay:" + name),
+            Params = parameters, Ret = CopySourceType(result), DotktValueReturn = unitValue,
+            Body = SourceReturningBody(body, result, unitValue.OrDefault()),
+        };
+    }
 
     static BirCallStatic LocalRelayStaticCall(TypeNode owner, BirFunctionDeclaration selected,
         IBirExpression[] arguments, TypeNode[] signature, TypeNode result) => new() {
@@ -28,11 +54,7 @@ static partial class UnsafeAccessorLowering
         // that owns the selected MethodDef, not the first file with that type name.
         var host = selectedHost.Occurrences.Single(candidate => candidate.Methods.Any(method => ReferenceEquals(method, target)));
         var openOwner = SourceSelfType(host);
-        // Forward the already supplied operands, never clone a default evaluator.
-        var parameters = target.Params.OrEmpty().Select(p => ExecutableLocalBindings.Instantiate(p with {
-            Default = default, DefaultBir = default,
-            Attrs = p.Attrs.HasValue ? p.Attrs.Value.Where(attribute => !DefaultBirCarrier.IsDefault(attribute)).ToArray() : p.Attrs,
-        })).ToArray();
+        var parameters = SourceRelayParameters(target.Params.OrEmpty());
         var arguments = parameters.Select(p => (IBirExpression)SourceLocal(p)).ToArray();
         var signature = CopySourceTypes(target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType));
         var result = target.Ret.Value;
@@ -46,18 +68,12 @@ static partial class UnsafeAccessorLowering
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             call.SelectedGenericCallable = target.LocalBodyEntry?.Id ?? target.DeclarationId.OrDefault();
         }
-        var name = AccessorName(target.Name.OrDefault()) + "$relay";
-        var identity = DeclarationIdentityBinding.PhysicalOnlyId(host.Name, "access-relay:" + name);
-        var relay = new BirFunctionDeclaration {
-            Name = name, Generated = true, GeneratedNameCanMove = true, Static = target.Static.OrDefault(), Vis = "internal",
-            Override = false, Virtual = false, Abstract = false, DeclarationId = identity,
-            Params = parameters, Ret = CopySourceType(result), DotktValueReturn = target.DotktValueReturn,
-            Body = SourceReturningBody((IBirExpression)call, result, target.DotktValueReturn.OrDefault()),
-            UnsafeSignatureTargetDeclarationId = target.DeclarationId,
-        };
+        var relay = SourceRelayDeclaration(host, target.Name.OrDefault(), target.Static.OrDefault(), parameters,
+            result, (IBirExpression)call, target.DotktValueReturn);
+        relay.UnsafeSignatureTargetDeclarationId = target.DeclarationId;
         if (methodFrame != null) relay.TypeParams = methodFrame;
         if (methodFrame is { Length: > 0 })
-            relay.LocalBodyEntry = (identity, target.LocalBodyEntry?.Frame ?? target.ColdRepresentation?.Frame
+            relay.LocalBodyEntry = (relay.DeclarationId.Value, target.LocalBodyEntry?.Frame ?? target.ColdRepresentation?.Frame
                 ?? target.NullableRepresentationFrame.OrDefault() ?? target.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.OrDefault());
         StampSourceNullableOwnership(relay, target.NullableGenericRet.OrDefault(), known: true);
         host.Append(relay, context.Transitions);

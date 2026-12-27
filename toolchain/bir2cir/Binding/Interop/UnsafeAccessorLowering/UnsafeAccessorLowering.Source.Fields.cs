@@ -95,27 +95,84 @@ static partial class UnsafeAccessorLowering
         }
         var actualType = owner.Args is { Length: > 0 } ? SubstituteOwnerSlots(fieldType, owner.Args) : fieldType;
         var name = target?.Name.OrDefault() ?? edge.Name;
-        var key = $"{caller.Name}|field|{SourceOpenOwnerKey(owner)}|{name}|{isStatic}|{SourceTypeKey(fieldType)}";
-        var nullableReturn = target?.NullableGeneric.OrDefault() is { } nullable ? new TypeNode.ByRef(nullable) : null;
-        var definition = EnsureSourceAccessor(caller, context, key, name, isStatic ? AccessorKind.StaticField : AccessorKind.Field, owner,
-            SourceOwnerParameters(host, ownerParameters, owner, context.References), null,
-            new TypeNode.ByRef(fieldType), Array.Empty<TypeNode>(), true, nullableReturn: nullableReturn, ownershipKnown: target != null);
-        var pointer = SourceAccessorCall(caller, definition, owner,
-            new IBirExpression[] { isStatic ? new BirDefaultValue { Type = CopySourceType(owner) } : edge.Receiver }, new TypeNode.ByRef(actualType));
+        var kind = isStatic ? AccessorKind.StaticField : AccessorKind.Field;
         var volatileAccess = edge.Volatile || target?.Volatile.OrDefault() == true
             || VolatileFieldLowering.IsVolatileSignature(selected?.ReturnType.OrDefault());
+        BirCallStatic access;
+        bool valueGetter = false;
+        if (target != null && NeedsGenericRelay(host, context, kind, named: true))
+        {
+            // ReadOnly describes the projected Kotlin surface, not the CLR
+            // storage. Only an actual init-only field must not expose an address.
+            valueGetter = target.InitOnly.OrDefault();
+            if (valueGetter && node is BirSetField or BirStaticFieldSet or BirFieldSetExpression)
+                throw new InvalidOperationException($"Cannot relocate initialization of init-only field '{owner.Name}.{name}'");
+            access = SourceFieldRelayCall(host, target, owner, edge.Receiver, actualType, context);
+        }
+        else
+        {
+            var key = $"{caller.Name}|field|{SourceOpenOwnerKey(owner)}|{name}|{isStatic}|{SourceTypeKey(fieldType)}";
+            var nullableReturn = target?.NullableGeneric.OrDefault() is { } nullable ? new TypeNode.ByRef(nullable) : null;
+            var definition = EnsureSourceAccessor(caller, context, key, name, kind, owner,
+                SourceOwnerParameters(host, ownerParameters, owner, context.References), null,
+                new TypeNode.ByRef(fieldType), Array.Empty<TypeNode>(), true, nullableReturn: nullableReturn, ownershipKnown: target != null);
+            access = SourceAccessorCall(caller, definition, owner,
+                new IBirExpression[] { isStatic ? new BirDefaultValue { Type = CopySourceType(owner) } : edge.Receiver }, new TypeNode.ByRef(actualType));
+        }
         if (node is BirFieldGet or BirStaticFieldGet or BirLateinitGet)
         {
-            var read = new BirByRefLoad { Ptr = OptionalField<IBirExpression>.Of(pointer), Elem = CopySourceType(actualType) };
-            if (volatileAccess) read.Volatile = true;
-            if (node is not BirLateinitGet lateinit) return read;
+            IBirExpression read = valueGetter ? access : new BirByRefLoad {
+                Ptr = OptionalField<IBirExpression>.Of(access), Elem = CopySourceType(actualType),
+                Volatile = volatileAccess ? OptionalField<bool>.Of(true) : default,
+            };
+            if (node is not BirLateinitGet lateinit) return (BirGraphValue)read;
             var replacement = new BirLateinitGet { Name = edge.Name, Value = OptionalField<IBirExpression>.Of(read), Sty = CopySourceType(actualType) };
             if (lateinit.LateinitSourceName.HasValue) replacement.LateinitSourceName = lateinit.LateinitSourceName;
             return replacement;
         }
-        var store = new BirByRefStore { Ptr = OptionalField<IBirExpression>.Of(pointer), Elem = CopySourceType(actualType), Value = OptionalField<IBirExpression>.Of(edge.Value) };
+        var store = new BirByRefStore { Ptr = OptionalField<IBirExpression>.Of(access), Elem = CopySourceType(actualType), Value = OptionalField<IBirExpression>.Of(edge.Value) };
         if (volatileAccess) store.Volatile = true;
         return node is BirSetField ? new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(store) } : store;
+    }
+
+    static BirCallStatic SourceFieldRelayCall(SourceHost selectedHost, BirFieldDeclaration field, TypeNode.Fqn owner,
+        IBirExpression receiver, TypeNode actualType, SourceAccessContext context)
+    {
+        var identity = LocalFieldDefinitions.IdentityOf(field);
+        var host = selectedHost.Occurrences.Single(candidate => candidate.Fields.Any(actual => ReferenceEquals(actual, field)));
+        var isStatic = field.Static.OrDefault();
+        var valueGetter = field.InitOnly.OrDefault();
+        TypeNode Result(TypeNode type) => valueGetter ? type : new TypeNode.ByRef(type);
+        if (!context.FieldRelays.TryGetValue(identity, out var relay))
+        {
+            var openOwner = SourceSelfType(host);
+            var fieldType = field.Type.Value;
+            var volatility = field.Volatile;
+            BirParameter[] parameters = isStatic ? [] : new[] {
+                SourceParameter("receiver", openOwner),
+            };
+            IBirExpression storage;
+            if (isStatic)
+                storage = LocalFieldDefinitions.Select(new BirStaticFieldGet {
+                    OwnerType = openOwner, Name = field.Name, Ret = CopySourceType(fieldType), Volatile = volatility,
+                }, identity);
+            else
+                storage = LocalFieldDefinitions.Select(new BirFieldGet {
+                    OwnerType = openOwner, Name = field.Name, Recv = SourceLocal(parameters[0]),
+                    Ret = CopySourceType(fieldType), Volatile = volatility,
+                }, identity);
+            var body = valueGetter ? storage : new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(storage) };
+            var unitValue = valueGetter && SignatureValueTypes.IsUnitOrVoid(fieldType);
+            relay = SourceRelayDeclaration(host, field.Name.Value, isStatic: true, parameters, Result(fieldType), body,
+                unitValue ? OptionalField<bool>.Of(true) : default);
+            var nullableReturn = field.NullableGeneric.OrDefault() is { } nullable ? Result(nullable) : null;
+            StampSourceNullableOwnership(relay, nullableReturn, known: true);
+            host.Append(relay, context.Transitions);
+            context.FieldRelays.Add(identity, relay);
+        }
+        IBirExpression[] arguments = isStatic ? [] : new[] { receiver };
+        return LocalRelayStaticCall(owner, relay, arguments,
+            CopySourceTypes(relay.Params.Value.Select(FunctionSignatureIdentity.SignatureType)), Result(actualType));
     }
 
     static BirGraphValue DropSourceMemberFacts(BirGraphValue node, bool preserveConstructorSignature = false)
