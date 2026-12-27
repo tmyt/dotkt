@@ -52,6 +52,12 @@ public sealed class ObjectAndSelfComparable : System.IComparable<object>, System
     int System.IComparable<ObjectAndSelfComparable>.CompareTo(ObjectAndSelfComparable other) => 42;
 }
 
+public sealed class ObjectSlotComparisonOverride : roundtrip.comparabledispatch.NativeComparableBase, System.IComparable<object>
+{
+    public ObjectSlotComparisonOverride(int rank) : base(rank) {}
+    int System.IComparable<object>.CompareTo(object other) => 11;
+}
+
 public sealed class DualComparable : System.IComparable, System.IComparable<DualComparable>, System.IComparable<object>
 {
     int System.IComparable.CompareTo(object other) => 41;

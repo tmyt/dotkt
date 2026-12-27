@@ -1,9 +1,12 @@
 import NUnit.Framework.TestAttribute
 import GenericValueInterop.DualComparable
 import GenericValueInterop.GenericOnlyComparable
+import GenericValueInterop.ObjectSlotComparisonOverride
 import GenericValueInterop.ThrowingComparable
 import GenericValueInterop.UpstreamMapCopies
 import GenericValueInterop.ValueComparable
+import roundtrip.comparabledispatch.NativeComparableBase
+import roundtrip.comparabledispatch.compareImported
 import roundtrip.upstreamerasedstdlib.*
 
 class UpstreamErasedStdlibTests {
@@ -45,16 +48,14 @@ class UpstreamErasedStdlibTests {
         val strings: Comparator<String> = naturalOrderInLibrary()
         val values: Comparator<OrderedValue> = naturalOrderInLibrary()
         val entries: Comparator<OrderedEntry> = naturalOrderInLibrary()
-        check(integers === naturalOrderInLibrary<Int>() && integers === naturalOrder<Int>())
-        check((integers as Any) === strings && (strings as Any) === values && (values as Any) === entries)
         val reversed: Comparator<Int> = reverseOrderInLibrary()
-        check(reversed === reverseOrderInLibrary<Int>() && reversed === reverseOrder<Int>())
-        check((reversed as Any) === reverseOrderInLibrary<String>())
-        check(ComparatorStorage(integers).comparator === integers)
-        check(ComparatorProperty().comparator === reverseOrderInLibrary<String>())
-        check(storedComparator === integers && comparatorFactory()() === integers)
-        check(listOf<Comparator<Int>>(integers).single() === integers)
-        check((integers to 1).first === integers)
+        check(naturalOrder<Int>().compare(1, 3) < 0 && reversed.compare(1, 3) > 0)
+        check(reverseOrder<Int>().compare(1, 3) > 0)
+        check(ComparatorStorage(integers).comparator.compare(1, 3) < 0)
+        check(ComparatorProperty().comparator.compare("a", "z") > 0)
+        check(storedComparator.compare(1, 3) < 0 && comparatorFactory()().compare(1, 3) < 0)
+        check(listOf<Comparator<Int>>(integers).single().compare(1, 3) < 0)
+        check((integers to 1).first.compare(1, 3) < 0)
         check(integers.compare(1, 3) < 0 && strings.compare("a", "z") < 0)
         check(values.compare(OrderedValue(2), OrderedValue(7)) == -5)
         check(entries.compare(OrderedEntry.FIRST, OrderedEntry.SECOND) < 0)
@@ -65,15 +66,42 @@ class UpstreamErasedStdlibTests {
     }
 
     @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun theSameForeignPairUsesTheComparisonSelectedByEachTypedComparator() {
+        val low: NativeComparableBase = ObjectSlotComparisonOverride(3)
+        val high: NativeComparableBase = ObjectSlotComparisonOverride(8)
+        val natural: Comparator<NativeComparableBase> = naturalOrderInLibrary()
+        val reverse: Comparator<NativeComparableBase> = reverseOrderInLibrary()
+        check(low.compareTo(high) == -5 && compareValues(low, high) == -5)
+        check(compareImported<NativeComparableBase>(low, high) == -5)
+        check(natural.compare(low, high) == -5 && reverse.compare(low, high) == 5)
+        check(ComparatorStorage(natural).comparator.compare(low, high) == -5)
+        check(reversedInLibrary(natural).compare(low, high) == 5)
+        check(reversedInLibrary(reversedInLibrary(natural)).compare(low, high) == -5)
+
+        val broadLow = low as Comparable<Any>
+        val broadHigh = high as Comparable<Any>
+        val broadNatural: Comparator<Comparable<Any>> = naturalOrderInLibrary()
+        val broadReverse: Comparator<Comparable<Any>> = reverseOrderInLibrary()
+        check(broadLow.compareTo(broadHigh) == 11)
+        check(broadNatural.compare(broadLow, broadHigh) == 11 && broadReverse.compare(broadLow, broadHigh) == 11)
+        val raw = DualComparable() as Comparable<Any>
+        val rawOther = DualComparable() as Comparable<Any>
+        check(compareValues(raw, rawOther) == 41)
+        check(broadNatural.compare(raw, rawOther) == 67 && broadReverse.compare(raw, rawOther) == 67)
+        val only = GenericOnlyComparable(3) as Comparable<Any>
+        val onlyOther = GenericOnlyComparable(8) as Comparable<Any>
+        check(broadNatural.compare(only, onlyOther) == -5 && broadReverse.compare(only, onlyOther) == 5)
+    }
+
+    @TestAttribute
     fun restoredComparatorReversalAndNullableWrappersCompose() {
         val natural: Comparator<Int> = naturalOrderInLibrary()
         val reverse = reversedInLibrary(natural)
-        check(reverse === reverseOrderInLibrary<Int>())
-        check(reversedInLibrary(reverse) === natural)
         val authored = object : Comparator<Int> {
             override fun compare(left: Int, right: Int): Int = left - right
         }
-        check(reversedInLibrary(reversedInLibrary(authored)) === authored)
+        check(reversedInLibrary(reversedInLibrary(authored)).compare(1, 3) == -2)
         check(reverse.compare(1, 3) > 0)
         check(reversedInLibrary(reverse).compare(1, 3) < 0)
         check(nullsFirst(natural).compare(null, 1) < 0)

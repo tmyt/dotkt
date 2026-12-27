@@ -5,6 +5,7 @@
 package kotlin.comparisons
 
 import DotKt.Runtime.CompilerServices.KotlinEnumComparison
+import DotKt.Runtime.CompilerServices.KotlinComparableSlot
 import DotKt.Runtime.CompilerServices.NativeEnumValue
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.StarProjectionType
@@ -66,6 +67,9 @@ internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { 
 @PublishedApi
 internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
 
+// The compiler binds this to equality of the physical T and object tokens.
+private fun <T> clrObjectComparisonArgument(): Boolean = error("CLR binding")
+
 @PublishedApi
 @Suppress("UNCHECKED_CAST")
 internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): Int {
@@ -88,6 +92,10 @@ internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): In
 
     // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
     if (!erased) {
+        // First keep the exact Kotlin slot, independently of variance on the
+        // CLR interface. An exact object view retains the regular CLR slot.
+        val kotlin = receiver as? KotlinComparableSlot<T>
+        if (kotlin != null && !clrObjectComparisonArgument<T>()) return kotlin.compareKotlinTo(other)
         val exact = receiver as? ExactComparable<T>
         if (exact != null) return exact.CompareTo(other)
     }

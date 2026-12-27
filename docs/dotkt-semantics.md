@@ -309,9 +309,13 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   comparison slots differently, so direct typed `compareTo` and erased `compareValues` can return different results.
   Before either native comparison face, Float/Double pairs use Kotlin's total order and String pairs use the
   same ordinal UTF-16 order as Kotlin's `String.compareTo`. Explicit CLR `CompareTo` calls retain CLR semantics.
-  For other values, typed `compareTo` retains its exact generic interface when available. The compiler
-  passes the selected argument type to a single typed stdlib entry, including for callable references
-  and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  For other values, typed `compareTo` uses the exact Kotlin override when available. An inherited
+  Kotlin comparison slot is not replaced by a more-derived, contravariantly applicable CLR slot.
+  An explicit object view and values without an exact Kotlin slot use the closed CLR slot when available.
+  The compiler passes the selected argument type to a single typed stdlib entry, including for callable
+  references and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  `naturalOrder<T>()` and `reverseOrder<T>()` retain the comparison selected for `T` even when their
+  comparators are stored, reversed, or passed across assemblies. Comparator object identity is not guaranteed.
   For a null argument, only reference or nullable value-type generic parameters are
   applicable; reflection must not silently substitute a default non-nullable value. `compareValues` still handles
   null ordering before invoking this dispatch. Selector results, stored comparable values and DLL calls share the

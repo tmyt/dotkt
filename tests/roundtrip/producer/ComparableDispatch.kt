@@ -7,6 +7,10 @@ enum class ComparisonOrder { FIRST, SECOND }
 @ClrEnum
 enum class ExplicitComparisonOrder(value: Int) { FIRST(4), SECOND(-2) }
 
+open class NativeComparableBase(val rank: Int) : Comparable<NativeComparableBase> {
+    override fun compareTo(other: NativeComparableBase): Int = rank - other.rank
+}
+
 enum class PlainRichComparisonOrder(val label: String) { FIRST("first"), SECOND("second") }
 
 enum class EntryRichComparisonOrder {

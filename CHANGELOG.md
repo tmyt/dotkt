@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Keep the selected typed comparison in `naturalOrder` and `reverseOrder`, even when
+  a CLR subclass offers a separate `IComparable<object>` slot (#2892).
+
 - Preserve erased comparison in `compareValues` and its selector callers when a
   CLR value implements `IComparable<object>`. Explicit typed comparisons still
   use their selected slot (#2884).
