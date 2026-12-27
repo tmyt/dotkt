@@ -130,7 +130,10 @@ sealed partial class InlineExpansion
         var work = new BirValueBlock {
             Stmts = lambda.Body.OrEmpty(), Result = lambda.Result,
         };
-        LexicalDeclarationIds.Freshen(work);
+        // An owned adapter may now call a different physical method in each
+        // splice. Its definition and every use must move together.
+        if (LexicalDeclarationIds.Freshen(work))
+            FreshenOwnedSyntheticTypes(work, "$" + prefix);
         FreshenLabelsJoint(work);
         CallEvalLowering.FreshenPlanIds(work);
         CollectDeclaredLocals(work, Pass.SplicedBindings);

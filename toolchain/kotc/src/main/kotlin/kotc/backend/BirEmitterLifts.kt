@@ -722,7 +722,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 				externalMember = projection)
 			suspension.awaitProtocol != null -> BirCallableReferenceTarget("await", owner = application, typeArgs = typeArgs,
 				awaitProtocol = suspension.awaitProtocol)
-			local != null -> BirCallableReferenceTarget("local", local.id, typeArgs = typeArgs)
+			local != null -> BirCallableReferenceTarget("local", local.id,
+				lexicalOrigin = lexicalDeclarationId(declaration as IrSimpleFunction), typeArgs = typeArgs)
 			nativeKey != null && source is IrConstructor ->
 				BirCallableReferenceTarget("nativeConstructor", nativeKey = nativeKey, owner = requireNotNull(application), typeArgs = typeArgs)
 			nativeKey != null -> BirCallableReferenceTarget("nativeMethod", nativeKey = nativeKey, owner = requireNotNull(application),
@@ -734,6 +735,8 @@ internal fun BirEmitter.functionRef(node: IrFunctionReference): BirExpression {
 		BirCallableReference(function, source.name.asString(), target, bound, invoke,
 			adaptation = adaptation?.recipe,
 			hasLexicalCaptures = true.takeIf {
+				// Omitted defaults execute in the adapter, not in the target body.
+				adapter?.let { capturedVars(it).isNotEmpty() } == true ||
 				local?.captures?.isNotEmpty() == true ||
 					source is IrConstructor && selectedOwner?.let { localClassCaptures[it]?.isNotEmpty() } == true
 			})

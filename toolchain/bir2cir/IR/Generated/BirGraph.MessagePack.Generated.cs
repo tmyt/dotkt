@@ -23663,11 +23663,12 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         OptionalField<string> field1 = default;
         OptionalField<string> field2 = default;
         OptionalField<string> field3 = default;
-        OptionalField<BirExternalMemberBinding> field4 = default;
-        OptionalField<string> field5 = default;
-        OptionalField<TypeNode> field6 = default;
-        OptionalField<TypeNode[]> field7 = default;
-        OptionalField<SourceDeclarationType> field8 = default;
+        OptionalField<string> field4 = default;
+        OptionalField<BirExternalMemberBinding> field5 = default;
+        OptionalField<string> field6 = default;
+        OptionalField<TypeNode> field7 = default;
+        OptionalField<TypeNode[]> field8 = default;
+        OptionalField<SourceDeclarationType> field9 = default;
         for (var index = 0; index < count; index++)
         {
             switch (IrMessagePack.ReadString(ref reader))
@@ -23680,33 +23681,37 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
                     Seen(ref seen, 1UL << 1);
                     field1 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(ReadDefinition(ref reader));
                     break;
-                case "nativeKey":
+                case "lexicalOrigin":
                     Seen(ref seen, 1UL << 2);
                     field2 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "operationRole":
+                case "nativeKey":
                     Seen(ref seen, 1UL << 3);
                     field3 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
-                case "externalMember":
+                case "operationRole":
                     Seen(ref seen, 1UL << 4);
-                    field4 = reader.TryReadNil() ? OptionalField<BirExternalMemberBinding>.Null : OptionalField<BirExternalMemberBinding>.Of(ReadBirExternalMemberBinding(ref reader, bindings));
+                    field4 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    break;
+                case "externalMember":
+                    Seen(ref seen, 1UL << 5);
+                    field5 = reader.TryReadNil() ? OptionalField<BirExternalMemberBinding>.Null : OptionalField<BirExternalMemberBinding>.Of(ReadBirExternalMemberBinding(ref reader, bindings));
                     break;
                 case "awaitProtocol":
-                    Seen(ref seen, 1UL << 5);
-                    field5 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
+                    Seen(ref seen, 1UL << 6);
+                    field6 = reader.TryReadNil() ? OptionalField<string>.Null : OptionalField<string>.Of(IrMessagePack.ReadString(ref reader));
                     break;
                 case "owner":
-                    Seen(ref seen, 1UL << 6);
-                    field6 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
+                    Seen(ref seen, 1UL << 7);
+                    field7 = reader.TryReadNil() ? OptionalField<TypeNode>.Null : OptionalField<TypeNode>.Of(CirMessagePack.ReadType(ref reader));
                     break;
                 case "typeArgs":
-                    Seen(ref seen, 1UL << 7);
-                    field7 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
+                    Seen(ref seen, 1UL << 8);
+                    field8 = reader.TryReadNil() ? OptionalField<TypeNode[]>.Null : OptionalField<TypeNode[]>.Of(ReadArray<TypeNode>(ref reader, (ref MessagePackReader reader) => CirMessagePack.ReadType(ref reader)));
                     break;
                 case "declarationOwner":
-                    Seen(ref seen, 1UL << 8);
-                    field8 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
+                    Seen(ref seen, 1UL << 9);
+                    field9 = reader.TryReadNil() ? OptionalField<SourceDeclarationType>.Null : OptionalField<SourceDeclarationType>.Of(SourceDeclarationType.ReadFrozenText(TLayout.ReadRecord(ref reader)));
                     break;
                 default: throw new FormatException();
             }
@@ -23716,13 +23721,14 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         {
             Kind = field0,
             DeclarationId = field1,
-            NativeKey = field2,
-            OperationRole = field3,
-            ExternalMember = field4,
-            AwaitProtocol = field5,
-            Owner = field6,
-            TypeArgs = field7,
-            DeclarationOwner = field8,
+            LexicalOrigin = field2,
+            NativeKey = field3,
+            OperationRole = field4,
+            ExternalMember = field5,
+            AwaitProtocol = field6,
+            Owner = field7,
+            TypeArgs = field8,
+            DeclarationOwner = field9,
         };
     }
 
@@ -23730,7 +23736,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     void WriteBirCallableReferenceTarget(ref MessagePackWriter writer, BirCallableReferenceTarget value, int depth, BirLocalBindings.Writer bindings)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.NativeKey.IsPresent ? 1 : 0) + (value.OperationRole.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DeclarationOwner.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(0 + (value.Kind.IsPresent ? 1 : 0) + (value.DeclarationId.IsPresent ? 1 : 0) + (value.LexicalOrigin.IsPresent ? 1 : 0) + (value.NativeKey.IsPresent ? 1 : 0) + (value.OperationRole.IsPresent ? 1 : 0) + (value.ExternalMember.IsPresent ? 1 : 0) + (value.AwaitProtocol.IsPresent ? 1 : 0) + (value.Owner.IsPresent ? 1 : 0) + (value.TypeArgs.IsPresent ? 1 : 0) + (value.DeclarationOwner.IsPresent ? 1 : 0));
         if (value.Kind.IsPresent)
         {
             writer.Write("kind");
@@ -23747,6 +23753,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
             else
             {
                 WriteDefinition(ref writer, value.DeclarationId.Value);
+            }
+        }
+        if (value.LexicalOrigin.IsPresent)
+        {
+            writer.Write("lexicalOrigin");
+            if (value.LexicalOrigin.IsNull) writer.WriteNil();
+            else
+            {
+                IrMessagePack.WriteString(ref writer, value.LexicalOrigin.Value);
             }
         }
         if (value.NativeKey.IsPresent)

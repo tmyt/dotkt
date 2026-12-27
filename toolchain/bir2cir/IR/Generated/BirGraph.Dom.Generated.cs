@@ -4564,6 +4564,7 @@ internal static class BirGraphDom
             {
                 case "kind": break;
                 case "declarationId": break;
+                case "lexicalOrigin": break;
                 case "nativeKey": break;
                 case "operationRole": break;
                 case "externalMember": break;
@@ -4577,6 +4578,7 @@ internal static class BirGraphDom
         {
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            LexicalOrigin = Field<string>(fields, "lexicalOrigin", value => value!.GetValue<string>()),
             NativeKey = Field<string>(fields, "nativeKey", value => value!.GetValue<string>()),
             OperationRole = Field<string>(fields, "operationRole", value => value!.GetValue<string>()),
             ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!, bindings)),

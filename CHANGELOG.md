@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Compare references to a captured local function by the selected declaration while keeping
+  each invocation's captured state separate (#2869).
+
 - Support NativeAOT calls such as `reverse()` and `removeLast()` through
   `MutableList<*>` backed by a DotKt-created list of value types (#2842).
 

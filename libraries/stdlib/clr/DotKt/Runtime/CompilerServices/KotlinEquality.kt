@@ -39,13 +39,14 @@ private interface NativeEqualityObject {
 private fun Any.nativeObjectEquals(other: Any?): Boolean = (this as NativeEqualityObject).nativeEquals(other)
 
 @kotlin.clr.ClrIntrinsic("System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode")
-private fun equalityIdentityHash(value: Any): Int = error("CLR binding")
+internal fun equalityIdentityHash(value: Any): Int = error("CLR binding")
 
 @PublishedApi
 internal fun kotlinHashCode(value: Any?): Int {
     if (value === null) return 0
     if (value is String || value.starProjectionRuntimeType().isValueType)
         return (value as NativeEqualityObject).nativeHashCode()
+    callableEqualityKey(value)?.let { return (it as NativeEqualityObject).nativeHashCode() }
     val plan = equalityTypePlan(value, value.starProjectionRuntimeType())
     return if (plan.nativeHash) (value as NativeEqualityObject).nativeHashCode()
         else structuralHash(value, plan.family, plan.storage)
@@ -108,6 +109,12 @@ internal fun kotlinInstanceEquals(left: Any?, right: Any?): Boolean {
     if (receiver is Float) return right is Float && kotlin.clrFloatEquals(receiver, right)
     val type = receiver.starProjectionRuntimeType()
     if (type.isValueType) return receiver.nativeObjectEquals(right)
+    // Kotlin may hold a published reference as either a nominal view or a
+    // physical delegate. Compare its selected callable, not its execution carrier.
+    callableEqualityKey(receiver)?.let { return it.nativeObjectEquals(callableEqualityKey(right)) }
+    // A delegate with no published key must not compare equal by native target
+    // and method to a delegate whose Kotlin equality and hash use its key.
+    if (receiver is FunctionDelegate && right is FunctionDelegate && callableEqualityKey(right) !== null) return false
     val plan = equalityTypePlan(receiver, type)
     return if (plan.nativeEquals) receiver.nativeObjectEquals(right)
         else structuralEquals(receiver, right, plan.family, plan.storage)

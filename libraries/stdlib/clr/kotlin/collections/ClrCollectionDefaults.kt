@@ -11,10 +11,12 @@
 package kotlin.collections
 
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
+import DotKt.Runtime.CompilerServices.FunctionDelegate
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.isArrayListStorage
 import DotKt.Runtime.CompilerServices.kotlinEnumBox
+import DotKt.Runtime.CompilerServices.callableEqualityKey
 import DotKt.Runtime.CompilerServices.MembershipParent
 import DotKt.Runtime.CompilerServices.indexedMutationView
 import DotKt.Runtime.CompilerServices.mutationSelection
@@ -61,6 +63,32 @@ private interface ClrRawMutableList {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Count") val count: Int
     @kotlin.clr.ClrIntrinsic("get_Item") fun get(index: Int): Any?
     @kotlin.clr.ClrIntrinsic("RemoveAt") fun removeAt(index: Int): Unit
+}
+
+// Only exact List<T> storage guarantees that this indexed sequence is the
+// selected List/Collection view. Native operations on other receivers retain
+// their own dispatch. An unpublished delegate needle can match a published
+// delegate under native equality, so it also needs the Kotlin comparison.
+// Null means to use the ordinary operation.
+internal fun arrayListFunctionIndex(source: Any, element: Any?, last: Boolean): Int? {
+    if (element !is FunctionDelegate && callableEqualityKey(element) === null) return null
+    if (!source.starProjectionRuntimeType().isArrayListStorage()) return null
+    val list = source as ClrRawMutableList
+    val count = list.count
+    val step = if (last) -1 else 1
+    var index = if (last) count - 1 else 0
+    while (index >= 0 && index < count) {
+        if (list.get(index) == element) return index
+        index += step
+    }
+    return -1
+}
+
+internal fun arrayListRemoveFunction(source: Any, element: Any?): Boolean? {
+    val index = arrayListFunctionIndex(source, element, last = false) ?: return null
+    if (index < 0) return false
+    (source as ClrRawMutableList).removeAt(index)
+    return true
 }
 
 private class ClrErasedMutableIteratorAdapter<T>(source: Any) : MutableIterator<T>, KotlinIteratorValueSlot {

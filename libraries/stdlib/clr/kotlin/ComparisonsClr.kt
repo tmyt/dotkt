@@ -1,14 +1,24 @@
 /*
- * CLR raw-comparable binding for kotlin.comparisons.
+ * CLR comparison bindings for kotlin.comparisons.
  */
 
 package kotlin.comparisons
 
+import DotKt.Runtime.CompilerServices.KotlinEnumComparison
+import DotKt.Runtime.CompilerServices.NativeEnumValue
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.StarProjectionType
+import DotKt.Runtime.CompilerServices.kotlinEnumCompareTo
 import DotKt.Runtime.CompilerServices.starProjectionHasView
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
+import kotlin.clrDoubleCompare
+import kotlin.clrFloatCompare
+
+@kotlin.clr.ClrTypeAlias("System.IComparable")
+private interface ExactComparable<T> {
+    fun CompareTo(other: T): Int
+}
 
 @kotlin.clr.ClrTypeAlias("System.IComparable")
 internal interface ClrRawComparable {
@@ -19,7 +29,11 @@ internal interface ClrRawComparable {
 @kotlin.clr.ClrIntrinsic("System.Type.GetType")
 private fun comparisonRuntimeType(name: String): StarProjectionType = error("CLR binding")
 
-private val genericComparisonDefinition = comparisonRuntimeType("System.IComparable`1")
+// Only classifier tests and erased comparisons need the open generic definition.
+// A typed call must not trigger its lookup through the file's static initializer.
+private object ComparisonTypes {
+    val generic = comparisonRuntimeType("System.IComparable`1")
+}
 
 @kotlin.clr.ClrTypeAlias("System.Array")
 private interface ComparisonArrayStorage
@@ -42,7 +56,7 @@ private fun comparisonArrayTypeMatches(type: StarProjectionType, shape: String, 
 @PublishedApi
 internal fun clrComparableComponentMatches(component: StarProjectionType): Boolean =
     (ClrRawComparable::class as StarProjectionType).isAssignableFrom(component) ||
-        starProjectionHasView(component, genericComparisonDefinition)
+        starProjectionHasView(component, ComparisonTypes.generic)
 
 @PublishedApi
 internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { clrComparableMatches(it, arrayShape) }
@@ -53,6 +67,34 @@ internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { 
 internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
 
 @PublishedApi
+@Suppress("UNCHECKED_CAST")
+internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
+    // Apply Kotlin ordering only to matching pairs. Keep T for exact CLR dispatch.
+    when (receiver) {
+        is Double -> {
+            val value: Any? = other
+            if (value is Double) return clrDoubleCompare(receiver, value)
+        }
+        is Float -> {
+            val value: Any? = other
+            if (value is Float) return clrFloatCompare(receiver, value)
+        }
+        is String -> {
+            val value: Any? = other
+            if (value is String) return clrStringCompare(receiver, value)
+        }
+    }
+    if (receiver is KotlinEnumComparison) return receiver.compareEnumTo(other as Any)
+
+    // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
+    val exact = receiver as? ExactComparable<T>
+    if (exact != null) return exact.CompareTo(other)
+
+    if (receiver is NativeEnumValue) return kotlinEnumCompareTo(receiver, other as Any)
+    return clrErasedCompareTo(receiver, other)
+}
+
+@PublishedApi
 internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
     // Preserve native erased dispatch, including authored bridges and its exceptions.
     if (a is ClrRawComparable) return a.compareTo(b)
@@ -60,6 +102,7 @@ internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
     // compareValues has no exact closed Comparable witness. A generic-only CLR
     // value is comparable here only when exactly one interface accepts b.
     val argumentType = b?.starProjectionRuntimeType()
+    val genericComparisonDefinition = ComparisonTypes.generic
     var selected: StarProjectionType? = null
     for (face in a.starProjectionRuntimeType().getInterfaces()) {
         if (!face.isGenericType || face.getGenericTypeDefinition() != genericComparisonDefinition) continue

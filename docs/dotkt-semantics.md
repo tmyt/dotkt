@@ -309,9 +309,10 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   comparison slots differently, so direct typed `compareTo` and erased `compareValues` can return different results.
   Before either native comparison face, Float/Double pairs use Kotlin's total order and String pairs use the
   same ordinal UTF-16 order as Kotlin's `String.compareTo`. Explicit CLR `CompareTo` calls retain CLR semantics.
-  For other values, typed `compareTo` retains its exact generic interface when available;
-  its erased fallback shares the same unique
-  applicable-interface rule. For a null argument, only reference or nullable value-type generic parameters are
+  For other values, typed `compareTo` retains its exact generic interface when available. The compiler
+  passes the selected argument type to a single typed stdlib entry, including for callable references
+  and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  For a null argument, only reference or nullable value-type generic parameters are
   applicable; reflection must not silently substitute a default non-nullable value. `compareValues` still handles
   null ordering before invoking this dispatch. Selector results, stored comparable values and DLL calls share the
   ordinary opaque value ABI rather than reintroducing a non-generic interface cast.
@@ -3272,11 +3273,15 @@ physical owner, overload, value-type capture conversion, and dispatch slot from 
 
 The adapter is not the reflective declaration. A genuine function reference exposes its Kotlin name through
 `KCallable.name`, including when first stored as an ordinary function value. Ordinary lambdas are not reflective.
-References with the same selected declaration, type application and bound receiver instance compare equal in a
-listener collection when they have the same adaptation and there is no additional lexical capture.
+Genuine references with the same selected declaration, type application and bound receiver instance compare
+equal. In particular, two references to the same local function can remove one another from a Kotlin listener
+list even when created by different calls. Each still invokes its own captured environment. Lexical captures
+are not bound receivers, and equality does not make the underlying CLR delegates interchangeable.
 A reference adapted by Kotlin for default arguments, varargs, result discard or suspend conversion
 does not acquire a reflective view. A second reference with the same adaptation can nevertheless remove the
-first; the equivalent delegate also removes a handler registered with a CLR event. Different receiver instances
+first from a Kotlin list. Without lexical captures the equivalent delegate also removes a handler registered
+with a CLR event. With captures, including captures in an omitted default, keep the original handler for CLR
+unsubscription: two equal Kotlin references can invoke different environments. Different receiver instances
 remain distinct even if their own equality methods say otherwise; separately boxed value-type receivers
 are distinct instances. Sharing does not root the callable or its
 receiver. For a suspend reference, starting a coroutine still uses the selected cold state machine.

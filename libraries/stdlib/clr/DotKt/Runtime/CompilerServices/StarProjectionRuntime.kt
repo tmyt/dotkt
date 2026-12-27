@@ -1620,6 +1620,7 @@ internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, el
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) return false
+    kotlin.collections.arrayListRemoveFunction(receiver, element)?.let { return it }
     if (selected == null) return (receiver as MembershipParent<P>).Remove(physical as P)
     return try {
         erasedProjectedMethod(selected, "Remove", 1).invoke(receiver, arrayOf(physical)) as Boolean

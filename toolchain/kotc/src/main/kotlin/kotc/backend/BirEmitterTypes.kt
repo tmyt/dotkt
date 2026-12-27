@@ -94,6 +94,17 @@ private val standardFunctionClasses = FunctionTypeKindExtractor(listOf(
     FunctionTypeKind.Function, FunctionTypeKind.KFunction, FunctionTypeKind.SuspendFunction, FunctionTypeKind.KSuspendFunction,
 ))
 
+private fun IrType.functionTypeKind(): FunctionTypeKind? =
+	classFqName?.let { standardFunctionClasses.getFunctionalClassKind(it.parent(), it.shortName().asString()) }
+
+/** Only a regular parameter with a declared non-null function type can be an inline lambda slot.
+ *  Inspect the declaration directly: rendering its BIR type can substitute type arguments inside a default. */
+internal fun IrValueParameter.isRegularFunctionParameter(): Boolean {
+	val declared = type as? IrSimpleType ?: return false
+	return kind == IrParameterKind.Regular && !declared.isMarkedNullable() &&
+		declared.arguments.isNotEmpty() && declared.functionTypeKind() != null
+}
+
 internal fun BirEmitter.functionProtocolOwner(view: IrSimpleFunction): IrClass? {
     if (!view.isOperator || view.name != org.jetbrains.kotlin.util.OperatorNameConventions.INVOKE) return null
     val builtins = irBuiltIns ?: return null
@@ -234,7 +245,7 @@ private fun BirEmitter.renderClosedType(t: IrType): TypeNode {
 	// `dotkt_CharSequence` interface (no faithful .NET equivalent), exactly as it substitutes `kotlin.String`.
 	// Function applications retain every parameter and the result, even when a slot is a star.
 	// The receiver remains distinct so metadata can restore an extension function in another module.
-	val functionKind = t.classFqName?.let { standardFunctionClasses.getFunctionalClassKind(it.parent(), it.shortName().asString()) }
+	val functionKind = t.functionTypeKind()
 	if (functionKind != null && t is IrSimpleType && t.arguments.isNotEmpty()) {
 		val args = t.arguments.map(::birTypeProjection)
 		val params = args.dropLast(1)

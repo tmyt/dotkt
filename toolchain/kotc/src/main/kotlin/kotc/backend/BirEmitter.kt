@@ -1050,6 +1050,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	private val refTypeParameterIds = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrTypeParameter, Int>()
 	internal val localFunctionOwnerByVariable = java.util.IdentityHashMap<IrValueDeclaration, String>()
 	internal val localFunctionIds = java.util.IdentityHashMap<IrSimpleFunction, String>()
+	// Replaying an initializer or default clones its executable bindings, not
+	// the authored declaration that callable references compare.
+	private val lexicalDeclarations = java.util.IdentityHashMap<IrSimpleFunction, String>()
+	internal fun lexicalDeclarationId(fn: IrSimpleFunction): String =
+		lexicalDeclarations.getOrPut(fn) { allocateLiftedDeclarationId() }
 
 	/**
 	 * A variable keeps its selected cell class across projections, including a
@@ -1190,14 +1195,15 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		})
 		node.acceptChildrenVoid(object : IrVisitorVoid() {
 			override fun visitElement(element: IrElement) {
-				// The call is visited before its argument functions. Both ordinary and crossinline arguments
-				// carry deferred capture facts; noinline is an ordinary delegate value from the outset.
-				if (element is IrCall && element.symbol.owner.isInline) {
-					val callee = element.symbol.owner
-					callee.parameters.forEachIndexed { index, parameter ->
-						if (parameter.kind == IrParameterKind.Regular && !parameter.isNoinline &&
-							birType(parameter.type) is TypeNode.Fn) {
-							(element.arguments.getOrNull(index) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
+				// Only inline lambda carriers have deferred captures. The inherited dispatch view can substitute
+				// a type parameter with a function type, so use the same declaration as argument emission.
+				if (element is IrCall && element.arguments.any { it is IrFunctionExpression }) {
+					val callee = selectedCallDeclaration(element)
+					if (callee.isInline) {
+						callee.parameters.forEachIndexed { index, parameter ->
+							if (parameter.isInlineLambdaParameter()) {
+								(element.arguments.getOrNull(index) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
+							}
 						}
 					}
 				}
