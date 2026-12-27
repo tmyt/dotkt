@@ -82,9 +82,14 @@ static partial class UnsafeAccessorLowering
         if (methodFrame != null) accessor.TypeParams = CopySourceParameters(methodFrame);
         var declarationSignature = parameters.Select(p => CopySourceType(p.Type.Value)).ToArray();
         SourceAccessor definition;
-        var separateMethodHost = methodFrame is { Length: > 0 } &&
-            (shareGenericEntry || caller.Type != null && TypeParameterFrame.Count(caller.Type) != 0);
-        if (ownerCount == 0 && !separateMethodHost)
+        var callerIsGeneric = caller.Type != null && TypeParameterFrame.Count(caller.Type) != 0;
+        // A generic enclosing TypeDef alone requires generic UnsafeAccessor support, even when
+        // the selected target has no type parameters. Give that accessor a nongeneric holder.
+        var separateHost = methodFrame is { Length: > 0 }
+            ? shareGenericEntry || callerIsGeneric
+            : ownerCount == 0 && callerIsGeneric &&
+                !context.References.RuntimeCapabilities.SupportsGenericUnsafeAccessor(kind, named: targetName != null);
+        if (ownerCount == 0 && !separateHost)
         {
             StampSourceNullableOwnership(accessor, nullableReturn, ownershipKnown);
             caller.Append(accessor, context.Transitions);

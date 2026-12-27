@@ -97,7 +97,8 @@ static partial class UnsafeAccessorLowering
             && !ReferenceEquals(accessor.TypeParams.Value[0], target.TypeParams.Value[0]), "physical frames/nullable ownership were not retained independently");
         RequireSourceAccess(rewritten.Sty.Value is TypeNode.Fqn { Name: "System.IO.MemoryStream" }
             && !first.MemberVisibility.IsPresent && !first.MemberMethodTypeParams.IsPresent, "continuing call result or consumed facts changed");
-        SourceFieldAndConstructorSelfTest();
+        SourceFieldAndConstructorSelfTest(genericCaller: false);
+        SourceFieldAndConstructorSelfTest(genericCaller: true);
         SourceConstructorScopeSelfTest();
         SelectedForwarderTargetSourceSelfTest();
         Console.WriteLine("[typed UnsafeAccessor] self-test OK (owning operands, exact frames, immediate births, cache and storage)");
@@ -233,7 +234,7 @@ static partial class UnsafeAccessorLowering
             && transitions.Methods.Count == 0 && transitions.Types.Count == 0, "constructor delegation lost preceding-local family scope");
     }
 
-    static void SourceFieldAndConstructorSelfTest()
+    static void SourceFieldAndConstructorSelfTest(bool genericCaller)
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
         var owner = new TypeNode.Fqn("Storage");
@@ -254,6 +255,13 @@ static partial class UnsafeAccessorLowering
             new BirConstructor { DeclarationId = "other-ctor", Vis = "private", Params = new[] { SourceParameter("value", otherParameter) } },
             new BirConstructor { DeclarationId = "storage-ctor", Vis = "private", Params = new[] { SourceParameter("value", integer) } } }, Methods = Array.Empty<BirFunctionDeclaration>() };
         var root = new BirFileDeclaration { FileClass = "StorageCaller", Methods = new[] { caller }, Types = new IBirTypeDeclaration[] { storage } };
+        if (genericCaller)
+        {
+            root.Methods = Array.Empty<BirFunctionDeclaration>();
+            root.Types = root.Types.Value.Append(new BirClassDefinition {
+                Name = "GenericStorageCaller", TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { caller },
+            }).ToArray();
+        }
         var transitions = new SourceAccessTestTransitions();
         var sameConstructors = (BirClassDefinition)storage.DeepClone();
         sameConstructors.Fields = default;
@@ -262,14 +270,33 @@ static partial class UnsafeAccessorLowering
         var load = (BirByRefLoad)SourceTestExpression(caller, 0);
         var store = (BirByRefStore)SourceTestExpression(caller, 1);
         var made = (BirCallStatic)SourceTestExpression(caller, 2);
-        RequireSourceAccess(load.Volatile.Value && store.Volatile.Value && ReferenceEquals(((BirCallStatic)load.Ptr.Value).Args.Value[0], recv)
-            && ReferenceEquals(((BirCallStatic)store.Ptr.Value).Args.Value[0], writeRecv) && ReferenceEquals(store.Value.Value, assigned)
+        var address = (BirCallStatic)load.Ptr.Value;
+        var writeAddress = (BirCallStatic)store.Ptr.Value;
+        RequireSourceAccess(load.Volatile.Value && store.Volatile.Value && ReferenceEquals(address.Args.Value[0], recv)
+            && ReferenceEquals(writeAddress.Args.Value[0], writeRecv) && ReferenceEquals(store.Value.Value, assigned)
+            && address.DeclarationId == writeAddress.DeclarationId
             && ReferenceEquals(made.Args.Value[0], ctorArgument), "volatile byref/constructor operands were not moved once");
-        RequireSourceAccess(transitions.Methods.Count == 2 && transitions.Types.Count == 0
-            && transitions.Methods[0].NullableErasureOwnershipKnown.Value
-            && transitions.Methods[1].UnsafeSignatureTargetDeclarationId.Value == "storage-ctor"
-            && transitions.Methods[1].Params.Value.Single().Type.Value == integer
-            && !transitions.Methods[1].UnsafeTargetDeclarationId.IsPresent, "flat accessor identity or append count changed");
+        BirFunctionDeclaration Entry(BirCallStatic call)
+        {
+            if (!genericCaller) return transitions.Methods.Single(method => method.DeclarationId == call.DeclarationId);
+            var holder = transitions.Types.Single(type => call.OwnerType.Value is TypeNode.Fqn { Args: null } owner
+                && type.Name.Value == owner.Name);
+            RequireSourceAccess(TypeParameterFrame.Count(holder) == 0, "nongeneric target acquired owner parameters");
+            var wrapper = holder.Methods.Value.Single(method => method.DeclarationId == call.DeclarationId);
+            var inner = (BirCallStatic)((BirReturn)wrapper.Body.Value.Single()).Value.Value;
+            var accessor = holder.Methods.Value.Single(method => method.DeclarationId == inner.DeclarationId);
+            RequireSourceAccess(wrapper.Ret.Value == accessor.Ret.Value && inner.Ret.Value == wrapper.Ret.Value,
+                "relocated access changed the wrapper's signature");
+            return wrapper;
+        }
+        var fieldEntry = Entry(address);
+        var ctorEntry = Entry(made);
+        RequireSourceAccess((genericCaller ? transitions.Methods.Count == 0 && transitions.Types.Count == 2
+                : transitions.Methods.Count == 2 && transitions.Types.Count == 0)
+            && fieldEntry.NullableErasureOwnershipKnown.Value && fieldEntry.Ret.Value == new TypeNode.ByRef(integer)
+            && ctorEntry.UnsafeSignatureTargetDeclarationId.Value == "storage-ctor"
+            && ctorEntry.Params.Value.Single().Type.Value == integer
+            && !ctorEntry.UnsafeTargetDeclarationId.IsPresent, "accessor identity, field address or birth count changed");
         var newClr = new BirNewClr { Type = owner, MemberSignature = OptionalField<TypeNode[]>.Null };
         var retained = new BirNew { Type = owner, MemberSignature = Array.Empty<TypeNode>(), MemberVisibility = "private" };
         caller.Body = new IBirStatement[] { SourceTestStatement(newClr), SourceTestStatement(retained) };
