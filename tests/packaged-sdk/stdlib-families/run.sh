@@ -16,7 +16,34 @@ EOF
 project="$work/Mixed"
 [[ "${OS:-}" == Windows_NT ]] || project+=":family"
 mkdir -p "$project"
-extensions="-p:MSBuildProjectExtensionsPath=$work/extensions/"
+# Only the colon-bearing app redirects its imports. Its ProjectReference needs its own restore state.
+cat > Directory.Build.props <<EOF
+<Project>
+  <PropertyGroup Condition="'\$(MSBuildProjectName)' == 'App'">
+    <MSBuildProjectExtensionsPath>$work/extensions/</MSBuildProjectExtensionsPath>
+  </PropertyGroup>
+</Project>
+EOF
+producer="$work/producer"
+mkdir "$producer"
+cat > "$producer/FamilyProducer.ktproj" <<'EOF'
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework></PropertyGroup>
+</Project>
+EOF
+cat > "$producer/References.kt" <<'EOF'
+package familyrefs
+
+fun intText(): (Int) -> String = Int::toString
+fun anyText(): (Any) -> String = Any::toString
+fun trimText(): (String) -> String = String::trim
+
+// The exported body carries a selected stdlib binding into the consuming family.
+inline fun regexMatches(hook: () -> Unit): (Regex, CharSequence) -> Boolean {
+    hook()
+    return Regex::matches
+}
+EOF
 cat > "$project/App.ktproj" <<EOF
 <Project Sdk="DotKt.Sdk">
   <PropertyGroup>
@@ -35,6 +62,13 @@ cat > "$project/App.ktproj" <<EOF
   </ItemGroup>
   <ItemGroup Condition="'\$(TargetFramework)' == 'net10.0' or '\$(TargetFramework)' == 'net11.0'">
     <KotlinCompile Remove="NoKotlinOrdered.kt" />
+  </ItemGroup>
+  <ItemGroup Condition="'\$(TargetFramework)' == 'net10.0'">
+    <ProjectReference Include="../producer/FamilyProducer.ktproj" />
+    <KotlinCompile Remove="NoCrossFamily.kt" />
+  </ItemGroup>
+  <ItemGroup Condition="'\$(TargetFramework)' != 'net10.0'">
+    <KotlinCompile Remove="CrossFamily.kt" />
   </ItemGroup>
   <Target Name="CaptureOuterClasspath" DependsOnTargets="DotKtResolveFrontendClasspath">
     <WriteLinesToFile File="$work/classpath.txt"
@@ -57,6 +91,7 @@ fun main() {
     check(mapOf("k" to 42).toClrDictionary().Count == 1)
     nativeOrdered()
     kotlinOrdered()
+    crossFamily()
     println("stdlib family CLR $runtime")
 }
 EOF
@@ -75,10 +110,38 @@ fun kotlinOrdered() {
 }
 EOF
 printf 'fun kotlinOrdered() {}\n' > "$project/NoKotlinOrdered.kt"
+cat > "$project/CrossFamily.kt" <<'EOF'
+import familyrefs.*
 
-dotnet restore "$project/App.ktproj" --configfile "$work/nuget.config" "$extensions" --nologo
-dotnet msbuild "$project/App.ktproj" "$extensions" -m:1 -p:BuildInParallel=false -t:CaptureOuterClasspath -nologo
-dotnet build "$project/App.ktproj" --no-restore "$extensions" -m:1 -p:BuildInParallel=false --nologo
+fun crossFamily() {
+    val importedInt = intText()
+    val localInt: (Int) -> String = Int::toString
+    val repeatedInt: (Int) -> String = Int::toString
+    check(importedInt(42) == "42" && importedInt == localInt && localInt == repeatedInt)
+    check(importedInt.hashCode() == localInt.hashCode())
+
+    val importedAny = anyText()
+    val localAny: (Any) -> String = Any::toString
+    check(importedAny(42) == "42" && importedAny == localAny && importedAny.hashCode() == localAny.hashCode())
+    check((importedInt as Any) != (localAny as Any))
+
+    val importedTrim = trimText()
+    val localTrim: (String) -> String = String::trim
+    check(importedTrim(" Kotlin ") == "Kotlin" && importedTrim == localTrim)
+    check(importedTrim.hashCode() == localTrim.hashCode())
+
+    val matches = regexMatches { }
+    val pattern = Regex("Kotlin")
+    check(matches(pattern, "Kotlin") && !matches(pattern, "Kotlin!"))
+}
+EOF
+printf 'fun crossFamily() {}\n' > "$project/NoCrossFamily.kt"
+
+dotnet restore "$project/App.ktproj" --configfile "$work/nuget.config" --nologo
+dotnet msbuild "$project/App.ktproj" -m:1 -p:BuildInParallel=false -t:CaptureOuterClasspath -nologo
+dotnet build "$project/App.ktproj" --no-restore -m:1 -p:BuildInParallel=false --nologo
+producer_dll="$producer/bin/Debug/net8.0/FamilyProducer.dll"
+grep -Fxq "net10.0||Reference|$project/obj/Debug/net10.0/klib/FamilyProducer.klib|$producer_dll" "$work/classpath.txt"
 packages="$(jq -er '.packageFolders | keys[0]' "$work/extensions/project.assets.json")"
 packages="${packages%/}"
 toolchain="$packages/dotkt.toolchain/$version/tools"
@@ -100,7 +163,12 @@ for tfm in net8.0 net9.0 net10.0 net11.0; do
     # The colon tests kotc's classpath transport, but is also CoreCLR's path-list separator.
     runnable="$work/runnable-$tfm"; mkdir -p "$runnable"; cp -a "$bin/." "$runnable/"
     test "$(dotnet "$runnable/App.dll")" = "stdlib family CLR $runtime"
-    DOTKT_ILVERIFY_RUNTIME_VERSION="$runtime.0" bash "$root/tests/run-ilverify.sh" --strict "$runnable/App.dll"
+    verify=("$runnable/App.dll")
+    if [[ "$tfm" == net8.0 ]]; then
+        cp "$producer_dll" "$runnable/"
+        verify+=("$runnable/FamilyProducer.dll")
+    fi
+    DOTKT_ILVERIFY_RUNTIME_VERSION="$runtime.0" bash "$root/tests/run-ilverify.sh" --strict "${verify[@]}"
 done
 python3 "$root/tests/packaged-sdk/assert-frontend-classpath.py" "$project" "$work/classpath.txt" "${classpath_args[@]}"
 

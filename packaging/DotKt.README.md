@@ -47,10 +47,12 @@ guide live in the repository: <https://github.com/tmyt/dotkt>.
 
 ## MSBuild integration contract
 
-Run `DotKtResolveFrontendClasspath` to get `@(DotKtResolvedFrontendClasspath)`, the ordered list of absolute
-KLIB paths passed to the Kotlin compiler. Each inner build returns one `Kind=Stdlib` row first, followed by
-`Kind=Reference` rows in resolution order. `SourceAssembly` names the selected DLL on reference rows only.
-Every row carries its `TargetFramework` and `RuntimeIdentifier` (empty if unset).
+Run `DotKtResolveFrontendClasspath` to get `@(DotKtResolvedFrontendClasspath)`. Its absolute KLIB paths
+identify the ordered classpath used by the compiler, even if the compiler response uses an equivalent
+relative spelling. Each inner build returns one `Kind=Stdlib` row first, followed by `Kind=Reference` rows in
+resolution order. Reference rows carry the absolute `SourceAssembly` DLL path; the stdlib row does not.
+Every row carries its `TargetFramework` and `RuntimeIdentifier` (empty if unset). To inspect the returned
+items after restoring a project, use `dotnet msbuild App.ktproj -getTargetResult:DotKtResolveFrontendClasspath`.
 
 An outer build dispatches to every inner target and returns their combined items. Group them by
 `TargetFramework` and `RuntimeIdentifier`, keeping the order within each group. The same KLIB path can
