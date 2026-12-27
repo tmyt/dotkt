@@ -572,8 +572,8 @@ Notes:
     EXCEPT a top-level generic **param** `T?`, which is kept as the bare `T` + its NRT byte so a reference KLIB round-trips
     the type-param identity (`orDefault<T>(x: T?)`, not a `T`-less `Any?`).
   - **ilemit** (`MapNullable`): a value `{t:"nullable"}` realizes `System.Nullable<T>` (via `TypeBuilder.GetConstructor`
-    for an emitted-value-type inner — `EmitNullableCoerced`); a reference is the bare type; the scalar `nullable`/
-    `retNullable` reads are retired. ilemit does NOT read `nullableFlags`/`retNullableFlags`: bir2cir's
+    for an emitted-value-type inner — `EmitNullableCoerced`); a reference is the bare type.
+    ilemit does NOT read `nullableFlags`/`retNullableFlags`: bir2cir's
     `RoundtripMetadata` folds them into the decl's `attrs`/`retAttrs` as a plain `NullableAttribute` entry, which
     ilemit stamps through its generic attribute path (dll2klib projects it into KLIB metadata). The value-vs-reference
     decision is `IsValueType` + generic-constraint driven, per the tri-state model — never a hardcoded FQN set.
@@ -1731,13 +1731,10 @@ compile accepted source. This covers a `cond` with ONE live arm, such as `!!`. W
 can differ (`Nullable<int>` and an erased `object`, or `int` and `long`), so kotc states the join's `type` and each
 arm is converted to it.
 
-**Stamp PRECEDENCE — `sty`, then `ret`, then `dynRet`.** One order, stated once in `bir-common/NodeType.cs` and
-inherited by every reader (#199). `sty` is the frontend's INSTANTIATED type, stamped per CALL SITE, so where it
-exists it is the precise answer. `ret` is emitted only when the callee or its owner is GENERIC — exactly where it
-may name the UNinstantiated declared type — so reading it first typed a generic-owner call by its declaration
-instead of by its use. `dynRet` is last: on a kotc-emitted `callInstance` it duplicates the instantiated type, and
-a bir2cir synthesizer that stamps only `dynRet` means it. No reader restates this order; a second copy is how the
-four variants that preceded this paragraph came to disagree.
+**Stamp precedence: `sty`, then `ret`, then `dynRet`.** Use the shared rule in
+`bir-common/NodeType.cs`. The frontend stamps `sty` with the type instantiated at the call site.
+A generic callee's `ret` can still refer to declaration type parameters. A synthesized call may
+carry only `dynRet`. Readers must not reorder these sources.
 
 > **INVARIANT — a pass that changes a node's RESULT TYPE rewrites or deletes its `sty`.** The stamp is a claim
 > about the value the node produces, not a historical note about the node it used to be. A pass that re-owns,
@@ -1758,10 +1755,7 @@ substitution through the constructed owner. A synthesized forwarding call
 whose result is already closed must carry that fact to avoid a second
 substitution.
 
-**No `kotlin.Any` for a slot whose type could not be derived.** A declared slot — a state-machine field, a spill
-local, a plan binding — with an underivable type is a REFUSAL that names the shape, not a box: `kotlin.Any` hides
-a type the CLR would refuse and converts an earlier layer's dropped stamp into a runtime unbox fault. The
-`kotlin.Any` occurrences that remain are ABI, not fallback (the cold entry's `Any?` return, `Continuation<Any>`,
-`Result<Any?>`); `docs/dotkt-semantics.md` §7b holds the site-by-site triage. The refusals cannot fire on the BIR
-the frontend produces, which is why they are witnessed by synthetic documents under `tests/ir/lowering/reject-*`
-rather than by Kotlin source.
+**Slots require a type.** If a local, state-machine field or plan binding cannot be typed,
+`bir2cir` rejects the shape. Substituting `kotlin.Any` could introduce boxing or an invalid
+unbox. This does not preclude genuinely erased ABI positions; see
+[slot types and coroutine results](dotkt-semantics.md#7b-a-slot-whose-type-cannot-be-derived-is-a-refusal-not-kotlinany).

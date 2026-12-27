@@ -1,22 +1,7 @@
 # NUnit test architecture
 
-The compiler regression suite is organized as subject-oriented NUnit projects. The former one-directory-per-case shell corpus has been retired.
-
-## Test topology
-
-| Path | Scope |
-|---|---|
-| `tests/basic/` | Kotlin language and stdlib behavior that needs no external CLR producer |
-| `tests/interop/` | .NET producer/consumer graphs and CLR metadata behavior |
-| `tests/coroutines/` | Suspend lowering, task/awaiter interop, continuations, and sequence builders |
-| `tests/roundtrip/` | DotKt library production and consume-as-Kotlin metadata restoration |
-| `tests/ir/` | BIR/CIR schema and sanity validation |
-| `tests/msbuild/` | Stateful MSBuild behavior that cannot be expressed inside one test process |
-| `tests/packaged-sdk/` | Local-feed restore and packaged SDK scenarios |
-| `tests/special/` | Specialized synthetic or platform-sensitive gates |
-| `tests/support/` | Shared Kotlin test support |
-
-`tests/run-nunit-tests.sh` drives the Basic, Interop, Coroutines, and Roundtrip projects. `make verify` is the aggregate repository gate.
+The compiler regression suite groups behavior by subject in NUnit projects; use
+the [test index](../tests/README.md) to choose a suite or a focused gate.
 
 ## Design rules
 
@@ -26,7 +11,7 @@ The compiler regression suite is organized as subject-oriented NUnit projects. T
 4. Use an external shell scenario only when the behavior inherently depends on a separate build, restore, process, filesystem state, or generated package.
    Multiple verdicts in one external scenario must share the smallest valid compilation graph; isolate runtime
    processes when crashes need separate attribution, not compiler invocations.
-5. Every regression keeps a permanent focused assertion after its issue is fixed.
+5. Keep a focused assertion for each fixed regression.
 6. Test projects consume the locally built DotKt packages through `tests/nuget.config`; they must not silently fall back to a published SDK.
 7. Shared infrastructure belongs under `tests/support/`; fixture-specific helpers stay with their fixture.
 8. Each suite's discovered-test count is reviewed in `tests/run-nunit-tests.sh`. Additions and removals update that
@@ -41,6 +26,5 @@ The compiler regression suite is organized as subject-oriented NUnit projects. T
 2. Add the smallest source shape that reaches the faulty compiler path.
 3. Assert both the successful result and the important negative or boundary case.
 4. For an IL-shape defect, ensure the relevant project participates in ILVerify.
-5. Run the focused project or `tests/run-nunit-tests.sh`, then `make verify` for cross-layer changes.
-
-Do not recreate the retired `cases/` hierarchy or a per-case compiler runner.
+5. Run the focused project or `make verify-nunit` locally, then follow the
+   [project workflow](agent-workflow.md#4-final-gate-ready-and-ci) for full CI validation.

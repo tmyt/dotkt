@@ -1,6 +1,6 @@
 # C# 14 static extension-member ABI oracle
 
-This fixture pins the released .NET 10 / C# 14 metadata representation that #389 consumes and emits. The producer
+This fixture pins the .NET 10 / C# 14 metadata representation that DotKt consumes and emits. The producer
 contains methods, properties, overloads, separated receiver containers, and a constrained generic receiver. The
 inspector verifies the exact type and method flags, the nested grouping/marker graph, `ExtensionMarkerAttribute`
 links, generic constraints, signature-only `ldnull; throw` bodies, and consumer call targets.
@@ -13,9 +13,10 @@ The negative fixture pins Roslyn's `CS0111` rule for identical receiverless impl
 container. This is why DotKt must partition companion extensions by associated receiver rather than placing every
 implementation on one file facade.
 
-The Increment 1 interop lane consumes this producer through `dll2klib`, calls every method/property shape from
-Kotlin, and inspects the emitted Kotlin consumer IL to prove that calls target the top-level implementation methods,
-never the nested signature stubs. `run-malformed.sh` emits raw ECMA-335 graphs and requires both `dll2klib` and
-`bir2cir` to reject missing marker types, zero or duplicate implementation matches, callable declaration stubs, and
-callable marker stubs. Discovery starts from the standard attributes and their string edges; the `<G>$` and `<M>$`
-spellings are validated only after that graph exists and are never inference keys.
+`make verify-csharp14-extension-abi` runs the standalone C# producer and consumer oracle. The NUnit interop
+suite consumes the same producer through `dll2klib`, calls the projected members from Kotlin, and inspects the
+consumer IL for calls to the top-level implementations. [`run-malformed.sh`](run-malformed.sh) emits raw
+ECMA-335 graphs and requires both `dll2klib` and `bir2cir` to reject missing marker types, zero or duplicate
+implementation matches, callable declaration stubs, and callable marker stubs. Discovery starts from the
+standard attributes and their string edges; the `<G>$` and `<M>$` spellings are validated only after that graph
+exists and are never inference keys.

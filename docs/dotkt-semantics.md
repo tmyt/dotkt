@@ -7,7 +7,7 @@ non-obvious interpretations — the things a Kotlin/JVM developer would otherwis
 deep dives are linked per section.
 
 Guiding principle: *Kotlin carries JVM accidental complexity; on the CLR, identify it and discard it — don't
-reproduce it.* (Memory `clr-not-jvm-discard-jvmisms`.)
+reproduce it.*
 
 **The acceptance test for every behavior choice is: *consistent, documented, convincingly
 explainable* — never "matches JVM".** Kotlin/JVM behavior is cited throughout this page only as a
@@ -46,7 +46,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
 | [8c-bis](#8c-bis-kotlin-static-declarations-companion---and-companion-fun-cf) | Kotlin static declarations: `companion { }` and `companion fun C.f()` |
 | [8d](#8d-net-event-subscriptions-and-closeable-tokens) | .NET events use closeable subscriptions |
 | [9](#9-reference-type-nullability--net-nrt-un-annotated-net-types-are-platform-types) | Nullability ⇔ .NET NRT; platform types `T!` |
-| [10](#10-round-trip-fidelity) | Round-trip fidelity audit |
+| [10](#10-round-trip-fidelity) | Round-trip fidelity and limits |
 
 ---
 
@@ -451,7 +451,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   reading an earlier param — `sumTo(n-1, acc+n)` — is not corrupted), reassign the parameters, then `goto` the
   loop head. The frontend's own tail-position analysis (`collectTailRecursionCalls`) drives it — our pipeline
   runs Fir2Ir straight into the backend, skipping the JVM lowerings, so kotc reapplies this one. Deep tail
-  recursion that used to overflow the CLR stack now runs in constant stack: `sumTo(1_000_000, 0)` returns
+  recursion runs in constant stack: `sumTo(1_000_000, 0)` returns
   `500000500000`. Covered for the self / multi-branch-`when` / extension-receiver (`__self` reassigned) / member
   (dispatch `this` unchanged) forms.
 - Coverage: [NumericAndTupleTests.kt](../tests/basic/fixtures/NumericAndTupleTests.kt).
@@ -625,7 +625,7 @@ graph follows Kotlin `cause` rather than expanding native-only edges. Native vir
 slot metadata is used only to distinguish the default formatter from overrides;
 it does not reconstruct Kotlin semantics or parse native text.
 
-## 4c. `.await()` binds to the .NET AWAITABLE PATTERN (GetAwaiter), not to Task (#10)
+## 4a-quater. `.await()` binds to the .NET awaitable pattern, not to Task
 
 `await` is NOT Task-specific — it binds to the same **awaitable pattern** the C# compiler uses, so ANY .NET awaitable is
 awaitable from Kotlin with zero per-type compiler support. A type `X` is awaitable IFF it has a `GetAwaiter()` — a public
@@ -659,9 +659,9 @@ embed no dialect.
   For struct awaiters, `OnCompleted` runs on a local copy. The saved awaiter used for `GetResult`
   is independent of registration, which can still be running when the next await begins.
   To share completion state, use a referenced object rather than mutating the struct.
-- **We bind `OnCompleted` (INotifyCompletion), not `UnsafeOnCompleted` (ICriticalNotifyCompletion):** the cold core carries
-  no ExecutionContext-flowing state-machine box, so `OnCompleted` (which flows EC) is correct; `UnsafeOnCompleted` would drop
-  `AsyncLocal` flow across every await. UnsafeOnCompleted is a future optimization gated on SM-level EC capture.
+- **Continuation registration uses `INotifyCompletion.OnCompleted`.** The cold state machine does not
+  capture and restore `ExecutionContext` itself. Calling `ICriticalNotifyCompletion.UnsafeOnCompleted`
+  instead could lose `AsyncLocal` values across suspension. This is separate from where the callback runs.
 - **`ConfigureAwait`/`captureContext` is a shape, not a Task privilege:** the `await(captureContext = …)` capture
   control (§4a) is offered for ANY awaitable that exposes a `ConfigureAwait(bool)` member whose returned value is
   itself awaitable — dll2klib publishes the one-argument bridge on the member, so a custom awaitable without it has no
@@ -781,7 +781,6 @@ encoding, which the JIT honors and which a single-threaded run cannot itself obs
 - Kotlin numeric `toString()`, string templates and `StringBuilder.append` use that CLR spelling with
   the invariant culture: `-1.5` and `Infinity` do not change with the process locale. This is not a
   change to native CLR formatting APIs or to user-defined `toString()` overrides.
-- Memory `clr-native-primitive-formatting`.
 - **`String.format` exists on DotKt as platform API (like the JVM has its own; Native/JS have none), but uses the
   .NET composite format (`"{0} items"`, `"{0:D5}"`, `"{0,-4}"`), not Java printf (`"%d"`)** — the same
   host-convention family as the stringification above. Both shapes are provided (`String.format(fmt, args...)`
@@ -960,7 +959,7 @@ for example, `hashSetOf(0.0, -0.0).size` is `2`. Explicit projected CLR construc
 or explicitly selected comparer, which may define a different relation from Kotlin equality. Receiving a
 Kotlin-created container does not rewrite ordinary CLR object hashing or change its physical container type.
 
-The **primitive** operators stay IEEE (matching Kotlin, and `il-nancmp`-green): `-0.0 == 0.0` → `true`,
+The **primitive** operators stay IEEE (matching Kotlin): `-0.0 == 0.0` → `true`,
 `Double.NaN == Double.NaN` → `false`, and direct `<`/`>`/`<=`/`>=` (which desugar to the IEEE compare intrinsics, not
 `.compareTo`) are unaffected. Coverage: `tests/basic/fixtures/FloatTests.kt`,
 `tests/basic/fixtures/CollectionsTests.kt`, and `tests/basic/fixtures/InterfaceDslAndRuntimeTests.kt`.
@@ -1101,9 +1100,8 @@ data: `"straße".uppercase()` is `"STRASSE"`, `'ß'.titlecase()` is `"Ss"`, and
 lowercase handles contextual final sigma. Code-point traversal preserves
 supplementary characters and isolated UTF-16 surrogate units according to the
 selected upstream algorithm. Deprecated string case wrappers use the same
-portable mapping. This deliberately retires the earlier one-to-one deviation
-recorded in #144; native .NET String identity does not require native casing
-policy. Source/data provenance and the one narrow titlecase fallback adaptation
+portable mapping. Native .NET String identity does not require native casing
+policy. Source/data provenance and the narrow titlecase fallback adaptation
 are checked offline under `tests/stdlib-common-upstream`.
 
 Explicit projected CLR `ToUpperInvariant`/`ToLowerInvariant` calls remain native
@@ -1150,7 +1148,7 @@ Consequences and remaining implementation limitations:
 - **A Kotlin `Map` value slot surfaces to C# as `object`**, with Kotlin metadata restoring `Map<K,V>` for Kotlin
   consumers. Concrete map classes and exact native dictionary declarations remain reified. `emptyMap()` uses the
   upstream Kotlin empty-map implementation; Kotlin map factories do not promise a native dictionary interface.
-  Use `toClrDictionary()` or `toClrOrderedDictionary()` when a native API requires a concrete CLR dictionary.
+  See [native dictionary conversions](#native-dictionary-conversions) when a native API requires a concrete dictionary.
 - **`Map.get` is null-on-missing.** Native generic dictionaries use `TryGetValue` on the selected contract;
   `getOrDefault` distinguishes a missing key from a present null. `put`/`remove` return the previous value.
   Authored implementations dispatch to their original methods; native dictionary slots translate these conventions
@@ -1198,7 +1196,7 @@ Consequences and remaining implementation limitations:
   String, V>` and fine under JVM erasure) `castclass`-fails on the CLR, because that value is an
   `IDictionary<object,V>`. Use a `Map<String, …>`-typed map for `by`-delegation.
 
-## 5c-ter. `LinkedHashMap`/`LinkedHashSet` (and `mapOf`/`setOf`) DO preserve insertion order — matching Kotlin/JVM
+## 5c-order. Insertion order in `LinkedHashMap`, `LinkedHashSet`, `mapOf` and `setOf`
 
 Kotlin CONTRACTS insertion-order iteration for `LinkedHashMap`/`LinkedHashSet`, and `mapOf`/`mutableMapOf`/`setOf`/
 `mutableSetOf` return those `LinkedHash*` types — so they are insertion-ordered too. Naively aliasing them to .NET
@@ -1236,9 +1234,13 @@ iteration uses the native hash-set cursor: additions invalidate it and surface a
 Both support iterator-owned removal. Explicit native enumeration retains native exceptions. The general
 native-set fallback through Kotlin collection interfaces remains a snapshot adapter.
 
-The concrete CLR identity change means a Kotlin-created map can no longer be cast to BCL `Dictionary` or
-`OrderedDictionary`, and C# consumers of concrete Kotlin map return types see the Kotlin-owned class.
-Use `map.toClrDictionary()` or `map.toClrOrderedDictionary()` when a native API requires those concrete classes.
+### Native dictionary conversions
+
+Kotlin-created maps are not BCL `Dictionary` or `OrderedDictionary` instances.
+C# consumers of concrete Kotlin map return types see the Kotlin-owned class.
+Use `map.toClrDictionary()` in either stdlib family. The `net10.0` family also provides
+`map.toClrOrderedDictionary()`; its availability depends on the
+[selected stdlib family](user/targeting.md#framework-apis-and-the-kotlin-standard-library), not just the CLR API surface.
 These extensions return the actual projected native type, so `NativeApi.Use(map.toClrDictionary())` needs no cast
 or explicit helper type arguments. Nullable-declared key types are accepted when the actual keys are non-null.
 Each call makes an independent shallow copy: key/value objects are shared, but additions, removals and replacements
@@ -1248,7 +1250,7 @@ filter keys, and never return a partial copy. Conversion does not change native 
 The existing §9c-bis nullable-generic limitation remains: `Int?` values use `object` generic storage, not CLR
 `Nullable<int>`, so this conversion cannot supply a native `Dictionary<string, int?>` parameter.
 
-## 5c-quater. Mutable iterator and collection-only members dispatch through compiler-owned slot interfaces
+## 5c-iterators. Mutable iterator and collection-only members dispatch through compiler-owned slots
 
 Kotlin `ArrayList<E>` selects its native list element from the Kotlin element representation. A constructed
 Kotlin type with an erased interface can use that interface, so an unchecked `Reader<Int> as Reader<Any?>`
@@ -1346,8 +1348,7 @@ For opaque variant aliases, the requested operation's static Kotlin view owns th
 view is not carried dynamically through ordinary generic identity/storage, `Any`, or widening to `Collection`
 or `Iterable`. Thus the same raw object passed directly as `Set<Any?>` or forwarded from `Set<*>` into the same
 `Set<Any?>` parameter has the same operation behavior. An unopened direct `Set<*>` operation still rejects
-multiple eligible Set element families. This is a deliberate CLR-interop contract change: widening no longer
-allocates an adapter that retains the originating family.
+multiple eligible Set element families. Widening does not allocate an adapter to preserve the originating family.
 
 A direct Set operation selects only its actual Set family and that family's Collection/Enumerable parents;
 unrelated List faces and the object's raw enumerator cannot supply its Count, queries or iteration. An exact
@@ -1539,9 +1540,6 @@ the Kotlin identity is still in hand. It folds two cases:
   type has no subtypes, so the runtime class == the static type carried on the argument's `sty`/`type` slot; the fold is
   sound (and gated to a side-effect-free `const`/`local` receiver so no evaluation is dropped). `1::class.simpleName` =
   `"Int"`; `1::class.qualifiedName` = `"kotlin.Int"`; `"x"::class.qualifiedName` = `"kotlin.String"`.
-
-The old **backtick-mangled** (`IList\`1`) and `null` outputs are gone for these statically-known cases: they arose only
-from reading `Type.Name`/`.FullName` at run time, which the const-fold no longer does.
 
 **Framing:** Kotlin-contract restoration — `KClass.simpleName`/`qualifiedName` carry the Kotlin KDoc contract ("the name
 as declared in source code"), so reporting the Kotlin name (not `Int32`/`System.Int32`) honors the contract by default.
@@ -1862,7 +1860,7 @@ Order is never traded for storage. A value that turns out to need a local is mat
 earlier value is materialised with it — `host().f()` logs the receiver before the default, `host().g(arg())` logs
 receiver, argument, then default, and a byref-like argument at such a call keeps its position rather than being jumped.
 A value that is free to re-read (a literal, an immutable local or parameter read) is spliced directly and needs no
-local at all, so an ordinary call emits exactly what it did before. A by-reference argument (`byref(x)`) is an
+extra local. A by-reference argument (`byref(x)`) is an
 ADDRESS rather than a value — no storage holds one — so what is pinned in its place is whatever its location is
 computed from: `byref(mk().f)` evaluates `mk()` at the argument's own position and takes the address off that.
 
@@ -1907,8 +1905,8 @@ is an ordinary expression (its static initializer).
 **Storage is a separate decision, made once and later.** A plan says which values exist and in what order; whether a
 value needs a CLR local at all, and whether a coroutine state machine may keep that local in its frame or must promote
 it to an instance field, is decided by liveness after every splice has run (§4d). No layer may answer the storage
-question by declining to bind — that is what previously produced, by turns, a duplicated evaluation, a reordered call,
-or an unloadable state machine. Where the CLR genuinely has no representation — a byref-like value that must SURVIVE a
+question by declining to bind: that could duplicate or reorder evaluation. Where the CLR has no
+representation — a byref-like value that must survive a
 suspension — the result is a compile-time error naming the value's source role ("the receiver of `copy`"), mirroring
 C#'s CS4007; never a silent duplication or reorder.
 
@@ -1995,7 +1993,7 @@ Kotlin-owned `HashMap` and `LinkedHashMap` constructors retain both arguments an
   restored by the same lexical-access lowering as other cross-TypeDef accesses, so
   Kotlin's visibility rules are unchanged and no target member is widened to reach the companion.
 - A basic CLR enum retains its enum representation and nested companion carrier. Its Kotlin companion round-trips,
-  while the outer C# source-name accessor is deferred because a CLR enum cannot own its required type initializer.
+  but there is no outer C# source-name accessor: it would require a type initializer on the enum.
 - A projected .NET static holder still has no instance. There is no value to evaluate and the emitted static call has
   no receiver, so nothing is emitted at the qualifier's position at all.
 
@@ -2007,16 +2005,17 @@ The companion field remains CLR `initonly`; its address is taken by the declarin
 
 ## 7b. A slot whose type cannot be derived is a REFUSAL, not `kotlin.Any`
 
-Every local, state-machine field and plan binding the backend mints needs a declared type. Where the type could not
-be derived, bir2cir used to write `kotlin.Any`. That is never a neutral choice: it BOXES a value type, it makes the
-CLR refuse the read unless an unbox is emitted, and it turns *an earlier layer dropped this stamp* — a diagnosable
-compiler bug — into a runtime `InvalidCastException` at whatever later read happens to want the real type. So the
-rule is: **an underivable slot type is a compile-time refusal that names the shape**, and derivation is one shared
-answer (`bir-common/NodeType.cs`, spec §2.7) rather than a per-site guess.
+Every local, spill, state-machine field and plan binding needs a declared type. `bir2cir` uses the
+[shared type rules](bir-cir-spec.md) and the enclosing lexical frame. If no type can be derived, it
+rejects the shape at compile time. Substituting `Any` would box value types and could turn a missing
+type into an invalid cast at the next read.
 
-The refusals cannot fire on the BIR the frontend produces — that is what makes them invariant asserts rather than
-diagnostics. They are witnessed instead by synthetic documents under `tests/ir/lowering/reject-*.bir.json`, so an
-assert cannot be silently defeated by a later change.
+- A conditional takes its declared join type or the type of the arm that produces a value.
+  A `return` or `throw` arm contributes no value. An unreachable placeholder in a result-less
+  suspending `valueBlock` uses the enclosing slot's expected type.
+- Generated methods, captures and bridges preserve parameter and result types and their generic frames.
+  Physical spills use the selected operand's result, not a guess based on its name.
+
 
 The monomorphic coroutine value ABI does not change a generic declaration's lexical receiver. A method or
 backing-field operand on its own `this` retains the exact declaring frame, including generated forwarding methods
@@ -2024,32 +2023,18 @@ and constructor stores. Explicit enclosing receiver locations retain their autho
 parameters, peer values, allocations and inherited protocol edges still follow the erased ABI; preserving a lexical
 receiver never substitutes that receiver's frame for a separately selected ancestor's physical contract.
 
-The `kotlin.Any` that remains is **ABI**, not fallback: the cold entry's return slot genuinely IS `Any?`, a
-continuation genuinely IS `Continuation<Any>`, a resume result genuinely IS `Result<Any?>`. Site by site:
-
-| Site | Class | Why |
-|---|---|---|
-| `SuspendColdLowering.EmitCondValue` — the `cond` temporary | RETIRED | A conditional's value slot is typed from its LIVE branch through the shared deriver (a `throw`/`return` arm produces no value, so it cannot answer for the arm that does). This is what made every value-type `x?.suspendFoo()` across a suspension box and unbox. Refuses otherwise. |
-| `TypedPhysicalOperandNormalization.Spill` | RETIRED | Final CIR operand materialization consumes the shared physical result oracle, exact authored call/constructor contracts and lexical declarations. It never substitutes `Any` for a missing physical result type. |
-| `SuspendColdLowering` `_methodRets` index (2 sites) → `MethodDeclRet` | RETIRED | Surveyed: **0 of 7308** stdlib method declarations lack both `suspendRet` and `ret`, and every kotc method emitter writes `ret` unconditionally. A miss is a slot dropped by a pass that synthesized the declaration. |
-| `SuspendColdLowering` `calleeRet` index | RETIRED | Admission to the suspend registry requires the `suspend` modifier, and kotc stamps `suspendRet` on exactly the declarations that carry it — the two cannot disagree on valid input. |
-| `EmitSuspensionPoint` resume slot; `IsUnitTn(retTok) -> AnyTn` | LEGITIMATE-ABI | The cold entry's physical result slot is `Any?`. Successful Unit completion carries the Kotlin `Unit` singleton, not null; the object-valued slot preserves that value across direct completion and resumption. |
-| `EmitSuspendCoroutineCall` result slot | LEGITIMATE-ABI | `suspendCoroutineUninterceptedOrReturn`'s block yields `Any?` by contract (its value may be `COROUTINE_SUSPENDED`). |
-| `Continuation<Any>` / `Result<Any?>` / the cold `resumeWith` and `create` signatures | LEGITIMATE-ABI | The published cold-core ABI (§ the coroutine design). Substituting the Kotlin `T` there would be the bug. |
-| `SuspendColdLowering.Normalize` catch `excType` | LEGITIMATE-ABI | A catch with no declared exception type catches everything; exceptions are reference types, so the widest reference type is the correct filter. |
-| `FaithfulHintRecognition` missing `argTypes` entry | LEGITIMATE | A CLASSIFIER's "not a bare primitive / not a collection" posture. It types no slot, so it cannot box anything. |
-| `FunGen`'s cold `create`/`resumeWith` param types (2 sites); `SuspendLambdaLowering.ReadNameTypes`; `FBoundStarProjectionErasure` bridge params | RETIRED | Surveyed **0 of 10980** stdlib parameter declarations lack `type`. The consumers now share mandatory-type checks and refuse a producer drop; synthetic suspend-lambda and star-bridge documents witness the boundary. |
-| `SuspendLambdaLowering` ctor `typeArgs` entry | RETIRED | A `typeArgs` entry is a type node by schema (`verify-schema` enforces it). The consumer preserves every entry and requires its count to match the SM declaration, or fails at the boundary; it never substitutes a CLR-shaping type. |
-| `FunGen.FieldType` SM-slot lookup | RETIRED | Physical field reads use a required lookup after `_fields.Contains`; the lexical `IsSuspendValueCallInScope` query alone receives null for an untracked name and decides “not a known suspend function value”. |
-| `Rewrite`'s result-less suspension-bearing `valueBlock` | RETIRED | The node produces no value and carries no result fact. `Rewrite` receives the enclosing return/local/branch/ABI slot's expected type and uses that type for the unreachable placeholder; the lowering fixture pins the Unit-return case. |
+A wide slot is correct when the contract itself requires it. The [cold coroutine ABI](design-coroutine-cold-core-task-bridge.md)
+uses an erased continuation and `Result<Any?>`. A cold entry returns `Any?` because its result can be
+`COROUTINE_SUSPENDED` or a completed value, including the `Unit` singleton. Likewise, a catch-all
+handler deliberately accepts the widest exception reference.
 
 ## 7c. `Nothing` is a CLR `object` return, and a call to one is TERMINATED where it stands (#197)
 
 `kotlin.Nothing` has no CLR analog — it is the type of an expression that never produces a value — so a
-`fun f(): Nothing` is emitted as a method returning `object`, with a Kotlin source type or a bottom flag in
-`[KotlinDotKtAbi]` on the return so a re-consuming
-DotKt module recovers the Kotlin classifier (§10). The return slot's source type and nullability still
-distinguish `Nothing?` from `Nothing`: a consumer can override a `Nothing?` return and execution can
+`fun f(): Nothing` is emitted as a method returning `object`. Consumers read the logical return
+type from the linked FIR declaration. Only an otherwise unrepresented bottom return needs an
+ABI marker (see the [metadata contract](design-kotlin-metadata-attributes.md)). This distinguishes
+`Nothing?` from `Nothing`: a consumer can override a `Nothing?` return and execution can
 continue after the call returns null. Nothing on the CLR side records "this never returns", which matters
 wherever such a call sits in a **value** position:
 
@@ -2116,7 +2101,7 @@ A BCL type that the stdlib **also** aliases (`kotlin.text.StringBuilder` is `@Cl
 typed view of the SAME CLR runtime type (both erase to `System.Text.StringBuilder` at emit), but the frontend keeps
 them distinct:
 
-- Used separately in one program, both just work (`il-dualrep` gates this).
+- Both views can be used independently in one program.
 - **Other than the protocol-view case below, mixing identities is a frontend type error** with an explicit message
   (`actual type is 'System.Text.StringBuilder', but 'kotlin.text.StringBuilder' was expected`). This is the
   intended diagnostic, not a bug.
@@ -2137,15 +2122,12 @@ Member lookup, including smart casts and intersected bounds, includes that proto
 applicable candidates a native declaration keeps precedence over a same-signature protocol member; an explicit
 protocol view selects the protocol declaration instead. These lookup aliases do not become inherited implementation obligations.
 Genuine Kotlin `AutoCloseable` implementations still implement their ordinary Kotlin `close` contract.
-Generic, ambiguous, arity-changing and reverse binding associations remain separate design work; this rule does
+The protocol rule excludes generic, ambiguous, arity-changing and reverse associations. It does
 not unify the two classifiers or change the CLR inheritance graph.
 
-Why not unify (the Kotlin/JVM `typealias` precedent)? Resolving the import TO the stdlib type would erase the very
-thing the import asks for — the raw .NET member surface — and breaking the .NET view would break real interop code
-(`sb.Append(...)`, `sb.Length`). Rejecting the import needs the alias map (`@ClrTypeAlias`, stdlib ref.dll) in the
-frontend path, which the layer rules forbid (kotc reads no CLR-binding metadata). Two views with a clear boundary
-diagnostic is the clean 1.0 rule; an explicit `clrView<T>()`-style conversion intrinsic is possible later if the
-cast proves too blunt.
+Importing a CLR type must retain its native member surface (for example, `sb.Append(...)`
+and `sb.Length`). Replacing it with a Kotlin type alias would hide those members. Keeping
+the two views distinct also avoids asking the frontend to infer physical alias bindings.
 
 ## 8c. Projected .NET STATIC members: `Type.member`
 
@@ -2196,8 +2178,8 @@ This is a declaration-family check: `Derived<T>` can use a `Derived<U>` receiver
 visibility and virtual versus explicit-super dispatch are not widened or changed.
 
 Direct CLR static-member access uses Kotlin's `CompanionBlocks` analysis feature. Kotlin/CLR enables it as a target
-capability for every `kotc` invocation; any other analysis host that consumes CLR reference KLIBs (including a future
-DotKt LSP/IDE integration) must install the same CLR language-version settings. A generic Kotlin LSP that is unaware
+capability for every `kotc` invocation. Other analysis hosts consuming CLR reference KLIBs must
+install the same CLR language-version settings. A generic Kotlin LSP that is unaware
 of the CLR target configuration is not an authoritative analyzer for a `.ktproj` and may diagnose these direct static
 declarations as unavailable.
 
@@ -2321,11 +2303,11 @@ capability for every `kotc` invocation (§8c). They are deliberately NOT routed 
 channel: that channel marks a feature as manually opted into a preview and stamps the output pre-release, which is
 wrong for a platform capability. `kotc` therefore ignores user-supplied `-XXLanguage` switches for these two features
 and emits no "manually enabled features will force generation of pre-release binaries" warning. Any other analysis
-host — including a future DotKt LSP/IDE integration — must install the same CLR language-version settings; a generic
+host must install the same CLR language-version settings; a generic
 Kotlin LSP unaware of the CLR target is not an authoritative analyzer for a `.ktproj` and may report these
 declarations as unavailable.
 
-## 8d. Same-name .NET arity families: `Task` stays `Task`, `Task<TResult>` becomes `Task1<TResult>`
+## 8c-ter. Same-name .NET arity families: `Task` stays `Task`, `Task<TResult>` becomes `Task1<TResult>`
 
 .NET allows a non-generic type and generic definitions that differ **only by arity** in one namespace
 (`Task`/`Task``1`, `TaskCompletionSource`/`TaskCompletionSource``1`, `Tuple`/`Tuple``1..``8`, `Func``1..``17`,
@@ -2552,47 +2534,28 @@ under §8e instead.
 An assembly that names a 17..22 function type therefore needs the stdlib in its compile reference set, which every
 ordinary build has.
 
-**Kotlin function arities of 23 and above are UNSUPPORTED and refused.** The limit is not a frontend one — the
-frontend resolves `kotlin.FunctionN` for arbitrary N, because its builtin provider synthesizes the class on demand
-— it is a limit of the REPRESENTATION: a delegate has to be a real type in a real assembly, each arity is a
-distinct pre-baked type in the stdlib, and Kotlin's function types are unbounded, so the family cannot simply grow
-another row. Going further needs a variadic representation, which is a separate design. bir2cir refuses such a type
-where it decides the representation, naming the source file and the arity; nothing is minted for it anywhere.
-Arities 0..22 are the supported surface, and every one of them has exactly one definition site. A receiver counts
-toward the arity, so the practical remedy is to group parameters into a class or pass them as a collection.
+**Ordinary function types support arities 0..22.** The frontend can resolve larger arities,
+but each arity needs a canonical delegate definition. `bir2cir` rejects larger ordinary function
+types at the representation boundary. Receivers count toward the arity. To stay within the limit,
+group parameters into a class or pass a collection.
 
-**The limit is on delegates, so a `suspend` function type has no arity limit at all.** A suspend type is not a
-delegate: it lowers to an object carrier plus the suspend-function role in `[KotlinDotKtAbi]` (§4), which costs nothing per arity, so
-`suspend (…23 params…) -> R` — and `suspend R.(…22 params…) -> R`, receiver included — compiles, emits and
-runs exactly as a two-parameter one does, same-module and across a module boundary. Measured rather than
-assumed: across
-the entire stdlib build, every suspend function type that reaches the delegate path at all has arity **1** (the
-`sequence {}` / `iterator {}` receiver lambda, whose arity the stdlib's own signature fixes), and an application's
-own suspend lambda is replaced by its state machine before type lowering runs. Cross-module coverage is the
-23-parameter `invokeWideSuspend23` case in `tests/roundtrip/{producer,consumer}`.
-
-Two positions of a suspend function type do not survive a module boundary — a **return** and one **nested in a
-generic** (`List<suspend (…) -> R>`) are not restored by the consumer's frontend. That is a property of the carrier,
-not of arity: it is identical at arity 2 and 23, and is unrelated to this section.
+**Suspend function types do not use this delegate family.** They use object state-machine
+carriers, so the delegate arity limit does not apply. For example, the
+[round-trip producer](../tests/roundtrip/producer/SuspendFunctionValues.kt) accepts a 23-argument
+suspend function. As for other function types, the linked FIR occurrence describes the Kotlin
+signature (§6), including when the function value is returned by another module. See the
+[cross-module invocation examples](../tests/roundtrip/consumer/NullableSuspendFunctionValueTests.kt).
 
 ## 8f. A SOURCE declaration wins over a reference-KLIB-projected copy of the same identity (#15)
 
-If the SAME top-level type or function is BOTH declared in the compiled Kotlin **source** AND present in a
-reference KLIB, the **source declaration wins** and the external copy is suppressed. This
-arises from a project **mislayout** — the app's `**/*.kt` glob reaches a `<ProjectReference>`'d library's *own source
-files*, so the app compiles `class Plain` / `fun hello()` from source while the referenced dll also supplies
-`demo.Plain` / `demo.hello`. Before #15 the external copy collided with the source (`overload resolution
-ambiguity` at the use site + `conflicting overloads/declarations` at the source decl site) — only when the name was
-actually used. Now the source declaration is authoritative and emits as a plain local type/call.
+When the current module declares a top-level type, function or property, the frontend suppresses
+the corresponding projection from a reference KLIB. The key is package, name and declaration kind,
+not signature. A source `val hello` does not hide a referenced `fun hello()`, but a source
+`fun hello(s: String)` can hide the referenced `fun hello(): Int`.
 
-- **Granularity is package + name, not signature.** Suppression is per (package, name) and per *kind* (a source `val
-  hello` does not suppress an external `fun hello`, and vice versa), but a source top-level function of a **different
-  signature** (`fun hello(s: String)`) still suppresses the referenced dll's `fun hello(): Int` overload — so that
-  referenced overload becomes unreferenceable (a **loud** unresolved-reference, never a silent miswire). The fix for
-  this is to not compile the referenced library's source into the app (correct the glob / project layout); the
-  source-wins rule only guarantees the compiler no longer *doubles* the declaration.
-- **MPP residual.** The shadow query sees only the current module's source, so a **common-module** source declaration
-  does not suppress a platform dependency declaration of the same identity.
+Keep referenced library sources outside the application's Kotlin source glob. Including the same
+source through both a glob and a project reference can hide overloads. The shadow query considers
+only the current module: a common-module source does not suppress a platform dependency declaration.
 
 ### Same-named referenced types never merge
 
@@ -2602,7 +2565,7 @@ of borrowing facts from either. Three spellings are nevertheless unambiguous by 
 
 - a type this module declares (the source declaration above), including each compiler helper every module
   synthesizes for itself (the suspend root continuations);
-- a plain spelling of a .NET arity family that has a non-generic member names that member ([8d](#8d-same-name-net-arity-families-task-stays-task-tasktresult-becomes-task1tresult));
+- a plain spelling of a .NET arity family that has a non-generic member names that member ([8c-ter](#8c-ter-same-name-net-arity-families-task-stays-task-tasktresult-becomes-task1tresult));
 - a spelling in the compiler runtime namespace `DotKt.Runtime.CompilerServices` names the compile stdlib's
   declaration. Another reference's type in that namespace is not reachable through an unqualified compiler spelling.
 
@@ -2823,8 +2786,7 @@ in both directions, exactly parallel to the wider unsigned widths (`UInt16↔USh
 Consequences:
 - A .NET `byte` member (return/param/field) surfaces to Kotlin as **`UByte`**, and a `byte[]` as **`UByteArray`** (the
   specialized primitive array — a native `System.Byte[]` at the CLR boundary, **not** `Array<UByte>`). A
-  .NET byte value `200` reads as `UByte 200`, where the previous lossy collapse to signed `Byte` gave `-56`. This makes
-  `UByte`/`UByteArray` round-trip faithfully through a DotKt emit → re-consume cycle.
+  .NET byte value `200` reads as `UByte 200`, not signed `Byte -56`. This distinction survives a DLL round trip.
 - Direct `UByteArray` storage uses a native `System.Byte[]` (like `ByteArray` uses `System.SByte[]`).
   The same distinction applies at 16, 32 and 64 bits. Kotlin `Any`, interface and generic slots retain the
   unsigned array's value-class identity and its upstream `Collection` and `Iterable` contracts. The carrier
@@ -2934,10 +2896,10 @@ are implementation parameters, not new Kotlin parameters or a requirement that u
 In an exact physical frame (including an exact closure), an ordinary parameter also carries a CLR upper bound naming its nullable-argument companion, when present.
 The companion closes to the same reference type or to boxed `object` for nullable values; it is not the scalar
 `Nullable<V>` representation. This states the physical relation needed when Kotlin supplies `T` and `T?` to a
-declaration with a dependent type-parameter bound. No such relation is inferred for storage companions. The original
-Kotlin bound list is recorded separately before adding the physical constraint, including an explicit empty list for
-an originally unbounded parameter. Readers replace physical bounds with that complete source list; they do not expose
-the implementation-only companion as a Kotlin type parameter or bound.
+declaration with a dependent type-parameter bound. No such relation is inferred for storage companions.
+Readers use the linked FIR bounds, including an empty list for an unbounded parameter. A different
+binder frame can require its own [ABI delta](design-kotlin-metadata-attributes.md). The physical
+companion is not a Kotlin type parameter or bound.
 
 A projected Kotlin method can instead receive separate witnesses for the class bound and the nullable argument.
 For example, given `Item<T> : Root(), Mark`, a call at `Item<*>` can use `Root` to prove the class bound while a
@@ -3016,10 +2978,8 @@ untouched.
 
 What this is observable as, beyond the boxing already listed above:
 
-- **A .NET `int?[]` has no Kotlin counterpart, and calling the member that declares it is REFUSED** — the same
-  crossing as any other foreign `G<int?>` (below). It was not usable before either (it collapsed to `IntArray`,
-  dropping the element's `?`), so this is the same gap named honestly rather than a new one — but it now fails with
-  a message instead of with a wrong array.
+- **A .NET `int?[]` cannot be passed as a Kotlin array.** A call requiring this crossing is rejected:
+  neither `IntArray` nor `Array<Int?>` has the required element representation.
 - **`Array<Int?>` surfaces to C# as `object[]`, not `int?[]`.** A C# caller passes and receives `object[]`, and each
   element is a boxed `int` or a null.
 - **Elements box on the way in and unbox on the way out.** `a[0] = 5` boxes; `a[0]` reads the box back. This is the
@@ -3131,10 +3091,8 @@ ref/out and implementing-slot rules are unchanged.
 **Constructing the .NET type by hand is not a way round it**, and the refusal deliberately does not suggest one:
 `System.Collections.Generic.List<Int?>()` written in Kotlin erases its own argument the same way and produces a
 `List<object>`, so it does not create `List<Nullable<int32>>`. The readonly export check above is not a mutable
-storage conversion. What does move is the .NET surface — an overload whose argument is
-object-typed, or whose element is not a nullable value type — or keeping the value on the .NET side of the boundary
-entirely. This is a real source break against a .NET API that declares such a member: `Api.CountPresent(NetList<Int?>())`
-compiled and ran before the erasure and is refused now, exactly as an `int?[]` parameter is.
+storage conversion. Choose an overload accepting `object` or a non-nullable element type, or keep the
+value on the .NET side of the boundary.
 
 **Only a REIFIED-ARGUMENT position is a crossing.** A direct `Nullable<V>` parameter or return is untouched — a
 Kotlin scalar `Int?` IS a `System.Nullable<int32>` — and a native delegate's concrete parameter also keeps
@@ -3291,15 +3249,13 @@ an explicit type argument (`f<Int>(3)`) and the non-generic one otherwise.
 
 ## 10. Round-trip fidelity
 
-A DotKt assembly is re-consumed through a metadata-only reference KLIB. Standard KLIB declarations preserve
-classes, objects, enums, value classes, companions, type aliases, functions, properties, generics, bounds,
-variance, sealed modality, function types, visibility, and Kotlin modifiers. DotKt carrier attributes supply the declaration facts
-that cannot be recovered from the lowered CLR signature alone, such as file-facade ownership, suspend and extension
-function shapes, inline payloads, collection identity, and Kotlin nullability. A source classifier's
-qualified name retains its declaration path, including nested and companion-owned classifiers; the
-physical CLR owner is recorded separately where needed for binding.
+A consumer sees Kotlin declarations through a metadata-only reference KLIB. For ordinary DotKt
+libraries, the linked FIR declaration preserves the source classifier path (including nested and
+companion-owned classifiers), modifiers, type arguments, bounds and visibility. Its linked CLR row
+supplies the physical owner and signature. See §6 for the [metadata contract](design-kotlin-metadata-attributes.md)
+and the [DLL-to-KLIB projection](design-dll2klib.md) for the consumer's view.
 
-Current deliberate limits are:
+The following limits apply:
 
 - unmanaged pointers use the opaque `kotlin.clr.ClrPointer<T>` vocabulary and retain
   their CLR `T*` signatures. Function pointers use `ClrFunctionPointer<C, F>`:
@@ -3327,7 +3283,7 @@ Current deliberate limits are:
 - native callable signatures retain the nominal CLR `Nullable<T>` constructor
   separately from NRT annotations on generic variables. A nullable Kotlin type
   variable alone is not an exact native signature description;
-- Kotlin function arities 0..22 round-trip exactly; 23 and above has no CLR delegate and is refused (§8e-bis);
+- ordinary Kotlin function types support arities 0..22. Suspend function types do not use the delegate family (§8e-bis);
 - arbitrary CLR custom-attribute applications are not reproduced as Kotlin annotation applications;
 - SOURCE-retained annotations and compile-time-only facts such as contracts are not present in CLR metadata; and
 - Ordinary `internal` declarations use CLR assembly visibility. `@PublishedApi internal` declarations may be
@@ -3359,14 +3315,14 @@ Current deliberate limits are:
   A `suspend` function type is not a delegate, so no arity limit applies to it. §8e-bis.
 - A `value class` is a real (reference) class on the CLR — never erased, never a struct. §5f.
 - A value a call supplies that the emitted CLR shape has no slot for is still evaluated (a static-field read runs a type initializer; a field read can throw) — only a literal/local/`this`-class load is dropped. §7a.
-- A value-type `x?.suspendFoo()` across a suspension is no longer boxed: the conditional's slot is typed from its live branch, and a slot the backend cannot type is a compile-time refusal rather than a `kotlin.Any` box. §7b.
+- A value-type `x?.suspendFoo()` across a suspension does not require boxing for its conditional slot: the conditional's slot is typed from its live branch, and a slot the backend cannot type is a compile-time refusal rather than a `kotlin.Any` box. §7b.
 - A `fun f(): Nothing` returns `object` on the CLR, and a call to one in a value position is emitted as `throw f()` — nothing is merged, so `val r: String = if (c) x else f()` carries no cast and no ill-typed join. §7c.
 - An auto-property's backing field is named `<Name>k__BackingField` (C# convention, `[CompilerGenerated]`), not `Name` — so reflection never sees a property and a field under one name. §5h.
 - `System.Byte` is UNSIGNED → maps to `UByte` (and `byte[]` → `UByteArray`, a native `System.Byte[]`); `kotlin.Byte` is signed = `System.SByte`. `toByteArray()` copies; `asByteArray()` shares storage. §9b.
 - `import System.Text.StringBuilder` and `kotlin.text.StringBuilder` are two distinct typed views of one CLR type; mixing them is a type error (cast to cross). §8b.
 - A projected .NET class's statics remain direct static declarations (`Application.Start(...)`); no synthetic
   `.Companion` type or value is created. §8c.
-- Two same-simple-named classes in different packages coexist (packages are namespaces now). §1.
+- Two same-simple-named classes in different packages coexist: packages map to namespaces. §1.
 - A reference type from a .NET assembly built WITHOUT `<Nullable>enable</Nullable>` arrives as a platform type `String!`, not `String`. §9.
 - A null platform-type `String!` used as non-null does **not** throw at the boundary — no assertion is inserted; the null flows to the first dereference, where the CLR throws `NullReferenceException` (faithful to Kotlin, = JVM with call/param assertions off). §9a.
 - DotKt libraries are re-consumed through ordinary reference KLIB declarations; the deliberate projection limits are listed in §10.

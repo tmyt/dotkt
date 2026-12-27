@@ -1,10 +1,8 @@
 # Consuming a DotKt assembly AS KOTLIN — metadata attributes
 
-Status: current implementation record. Source restoration is exercised by `tests/roundtrip/`.
-
 ## Goal
 
-A DotKt-compiled assembly is a normal .NET assembly, so it can be consumed from C# (reverse interop, R-1).
+A DotKt-compiled assembly is a normal .NET assembly, so it can be consumed from C#.
 But to consume it **as Kotlin** — another `.ktproj` using it with Kotlin syntax — the Kotlin-language facts that
 have **no native .NET representation** must travel with the assembly and be restored on the consumer's FIR. This is
 the foundation for shipping compiled Kotlin libraries (kotlinx-coroutines, serialization, …) for the CLR and
@@ -119,7 +117,7 @@ or inversion of a lowering pass is a source of facts. A direct comparison is
 allowed **after** selection to omit an identical value. A different entry
 does not acquire its target's semantics by following dispatch edges. If the
 two source views and the explicit associations answer the question, no
-other field is allowed, even if a consumer previously needed a cached answer.
+other field is needed.
 The following allowlist identifies the decision, the missing information
 and what would be lost without it. Omit empty groups.
 
@@ -382,9 +380,9 @@ an ordinary CLR static, of which a generic owner has one per closed instantiatio
 carrier singleton, so `Foo<int>.Companion` and `Foo<string>.Companion` read the same reference and share companion
 state. Leaving the owner costs the carrier CLR nested access to the owner's private declarations; the lexical-access
 lowering chooses an `[UnsafeAccessor]` or a legal declaring-type relay without widening any target declaration.
-A basic CLR enum still owns the nested carrier and round-trips as an enum, but has no outer source-name CLR field:
-ECMA-335 enum types cannot own the `.cctor` needed to initialize that reference-valued accessor. Degrading the enum to
-a class would lose enum-entry semantics, so the C# accessor is explicitly deferred for this owner kind.
+A basic CLR enum still owns the nested carrier and round-trips as an enum, but has no outer source-name CLR field.
+The reference-valued singleton field and its initialization belong to the carrier, not the enum TypeDef.
+Preserving the native enum shape takes precedence over exposing a C# accessor on the enum itself.
 The physical owner carries `KotlinCompanionInstance(System.Type)`, naming the exact carrier TypeDef in its module.
 The linked FIR class supplies its owner, name and visibility; only a missing or different
 source view needs key 6 in `KotlinDotKtAbi`. The singleton storage is a separate FieldDef operand. `ilemit` emits the authored CIR attributes 1:1.
@@ -592,11 +590,13 @@ Constructing an attribute as an ordinary Kotlin value passes only its real const
 `.apply { ... }` for subsequent field or property assignments.
 Purely synthesized physical constructors do not acquire a source-kind fact.
 
-Two boundaries of `bounds`, both measured. A METHOD's type-parameter bounds are not on it — this carrier is
-type-level and giving a member one is a channel that does not exist — so a `fun <T : Sink<Int?>> f()` still
-re-imports its bound as the physical `Sink<object>`. For a CLASS type parameter, dll2klib first projects the ordinary
-CLR constraint rows directly, so an unmoved `class Box<T : Sink<String>>` retains that bound without help from the
-carrier. `bounds` then replaces or adds only the pre-erasure form that the carrier actually records. The CLR-only half
+Type and method bounds have independent owners. Type key 5 carries type bounds; member key 3
+carries method bounds. A linked FIR declaration supplies its source bounds, including an empty
+list. Without that source fact, readers start with the selected CLR GenericParam's nominal
+constraints and apply any recorded source delta in the declaration's frame. A delta replaces the
+whole bound list for its parameter; an empty list can remove an implementation-only constraint.
+Thus an unchanged bound requires no duplicate record, and an erased bound like `Sink<Int?>` need
+not be reconstructed from a physical `Sink<object>`. The CLR-only half
 is not invented as Kotlin nominal bounds: dll2klib omits a type or member parameter's implicit
 `System.ValueType`/`System.Enum` rows (including the custom-modified `ValueType` row for `unmanaged`), which no Kotlin
 classifier can inhabit. bir2cir validates those rows together
@@ -613,17 +613,17 @@ read-only collection applications retain their canonical read-only CLR heads, in
 Member slots use the ordinary exact type and nullable-generic records when
 different Kotlin classifiers share a physical shape; there is no separate
 collection snapshot on members.
-The records merge by edge head and type-parameter index before
-the attribute is authored: when both transforms touch one edge, the earlier producer's less-erased TypeNode wins;
-unrelated moved edges and bounds are appended. Thus `class B : Box<List<String>>` re-imports with that Kotlin edge,
+The records merge by base role, direct interface occurrence and source parameter index before the
+attribute is authored. When both transforms touch one occurrence, the first retained TypeNode wins;
+corrections to other occurrences remain independent. Thus `class B : Box<List<String>>` re-imports with that Kotlin edge,
 not a reconstructed CLR classifier, without teaching dll2klib which transform produced the correction.
 
 ### Declaration-owned generic representation frames
 
 `nullableFrame` records the source/physical generic correspondence in `KotlinDotKtAbi` key 5
-or a method's `KotlinDotKtAbi` payload. It explicitly identifies the nullable,
-storage, nullable-storage, element and nullable-element companions by their
-source indices. The selected TypeDef or MethodDef gives the total slot count;
+or a method's `KotlinDotKtAbi` payload (C8). It explicitly identifies the nullable,
+storage, nullable-storage, element, nullable-element, non-null-element and non-null
+companions by their source indices. The selected TypeDef or MethodDef gives the total slot count;
 all slots other than these companions are source slots. Canonical order is
 the source slots followed by companions in the listed order. A noncanonical
 frame also records the physical-to-canonical permutation. This makes an enclosing type's complete physical prefix
@@ -666,8 +666,9 @@ or argument count. Apply each correction to its linked direct InterfaceImpl **be
 interfaces. The restored type still goes through the visibility walk: an inaccessible application can contribute
 public ancestors without itself becoming public. A nullable representation frame may add physical type arguments to either
 kind of edge; those arguments must not prevent restoration of the exact source TypeNode. Untouched interface edges
-keep their normal projection. The round-trip inherited collection and `Lazy` tests cover this source/physical arity
-difference; `roundtrip-nullable-vt-generic-supertype-edge` covers erased source arguments.
+keep their normal projection.
+
+### Restoring a carried slot's nullability
 
 At each carried slot, the erasure may be at the slot's **head** (`x: T?`) or **nested** (`Holder<T?>`, `List<Int?>`,
 `Array<T?>`, `(T) -> T?`, `Holder<T?>?`). The two need different amounts of help on the way back:
@@ -682,32 +683,26 @@ At each carried slot, the erasure may be at the slot's **head** (`x: T?`) or **n
 - **A VALUE head is the one case the byte cannot carry at all**, and there the carrier keeps its own outer `?`. An
   NRT byte array describes reference nodes only — `Int` contributes none — so `Int?` stripped to `Int` plus a
   `[Nullable(2)]` byte restores as a non-null `Int`. The reader therefore strips the outer nullability only when the
-  inner is one the byte walk emits a byte for: everything except the Kotlin primitives (`Boolean`/`Char`/the sized
-  integers and floats, signed and unsigned) and `Unit`. The slot that has this shape is the #86 D3 override bridge: a
-  physical `object` over a declared, concrete `Int?`.
+  inner is one the byte walk emits a byte for. For example, an override bridge may use a physical
+  `object` slot for a declared, concrete `Int?`; the carrier must retain that `?`.
 
-Dropping either channel is invisible to every runtime-shaped gate: the producer is unchanged and only a separately
-compiled Kotlin **consumer** fails, at compile time, with a type mismatch against the degraded slot.
+### Binding uses of a carried slot
 
-#### The carrier has two readers, and `bir2cir` is one of them
-
-`dll2klib` reads it to restore the **Kotlin surface** a consumer compiles against. That is not the whole job: the
+`dll2klib` reads the carrier to restore the **Kotlin surface** a consumer compiles against. The
 consumer then emits calls against the *restored* surface — `unwrapSlot(Slot<Int?>)` — while the producer's CLR slot is
-`Slot<object>`, and the two are unrelated invariant reified generics that no cast reconciles. So `bir2cir` reads the
-same carrier off the referenced assembly (`ReferenceMetadataIndex.TryNullableSlotsOfReachedDeclaration` and its
-selected-declaration siblings) and types every USE of that
-slot as `Subst(Erase(declared), typeArgs)` — the identical formula it applies to a same-module declaration. Without
-that second reader the consumer compiles and then corrupts memory: a `Slot<Nullable<int32>>` handed to a callee that
-reads it as `Slot<object>` faults in `CastHelpers.Unbox_Nullable`.
+`Slot<object>`. `bir2cir` reads the same carrier from the selected reference declaration
+(`ReferenceMetadataIndex.TryNullableSlotsOfReachedDeclaration` and related readers).
+For nullable-generic erasure it closes the use as `Subst(Erase(declared), typeArgs)`, the same rule
+as for a local declaration. `Slot<Nullable<int32>>` is not assignment-compatible with
+`Slot<object>`; restoring the Kotlin type does not make the CLR constructions interchangeable.
 
 The reader's discipline, in order:
 
 - **the carrier first.** It is the only statement that a given `object` came from an erasure at all.
-- **the physical declaration second, and only while it still carries a `Tv`.** The producer emitted its signature
-  through the same `Erase`, so a `Slot<T>.get_value(): !0` or a `List<E>.get(i): !0` is the real declaration and
-  substituting the call's type arguments into it is exact. A `Tv`-free physical slot is refused: the one thing it
-  could contribute is a bare `System.Object`, which without a carrier beside it is indistinguishable from a declared
-  `Any` — and deriving every `Any`-returning member's use as `object` is not this family, it is all of them.
+- **the physical declaration supplies direct slots.** With no erasure carrier, an open physical
+  slot such as `Slot<T>.get_value(): !0` can be instantiated from its selected declaration.
+  A closed physical signature can be used as such when the operation requires it, but a bare
+  `System.Object` is not evidence that any source type was erased.
 - **the declaration is the one the use selected, never a namesake.** A use carries its frontend selection: its own
   declaration id, the override edge of a fake override (the real declarations that view inherits), a native
   MethodDef key, or — for a runtime call a lowering synthesized — the shipped MethodDef that lowering named. The
@@ -726,13 +721,8 @@ The reader's discipline, in order:
   are refused. Erase the open slot in its declaring frame before applying the constructed owner arguments.
 - **a refusal is not a fallback.** Where the carrier is refused the slot yields nothing; the physical declaration is
   not substituted for it, because it is the same erasure spelled without the evidence that it was one.
-- **an `Array<X?>` slot is served like any other (#86 D2).** It used to be refused, because it was the one position
-  where the producer did not implement what its own slot said — `Array<T>.copyOf(newSize)` declared `Array<T?>`
-  (physically `object[]`) and reflectively allocated a `Nullable<V>[]`. `Array<X?>` is now canonically `object[]` for
-  every possibly-value `X`, so the carrier's erasure and the emitted signature agree and the slot is derivable.
-- **a call that states its result only in `sty` is out of the axis**, so a cross-module generic factory's erased
-  return is still a formal-only finding. Deriving it needs the parameter half of the func-slot erasure first: the
-  same call's function-type argument would otherwise be handed a delegate the consumer cannot build erased.
+- **array allocation agrees with the slot.** For possibly-value `X`, a Kotlin
+  `Array<X?>` uses the canonical `object[]` on both sides of the call boundary.
 
 ## `inline` bodies, semantic `reified`, and the nullable-witness ABI
 
@@ -781,7 +771,9 @@ for evaluation order.
 inspect the physical signatures and metadata. Receiver restoration is covered by
 `tests/roundtrip/consumer/fixtures/InlineDefaultReceiverRoundtripTests.kt` and
 `tests/roundtrip/consumer/fixtures/MemberExtensionIndexerRoundtripTests.kt`. Ordinary function slots
-are covered by `tests/roundtrip/consumer/FunctionVarianceTests.kt`.
+are covered by `tests/roundtrip/consumer/FunctionVarianceTests.kt`. Constructed nullable hierarchy edges
+and method bounds are covered by [InnerAccessorFrameTests.kt](../tests/roundtrip/consumer/InnerAccessorFrameTests.kt)
+and [CrossModuleMetadataTests.kt](../tests/roundtrip/consumer/CrossModuleMetadataTests.kt).
 
 The full behavioral contract and projection limits are in [dotkt-semantics.md](dotkt-semantics.md)
 §§6 and 10. [design-compiler-modes.md](design-compiler-modes.md) defines which artifacts retain

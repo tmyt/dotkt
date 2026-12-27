@@ -124,15 +124,14 @@ System.Array.Resize(byref(names), 4)
 val resized = checkNotNull(names)
 ```
 
-The intended behavior of a `ref`-returning method received plainly is a value copy; bind it with
-`var x by byref(m())` to keep a **live** reference whose writes flow back into the .NET storage.
+An ordinary read of a `ref` return should copy the value. Use `var x by byref(m())` to keep a
+**live** reference whose writes flow back into the .NET storage.
 
-There is a current implementation bug in plain value consumption of a **generic method's** ref
-return: the generated generic-call path does not load the referent. Such a call can return a corrupt
-value or crash. Use the live-reference delegate for an API whose referent type is represented exactly;
-for example, `CollectionsMarshal.GetValueRefOrNullRef` can be bound with `by byref(...)`. Nullable
-annotations on other ref-returning APIs can introduce a separate referent-storage mismatch, so this
-is not a blanket workaround for every generic ref return.
+**Avoid ordinary reads of a generic method's `ref` return** ([#2928](https://github.com/tmyt/dotkt/issues/2928)).
+The generated call can store a managed reference instead of reading its value, producing invalid IL
+even when the build succeeds. If the referent type is represented exactly, bind the live reference
+and read that variable to take a copy. Nullable annotations can introduce a separate storage mismatch,
+so this is not a general workaround for every generic `ref` return.
 
 You can also expose a real CLR `ref` parameter from a non-suspend Kotlin function. Read and write its live storage
 through `ClrRef<T>.value`:

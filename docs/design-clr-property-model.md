@@ -3,9 +3,11 @@
 An accessor-routed Kotlin property is a CLR Property row with typed getter and/or setter methods.
 C#, F#, and reflection consumers bind through that row. A separate backing field, where needed,
 is implementation storage rather than the public property. For a normal backed property, bir2cir
-chooses the compiler-generated `<Name>k__BackingField` name; a distinct name avoids collisions
-in reflection-driven libraries. The accessor names need not follow the C# `get_Name` and
-`set_Name` spelling. See [the property contract](dotkt-semantics.md#5h-an-auto-propertys-backing-field-is-a-compiler-generated-namek__backingfield-228).
+names this slot `<Name>k__BackingField` and marks it `CompilerGenerated`; a distinct name avoids
+collisions in reflection-driven libraries. This applies to custom accessors that use backing
+storage as well as to default accessors. The Property row identifies its getter and setter through
+MethodSemantics; their names need not follow the C# `get_Name` and `set_Name` spelling. See
+[the property contract](dotkt-semantics.md#5h-an-auto-propertys-backing-field-is-a-compiler-generated-namek__backingfield-228).
 
 ## Fields and initialization
 

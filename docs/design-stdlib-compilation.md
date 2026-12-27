@@ -1,7 +1,5 @@
 # Compiling the CLR standard library
 
-Status: current maintainer guide. Historical implementation roadmaps for the stdlib are preserved in Git history.
-
 ## Artifacts
 
 The same Kotlin sources under `libraries/stdlib/` produce three distinct artifacts:

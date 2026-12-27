@@ -1,6 +1,6 @@
 # Documentation
 
-The documentation tree contains current user guidance, normative contracts, and active design records. Completed plans, point-in-time reviews, and superseded audits live in Git history instead of the working tree.
+Start with the user guides for building applications, or the canonical references for compiler behavior.
 
 ## Start here
 
@@ -24,7 +24,7 @@ The documentation tree contains current user guidance, normative contracts, and 
 | [bir-cir-spec.md](bir-cir-spec.md) | Normative BIR/CIR serialization contract |
 | [bir-cir.schema.json](bir-cir.schema.json) | Machine-readable BIR/CIR schema |
 | [design-compiler-modes.md](design-compiler-modes.md) | Metadata, runtime, and application build modes |
-| [coroutine-abi.md](coroutine-abi.md) | Public `suspend` to `Task<T>` ABI |
+| [coroutine-abi.md](coroutine-abi.md) | Public `suspend` to `Task` or `Task<T>` ABI |
 | [bir2cir-phase-contracts.md](bir2cir-phase-contracts.md) | Admission and normalization of materialized executable graphs |
 | [application-manifest.md](application-manifest.md) | Windows application manifest configuration and incremental behavior |
 
@@ -56,7 +56,7 @@ These records explain implementation choices behind the current contracts:
 
 ## Maintenance policy
 
-- GitHub Issues is the only source of truth for bugs and remaining tasks.
-- Update canonical references when behavior or architecture changes.
-- Delete completed work plans, reviews, generated snapshots, and superseded designs; Git preserves their history.
-- Do not create a new archive directory.
+- Keep current behavior, supported limits and the reasons for design choices in the owning reference.
+- When a migration lands, integrate the decisions still needed to understand the implementation and remove the plan.
+- Delete completed investigations, audits and work logs. Git preserves their history; do not keep an archive here.
+- Track unimplemented plans and bugs in [GitHub Issues](https://github.com/tmyt/dotkt/issues), not in a parallel backlog in the documentation.

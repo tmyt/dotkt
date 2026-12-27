@@ -179,9 +179,8 @@ TypeRef from the same trusted definition metadata; it never recovers source iden
     the emitter; that is a question about which layer owns the shape, and it is separable from whether the member
     is resolved.
 
-    `tests/ir/check-emitter-residual.sh` holds the emitter to this list. It matches all three shapes a by-name
-    lookup takes — the name written, computed, or used as a predicate over an enumerated candidate set — because
-    a check that saw only the first reported green twice while the other two were live.
+    `tests/ir/check-emitter-residual.sh` checks the emitter for by-name lookups using literal names,
+    computed names and predicates over an enumerated candidate set.
 
 ## Build modes
 

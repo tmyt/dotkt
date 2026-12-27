@@ -1,60 +1,27 @@
-# DLL-to-KLIB dll2klib
+# DLL-to-KLIB projection
 
-## Status
-
-This document defines the production design of the DotKt CLR reference-assembly
-projection pipeline.
-
-`dll2klib` converts each MSBuild-resolved CLR reference assembly into one
-metadata-only Kotlin library. The generated KLIBs are ordinary Kotlin 2.5.0
-KLIBs and are supplied to the standard `kotc` KLIB loader.
-
-The design has four primary goals:
-
-1. make every public CLR declaration available to Kotlin name and overload
-   resolution, regardless of which declarations appear in source imports;
-2. preserve Kotlin vocabulary already recorded in DotKt-produced CLR
-   assemblies;
-3. keep CLR physical representation decisions in `bir2cir`; and
-4. make dll2klib parallel and incrementally cacheable per project.
+`dll2klib` projects the selected CLR compile assemblies to metadata-only
+KLIBs, one per projected DLL. Kotlin name and overload resolution sees their
+whole declaration surface, independently of source imports. The same
+`kotc` classpath also contains the separately built frontend stdlib KLIB.
 
 ## Pipeline
 
 ```text
-                    MSBuild-resolved compile references
-                                  |
-                                  v
-                    dll2klib batch coordinator
-                    bounded in-process conversion
-                       |       |       |
-                       v       v       v
-                    one metadata-only KLIB per reference assembly
-                                  |
-frontend stdlib KLIB ------------+----------------------+
-                                                         |
-                                                         v
-                                                   kotc frontend
-                                                         |
-                                                        BIR
-                                                         |
-                          resolved compile references --> bir2cir
-                                                         |
-                                                        CIR
-                                                         |
-                          resolved runtime references --> ilemit
-                                                         |
-                                                   CLR assembly
+MSBuild compile references -> dll2klib -> reference KLIBs --+
+Kotlin source and frontend stdlib KLIB --------------------+-> kotc -> BIR
 ```
 
-MSBuild is the authority for reference selection, conflict resolution, and the
-compile/runtime reference split. No DotKt tool reconstructs the dependency
-graph by probing adjacent files.
+MSBuild owns reference selection and conflict resolution. The compiler uses the
+selected compile images to make metadata decisions; runtime assets do not add
+metadata availability. See [architecture](architecture.md) for the downstream
+BIR, CIR and CIL pipeline.
 
 ### Ownership of meaning
 
 | Component | Owns | Must not own |
 | --- | --- | --- |
-| `dll2klib` | ECMA-335 metadata reading and projection of declarations into Kotlin vocabulary | call binding, CLR call shape, code generation |
+| `dll2klib` | Reading CLR declarations and linked Kotlin source metadata, and projecting their Kotlin-facing surface | call binding, CLR call shape, code generation |
 | `kotc` | Kotlin parsing, type checking, overload resolution, and Kotlin IR-to-BIR projection | CLR member resolution or physical ABI decisions |
 | `bir2cir` | binding BIR declarations to CLR metadata and choosing their concrete CLR representation | frontend declaration discovery |
 | `ilemit` | one-to-one CIR-to-CIL emission | overload resolution, Kotlin semantic reconstruction, or standard-library ABI inference |
@@ -65,13 +32,13 @@ no equivalent and a later layer cannot recover the fact unambiguously.
 
 ## Inputs and outputs
 
-The production input set is `@(ReferencePathWithRefAssemblies)`, resolved by
-MSBuild. If that item set is unavailable, the SDK uses `@(ReferencePath)`.
-The same compile references feed KLIB projection and CLR binding: a reference
-and its implementation can encode a type through different forwarding assemblies.
-Runtime assets remain separate.
+The SDK uses MSBuild's `@(ReferencePathWithRefAssemblies)` after
+`FindReferenceAssembliesForReferences`. KLIB projection and CLR binding must
+agree on the selected compile PE: the reference image and its implementation
+can encode a type through different forwarding assemblies. No tool
+reconstructs reference selection by probing neighboring files.
 
-For every input:
+For each projected input, the default output path is:
 
 ```text
 <reference-directory>/<AssemblyName>.dll
@@ -83,10 +50,12 @@ The output is project-local. A shared cache is deliberately not used because
 the projection depends on the complete resolved reference universe as well as
 the individual DLL.
 
-An input is expected to be a managed PE containing valid ECMA-335 metadata.
-Method bodies are neither read nor required. Reference assemblies must retain
-declaration signatures, generic constraints, custom attributes used by DotKt,
-and nullable metadata.
+An input is a managed PE with valid ECMA-335 metadata. Reference assemblies
+preserve signatures, constraints, nullability, and Kotlin metadata even when
+they omit implementations. Projection does not recover declarations from IL.
+When validating a C# extension-member graph, it checks that the attributed
+signature-only methods have the required throwing stub; the body is not how
+those declarations are identified.
 
 ## KLIB representation
 
@@ -103,20 +72,15 @@ default/linkdata/package_<fq-name>/0_<short-name>.knm
 - `default/linkdata/module` is a serialized
   `KlibMetadataProtoBuf.Header`.
 - Each `.knm` file is a serialized `ProtoBuf.PackageFragment`.
+  The root package uses `default/linkdata/root_package`.
 - KLIB extension fields 171 through 174 provide package and class discovery
   metadata.
 - No IR implementation payload is emitted.
 - No JSON resource is embedded or consumed by `kotc`.
 
-The C# protobuf definitions are wire-compatible subsets of the Kotlin 2.5.0
-schemas in:
-
-- `upstream/core/metadata/src/metadata.proto`
-- `upstream/compiler/util-klib/src/KlibMetadataProtoBuf.proto`
-
-KLIB extension fields are represented as ordinary C# protobuf fields with the
-same wire numbers. Kotlin's registered extension parser reads this protobuf
-layout; String values additionally honor the manifest-selected codec below.
+[`KlibMetadata.proto`](../toolchain/dll2klib/KlibMetadata.proto) is a
+wire-compatible subset of the pinned upstream schemas. The Kotlin extension
+fields use the same wire numbers as ordinary fields in the C# schema.
 
 The `dotkt_clr_projection=true` manifest property selects the DotKt declaration
 scope extension. Package fragments record their declaring assembly and map
@@ -145,11 +109,11 @@ table. Strings are never classified by their spelling. Standard upstream KLIBs
 without this codec remain ordinary inputs; stock readers alone cannot restore
 the selected internal codec.
 
-The module identity is derived from the CLR assembly identity and MVID. The manifest records that identity as the
-ordinary `unique_name`; the protobuf header records the corresponding Kotlin special name (`module_name=<...>`), as
-required by the standard Kotlin metadata loader.
-Projection of the same input and projection catalog is deterministic; the E2E
-test verifies byte-identical output.
+The manifest's `unique_name` is derived from the selected assembly's name
+and MVID. A synthesized module header uses the corresponding Kotlin special
+name (`module_name=<...>`); projection of a linked Kotlin declaration graph
+retains its FIR header. Projection is deterministic for the same input and
+projection catalog.
 
 ### Dependencies
 
@@ -165,19 +129,19 @@ standard KLIB loader resolves that classifier from the complete classpath.
 
 ### Declaration surface
 
-`dll2klib` projects the following public or protected CLR surface:
+`dll2klib` projects the public or protected CLR surface:
 
 - top-level and nested classes, interfaces, structs, enums, and delegates;
 - constructors, instance methods, and static methods;
 - properties, indexers, events, and fields;
 - generic type and method parameters and their constraints;
 - base classes and implemented interfaces;
-- explicit interface implementations represented by `MethodImpl`;
 - CLR operators and C# extension methods; and
 - enum entries and literal constants.
 
-Projection failure for a public top-level or nested type is fatal. A conversion
-must not publish a partially projected KLIB.
+Explicit `MethodImpl` relationships can supply implementations of visible
+interface slots without exposing the private body as a callable. Projection
+failure for a public top-level or nested type is fatal.
 
 ### Names and packages
 
@@ -204,7 +168,8 @@ C# nullable metadata is applied over the complete type tree:
 - `NullableAttribute` and `NullableContextAttribute` determine declared
   reference-type nullability;
 - `MaybeNull` and `NotNull` contribute return flow information; and
-- an exact DotKt Kotlin type carrier takes precedence when present.
+- for a linked Kotlin declaration, the FIR source type is authoritative; CLR
+  attributes still describe the native view where it differs.
 
 An oblivious CLR reference type is encoded as a standard flexible Kotlin type.
 For example, `System.String` becomes `String..String?`:
@@ -213,44 +178,46 @@ For example, `System.String` becomes `String..String?`:
 - `flexible_upper_bound` contains the nullable form of the same type; and
 - `flexible_type_capabilities_id` is `dotkt.clr.PlatformType`.
 
-The Kotlin 2.5.0 FIR KLIB loader reconstructs this as a flexible type, giving
+The CLR FIR KLIB loader reconstructs this as a flexible type, giving
 the frontend normal platform-type behavior and presenting it as `String!` to
 frontend clients such as completion.
 
 ### Kotlin vocabulary from DotKt assemblies
 
-DotKt-produced assemblies already contain Kotlin facts as ECMA-335 custom
-attributes. `dll2klib` reads those attributes with
-`System.Reflection.Metadata` and maps them to standard KLIB declarations,
-types, and flags.
+The projector recognizes an ordinary DotKt producer by
+`AssemblyMetadata("DotKt.Compiler", "metadata-v1")`. Its private embedded
+`DotKt.KotlinMetadata` resource stores the source declaration graph. The FIR
+KLIB header and fragments retain
+Kotlin names, visibility, modifiers, extensions and context parameters,
+source types (including collection and value-class identity), and other
+language facts. Direct links identify the selected TypeDef, MethodDef or
+FieldDef; for example, the linked MethodDef supplies a top-level declaration's
+physical file facade. Projection translates the selected rows into scoped
+KLIB bindings, rather than matching CLR names or reconstructing source types.
 
-The projection includes:
+ECMA-335 supplies physical signatures, constraints and native relationships
+such as event and accessor associations. ABI records such as `KotlinDotKtAbi`
+describe residual facts (for example, a generated entry's role or a slot
+whose physical representation differs from the linked source type). They
+are not another copy of the Kotlin API. A declaration explicitly linked
+as a native surface is projected from the selected CLR definition.
+See [the metadata contract](design-kotlin-metadata-attributes.md) and
+[`FirDeclarations.cs`](../toolchain/dll2klib/FirDeclarations.cs).
 
-- file facades and top-level declarations;
-- member and top-level extension declarations;
-- operator, infix, suspend, inline, and default-parameter flags;
-- object, sealed, fun-interface, and value-class flags;
-- value-class underlying-property name and type;
-- exact Kotlin type and nullable-generic carriers;
-- Kotlin collection identity;
-- context parameters; and
-- extension, context, and suspend function types.
-
-Arbitrary applications of arbitrary CLR `CustomAttribute`s are not reproduced
-as KLIB annotations. Annotation classes may themselves be projected, but
-general attribute-application round-tripping is outside this interop contract.
-Kotlin DSL scopes are source metadata, not ordinary CLR attributes: dll2klib
-restores the direct DSL annotations (including their original arguments) on
-importable classes and annotation classes. A non-public marker and its owners are
-included only with their original Kotlin visibility, so lookup for receiver checking
-does not make the marker accessible in source. The marker's retention remains in
-the header for subsequent compilations. Kotlin then applies its normal
-implicit receiver rules, including markers inherited from a superclass.
+DotKt's graph retains authored annotations with binary or runtime retention,
+even when there is no corresponding CLR row. See
+[Kotlin annotation import](dotkt-semantics.md#5-annotation-annotation-admits-kotlin-implementations-and-native-clr-attributes).
+For native CLR projection, annotation classes can be projected, but arbitrary
+CLR `CustomAttribute` applications are not imported as KLIB annotations.
+Kotlin DSL annotations and their original arguments remain in the source
+metadata. A non-public marker and its owners retain their Kotlin visibility:
+the frontend can use the marker to check implicit receivers without making it
+accessible in source. Kotlin also applies markers inherited from a superclass.
 
 ### Static members and companions
 
 CLR static members are emitted directly in the containing class with the
-standard Kotlin 2.5.0 `IS_STATIC_FUNCTION` or `IS_STATIC_PROPERTY` flag. They
+standard Kotlin `IS_STATIC_FUNCTION` or `IS_STATIC_PROPERTY` flag. They
 have no dispatch receiver.
 
 A conventional C# `[Extension]` MethodDef has two source meanings, but they are
@@ -279,26 +246,20 @@ frontend produces a fake-override accessor for a static property, the BIR
 emitter resolves it to the underlying declaration and uses the IR declaration
 shape—not the number of call arguments—to preserve static ownership.
 
-A Kotlin 2.4 source `companion { }` member is the same shape from the other
-direction: it is emitted as a static member of its own CLR type, so it needs no
-carrier and is read back by the ordinary static-member path above.
+A Kotlin `companion { }` member is emitted as a static member of its own
+CLR type; its linked declaration preserves its Kotlin surface. A companion
+extension (`companion fun C.foo()` or `companion val C.foo`) associates a
+classifier without a receiver value parameter. `bir2cir` emits the C# static
+extension-member graph, with callable methods on the top-level container and
+nested signature and receiver-marker declarations. A generic wrapper
+publishes the receiver block's type parameters and calls the receiverless
+Kotlin core. Field-backed properties use accessor methods over storage on the
+source file facade, preserving a single initializer order across extension
+containers. For Kotlin import, the FIR declaration and its selected row links
+own the source identity. The C# graph is not a second source of that identity.
 
-A Kotlin 2.4 companion extension — `companion fun C.foo()` or `companion val C.foo` — has no receiver
-parameter at all: the frontend drops it. `bir2cir` emits the released C# 14 static extension-member graph: source-named
-executable methods on a receiver-partitioned top-level container plus nested
-signature, property, and receiver-marker declarations. Calls target the executable methods.
-Field-backed `val`/`var` declarations become ordinary `get_`/`set_` implementation methods over private
-storage on the source file facade; keeping all storage there preserves its single type-initializer order across
-receiver-partitioned C# extension containers.
-same-module Kotlin code is rewritten through those methods too, so the Property row has one executable meaning.
-For a generic associated classifier, the C# wrapper exposes the receiver block's type parameters
-and forwards to a receiverless Kotlin core. The FIR declaration in the `DotKt.KotlinMetadata` resource links to the
-selected entry, and its field link identifies any published storage directly. The C# graph is not
-a second source of Kotlin declaration identity. A companion-extension ABI decision remains explicit
-when the receiver has no physical argument and cannot be read from the linked declaration.
-
-An ordinary C# 14 static extension member is imported into that same standard
-Kotlin shape from its released metadata graph. `dll2klib` starts from
+An ordinary C# static extension member is imported into that same Kotlin
+shape from its metadata graph. `dll2klib` starts from
 `ExtensionAttribute` plus the `ExtensionMarkerAttribute` string edges, validates
 the nested grouping/receiver-marker declarations, and pairs every signature-only
 declaration with exactly one source-named executable method on the top-level
@@ -395,10 +356,12 @@ indexes remain keyed in Kotlin vocabulary.
 
 ### Delegates
 
-The compiler-owned stdlib's wide `KAction`/`KFunc` families retain their internal
-function-family role: their `Invoke` signatures are exposed structurally as
-`FunctionN`. Kotlin declaration metadata preserves the authored function types
-when their physical value slots use erased carriers.
+The compiler-owned stdlib's wide `KAction`/`KFunc` families retain their
+internal function-family role: `Invoke` is exposed structurally as
+`FunctionN`. Projection resolves the actual delegate definition and its
+assembly identity from the reference universe, even though the stdlib DLLs
+produce no reference KLIB. FIR metadata preserves authored Kotlin function
+types whose physical slots use erased carriers.
 
 Every other CLR delegate, including `System.Action` and `System.Func`, is exposed
 as a nominal Kotlin `fun interface` whose
@@ -426,8 +389,7 @@ reference set. A conversion consults the defining assembly metadata only when a
 referenced delegate requires it. Cross-assembly delegate definitions therefore
 influence incremental staleness without becoming KLIB manifest dependencies.
 
-High-arity delegate ABI beyond the upstream Kotlin function-arity limit is not
-defined by this design. It is tracked separately in issue #220.
+See [function-value carriers and arity limits](dotkt-semantics.md#8e-bis-ordinary-kotlin-function-values-use-identity-preserving-delegate-carriers).
 
 ### Default arguments
 
@@ -439,7 +401,7 @@ After the frontend has selected a declaration, `bir2cir` reads the
 authoritative default for each omitted parameter of the selected MethodDef:
 
 1. the expression in the parameter's indexed `KotlinBody` payload, if present;
-2. otherwise, its ECMA-335 constant default.
+2. otherwise, its representable CLR metadata default.
 
 This preserves Kotlin's call semantics while keeping declaration selection in
 the frontend and CLR metadata binding in `bir2cir`. `ilemit` never invents or
@@ -485,40 +447,27 @@ library or function implementation.
 dll2klib --out <directory> [--jobs <N>] @<references.rsp>
 ```
 
-A two-path standalone invocation is rejected because one DLL cannot resolve either the `Invoke` shape of delegates
-or the trusted semantic identity of companion carriers defined in referenced assemblies.
+The two-path form does not perform standalone projection: a single DLL does
+not establish the reference universe needed to resolve forwarded types, name
+collisions, delegate signatures or companion associations. A marked stdlib
+input is ignored with a warning and a successful exit; see below.
 
-Batch mode:
+The [batch coordinator](../toolchain/dll2klib/Program.cs) builds shared
+catalogs from immutable snapshots of the selected metadata and linked
+declaration resources. It closes the input PEs during discovery and releases
+the snapshots before converting stale inputs. Referenced definitions needed
+by conversion are opened lazily and shared by path.
 
-1. reads and normalizes the response-file inputs;
-2. copies each input's metadata block once, closes its PE image, and computes the naming, delegate, inner, companion,
-   public-type, forwarder, and direct-dependency facts from those shared immutable snapshots;
-3. rejects output-name collisions;
-4. compares the current and last successful per-input MVID/direct-TypeRef graphs; a forwarded TypeRef retains edges to
-   both its routing facade and resolved definition, and definitions and users of any changed whole-universe arity key
-   become additional invalidation roots;
-5. selects only changed roots and their current or former reverse dependents;
-6. converts those assemblies and their independent namespace fragments concurrently in process, bounded by `--jobs`; and
-7. stages every KLIB and publishes the batch state only after every conversion succeeds.
+`--jobs N` sets one in-process worker budget for stale assemblies and their
+independent namespace fragments. An assembly can borrow up to three spare
+package workers without waiting. Output and failure ordering are deterministic.
+`--jobs 1` is serial;
+`--jobs 0` uses the stale-reference count. The default is the processor count.
 
-Discovery temporarily retains one copied metadata block and the precomputed TypeRef facts for every input, but no PE
-image or file handle. Those snapshots are disposed after the catalogs and dependency state have been materialized and
-before stale assemblies are converted in parallel. Conversion therefore does not retain the complete resolved PE
-universe in memory; public-type definitions needed by an actual stale conversion are reopened lazily and shared by
-path.
-
-`--jobs N` shares a worker budget across assemblies and their namespace fragments.
-Larger assemblies start first. A conversion owns one worker and may borrow up to three
-currently spare workers for its remaining packages, without waiting for a child token.
-Single-package assemblies therefore retain assembly-level concurrency; the total remains
-within the budget. Each package retains its own name table and signature decoder, and
-output and failure ordering remain deterministic.
-`--jobs 1` is serial; `--jobs 0` uses the number of stale inputs as its budget.
-The normal MSBuild default is the processor count.
-
-Each KLIB is first written beneath a unique batch staging directory. No final KLIB is replaced until every conversion
-succeeds. Publication writes an incomplete marker before moving staged files; if publication is interrupted, the next
-run treats the cache as cold and repairs every output before trusting the new graph state.
+All conversions stage their KLIBs before any final output is replaced.
+Publication records an incomplete marker before replacing files and commits
+the dependency state last. A rerun after interrupted publication treats the
+cache as cold.
 
 ## Standard-library handling
 
@@ -528,8 +477,13 @@ The CLR reference and runtime forms of the DotKt standard library are stamped:
 AssemblyMetadata("DotKt.LibraryKind", "stdlib")
 ```
 
-The authoritative frontend surface is the standard-library KLIB, so these CLR
-assemblies must not also be projected as reference KLIBs.
+The source-built frontend KLIB is authoritative for Kotlin declarations.
+The SDK excludes the known stdlib filenames from projection outputs but
+passes any selected stdlib DLLs as catalog inputs in the response file.
+Batch mode excludes marked stdlib assemblies from KLIB production without
+removing them from metadata resolution: their exact TypeDefs still matter,
+for example when decoding a referenced delegate. The private and runtime DLLs
+are not interchangeable; see [the stdlib artifacts](architecture.md#standard-library-artifacts).
 
 When projecting an annotation class, dll2klib restores its Kotlin `@Target`
 from the actual stdlib attribute constructor and enum literals. An explicit
@@ -537,55 +491,24 @@ empty target list remains empty; an absent attribute leaves Kotlin's defaults
 in effect. CLR `AttributeUsage` is not a substitute for Kotlin target metadata.
 An applied stdlib `@RequiresOptIn` likewise projects its message and declared
 `Level` enum entry, so consumers can use the imported annotation as an opt-in marker.
-
-- Direct CLI mode reports a warning and ignores a marked stdlib assembly.
-- Batch/response-file mode silently removes marked stdlib assemblies because
-  they are expected members of an MSBuild-resolved reference set.
-- The shipping MSBuild target also filters the known
-  `DotKt.Private.Stdlib` and `DotKt.Stdlib` filenames before invoking the tool.
+CLR projection also imports a `@RestrictsSuspension` application when its
+attribute resolves to the actual stdlib definition.
 
 ## MSBuild integration
 
-The shipping target sequence is:
+The [shared SDK targets](../packaging/DotKt.Toolchain/buildShared/DotKt.Toolchain.targets)
+write the complete selected catalog into the response file before MSBuild
+narrows the incremental projection target to stale outputs. The response
+file changes when the reference set changes, not on a no-op build. Tool and
+shared IR assembly changes are also inputs; a generator-path receipt detects
+switches to another tool even if its timestamp is older.
 
-```text
-ResolveReferences
-  -> DotKtResolveReferenceSets
-  -> DotKtWriteReferenceKlibRsp
-  -> DotKtGenerateReferenceKlibs
-  -> KotlinCompile
-```
-
-`DotKtResolveReferenceSets` captures the complete compile, runtime, and
-reference-KLIB input universes. `DotKtWriteReferenceKlibRsp` uses
-`WriteOnlyWhenDifferent` so adding or removing a reference changes a stable
-input file without causing timestamp churn on no-op builds.
-
-`DotKtGenerateReferenceKlibs` is an MSBuild incremental target:
-
-```xml
-<Target Name="DotKtGenerateReferenceKlibs"
-        DependsOnTargets="DotKtWriteReferenceKlibRsp"
-        Inputs="@(_DotKtKlibReference);$(DotKtDll2Klib);$(DotKtReferenceKlibResponseFile)"
-        Outputs="@(_DotKtKlibReference->'%(KlibPath)')">
-  <Exec Command="dotnet &quot;$(DotKtDll2Klib)&quot;
-                 --out &quot;$(DotKtReferenceKlibPath)&quot;
-                 --jobs &quot;$(DotKtDll2KlibJobs)&quot;
-                 @&quot;$(DotKtReferenceKlibResponseFile)&quot;" />
-</Target>
-```
-
-The batch coordinator repeats the per-output staleness check, allowing a
-partially incremental target invocation to regenerate only changed
-assemblies.
-
-`DotKtResolveFrontendClasspath` returns the frontend stdlib KLIB followed by the
-projected reference KLIBs in resolution order, with absolute paths and inner
-target metadata. `KotlinCompile` uses the same ordered paths for `kotc -classpath`,
-using an equivalent relative spelling when it avoids a delimiter in the project path.
-The classpath uses
-`System.IO.Path.PathSeparator`, so it is `:` on Unix-like systems and `;` on
-Windows.
+`DotKtResolveFrontendClasspath` returns the stdlib frontend KLIB followed
+by the projected references in resolution order, with absolute paths and
+inner-target metadata. The compiler uses the same ordered entries, joined
+with the platform's path separator (`:` on Unix, `;` on Windows). The SDK
+can spell a path relative to the project directory when that avoids a
+delimiter. See [the editor classpath contract](user/editor-integration.md).
 
 ## Incrementality
 
@@ -593,15 +516,18 @@ An output KLIB is stale when any of the following is true:
 
 - it does not exist;
 - its input DLL is newer;
-- the `dll2klib` executable is newer;
-- its input MVID or direct TypeRef dependencies changed;
-- a current or former transitive dependency is a changed root or is newer; or
+- the projection tool or its shared IR assembly is newer;
+- its input MVID or direct dependency set changed;
+- a current or former transitive dependency is a changed root, or a current
+  dependency is newer; or
 - a whole-universe arity collision changed for a name that the input defines or references.
 
-The project-local projection state records each resolved path's MVID, arity definitions and uses, and direct TypeRef
-edges. Both the current and last successful graphs participate in invalidation, so removing or retargeting an edge
-still rebuilds its former consumers. A forwarded TypeRef has an edge to its routing facade and its resolved definition.
-Unrelated changes do not invalidate the complete KLIB set.
+The project-local projection state records each resolved path's MVID, arity
+definitions and uses, and direct dependencies from TypeRefs, trusted source
+interface views and selected await providers. A forwarded TypeRef records
+both the routing facade and the resolved definition. Comparing the current and
+last successful graphs lets removal or retargeting invalidate former
+consumers, without rebuilding unrelated projections.
 
 KLIB manifests intentionally contain no dependency fingerprint. Incremental
 ownership remains with the project-local coordinator and MSBuild rather than
@@ -609,7 +535,7 @@ being duplicated into frontend metadata.
 
 ## Failure policy
 
-Dll2klib fails the build when:
+`dll2klib` fails the build when:
 
 - an input is not a valid managed metadata image;
 - a public top-level or nested declaration cannot be projected;
@@ -625,71 +551,30 @@ exists to eliminate.
 ## Compatibility and current limits
 
 The KLIB metadata wire format is a Kotlin compiler-internal format.
-`dll2klib` is therefore pinned to the Kotlin 2.5.0 ABI/metadata schema and the
-Kotlin 2.5.0 compiler version. Kotlin patch releases need not advance all
-three manifest versions together, so the generated manifest must match the
-frontend-produced KLIB exactly.
-A compiler upgrade must validate:
-
-- protobuf field and extension numbers;
-- the manifest version fields against a freshly generated frontend KLIB; and
-- newly generated KLIBs with the newly pinned frontend.
+`dll2klib` therefore follows the ABI and metadata schema of the pinned
+frontend. The manifest's ABI, metadata and compiler versions are separate
+fields. See the [frontend update procedure](kotlin-frontend-bump-playbook.md)
+for validating them, the protobuf wire format, and a fresh KLIB round trip.
 
 KLIBs generated by an earlier DotKt compiler are unsupported internal artifacts;
 an upgrade neither validates nor preserves their compatibility.
 
-Current deliberate limits are:
+Native signature projection has the following boundaries:
 
 - unmanaged pointers project as the compiler-only `kotlin.clr.ClrPointer<T>` vocabulary;
   function pointers use `kotlin.clr.ClrFunctionPointer<C, F>`, with convention `C` and
   callable signature `F`. They never become `Any?`, `IntPtr`, or a delegate. The
   `kotlin.clr.signature` types retain custom modifiers, non-vector array ranks and
-  explicit value positions (`Value<Unit>` is the Unit class, not void). kotc
-  carries these Kotlin types; bir2cir alone selects the native signature;
+  explicit value positions (`Value<Unit>` is the Unit class, not void).
+  `kotc` carries these Kotlin types; `bir2cir` alone selects the native signature;
 - generic/vararg/instance function pointers, bounded arrays within native callable
   signatures, and modifier orders the supported persisted encoder cannot retain
-  fail diagnostically rather than changing type identity;
-- Kotlin function arities 17..22 use the stdlib's canonical
-  `DotKt.Runtime.CompilerServices.KFunc`/`KAction`. The stdlib produces no projected KLIB, but remains in the
-  resolved delegate catalog so references are restored from the actual TypeDef/`Invoke` shape and assembly identity.
-  Kotlin function arities of 23 and above have no CLR delegate and are
-  refused before this stage (dotkt-semantics §8e-bis);
-- arbitrary CLR custom-attribute applications are not round-tripped; and
-- explicit Kotlin companion-object reconstruction is not part of CLR static
-  projection.
-
-These limits must be addressed by general representation rules, not
-library-specific exceptions.
+  fail diagnostically rather than changing type identity.
 
 ## Verification
 
-The permanent end-to-end regression is:
-
-```bash
-make dll2klib-e2e
-```
-
-This target also runs once through `make verify-integration`, including the CI
-integration shard and the canonical `make verify` gate. It does not need a
-separate invocation after a successful canonical gate.
-The E2E gate validates its freshly emitted BIR/CIR and property-accessor identity
-before reporting success; the earlier corpus-schema shard does not consume stale
-E2E output from a previous run.
-
-It verifies:
-
-1. generation of CLR reference assemblies;
-2. deterministic, byte-identical KLIB output;
-3. the standard packed KLIB layout;
-4. frontend resolution exclusively from reference KLIB metadata;
-5. types, nested types, constructors, properties, fields, events, indexers,
-   generics, nullability, delegates, extensions, operators, and by-reference
-   calls;
-6. binding through `bir2cir`;
-7. CIL emission through `ilemit`; and
-8. execution of the resulting CLR assembly.
-
-The interop consumer suite covers nominal delegate SAM construction, invocation,
-callable-reference conversion, events, and exact virtual-slot identity. The
-round-trip and packaged-SDK suites are also authoritative because they exercise
-the same MSBuild reference-set path used by production projects.
+Use `make dll2klib-e2e` for the focused reference DLL → KLIB → compiler →
+execution check. It exercises deterministic packed KLIB output, exact binding
+and the freshly emitted BIR/CIR. The roundtrip and packaged-SDK suites also
+exercise the MSBuild reference path. See the [workflow](agent-workflow.md)
+for the canonical gate.
