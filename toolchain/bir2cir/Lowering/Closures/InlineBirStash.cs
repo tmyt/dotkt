@@ -25,7 +25,7 @@ sealed class InlineBirIndex
     // materialized into an independently owned graph at the execution boundary.
     internal BirInlinePayload Declaration(string id) => id == null ? null : identities.GetValueOrDefault(id);
 
-    internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
+    internal static Dictionary<string, BirFunctionDeclaration> PayloadLifts(IReadOnlyList<BirFileDeclaration> roots)
     {
         var generated = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         // Generic-static placement can move a lift into a type in another file.
@@ -35,6 +35,12 @@ sealed class InlineBirIndex
                 if (method.PayloadLift.OrDefault() && (method.DeclarationId.OrDefault() is not string id
                     || !generated.TryAdd(id, method)))
                     throw new InvalidOperationException("missing or duplicate executable payload lift identity");
+        return generated;
+    }
+
+    internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
+    {
+        var generated = PayloadLifts(roots);
         foreach (var root in roots)
         {
             var fileClass = root.FileClass.OrDefault();

@@ -26,7 +26,7 @@ static partial class UnsafeAccessorLowering
     {
         var owner = (TypeNode.Fqn)edge.Owner;
         var declaration = SourceConstructedAncestor(host, owner with { Args = null }, context) ?? owner;
-        var field = SubstituteOwnerSlots(edge.MemberType, declaration.Args ?? []);
+        var field = SubstituteOwnerSlots(edge.MemberType, context.SourceOrder.DeclarationArguments(declaration) ?? []);
         var write = edge.Value != null;
         var result = write ? new TypeNode.Fqn("kotlin.Unit") : addressed ? new TypeNode.ByRef(field) : field;
         var self = OptionalField<IBirExpression>.Of(new BirThis());
@@ -69,9 +69,9 @@ static partial class UnsafeAccessorLowering
     // parameter constrained to a subclass of the lexical owner. Carry that
     // application into the call instead of borrowing the caller's 'this'.
     static TypeNode.Fqn InlineReceiver(IBirExpression operand, SourceHost host,
-        BirFunctionDeclaration method, SourceAccessContext context)
+        BirFunctionDeclaration method, SourceAccessContext context, BirCallBinding[] bindings)
     {
-        if (operand is BirThis or BirDefaultReceiver { Kind.Value: "dispatch" }) return SourceSelfType(host);
+        if (operand is BirThis or BirDefaultReceiver { Kind.Value: "dispatch" }) return InlineSelf(host, context);
         TypeNode.Fqn selected = null;
         void Bind(TypeNode.Fqn type)
         {
@@ -79,9 +79,14 @@ static partial class UnsafeAccessorLowering
             if (type.Name == host.Name) selected = type;
             else if (context.Hosts.TryGetValue(type.Name, out var derived)
                 && SourceConstructedAncestor(derived, SourceSelfType(host) with { Args = null }, context) is { } parent)
-                selected = (TypeNode.Fqn)SubstituteOwnerSlots(parent, type.Args ?? []);
+                selected = (TypeNode.Fqn)SubstituteOwnerSlots(parent, context.SourceOrder.DeclarationArguments(type) ?? []);
         }
-        var applied = SignatureValueTypes.Of(BirNodeType.Of((BirGraphNode)operand));
+        var applied = SignatureValueTypes.Of(operand switch {
+            BirDefaultParameter parameter => method.Params.Value[parameter.Idx.Value].Type.Value,
+            BirDefaultReceiver { Kind.Value: "extension" } => method.Params.Value[0].Type.Value,
+            BirBindingReference token => bindings?.SingleOrDefault(b => b.Id.Value == token.Id.Value)?.Type.OrDefault(),
+            _ => BirNodeType.Of((BirGraphNode)operand),
+        });
         if (applied is TypeNode.Fqn named) Bind(named);
         if (applied is TypeNode.Tv variable)
             FBoundStarProjectionErasure.VisitConstraintBounds(variable, TypeParameterFrame.Declarations(host.Type).ToArray(),
@@ -92,9 +97,11 @@ static partial class UnsafeAccessorLowering
     // Bind a super call while 'this' still belongs to the inline declaration.
     // The same private nonvirtual forwarder is used by its local and exported
     // inline bodies; normal lexical-access lowering handles relocated callers.
-    internal static void PrepareInlineSuper(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    internal static void PrepareInlineSuper(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        Action<BirGraphValue> bindLocalDefaultFields = null)
     {
         SourceAccessContext context = null;
+        Dictionary<string, BirFunctionDeclaration> lifts = null;
         foreach (var file in roots)
         foreach (var type in file.Types.OrEmpty())
         foreach (var method in type.Methods.OrEmpty())
@@ -111,36 +118,59 @@ static partial class UnsafeAccessorLowering
                 if (context == null)
                 {
                     CollectSourceHosts(roots, out var hosts);
-                    context = new(roots, hosts, refs, null);
+                    context = new(roots, hosts, refs, null, sourceFrames: true);
                 }
                 return context.Hosts[type.Name.Value];
             }
-            BirGraphValue Walk(BirGraphValue node, bool lexicalThis = true)
+            BirGraphValue Walk(BirGraphValue node, bool lexicalThis = true, BirCallBinding[] bindings = null)
             {
                 if (node is IBirExecutablePayload) return node;
                 lexicalThis &= node is not IBirTypeDeclaration;
+                // Publication follows these same selected lift edges. A
+                // nested body's own this is unrelated, but explicit operands
+                // still carry the constructed lexical receiver.
+                if ((fields || calls) && LexicalDeclarationIds.LocalLiftTarget(node) is { } id
+                    && (lifts ??= InlineBirIndex.PayloadLifts(roots)).Remove(id, out var lift))
+                    Walk(lift, lexicalThis: false);
                 if (fields) GenericRepresentationPolicy.VisitAddressedFields(node, refs, RecordAddress);
-                node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, lexicalThis)));
+                if (node is BirCallEvaluation plan) bindings = plan.Bindings.OrEmpty();
+                node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, lexicalThis, bindings)));
 
-                if (lexicalThis && fields && node is (BirFieldGet or BirSetField or BirFieldSetExpression)
+                if (fields && node is (BirFieldGet or BirSetField or BirFieldSetExpression)
                     && SourceFieldEdgeOf(node) is { Visibility: "protected", Owner: TypeNode.Fqn { Args.Length: > 0 } } field
-                    && InlineReceiver(field.Receiver, LexicalHost(), method, context) is { } fieldReceiver)
+                    && (lexicalThis || field.Receiver is not BirThis)
+                    && InlineReceiver(field.Receiver, LexicalHost(), method, context, bindings) is { } fieldReceiver)
                     return PublishInlineField(node, field, LexicalHost(), fieldReceiver, context,
                         method.DeclarationId.Value + "|inline-access:" + site++, addresses.Contains(node));
 
-                if (lexicalThis && calls && node is BirCallInstance
+                if (calls && node is BirCallInstance call
                     && SourceMethodEdgeOf(node) is { Visibility: "protected", Super: false, Owner: TypeNode.Fqn target } access
-                    && (target.Args is { Length: > 0 } || access.TypeArgs.OrEmpty().Length != 0)
-                    && InlineReceiver(access.Receiver, LexicalHost(), method, context) is { } methodReceiver)
+                    && (lexicalThis || access.Receiver is not BirThis)
+                    && (target.Args is { Length: > 0 } || access.TypeArgs.OrEmpty().Length != 0
+                        || SelectedSourceOwner(call, access.Identity)?.Args is { Length: > 0 })
+                    && InlineReceiver(access.Receiver, LexicalHost(), method, context, bindings) is { } methodReceiver)
+                {
+                    // An implicit provider denotes the original selection, not
+                    // the relay about to replace it. Keep inherited providers.
+                    foreach (var argument in access.Arguments)
+                    {
+                        var value = argument is BirBindingReference read
+                            ? bindings?.SingleOrDefault(b => b.Id.Value == read.Id.Value)?.Expr.OrDefault() : argument;
+                        if (value is not BirDefaultArgument omitted || omitted.OwnerType.HasValue) continue;
+                        if (access.Identity != null) omitted.DeclarationId = access.Identity;
+                        if (access.NativeKey != null) omitted.NativeMethodKey = access.NativeKey;
+                        omitted.OwnerType = target;
+                    }
                     return BuildSourceSuper(node, access with { Owner = target with { Args = null } }, LexicalHost(), methodReceiver,
                         context, method.DeclarationId.Value + "|inline-access:" + site++, expose: true);
+                }
 
                 var edge = SourceSuperEdgeOf(node);
                 var sourceReceiver = node is BirEventRaise e && e.Super.OrDefault() ? e.Recv.OrDefault() : edge?.Receiver;
                 if (sourceReceiver == null) return node;
                 var host = LexicalHost();
                 var receiver = sourceReceiver is BirThis or BirDefaultReceiver { Kind: { HasValue: true, Value: "dispatch" } }
-                    ? (lexicalThis ? SourceSelfType(host) : null)
+                    ? (lexicalThis ? InlineSelf(host, context) : null)
                     : sourceReceiver is BirGraphNode expression ? BirNodeType.Of(expression) as TypeNode.Fqn : null;
                 if (receiver == null || SourceEnclosingHost(host, receiver.Name, context.Hosts, source: true) is not { } lexicalHost)
                     return node;
@@ -152,7 +182,12 @@ static partial class UnsafeAccessorLowering
             foreach (var parameter in method.Params.OrEmpty())
             foreach (var attribute in parameter.Attrs.OrEmpty())
                 if (DefaultBirCarrier.IsDefault(attribute))
-                    DefaultBirCarrier.Rewrite(attribute, expression => (IBirExpression)Walk((BirGraphValue)expression));
+                    DefaultBirCarrier.Rewrite(attribute, expression => {
+                        // A field moved into a relay leaves the serialized
+                        // default before the normal default preparation pass.
+                        if (fields) bindLocalDefaultFields?.Invoke((BirGraphValue)expression);
+                        return (IBirExpression)Walk((BirGraphValue)expression);
+                    });
         }
     }
 
@@ -194,13 +229,18 @@ static partial class UnsafeAccessorLowering
         }
         return null;
     }
+    static TypeNode.Fqn InlineSelf(SourceHost host, SourceAccessContext context)
+    {
+        var self = SourceSelfType(host);
+        return context.SourceOrder == null ? self : self with { Args = context.SourceOrder.SemanticArguments(self) };
+    }
     static TypeNode.Fqn SourceConstructedAncestor(SourceHost start, TypeNode.Fqn target, SourceAccessContext context)
     {
         var reachedDefinition = false;
         TypeNode.Fqn selected = null;
         var queue = new Queue<TypeNode.Fqn>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        queue.Enqueue(SourceSelfType(start));
+        queue.Enqueue(InlineSelf(start, context));
         while (queue.TryDequeue(out var current))
         {
             if (!seen.Add(SourceTypeKey(current))) continue;
@@ -216,8 +256,20 @@ static partial class UnsafeAccessorLowering
                 selected = target with { Args = current.Args };
                 continue;
             }
-            if (current.DeclarationAssembly != null || !context.Hosts.TryGetValue(current.Name, out var host) || host.Type == null) continue;
-            var arguments = current.Args ?? Array.Empty<TypeNode>();
+            if (current.DeclarationAssembly != null)
+            {
+                // Referenced source shapes already use application-order TVs.
+                if (target.DeclarationAssembly != null && context.SourceOrder != null
+                    && context.References.TryReferenceSourceTypeShape(current, out _, out var parent, out var interfaces))
+                {
+                    if (parent != null) queue.Enqueue((TypeNode.Fqn)SubstituteOwnerSlots(parent, current.Args ?? []));
+                    foreach (var edge in interfaces)
+                        queue.Enqueue((TypeNode.Fqn)SubstituteOwnerSlots(edge, current.Args ?? []));
+                }
+                continue;
+            }
+            if (!context.Hosts.TryGetValue(current.Name, out var host) || host.Type == null) continue;
+            var arguments = context.SourceOrder?.DeclarationArguments(current) ?? current.Args ?? [];
             void Enqueue(TypeNode type) { if (type is TypeNode.Fqn ancestor) queue.Enqueue((TypeNode.Fqn)SubstituteOwnerSlots(ancestor, arguments)); }
             Enqueue(host.Type.Base.OrDefault());
             foreach (var edge in host.Type.Interfaces.OrEmpty()) Enqueue(edge);
@@ -235,6 +287,15 @@ static partial class UnsafeAccessorLowering
             ?? throw new InvalidOperationException($"Nested Kotlin super receiver '{receiverType.Name}' is not an enclosing physical owner of '{caller.Name}'");
         return BuildSourceSuper(node, edge, host, receiverType, context, null);
     }
+    static TypeNode.Fqn SelectedSourceOwner(BirCallInstance call, string identity)
+    {
+        if (identity == null) return null;
+        var owners = call.Overrides.OrEmpty().Where(row => row.DeclarationId.OrDefault() == identity)
+            .Select(row => row.Owner.OrDefault()).Distinct().ToArray();
+        if (owners.Length > 1)
+            throw new InvalidOperationException($"Multiple declaring applications for super target '{identity}'");
+        return owners is [TypeNode.Fqn owner] ? owner : null;
+    }
     static BirGraphValue BuildSourceSuper(BirGraphValue node, SourceMethodEdge edge, SourceHost host,
         TypeNode.Fqn receiverType, SourceAccessContext context, string publishedIdentity, bool expose = false)
     {
@@ -247,25 +308,18 @@ static partial class UnsafeAccessorLowering
         // another class or interface that happens to declare the same name.
         if (nativeTarget == null && nativeKey == null && publishedIdentity != null && node is BirCallInstance inherited && edge.Identity != null)
         {
-            var owners = inherited.Overrides.OrEmpty().Where(row => row.DeclarationId.OrDefault() == edge.Identity)
-                .Select(row => row.Owner.OrDefault()).Distinct().ToArray();
-            if (owners.Length > 1)
-                throw new InvalidOperationException($"Multiple declaring applications for super target '{edge.Identity}'");
-            if (owners is [TypeNode.Fqn selectedOwner]) targetOwner = selectedOwner;
+            if (SelectedSourceOwner(inherited, edge.Identity) is { } selectedOwner)
+                targetOwner = expose ? selectedOwner with { Args = null } : selectedOwner;
         }
         var suspends = publishedIdentity != null && (node is BirCallInstance c && c.SuspendCall.OrDefault()
             || node is BirNativeInstance n && n.SuspendCall.OrDefault() || node is BirGenericInstance g && g.SuspendCall.OrDefault());
         // An exact CLR operand already includes its declaring TypeSpec. Only a
         // source-selected declaration may need its application carried from the base edge.
         var resolvedOwner = nativeTarget != null ? targetOwner : SourceConstructedAncestor(host, targetOwner, context) ?? targetOwner;
-        var ownerArgs = resolvedOwner.Args ?? Array.Empty<TypeNode>();
+        var ownerArgs = context.SourceOrder?.DeclarationArguments(resolvedOwner) ?? resolvedOwner.Args ?? [];
         var declarationSignature = edge.MemberSignature
             ?? (edge.Signature.Length == edge.Arguments.Length ? edge.Signature : nativeTarget?.ParameterTypes.OrDefault())
             ?? throw new InvalidOperationException("Kotlin super call is missing its declaration signature");
-        var signature = declarationSignature.Select(type => SubstituteOwnerSlots(type
-            ?? throw new InvalidOperationException($"Kotlin super call '{edge.Method}' has an untyped parameter"), ownerArgs)).ToArray();
-        var declarationReturn = edge.MemberReturn ?? edge.DynamicReturn ?? edge.Return ?? edge.Stamp ?? new TypeNode.Fqn("kotlin.Unit");
-        var result = SubstituteOwnerSlots(declarationReturn, ownerArgs);
         var arity = edge.TypeArgs.OrEmpty().Length;
         BirFunctionDeclaration target = null;
         if (nativeTarget == null && nativeKey == null && targetOwner.DeclarationAssembly == null
@@ -278,6 +332,20 @@ static partial class UnsafeAccessorLowering
         }
         var referenced = nativeTarget != null || nativeKey != null || edge.PropertyKind != null && node is (BirPropertyGet or BirPropertySet)
             ? null : SourceReferencedMethod(target, edge.Identity, resolvedOwner, edge.Method, arity, false, context.References);
+        // Normal property calls can carry the signature of a substituted
+        // receiver view. Close the selected declaration exactly once, in
+        // the open host, never in the caller's constructed receiver frame.
+        if (expose && (target != null || referenced != null))
+        {
+            var semantic = target == null ? context.References.KotlinValueSignature(edge.Identity) : default;
+            declarationSignature = target?.Params.OrEmpty().Select(p => p.Type.Value).ToArray()
+                ?? semantic.Parameters ?? referenced.Parameters;
+            edge = edge with { MemberReturn = target?.Ret.OrDefault() ?? semantic.Return ?? referenced?.Return };
+        }
+        var signature = declarationSignature.Select(type => SubstituteOwnerSlots(type
+            ?? throw new InvalidOperationException($"Kotlin super call '{edge.Method}' has an untyped parameter"), ownerArgs)).ToArray();
+        var declarationReturn = edge.MemberReturn ?? edge.DynamicReturn ?? edge.Return ?? edge.Stamp ?? new TypeNode.Fqn("kotlin.Unit");
+        var result = SubstituteOwnerSlots(declarationReturn, ownerArgs);
         var parametersOfTarget = referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters);
         if (arity != 0 && parametersOfTarget == null && nativeKey != null)
         {
@@ -340,7 +408,10 @@ static partial class UnsafeAccessorLowering
             };
             if (targetCall is BirCallInstance local && target != null)
                 local.LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target);
-            if (publishedIdentity == null) DropSourceMemberFacts((BirGraphValue)targetCall);
+            // The exposed relay itself owns the access. Its target is the
+            // selected declaration, not the substituted view at the inline
+            // use site (which can even have a different owner arity).
+            if (publishedIdentity == null || expose) DropSourceMemberFacts((BirGraphValue)targetCall);
             if (localEntry != null) ((BirGraphValue)targetCall).MethodWitnessFacts = default;
             forwarder = new BirFunctionDeclaration {
                 Name = name, Generated = true, Static = false, Override = false, Virtual = false,

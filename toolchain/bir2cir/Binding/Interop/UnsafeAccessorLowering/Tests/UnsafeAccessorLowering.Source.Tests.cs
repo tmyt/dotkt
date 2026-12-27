@@ -500,7 +500,11 @@ static partial class UnsafeAccessorLowering
         // class, while the call uses the operand's (not this's) instantiation.
         using var older = BuildSourceTestReferences(BirTargetRuntime.FromFrameworkMoniker(".NETCoreApp,Version=v8.0"));
         var typeSlot = new TypeNode.Tv("type", 0);
-        var openBase = new TypeNode.Fqn("ExternalBase") { Args = [typeSlot], Assembly = "External" };
+        var openBase = new TypeNode.Fqn("StorageBase") { Args = [typeSlot] };
+        var storageBase = new BirClassDefinition {
+            Name = openBase.Name, TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Fields = new[] { new BirFieldDeclaration { Name = "field", Type = typeSlot, Vis = "protected" } },
+        };
         var actual = new TypeNode.Fqn("Child") { Args = [integer] };
         var other = receiver with { Sty = actual };
         var field = new BirFieldGet {
@@ -508,17 +512,27 @@ static partial class UnsafeAccessorLowering
             MemberType = typeSlot, Ret = integer, Sty = integer, Recv = other,
         };
         var access = inline with {
-            Vis = "protected", Body = new IBirStatement[] { SourceTestStatement(field) },
+            Vis = "protected", Body = new IBirStatement[] {
+                SourceTestStatement(new BirByRefOf { Inner = field }),
+            },
         };
         var generic = child with {
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = openBase, Methods = new[] { access },
         };
-        PrepareInlineSuper([root with { Types = new IBirTypeDeclaration[] { generic } }], older);
-        var read = (BirCallInstance)SourceTestExpression(access, 0);
+        PrepareInlineSuper([root with { Types = new IBirTypeDeclaration[] { storageBase, generic } }], older);
+        var loan = (BirByRefLoad)((BirByRefOf)SourceTestExpression(access, 0)).Inner.Value;
+        var read = (BirCallInstance)loan.Ptr.Value;
         var emitted = generic.Methods.Value.Single(m => !ReferenceEquals(m, access));
         RequireSourceAccess(ReferenceEquals(read.Recv.Value, other) && read.OwnerType.Value == actual
-            && read.Ret.Value == integer && emitted.Ret.Value == typeSlot && emitted.Vis.Value == "public"
+            && read.Ret.Value == new TypeNode.ByRef(integer) && emitted.Ret.Value == new TypeNode.ByRef(typeSlot)
+            && emitted.Vis.Value == "public"
             && read.DeclarationId.Value == emitted.DeclarationId.Value, "lost the selected protected field application");
+        read.Recv = new BirThis();
+        DeclarationSelectionCustody.Publish(loan, "inline field address");
+        var roundtripped = (BirByRefLoad)ExecutableBirCodec.ReadExpression(codec, ExecutableBirCodec.EncodeExpression(codec, loan));
+        RequireSourceAccess(roundtripped.ReplayableFieldAddress.OrDefault()
+            && ((BirCallInstance)roundtripped.Ptr.Value).DeclarationId.Value == emitted.DeclarationId.Value,
+            "published field address lost its selected target or replay semantics");
 
         var open = new TypeNode.Fqn("Face");
         var exact = open with { Args = [integer] };

@@ -116,6 +116,9 @@ sealed partial class GenericRepresentationPolicy
                 }
         }
         if (node is BirByRefOf address) StoragePath(address.Inner.OrDefault());
+        // A planned argument is read through a binding token at the call;
+        // its location belongs to the plan, not to the token.
+        if (node is BirCallBinding { Kind.Value: "address" } binding) StoragePath(binding.Expr.OrDefault());
         var (owner, receiver) = node switch {
             BirSetField value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
             BirFieldSetExpression value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
