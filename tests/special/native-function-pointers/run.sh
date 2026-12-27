@@ -20,7 +20,7 @@ printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$STDLIB_REF_DLL" "$STDLIB_RT_
 dotnet run --project "$ROOT/tests/special/native-function-pointers/resolution/Resolution.csproj" -c Release -- \
     "$reference" "$OUT/resolution.rsp"
 printf '%s\n' "$reference" "$DOTNET_REFPACK_DIR/System.Runtime.dll" "$DOTNET_REFPACK_DIR/System.Collections.dll" "$STDLIB_RT_DLL" > "$OUT/references.rsp"
-dotnet "$ROOT/build/dll2klib-bin/dll2klib.dll" --out "$OUT/klib" @"$OUT/references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" @"$OUT/references.rsp"
 separator=:
 [[ "${OS:-}" != Windows_NT ]] || separator=';'
 "$KOTC" "$ROOT/tests/special/native-function-pointers/consumer.kt" -no-stdlib \
