@@ -180,10 +180,12 @@ public abstract class ContinuationImpl(
      */
     public override fun releaseIntercepted() {
         val intercepted = intercepted
+        // Retire the cached wrapper before calling user cleanup: a reentrant
+        // termination or a throw into the initial frame must not release it again.
+        this.intercepted = this
         if (intercepted != null && intercepted !== this) {
             context[ContinuationInterceptor]!!.releaseInterceptedContinuation(intercepted)
         }
-        this.intercepted = this // mark released — any further intercepted() returns identity (JVM CompletedContinuation intent)
     }
 }
 

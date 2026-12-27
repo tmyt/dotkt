@@ -1,4 +1,5 @@
 import NUnit.Framework.TestAttribute
+import CallbackAwaitable.Callback
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
 import kotlin.coroutines.intrinsics.startCoroutineUninterceptedOrReturn
@@ -81,5 +82,28 @@ class CoroutineInitialEntryReleaseTests {
         pending!!.resume(value)
         check(completion.calls == 1 && completion.value === value)
         check(interceptor.releases == 1 && completion.releasesAtCompletion == 1)
+    }
+
+    @TestAttribute
+    fun reentrantInitialCompletionReleasesOnlyOnce() {
+        val value = Any()
+        val block: suspend () -> Any? = {
+            Callback { resume -> resume() }.await()
+            value
+        }
+        for (failure in listOf(null, IllegalStateException("interceptor release"))) {
+            val interceptor = ContextInterceptionAwaitCountingInterceptor(failure)
+            val completion = InitialEntryCompletion(interceptor)
+            val result = runCatching { block.startCoroutineUninterceptedOrReturn(completion) }
+            check(interceptor.interceptions == 1)
+            check(interceptor.releases == 1) { "Release callbacks: ${interceptor.releases}" }
+            if (failure == null) {
+                check(result.getOrThrow() === COROUTINE_SUSPENDED)
+                check(completion.calls == 1 && completion.value === value && completion.releasesAtCompletion == 1)
+            } else {
+                check(result.exceptionOrNull() === failure)
+                check(completion.calls == 0)
+            }
+        }
     }
 }

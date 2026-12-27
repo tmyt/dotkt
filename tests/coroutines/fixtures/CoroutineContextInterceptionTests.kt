@@ -59,7 +59,7 @@ fun <E : CoroutineContext.Element> contextInterceptionTransitiveGet(
 ): E? = delegate[key]
 
 // ---- il-awaitintercept: an interceptor that COUNTS resumes routed through it (#7 Part B, harness inlined) -----
-class ContextInterceptionAwaitCountingInterceptor : ContinuationInterceptor {
+class ContextInterceptionAwaitCountingInterceptor(private val releaseFailure: Throwable? = null) : ContinuationInterceptor {
     var resumes: Int = 0
     var interceptions: Int = 0
     var releases: Int = 0
@@ -81,8 +81,9 @@ class ContextInterceptionAwaitCountingInterceptor : ContinuationInterceptor {
     }
 
     override fun releaseInterceptedContinuation(continuation: Continuation<*>) {
-        check(active.remove(continuation))
         releases += 1
+        check(active.remove(continuation))
+        releaseFailure?.let { throw it }
     }
 
     private inner class Wrapped<T>(val delegate: Continuation<T>) : Continuation<T> {
