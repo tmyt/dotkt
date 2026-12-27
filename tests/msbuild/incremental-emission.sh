@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The same stateful DLL-ownership regression runs through the dev import and the shipping SDK.
-set -euo pipefail
+# The dev import owns the stateful matrix. The packaged SDK runs only the entry-point smoke.
+set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:?scratch directory required}"
 sdk="${2:-Microsoft.NET.Sdk}"
@@ -35,6 +35,7 @@ EOF
   </Target>
   <Target Name="AssertExistingCompilationHook">
     <GetAssemblyIdentity AssemblyFiles="@(IntermediateAssembly)" />
+    <Message Importance="high" Text="Incremental probe compilation hook observed $(TargetName)$(TargetExt)" />
     <Error Condition="Exists('$(MSBuildProjectDirectory)/fail-hook')" Text="Intentional existing hook failure" />
   </Target>
 </Project>
@@ -63,8 +64,8 @@ if (new incremental.Api().value() != 42) throw new System.Exception("Kotlin body
 System.Console.WriteLine("PASS incremental C# consumer");
 EOF
 
-if [[ -n "$nuget_config" ]]; then
-	cp "$nuget_config" "$work/nuget.config"
+if [[ "$sdk" != Microsoft.NET.Sdk || -n "$nuget_config" ]]; then
+	cp "${nuget_config:?packaged SDK smoke requires an isolated NuGet config}" "$work/nuget.config"
 fi
 producer="$work/producer/Probe.ktproj"
 kotlin_consumer="$work/kotlin-consumer/Consumer.ktproj"
@@ -118,50 +119,65 @@ EOF
 	[[ "$(cat "$DOTKT_TEST_JAVA_LOG")" == "$home_probe" ]]
 )
 build_with_java_probe inherited "$producer" initial first
-build "$kotlin_consumer" initial-kotlin first
-build "$csharp_consumer" initial-csharp first
-assert_runtime
+assert_backend initial
+grep -Fq 'Incremental probe compilation hook observed Probe.dll' "$work/initial.log"
 bir_state="$(file_state "$obj/bir/.stamp")"
 [[ -f "$backend_stamp" && ! -e "$obj/cir" && ! -e "$obj/dotkt-cir-outputs.txt" ]]
+[[ -s "$obj/Probe.pdb" && -s "$obj/ref/Probe.dll" ]]
 if grep -Eq 'dotnet .*[/\\](bir2cir|ilemit)\.dll' "$work/initial.log"; then
 	echo "Default backend launched a standalone compiler"; exit 1
 fi
+# Populate both consumers before the revision changes so the next builds exercise
+# their incremental reference and projection paths, not just a fresh import.
+build_with_java_probe configured "$kotlin_consumer" initial-kotlin first
+build "$csharp_consumer" initial-csharp first
+assert_runtime
+if [[ "$sdk" != Microsoft.NET.Sdk ]]; then
+	echo "PASS incremental-emission:packaged SDK wiring, hosted output, Java and separate consumers"
+	exit 0
+fi
 
-# An assembly-metadata change must refresh emission. A C#-only option no longer has a compiler to invalidate;
-# neither change may recompile Kotlin or replace Kotlin declarations/bodies with a different language's output.
-for mutation in revision nullable; do
-	if [[ "$mutation" == nullable ]]; then
-		sed -i 's/<Nullable>disable<\//<Nullable>enable<\//' "$producer"
-	fi
-	build "$producer" "$mutation" second
-	assert_bir_unchanged
-	if [[ "$mutation" == revision ]]; then
-		assert_backend "$mutation"
-	elif assert_backend "$mutation"; then
-		echo "C#-only option unnecessarily re-emitted Kotlin"; exit 1
-	fi
-	if grep -q 'DotKt: compiling' "$work/$mutation.log"; then
-		echo "C#-only change reran Kotlin compilation"; exit 1
-	fi
-	assert_output "$producer_dll" "PASS incremental Kotlin entry point: 42"
-	# Resolve a top-level Kotlin declaration through the emitted metadata, not a C# facade spelling.
-	build "$kotlin_consumer" "$mutation-kotlin" second
-	build "$csharp_consumer" "$mutation-csharp" second
-	assert_runtime
-	dll_state="$(file_state "$obj/Probe.dll")"
-	bin_state="$(file_state "$producer_dll")"
-	cs_state="$(file_state "$csharp_dll")"
-	build "$csharp_consumer" "$mutation-noop" second
+# A revision change must refresh emission, not the frontend. Compile both consumers against the refreshed
+# producer: Kotlin resolves the top-level declaration from metadata; C# binds the CLR signature.
+build "$producer" revision second
+assert_bir_unchanged
+assert_backend revision
+if grep -q 'DotKt: compiling' "$work/revision.log"; then
+	echo "Revision-only change reran Kotlin compilation"; exit 1
+fi
+build "$kotlin_consumer" revision-kotlin second
+build "$csharp_consumer" revision-csharp second
+assert_runtime
+echo "PASS incremental-emission:revision (metadata and runtime)"
+
+# Toggling a C#-only option must leave the same producer images for those consumers. One C# graph
+# revisit proves both the producer and native consumer skip compilation with no further input changes.
+dll_state="$(file_state "$obj/Probe.dll")"
+bin_state="$(file_state "$producer_dll")"
+ref_state="$(file_state "$obj/ref/Probe.dll")"
+cs_state="$(file_state "$csharp_dll")"
+assert_producer_images() {
 	[[ "$(file_state "$obj/Probe.dll")" == "$dll_state" ]]
 	[[ "$(file_state "$producer_dll")" == "$bin_state" ]]
-	[[ "$(file_state "$csharp_dll")" == "$cs_state" ]]
-	if grep -Eq 'DotKt: (projecting|compiling|lowering|emitting)|/csc\.dll' "$work/$mutation-noop.log"; then
-		echo "No-op build invoked a compiler stage"; exit 1
+	[[ "$(file_state "$obj/ref/Probe.dll")" == "$ref_state" ]]
+}
+assert_no_compiler() {
+	if grep -Eq 'DotKt: (projecting|compiling|lowering|emitting)|/csc\.dll' "$work/$1.log"; then
+		echo "$1 invoked a compiler stage"; exit 1
 	fi
-	grep -q 'Skipping target "DotKtIlEmit"' "$work/$mutation-noop.log"
-	assert_runtime
-	echo "PASS incremental-emission:$mutation (metadata, runtime, C# no-op)"
-done
+}
+sed -i 's/<Nullable>disable<\//<Nullable>enable<\//' "$producer"
+build "$producer" nullable second
+assert_bir_unchanged
+assert_producer_images
+assert_no_compiler nullable
+build "$csharp_consumer" nullable-noop second
+assert_producer_images
+[[ "$(file_state "$csharp_dll")" == "$cs_state" ]]
+assert_no_compiler nullable-noop
+grep -q 'Skipping target "DotKtIlEmit"' "$work/nullable-noop.log"
+assert_runtime
+echo "PASS incremental-emission:nullable (unchanged producer images, C# no-op and runtime)"
 
 # A failed existing compilation hook must leave emission incomplete, and an unchanged retry must recover.
 touch "$work/producer/fail-hook"
@@ -200,32 +216,31 @@ build "$producer" runtime-remove third
 assert_backend runtime-remove
 assert_bir_unchanged
 
-# Export mode switches use the same BIR, retry a deleted export, and preserve unowned files.
+# target-universe owns codec switches and disabling export with otherwise unchanged inputs.
+# Keep the externally located export, loss/recovery and source/clean lifecycle here.
 export_dir="$work/shared exports"
 mkdir -p "$export_dir"
-touch "$export_dir/unowned.cir.json"
-for format in json msgpack '' json; do
-	log=export-none
-	[[ -z "$format" ]] || log="export-$format"
-	build "$producer" "$log" third "-p:DotKtCirFormat=$format" "-p:DotKtIntermediateCirPath=$export_dir"
-	assert_backend "$log"
-	assert_bir_unchanged
-	[[ -f "$export_dir/unowned.cir.json" ]]
-	for candidate in json msgpack; do
-		if [[ "$candidate" == "$format" ]]; then [[ -s "$export_dir/Probe.cir.$candidate" ]]
-		else [[ ! -e "$export_dir/Probe.cir.$candidate" ]]; fi
-	done
-done
+printf '%s\n' 'Unrelated CIR' > "$export_dir/unowned.cir.json"
+export_options=(-p:DotKtCirFormat=json "-p:DotKtIntermediateCirPath=$export_dir")
+assert_unowned_export() { grep -Fxq 'Unrelated CIR' "$export_dir/unowned.cir.json"; }
+build "$producer" export-json third "${export_options[@]}"
+assert_backend export-json
+assert_bir_unchanged
+[[ -s "$export_dir/Probe.cir.json" ]]
+assert_unowned_export
 rm "$export_dir/Probe.cir.json"
-build "$producer" deleted-export third -p:DotKtCirFormat=json "-p:DotKtIntermediateCirPath=$export_dir"
+build "$producer" deleted-export third "${export_options[@]}"
 assert_backend deleted-export
 assert_bir_unchanged
 [[ -s "$export_dir/Probe.cir.json" ]]
+assert_unowned_export
 
 # Repair partial and total BIR loss from the exact frontend receipt, including a semicolon in the path.
 extra="$work/producer/Extra;Case.kt"
 printf '%s\n' 'package incremental' 'fun repairMarker(): String = "extra BIR survived"' > "$extra"
 build "$producer" add-source third
+[[ ! -e "$export_dir/Probe.cir.json" && ! -e "$obj/dotkt-cir-outputs.txt" ]]
+assert_unowned_export
 for loss in partial total; do
 	rm "$obj/bir/Extra;Case.bir.msgpack"
 	if [[ "$loss" == total ]]; then rm "$obj/bir/Probe.bir.msgpack"; fi
@@ -244,15 +259,17 @@ grep -Fx "$obj/bir/Extra;Case.bir.msgpack" "$obj/dotkt-bir-outputs.txt" >/dev/nu
 # Remove the final Kotlin source too: the empty build must replace the old assembly.
 rm "$extra"
 mv "$work/producer/Probe.kt" "$work/Probe.kt.saved"
-build "$producer" no-kotlin-source third -p:DotKtCirFormat=json "-p:DotKtIntermediateCirPath=$export_dir"
+build "$producer" no-kotlin-source third "${export_options[@]}"
 assert_backend no-kotlin-source
 [[ ! -e "$obj/bir/Probe.bir.msgpack" && ! -e "$export_dir/Probe.cir.json" ]]
-[[ -f "$obj/Probe.dll" && -f "$export_dir/unowned.cir.json" ]]
-[[ "$(LC_ALL=C strings -a -el "$obj/Probe.dll" | grep -F 'PASS incremental Kotlin entry point')" == '' ]]
+[[ -f "$obj/Probe.dll" ]]
+assert_unowned_export
+empty_image_strings="$(LC_ALL=C strings -a -el "$obj/Probe.dll")"
+[[ "$empty_image_strings" != *'PASS incremental Kotlin entry point'* ]]
 mv "$work/Probe.kt.saved" "$work/producer/Probe.kt"
 dotnet clean "$producer" -v:q --nologo > "$work/clean.log" 2>&1
 [[ ! -e "$obj/Probe.dll" && ! -e "$obj/bir" && ! -e "$backend_stamp" && ! -e "$obj/dotkt-cir-outputs.txt" ]]
-[[ -f "$export_dir/unowned.cir.json" ]]
+assert_unowned_export
 build_with_java_probe configured "$producer" after-clean third
 assert_output "$producer_dll" "PASS incremental Kotlin entry point: 42"
-echo "PASS incremental-emission:missing-artifacts, runtime-only refs, export switches, source removal and clean"
+echo "PASS incremental-emission:missing-artifacts, runtime-only refs, export repair, source removal and clean"

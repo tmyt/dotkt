@@ -64,6 +64,21 @@ and runtime test, not an interactive debugger test. The reference-assembly scena
 opt-in declaration-only DLL, signature and Kotlin metadata preservation, and separate C# and Kotlin
 project-reference consumers.
 
+The incremental-emission and carrier-compression scenarios share fixtures with the development
+import. Their assertions are split by the boundary they exercise:
+
+| Previously replayed in both entries | Where verified now |
+| --- | --- |
+| Java launcher selection, hosted DLL/reference/PDB output, executable and separate Kotlin/C# consumers | Both entries. The packaged smoke runs each project once, probing inherited `JAVA_HOME` on the producer and explicit `DotKtJavaHome` on the Kotlin consumer. |
+| Revision-only emission and consumer compatibility; an unrelated C# option; true downstream no-op | Development incremental matrix. It builds both consumers before and after revision emission, compares the unchanged implementation/reference images after the C# option, then makes one no-op C# graph build and runs the existing outputs. |
+| Failed hook/retry, lost DLL/PDB/reference, runtime-only inputs, partial and total BIR loss, relocated BIR inventory, last-source removal and clean | Development incremental matrix, with real builds across each state transition. |
+| JSON/MessagePack switches, disabling CIR export without a Kotlin recompile, and ownership of unrelated files | Target-universe, also checking BIR versus CIR invalidation and byte-identical DLLs. The development incremental matrix keeps external-directory export, deleted-export repair, and external output ownership on disable, source removal and clean. |
+| Actual Debug/Release metadata and body codecs on implementation/reference DLLs, configuration switch, shifted TypeDef replay, and consumption from both DLL kinds | Development carrier matrix. The packaged smoke checks actual compressed Release carriers and runs the Debug consumer built against that packaged-SDK implementation. The independent packaged reference-assembly scenario still checks project-reference selection. |
+
+Both fixtures retain a separate normal-verbosity log per build. The
+`DotKt: lowering BIR and emitting CIL` lines distinguish actual hosted backend runs from
+MSBuild invocations. The standalone shifted-TypeDef replay is separate.
+
 The state the scenarios create stays inside the repository, all of it gitignored: the scratch workspace
 `build/verify-packaged-sdk` and the local feed `build/nuget-feed`, both wiped at the start of every run, plus
 the cached refcheck tool in `build/verify-packaged-sdk-tool`, which is kept between runs on purpose. Within
