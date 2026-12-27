@@ -94,7 +94,7 @@ sealed partial class GenericRepresentationPolicy
     {
         bool ValueOwner(TypeNode owner) => SignatureValueTypes.Of(owner) is TypeNode.Fqn named
             && references?.IsValueType(named) == true;
-        void StoragePath(IBirExpression location)
+        void StoragePath(IBirExpression location, TypeNode throughOwner = null)
         {
             // A struct field receiver is itself a location; a reference
             // receiver is only read. Never address a property's result or an
@@ -105,12 +105,16 @@ sealed partial class GenericRepresentationPolicy
                     case BirByRefOf address: location = address.Inner.OrDefault(); continue;
                     case BirByRefLoad { Ptr.Value: BirByRefOf address }: location = address.Inner.OrDefault(); continue;
                     case BirFieldGet field when field.Member.OrDefault() != "accessor":
+                        // A call's source owner need not denote a CLR type.
+                        // Ask about value semantics only for a field on the
+                        // path, never for arbitrary receivers or singletons.
+                        if (throughOwner != null && !ValueOwner(throughOwner)) return;
                         record(field);
-                        if (!ValueOwner(field.OwnerType.OrDefault())) return;
+                        throughOwner = field.OwnerType.OrDefault();
                         location = field.Recv.OrDefault();
                         continue;
                     case BirStaticFieldGet field:
-                        record(field);
+                        if (throughOwner == null || ValueOwner(throughOwner)) record(field);
                         return;
                     default: return;
                 }
@@ -128,7 +132,7 @@ sealed partial class GenericRepresentationPolicy
             BirGenericInstance value => (value.Type.OrDefault(), value.Recv.OrDefault()),
             _ => (null, null),
         };
-        if (receiver != null && ValueOwner(owner)) StoragePath(receiver);
+        if (receiver != null && owner != null) StoragePath(receiver, owner);
         if (refresh && (node is not BirGraphNode operation || !NativeRefreshCall(operation.Tag))) return;
         var (parameters, arguments) = refresh ? NativeRefreshArguments(node) : Arguments(node);
         if (parameters != null && arguments != null && parameters.Length == arguments.Length)
