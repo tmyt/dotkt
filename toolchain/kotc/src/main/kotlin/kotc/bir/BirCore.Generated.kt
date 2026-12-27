@@ -5021,6 +5021,7 @@ data class BirCallableReferenceTarget(
     val externalMember: BirExternalMemberBinding? = null,
     val awaitProtocol: String? = null,
     val owner: TypeNode? = null,
+    val stdlibSourceId: String? = null,
     val typeArgs: List<TypeNode>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
@@ -5056,6 +5057,10 @@ data class BirCallableReferenceTarget(
         owner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"owner\":")
             value.writeJson(output, localOrdinals)
+        }
+        stdlibSourceId?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"stdlibSourceId\":")
+            TypeNodeJson.writeString(value, output)
         }
         typeArgs?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"typeArgs\":")

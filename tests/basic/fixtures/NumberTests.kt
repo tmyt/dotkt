@@ -81,8 +81,10 @@ class NumberTests {
         val text: (Int) -> String = Int::toString
         val sameText: (Int) -> String = Int::toString
         val anyText: (Int) -> String = Any::toString
+        val sameAnyText: (Int) -> String = Any::toString
         check(text(12) == "12" && anyText(12) == "12")
         check(text == sameText && text.hashCode() == sameText.hashCode() && text != anyText)
+        check(anyText == sameAnyText && anyText.hashCode() == sameAnyText.hashCode())
         val longText: (Long) -> String = Long::toString
         val sameLongText: (Long) -> String = Long::toString
         check(longText(4_000_000_000L) == "4000000000" && longText == sameLongText)
@@ -94,6 +96,10 @@ class NumberTests {
         val anyDiscard: (Int) -> Unit = Any::toString
         check(discard == sameDiscard && discard != anyDiscard && (discard as Any) != text)
         discard(12)
+
+        val array: (Int) -> IntArray = ::IntArray
+        val sameArray: (Int) -> IntArray = ::IntArray
+        check(array(3).size == 3 && array == sameArray && array.hashCode() == sameArray.hashCode())
     }
 
     @TestAttribute

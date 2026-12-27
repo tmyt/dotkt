@@ -12,7 +12,7 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
-    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence, StdlibContract }
+    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence, StdlibDeclaration }
     enum AdaptationArgument { Omitted, Input, Vararg }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
@@ -48,7 +48,7 @@ static class CallableReferenceLowering
                 "nativeMethod" when target.ExternalMember.HasValue =>
                     ProtocolToken(ProtocolFamily.ProjectedMethod, [MethodToken(target, refs, localIntrinsics)]),
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(tokenTarget, refs, localIntrinsics),
-                "stdlibContractMethod" => ProtocolToken(ProtocolFamily.StdlibContract, [TextValue(target.DeclarationId.Value)]),
+                "stdlibContractMethod" => StdlibDeclarationToken(target.DeclarationId.Value),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
                 "flagsOperation" => ProtocolToken(ProtocolFamily.Flags, [TextValue(target.OperationRole.Value)]),
@@ -114,6 +114,9 @@ static class CallableReferenceLowering
     // the separate type vector owns applications.
     static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
         Vector(Object, identities.Prepend(Number((int)family)));
+
+    static BirNewArray StdlibDeclarationToken(string sourceId) =>
+        ProtocolToken(ProtocolFamily.StdlibDeclaration, [TextValue(sourceId)]);
 
     static BirNewArray AdaptedToken(IBirExpression token, BirCallableReferenceAdaptation adaptation)
     {
@@ -211,21 +214,20 @@ static class CallableReferenceLowering
         var owner = DeclaringOwner(target) ?? target.Owner.OrDefault() as TypeNode.Fqn;
         var source = refs.SelectedCallableReferenceMethod(owner, target.DeclarationId.Value,
             isStatic: target.Kind.Value == "kotlinStaticMethod");
-        if (refs.ErasedStdlibCallableRow(source) is not { } row) return Null();
+        if (!refs.IsPrivateStdlibCallable(source)) return Null();
         if (useLinkedHelper && !refs.CompilesStdlib
             && refs.EmittedMethodOf(source, requireCounterpart: false) is System.Reflection.MethodInfo physical)
             return RuntimeMethodDefinitions.SelectExternal(physical, refs);
-        // Equality only: this boxed row belongs to the matching private stdlib
-        // reference image, never an executable member token. The matching
-        // runtime stdlib owns the cache; integers cannot equal MethodBase keys.
-        return Number(row);
+        // The private row is selected exactly, but its ordinal is not an
+        // equality key: libraries built against other stdlib families meet here.
+        return StdlibDeclarationToken(target.StdlibSourceId.Value);
     }
 
     static IBirExpression ConstructorToken(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
     {
         if (target.Kind.Value == "kotlinConstructor" && target.Owner.Value is TypeNode.Fqn alias && HasErasedOwner(alias, refs))
-            return refs.ErasedStdlibCallableRow(refs.SelectedCallableReferenceConstructor(alias, target.DeclarationId.Value))
-                is { } row ? Number(row) : Null();
+            return refs.IsPrivateStdlibCallable(refs.SelectedCallableReferenceConstructor(alias, target.DeclarationId.Value))
+                ? StdlibDeclarationToken(target.StdlibSourceId.Value) : Null();
         return new BirConstructorDefinition {
             PendingCallableTarget = FreezeSelection(target),
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),

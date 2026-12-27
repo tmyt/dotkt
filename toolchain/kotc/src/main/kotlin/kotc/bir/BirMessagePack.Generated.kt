@@ -3822,7 +3822,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallableReferenceTarget(value: BirCallableReferenceTarget, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.lexicalOrigin == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.operationRole == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.lexicalOrigin == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.operationRole == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.stdlibSourceId == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
         packer.packString("kind")
         MessagePackText.write(packer, value.kind)
         value.declarationId?.let { child ->
@@ -3852,6 +3852,10 @@ internal object BirMessagePack {
         value.owner?.let { child ->
             packer.packString("owner")
             writeType(child, packer, bindings, depth + 1)
+        }
+        value.stdlibSourceId?.let { child ->
+            packer.packString("stdlibSourceId")
+            MessagePackText.write(packer, child)
         }
         value.typeArgs?.let { child ->
             packer.packString("typeArgs")

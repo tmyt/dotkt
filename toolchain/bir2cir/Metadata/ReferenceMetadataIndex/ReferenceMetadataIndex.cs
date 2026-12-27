@@ -2712,13 +2712,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(definition), identity);
     }
 
-    internal int? ErasedStdlibCallableRow(MethodBase declaration)
+    internal bool IsPrivateStdlibCallable(MethodBase declaration)
     {
-        if (declaration == null || CompileStdlibName is not { } name) return null;
+        if (declaration == null || CompileStdlibName is not { } name) return false;
         var reference = _universe.Assemblies.SingleOrDefault(assembly => assembly.GetName().Name == name);
-        if (reference == null || reference == _universe.PhysicalStdlib || declaration.Module != reference.ManifestModule)
-            return null;
-        return declaration.MetadataToken;
+        return reference != null && reference != _universe.PhysicalStdlib && declaration.Module == reference.ManifestModule;
     }
 
     internal MethodInfo SelectedReferenceMethod(MemberBinding declaration)

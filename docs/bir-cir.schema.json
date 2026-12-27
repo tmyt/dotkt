@@ -1584,6 +1584,7 @@
         "externalMember": { "$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
         "awaitProtocol": { "type": "string", "minLength": 1 },
         "owner": { "$ref": "#/$defs/type" },
+        "stdlibSourceId": { "type": "string", "minLength": 1, "description": "The selected stdlib source declaration for equality when no executable method handle represents the selection." },
         "typeArgs": { "type": "array", "items": { "$ref": "#/$defs/type" }, "x-dotkt-representation-role": "TypeArguments" }
       },
       "required": ["kind"], "additionalProperties": false,
