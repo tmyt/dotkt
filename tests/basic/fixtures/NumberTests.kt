@@ -77,6 +77,23 @@ class NumberTests {
         val callbacks = mutableListOf<Any>(add)
         check(!callbacks.remove(narrow) && !callbacks.remove(subtract))
         check(callbacks.remove(repeated))
+
+        val text: (Int) -> String = Int::toString
+        val sameText: (Int) -> String = Int::toString
+        val anyText: (Int) -> String = Any::toString
+        check(text(12) == "12" && anyText(12) == "12")
+        check(text == sameText && text.hashCode() == sameText.hashCode() && text != anyText)
+        val longText: (Long) -> String = Long::toString
+        val sameLongText: (Long) -> String = Long::toString
+        check(longText(4_000_000_000L) == "4000000000" && longText == sameLongText)
+        val hash: (Int) -> Int = Int::hashCode
+        val sameHash: (Int) -> Int = Int::hashCode
+        check(hash(12) == 12 && hash == sameHash)
+        val discard: (Int) -> Unit = Int::toString
+        val sameDiscard: (Int) -> Unit = Int::toString
+        val anyDiscard: (Int) -> Unit = Any::toString
+        check(discard == sameDiscard && discard != anyDiscard && (discard as Any) != text)
+        discard(12)
     }
 
     @TestAttribute

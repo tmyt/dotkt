@@ -12,7 +12,7 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
-    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence }
+    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence, StdlibContract }
     enum AdaptationArgument { Omitted, Input, Vararg }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
@@ -48,6 +48,7 @@ static class CallableReferenceLowering
                 "nativeMethod" when target.ExternalMember.HasValue =>
                     ProtocolToken(ProtocolFamily.ProjectedMethod, [MethodToken(target, refs, localIntrinsics)]),
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(tokenTarget, refs, localIntrinsics),
+                "stdlibContractMethod" => ProtocolToken(ProtocolFamily.StdlibContract, [TextValue(target.DeclarationId.Value)]),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
                 "flagsOperation" => ProtocolToken(ProtocolFamily.Flags, [TextValue(target.OperationRole.Value)]),
@@ -109,8 +110,8 @@ static class CallableReferenceLowering
         ProtocolToken(ProtocolFamily.FunctionInvoke, [BooleanValue(owner.Suspend), BooleanValue(owner.Reflective == true)]);
 
     // A compound protocol token is disjoint from scalar keys and other
-    // families. Its identities are selected CLR slots or an existing
-    // compiler operation role; the separate type vector owns applications.
+    // families. It identifies the selected declaration or compiler operation;
+    // the separate type vector owns applications.
     static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
         Vector(Object, identities.Prepend(Number((int)family)));
 

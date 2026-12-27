@@ -15,6 +15,8 @@ import org.jetbrains.kotlin.fir.declarations.impl.FirResolvedDeclarationStatusIm
 import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.ir.declarations.*
 
+internal const val STDLIB_CONTRACT_REFERENCE_ROLE = "dotkt.stdlibContractReference"
+
 /** The stdlib KLIB is compiled from source, not projected from the reference PE.
  * Join its declarations while the reference build's temporary keys still exist. */
 @OptIn(SymbolInternals::class)
@@ -32,13 +34,12 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
     val files = result.irModuleFragment.files
     val emitter = BirEmitter(null, result.irBuiltIns, files.toSet(), null, true)
     emitter.classifierIds = frontend.configuration.get(clrFirClassifierIdsKey)
-    // A compiler-supplied override has a reference contract row but no
-    // executable counterpart to bind to this Kotlin declaration.
-    fun row(fn: IrFunction?) = fn
+    fun sourceKey(fn: IrFunction?) = fn?.let(emitter::declarationIdForPhysicalAllocation)
+    fun callableRow(fn: IrFunction?) = fn
         ?.takeUnless { it is IrSimpleFunction && emitter.hasCompilerSuppliedOverrideBody(it) }
-        ?.let { emitter.declarationIdForPhysicalAllocation(it) }?.let(definitions::get)
+        .let(::sourceKey)?.let(definitions::get)
+    val registrar = result.components.annotationsFromPluginRegistrar
     fun bind(target: IrDeclaration, first: String?, setter: String? = null) {
-        val registrar = result.components.annotationsFromPluginRegistrar
         if (first != null) registrar.addCustomMetadataExtension(target, "dotkt.method", first.encodeToByteArray())
         if (setter != null) registrar.addCustomMetadataExtension(target, "dotkt.mutator", setter.encodeToByteArray())
     }
@@ -48,10 +49,10 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
             is IrProperty -> {
                 if (decl.isFakeOverride) {
                     if (decl.getter?.let(emitter::ownsInheritedAbstractDeclaration) != true) continue
-                    if (row(decl.getter) == null) continue
-                    result.components.annotationsFromPluginRegistrar.registerPropertyAsMetadataVisible(decl)
+                    if (callableRow(decl.getter) == null) continue
+                    registrar.registerPropertyAsMetadataVisible(decl)
                 }
-                bind(decl, row(decl.getter), row(decl.setter))
+                bind(decl, callableRow(decl.getter), callableRow(decl.setter))
             }
             is IrSimpleFunction -> if (!decl.isFakeOverride) {
                 val fir = (decl.metadata as? FirMetadataSource.Function)?.fir
@@ -68,19 +69,25 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
                     }.single()
                     decl.metadata = FirMetadataSource.Function(slot)
                 }
-                bind(decl, row(decl))
+                if (emitter.hasCompilerSuppliedOverrideBody(decl)) {
+                    // The private image retains the declaration, but there is no executable
+                    // MethodDef. Keep its selected source identity stable across stdlib families.
+                    sourceKey(decl)?.takeIf(definitions::containsKey)?.let { selected ->
+                        registrar.addCustomMetadataExtension(decl, STDLIB_CONTRACT_REFERENCE_ROLE, selected.encodeToByteArray())
+                    }
+                } else bind(decl, callableRow(decl))
             } else if (emitter.ownsInheritedAbstractDeclaration(decl)) {
                 // Like dll2klib, expose a retained abstract class obligation as
                 // its own declaration. It is absent from the original FIR file.
-                row(decl)?.let { selected ->
-                    result.components.annotationsFromPluginRegistrar.registerFunctionAsMetadataVisible(decl)
+                callableRow(decl)?.let { selected ->
+                    registrar.registerFunctionAsMetadataVisible(decl)
                     // The registrar copies infix and suspend, but not operator.
                     val generated = (decl.metadata as FirMetadataSource.Function).fir
                     (generated.status as FirResolvedDeclarationStatusImpl).isOperator = decl.isOperator
                     bind(decl, selected)
                 }
             }
-            is IrConstructor -> bind(decl, row(decl))
+            is IrConstructor -> bind(decl, callableRow(decl))
         }
     }
     files.forEach(::visit)
