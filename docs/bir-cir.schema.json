@@ -1247,7 +1247,8 @@
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "typeArgs": { "x-dotkt-representation-role": "TypeArguments", "type": "array", "items": { "$ref": "#/$defs/type" } },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } }, "funcType": { "$ref": "#/$defs/type" },
-        "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "$ref": "#/$defs/type" }
+        "externalCompanionOwner": { "$ref": "#/$defs/type" }, "companionCaptureOwner": { "$ref": "#/$defs/type" },
+        "restrictedSuspension": { "type": "boolean", "description": "The selected Kotlin extension receiver has restricted suspension." }
       },
       "required": ["k", "arity", "captures", "capValues", "params", "suspendRet", "typeParams", "body", "funcType"], "additionalProperties": false,
       "allOf": [{ "properties": { "captures": { "items": {

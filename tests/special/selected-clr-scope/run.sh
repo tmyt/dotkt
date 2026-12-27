@@ -75,12 +75,18 @@ for codec in json msgpack; do
                 "kotlin.coroutines.clr.internal.SuspendLambda",
                 "kotlin.coroutines.clr.internal.SuspendLambda",
                 "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
-                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda"]' \
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
+                "kotlin.coroutines.clr.internal.RestrictedSuspendLambda",
+                "kotlin.coroutines.clr.internal.SuspendLambda"]' \
                 "$output/obj/Release/net10.0/cir/Suspension.cir.json" >/dev/null
+            jq -e '[.. | objects | select(.k? == "newSuspendLambda") | .restrictedSuspension // false]
+                == [false, false, true, true, true, true, false]' \
+                "$output/obj/Release/net10.0/bir/Suspension.bir.json" >/dev/null
             jq -e '
                 def continuation: .name == "kotlin.coroutines.Continuation$star" and .assembly == "DotKt.Stdlib";
                 [.types[] | select((.base.name // "") | endswith("SuspendLambda"))]
-                | length == 4 and all(.[];
+                | length == 7 and all(.[];
                     ([.methods[] | select(.name == "create")]
                         | length == 1 and (.[0].ret | continuation)
                             and (.[0].params[-1].type | continuation))

@@ -3917,7 +3917,8 @@ data class BirNewSuspendLambda(
     val funcType: TypeNode,
     val typeArgs: List<TypeNode>? = null,
     val externalCompanionOwner: TypeNode? = null,
-    val companionCaptureOwner: TypeNode? = null
+    val companionCaptureOwner: TypeNode? = null,
+    val restrictedSuspension: Boolean? = null
 ) : BirExpression() {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -3979,6 +3980,10 @@ data class BirNewSuspendLambda(
         companionCaptureOwner?.let { value ->
             output.append(",\"companionCaptureOwner\":")
             value.writeJson(output, localOrdinals)
+        }
+        restrictedSuspension?.let { value ->
+            output.append(",\"restrictedSuspension\":")
+            output.append(value)
         }
         output.append('}')
     }

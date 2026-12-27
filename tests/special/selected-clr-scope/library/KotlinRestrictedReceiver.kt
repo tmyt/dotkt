@@ -1,0 +1,8 @@
+package scope.library
+
+import kotlin.coroutines.RestrictsSuspension
+
+@RestrictsSuspension
+interface KotlinRestrictedReceiver
+
+class InheritedKotlinRestrictedReceiver : KotlinRestrictedReceiver

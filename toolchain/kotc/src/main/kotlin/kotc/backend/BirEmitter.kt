@@ -102,6 +102,7 @@ import org.jetbrains.kotlin.cli.common.messages.MessageCollector
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageLocation
 import org.jetbrains.kotlin.ir.IrBuiltIns
+import org.jetbrains.kotlin.name.ClassId
 import java.io.File
 import java.security.MessageDigest
 
@@ -268,6 +269,14 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 					?: (property.metadata as? org.jetbrains.kotlin.fir.backend.FirMetadataSource.Property)?.fir
 			}
 		return fir?.containerSource?.let { classifierIds?.isStdlibSource(it) } == true
+	}
+
+	internal fun isStdlibClassifier(klass: IrClass, role: ClassId): Boolean {
+		if (klass.getPackageFragment() in sourceFragments)
+			return compilerStdlibSource && klass.classId == role
+		return selectedClassifierIdentity(klass)?.let {
+			it.logical == role && it.assembly == kotc.pipeline.ClrKlibScopeCodec.STDLIB_AUTHORITY
+		} == true
 	}
 
 	internal fun isStackBufferAllocation(fn: IrSimpleFunction): Boolean =
