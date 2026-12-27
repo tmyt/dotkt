@@ -11,6 +11,7 @@ mkdir -p "$OUT"
 need_tool ilemit
 need_tool bir2cir
 need_dotnet_reference_sets
+dotnet "$BIR2CIR_DLL" --selftest-target-runtime "$FRAMEWORK_COMPILE_REFS"
 need_fe_klib
 need_stdlib_ref
 need_stdlib_rt
@@ -99,6 +100,7 @@ for kind in ("bir", "cir"):
         raise SystemExit(f"{path}: incomplete or inconsistent raw DEFLATE payload")
 PY
 for arg in "$OUT/json-cir" --cir-format=json --configuration Release \
+    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
     --compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")" \
     "$OUT"/obj/Release/net10.0/bir/*.bir.msgpack; do
     arg=${arg//\\/\\\\}

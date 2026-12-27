@@ -885,9 +885,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal static bool IsFoundationalValuePrimitive(string name) => ValueTypePrimitiveFqns.Contains(name);
 
+    internal TargetRuntimeCapabilities RuntimeCapabilities { get; }
+
     ReferenceMetadataIndex(List<ReferenceAssembly> assemblies, ManagedReferenceCatalog compileRefs,
         NativeSignatureReader nativeSignatures = null, bool metadataBuild = false, bool runtimeStdlibBuild = false,
-        ReferenceMetadataUniverse universe = null)
+        ReferenceMetadataUniverse universe = null, BirTargetRuntime targetRuntime = null)
     {
         _nativeSignatures = nativeSignatures ?? new NativeSignatureReader();
         _assemblies = assemblies;
@@ -897,6 +899,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         _metadataBuild = metadataBuild;
         _runtimeStdlibBuild = runtimeStdlibBuild;
         _universe = universe ?? new ReferenceMetadataUniverse(compileRefs);
+        RuntimeCapabilities = new TargetRuntimeCapabilities(this, targetRuntime);
         TypeNode.Fqn ProjectLinkedApplication(TypeNode.Fqn type)
         {
             if (type.Assembly is not { } scope) return type;
@@ -4515,7 +4518,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
 
     public static ReferenceMetadataIndex Build(IReadOnlyList<string> refs, bool metadataBuild = false, bool runtimeStdlibBuild = false,
-        Action<BirLoweringDiagnostic> diagnostic = null, bool traceSuspends = false)
+        Action<BirLoweringDiagnostic> diagnostic = null, bool traceSuspends = false, BirTargetRuntime targetRuntime = null)
     {
         MetadataDeclaredMembers.EnsureAvailable();
         // bir2cir is a ref-READER: a consumed cross-module DotKt library references the RUNTIME stdlib
@@ -4526,7 +4529,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 ? BirLoweringDiagnosticKind.Warning : BirLoweringDiagnosticKind.Information, message)));
         var assemblies = new List<ReferenceAssembly>();
         if (catalog.Entries.Count == 0)
-            return new ReferenceMetadataIndex(assemblies, catalog, new NativeSignatureReader(), metadataBuild, runtimeStdlibBuild);
+            return new ReferenceMetadataIndex(assemblies, catalog, metadataBuild: metadataBuild,
+                runtimeStdlibBuild: runtimeStdlibBuild, targetRuntime: targetRuntime);
         using var mlc = catalog.CreateMetadataLoadContext();
         // Each scanned row names a referenced TypeDef by the assembly a consumer links it through.
         var scan = new ReferenceMetadataReader.ScanScope(mlc.CoreAssembly,
@@ -4562,7 +4566,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                             && identity.Name == catalog.CompileStdlibName)));
             }
 
-            return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild, universe);
+            return new ReferenceMetadataIndex(assemblies, catalog, nativeSignatures, metadataBuild, runtimeStdlibBuild, universe, targetRuntime);
         }
         catch { universe.Dispose(); throw; }
     }

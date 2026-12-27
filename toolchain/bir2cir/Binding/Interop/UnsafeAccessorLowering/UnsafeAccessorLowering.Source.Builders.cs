@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using AccessorKind = TargetRuntimeCapabilities.AccessorKind;
 
 static partial class UnsafeAccessorLowering
 {
@@ -23,22 +24,24 @@ static partial class UnsafeAccessorLowering
             : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(expression) } };
 
     static BirFunctionDeclaration SourceAccessorDeclaration(string name, TypeNode result,
-        BirParameter[] parameters, int kind, string target, ReferenceMetadataIndex refs)
+        BirParameter[] parameters, AccessorKind kind, string target, ReferenceMetadataIndex refs)
     {
+        // The runtime-floor policy is independent of this encoding. Selecting an alternative
+        // for unavailable generic support requires a legal bridge, not a different attribute.
+        var encoding = refs.RuntimeCapabilities.UnsafeAccessor(kind, named: target != null)
+            ?? throw new InvalidOperationException($"bir2cir: target references do not supply the UnsafeAccessor {kind} encoding"
+                + (target == null ? "" : $" for '{target}'"));
+        var ctor = encoding.Constructor;
         var attribute = new BirAttribute {
-            Attr = new TypeNode.Fqn(AttributeFqn), AttrExternal = true, AttrAssembly = "System.Runtime",
-            ArgTypes = new TypeNode[] { new TypeNode.Fqn(KindFqn) },
-            Args = new IBirAttributeValue[] { new BirAttributeLiteral { Type = new TypeNode.Fqn(KindFqn),
-                Value = new BirLiteral.IntegerLiteral(kind) } },
+            Attr = encoding.Attribute, AttrExternal = true, AttrAssembly = ctor.Assembly,
+            ArgTypes = ctor.ParameterTypes.ToArray(), MemberRef = BirMemberReference.FromPhysical(ctor),
+            Args = new IBirAttributeValue[] { new BirAttributeLiteral { Type = ctor.ParameterTypes[0],
+                Value = new BirLiteral.IntegerLiteral((int)kind) } },
         };
-        var ctor = ClrMemberResolution.BindFrameworkConstructor((TypeNode.Fqn)attribute.Attr.Value, attribute.ArgTypes.Value,
-            attribute.AttrAssembly.Value, refs);
-        attribute.MemberRef = BirMemberReference.FromPhysical(ctor);
-        attribute.ArgTypes = ctor.ParameterTypes;
         if (target != null) attribute.NamedArgs = new[] { new BirAttributeNamedArgument {
-            Kind = "property", Name = "Name", Type = new TypeNode.Fqn("System.String"),
+            Kind = "property", Name = TargetRuntimeCapabilities.NameProperty, Type = encoding.NameType,
             Value = OptionalField<IBirAttributeValue>.Of(new BirAttributeLiteral {
-                Type = new TypeNode.Fqn("System.String"), Value = new BirLiteral.TextLiteral(target) }),
+                Type = encoding.NameType, Value = new BirLiteral.TextLiteral(target) }),
         } };
         return new() { Name = name, Generated = true, Static = true, Extern = true,
             Override = false, Virtual = false, Abstract = false, Vis = "private",
@@ -50,7 +53,7 @@ static partial class UnsafeAccessorLowering
         if (known) method.NullableErasureOwnershipKnown = true;
     }
     static SourceAccessor EnsureSourceAccessor(SourceHost caller, SourceAccessContext context, string key,
-        string targetName, int kind, TypeNode.Fqn owner, BirTypeParameter[] ownerParameters,
+        string targetName, AccessorKind kind, TypeNode.Fqn owner, BirTypeParameter[] ownerParameters,
         BirTypeParameter[] methodParameters, TypeNode result, TypeNode[] signature, bool includeTarget,
         string targetDeclarationId = null, TypeNode nullableReturn = null, bool ownershipKnown = false,
         bool shareGenericEntry = false, bool localTarget = false, MethodDefinitionIdentity targetDefinition = null)
@@ -69,11 +72,11 @@ static partial class UnsafeAccessorLowering
         var identity = DeclarationIdentityBinding.PhysicalOnlyId(caller.Name, "unsafe-accessor:" + accessorName);
         var accessor = SourceAccessorDeclaration(accessorName, result, parameters.ToArray(), kind, targetName, context.References);
         accessor.DeclarationId = identity;
-        if (kind is 1 or 2 && methodFrame is { Length: > 0 } && targetDeclarationId != null)
+        if (kind is AccessorKind.Method or AccessorKind.StaticMethod && methodFrame is { Length: > 0 } && targetDeclarationId != null)
             accessor.ProjectedAccessBinding = (identity, targetDeclarationId, !localTarget);
         if (targetDeclarationId != null && localTarget)
         {
-            if (kind == 0) accessor.UnsafeSignatureTargetDeclarationId = targetDeclarationId;
+            if (kind == AccessorKind.Constructor) accessor.UnsafeSignatureTargetDeclarationId = targetDeclarationId;
             else accessor.UnsafeTargetDeclarationId = targetDeclarationId;
         }
         if (methodFrame != null) accessor.TypeParams = CopySourceParameters(methodFrame);

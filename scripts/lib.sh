@@ -24,9 +24,10 @@ FE_KLIB="$ROOT/build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib"
 STDLIB_REF_DLL="$ROOT/build/clr-stdlib/dll/DotKt.Private.Stdlib.dll"
 STDLIB_RT_DLL="$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll"
 DOTKT_TFM="${DOTKT_TFM:-net10.0}"
-DOTKT_TARGET_FRAMEWORK_MONIKER="${DOTKT_TARGET_FRAMEWORK_MONIKER:-.NETCoreApp,Version=v10.0}"
+dotkt_target_version="${DOTKT_TFM#net}"
+DOTKT_TARGET_FRAMEWORK_MONIKER="${DOTKT_TARGET_FRAMEWORK_MONIKER:-.NETCoreApp,Version=v$dotkt_target_version}"
 DOTKT_RUNTIME_FRAMEWORK_NAME="${DOTKT_RUNTIME_FRAMEWORK_NAME:-Microsoft.NETCore.App}"
-DOTKT_RUNTIME_FRAMEWORK_VERSION="${DOTKT_RUNTIME_FRAMEWORK_VERSION:-10.0.0}"
+DOTKT_RUNTIME_FRAMEWORK_VERSION="${DOTKT_RUNTIME_FRAMEWORK_VERSION:-$dotkt_target_version.0}"
 
 # The direct-run scripts do not receive MSBuild's @(ReferencePath), so construct the equivalent framework compile
 # set from the installed Microsoft.NETCore.App.Ref targeting pack.  This is an authoritative pack enumeration, not
@@ -41,14 +42,6 @@ need_dotnet_reference_sets() {
 	[[ -d "$DOTNET_REFPACK_DIR" ]] || die "Microsoft.NETCore.App.Ref for $DOTKT_TFM is not installed under $dotnet_root/packs"
 	mapfile -t FRAMEWORK_COMPILE_REF_PATHS < <(find "$DOTNET_REFPACK_DIR" -maxdepth 1 -type f -name '*.dll' | LC_ALL=C sort)
 	FRAMEWORK_COMPILE_REFS="$(refset_join "${FRAMEWORK_COMPILE_REF_PATHS[@]}")"
-
-	local major="${DOTKT_TFM#net}"; major="${major%%.*}"
-	local runtime_line runtime_base runtime_ver
-	runtime_line="$(dotnet --list-runtimes | awk -v m="$major." '$1=="Microsoft.NETCore.App" && index($2,m)==1' | sort -V | tail -1)"
-	runtime_ver="$(awk '{print $2}' <<<"$runtime_line")"
-	runtime_base="$(sed -n 's/^.*\[\(.*\)\]$/\1/p' <<<"$runtime_line")"
-	DOTNET_RUNTIME_DIR="$runtime_base/$runtime_ver"
-	[[ -d "$DOTNET_RUNTIME_DIR" ]] || die "Microsoft.NETCore.App runtime for $DOTKT_TFM is not installed"
 }
 
 refset_join() { # <path-or-semicolon-set>... -> one normalized semicolon list
@@ -174,7 +167,7 @@ stdlib_build_configuration() {
 	if [[ "${configuration,,}" == release ]]; then printf 'Release\n'; else printf 'Debug\n'; fi
 }
 _toolstamp_with_configuration() {
-	{ stdlib_build_configuration; _toolstamp_with_stdlib_references "$@"; } \
+	{ stdlib_build_configuration; printf '%s\n' "$DOTKT_TARGET_FRAMEWORK_MONIKER"; _toolstamp_with_stdlib_references "$@"; } \
 		| sha256sum | awk '{print $1}'
 }
 _toolstamp_klib() { _toolstamp_with_stdlib_references "$KOTC_INSTALL_DIR" "$STDLIB_REF_DLL.definitions" "${STDLIB_BUILD_INPUTS[@]}" "$ROOT/scripts/build-stdlib-klib.sh"; }

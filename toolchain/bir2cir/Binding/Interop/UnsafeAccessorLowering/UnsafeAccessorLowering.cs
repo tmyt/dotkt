@@ -9,8 +9,6 @@ using DotKt.Bir;
 // required by .NET 9+'s strict UnsafeAccessor signature matcher. Invalid/old BIR is outside the toolchain contract.
 static partial class UnsafeAccessorLowering
 {
-    const string AttributeFqn = "System.Runtime.CompilerServices.UnsafeAccessorAttribute";
-    const string KindFqn = "System.Runtime.CompilerServices.UnsafeAccessorKind";
     static int _counter;
 
     static TypeNode SubstituteOwnerSlots(TypeNode type, TypeNode[] args) => SupertypeGraph.SubstOwnerTvs(type, args);
