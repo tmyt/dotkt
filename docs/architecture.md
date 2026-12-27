@@ -36,6 +36,12 @@ are serialized within one loaded compiler instance. The standalone
 `bir2cir` and `ilemit` CLIs remain available for inspection and independent
 build pipelines.
 
+Hosts can pass the target framework moniker (for example, `.NETCoreApp,Version=v10.0`)
+through `BirTargetRuntime.FromFrameworkMoniker` to `BirLoweringOptions.TargetRuntime`.
+The CLI equivalent is `--target-framework-moniker`. This supplies the runtime
+floor for behavior without a metadata marker; omitting it leaves that floor
+unknown. It never adds types or members to the compile references.
+
 The compiler execution runtime is not the emitted target. `ilemit` receives the same exact compile-reference set
 selected by MSBuild, keeps it in one target `MetadataLoadContext`, and treats it as the sole authority for contract
 identity. Runtime references only disambiguate contract/runtime twins and supply deployment assets; they do not add

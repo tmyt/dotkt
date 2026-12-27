@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using AccessorKind = TargetRuntimeCapabilities.AccessorKind;
 
 static partial class UnsafeAccessorLowering
 {
@@ -132,7 +133,7 @@ static partial class UnsafeAccessorLowering
             edge.Static, scope, signature.Append(declaredReturn))) return node;
         var key = $"{caller.Name}|method|{SourceOpenOwnerKey(owner)}|{targetName}|{edge.Static}|{arity}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(declaredReturn) + "|declaration:" + id;
-        var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? 2 : 1, owner,
+        var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? AccessorKind.StaticMethod : AccessorKind.Method, owner,
             SourceOwnerParameters(targetHost, edge.OwnerParameters, owner, context.References),
             referenced?.TypeParams ?? SourceMethodParameters(target, edge.MethodParameters), declaredReturn, signature, true,
             target != null || referenced != null ? id : null,
@@ -203,7 +204,7 @@ static partial class UnsafeAccessorLowering
             false, scope, signature.Append(result))) return access;
         var key = $"{caller.Name}|bound|{SourceOpenOwnerKey(owner)}|{name}|{arity}|{id}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
-        var definition = EnsureSourceAccessor(caller, context, key, name, 1, owner,
+        var definition = EnsureSourceAccessor(caller, context, key, name, AccessorKind.Method, owner,
             SourceOwnerParameters(host, ownerParameters, owner, context.References),
             referenced?.TypeParams ?? SourceMethodParameters(target, methodParameters), result, signature, true,
             target != null || referenced != null ? id : null, localTarget: target != null,
@@ -259,7 +260,7 @@ static partial class UnsafeAccessorLowering
         }
         var frame = SourceOwnerParameters(host, ownerParameters, owner, context.References);
         var key = $"{caller.Name}|ctor|{SourceOpenOwnerKey(owner)}|" + string.Join(";", signature.Select(SourceTypeKey)) + "|declaration:" + id;
-        var definition = EnsureSourceAccessor(caller, context, key, null, 0, owner, frame, null,
+        var definition = EnsureSourceAccessor(caller, context, key, null, AccessorKind.Constructor, owner, frame, null,
             OpenSourceOwner(owner, frame?.Length ?? 0), signature, false, host != null ? id : null, localTarget: host != null);
         return SourceAccessorCall(caller, definition, owner, access.Args.OrEmpty(), owner);
     }

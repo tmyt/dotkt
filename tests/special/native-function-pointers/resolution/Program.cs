@@ -38,7 +38,8 @@ var indexType = compiler.GetType("ReferenceMetadataIndex", true)!;
 var inputs = File.ReadAllLines(args[1]);
 var buildIndex = indexType.GetMethod("Build", BindingFlags.Static | BindingFlags.Public)!;
 IDisposable OpenIndex(string[] paths) => (IDisposable)buildIndex.Invoke(null,
-    [paths, /* metadataBuild */ false, /* runtimeStdlibBuild */ false, /* diagnostic */ null, /* traceSuspends */ false])!;
+    [paths, /* metadataBuild */ false, /* runtimeStdlibBuild */ false, /* diagnostic */ null,
+        /* traceSuspends */ false, /* targetRuntime */ null])!;
 using var index = OpenIndex(inputs);
 var resolverType = compiler.GetType("ClrMemberResolution", true)!;
 var resolve = resolverType.GetMethod("ResolveAliasedInterfaceMethodByShape", BindingFlags.Static | BindingFlags.NonPublic)!;

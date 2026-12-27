@@ -43,7 +43,7 @@ public static class Bir2Cir
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.CompileReferences);
         var result = LowerModule(RequireInputs(inputs), new LoweringOptions(options.CompileReferences, BuildStdlibMode.App,
-            options.ReflectionRestricted, options.Release, options.Diagnostic));
+            options.ReflectionRestricted, options.Release, options.Diagnostic, TargetRuntime: options.TargetRuntime));
         return result.CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
     }
 
@@ -123,6 +123,12 @@ public static class Bir2Cir
             if (args is ["--link-stdlib", var referenceImage, var runtimeImage])
             {
                 StdlibLinkMap.Generate(referenceImage, runtimeImage);
+                return 0;
+            }
+            if (args is ["--selftest-target-runtime", _] or ["--selftest-target-runtime", _, _])
+            {
+                TargetRuntimeCapabilitiesTests.Run(ManagedReferenceCatalog.Split(args[1]),
+                    args.Length == 3 ? ManagedReferenceCatalog.Split(args[2]) : null);
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--selftest-carrier-transport")
@@ -413,7 +419,7 @@ public static class Bir2Cir
         catch (UsageException ex)
         {
             Console.Error.WriteLine(ex.Message);
-            Console.Error.WriteLine("usage: bir2cir <out-dir> [--compile-refs <dll;dll;...>] [--build-stdlib=metadata|runtime] [--reflection-restricted] [--configuration <target-configuration>] [--cir-format=json|msgpack] <file.bir.json|file.bir.json.deflate|file.bir.msgpack>...");
+            Console.Error.WriteLine("usage: bir2cir <out-dir> [--compile-refs <dll;dll;...>] [--target-framework-moniker <framework>] [--build-stdlib=metadata|runtime] [--reflection-restricted] [--configuration <target-configuration>] [--cir-format=json|msgpack] <file.bir.json|file.bir.json.deflate|file.bir.msgpack>...");
             return 1;
         }
         catch (PInvokeLowering.DiagnosticException ex)
@@ -442,7 +448,7 @@ sealed class Pipeline
     {
         using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
             metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild,
-            diagnostic: _options.Diagnostic, traceSuspends: _options.TraceSuspends);
+            diagnostic: _options.Diagnostic, traceSuspends: _options.TraceSuspends, targetRuntime: _options.TargetRuntime);
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize();
         // Report foreign scan failures here. Corrupt trusted metadata fails
@@ -1888,7 +1894,8 @@ sealed class Pipeline
 enum BuildStdlibMode { App, Metadata, Runtime }
 
 sealed record LoweringOptions(IReadOnlyList<string> CompileReferences, BuildStdlibMode StdlibMode,
-    bool ReflectionRestricted, bool Release, Action<BirLoweringDiagnostic> Diagnostic = null, bool TraceSuspends = false)
+    bool ReflectionRestricted, bool Release, Action<BirLoweringDiagnostic> Diagnostic = null, bool TraceSuspends = false,
+    BirTargetRuntime TargetRuntime = null)
 {
     // The pure-Kotlin REFERENCE stdlib surface (`--build-stdlib=metadata` -> DotKt.Private.Stdlib.dll) keeps kotlin.*
     // type tokens verbatim and squashes bodies to a throw; EVERY other invocation — the runtime stdlib build and all
@@ -1916,6 +1923,7 @@ sealed record DriverOptions(string OutDir, IReadOnlyList<string> Inputs, CirFile
         var mode = BuildStdlibMode.App;
         var reflectionRestricted = false;
         var release = false;
+        BirTargetRuntime targetRuntime = null;
         var cirFormat = DotKt.Cir.CirFileFormat.MessagePack;
 
         for (var i = 1; i < args.Length; i++)
@@ -1929,6 +1937,16 @@ sealed record DriverOptions(string OutDir, IReadOnlyList<string> Inputs, CirFile
                     throw new UsageException("bir2cir: --compile-refs requires a semicolon-separated path list");
                 case "--ref":
                     throw new UsageException("bir2cir: --ref was replaced by --compile-refs");
+                case "--target-framework-moniker" when i + 1 < args.Length:
+                    try
+                    {
+                        targetRuntime = BirTargetRuntime.FromFrameworkMoniker(args[++i])
+                            ?? throw new UsageException("bir2cir: --target-framework-moniker requires a framework name");
+                    }
+                    catch (ArgumentException ex) { throw new UsageException($"bir2cir: invalid target framework moniker '{args[i]}': {ex.Message}"); }
+                    break;
+                case "--target-framework-moniker":
+                    throw new UsageException("bir2cir: --target-framework-moniker requires a framework name");
                 case "--build-stdlib=metadata":
                     mode = BuildStdlibMode.Metadata;
                     break;
@@ -1961,7 +1979,8 @@ sealed record DriverOptions(string OutDir, IReadOnlyList<string> Inputs, CirFile
 
         if (inputs.Count == 0)
             throw new UsageException("bir2cir: no BIR input files");
-        return new DriverOptions(outDir, inputs, cirFormat, new LoweringOptions(refs, mode, reflectionRestricted, release));
+        return new DriverOptions(outDir, inputs, cirFormat,
+            new LoweringOptions(refs, mode, reflectionRestricted, release, TargetRuntime: targetRuntime));
     }
 }
 

@@ -3,6 +3,7 @@
 public sealed record BirLoweringOptions
 {
     public required IReadOnlyList<string> CompileReferences { get; init; }
+    public BirTargetRuntime? TargetRuntime { get; init; }
     public bool Release { get; init; }
     public bool ReflectionRestricted { get; init; }
     public Action<BirLoweringDiagnostic>? Diagnostic { get; init; }
