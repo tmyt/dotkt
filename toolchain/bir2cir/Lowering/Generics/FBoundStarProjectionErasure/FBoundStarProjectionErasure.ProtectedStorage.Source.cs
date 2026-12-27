@@ -49,8 +49,7 @@ static partial class FBoundStarProjectionErasure
             result) with { _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true };
         if (operation == ProtectedStorageOperation.Address)
         {
-            call.ReplayableFieldAddress = true;
-            return new BirByRefLoad { Ptr = call, Elem = BirGraphValue.CopyType(((TypeNode.ByRef)result).Of) };
+            return new BirByRefLoad { Ptr = call, Elem = BirGraphValue.CopyType(((TypeNode.ByRef)result).Of), ReplayableFieldAddress = true };
         }
         if (operation == ProtectedStorageOperation.Set)
             return node is BirSetField ? new BirExpressionStatement { Expr = call } : call;

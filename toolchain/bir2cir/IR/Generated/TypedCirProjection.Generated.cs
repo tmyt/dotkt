@@ -1344,6 +1344,8 @@ sealed partial class TypedCirProjection
 
     internal CirByRefLoad ProjectCirByRefLoad(BirByRefLoad value)
     {
+        if (value.ReplayableFieldAddress.IsPresent)
+            throw new InvalidOperationException("Unconsumed lowering fact on BirByRefLoad");
         return new CirByRefLoad
         {
             Elem = Require(value.Elem),
