@@ -285,7 +285,9 @@ static partial class UnsafeAccessorLowering
             var wrapper = holder.Methods.Value.Single(method => method.DeclarationId == call.DeclarationId);
             var inner = (BirCallStatic)((BirReturn)wrapper.Body.Value.Single()).Value.Value;
             var accessor = holder.Methods.Value.Single(method => method.DeclarationId == inner.DeclarationId);
-            RequireSourceAccess(wrapper.Ret.Value == accessor.Ret.Value && inner.Ret.Value == wrapper.Ret.Value,
+            RequireSourceAccess(wrapper.Ret.Value == accessor.Ret.Value && inner.Ret.Value == wrapper.Ret.Value
+                && wrapper.UnsafeSignatureTargetDeclarationId.OrDefault() == accessor.UnsafeSignatureTargetDeclarationId.OrDefault()
+                && wrapper.Params.Value.Select(p => p.Type.Value).SequenceEqual(accessor.Params.Value.Select(p => p.Type.Value)),
                 "relocated access changed the wrapper's signature");
             return wrapper;
         }

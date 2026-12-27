@@ -99,7 +99,9 @@ static partial class UnsafeAccessorLowering
         {
             // TYPE variables stay on a physical holder, never on the accessor
             // method: UnsafeAccessor matches the exact target declaration frame.
-            var holderName = "dotkt$unsafe$holder$" + System.Threading.Interlocked.Increment(ref _counter);
+            string holderName;
+            do { holderName = "dotkt$unsafe$holder$" + System.Threading.Interlocked.Increment(ref _counter); }
+            while (context.Hosts.ContainsKey(holderName));
             var holderFrame = CopySourceParameters(ownerParameters, "__owner") ?? [];
             var entryName = accessorName + "$invoke";
             var wrapperIdentity = DeclarationIdentityBinding.PhysicalOnlyId(caller.Name, "unsafe-wrapper:" + accessorName);
