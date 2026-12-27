@@ -43,6 +43,17 @@ inline fun regexMatches(hook: () -> Unit): (Regex, CharSequence) -> Boolean {
     hook()
     return Regex::matches
 }
+
+interface Ready { fun isInitialized(): Boolean }
+interface Both : Lazy<String>, Ready
+
+class State(private val initialized: Boolean) : Both {
+    override val value: String get() = "sample"
+    override fun isInitialized(): Boolean = initialized
+}
+
+inline fun probeReady(state: Both, transform: (Boolean) -> Boolean): Boolean =
+    transform(state.isInitialized())
 EOF
 cat > "$project/App.ktproj" <<EOF
 <Project Sdk="DotKt.Sdk">
@@ -133,6 +144,11 @@ fun crossFamily() {
     val matches = regexMatches { }
     val pattern = Regex("Kotlin")
     check(matches(pattern, "Kotlin") && !matches(pattern, "Kotlin!"))
+
+    val ready: Both = State(true)
+    val notReady: Both = State(false)
+    check(ready.isInitialized() && !notReady.isInitialized()) { "direct inherited dispatch" }
+    check(probeReady(ready) { it } && probeReady(notReady) { !it }) { "inlined inherited dispatch" }
 }
 EOF
 printf 'fun crossFamily() {}\n' > "$project/NoCrossFamily.kt"
