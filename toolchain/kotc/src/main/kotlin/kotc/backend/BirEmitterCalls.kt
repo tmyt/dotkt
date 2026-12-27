@@ -927,11 +927,15 @@ internal fun BirEmitter.selectedCallTarget(call: IrCall): kotc.frontend.Selected
 	return bound(kotc.frontend.SelectedCallDeclarations.Selected(view, emptyList()))
 }
 
+/** Parameter semantics belong to the selected declaration, not its substituted dispatch view. */
+internal fun BirEmitter.selectedCallDeclaration(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Selected = selectedCallTarget(call)): IrSimpleFunction =
+	callableDeclaration(use.declaration)
+
 internal fun BirEmitter.call(call: IrCall): BirExpression {
 	localDelegates[call.symbol.owner]?.let { return localDelegateAccess(call, it) }
 	val use = selectedCallTarget(call)
 	val selectedTarget = use.declaration
-	val declaration = callableDeclaration(selectedTarget)
+	val declaration = selectedCallDeclaration(call, use)
 	val node = when (val rendering = renderCall(call, use, declaration)) {
 		is CallRendering.Replacement -> {
 			val replacement = rendering.node
