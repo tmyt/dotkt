@@ -38,6 +38,7 @@ static partial class UnsafeAccessorLowering
     {
         internal readonly Dictionary<string, SourceHost> Hosts;
         internal readonly ReferenceMetadataIndex References;
+        internal readonly InnerApplicationOrder SourceOrder;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
         internal readonly Dictionary<(MethodDefinitionIdentity Target, bool Virtual), BirFunctionDeclaration> MethodRelays = new();
@@ -50,9 +51,10 @@ static partial class UnsafeAccessorLowering
         readonly Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> _physicalType;
 
         internal SourceAccessContext(IReadOnlyList<BirFileDeclaration> roots, Dictionary<string, SourceHost> hosts,
-            ReferenceMetadataIndex refs, SuspendColdLowering.SourceDeclarationTransitions transitions)
+            ReferenceMetadataIndex refs, SuspendColdLowering.SourceDeclarationTransitions transitions, bool sourceFrames = false)
         {
             Hosts = hosts; References = refs; Transitions = transitions;
+            if (sourceFrames) SourceOrder = new(roots, refs);
             _physicalType = TypedPhysicalValueCoercion.ResultTypeOracle(roots);
             _family = new(hosts, SupertypeGraph.CollectSource(roots), refs, h => h.Name, h => h.NestedIn,
                 h => h.Type?.Vis.OrDefault(), SourceSelfType,

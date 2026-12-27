@@ -260,8 +260,15 @@ static class TypedCallEvalLowering
     {
         // A generated field-address slot has the same location semantics as
         // ldflda. Evaluate and pin the receiver, not its transient pointer.
-        if (replayAddress && location is BirByRefLoad { Ptr.Value: BirCallInstance { ReplayableFieldAddress: true, Recv.HasValue: true } call })
-            return [new BirGraphSlot(() => Graph(call.Recv.Value), value => call.Recv = Field(Expr(value)))];
+        if (replayAddress && location is BirByRefLoad load && load.ReplayableFieldAddress.OrDefault())
+        {
+            // An imported relay may have a CLR ref result viewed as the
+            // Kotlin ref element. Keep that view around the replayed call.
+            var pointer = load.Ptr.Value;
+            while (pointer is BirCast { Type.Value: TypeNode.ByRef } view) pointer = view.E.Value;
+            if (pointer is BirCallInstance { Recv.HasValue: true } call)
+                return [new BirGraphSlot(() => Graph(call.Recv.Value), value => call.Recv = Field(Expr(value)))];
+        }
         var slots = new List<BirGraphSlot>();
         Graph(location).VisitChildSlots(slot => { if (slot.Value is IBirExpression) slots.Add(slot); });
         return slots;

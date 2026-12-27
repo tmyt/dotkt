@@ -72,6 +72,7 @@ class ProtectedFamilyAccessTests {
         val reference: FamilyBase<String> = ImportedFamily("base")
         check(reference.virtualRead() == 1136)
         protectedFieldBoundsKeepTheirActualReceiverAndStorage()
+        checkProtectedInlinePublication()
     }
 
     private fun protectedFieldBoundsKeepTheirActualReceiverAndStorage() {

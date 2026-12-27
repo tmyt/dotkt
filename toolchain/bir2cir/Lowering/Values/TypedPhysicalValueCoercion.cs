@@ -886,6 +886,9 @@ static partial class TypedPhysicalValueCoercion
         }
         if (node is BirByRefLoad load)
         {
+            // Suspension has already pinned the receiver. Only the physical
+            // reference and its element type belong to the final location.
+            load.ReplayableFieldAddress = default;
             if (ExprType(Graph(load.Ptr.Value), scope, index) is TypeNode.ByRef reference)
             {
                 if (load.Elem.HasValue) CheckNullableLocation(reference.Of, load.Elem.Value);

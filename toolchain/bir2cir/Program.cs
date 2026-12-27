@@ -551,7 +551,7 @@ sealed class Pipeline
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
-        UnsafeAccessorLowering.PrepareInlineSuper(captured, refs);
+        UnsafeAccessorLowering.PrepareInlineSuper(captured, refs, bindLocalDefaultFields);
         var declarationParameters = new ReflectedDeclarationParameters(captured, refs);
         captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before

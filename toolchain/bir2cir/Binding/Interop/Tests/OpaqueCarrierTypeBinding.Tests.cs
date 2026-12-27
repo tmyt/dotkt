@@ -69,7 +69,10 @@ static partial class OpaqueCarrierTypeBinding
                     Method = "read", Args = Array.Empty<IBirExpression>(),
                 } },
             },
-            Lifted = Array.Empty<BirFunctionDeclaration>(),
+            Lifted = new[] { new BirFunctionDeclaration {
+                Name = "lift", Params = new[] { new BirParameter { Type = source, NullableGeneric = source } },
+                Ret = source, NullableGenericRet = source, Body = Array.Empty<IBirStatement>(),
+            } },
         };
         var untouched = inline.DeepClone();
         foreach (var codec in new[] { BirCarrier.JsonV1, BirCarrier.MessagePackV1 })
@@ -115,6 +118,8 @@ static partial class OpaqueCarrierTypeBinding
             Require(TypeNodeDataEquality.Equal(occurrence.Ret.Value, imported)
                 && TypeNodeDataEquality.Equal(((BirVariable)occurrence.Body.Value[0]).Type.Value, imported)
                 && TypeNodeDataEquality.Equal(occurrence.ParameterStorage.Value[0], imported)
+                && TypeNodeDataEquality.Equal(occurrence.Lifted.Value[0].Params.Value[0].NullableGeneric.Value, imported)
+                && TypeNodeDataEquality.Equal(occurrence.Lifted.Value[0].NullableGenericRet.Value, imported)
                 && TypeNodeDataEquality.Equal(occurrence.DispatchType.Value, dispatch with { ProducerRelative = null, KotlinAssembly = "Producer" })
                 && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(nestedParameter)).Type.Value, imported)
                 && TypeNodeDataEquality.Equal(((BirValueBlock)DefaultBirCarrier.OfParameter(actualParameter)).Type.Value, imported),
