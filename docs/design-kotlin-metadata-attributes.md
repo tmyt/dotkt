@@ -374,10 +374,10 @@ lives follows from the owner's genericity:
 | non-generic | `nested` | nested in the owner, named `$` + source name (`p.Host+$Factory`) |
 | generic (own or captured slots) | `sidecar` | normally top-level, with the owner's `+` nesting path flattened to `$` followed by `$companion$`. If a CLR nested access restriction applies, place the same frame-free carrier inside the required enclosing scope (e.g. `p.Outer+Inner$companion$Factory`). |
 
-A nested TypeDef of a generic type redeclares every enclosing slot, so a nested carrier of `Foo<T>` would be a
-*different closed type* — and therefore a different singleton and a different static region — for `Foo<int>` than for
-`Foo<string>`. Kotlin declares one companion on the class declaration, and that companion does not have the owner's
-`T` as a parameter of its own, so the carrier is hoisted out of the owner instead. The outer source-name field remains
+A carrier that captured the enclosing `Foo<T>` frame would be a *different closed type* — and therefore have a
+different singleton and static region — for `Foo<int>` than for `Foo<string>`. Kotlin declares one companion on the
+class declaration, and that companion does not have the owner's `T` as a parameter of its own, so it uses a
+frame-free sidecar instead. The outer source-name field remains
 an ordinary CLR static, of which a generic owner has one per closed instantiation; each is initialized from the single
 carrier singleton, so `Foo<int>.Companion` and `Foo<string>.Companion` read the same reference and share companion
 state. Leaving the owner costs the carrier CLR nested access to the owner's private declarations; the lexical-access
