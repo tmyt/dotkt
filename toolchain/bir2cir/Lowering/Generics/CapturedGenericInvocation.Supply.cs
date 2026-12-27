@@ -75,19 +75,23 @@ static partial class CapturedGenericInvocation
                 foreach (var position in positions)
                 {
                     var part = parts[position];
-                    if (AdmitsToken(part)) result.Add(part);
+                    if (part is TypeNode.Tv { Scope: "type" or "method" } || ClosedToken(part)) result.Add(part);
                 }
             }
             return cache[owner] = result.Distinct().ToArray();
         }
 
-        bool AdmitsToken(TypeNode type) => type switch {
-            TypeNode.Tv { Scope: "type" or "method" } => true,
+        // Supplying T itself cannot expand a generic frame. Supplying F<T>
+        // can cause the operation instantiated at T to require F<F<T>>, etc.
+        // Closed tokens must also be visible here: a public CLR type can
+        // implement an interface over an inaccessible argument.
+        bool ClosedToken(TypeNode type) => type switch {
             TypeNode.Fqn named => !SignatureValueTypes.IsVoid(named) && !ByRefLike(named, refs)
-                && (named.Args == null || named.Args.All(AdmitsToken)),
-            TypeNode.Array array => AdmitsToken(array.Elem),
-            TypeNode.Oblivious oblivious => AdmitsToken(oblivious.Of),
-            TypeNode.Nullable nullable => AdmitsToken(nullable.Of),
+                && (named.DeclarationAssembly is not { } scope || refs.ResolvePhysicalMemberOwner(named, scope) is { IsVisible: true })
+                && (named.Args == null || named.Args.All(ClosedToken)),
+            TypeNode.Array array => ClosedToken(array.Elem),
+            TypeNode.Oblivious oblivious => ClosedToken(oblivious.Of),
+            TypeNode.Nullable nullable => ClosedToken(nullable.Of),
             _ => false,
         };
     }

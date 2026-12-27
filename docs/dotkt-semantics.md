@@ -278,7 +278,9 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   by-value call through `MutableList<*>` with one independent, unconstrained capture
   can then invoke the selected helper with that type, keeping its other type arguments
   and the caller's generic context. The receiver determines the capture, not the
-  available code or the contents of the list. Calls without a matching typed producer
+  available code or the contents of the list. Producers supply a type parameter directly
+  or a closed, accessible type, never an open construction that would recursively
+  enlarge the frame. Calls without a matching typed producer
   (for example, a foreign value received only as `object`), multiple independent captures,
   nullable companion slots and dependent constraints still use the reflective entry.
   Keeping that entry does not guarantee NativeAOT code for every instantiation.

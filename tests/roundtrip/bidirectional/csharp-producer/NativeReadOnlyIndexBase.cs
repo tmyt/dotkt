@@ -16,3 +16,13 @@ public class NativeReadOnlyIndexBase : IReadOnlyList<string>
     public IEnumerator<string> GetEnumerator() => ((IEnumerable<string>)new[] { "value" }).GetEnumerator();
     IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
+
+public readonly struct NativeCapturedListElement(int key)
+{
+    public int Key { get; } = key;
+}
+
+public static class NativeCapturedListSource
+{
+    public static IList<NativeCapturedListElement> Create() => new List<NativeCapturedListElement> { new(1), new(2), new(3) };
+}
