@@ -41,6 +41,9 @@ static partial class UnsafeAccessorLowering
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
         internal readonly Dictionary<(MethodDefinitionIdentity Target, bool Virtual), BirFunctionDeclaration> MethodRelays = new();
+        internal readonly Dictionary<FieldDefinitionIdentity, BirFunctionDeclaration> FieldRelays = new();
+        internal readonly Dictionary<BirConstructor, BirFunctionDeclaration> ConstructorRelays =
+            new(ReferenceEqualityComparer.Instance);
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), BirFunctionDeclaration> SuperForwarders = new();
         internal readonly List<string> Holders = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
