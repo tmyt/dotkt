@@ -778,7 +778,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // identity into the CLR-codegen `clr*` vocabulary. kotc no longer decides the .NET call shape (layer purity —
     // this is the SAME "emit the identity, bind in bir2cir" pattern as the stdlib ref.dll, one axis over).
     // Reflection handles are borrowed from this fixed reference universe.
-    // Pipeline owns its lifetime through this index, including exceptional exit.
+    // The one-shot call or the host session owns its lifetime through this index.
     readonly ReferenceMetadataUniverse _universe;
     NativeSignatureReader _nativeSignatures;
     readonly NativeSignatureReader _linkSignatures;
@@ -2420,6 +2420,27 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         CompilesStdlib || _compileRefs.PhysicalStdlibPath == null
             ? new TypeNode.Fqn(SharedSyntheticSynthesis.CharSeq)
             : ScopedTypeNode(SelectSharedRuntimeType(SharedSyntheticSynthesis.CharSeq));
+
+    // Application sessions reuse the scanned declarations and reflection universe.
+    // Drop local name precedence, derived views and bindings to the decoded input,
+    // even if lowering stopped before the next module's inventory was installed.
+    internal void ResetApplicationModule()
+    {
+        _localEmittedTypes.Clear();
+        _modulePrivateTypes = new HashSet<string>(StringComparer.Ordinal);
+        _localCarrierBindings = null;
+        _vocabulary = null;
+        _physicalTypeNamesSnapshot = null;
+        _boundAttributeConstructors.Clear();
+        _outputOnlyArguments.Clear();
+        _awaitPlanCache.Clear();
+        _compilerRuntimeConstructors.Clear();
+        _compilerRuntimeInstanceSlots.Clear();
+        // A returned MemberRefNode can own arrays from a decoded signature.
+        // Keep the metadata universe, but never lend those arrays to a later module.
+        _nativeSignatures.ClearCache();
+        _linkSignatures.ClearCache(); // Also the method reader for application builds.
+    }
 
     public void Dispose()
     {

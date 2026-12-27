@@ -232,6 +232,12 @@ public sealed class NativeSignatureReader
     readonly Dictionary<(string Path, Guid Mvid, int Token), Signature> _methods = new();
     readonly Dictionary<(string Path, Guid Mvid, int Token), TypeNode> _fields = new();
 
+    internal void ClearCache()
+    {
+        _methods.Clear();
+        _fields.Clear();
+    }
+
     public static bool ContainsPointer(Type type) => type.IsFunctionPointer
         || type.HasElementType && ContainsPointer(type.GetElementType()!)
         || type.IsConstructedGenericType && type.GetGenericArguments().Any(ContainsPointer);

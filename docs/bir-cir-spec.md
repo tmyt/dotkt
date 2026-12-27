@@ -123,6 +123,21 @@ and `.cir.json` is appended as a logical label, not a request to serialize CIR.
 can export them explicitly. SDK JSON exports are uncompressed; see
 [CIR files](#cir-files) below for export options.
 
+For repeated application compilations with a fixed reference set, a host can
+own a disposable reference index:
+
+```csharp
+using var session = Bir2Cir.CreateSession(new BirLoweringOptions { CompileReferences = compileReferences });
+var first = session.Lower(firstModule);
+var next = session.Lower(nextModule);
+```
+
+Keep the reference files and their sidecars stable for the session lifetime.
+Recreate the session when references, target runtime or options change. Each
+call lowers exactly the supplied module, including after a failed call. No
+previous inputs are merged. Session calls share the same serialization and
+non-reentrancy rules as one-shot lowering.
+
 #### Hosting ilemit
 
 Reference `ilemit.dll` and `DotKt.Ir.dll` from the same toolchain as

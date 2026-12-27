@@ -42,6 +42,33 @@ static partial class BirFileCodec
         var retry = Lower(new BirBuffer("memory.bir.msgpack", json, BirFormat.Json));
         if (ReferenceEquals(first.Fields, retry.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(first)))
             throw new InvalidOperationException("In-memory lowering reused or mutated an earlier result");
+
+        using var session = Bir2Cir.CreateSession(new BirLoweringOptions { CompileReferences = references });
+        var index = session.References;
+        var input = new BirBuffer("memory", bytes, BirFormat.MessagePack);
+        var hosted = session.Lower([input]).Single(f => f.OutputName == "memory.cir.json").Model;
+        if (!snapshot.SequenceEqual(CirFileCodec.Encode(hosted)) || index.IsLocalEmittedTypeName("MemoryKt"))
+            throw new InvalidOperationException("Session changed CIR or retained the module's local declarations");
+        hosted.WellKnownRefs.Value["Object.Equals"].ParameterTypes[0] = new TypeNode.Fqn("System.String");
+        try
+        {
+            session.Lower([input with { Name = "000-dotkt-roundtrip-attrs" }]);
+            throw new InvalidOperationException("Expected a synthetic output name collision");
+        }
+        catch (InvalidOperationException ex) when (ex.Message.Contains("reserved synthetic CIR name")) { }
+        if (!ReferenceEquals(index, session.References) || index.IsLocalEmittedTypeName("MemoryKt"))
+            throw new InvalidOperationException("Failed lowering discarded references or retained local declarations");
+        var next = session.Lower([new BirBuffer("memory", json, BirFormat.Json)])
+            .Single(f => f.OutputName == "memory.cir.json").Model;
+        if (ReferenceEquals(hosted.Fields, next.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(next)))
+            throw new InvalidOperationException("Retrying in a session changed the output");
+        session.Dispose();
+        try
+        {
+            session.Lower([input]);
+            throw new InvalidOperationException("A disposed lowering session accepted a module");
+        }
+        catch (ObjectDisposedException) { }
     }
 
     internal static void SelfTest()
