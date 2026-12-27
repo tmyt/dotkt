@@ -8,8 +8,8 @@ internal sealed record SourceHelperCall(string Owner, string Method, TypeNode[] 
 
 sealed class SourceHelperBinder
 {
-    sealed record Declaration(string Owner, string Name, bool Static, int Arity,
-        TypeNode[] Parameters, string Identity, TypeNode Result);
+    internal readonly record struct LocalShape(bool HasReceiverParameters, TypeNode[][] GenericBounds, TypeNode Result);
+    sealed record Declaration(string Owner, string Name, bool Static, TypeNode[] Parameters, string Identity, LocalShape Shape);
     readonly Declaration[] declarations;
     readonly ReferenceMetadataIndex references;
     internal ReferenceMetadataIndex References => references;
@@ -17,9 +17,11 @@ sealed class SourceHelperBinder
     internal SourceHelperBinder(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex references)
         : this((references == null || references.CompilesStdlib ? roots : []).SelectMany(root => root.Methods.OrEmpty().Select(method => new Declaration(
             root.FileClass.OrDefault(), method.Name.OrDefault(), method.Static.OrDefault(),
-            method.TypeParams.OrEmpty().Length, method.Params.HasValue
-                ? method.Params.Value.Select(parameter => parameter.Type.OrDefault()).ToArray() : null,
-            method.DeclarationId.OrDefault(), method.Ret.OrDefault()))), references) { }
+            method.Params.OrDefault()?.Select(parameter => parameter.Type.OrDefault()).ToArray(), method.DeclarationId.OrDefault(),
+            new(method.Params.OrEmpty().Any(parameter => parameter.Mods.OrDefault() is { } modifiers
+                    && (modifiers.ExtensionReceiver.OrDefault() || modifiers.Context.OrDefault())),
+                method.TypeParams.OrEmpty().Select(parameter => parameter.Constraints.OrEmpty().ToArray()).ToArray(),
+                method.Ret.OrDefault())))), references) { }
 
     SourceHelperBinder(IEnumerable<Declaration> declarations, ReferenceMetadataIndex references)
     {
@@ -51,16 +53,25 @@ sealed class SourceHelperBinder
             return new(new TypeNode.Fqn(owner) { KotlinAssembly = binding.DeclaringReference.AssemblyName },
                 name, binding.DeclarationId, binding.DeclarationSemanticReturn);
         }
+        return SelectLocal(owner, name, arity, parameters, null, required);
+    }
+
+    // A role that depends on a source declaration's receiver or bounds can be
+    // selected in its own module before those facts reach the physical ABI.
+    internal Selected SelectLocal(string owner, string name, int arity, TypeNode[] parameters,
+        Func<LocalShape, bool> matchesRole, bool required = true)
+    {
         var matches = declarations.Where(method => method.Owner == owner && method.Name == name
-            && method.Static && method.Arity == arity && method.Parameters is { } declared
+            && method.Static && method.Shape.GenericBounds.Length == arity && method.Parameters is { } declared
             && declared.Length == parameters.Length
             && declared.Select((parameter, index) =>
-                ReferenceMetadataIndex.SourceDeclarationDescribesCall(parameter, parameters[index])).All(match => match)).ToArray();
+                ReferenceMetadataIndex.SourceDeclarationDescribesCall(parameter, parameters[index])).All(match => match)
+            && (matchesRole == null || matchesRole(method.Shape))).ToArray();
         if (matches.Length == 0 && !required) return null;
         if (matches.Length != 1)
             throw new InvalidOperationException($"Stdlib helper '{owner}.{name}' has {matches.Length} local declarations");
         return new(new TypeNode.Fqn(owner), name, matches[0].Identity
-            ?? throw new InvalidOperationException("Stdlib helper has no declaration identity"), matches[0].Result);
+            ?? throw new InvalidOperationException("Stdlib helper has no declaration identity"), matches[0].Shape.Result);
     }
 
     internal static TypeNode SourceArgument(TypeNode argument) => argument switch {

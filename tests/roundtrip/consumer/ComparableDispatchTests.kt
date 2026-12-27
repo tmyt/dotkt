@@ -236,6 +236,8 @@ class ComparableDispatchTests {
         assertTrue(compareValues("a", "b") < 0)
         assertTrue(compareValues(ComparisonValue(3), ComparisonValue(8)) == -5)
         assertTrue(compareValues(ComparisonOrder.FIRST, ComparisonOrder.SECOND) < 0)
+        assertTrue(compareValues(ExplicitComparisonOrder.FIRST, ExplicitComparisonOrder.SECOND) < 0)
+        assertTrue(compareValues(RichComparisonOrder.FIRST, RichComparisonOrder.SECOND) < 0)
     }
 
     @TestAttribute

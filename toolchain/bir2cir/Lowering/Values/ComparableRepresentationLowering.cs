@@ -31,17 +31,20 @@ static class ComparableRepresentationLowering
         ReferenceMetadataIndex references)
     {
         var helpers = new Lazy<SourceHelperBinder>(() => new(roots, references));
+        ComparisonRoles roles = new(references.CompilerRuntimeDeclaration("kotlin.Comparable"), references.CompilerRuntimeDeclaration("kotlin.Enum"),
+            () => references.CompilerRuntimeInstanceSlot("kotlin.Comparable", "compareTo", 1, ownerArity: 1).Identity,
+            () => references.CompilerRuntimeInstanceSlot("kotlin.Enum", "compareTo", 1, ownerArity: 1).Identity,
+            references.SameNominalTypeDefinition);
         // The upstream nullable comparison operation uses Comparable<Any> as an erased view.
         // Outside this declaration, that same type still selects the closed CLR object slot.
         var nullableParameter = new TypeNode.Nullable(Parameter);
         var erasedComparison = references.OwnsStdlibRuntimeDeclaration(RuntimeOwner)
-            ? helpers.Value.Select(RuntimeOwner, "compareValues", 1, [nullableParameter, nullableParameter]).Identity
+            ? helpers.Value.SelectLocal(RuntimeOwner, "compareValues", 1, [nullableParameter, nullableParameter], shape =>
+                !shape.HasReceiverParameters
+                && shape.GenericBounds is [[TypeNode.Fqn { Args: [TypeNode.Star] } bound]]
+                && roles.IsComparable(bound) && shape.Result == Result).Identity
             : null;
-        return Apply(roots, referenceBuild, references,
-            new(references.CompilerRuntimeDeclaration("kotlin.Comparable"), references.CompilerRuntimeDeclaration("kotlin.Enum"),
-                () => references.CompilerRuntimeInstanceSlot("kotlin.Comparable", "compareTo", 1, ownerArity: 1).Identity,
-                () => references.CompilerRuntimeInstanceSlot("kotlin.Enum", "compareTo", 1, ownerArity: 1).Identity,
-                references.SameNominalTypeDefinition),
+        return Apply(roots, referenceBuild, references, roles,
             (member, arity) => references.CompilerRuntimeInstanceSlot(RichEnumComparisonSynthesis.Face, member, arity),
             () => helpers.Value.Select(RuntimeOwner, RuntimeMethod, 1, ComparisonSignature), erasedComparison);
     }
