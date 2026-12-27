@@ -330,7 +330,7 @@ static partial class TypedPhysicalValueCoercion
             var arrayResult = MayHoldArray(scope.Return, index);
             var callbackResult = Underlying(scope.Return) as TypeNode.Fn;
             if ((arrayResult || callbackResult is { Suspend: false } && MayHoldArray(callbackResult.Ret, index)) &&
-                IsNativeResultBoundary(method, methods, index))
+                (method.SourceClrBoundary || method.LocalMethodDefinition?.NativeResultEntry == true))
             {
                 scope.NativeArrayReturn = arrayResult;
                 scope.NativeCallbackReturn = callbackResult;
@@ -1035,20 +1035,6 @@ static partial class TypedPhysicalValueCoercion
 
     static bool IsForeignOwner(TypeNode type, Index index) => type is TypeNode.Fqn owner &&
         index.References?.ResolveForeignProjectionType(owner) != null;
-
-    static bool IsNativeResultBoundary(BirFunctionDeclaration method, IReadOnlyList<BirFunctionDeclaration> siblings, Index index)
-    {
-        // The selected CLR entry, not a Kotlin override ancestor's projected
-        // owner, determines where the result becomes observable by native code.
-        bool NativeReference(BirMemberReference member) => member?.Assembly.HasValue == true && IsForeignMember(member, index);
-        return method.SourceClrBoundary || NativeReference(method.ClrOverrideRef.OrDefault())
-            || method.ClrInterfaceImpls.OrEmpty().Concat(method.ClrBaseImpls.OrEmpty())
-                .Concat(DeclarationSignatureIdentity.SelectedPhysicalSlots(method)).Any(slot =>
-                    slot.SelectedReferenceMethod is { } selected
-                        ? !ReferenceMetadataReader.IsDotKtEmittedAssembly(selected.Module.Assembly)
-                        : NativeReference(slot.MemberRef.OrDefault()))
-            || ClrMemberResolution.ImplementsSelectedNativeSlotImplicitly(method, siblings, index.LocalTypes, index.References);
-    }
 
     static bool IsForeignMember(BirMemberReference member, Index index)
     {

@@ -60,6 +60,7 @@ static partial class ClrMemberResolution
             });
             if (bridges.Count != 0) root.Types = root.Types.Value.Concat(bridges).ToArray();
         }
+        if (!metadataBuild) CompleteNativeResultSlots(definitions, names, refs);
     }
 
     sealed record InterfaceCandidate(MethodInfo Method, MemberRefNode Reference,

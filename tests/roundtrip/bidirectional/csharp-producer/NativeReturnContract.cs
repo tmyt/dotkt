@@ -14,3 +14,8 @@ public interface ICallbackResult
 {
     System.Func<object> Callback();
 }
+
+public interface IGenericResult<T>
+{
+    T Read();
+}

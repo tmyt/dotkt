@@ -43,10 +43,13 @@ public class ArrayResultBoundaryTests
         Observe(value => ((ResultBase)new CSharpInheritedResult(value)).Fetch());
         Observe(value => ((IResult)new KotlinInterfaceSlot(value)).Fetch());
         Observe(value => ((IResult)new KotlinExplicitSlot(value)).Fetch());
+        Observe(value => ((IReadOnlyList<object>)new KotlinListSlot(value))[0]);
+        Observe(value => ((IReadOnlyList<object>)new DerivedKotlinListSlot(value))[0]);
         var invalid = ArrayResultBoundaryKt.makeArray(false);
         var callback = ((ICallbackResult)new KotlinCallbackSlot(invalid)).Callback();
         Assert.Throws<InvalidCastException>(() => callback());
         Observe(value => ((ICallbackResult)new KotlinCallbackSlot(value)).Callback()());
+        Observe(value => ((IGenericResult<Func<object>>)new KotlinFunctionSlot(value)).Read()());
     }
 
     [Test]
@@ -60,5 +63,13 @@ public class ArrayResultBoundaryTests
             IResult invalid = ArrayResultBoundaryKt.makeNarrow(derived, false);
             Assert.Throws<InvalidCastException>(() => invalid.Fetch());
         }
+
+        Assert.Throws<InvalidCastException>(() => ArrayResultBoundaryKt.makeNarrowedSlot(false).Fetch());
+        var safe = ArrayResultBoundaryKt.makeNarrowedSlot(true).Fetch();
+        Assert.That(Assert.Catch(() => ArrayResultBoundaryKt.poison(safe)),
+            Is.TypeOf<InvalidCastException>().Or.TypeOf<ArrayTypeMismatchException>());
+
+        ArrayResultBoundaryKt.checkKotlinInheritedNativeResult();
+        Observe(value => ((IResult)new DerivedInheritedNativeResult(value)).Fetch());
     }
 }

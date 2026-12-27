@@ -25,10 +25,6 @@ static partial class DeclarationSignatureIdentity
         method.DeclarationId.OrDefault() is {} id && PhysicalSlots.TryGetValue(id, out var slots)
             ? slots.Where(slot => slot.IsInterface).Select(slot => slot.Descriptor) : [];
 
-    internal static IEnumerable<BirMethodImpl> SelectedPhysicalSlots(BirFunctionDeclaration method) =>
-        method.DeclarationId.OrDefault() is {} id && PhysicalSlots.TryGetValue(id, out var slots)
-            ? slots.Select(slot => slot.Descriptor) : [];
-
     // The physical override pass has already selected a native slot. Keep its exact descriptor in memory rather
     // than inventing a Kotlin identity or sending a physical owner frame through another semantic rewrite.
     internal static void RecordSelectedPhysicalSlot(BirFunctionDeclaration implementation, BirMethodImpl descriptor, bool isInterface)

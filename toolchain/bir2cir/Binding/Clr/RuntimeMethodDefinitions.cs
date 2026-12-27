@@ -12,6 +12,8 @@ internal sealed class MethodDefinitionIdentity
     internal ProjectedOverrideOrigin OverrideOrigin { get; set; }
     internal (MethodRole Role, string Source)? GeneratedFrom { get; set; }
     internal string EventDeclaration { get; set; }
+    internal List<(BirMethodImpl Slot, bool IsInterface)> ImplicitDispatchSlots { get; set; }
+    internal bool NativeResultEntry { get; set; }
 }
 internal sealed record ProjectedOverrideOrigin(string Owner, string DeclarationId, BirOverride[] Lineage);
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);

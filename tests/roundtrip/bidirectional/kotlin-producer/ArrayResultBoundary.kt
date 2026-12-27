@@ -1,6 +1,7 @@
 package arrayresultboundary
 
 import NativeReturnContract.ICallbackResult
+import NativeReturnContract.IGenericResult
 import NativeReturnContract.IResult
 import NativeReturnContract.ResultBase
 
@@ -58,6 +59,40 @@ class KotlinExplicitSlot(private val payload: Any) : KotlinInterfaceSlot("inheri
 
 class KotlinCallbackSlot(private val payload: Any) : ICallbackResult {
     override fun Callback(): System.Func1<Any> = System.Func1 { payload }
+}
+
+class KotlinFunctionSlot(private val payload: Any) : IGenericResult<() -> Any> {
+    override fun Read(): () -> Any = { payload }
+}
+
+open class KotlinListSlot(private val payload: Any) : List<Any> by listOf(payload) {
+    override fun get(index: Int): Any = payload
+}
+
+class DerivedKotlinListSlot(private val payload: Any) : KotlinListSlot("inherited") {
+    override fun get(index: Int): Any = payload
+}
+
+class NarrowedKotlinInterfaceSlot(private val payload: Array<ResultBox<String>>) : KotlinInterfaceSlot("inherited") {
+    override fun Fetch(): Array<ResultBox<String>> = payload
+}
+
+fun makeNarrowedSlot(compatible: Boolean): IResult = NarrowedKotlinInterfaceSlot(newArray(compatible))
+
+open class KotlinSourceResult {
+    open fun Fetch(): Any = "source"
+}
+
+open class InheritedNativeResult : KotlinSourceResult(), IResult
+
+class DerivedInheritedNativeResult(private val payload: Any) : InheritedNativeResult() {
+    override fun Fetch(): Any = payload
+}
+
+fun checkKotlinInheritedNativeResult() {
+    val invalid = newArray(false)
+    val source: KotlinSourceResult = DerivedInheritedNativeResult(invalid)
+    check(source.Fetch() === invalid)
 }
 
 open class NarrowResult(private val payload: Array<ResultBox<String>>) : IResult {
