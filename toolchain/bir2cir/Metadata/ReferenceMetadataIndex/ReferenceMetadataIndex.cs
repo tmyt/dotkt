@@ -2649,25 +2649,11 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             : TrySelectedMethodInDeclaringFrame(owner, identity, out var selectedMethod) ? SelectedReferenceMethod(selectedMethod) : null;
     }
 
-    internal ConstructorInfo SelectedCallableReferenceConstructor(TypeNode.Fqn owner, string identity)
+    internal bool IsPrivateStdlibCallable(MethodBase declaration)
     {
-        RequireAvailableSourceMethod(identity);
-        if (!_constructorOwnerById.TryGetValue(identity, out var declaring)) return null;
-        if (_conflictingConstructorOwners.Contains(identity))
-            throw new InvalidOperationException($"Conflicting owners for selected referenced constructor '{identity}'");
-        var definition = ResolveRefTypeIn(declaring.MetadataName, declaring.AssemblyName);
-        if (definition == null || definition.Module.ModuleVersionId != declaring.ModuleVersionId) return null;
-        if (owner.DeclarationAssembly != null && !ScopeDenotes(owner, definition)) return null;
-        return SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(definition), identity);
-    }
-
-    internal int? ErasedStdlibCallableRow(MethodBase declaration)
-    {
-        if (declaration == null || CompileStdlibName is not { } name) return null;
+        if (declaration == null || CompileStdlibName is not { } name) return false;
         var reference = _universe.Assemblies.SingleOrDefault(assembly => assembly.GetName().Name == name);
-        if (reference == null || reference == _universe.PhysicalStdlib || declaration.Module != reference.ManifestModule)
-            return null;
-        return declaration.MetadataToken;
+        return reference != null && reference != _universe.PhysicalStdlib && declaration.Module == reference.ManifestModule;
     }
 
     internal MethodInfo SelectedReferenceMethod(MemberBinding declaration)

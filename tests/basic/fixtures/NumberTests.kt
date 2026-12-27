@@ -7,6 +7,13 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 
+private inline fun inlinePrimitiveText(action: () -> Unit): (Int) -> String {
+    action()
+    return Int::toString
+}
+
+private fun defaultPrimitiveText(text: (Int) -> String = Int::toString): (Int) -> String = text
+
 abstract class NumericRoot : Number()
 open class AuthoredNumber(private val value: Int) : NumericRoot() {
     override fun toByte(): Byte = value.toByte()
@@ -77,6 +84,36 @@ class NumberTests {
         val callbacks = mutableListOf<Any>(add)
         check(!callbacks.remove(narrow) && !callbacks.remove(subtract))
         check(callbacks.remove(repeated))
+
+        val text: (Int) -> String = Int::toString
+        val sameText: (Int) -> String = Int::toString
+        val anyText: (Int) -> String = Any::toString
+        val sameAnyText: (Int) -> String = Any::toString
+        check(text(12) == "12" && anyText(12) == "12")
+        check(text == sameText && text.hashCode() == sameText.hashCode() && text != anyText)
+        check(anyText == sameAnyText && anyText.hashCode() == sameAnyText.hashCode())
+        var calls = 0
+        check(inlinePrimitiveText { calls++ } == text && calls == 1 && defaultPrimitiveText() == text)
+        val longText: (Long) -> String = Long::toString
+        val sameLongText: (Long) -> String = Long::toString
+        check(longText(4_000_000_000L) == "4000000000" && longText == sameLongText)
+        val hash: (Int) -> Int = Int::hashCode
+        val sameHash: (Int) -> Int = Int::hashCode
+        check(hash(12) == 12 && hash == sameHash)
+        val discard: (Int) -> Unit = Int::toString
+        val sameDiscard: (Int) -> Unit = Int::toString
+        val anyDiscard: (Int) -> Unit = Any::toString
+        check(discard == sameDiscard && discard != anyDiscard && (discard as Any) != text)
+        discard(12)
+
+        val discardNumber: (Number) -> Unit = Number::toInt
+        val sameDiscardNumber: (Number) -> Unit = Number::toInt
+        check(discardNumber == sameDiscardNumber && discardNumber.hashCode() == sameDiscardNumber.hashCode())
+        discardNumber(12)
+
+        val array: (Int) -> IntArray = ::IntArray
+        val sameArray: (Int) -> IntArray = ::IntArray
+        check(array(3).size == 3 && array == sameArray && array.hashCode() == sameArray.hashCode())
     }
 
     @TestAttribute
