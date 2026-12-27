@@ -40,7 +40,7 @@ static partial class FBoundStarProjectionErasure
         if (matches.Count == 1) call.Owner = matches.Values.Single();
     }
 
-    static void VisitConstraintBounds(TypeNode.Tv receiver, IReadOnlyList<BirTypeParameter> typeParameters,
+    internal static void VisitConstraintBounds(TypeNode.Tv receiver, IReadOnlyList<BirTypeParameter> typeParameters,
         IReadOnlyList<BirTypeParameter> methodParameters, Action<TypeNode.Fqn> visitBound)
     {
         var seen = new HashSet<(string, int)>();

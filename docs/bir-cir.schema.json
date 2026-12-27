@@ -1396,7 +1396,7 @@
       "required": ["k", "inner"], "additionalProperties": false
     },
     "birByRefLoad": {
-      "type": "object", "x-dotkt-model": { "name": "BirByRefLoad", "domain": "birCore", "role": "expression", "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" } } },
+      "type": "object", "x-dotkt-model": { "name": "BirByRefLoad", "domain": "birCore", "role": "expression", "loweringProperties": { "_erasedValueVariable": { "$ref": "#/$defs/type", "x-dotkt-frame-role": "Lexical" }, "replayableFieldAddress": { "type": "boolean", "description": "A compiler-owned receiver-only relay that recomputes the same field address after suspension, including in an exported inline body." } } },
       "properties": { "k": { "const": "byrefLoad" }, "ptr": { "$ref": "#/$defs/birExpressionNode" }, "elem": { "x-dotkt-representation-role": "Element", "$ref": "#/$defs/type" } },
       "required": ["k", "ptr", "elem"], "additionalProperties": false
     },

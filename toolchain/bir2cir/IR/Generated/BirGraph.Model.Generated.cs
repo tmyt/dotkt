@@ -24669,6 +24669,7 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
     public OptionalField<IBirExpression> Ptr { get; set; }
     public OptionalField<TypeNode> Elem { get; set; }
     public OptionalField<TypeNode> _erasedValueVariable { get; set; }
+    public OptionalField<bool> ReplayableFieldAddress { get; set; }
     public OptionalField<bool> Volatile { get; set; }
     public override OptionalField<TypeNode> ErasedValueVariableFact { get => _erasedValueVariable; set => _erasedValueVariable = value; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
@@ -24798,6 +24799,7 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
             && EqualField(Ptr, value.Ptr, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(Elem, value.Elem, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(_erasedValueVariable, value._erasedValueVariable, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(ReplayableFieldAddress, value.ReplayableFieldAddress, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(Volatile, value.Volatile, (left, right) => EqualityComparer<bool>.Default.Equals(left, right));
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
     {
@@ -24806,6 +24808,7 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
         WriteOptional(writer, "ptr", Ptr, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "elem", Elem, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "_erasedValueVariable", _erasedValueVariable, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "replayableFieldAddress", ReplayableFieldAddress, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "volatile", Volatile, (writer, value) => { writer.WriteBooleanValue(value); });
         writer.WriteEndObject();
     }
@@ -24816,6 +24819,7 @@ internal sealed record BirByRefLoad : BirGraphNode, IBirExpression, IBirAttribut
         if (Ptr.IsPresent) result["ptr"] = Ptr.IsNull ? null : ((BirGraphValue)Ptr.Value).ToDom(bindings, projected);
         if (Elem.IsPresent) result["elem"] = Elem.IsNull ? null : TypeNode.Write(Elem.Value);
         if (_erasedValueVariable.IsPresent) result["_erasedValueVariable"] = _erasedValueVariable.IsNull ? null : TypeNode.Write(_erasedValueVariable.Value);
+        if (ReplayableFieldAddress.IsPresent) result["replayableFieldAddress"] = ReplayableFieldAddress.IsNull ? null : JsonValue.Create(ReplayableFieldAddress.Value);
         if (Volatile.IsPresent) result["volatile"] = Volatile.IsNull ? null : JsonValue.Create(Volatile.Value);
         projected?.Invoke(this, result);
         return result;

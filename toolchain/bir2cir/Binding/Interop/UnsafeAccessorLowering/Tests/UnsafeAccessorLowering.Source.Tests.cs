@@ -495,6 +495,31 @@ static partial class UnsafeAccessorLowering
             && decoded.LocalMethodDefinition == null && decoded.DeclarationId.Value == entry.DeclarationId.Value
             && decoded.OwnerType.Value is TypeNode.Fqn { Name: "Child" }, "inline super lost its portable target");
         ScopedOpenSuperSignaturesSelfTest();
+        // A DLL consumer cannot synthesize a generic access on runtimes
+        // without generic UnsafeAccessor. The body stays on the authorized
+        // class, while the call uses the operand's (not this's) instantiation.
+        using var older = BuildSourceTestReferences(BirTargetRuntime.FromFrameworkMoniker(".NETCoreApp,Version=v8.0"));
+        var typeSlot = new TypeNode.Tv("type", 0);
+        var openBase = new TypeNode.Fqn("ExternalBase") { Args = [typeSlot], Assembly = "External" };
+        var actual = new TypeNode.Fqn("Child") { Args = [integer] };
+        var other = receiver with { Sty = actual };
+        var field = new BirFieldGet {
+            OwnerType = openBase with { Args = [integer] }, Name = "field", MemberVisibility = "protected",
+            MemberType = typeSlot, Ret = integer, Sty = integer, Recv = other,
+        };
+        var access = inline with {
+            Vis = "protected", Body = new IBirStatement[] { SourceTestStatement(field) },
+        };
+        var generic = child with {
+            TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Base = openBase, Methods = new[] { access },
+        };
+        PrepareInlineSuper([root with { Types = new IBirTypeDeclaration[] { generic } }], older);
+        var read = (BirCallInstance)SourceTestExpression(access, 0);
+        var emitted = generic.Methods.Value.Single(m => !ReferenceEquals(m, access));
+        RequireSourceAccess(ReferenceEquals(read.Recv.Value, other) && read.OwnerType.Value == actual
+            && read.Ret.Value == integer && emitted.Ret.Value == typeSlot && emitted.Vis.Value == "public"
+            && read.DeclarationId.Value == emitted.DeclarationId.Value, "lost the selected protected field application");
+
         var open = new TypeNode.Fqn("Face");
         var exact = open with { Args = [integer] };
         child.Interfaces = new TypeNode[] { open with { Args = [new TypeNode.Fqn("kotlin.String")] }, exact };

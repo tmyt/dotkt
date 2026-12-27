@@ -1,6 +1,7 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
+using AccessorKind = TargetRuntimeCapabilities.AccessorKind;
 
 static partial class UnsafeAccessorLowering
 {
@@ -17,6 +18,77 @@ static partial class UnsafeAccessorLowering
         return super && SourceMethodEdgeOf(node) is { ExactBridge: false } edge ? edge : null;
     }
 
+    // Keep access to a protected field on the authorized receiver. The
+    // exported site supplies the constructed owner; the body uses its open
+    // frame. In particular an address must still denote the original field.
+    static BirGraphValue PublishInlineField(BirGraphValue node, SourceFieldEdge edge, SourceHost host,
+        TypeNode.Fqn receiver, SourceAccessContext context, string identity, bool addressed)
+    {
+        var owner = (TypeNode.Fqn)edge.Owner;
+        var declaration = SourceConstructedAncestor(host, owner with { Args = null }, context) ?? owner;
+        var field = SubstituteOwnerSlots(edge.MemberType, declaration.Args ?? []);
+        var write = edge.Value != null;
+        var result = write ? new TypeNode.Fqn("kotlin.Unit") : addressed ? new TypeNode.ByRef(field) : field;
+        var self = OptionalField<IBirExpression>.Of(new BirThis());
+        var parameters = write ? new[] { SourceParameter("value", field) } : [];
+        IBirStatement[] body;
+        if (node is BirFieldGet get)
+        {
+            var read = get with { Recv = self, OwnerType = declaration, Ret = field, Sty = field };
+            body = SourceReturningBody(addressed ? new BirByRefOf { Inner = read } : read, result);
+        }
+        else
+        {
+            var value = new BirLocal { Binding = parameters[0].Binding, Sty = field };
+            body = node is BirSetField set
+                ? [set with { Recv = self, OwnerType = declaration, Value = value }, new BirReturn()]
+                : SourceReturningBody(((BirFieldSetExpression)node) with {
+                    Recv = self, OwnerType = declaration, Value = value }, result);
+        }
+        var bridge = new BirFunctionDeclaration {
+            Name = AccessorName(edge.Name), Generated = true, GeneratedNameCanMove = true,
+            Static = false, Virtual = false, Vis = "public", Params = parameters, Ret = result, Body = body,
+            Attrs = Array.Empty<BirAttribute>(),
+        };
+        RoundtripMetadata.PublishPhysicalDeclaration(bridge, identity);
+        host.Append(bridge, context.Transitions);
+        var applied = edge.Return ?? result;
+        var callResult = addressed ? new TypeNode.ByRef(applied) : applied;
+        TypeNode[] signature = write ? [field] : [];
+        var call = ClrMemberResolution.SelectedPhysicalInstanceCall(receiver, bridge, edge.Receiver,
+            write ? [edge.Value] : [], signature, callResult, retainDeclaration: true) with {
+            Virtual = true, Sty = callResult, MemberVisibility = "public",
+            MemberOwnerTypeParams = TypeParameterFrame.Declarations(host.Type).ToArray(),
+            MemberSignature = signature, MemberReturnType = result,
+        };
+        if (addressed) return new BirByRefLoad { Ptr = call, Elem = applied, ReplayableFieldAddress = true };
+        return node is BirSetField ? new BirExpressionStatement { Expr = call } : call;
+    }
+
+    // A protected operand may be another instance, including a type
+    // parameter constrained to a subclass of the lexical owner. Carry that
+    // application into the call instead of borrowing the caller's 'this'.
+    static TypeNode.Fqn InlineReceiver(IBirExpression operand, SourceHost host,
+        BirFunctionDeclaration method, SourceAccessContext context)
+    {
+        if (operand is BirThis or BirDefaultReceiver { Kind.Value: "dispatch" }) return SourceSelfType(host);
+        TypeNode.Fqn selected = null;
+        void Bind(TypeNode.Fqn type)
+        {
+            if (type.DeclarationAssembly != null) return;
+            if (type.Name == host.Name) selected = type;
+            else if (context.Hosts.TryGetValue(type.Name, out var derived)
+                && SourceConstructedAncestor(derived, SourceSelfType(host) with { Args = null }, context) is { } parent)
+                selected = (TypeNode.Fqn)SubstituteOwnerSlots(parent, type.Args ?? []);
+        }
+        var applied = SignatureValueTypes.Of(BirNodeType.Of((BirGraphNode)operand));
+        if (applied is TypeNode.Fqn named) Bind(named);
+        if (applied is TypeNode.Tv variable)
+            FBoundStarProjectionErasure.VisitConstraintBounds(variable, TypeParameterFrame.Declarations(host.Type).ToArray(),
+                method.TypeParams.OrEmpty(), Bind);
+        return selected;
+    }
+
     // Bind a super call while 'this' still belongs to the inline declaration.
     // The same private nonvirtual forwarder is used by its local and exported
     // inline bodies; normal lexical-access lowering handles relocated callers.
@@ -29,20 +101,44 @@ static partial class UnsafeAccessorLowering
         {
             if (method.Mods.OrDefault()?.Inline.OrDefault() != true) continue;
             var site = 0;
-            BirGraphValue Walk(BirGraphValue node, bool lexicalThis = true)
+            var export = method.Vis.OrDefault() is "public" or "protected";
+            var fields = export && !refs.RuntimeCapabilities.SupportsGenericUnsafeAccessor(AccessorKind.Field, named: true);
+            var calls = export && !refs.RuntimeCapabilities.SupportsGenericUnsafeAccessor(AccessorKind.Method, named: true);
+            var addresses = fields ? new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance) : null;
+            void RecordAddress(BirGraphValue field) => addresses.Add(field);
+            SourceHost LexicalHost()
             {
-                if (node is IBirExecutablePayload) return node;
-                lexicalThis &= node is not IBirTypeDeclaration;
-                node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, lexicalThis)));
-                var edge = SourceSuperEdgeOf(node);
-                var sourceReceiver = node is BirEventRaise e && e.Super.OrDefault() ? e.Recv.OrDefault() : edge?.Receiver;
-                if (sourceReceiver == null) return node;
                 if (context == null)
                 {
                     CollectSourceHosts(roots, out var hosts);
                     context = new(roots, hosts, refs, null);
                 }
-                var host = context.Hosts[type.Name.Value];
+                return context.Hosts[type.Name.Value];
+            }
+            BirGraphValue Walk(BirGraphValue node, bool lexicalThis = true)
+            {
+                if (node is IBirExecutablePayload) return node;
+                lexicalThis &= node is not IBirTypeDeclaration;
+                if (fields) GenericRepresentationPolicy.VisitAddressedFields(node, refs, RecordAddress);
+                node.VisitChildSlots(slot => slot.Replace(Walk(slot.Value, lexicalThis)));
+
+                if (lexicalThis && fields && node is (BirFieldGet or BirSetField or BirFieldSetExpression)
+                    && SourceFieldEdgeOf(node) is { Visibility: "protected", Owner: TypeNode.Fqn { Args.Length: > 0 } } field
+                    && InlineReceiver(field.Receiver, LexicalHost(), method, context) is { } fieldReceiver)
+                    return PublishInlineField(node, field, LexicalHost(), fieldReceiver, context,
+                        method.DeclarationId.Value + "|inline-access:" + site++, addresses.Contains(node));
+
+                if (lexicalThis && calls && node is BirCallInstance
+                    && SourceMethodEdgeOf(node) is { Visibility: "protected", Super: false, Owner: TypeNode.Fqn target } access
+                    && (target.Args is { Length: > 0 } || access.TypeArgs.OrEmpty().Length != 0)
+                    && InlineReceiver(access.Receiver, LexicalHost(), method, context) is { } methodReceiver)
+                    return BuildSourceSuper(node, access with { Owner = target with { Args = null } }, LexicalHost(), methodReceiver,
+                        context, method.DeclarationId.Value + "|inline-access:" + site++, expose: true);
+
+                var edge = SourceSuperEdgeOf(node);
+                var sourceReceiver = node is BirEventRaise e && e.Super.OrDefault() ? e.Recv.OrDefault() : edge?.Receiver;
+                if (sourceReceiver == null) return node;
+                var host = LexicalHost();
                 var receiver = sourceReceiver is BirThis or BirDefaultReceiver { Kind: { HasValue: true, Value: "dispatch" } }
                     ? (lexicalThis ? SourceSelfType(host) : null)
                     : sourceReceiver is BirGraphNode expression ? BirNodeType.Of(expression) as TypeNode.Fqn : null;
@@ -140,7 +236,7 @@ static partial class UnsafeAccessorLowering
         return BuildSourceSuper(node, edge, host, receiverType, context, null);
     }
     static BirGraphValue BuildSourceSuper(BirGraphValue node, SourceMethodEdge edge, SourceHost host,
-        TypeNode.Fqn receiverType, SourceAccessContext context, string publishedIdentity)
+        TypeNode.Fqn receiverType, SourceAccessContext context, string publishedIdentity, bool expose = false)
     {
         var nativeTarget = edge.Reference;
         var nativeKey = ClrMemberResolution.NativeSelectionKey(context.References, edge.Identity, edge.NativeKey);
@@ -253,7 +349,13 @@ static partial class UnsafeAccessorLowering
             };
             if (frame != null) forwarder.TypeParams = frame;
             if (localEntry != null) forwarder.LocalBodyEntry = (localEntry, null);
-            if (publishedIdentity != null) forwarder.DeclarationId = publishedIdentity;
+            if (expose)
+            {
+                forwarder.Vis = "public";
+                forwarder.GeneratedNameCanMove = true;
+                RoundtripMetadata.PublishPhysicalDeclaration(forwarder, publishedIdentity);
+            }
+            else if (publishedIdentity != null) forwarder.DeclarationId = publishedIdentity;
             if (suspends)
             {
                 forwarder.Mods = new BirModifiers { Suspend = true };
@@ -266,7 +368,7 @@ static partial class UnsafeAccessorLowering
         var callResult = edge.Stamp ?? edge.DynamicReturn ?? edge.Return ?? result;
         var replacement = ClrMemberResolution.SelectedPhysicalInstanceCall(receiverType, forwarder, edge.Receiver,
             edge.Arguments, CopySourceTypes(signature), CopySourceType(callResult), retainDeclaration: true) with {
-            Virtual = false, Sty = CopySourceType(callResult),
+            Virtual = expose, Sty = CopySourceType(callResult),
         };
         if (edge.TypeArgs.HasValue) replacement.TypeArgs = CopySourceTypes(edge.TypeArgs.Value);
         if (localEntry != null)
@@ -278,7 +380,7 @@ static partial class UnsafeAccessorLowering
         if (publishedIdentity != null)
         {
             if (suspends) replacement.SuspendCall = true;
-            replacement.MemberVisibility = "private";
+            replacement.MemberVisibility = forwarder.Vis;
             replacement.MemberOwnerTypeParams = TypeParameterFrame.Declarations(host.Type).ToArray();
             if (frame != null) replacement.MemberMethodTypeParams = frame;
             replacement.MemberSignature = CopySourceTypes(signature);
