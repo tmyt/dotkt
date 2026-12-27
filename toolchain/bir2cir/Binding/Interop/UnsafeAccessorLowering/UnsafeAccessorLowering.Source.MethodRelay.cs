@@ -31,6 +31,7 @@ static partial class UnsafeAccessorLowering
         // Forward the already supplied operands, never clone a default evaluator.
         var parameters = target.Params.OrEmpty().Select(p => ExecutableLocalBindings.Instantiate(p with {
             Default = default, DefaultBir = default,
+            Attrs = p.Attrs.HasValue ? p.Attrs.Value.Where(attribute => !DefaultBirCarrier.IsDefault(attribute)).ToArray() : p.Attrs,
         })).ToArray();
         var arguments = parameters.Select(p => (IBirExpression)SourceLocal(p)).ToArray();
         var signature = CopySourceTypes(target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType));
@@ -94,7 +95,24 @@ static partial class UnsafeAccessorLowering
         replacement.MethodWitnessFacts = original.MethodWitnessFacts;
         replacement.MaterialMethodArguments = original.MaterialMethodArguments;
         replacement.LocationOperandFacts = original.LocationOperandFacts;
-        replacement.SuspendFunctionReturnFact = original.SuspendFunctionReturnFact;
+        if (original.SuspendFunctionReturnFact is { IsPresent: true } suspendReturn)
+            replacement.SuspendFunctionReturnFact = suspendReturn;
+        // The argument positions and expressions have not changed. The
+        // original declaration still owns the capture witnesses; the relay
+        // owns the MethodDef invoked once that application has been closed.
+        switch (original, replacement)
+        {
+            case (BirCallStatic source, BirCallStatic relayCall):
+                relayCall._capturedGenericArgument = source._capturedGenericArgument;
+                relayCall._capturedGenericResult = source._capturedGenericResult;
+                relayCall._capturedGenericTarget = source._capturedGenericTarget;
+                break;
+            case (BirCallInstance source, BirCallInstance relayCall):
+                relayCall._capturedGenericArgument = source._capturedGenericArgument;
+                relayCall._capturedGenericResult = source._capturedGenericResult;
+                relayCall._capturedGenericTarget = source._capturedGenericTarget;
+                break;
+        }
         replacement.SourceClrBoundary = original.SourceClrBoundary;
         return replacement;
     }
