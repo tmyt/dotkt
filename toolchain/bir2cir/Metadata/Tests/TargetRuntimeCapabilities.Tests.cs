@@ -36,24 +36,59 @@ static class TargetRuntimeCapabilitiesTests
             Require(Query(targetReferences, floor, expected) == fixedEncoding, "the floor changed the metadata binding");
 
         var probe = AccessorProbe();
-        void Compile(string[] refs, BirTargetRuntime runtime, string attributeScope, string kindScope)
+        void Compile(string[] refs, BirTargetRuntime runtime, string attributeScope, string kindScope, bool genericHost)
         {
             var files = Bir2Cir.Lower([probe], new BirLoweringOptions { CompileReferences = refs, TargetRuntime = runtime });
-            var selected = files.SelectMany(file => file.Model.Methods).SelectMany(method => method.Attrs.OrEmpty())
-                .Single(attribute => attribute.Attr is TypeNode.Fqn { Name: AttributeName });
-            Require(selected.Attr is TypeNode.Fqn { Assembly: var actualAttribute } && actualAttribute == attributeScope
-                && selected.AttrAssembly == attributeScope, $"incorrect CIR attribute scope for {attributeScope}");
-            Require(selected.MemberRef is { Kind: MemberRefNode.Kinds.Ctor, DeclaringType: TypeNode.Fqn { Name: AttributeName } } ctor
-                && ctor.Assembly == attributeScope, $"incorrect CIR constructor scope for {attributeScope}");
-            Require(IsKind(selected.ArgTypes, kindScope) && IsKind(selected.MemberRef.ParameterTypes, kindScope)
-                && selected.Args is [AttributeArgument.Int32Value { Value: (int)AccessorKind.Method }],
-                $"incorrect CIR enum argument or constructor slot for {kindScope}");
+            var model = files.Single(file => file.Model.FileClass == "AccessorCaller").Model;
+            var caller = model.Types.Single(type => type.Name == "GenericAccessorCaller");
+            var control = CallIn(model.Methods.Single(method => method.Name == "read"));
+            Require(control.Owner.OrDefault() is TypeNode.Fqn { Name: "AccessorCaller", Args: null },
+                "the nongeneric control no longer calls an accessor on its host");
+            var controlAccessor = SelectedHelper(model.Methods, control);
+            VerifyEncoding(controlAccessor);
+
+            var entry = CallIn(caller.Methods.Value.Single(method => method.Name == "read"));
+            var host = model.Types.Single(type => type.Name == ((TypeNode.Fqn)entry.Owner.Value).Name);
+            var entryMethod = SelectedHelper(host.Methods.Value, entry);
+            Require(caller.TypeParams.OrEmpty().Length == 1 && (genericHost
+                ? host == caller && entry.Owner.Value is TypeNode.Fqn { Args: [TypeNode.Tv { Scope: "type", I: 0 }] }
+                : host.TypeParams.OrEmpty().Length == 0 && host.CapturedTypeParams.OrEmpty().Length == 0
+                    && host.Vis.OrDefault() == "internal" && entryMethod.Vis.OrDefault() == "internal"
+                    && entry.Owner.Value is TypeNode.Fqn { Args: null }
+                    && caller.Methods.Value.All(method => !method.Extern.OrDefault())),
+                $"unexpected accessor host for {runtime}");
+            var accessor = genericHost ? entryMethod : SelectedHelper(host.Methods.Value, CallIn(entryMethod));
+            VerifyEncoding(accessor);
+            Require(entry.Sig.Value.SequenceEqual(accessor.Params.Select(p => p.Type))
+                && entry.CalleeRet.Value == accessor.Ret
+                && accessor.Params.Select(p => p.Type).SequenceEqual(controlAccessor.Params.Select(p => p.Type))
+                && accessor.Params is [{ Type: TypeNode.Fqn { Name: "AccessorTarget", Args: null } }]
+                && accessor.Ret == controlAccessor.Ret && accessor.TypeParams.OrEmpty().Length == 0,
+                "the generic caller changed the selected declaration signature");
+
+            void VerifyEncoding(CirMethod accessor)
+            {
+                Require(accessor.Vis.OrDefault() == "private" && accessor.Extern.OrDefault(), "accessor is not private extern");
+                var selected = accessor.Attrs.OrEmpty().Single(attribute => attribute.Attr is TypeNode.Fqn { Name: AttributeName });
+                Require(selected.Attr is TypeNode.Fqn { Assembly: var actualAttribute } && actualAttribute == attributeScope
+                    && selected.AttrAssembly == attributeScope, $"incorrect CIR attribute scope for {attributeScope}");
+                Require(selected.MemberRef is { Kind: MemberRefNode.Kinds.Ctor, DeclaringType: TypeNode.Fqn { Name: AttributeName } } ctor
+                    && ctor.Assembly == attributeScope, $"incorrect CIR constructor scope for {attributeScope}");
+                Require(IsKind(selected.ArgTypes, kindScope) && IsKind(selected.MemberRef.ParameterTypes, kindScope)
+                    && selected.Args is [AttributeArgument.Int32Value { Value: (int)AccessorKind.Method }]
+                    && selected.NamedArgs is [{ Name: NameProperty, Value: AttributeArgument.TextValue { Value: "selectedRead" } }],
+                    $"incorrect CIR selected member, enum argument or constructor slot for {kindScope}");
+            }
         }
 
-        // An optional .NET 8 pack also runs this probe against the actual target surface.
-        if (olderReferences != null) Compile(olderReferences, floor8, "System.Runtime", "System.Runtime");
-        Compile(targetReferences, floor10, "System.Runtime", "System.Runtime");
-        if (olderReferences != null) Compile(olderReferences, floor8, "System.Runtime", "System.Runtime");
+        // Hold the surface and BIR fixed while varying the floor in one compiler process.
+        // An optional .NET 8 pack also runs against the actual older target surface.
+        if (olderReferences != null) Compile(olderReferences, floor8, "System.Runtime", "System.Runtime", genericHost: false);
+        Compile(targetReferences, floor8, "System.Runtime", "System.Runtime", genericHost: false);
+        Compile(targetReferences, floor9, "System.Runtime", "System.Runtime", genericHost: true);
+        Compile(targetReferences, floor10, "System.Runtime", "System.Runtime", genericHost: true);
+        Compile(targetReferences, unknown, "System.Runtime", "System.Runtime", genericHost: false);
+        if (olderReferences != null) Compile(olderReferences, floor8, "System.Runtime", "System.Runtime", genericHost: false);
 
         var fixture = Directory.CreateTempSubdirectory("dotkt-target-accessors-");
         try
@@ -71,9 +106,9 @@ static class TargetRuntimeCapabilitiesTests
             var facadeB = RuntimeFacade(folder, attributeB, kindB);
             // Keep both pairs present as decoys. Only System.Runtime's forwarders distinguish the compile sets.
             string[] candidates = [core, kindA, kindB, attributeA, attributeB];
-            Compile([.. candidates, facadeA], floor8, "AccessorAttributeA", "AccessorKindA");
-            Compile([.. candidates, facadeB], floor10, "AccessorAttributeB", "AccessorKindB");
-            Compile([.. candidates, facadeA], floor8, "AccessorAttributeA", "AccessorKindA");
+            Compile([.. candidates, facadeA], floor8, "AccessorAttributeA", "AccessorKindA", genericHost: false);
+            Compile([.. candidates, facadeB], floor10, "AccessorAttributeB", "AccessorKindB", genericHost: true);
+            Compile([.. candidates, facadeA], floor8, "AccessorAttributeA", "AccessorKindA", genericHost: false);
 
             var wrongName = AccessorImage(folder, "AccessorWrongName", typeA, typeof(int));
             using var references = ReferenceMetadataIndex.Build(
@@ -105,23 +140,21 @@ static class TargetRuntimeCapabilitiesTests
     static bool IsKind(TypeNode[] signature, string scope) =>
         signature is [TypeNode.Fqn { Name: KindName, Assembly: var actual }] && actual == scope;
 
+    static CirCallStatic CallIn(CirMethod method) => (CirCallStatic)((CirReturn)method.Body.Value.Single()).Value.Value;
+
+    static CirMethod SelectedHelper(CirMethod[] methods, CirCallStatic call) =>
+        methods.Single(method => call.LocalMethodDefinitionSlot.HasValue && method.LocalMethodDefinitionSlot == call.LocalMethodDefinitionSlot);
+
     static BirBuffer AccessorProbe()
     {
         const string id = "accessor-target";
         var owner = new TypeNode.Fqn("AccessorTarget");
         var integer = new TypeNode.Fqn("kotlin.Int");
-        var receiver = new BirParameter { Name = "receiver", Type = owner };
-        var file = new BirFileDeclaration {
-            FileClass = "AccessorCaller", Fields = Array.Empty<BirFieldDeclaration>(),
-            Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = owner.Name, Kind = "class", Vis = "public",
-                Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
-                Properties = Array.Empty<BirPropertyDeclaration>(), Methods = new[] { new BirFunctionDeclaration {
-                    Name = "read", Vis = "private", DeclarationId = id, Params = Array.Empty<BirParameter>(), Ret = integer,
-                    Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(
-                        new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(1) }) } },
-                } } } },
-            Methods = new[] { new BirFunctionDeclaration {
-                Name = "read", Vis = "public", DeclarationId = "accessor-caller", Params = new[] { receiver }, Ret = integer,
+        BirFunctionDeclaration Use(string callerId)
+        {
+            var receiver = new BirParameter { Name = "receiver", Type = owner };
+            return new BirFunctionDeclaration {
+                Name = "read", Vis = "public", DeclarationId = callerId, Params = new[] { receiver }, Ret = integer,
                 Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(new BirCallInstance {
                     Target = BirInstanceTarget.Kotlin(owner, id), Method = "read", Sig = Array.Empty<TypeNode>(),
                     Args = Array.Empty<IBirExpression>(),
@@ -129,7 +162,24 @@ static class TargetRuntimeCapabilitiesTests
                     MemberVisibility = "private", MemberReturnType = integer, MemberSignature = Array.Empty<TypeNode>(),
                     DynRet = integer, Sty = integer,
                 }) } },
-            } },
+            };
+        }
+        BirFunctionDeclaration Target(string name, string identity, int result) => new() {
+            Name = name, Vis = "private", DeclarationId = identity, Params = Array.Empty<BirParameter>(), Ret = integer,
+            Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(
+                new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(result) }) } },
+        };
+        var file = new BirFileDeclaration {
+            FileClass = "AccessorCaller", Fields = Array.Empty<BirFieldDeclaration>(),
+            Methods = new[] { Use("accessor-caller") },
+            Types = new IBirTypeDeclaration[] {
+                new BirClassDefinition { Name = owner.Name, Kind = "class", Vis = "public",
+                    Fields = Array.Empty<BirFieldDeclaration>(), Ctors = Array.Empty<BirConstructor>(),
+                    Properties = Array.Empty<BirPropertyDeclaration>(),
+                    Methods = new[] { Target("read", "decoy-target", 2), Target("selectedRead", id, 1) } },
+                new BirClassDefinition { Name = "GenericAccessorCaller", Kind = "class", Vis = "public",
+                    TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Methods = new[] { Use("generic-accessor-caller") } },
+            },
         };
         return new("unsafe-accessor-target", BirFileCodec.Encode(file), BirFormat.MessagePack);
     }

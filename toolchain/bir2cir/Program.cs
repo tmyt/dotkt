@@ -482,7 +482,12 @@ sealed class Pipeline
             inputsWithSources.Add((path, source, null));
         }
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
-        if (!appBuild) CanonicalDelegateSynthesis.MaterializeCarrierTables(inputsWithSources.Select(input => input.Source), refs);
+        if (!appBuild)
+        {
+            var sourceRoots = inputsWithSources.Select(input => input.Source);
+            CanonicalDelegateSynthesis.MaterializeCarrierTables(sourceRoots, refs);
+            refs.CaptureVirtualArrayPublicationDeclarations(sourceRoots);
+        }
         foreach (var input in inputsWithSources)
             InheritedMemberOwnerBinding.CloseNativeOverrideOwners(input.Source);
         DefaultEvaluatorPublishing.ApplyAll(inputsWithSources.Select(input => input.Source).ToArray());
