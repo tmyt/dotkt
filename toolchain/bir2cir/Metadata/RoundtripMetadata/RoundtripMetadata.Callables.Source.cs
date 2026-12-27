@@ -294,9 +294,11 @@ static partial class RoundtripMetadata
             {
                 var record = MethodIdentity(method, runtimeMode, nativeNames);
                 if (reportDefinitionRows && record != null) method.DefinitionKey = record.Id;
+                var compilerSuppliedBody = method.CompilerSuppliedBody.OrDefault();
+                method.CompilerSuppliedBody = default;
                 // Membership must not depend on the presence of a signature
-                // delta. Only the stdlib reference build lacks the FIR graph.
-                if (record is { PhysicalOnly: false })
+                // delta. A built-in contract row has no callable implementation.
+                if (record is { PhysicalOnly: false } && !compilerSuppliedBody)
                 {
                     if (stdlibReference)
                         method.Attrs = Add(method.Attrs, HeaderMarker(CompilerCarrierCatalog.StdlibCallable));

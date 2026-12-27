@@ -110,6 +110,12 @@ class HarnessTests(unittest.TestCase):
     def test_allowed_findings(self):
         self.run_probe(self.complete([self.finding(), self.finding()]), 2, 0)
 
+    def test_strict_does_not_use_baseline(self):
+        self.run_probe(self.complete(), 0, 0, "--strict")
+        self.run_probe(self.complete([self.finding()]), 2, 1, "--strict")
+        self.run_probe(self.complete(), 0, 2, "--strict", "--audit-baseline")
+        self.run_probe(self.complete(), 0, 2, "--strict", "--allow-unmanaged-pointer=Pointer::run()")
+
     def test_baseline_audit(self):
         self.dll = self.work / "InteropConsumer.Tests.dll"
         self.dll.touch()

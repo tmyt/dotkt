@@ -196,6 +196,7 @@ sealed partial class Emitter
     readonly AssemblyVersions _versions;
     readonly bool? _jitDebugging;
     readonly string _referenceAssemblyPath;
+    readonly bool _stubBodies;
     // #335/#336: the exact compile-reference MetadataLoadContext is the sole source of external metadata identity.
     readonly TargetReferenceUniverse _target;
     Type Bcl(string fullName) => _target.CoreType(fullName);
@@ -313,6 +314,7 @@ sealed partial class Emitter
         _versions = versions;
         _jitDebugging = jitDebugging;
         _referenceAssemblyPath = referenceAssemblyPath;
+        _stubBodies = referenceAssemblyPath != null || mode == BuildStdlibMode.Metadata;
         _portablePdbPath = portablePdbPath;
         _deterministic = deterministic;
         _diagnostic = diagnostic;

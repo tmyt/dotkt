@@ -128,7 +128,7 @@ static partial class SuspendColdLowering
         Require(ReferenceEquals(moved[0], bodyStatement) && movable.Body.Value.Length == 0,
             "app body was cloned instead of moved");
         var lambda = new BirNewSuspendLambda { Body = new IBirStatement[] { bodyStatement } };
-        var lambdaBody = context.AcquireBody(new SourceFunctionInput.Lambda(file, owner, lambda, "lambda", [], 0, false, false));
+        var lambdaBody = context.AcquireBody(new SourceFunctionInput.Lambda(file, owner, lambda, "lambda", [], 0, false));
         Require(ReferenceEquals(lambdaBody[0], bodyStatement) && lambda.Body.Value.Length == 0,
             "lambda body was cloned or retained in two continuing owners");
         var retained = new BirFunctionDeclaration { Body = new IBirStatement[] { bodyStatement } };

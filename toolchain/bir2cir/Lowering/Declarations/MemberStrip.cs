@@ -16,6 +16,15 @@ using DotKt.Cir;
 // into the rule-3 helper). Runs BEFORE AliasHelperHoist. Never in ref.
 static partial class MemberStrip
 {
+    // These declarations own Kotlin override contracts, not Kotlin implementation bodies.
+    // Remove them before capturing any executable declarations, not during rule-3 hoisting.
+    public static void RemoveCompilerSuppliedBodies(BirFileDeclaration root)
+    {
+        foreach (var type in root.Types.OrEmpty())
+            if (type.Methods.OrEmpty().Any(method => method.CompilerSuppliedBody.OrDefault()))
+                type.Methods = type.Methods.Value.Where(method => !method.CompilerSuppliedBody.OrDefault()).ToArray();
+    }
+
     public static void Apply(BirFileDeclaration root, ReferenceMetadataIndex refs,
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> topLevelIntrinsics,
         Action<BirFunctionDeclaration> retireActual)
