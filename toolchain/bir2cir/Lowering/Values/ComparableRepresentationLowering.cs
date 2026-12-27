@@ -31,10 +31,7 @@ static class ComparableRepresentationLowering
         ReferenceMetadataIndex references)
     {
         var helpers = new Lazy<SourceHelperBinder>(() => new(roots, references));
-        ComparisonRoles roles = new(references.CompilerRuntimeDeclaration("kotlin.Comparable"), references.CompilerRuntimeDeclaration("kotlin.Enum"),
-            () => references.CompilerRuntimeInstanceSlot("kotlin.Comparable", "compareTo", 1, ownerArity: 1).Identity,
-            () => references.CompilerRuntimeInstanceSlot("kotlin.Enum", "compareTo", 1, ownerArity: 1).Identity,
-            references.SameNominalTypeDefinition);
+        var roles = SourceRoles(references);
         // The upstream nullable comparison operation uses Comparable<Any> as an erased view.
         // Outside this declaration, that same type still selects the closed CLR object slot.
         var nullableParameter = new TypeNode.Nullable(Parameter);
@@ -44,9 +41,58 @@ static class ComparableRepresentationLowering
                 && shape.GenericBounds is [[TypeNode.Fqn { Args: [TypeNode.Star] } bound]]
                 && roles.IsComparable(bound) && shape.Result == Result).Identity
             : null;
+        if (references.OwnsStdlibRuntimeDeclaration(RuntimeOwner))
+            roots = BindStdlibBodies(roots, helpers.Value, roles, references.CompilerRuntimeDeclaration("kotlin.Comparator"));
+        if (references.OwnsStdlibRuntimeDeclaration(KotlinComparableSlotSynthesis.Face))
+            KotlinComparableSlotSynthesis.OwnPhysicalInterface(roots, KotlinComparisonSlot(references));
         return Apply(roots, referenceBuild, references, roles,
             (member, arity) => references.CompilerRuntimeInstanceSlot(RichEnumComparisonSynthesis.Face, member, arity),
             () => helpers.Value.Select(RuntimeOwner, RuntimeMethod, 1, ComparisonSignature), erasedComparison);
+    }
+
+    static ComparisonRoles SourceRoles(ReferenceMetadataIndex references) =>
+        new(references.CompilerRuntimeDeclaration("kotlin.Comparable"), references.CompilerRuntimeDeclaration("kotlin.Enum"),
+            () => references.CompilerRuntimeInstanceSlot("kotlin.Comparable", "compareTo", 1, ownerArity: 1).Identity,
+            () => references.CompilerRuntimeInstanceSlot("kotlin.Enum", "compareTo", 1, ownerArity: 1).Identity,
+            references.SameNominalTypeDefinition);
+
+    static ReferenceMetadataIndex.RuntimeInstanceSlot KotlinComparisonSlot(ReferenceMetadataIndex references) =>
+        references.CompilerRuntimeInstanceSlot(KotlinComparableSlotSynthesis.Face, "compareKotlinTo", 1, ownerArity: 1);
+
+    internal static void MaterializeKotlinSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references)
+    {
+        var roles = SourceRoles(references);
+        KotlinComparableSlotSynthesis.Apply(roots, references, roles.IsComparable, roles.ComparableSlot,
+            () => KotlinComparisonSlot(references));
+    }
+
+    static IReadOnlyList<BirFileDeclaration> BindStdlibBodies(IReadOnlyList<BirFileDeclaration> roots,
+        SourceHelperBinder helpers, ComparisonRoles roles, TypeNode.Fqn comparator)
+    {
+        bool HasTypedOrderRole(SourceHelperBinder.LocalShape shape) => !shape.HasReceiverParameters
+            && shape.GenericBounds is [[TypeNode.Fqn { Args: [var argument] } bound]]
+            && roles.IsComparable(bound) && argument == Parameter
+            && shape.Result is TypeNode.Fqn { Args: [var element] } result
+            && roles.SameDefinition(comparator, result) && element == Parameter;
+
+        var natural = helpers.SelectLocal(RuntimeOwner, "naturalOrder", 1, [], HasTypedOrderRole).Identity;
+        var reverse = helpers.SelectLocal(RuntimeOwner, "reverseOrder", 1, [], HasTypedOrderRole).Identity;
+        var factory = helpers.SelectLocal("kotlin.comparisons.TypedOrderKt", "clrTypedOrder", 1, [Boolean], HasTypedOrderRole);
+        bool NeedsClrBody(BirFunctionDeclaration method) => method.DeclarationId.OrDefault() is { } identity
+            && (identity == natural || identity == reverse);
+
+        BirFunctionDeclaration Implement(BirFunctionDeclaration method)
+        {
+            if (!NeedsClrBody(method)) return method;
+            // Bind in the selected factory's own frame. Ordinary calls and
+            // stored comparators need no factory recognition at use sites.
+            var mode = new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(method.DeclarationId.Value == reverse) };
+            var call = factory.Call([Boolean], [mode], method.Ret.Value, [Parameter]) with { Sty = method.Ret };
+            return method with { Body = new IBirStatement[] { new BirReturn { Value = call } } };
+        }
+        return roots.Select(root => root.Methods.OrEmpty().Any(NeedsClrBody)
+            ? root with { Methods = root.Methods.Value.Select(Implement).ToArray() }
+            : root).ToArray();
     }
 
     static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,

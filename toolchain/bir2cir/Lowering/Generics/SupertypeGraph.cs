@@ -119,12 +119,12 @@ static class SupertypeGraph
     // set keyed on the constructed spec, so cyclic or repeated metadata terminates.
     public static IEnumerable<(TypeNode.Fqn spec, bool isInterface)> Reachable(Def cls,
         IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames = false,
-        bool physicalSourceApplications = false, bool linkedDefinitions = false)
+        bool physicalSourceApplications = false, bool linkedDefinitions = false, InnerApplicationOrder sourceOrder = null)
     {
         var queue = new Queue<(TypeNode.Fqn, bool, bool)>();
         foreach (var i in cls.Interfaces) queue.Enqueue((i, true, physicalSourceApplications));
         if (cls.Base != null) queue.Enqueue((cls.Base, false, physicalSourceApplications));
-        foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions)) yield return edge;
+        foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions, sourceOrder)) yield return edge;
     }
 
     internal static bool SameLocalApplication(TypeNode selected, TypeNode.Fqn application) =>
@@ -268,7 +268,8 @@ static class SupertypeGraph
     }
 
     static IEnumerable<(TypeNode.Fqn spec, bool isInterface)> Walk(Queue<(TypeNode.Fqn, bool, bool)> queue,
-        IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames, bool linkedDefinitions = false)
+        IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames, bool linkedDefinitions = false,
+        InnerApplicationOrder sourceOrder = null)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (queue.Count > 0)
@@ -280,6 +281,10 @@ static class SupertypeGraph
             {
                 var args = EffectiveArgs(spec, def.Arity);
                 if (args == null) continue;
+                // Local source edges name lexical binders in declaration order;
+                // reference source shapes below already restore own-first binders.
+                if (!physicalApplication && sourceOrder != null)
+                    args = sourceOrder.DeclarationArguments(spec) ?? args;
                 foreach (var parent in def.Interfaces) queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(parent, args), true, physicalApplication));
                 if (def.Base != null) queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(def.Base, args), false, physicalApplication));
                 continue;

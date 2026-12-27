@@ -12,6 +12,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   CLR value implements `IComparable<object>`. Explicit typed comparisons still
   use their selected slot (#2884).
 
+- Keep the selected typed comparison in `naturalOrder` and `reverseOrder`, even when
+  a CLR subclass offers a separate `IComparable<object>` slot (#2892).
+
 - Reject incompatible Kotlin array elements before a CLR comparison can
   observe them. Kotlin implementations retain their original view (#2883).
 

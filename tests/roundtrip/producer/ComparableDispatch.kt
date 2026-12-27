@@ -7,6 +7,31 @@ enum class ComparisonOrder { FIRST, SECOND }
 @ClrEnum
 enum class ExplicitComparisonOrder(value: Int) { FIRST(4), SECOND(-2) }
 
+open class NativeComparableBase(val rank: Int) : Comparable<NativeComparableBase> {
+    override fun compareTo(other: NativeComparableBase): Int = rank - other.rank
+}
+
+open class NarrowComparable(rank: Int) : NativeComparableBase(rank)
+
+open class RankedComparisonBody<T : RankedComparisonBody<T>>(val rank: Int) {
+    open fun compareTo(other: T): Int = rank - other.rank
+}
+
+interface LeftComparisonView<T> : Comparable<T> {
+    override fun compareTo(other: T): Int
+}
+
+interface RightComparisonView<T> : Comparable<T> {
+    override fun compareTo(other: T): Int
+}
+
+open class InheritedComparison(rank: Int) :
+    RankedComparisonBody<InheritedComparison>(rank), LeftComparisonView<InheritedComparison>, RightComparisonView<InheritedComparison>
+
+open class OpenComparisonKey<T> : Comparable<T> {
+    override fun compareTo(other: T): Int = -17
+}
+
 enum class PlainRichComparisonOrder(val label: String) { FIRST("first"), SECOND("second") }
 
 enum class EntryRichComparisonOrder {
