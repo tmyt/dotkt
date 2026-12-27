@@ -1577,7 +1577,7 @@
         "declarationOwner": { "type": "string", "x-dotkt-csharp-type": "SourceDeclarationType", "x-dotkt-csharp-codec": "SourceDeclarationType",
           "x-dotkt-json-content": "#/$defs/type", "x-dotkt-frame-role": "FrozenSourceFact" } } },
       "properties": {
-        "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod", "kotlinConstructor", "nativeMethod", "nativeConstructor", "local", "functionInvoke", "flagsOperation", "enumOperation", "primitiveOperation", "iterator", "await"] },
+        "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod", "kotlinConstructor", "nativeMethod", "nativeConstructor", "local", "functionInvoke", "flagsOperation", "enumOperation", "primitiveOperation", "iterator", "await", "stdlibContractMethod"] },
         "declarationId": { "type": "string", "minLength": 1 },
         "lexicalOrigin": { "type": "string", "minLength": 1, "description": "Selected local declaration before executable replay. Unlike declarationId, this stays fixed across initializer and inline copies." },
         "nativeKey": { "type": "string", "minLength": 1 },
@@ -1590,6 +1590,9 @@
       "required": ["kind"], "additionalProperties": false,
       "oneOf": [
         { "properties": { "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod"] }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId"] },
+        { "properties": { "kind": { "const": "stdlibContractMethod" }, "declarationId": {
+          "description": "Selected private stdlib signature row, used for callable-reference equality only, not invocation."
+        }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId", "owner"] },
         { "properties": { "kind": { "const": "kotlinConstructor" }, "nativeKey": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId", "owner"] },
         { "properties": { "kind": { "const": "nativeMethod" }, "declarationId": false, "operationRole": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },
         { "properties": { "kind": { "const": "nativeConstructor" }, "declarationId": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["nativeKey", "owner"] },

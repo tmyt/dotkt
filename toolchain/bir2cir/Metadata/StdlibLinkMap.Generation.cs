@@ -36,9 +36,18 @@ internal sealed partial class StdlibLinkMap
             .ToDictionary(pair => (MetadataTokens.EntityHandle(pair.Token).Kind, pair.Key), pair => pair.Token);
         var bridges = new Dictionary<int, int>();
         var rows = Tables.Select(table => new int[from.GetTableRowCount(table) + 1]).ToArray();
+        var definitions = new Dictionary<int, StdlibDefinitionKey>();
+        var distinctKeys = new HashSet<StdlibDefinitionKey>();
         foreach (var (token, declaration) in DefinitionRows.Read(reference, Mvid(from)))
         {
             var handle = MetadataTokens.EntityHandle(token);
+            var rid = MetadataTokens.GetRowNumber(handle);
+            var slot = Slot(handle.Kind);
+            if (rid == 0 || rid >= rows[slot].Length)
+                throw new InvalidDataException($"Invalid selected stdlib definition token 0x{token:X8}");
+            var key = StdlibDefinitionKey.FromCompilerKey(handle.Kind, declaration);
+            if (!definitions.TryAdd(token, key) || !distinctKeys.Add(key))
+                throw new InvalidDataException($"Ambiguous stdlib definition key for {declaration}");
             // A hoisted instance method is represented by its static helper on the shipped alias.
             var physical = shipped.GetValueOrDefault((handle.Kind, declaration));
             if (handle.Kind == HandleKind.MethodDefinition)
@@ -51,8 +60,8 @@ internal sealed partial class StdlibLinkMap
                     physical = helper;
                 }
             }
-            rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)] = physical;
+            rows[slot][rid] = physical;
         }
-        Write(PathFor(reference), from, to, rows, bridges);
+        Write(PathFor(reference), from, to, rows, bridges, definitions);
     }
 }

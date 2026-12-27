@@ -14,9 +14,11 @@ internal sealed partial class StdlibLinkMap
     internal int BridgeSource(int runtimeBody) => _bridgeSources.GetValueOrDefault(runtimeBody);
     internal static string PathFor(string reference) => reference + ".links";
     static Guid Mvid(MetadataReader reader) => reader.GetGuid(reader.GetModuleDefinition().Mvid);
+    const int BridgeEntrySize = 2 * sizeof(int);
+    const int DefinitionEntrySize = sizeof(int) + StdlibDefinitionKey.Size;
 
     internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows,
-        Dictionary<int, int> bridges)
+        Dictionary<int, int> bridges, IReadOnlyDictionary<int, StdlibDefinitionKey> definitions = null)
     {
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write(Mvid(from).ToByteArray());
@@ -30,6 +32,15 @@ internal sealed partial class StdlibLinkMap
             writer.Write(body);
             writer.Write(source);
         }
+        writer.Write(definitions?.Count ?? 0);
+        if (definitions == null) return;
+        Span<byte> digest = stackalloc byte[StdlibDefinitionKey.Size];
+        foreach (var (token, key) in definitions.OrderBy(pair => pair.Key))
+        {
+            writer.Write(token);
+            key.WriteBytes(digest);
+            writer.Write(digest);
+        }
     }
 
     static int Slot(HandleKind kind) => kind switch {
@@ -39,17 +50,24 @@ internal sealed partial class StdlibLinkMap
         _ => throw new InvalidDataException($"Not a stdlib definition: {kind}")
     };
 
+    static int[] ReadHeader(BinaryReader reader, Guid reference, Guid? runtime = null)
+    {
+        var from = new Guid(reader.ReadBytes(16));
+        var to = new Guid(reader.ReadBytes(16));
+        if (from != reference || runtime is { } selected && to != selected)
+            throw new InvalidDataException("The stdlib link map does not match the selected modules");
+        return Tables.Select(_ => reader.ReadInt32()).ToArray();
+    }
+
     internal static StdlibLinkMap Load(string path, MetadataReader from, MetadataReader to)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
-        if (new Guid(reader.ReadBytes(16)) != Mvid(from) || new Guid(reader.ReadBytes(16)) != Mvid(to))
-            throw new InvalidDataException("The stdlib link map does not match the selected reference and runtime modules");
+        var sizes = ReadHeader(reader, Mvid(from), Mvid(to));
         var rows = Tables.Select(table => new int[from.GetTableRowCount(table) + 1]).ToArray();
-        foreach (var table in rows)
-            if (reader.ReadInt32() != table.Length)
-                throw new InvalidDataException("Invalid stdlib link map table length");
         for (var i = 0; i < rows.Length; i++)
         {
+            if (sizes[i] != rows[i].Length)
+                throw new InvalidDataException("Invalid stdlib link map table length");
             var count = to.GetTableRowCount(Tables[i]);
             for (var rid = 0; rid < rows[i].Length; rid++)
             {
@@ -64,6 +82,7 @@ internal sealed partial class StdlibLinkMap
         var bridges = new Dictionary<int, int>();
         for (int remaining = reader.ReadInt32(); remaining > 0; remaining--)
             bridges.Add(reader.ReadInt32(), reader.ReadInt32());
+        reader.BaseStream.Seek((long)reader.ReadInt32() * DefinitionEntrySize, SeekOrigin.Current);
         if (reader.BaseStream.Position != reader.BaseStream.Length)
             throw new InvalidDataException("Trailing data in stdlib link map");
         // A projected accessor or a suspend call can already be linked to the
@@ -84,6 +103,32 @@ internal sealed partial class StdlibLinkMap
             }
             return reverse;
         }
+    }
+
+    internal sealed record DefinitionIndex(IReadOnlyDictionary<int, StdlibDefinitionKey> Keys,
+        IReadOnlyDictionary<StdlibDefinitionKey, int> Tokens);
+
+    internal static DefinitionIndex LoadDefinitions(string image, Guid module)
+    {
+        using var reader = new BinaryReader(File.OpenRead(PathFor(image)));
+        // The portable index is reference-side data; a caller need not load
+        // the shipped image just to read or write an executable operand.
+        var sizes = ReadHeader(reader, module);
+        reader.BaseStream.Seek((long)sizes.Sum() * sizeof(int), SeekOrigin.Current);
+        reader.BaseStream.Seek((long)reader.ReadInt32() * BridgeEntrySize, SeekOrigin.Current);
+        var count = reader.ReadInt32();
+        var keys = new Dictionary<int, StdlibDefinitionKey>(count);
+        var tokens = new Dictionary<StdlibDefinitionKey, int>(count);
+        Span<byte> digest = stackalloc byte[StdlibDefinitionKey.Size];
+        for (int i = 0; i < count; i++)
+        {
+            var token = reader.ReadInt32();
+            reader.BaseStream.ReadExactly(digest);
+            var key = StdlibDefinitionKey.FromBytes(digest);
+            keys.Add(token, key);
+            tokens.Add(key, token);
+        }
+        return new(keys, tokens);
     }
 
     internal int Lookup(int token)

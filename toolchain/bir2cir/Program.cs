@@ -1740,7 +1740,7 @@ sealed class Pipeline
         }
         var moduleResource = RoundtripMetadata.PublishSourceDeclarations(publication, _options.Release);
         if (!_options.SubstituteStdlibBuild)
-            foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions);
+            foreach (var root in physicalDocuments) ExecutableBirCodec.LinkBodies(root, definitions, refs.StdlibDefinitions);
         var hasAssemblyAttributes = physicalDocuments.Any(file => file.AssemblyAttrs.OrEmpty().Length != 0);
 
         // SERIALIZATION IS THE LAST THING, and not the tail of the loop above. The check that just ran asks each

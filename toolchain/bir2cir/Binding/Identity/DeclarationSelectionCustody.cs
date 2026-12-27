@@ -241,7 +241,7 @@ static partial class DeclarationSelectionCustody
                     var targetOwner = target?.Owner.OrDefault();
                     var selected = target?.Kind.OrDefault() switch {
                         "kotlinMethod" or "kotlinStaticMethod" or "local" => target.DeclarationId.OrDefault() is { Length: > 0 },
-                        "kotlinConstructor" => target.DeclarationId.OrDefault() is { Length: > 0 }
+                        "kotlinConstructor" or "stdlibContractMethod" => target.DeclarationId.OrDefault() is { Length: > 0 }
                             && targetOwner is TypeNode.Fqn,
                         "nativeMethod" or "nativeConstructor" => target.NativeKey.OrDefault() is { Length: > 0 }
                             && targetOwner is TypeNode.Fqn { Assembly: not null },

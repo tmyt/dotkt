@@ -101,7 +101,7 @@ static class ReferenceMetadataReader
     // vocabulary rule reads that spelling in the compile stdlib. No other leaf is a bare spelling, so no consumer can
     // re-resolve one in a different reference.
     internal sealed record ScanScope(Assembly CoreAssembly, Func<string, string> LinkName, string CompileStdlib = null,
-        Action<string> TraceSuspend = null)
+        Action<string> TraceSuspend = null, StdlibDefinitionScope StdlibDefinitions = null)
     {
         // Hierarchy edges record the image that defines the TypeDef.
         internal static ScanScope Defining(Assembly core, string compileStdlib = null) => new(core, name => name, compileStdlib);
@@ -509,7 +509,8 @@ static class ReferenceMetadataReader
                         // helper is private and is not exported in the FIR header.
                         var executableOwner = dotKtAuthored ? ReadMethodDefinitionId(method) : null;
                         var defaults = executableOwner != null
-                            ? CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false), Declare)
+                            ? CallableDefaultsOf(method, coreName => mlc.CoreAssembly.GetType(coreName, throwOnError: false),
+                                Declare, scan.StdlibDefinitions)
                             : null;
                         var suspend = ((member?.Flags ?? MemberFlags.None) & MemberFlags.Suspend) != 0;
                         var suspendReturn = suspend
@@ -615,8 +616,10 @@ static class ReferenceMetadataReader
                         if (executableOwner is string declarationId
                             && ExecutableCarrier(method.Module, method.MetadataToken, CompilerCarrierCatalog.Body) is { } inline)
                         {
-                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!, method.Module.ModuleVersionId);
-                            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!, method.Module.ModuleVersionId);
+                            var decoded = ExecutableBirCodec.ReadInline(inline.StringValue!, inline.BytesValue!,
+                                method.Module.ModuleVersionId, scan.StdlibDefinitions);
+                            OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, method.Module.Assembly.GetName().Name!,
+                                method.Module.ModuleVersionId, scan.StdlibDefinitions);
                             metadata.InlinePayloadsByDeclarationId.Add(declarationId, decoded);
                         }
                     }
@@ -920,14 +923,15 @@ static class ReferenceMetadataReader
     static MetadataAttributes.Attr ExecutableCarrier(Module module, int token, string name) =>
         ModuleFacts.GetValue(module, ReadModuleFacts).ExecutableCarriers.GetValueOrDefault((token, name));
 
-    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor)
+    internal static BirConstructorAdapterPayload AliasConstructorAdapterOf(ConstructorInfo ctor, StdlibDefinitionScope stdlibDefinitions)
     {
         var carrier = ExecutableCarrier(ctor.Module, ctor.MetadataToken, CompilerCarrierCatalog.Body);
         if (carrier == null) return null;
         try
         {
             return ConstructorAdapterCarrier.Import(carrier.StringValue!, carrier.BytesValue!,
-                ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}", ctor.Module.ModuleVersionId);
+                ctor.Module.Assembly.GetName().Name!, $"constructor adapter of {ctor.DeclaringType!.FullName}",
+                ctor.Module.ModuleVersionId, stdlibDefinitions);
         }
         catch (Exception ex) when (ex is not InvalidDataException)
         {
@@ -1564,7 +1568,7 @@ static class ReferenceMetadataReader
 
     // Parameter metadata owns the argument position, codec and bytes. Decode once at this boundary; consumers clone
     // the raw source expression before splicing rather than serializing it between compiler passes.
-    static Dictionary<int, IBirExpression> KotlinDefaultsOf(MethodBase method)
+    static Dictionary<int, IBirExpression> KotlinDefaultsOf(MethodBase method, StdlibDefinitionScope stdlibDefinitions)
     {
         Dictionary<int, IBirExpression> map = null;
         foreach (var p in method.GetParameters())
@@ -1573,7 +1577,7 @@ static class ReferenceMetadataReader
             if (a == null) continue;
             var bir = DefaultBirCarrier.Import(a.StringValue!, a.BytesValue!, method.Module.Assembly.GetName().Name!,
                 $"default payload of {method.DeclaringType!.FullName}.{method.Name} parameter {p.Position}",
-                method.Module.ModuleVersionId);
+                method.Module.ModuleVersionId, stdlibDefinitions);
             (map ??= new()).Add(a.Int32Value!.Value, bir);
         }
         return map;
@@ -1583,9 +1587,9 @@ static class ReferenceMetadataReader
     // Kotlin expression (including reads of earlier parameters/receivers); otherwise use the ECMA-335 constant directly.
     // This is deliberately a reference-DLL scan. Neither dll2klib nor kotc materializes a default value.
     internal static Dictionary<int, IBirExpression> CallableDefaultsOf(MethodBase method, Func<string, Type> coreType,
-        Func<Type, TypeNode> declare)
+        Func<Type, TypeNode> declare, StdlibDefinitionScope stdlibDefinitions = null)
     {
-        var map = KotlinDefaultsOf(method);
+        var map = KotlinDefaultsOf(method, stdlibDefinitions);
         foreach (var p in method.GetParameters())
         {
             if (map?.ContainsKey(p.Position) == true || !p.HasDefaultValue) continue;
