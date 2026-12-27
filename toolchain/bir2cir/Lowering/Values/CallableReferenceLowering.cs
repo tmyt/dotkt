@@ -48,6 +48,7 @@ static class CallableReferenceLowering
                 "nativeMethod" when target.ExternalMember.HasValue =>
                     ProtocolToken(ProtocolFamily.ProjectedMethod, [MethodToken(target, refs, localIntrinsics)]),
                 "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(tokenTarget, refs, localIntrinsics),
+                "stdlibContractMethod" => StdlibDeclarationToken(target.DeclarationId.Value),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
                 "flagsOperation" => ProtocolToken(ProtocolFamily.Flags, [TextValue(target.OperationRole.Value)]),
@@ -109,10 +110,15 @@ static class CallableReferenceLowering
         ProtocolToken(ProtocolFamily.FunctionInvoke, [BooleanValue(owner.Suspend), BooleanValue(owner.Reflective == true)]);
 
     // A compound protocol token is disjoint from scalar keys and other
-    // families. Its identities are selected CLR slots or an existing
-    // compiler operation role; the separate type vector owns applications.
+    // families. It identifies the selected declaration or compiler operation;
+    // the separate type vector owns applications.
     static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
         Vector(Object, identities.Prepend(Number((int)family)));
+
+    // A source identity is a scalar string, disjoint from MethodBase and
+    // the compound protocol arrays. It also stays scalar when a pending
+    // method definition is bound inside an already built adaptation token.
+    static BirConstant StdlibDeclarationToken(string sourceId) => TextValue(sourceId);
 
     static BirNewArray AdaptedToken(IBirExpression token, BirCallableReferenceAdaptation adaptation)
     {
@@ -210,21 +216,21 @@ static class CallableReferenceLowering
         var owner = DeclaringOwner(target) ?? target.Owner.OrDefault() as TypeNode.Fqn;
         var source = refs.SelectedCallableReferenceMethod(owner, target.DeclarationId.Value,
             isStatic: target.Kind.Value == "kotlinStaticMethod");
-        if (refs.ErasedStdlibCallableRow(source) is not { } row) return Null();
+        if (!refs.IsPrivateStdlibCallable(source)) return Null();
         if (useLinkedHelper && !refs.CompilesStdlib
             && refs.EmittedMethodOf(source, requireCounterpart: false) is System.Reflection.MethodInfo physical)
             return RuntimeMethodDefinitions.SelectExternal(physical, refs);
-        // Equality only: this boxed row belongs to the matching private stdlib
-        // reference image, never an executable member token. The matching
-        // runtime stdlib owns the cache; integers cannot equal MethodBase keys.
-        return Number(row);
+        // The private row is selected exactly, but its ordinal is not an
+        // equality key: libraries built against other stdlib families meet here.
+        return StdlibDeclarationToken(target.StdlibSourceId.Value);
     }
 
     static IBirExpression ConstructorToken(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
     {
         if (target.Kind.Value == "kotlinConstructor" && target.Owner.Value is TypeNode.Fqn alias && HasErasedOwner(alias, refs))
-            return refs.ErasedStdlibCallableRow(refs.SelectedCallableReferenceConstructor(alias, target.DeclarationId.Value))
-                is { } row ? Number(row) : Null();
+            // No executable constructor handle describes this selection. The
+            // source ID travels with an inline body even across stdlib families.
+            return StdlibDeclarationToken(target.StdlibSourceId.Value);
         return new BirConstructorDefinition {
             PendingCallableTarget = FreezeSelection(target),
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
