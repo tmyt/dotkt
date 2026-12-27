@@ -71,7 +71,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     readonly ScopedOwnerFacts<string> _genericStaticCarriers = new();
     readonly ScopedOwnerFacts<string> _companionSemanticTypeByPhysicalOwner = new();
     readonly HashSet<string> _helperTypes = new(StringComparer.Ordinal);             // emitted "dotkt$ClrH_*"
-    readonly Dictionary<Type, bool> _restrictedSuspensionReceivers = new();
     readonly HashSet<(DeclaringReference Declaration, int MethodDef)> _logicalSuspendResults = new();
     // Exact ECMA MethodImpl declarations keyed by their compiler-authored body. The frontend says which inherited
     // Kotlin default implementation was selected; this index contributes only the referenced DLL's physical slot
@@ -1247,56 +1246,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ? ReadPublishedMethodDefinition(scoped, id) : SelectedReferenceMethod(id);
         return hot != null && _runtimeStdlibBuild && hot.Module.Assembly.GetName().Name == CompileStdlibName
             ? null : hot;
-    }
-
-    internal bool HasRestrictsSuspension(TypeNode.Fqn receiver)
-    {
-        // Local carriers are generated after the reference lookup's local type inventory was captured.
-        if (receiver.DeclarationAssembly == null
-            && _localCarrierBindings?.Values.Contains(receiver.Name, StringComparer.Ordinal) == true) return false;
-        if (DefinitionOf(receiver) is not { } definition) return false;
-        // An existential is an ABI view of the annotated declaration, not a new source receiver.
-        var scope = definition.Assembly.GetName().Name;
-        if (_scopedExistentialDeclarations.TryGetValue((scope, ExactPhysicalMetadataName(definition)), out var owner))
-        {
-            definition = ResolveRefTypeIn(owner, scope) ?? throw new InvalidOperationException(
-                $"bir2cir: existential '{receiver.Name}' names Kotlin declaration '{owner}' missing from '{scope}'");
-        }
-        if (_restrictedSuspensionReceivers.TryGetValue(definition, out var restricted)) return restricted;
-        // Both TypeDefs matter: the selected receiver and the Kotlin annotation in the compile stdlib.
-        var marker = ResolveRefTypeIn("kotlin.coroutines.RestrictsSuspension", CompileStdlibName);
-        return _restrictedSuspensionReceivers[definition] = marker != null
-            && HasExactTypeAttribute(definition, marker);
-    }
-
-    bool HasExactTypeAttribute(Type definition, Type marker)
-    {
-        // The compile marker and its linked TypeDef designate one attribute.
-        // Compare exact TypeDefs on both sides of the trusted reference/PE
-        // handoff, never a same-named attribute from another assembly.
-        var linkedMarker = LinkedSlotType(marker);
-        var metadata = _universe.ModuleMetadata(definition.Module);
-        var row = metadata.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(definition.MetadataToken));
-        foreach (var handle in row.GetCustomAttributes())
-        {
-            var ctor = metadata.GetCustomAttribute(handle).Constructor;
-            EntityHandle owner = ctor.Kind switch {
-                HandleKind.MethodDefinition => metadata.GetMethodDefinition((MethodDefinitionHandle)ctor).GetDeclaringType(),
-                HandleKind.MemberReference => metadata.GetMemberReference((MemberReferenceHandle)ctor).Parent,
-                _ => default,
-            };
-            if (owner.Kind == HandleKind.TypeDefinition && !owner.IsNil && (MatchesLocal(marker) || MatchesLocal(linkedMarker)))
-                return true;
-            if (owner.Kind != HandleKind.TypeReference) continue;
-            // Reading the raw nominal leaf does not load optional attribute dependencies.
-            var (scope, name) = NativeSignatureReader.NominalLeaf(metadata, owner);
-            if (name == marker.FullName && ScopedDefinition(definition, metadata, scope, name) is { } selected
-                && (selected == marker || selected == linkedMarker)) return true;
-
-            bool MatchesLocal(Type type) => type != null && definition.Module == type.Module
-                && MetadataTokens.GetToken(owner) == type.MetadataToken;
-        }
-        return false;
     }
 
     public int Count => _assemblies.Count;

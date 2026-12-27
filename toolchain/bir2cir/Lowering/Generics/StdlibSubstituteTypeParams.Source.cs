@@ -10,6 +10,7 @@ static partial class StdlibSubstituteTypeParams
         {
             if (node is null or IBirExecutablePayload) return;
             var runtimeInterface = node is IBirTypeDeclaration owner && owner.Kind.OrDefault() == "interface";
+            var physicalInterface = node is BirInterfaceDefinition { OwnsPhysicalVariance: true };
             node.VisitOwnChildSlots((field, _, slot) => {
                 // Captured enclosing parameters are not the declaration's own
                 // typeParams vector. The old owner intentionally leaves them.
@@ -19,7 +20,7 @@ static partial class StdlibSubstituteTypeParams
                         parameter.Reified.HasValue ? parameter.Reified.Value : null,
                         parameter.Variance.OrDefault(), parameter.Constraints.OrDefault(),
                         parameter.ErasedInnerConstraints.OrDefault(), parameter.SpecialConstraints.OrDefault());
-                    var physical = Rewrite(declaration, runtimeInterface);
+                    var physical = Rewrite(declaration, runtimeInterface, retainPhysicalVariance: physicalInterface);
                     parameter.Constraints = physical.Constraints == null ? default : OptionalField<TypeNode[]>.Of(physical.Constraints);
                     parameter.Variance = physical.Variance == null ? default : OptionalField<string>.Of(physical.Variance);
                 }

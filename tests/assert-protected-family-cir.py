@@ -20,6 +20,8 @@ def require(condition, message):
         raise AssertionError(message)
 
 filename = "ExplicitFieldSlotTests" if mode == "fields" else "ProtectedDefaultAccessTests" if mode == "native" else "ProtectedFamilyAccessTests" if mode != "producer" else "ProtectedFamilyAccess"
+if mode == "storage":
+    filename = "ProjectedProtectedStorageCases"
 path = Path(directory) / (filename + ".cir.json")
 require(path.is_file(), f"Missing actual emitted CIR: {path}")
 document = json.loads(path.read_text())
@@ -39,6 +41,59 @@ if mode == "fields":
         require(field.get("ownerType") == owner and field.get("recv") == {"k": "this"},
                 "Protected field lost its exact declaring owner/receiver")
         require(field.get("member") != "accessor" and "accessor" not in field, "Field reclassified as a property")
+elif mode == "storage":
+    prefix = "roundtriptests.protectedfamily."
+    native = types[prefix + "ProjectedNativeField"]
+    constrained = types[prefix + "ConstrainedStorage$projected"]
+    kotlin = types[prefix + "ProjectedKotlinField"]
+    decls = {method["localMethodDefinitionSlot"]: (owner, method)
+             for owner in types.values() for method in owner.get("methods", [])
+             if "localMethodDefinitionSlot" in method}
+    def slot(owner, field, kind, byref, declaring_owner):
+        matches = [(method, impl) for method in owner["methods"]
+                   if method.get("vis") == "private"
+                   and (method.get("ret", {}).get("t") == "byRef") == byref
+                   and any(node.get("k") == kind and node.get("recv") == {"k": "this"}
+                           and node.get("memberRef", {}).get("name") == field
+                           and node.get("memberRef", {}).get("declaringType", {}).get("name") == declaring_owner
+                           for node in walk(method.get("body", [])))
+                   for impl in method.get("clrInterfaceImpls", [])]
+        require(len(matches) == 1, f"Missing selected storage MethodImpl for {owner['name']}.{field}")
+        _, implementation = matches[0]
+        exact = implementation["localMethodDefinitionSlot"]
+        contract, declaration = decls[exact]
+        require(contract.get("kind") == "interface" and declaration.get("vis") == "internal",
+                f"{field} should use an internal storage contract")
+        return exact
+    native_base = "ProtectedDefaultAccess.GenericBase`1"
+    read = slot(native, "Value", "field", False, native_base)
+    write = slot(native, "Value", "setField", False, native_base)
+    address = slot(native, "Value", "field", True, native_base)
+    fixed = slot(native, "Frozen", "field", False, native_base)
+    counter = slot(native, "Counter", "field", True, native_base)
+    raw = slot(kotlin, "raw", "field", True, "roundtrip.protectedfamily.FamilyBase`2")
+    constrained_address = slot(constrained, "Value", "field", True, native_base)
+    require(not any(param.get("constraints") for param in decls[constrained_address][0].get("typeParams", [])),
+            "Storage address contract copied unrelated owner constraints")
+    def calls(owner, method, target, count=1):
+        edges = [node for row in owner["methods"] if row["name"] == method
+                 for node in walk(row.get("body", []))
+                 if node.get("k") == "callInstance" and node.get("localMethodDefinitionSlot") == target]
+        require(len(edges) == count, f"{owner['name']}.{method} did not preserve selected storage dispatch")
+    calls(native, "readAcross", read)
+    calls(native, "writeAcross", write)
+    calls(native, "verifyAddressAcross", address, 2)
+    calls(native, "fixedRead", fixed)
+    calls(kotlin, "updateOther", raw)
+    require(any(node.get("k") == "callInstance" and node.get("localMethodDefinitionSlot") == read
+                for owner in types.values() if owner.get("nestedIn") == native["name"]
+                for method in owner.get("methods", []) if method["name"] == "invoke"
+                for node in walk(method.get("body", []))),
+            "Captured protected read did not retain the lexical owner's storage slot")
+    machine, = [owner for name, owner in types.items() if name.endswith("ProjectedNativeField_changeAfterSuspend$sm")]
+    calls(machine, "invokeSuspend", counter, 2)
+    require(all(field.get("type", {}).get("t") != "byRef" for field in machine.get("fields", [])),
+            "Suspended field address was stored instead of being recomputed")
 elif mode == "native":
     owner = "ProtectedFamilySignature.Base`1"
     token = {"t": "fqn", "name": owner + "+Token", "args": [{"t": "tv", "scope": "type", "i": 0}],
@@ -59,6 +114,19 @@ else:
     selected_base = base + "`2" if mode == "consumer" else base
     require(derived in types, f"Missing actual derived declaration: {derived}")
     own_methods = types[derived].get("methods", [])
+    if mode == "consumer":
+        across, = [m for m in own_methods if m["name"] == "incrementAcrossBound"]
+        access = [node["memberRef"] for node in walk(across["body"])
+                  if node.get("k") == "callInstance" and node.get("ownerType", {}).get("name") == base + "$star"]
+        require({len(slot["parameterTypes"]) for slot in access} == {0, 1},
+                "Projected field read/write lost the selected carrier slots")
+        fixed = "roundtriptests.protectedfamily.FixedFamily"
+        address, = [m for m in types[fixed]["methods"] if m["name"] == "incrementAddressViaBound"]
+        require(any(arg.get("k") == "field" and arg.get("memberRef", {}).get("name") == "raw"
+                    and arg.get("recv", {}).get("type", {}).get("name") == fixed
+                    for call in walk(address["body"]) if call.get("k") == "callStatic"
+                    for param, arg in zip(call["sig"], call["args"]) if param["t"] == "byRef"),
+                "Field address lost its qualifying class receiver")
     reference_name = "inheritedBaseBound" if mode == "consumer" else "inheritedBound"
     references = [method for method in own_methods if method.get("name") == reference_name]
     require(len(references) == 1, "Missing actual inherited non-overridden callable reference")
@@ -120,4 +188,4 @@ else:
                             for node in walk(receiver["type"]) if node.get("t") == "tv"), "Receiver left the thunk's physical generic frame")
                 checked += 1
     require(checked >= (2 if mode == "consumer" else 3), f"Missing actual captured generic family calls: {checked}")
-print(f"protected family CIR {mode}: direct members, inherited references and captured receiver frames OK")
+print(f"protected family CIR {mode}: selected field and method contracts OK")

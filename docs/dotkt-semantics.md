@@ -309,9 +309,14 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   comparison slots differently, so direct typed `compareTo` and erased `compareValues` can return different results.
   Before either native comparison face, Float/Double pairs use Kotlin's total order and String pairs use the
   same ordinal UTF-16 order as Kotlin's `String.compareTo`. Explicit CLR `CompareTo` calls retain CLR semantics.
-  For other values, typed `compareTo` retains its exact generic interface when available. The compiler
-  passes the selected argument type to a single typed stdlib entry, including for callable references
-  and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  For other values, typed `compareTo` preserves the selected Kotlin override, including
+  inherited and contravariantly applicable Kotlin comparisons. An additional CLR view
+  on a subtype does not replace that Kotlin slot. An explicit object view, an object-keyed
+  Kotlin comparison, and values without an applicable Kotlin slot use the closed CLR slot when available.
+  The compiler passes the selected argument type to a single typed stdlib entry, including for callable
+  references and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  `naturalOrder<T>()` and `reverseOrder<T>()` retain the comparison selected for `T` even when their
+  comparators are stored, reversed, or passed across assemblies. Comparator object identity is not guaranteed.
   For a null argument, only reference or nullable value-type generic parameters are
   applicable; reflection must not silently substitute a default non-nullable value. `compareValues` still handles
   null ordering before invoking this dispatch. Selector results, stored comparable values and DLL calls share the
@@ -2050,13 +2055,14 @@ Kotlin-owned `HashMap` and `LinkedHashMap` constructors retain both arguments an
   `$INSTANCE`; calls, defaults/inlines, callable/property references, value identity, and type uses all share that
   carrier. **The carrier never declares a generic parameter, and a companion is therefore one object no matter how its
   owner is instantiated** — `ReferenceEquals(Foo<int>.Companion, Foo<string>.Companion)` is true, and so is the shared
-  state behind it. CLR static storage belongs to each closed constructed type, and a nested TypeDef of a generic type
-  redeclares its enclosing slots, so the carrier of a generic owner cannot live inside it: it is **hoisted to a
-  top-level sidecar** (`p.Foo$companion$Companion` — the owner's nesting path flattened into the name, behind a reserved marker no source name can supply), while a
-  non-generic owner keeps its nested carrier (`p.Host+$Companion`). The source-name accessor stays an ordinary CLR
+  state behind it. CLR static storage belongs to each closed constructed type, so the carrier is **hoisted** out of
+  the generic owner's frame. An accessible owner normally has a
+  top-level sidecar (`p.Foo$companion$Companion`); a restricted nested owner keeps the frame-free sidecar inside the
+  enclosing CLR access scope. A non-generic owner keeps its nested carrier (`p.Host+$Companion`). The source-name
+  accessor stays an ordinary CLR
   static field, of which a generic owner has one per closed instantiation, each initialized from that one singleton.
   Hoisting costs the carrier CLR nested access to the owner's `private`/`protected` declarations. Those edges are
-  restored by the same caller-side `[UnsafeAccessor]` projection every other cross-TypeDef lexical access uses, so
+  restored by the same lexical-access lowering as other cross-TypeDef accesses, so
   Kotlin's visibility rules are unchanged and no target member is widened to reach the companion.
 - A basic CLR enum retains its enum representation and nested companion carrier. Its Kotlin companion round-trips,
   while the outer C# source-name accessor is deferred because a CLR enum cannot own its required type initializer.

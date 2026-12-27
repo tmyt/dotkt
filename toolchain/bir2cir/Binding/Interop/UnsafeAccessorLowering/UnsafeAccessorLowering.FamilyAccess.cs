@@ -61,7 +61,9 @@ static partial class UnsafeAccessorLowering
                 case TypeNode.Oblivious oblivious: return Visible(caller, oblivious.Of);
                 case TypeNode.ByRef reference: return Visible(caller, reference.Of);
                 case TypeNode.Array array: return Visible(caller, array.Elem);
-                case TypeNode.Mod modifier: return Visible(caller, modifier.M) && Visible(caller, modifier.Of);
+                // The CLR signature carries the modifier token, but the value
+                // crossing this access edge has the underlying operand type.
+                case TypeNode.Mod modifier: return Visible(caller, modifier.Of);
                 case TypeNode.Fn { Suspend: false } function:
                     // Function slots already use the shared delegate representation contract. Visibility follows
                     // that physical construction; the selected signature itself must not be rewritten here.
@@ -71,7 +73,7 @@ static partial class UnsafeAccessorLowering
                 case TypeNode.Fqn atom when SignatureValueTypes.IsVoid(atom): return true;
                 case TypeNode.Fqn owner:
                     if (owner.Args != null && owner.Args.Any(argument => !Visible(caller, argument))) return false;
-                    if (!_hosts.TryGetValue(owner.Name, out var host))
+                    if (owner.DeclarationAssembly != null || !_hosts.TryGetValue(owner.Name, out var host))
                     {
                         // Unresolved/nonpublic external types do not grant a new direct-access proof. Keep the
                         // existing accessor path; exact referenced metadata, not a source name, establishes visibility.

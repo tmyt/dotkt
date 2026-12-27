@@ -58,10 +58,12 @@ static partial class SuspendColdLowering
 
         BirCallInstance CoroutineContextValue(bool smPath)
         {
-            var target = _refs.CompilerRuntimeInstanceSlot(smPath ? ContinuationImplFqn : ContinuationFqn,
-                "context", 0, getter: true, ownerArity: smPath ? 0 : 1);
+            var concreteOwner = smPath && !_restrictedBase;
+            var target = _refs.CompilerRuntimeInstanceSlot(concreteOwner ? ContinuationImplFqn : ContinuationFqn,
+                "context", 0, getter: true, ownerArity: concreteOwner ? 0 : 1);
             var call = target.Call(smPath ? new BirThis() : Local(_coldCompletion), [], [],
-                _refs.CompilerRuntimeDeclaration(CoroutineContextFqn));
+                _refs.CompilerRuntimeDeclaration(CoroutineContextFqn),
+                ownerArguments: smPath && _restrictedBase ? [AnyTn] : null);
             KotlinPropertyAccessors.PreserveCallIdentity(call, target.Member, call.Prop.Value);
             call.Prop = default;
             return call;

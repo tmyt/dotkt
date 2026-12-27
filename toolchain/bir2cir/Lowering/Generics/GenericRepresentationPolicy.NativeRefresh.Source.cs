@@ -93,21 +93,18 @@ sealed partial class GenericRepresentationPolicy
                 Fields(file, (BirGraphValue)types[index], types[index].Name.OrDefault(), types[index].Kind.OrDefault(),
                     types[index].Fields.OrEmpty(), fileIndex, index);
         }
+        void Record(BirGraphValue expression)
+        {
+            if (expression.LocalFieldDefinition is { } identity && fields.TryGetValue(identity, out var occurrence))
+                Select(occurrence);
+            else if (!IsReferencedStorageAddress(expression)) return;
+            MarkNativeAddress(expression);
+        }
+        Action<BirGraphValue> record = Record;
         void Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
-            var (parameters, arguments) = NativeRefreshArguments(node);
-            if (node is BirGraphNode operation && NativeRefreshCall(operation.Tag)
-                && parameters != null && arguments != null && parameters.Length == arguments.Length)
-                for (var index = 0; index < parameters.Length; index++)
-                {
-                    if (!NativeRefreshAddress(parameters[index])) continue;
-                    if (NativeAddressOperand(arguments[index]) is not { } expression) continue;
-                    if (expression.LocalFieldDefinition is { } identity && fields.TryGetValue(identity, out var occurrence))
-                        Select(occurrence);
-                    else if (!IsReferencedStorageAddress(expression)) continue;
-                    MarkNativeAddress(expression);
-                }
+            VisitAddressedFields(node, _references, record, refresh: true);
             node.VisitOwnChildSlots((field, role, slot) => {
                 if (field != "attrs" && !NullableRepresentationViews.Frozen(role)) Walk(slot.Value);
             });

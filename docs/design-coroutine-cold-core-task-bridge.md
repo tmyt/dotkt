@@ -401,6 +401,19 @@ suspend fun f(x: Int): String        (in class C / top-level file class FKt)
   invokeSuspend loop + completion chaining + exception capture; `SuspendLambda` adds the
   create/invoke protocol for suspend lambdas. These are plain (non-suspend) Kotlin classes.
 
+The portable resume loop carries `Result<Any?>` through the completion chain. It unwraps the
+result only to call the raw `invokeSuspend` entry. A suspended step returns without releasing its
+interceptor; a returned value or thrown exception becomes `Result.success` or `Result.failure`
+before release and handoff. The CLR bases remain public for subclasses in other DLLs. `bir2cir`
+selects `invokeSuspend`, the `create` overload for the lambda's arity, and `intercepted` on the
+configured stdlib using its local declaration registry or the existing Kotlin callable metadata in
+the stripped reference. Those declaration identities drive the exact CLR override and call operands
+without consulting method bodies.
+
+Named cold entries and unintercepted suspend-value kickoff share a CLR-callable, Kotlin-internal
+initial step on the base. It releases an intercepted continuation on synchronous return or throw
+without resuming the completion; if it returns the suspension sentinel, the resumed path owns release.
+
 ### Cross-assembly cold-call ABI
 
 - The cold entry is a PUBLIC method named `<kotlinName>$dotkt_suspend`, emitted next to the bridge

@@ -134,7 +134,7 @@ static partial class FBoundStarProjectionErasure
         {
             node = LowerProjectedConstructionSource(node, state, scope.ExistentialTypes, scope.ExistentialMethods);
             node = BindStarFieldThroughCanonicalGetterSource(node, state);
-            node = BindProjectedFieldStorageSource(node, state);
+            node = BindProjectedFieldStorageSource(node, state, scope);
             BindProjectedConstraintMemberSource(node, scope.TypeParameters, scope.MethodParameters, state);
             if (node is BirCallInstance { OwnerType.HasValue: true, DeclarationId.HasValue: true, TypeArgs.HasValue: true } use &&
                 use.OwnerType.Value is TypeNode.Fqn { Args.Length: > 0 } receiverOwner && use.SelectedOwnerUppers == null)

@@ -5,6 +5,7 @@
 package kotlin.comparisons
 
 import DotKt.Runtime.CompilerServices.KotlinEnumComparison
+import DotKt.Runtime.CompilerServices.KotlinComparableSlot
 import DotKt.Runtime.CompilerServices.NativeEnumValue
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.StarProjectionType
@@ -93,6 +94,12 @@ internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): In
 
     // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
     if (!erased) {
+        // Use the Kotlin witness independently of additional native views.
+        // An object witness must not win over a native typed slot just by
+        // variance. Comparing against the closed object witness tests the
+        // actual Kotlin slot, not the receiver's native interfaces or T alone.
+        val kotlin = receiver as? KotlinComparableSlot<T>
+        if (kotlin != null && (receiver as? KotlinComparableSlot<Any>) == null) return kotlin.compareKotlinTo(other)
         val exact = receiver as? ExactComparable<T>
         if (exact != null) return exact.CompareTo(other)
     }

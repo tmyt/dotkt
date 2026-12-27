@@ -136,6 +136,7 @@ static partial class FBoundStarProjectionErasure
         internal SourceCarrierDeclarations Declarations { get; } = new();
         internal SupertypeGraph.NullableEdgeProjections SupertypeProjections { get; } = new();
         internal List<ProjectedStorageOwner> ProjectedStorage { get; } = new();
+        internal Dictionary<(Owner Host, object Field, ProtectedStorageOperation Operation), ProtectedStorageSlot> ProtectedStorage { get; } = new();
         // A proven constructed CLR MethodSpec argument is physical, even when
         // the same spelling in an ordinary Kotlin value slot requires erasure.
         internal Dictionary<BirGraphValue, Dictionary<int, TypeNode>> MethodWitnesses { get; } = new(ReferenceEqualityComparer.Instance);

@@ -189,9 +189,15 @@ static partial class SuspendColdLowering
 
         BirFunctionDeclaration AwaitResumeMethod(string name)
         {
-            var intercepted = _refs.CompilerRuntimeInstanceSlot(ContinuationImplFqn, "intercepted", 0);
-            var resume = ResumeContinuation(
-                intercepted.Call(new BirThis(), [], [], ContAny()),
+            // A restricted frame has an empty context and no interceptor.
+            // Its physical base is not a ContinuationImpl.
+            IBirExpression continuation = new BirThis();
+            if (!_restrictedBase)
+            {
+                var intercepted = _refs.CompilerRuntimeInstanceSlot(ContinuationImplFqn, "intercepted", 0);
+                continuation = intercepted.Call(continuation, [], [], ContAny());
+            }
+            var resume = ResumeContinuation(continuation,
                 CompanionFactoryCall("kotlin.Result", "success", new TypeNode[] { AnyTn },
                     new TypeNode[] { new TypeNode.Tv("method", 0) }, new IBirExpression[] { NullConst(AnyTn) },
                     ResumeResult()));

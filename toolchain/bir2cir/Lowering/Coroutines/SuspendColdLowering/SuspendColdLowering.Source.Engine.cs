@@ -106,8 +106,8 @@ static partial class SuspendColdLowering
             if (_isLambda) types.Add(SmTypeLambda(invokeBody));
             else
             {
-                types.Add(SmType(invokeBody, out var machineEntry));
-                AddColdEntry(ColdEntrySm(machineEntry));
+                types.Add(SmType(invokeBody));
+                AddColdEntry(ColdEntrySm());
             }
             return Finish();
 

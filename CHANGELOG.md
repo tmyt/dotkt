@@ -22,14 +22,23 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   CLR value implements `IComparable<object>`. Explicit typed comparisons still
   use their selected slot (#2884).
 
+- Keep the selected typed comparison in `naturalOrder` and `reverseOrder`, even when
+  a CLR subclass offers a separate `IComparable<object>` slot (#2892).
+
 - Reject incompatible Kotlin array elements before a CLR comparison can
   observe them. Kotlin implementations retain their original view (#2883).
 
 - Compare references to a captured local function by the selected declaration while keeping
   each invocation's captured state separate (#2869).
 
+- Release intercepted continuations on synchronous coroutine completion, including
+  reentrant completion when the release callback throws (#2898).
+
 - Support NativeAOT calls such as `reverse()` and `removeLast()` through
   `MutableList<*>` backed by a DotKt-created list of value types (#2842).
+
+- Use restricted continuations for suspend lambdas whose `@RestrictsSuspension`
+  receiver is declared in the same assembly (#2899).
 
 - Let compiler hosts specify a target runtime contract via
   `BirLoweringOptions.TargetRuntime` or `bir2cir --target-framework-moniker`.
