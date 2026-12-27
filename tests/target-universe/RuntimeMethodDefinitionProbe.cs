@@ -76,7 +76,7 @@ static class RuntimeMethodDefinitionProbe
         var captured = runtime.GetMethod("starProjectionInvokeCapturedHelper", statics)!;
         foreach (var (method, expected) in new[] { ("LocalObject", 41), ("LocalString", 42) })
             if (!Equals(captured.Invoke(null, [Definition(method), Array.Empty<Type>(), null, null,
-                    new object[] { "value" }]), expected))
+                    new object[] { "value" }, null]), expected))
                 throw new Exception("Captured helper lost its local slot while merging file classes");
         Console.WriteLine("PASS exact runtime MethodDefs: scoped overloads and local definitions across merged CIR documents");
 

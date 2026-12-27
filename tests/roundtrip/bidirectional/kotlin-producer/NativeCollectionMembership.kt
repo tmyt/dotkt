@@ -143,17 +143,21 @@ class ForeignIndexList : BidirectionalInterop.NativeReadOnlyIndexBase()
 @Suppress("UNCHECKED_CAST")
 fun kotlinIndexOf(value: Any, element: Any?): Int = (value as List<Any?>).indexOf(element)
 
-private fun checkCapturedList(items: MutableList<*>) {
+private fun checkCapturedList(items: MutableList<*>, first: Any, middle: Any, last: Any) {
     val reversed = items.asReversed()
-    check(reversed[0] == "c")
+    check(reversed[0] == last)
     items.reverse()
-    check(items[0] == "c" && reversed[0] == "a")
-    check(items.removeAll { it == "b" })
-    check(items.removeLast() == "a" && items.single() == "c")
+    check(items[0] == last && reversed[0] == first)
+    var calls = 0
+    check(items.removeAll { calls++; it == middle })
+    check(calls == 3 && items.removeLast() == first && items.single() == last)
 }
 
 fun checkAotCollectionOperations() {
-    checkCapturedList(mutableListOf("a", "b", "c"))
+    checkCapturedList(mutableListOf("a", "b", "c"), "a", "b", "c")
+    checkCapturedList(mutableListOf(1, 2, 3), 1, 2, 3)
+    val empty: MutableList<*> = mutableListOf<Int>()
+    check(empty.asReversed().isEmpty())
     val names = listOf("b", "a", "c")
     check(names.sortedBy { it }.first() == "a")
     check(listOf(2, 1).sortedBy { it }.first() == 1)
