@@ -72,9 +72,6 @@ internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { 
 @PublishedApi
 internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
 
-// The compiler binds this to equality of the physical T and object tokens.
-private fun <T> clrObjectComparisonArgument(): Boolean = error("CLR binding")
-
 @PublishedApi
 @Suppress("UNCHECKED_CAST")
 internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): Int {
@@ -97,10 +94,12 @@ internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): In
 
     // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
     if (!erased) {
-        // First keep the exact Kotlin slot, independently of variance on the
-        // CLR interface. An exact object view retains the regular CLR slot.
+        // Use the Kotlin witness independently of additional native views.
+        // An object witness must not win over a native typed slot just by
+        // variance. Comparing against the closed object witness tests the
+        // actual Kotlin slot, not the receiver's native interfaces or T alone.
         val kotlin = receiver as? KotlinComparableSlot<T>
-        if (kotlin != null && !clrObjectComparisonArgument<T>()) return kotlin.compareKotlinTo(other)
+        if (kotlin != null && (receiver as? KotlinComparableSlot<Any>) == null) return kotlin.compareKotlinTo(other)
         val exact = receiver as? ExactComparable<T>
         if (exact != null) return exact.CompareTo(other)
     }

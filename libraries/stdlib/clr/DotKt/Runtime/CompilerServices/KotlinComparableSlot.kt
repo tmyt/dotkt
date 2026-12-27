@@ -1,10 +1,10 @@
 package DotKt.Runtime.CompilerServices
 
-// Deliberately invariant: the CLR's contravariant IComparable<T> can dispatch
-// to a more-derived IComparable<Any> instead of the selected Kotlin slot.
-// Compiled producer types implement this physical interface across DLLs.
+// A witness for the selected Kotlin comparison, independent of any native
+// IComparable slots the receiver also implements. Follow Comparable's
+// contravariance so the witness also applies to narrower argument views.
 @PublishedApi
-internal interface KotlinComparableSlot<T> {
+internal interface KotlinComparableSlot<in T> {
     // T selects the slot. Its argument is transported in the ordinary Kotlin
     // form; the producer bridge owns conversion to its implementation slot.
     fun compareKotlinTo(other: Any?): Int

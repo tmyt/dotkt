@@ -1,12 +1,17 @@
 import NUnit.Framework.TestAttribute
 import GenericValueInterop.DualComparable
 import GenericValueInterop.GenericOnlyComparable
+import GenericValueInterop.InheritedComparisonOverride
+import GenericValueInterop.ObjectKeyComparisonOverride
 import GenericValueInterop.ObjectSlotComparisonOverride
 import GenericValueInterop.ThrowingComparable
 import GenericValueInterop.UpstreamMapCopies
 import GenericValueInterop.ValueComparable
+import roundtrip.comparabledispatch.InheritedComparison
 import roundtrip.comparabledispatch.NativeComparableBase
+import roundtrip.comparabledispatch.NarrowComparable
 import roundtrip.comparabledispatch.compareImported
+import roundtrip.comparabledispatch.compareSelectedReference
 import roundtrip.upstreamerasedstdlib.*
 
 class UpstreamErasedStdlibTests {
@@ -68,13 +73,15 @@ class UpstreamErasedStdlibTests {
     @TestAttribute
     @Suppress("UNCHECKED_CAST")
     fun theSameForeignPairUsesTheComparisonSelectedByEachTypedComparator() {
-        val low: NativeComparableBase = ObjectSlotComparisonOverride(3)
-        val high: NativeComparableBase = ObjectSlotComparisonOverride(8)
+        val low: NarrowComparable = ObjectSlotComparisonOverride(3)
+        val high: NarrowComparable = ObjectSlotComparisonOverride(8)
         val natural: Comparator<NativeComparableBase> = naturalOrderInLibrary()
         val reverse: Comparator<NativeComparableBase> = reverseOrderInLibrary()
         check(low.compareTo(high) == -5 && compareValues(low, high) == -5)
         check(compareImported<NativeComparableBase>(low, high) == -5)
         check(natural.compare(low, high) == -5 && reverse.compare(low, high) == 5)
+        check(naturalOrderInLibrary<NarrowComparable>().compare(low, high) == -5)
+        check(reverseOrderInLibrary<NarrowComparable>().compare(low, high) == 5)
         check(ComparatorStorage(natural).comparator.compare(low, high) == -5)
         check(reversedInLibrary(natural).compare(low, high) == 5)
         check(reversedInLibrary(reversedInLibrary(natural)).compare(low, high) == -5)
@@ -92,6 +99,22 @@ class UpstreamErasedStdlibTests {
         val only = GenericOnlyComparable(3) as Comparable<Any>
         val onlyOther = GenericOnlyComparable(8) as Comparable<Any>
         check(broadNatural.compare(only, onlyOther) == -5 && broadReverse.compare(only, onlyOther) == 5)
+    }
+
+    @TestAttribute
+    fun inheritedClassBodySuppliesTheKotlinComparisonForBothInterfacePaths() {
+        val low: InheritedComparison = InheritedComparisonOverride(3)
+        val high: InheritedComparison = InheritedComparisonOverride(8)
+        check(low.compareTo(high) == -5)
+        check(naturalOrderInLibrary<InheritedComparison>().compare(low, high) == -5)
+        check(reverseOrderInLibrary<InheritedComparison>().compare(low, high) == 5)
+    }
+
+    @TestAttribute
+    fun objectKeyedKotlinComparisonDoesNotOverrideTheNativeClosedSlots() {
+        val receiver: Comparable<Any> = ObjectKeyComparisonOverride()
+        check(compareSelectedReference<Any>(receiver, Any()) == 23)
+        check(compareSelectedReference<String>(receiver, "text") == 37)
     }
 
     @TestAttribute

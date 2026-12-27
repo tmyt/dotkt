@@ -52,10 +52,23 @@ public sealed class ObjectAndSelfComparable : System.IComparable<object>, System
     int System.IComparable<ObjectAndSelfComparable>.CompareTo(ObjectAndSelfComparable other) => 42;
 }
 
-public sealed class ObjectSlotComparisonOverride : roundtrip.comparabledispatch.NativeComparableBase, System.IComparable<object>
+public sealed class ObjectSlotComparisonOverride : roundtrip.comparabledispatch.NarrowComparable, System.IComparable<object>
 {
     public ObjectSlotComparisonOverride(int rank) : base(rank) {}
     int System.IComparable<object>.CompareTo(object other) => 11;
+}
+
+public sealed class InheritedComparisonOverride(int rank) : roundtrip.comparabledispatch.InheritedComparison(rank),
+    System.IComparable<object>
+{
+    int System.IComparable<object>.CompareTo(object other) => 13;
+}
+
+public sealed class ObjectKeyComparisonOverride : roundtrip.comparabledispatch.OpenComparisonKey<object>,
+    System.IComparable<object>, System.IComparable<string>
+{
+    int System.IComparable<object>.CompareTo(object other) => 23;
+    int System.IComparable<string>.CompareTo(string other) => 37;
 }
 
 public sealed class DualComparable : System.IComparable, System.IComparable<DualComparable>, System.IComparable<object>

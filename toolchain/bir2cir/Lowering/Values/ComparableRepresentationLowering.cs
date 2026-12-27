@@ -59,15 +59,10 @@ static class ComparableRepresentationLowering
     static ReferenceMetadataIndex.RuntimeInstanceSlot KotlinComparisonSlot(ReferenceMetadataIndex references) =>
         references.CompilerRuntimeInstanceSlot(KotlinComparableSlotSynthesis.Face, "compareKotlinTo", 1, ownerArity: 1);
 
-    internal static void MaterializeKotlinSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references,
-        ValueTypeOracle sourceIsValue)
+    internal static void MaterializeKotlinSlots(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex references)
     {
         var roles = SourceRoles(references);
-        // The exact object application does not need a variance guard. In a
-        // reified argument position this also includes boxed nullable values.
-        bool HasExactArgument(TypeNode argument) => !BirTypeLowering.ComparableApplicationCollapses(
-            NullableGenericErasure.EraseArgument(argument, sourceIsValue), references);
-        KotlinComparableSlotSynthesis.Apply(roots, roles.IsComparable, roles.ComparableSlot, HasExactArgument,
+        KotlinComparableSlotSynthesis.Apply(roots, references, roles.IsComparable, roles.ComparableSlot,
             () => KotlinComparisonSlot(references));
     }
 
@@ -83,18 +78,12 @@ static class ComparableRepresentationLowering
         var natural = helpers.SelectLocal(RuntimeOwner, "naturalOrder", 1, [], HasTypedOrderRole).Identity;
         var reverse = helpers.SelectLocal(RuntimeOwner, "reverseOrder", 1, [], HasTypedOrderRole).Identity;
         var factory = helpers.SelectLocal("kotlin.comparisons.TypedOrderKt", "clrTypedOrder", 1, [Boolean], HasTypedOrderRole);
-        var objectArgument = helpers.SelectLocal(RuntimeOwner, "clrObjectComparisonArgument", 1, [], shape =>
-            !shape.HasReceiverParameters && shape.GenericBounds is [[]] && shape.Result == Boolean).Identity;
         bool NeedsClrBody(BirFunctionDeclaration method) => method.DeclarationId.OrDefault() is { } identity
-            && (identity == natural || identity == reverse || identity == objectArgument);
+            && (identity == natural || identity == reverse);
 
         BirFunctionDeclaration Implement(BirFunctionDeclaration method)
         {
             if (!NeedsClrBody(method)) return method;
-            if (method.DeclarationId.Value == objectArgument)
-                return method with { Body = new IBirStatement[] { new BirReturn { Value = new BirBinaryOperation {
-                    Op = "===", Lhs = new BirClassReference { Type = Parameter }, Rhs = new BirClassReference { Type = Object },
-                } } } };
             // Bind in the selected factory's own frame. Ordinary calls and
             // stored comparators need no factory recognition at use sites.
             var mode = new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(method.DeclarationId.Value == reverse) };
