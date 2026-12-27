@@ -987,8 +987,13 @@ internal fun BirEmitter.call(call: IrCall): BirExpression {
 	return BirCallInstance(target, node.recv, node.method, node.args, virtual = node.virtual, prop = node.prop,
 		sig = node.sig, typeArgs = node.typeArgs, shapeTypes = node.shapeTypes, argTypes = node.argTypes,
 		dynRet = node.dynRet, ret = node.ret, suspendCall = node.suspension.suspendCall,
-		superCall = node.superCall, companionCall = node.companionCall)
+		superCall = node.superCall, superQualifier = if (node.prop == "get" || node.prop == "set") propertySuperQualifier(call, receiver) else null,
+		companionCall = node.companionCall)
 }
+
+// The selected supertype starts dispatch; it need not declare the selected getter or setter.
+private fun BirEmitter.propertySuperQualifier(call: IrCall, receiver: IrType?): TypeNode? =
+	call.superQualifierSymbol?.owner?.let { selectedMemberOwner(it, requireNotNull(receiver)) }
 
 /** Called inside the omitted parameter's withDefaultTypeScope, just like its binding type. */
 private fun BirEmitter.defaultOwnerType(defaultOwner: IrFunction): TypeNode {
@@ -1038,6 +1043,23 @@ internal fun BirEmitter.enumApiInvocation(selection: SelectedEnumOperation, argu
 		SelectedEnumOperation.Role.Parse -> BirEnumParse(type = classifierHead(selection.owner), arg = arguments().single())
 		SelectedEnumOperation.Role.Entries -> kotc.bir.BirEnumEntries(classifierHead(selection.owner))
 	}
+
+/** A direct or lifted read of a Kotlin enum property retains the operation and concrete enum identity. */
+internal fun BirEmitter.enumPropertyRead(accessor: IrSimpleFunction, receiverType: IrType,
+	receiver: () -> BirExpression): BirExpression? {
+	val owner = (receiverType.classifierOrNull?.owner as? IrClass)
+		?.takeIf { it.kind == ClassKind.ENUM_CLASS } ?: return null
+	val enumClass = checkNotNull(irBuiltIns) { "enum role selection needs the module's IrBuiltIns" }.enumClass
+	// Decode the role on kotlin.Enum itself, never on an arbitrary receiver member with the same name.
+	fun enumDeclaration(property: IrProperty): IrProperty? =
+		if ((property.parent as? IrClass)?.symbol == enumClass) property
+		else property.overriddenSymbols.firstNotNullOfOrNull { enumDeclaration(it.owner) }
+	return when (accessor.correspondingPropertySymbol?.owner?.let(::enumDeclaration)?.name?.asString()) {
+		"name" -> BirEnumName(e = receiver(), type = classifierHead(owner))
+		"ordinal" -> BirEnumOrdinal(e = receiver(), type = classifierHead(owner))
+		else -> null
+	}
+}
 
 private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallDeclarations.Selected,
 	declaration: IrSimpleFunction): CallRendering {
@@ -1239,7 +1261,7 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 		return replacement(BirCallInstance(BirInstanceTarget.Kotlin(owner, access.declarationId,
 			overrides = overrideDeclarations(callee)), virtual = virtual, recv = expr(recvExpr), method = access.sourceName,
 			prop = access.accessorKind, sig = overloadSignature(callee), typeArgs = ta, ret = ret, args = args,
-			superCall = true.takeIf { call.superQualifierSymbol != null }))
+			superCall = true.takeIf { call.superQualifierSymbol != null }, superQualifier = propertySuperQualifier(call, recvExpr.type)))
 	}
 	// A top-level fn has no declaringClass; fall back to the callee's OWN package so an external/user top-level
 	// operator (e.g. a restored `operator fun Vec.plus`) isn't mistaken for a kotlin builtin and lowered to a `bin`.
@@ -1489,19 +1511,8 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// the general property path. bir2cir's CharCodeInvokeLowering re-emits the `{k:conv, to:kotlin.Int}` node (a
 	// genuine primitive IL op — the char value AS an int, distinct from `.toInt()`'s @ClrConv) off that faithful
 	// call. The Kotlin<->CLR relation lives in bir2cir; no physical accessor name is authored here.
-	// Preserve enum name/ordinal as Kotlin operations with the concrete enum identity. bir2cir resolves local and
-	// referenced rich-enum storage from explicit producer facts, and authors the CLR representation of basic enums.
-	// The role is the selected property's kotlin.Enum declaration, reached through its override edges; a
-	// receiver-side member merely spelled `name`/`ordinal` is an ordinary property.
-	dispatchReceiver(call)?.takeIf { (it.type.classifierOrNull?.owner as? IrClass)?.kind == ClassKind.ENUM_CLASS }?.let { rc ->
-		val rec = (rc.type.classifierOrNull?.owner as? IrClass)
-		fun enumDeclaration(property: org.jetbrains.kotlin.ir.declarations.IrProperty): org.jetbrains.kotlin.ir.declarations.IrProperty? =
-			if ((property.parent as? IrClass)?.symbol == checkNotNull(irBuiltIns) { "enum role selection needs the module's IrBuiltIns" }.enumClass) property
-			else property.overriddenSymbols.firstNotNullOfOrNull { enumDeclaration(it.owner) }
-		when (callee.correspondingPropertySymbol?.owner?.let(::enumDeclaration)?.name?.asString()) {
-			"name" -> return replacement(kotc.bir.BirEnumName(e = expr(rc), type = classifierHead(rec!!)))
-			"ordinal" -> return replacement(kotc.bir.BirEnumOrdinal(e = expr(rc), type = classifierHead(rec!!)))
-		}
+	dispatchReceiver(call)?.let { receiver ->
+		enumPropertyRead(callee, receiver.type) { expr(receiver) }?.let { return replacement(it) }
 	}
 
 	// `a to b` and Pair/Triple/IndexedValue `componentN()` are NOT recognized here: these are real
@@ -1584,11 +1595,12 @@ private fun BirEmitter.renderCall(call: IrCall, use: kotc.frontend.SelectedCallD
 	// (a .NET event has no plain-Kotlin call form — CLR-only vocab, by design). An INHERITED .NET member (e.g.
 	// `appError.Message`) is a fake-override whose `parent` is the Kotlin subclass, so resolve through the fake
 	// override to the real .NET declaring type. Conversely an imported receiver can inherit a
-	// Kotlin member. Its imported dispatch view does not own the selected member's signature.
-	val clrHead = (declaration.parent as? IrClass)?.let(::importedTypeHead)
-		?: declaringClass?.let(::importedTypeHead)
-		// A restored external Kotlin companion may carry a CLR owner annotation; keep that exact owner identity.
-		?: declaringClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let(::importedTypeHead)
+	// Kotlin member. Read the origin from the declaration supplying the member's
+	// identity, never from the imported receiver's dispatch view.
+	val declarationClass = declaration.parent as? IrClass
+	val clrHead = declarationClass?.let(::importedTypeHead)
+		// An external companion may use its own containing declaration's projection.
+		?: declarationClass?.takeIf { it.isCompanion }?.let { it.parent as? IrClass }?.let(::importedTypeHead)
 	val selectedStaticOwner = if (dispatchReceiver(call) == null)
 		kotc.frontend.ClrStaticOwners.at(sourcePathOf(call), call.endOffset, name, "call") else null
 	val clrType = clrHead?.let { selectedStaticOwner?.let(::birType) ?: it }
