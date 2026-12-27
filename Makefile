@@ -33,7 +33,7 @@ FEED       := build/nuget-feed
 
 # ---- source sets (prerequisites for incrementality) ----------------------------------------------
 KOTC_SRC   := $(shell find toolchain/kotc/src -type f 2>/dev/null) toolchain/kotc/build.gradle.kts settings.gradle.kts
-STDLIB_SRC := $(shell find libraries/stdlib -name '*.kt' 2>/dev/null)
+STDLIB_SRC := $(shell find libraries/stdlib \( -name '*.kt' -o -name '*.kt.inc' \) 2>/dev/null)
 # Both the shared IR project and the tools still consume sources from the common directories.
 tool_src    = $(shell find toolchain/$(1) toolchain/bir-common toolchain/cir-common toolchain/ref-common -name '*.cs' -o -name '*.csproj' 2>/dev/null | grep -vE '/(obj|bin)/')
 
