@@ -6,6 +6,7 @@ static partial class FBoundStarProjectionErasure
 {
     internal sealed class SourceRewriteState
     {
+        internal CarrierRealizationContext Realization { get; }
         internal CarrierDemandPlan Demand { get; }
         internal IReadOnlySet<BirMethodImpl> SelectedSlotOwners { get; init; }
         internal SourceCarrierDeclarations Declarations { get; }
@@ -30,6 +31,7 @@ static partial class FBoundStarProjectionErasure
             Func<TypeNode, IBirExpression, IBirExpression> componentPredicate,
             CurrentPhysicalTypeView currentPhysical = null, CarrierProjectionContext projection = null)
         {
+            Realization = realization;
             SupertypeProjections = realization.SupertypeProjections;
             Demand = realization.Demand;
             MethodWitnesses = realization.MethodWitnesses;

@@ -256,8 +256,12 @@ static class TypedCallEvalLowering
             ReferenceEquals(slot.Value, Graph(receiver)), IsLvalueFormer(receiver), owner, isValue);
     }
 
-    static IEnumerable<BirGraphSlot> LocationOperands(IBirExpression location)
+    static IEnumerable<BirGraphSlot> LocationOperands(IBirExpression location, bool replayAddress = false)
     {
+        // A generated field-address slot has the same location semantics as
+        // ldflda. Evaluate and pin the receiver, not its transient pointer.
+        if (replayAddress && location is BirByRefLoad { Ptr.Value: BirCallInstance { ReplayableFieldAddress: true, Recv.HasValue: true } call })
+            return [new BirGraphSlot(() => Graph(call.Recv.Value), value => call.Recv = Field(Expr(value)))];
         var slots = new List<BirGraphSlot>();
         Graph(location).VisitChildSlots(slot => { if (slot.Value is IBirExpression) slots.Add(slot); });
         return slots;
@@ -291,7 +295,7 @@ static class TypedCallEvalLowering
     {
         location = StoragePath(location);
         if (!IsLvalueFormer(location)) return settled(location);
-        foreach (var slot in LocationOperands(location))
+        foreach (var slot in LocationOperands(location, replayAddress: true))
             if (IsStoragePathOperand(location, slot, isValue)
                 ? !IsPinnedLocation(Expr(slot.Value), settled, isValue)
                 : !StaysWithoutPin(Expr(slot.Value)) && !settled(Expr(slot.Value))) return false;
@@ -302,7 +306,7 @@ static class TypedCallEvalLowering
         Func<IBirExpression, TypeNode> suspendedType)
     {
         if (suspendedType != null) location = StoragePath(location);
-        foreach (var slot in LocationOperands(location))
+        foreach (var slot in LocationOperands(location, replayAddress: suspendedType != null))
         {
             if (IsStoragePathOperand(location, slot, isValue))
                 PinLocationOperands(Expr(slot.Value), statements, isValue, suspendedType);
