@@ -11,7 +11,7 @@ static class CirFinalizationTests
         var synthesis = CanonicalDelegateSynthesis.Synthesize();
         var delegates = synthesis.File;
         LocalDelegateSelection(synthesis);
-        var expectedTypes = 2 * (BirTypeLowering.CanonicalDelegateMaxArity - BirTypeLowering.CanonicalDelegateMinArity + 1);
+        var expectedTypes = 2 * (BirTypeLowering.CanonicalDelegateMaxArity - BirTypeLowering.CanonicalDelegateMinArity + 1) + 1;
         if (delegates.Types.Length != expectedTypes || delegates.Methods.Length != 0 || delegates.Fields.Length != 0)
             throw new InvalidOperationException("Typed canonical delegate synthesis changed the physical family");
         for (var arity = BirTypeLowering.CanonicalDelegateMinArity; arity <= BirTypeLowering.CanonicalDelegateMaxArity; arity++)

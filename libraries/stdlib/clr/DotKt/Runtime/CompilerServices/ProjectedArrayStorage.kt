@@ -375,25 +375,34 @@ private fun targetPublishesArrays(receiver: Any?, method: StarProjectionMethod):
     return !isCompilerType(owner) && (receiver == null || !isKotlinHashSetElementTarget(receiver, method, owner))
 }
 
-// The reflective caller already selected the interface MethodDef. Classify its
-// implementation without changing which MethodInfo the caller invokes.
+@kotlin.clr.ClrRefFunctionCarrier
+private fun refFunctionCarrier(): StarProjectionType = error("compiler-authored delegate token")
+
+private val unaryAction = (System.Action1<Any?> { } as System.Object).GetType().GetGenericTypeDefinition()
+private val binaryAction = (System.Action2<Any?, Any?> { _, _ -> } as System.Object).GetType().GetGenericTypeDefinition()
+private val unaryFunction = (System.Func2<Any?, Boolean> { false } as System.Object).GetType().GetGenericTypeDefinition()
+private val refFunction = refFunctionCarrier().getGenericTypeDefinition()
+
+// Only operations with an observed input get here. Bind the exact selected
+// slot without asking for reflection metadata for other implementations of
+// this interface. The actual call (including out writes) still uses Invoke.
 internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectionMethod): Boolean {
-    val contract = method.declaringType ?: return true
-    val mapping = try {
-        (receiver.starProjectionRuntimeType() as System.Type).GetInterfaceMap(contract as System.Type)
-    } catch (_: UnsupportedOperationException) {
-        return true
-    } catch (_: IllegalArgumentException) {
-        return true
+    val parameters = method.getParameters()
+    val first = parameters[0].parameterType
+    val result = method.returnType
+    val carrier = when {
+        parameters.size == 2 -> {
+            val second = parameters[1].parameterType
+            if (second.isByRef)
+                refFunction.makeGenericType(arrayOf(first, second.getElementType()!!, result))
+            else (binaryAction as StarProjectionType).makeGenericType(arrayOf(first, second))
+        }
+        result == (System.Void::class as StarProjectionType) ->
+            (unaryAction as StarProjectionType).makeGenericType(arrayOf(first))
+        else -> (unaryFunction as StarProjectionType).makeGenericType(arrayOf(first, result))
     }
-    val slot = method as System.Reflection.MethodInfo
-    val interfaceMethods = mapping.InterfaceMethods
-    for (i in interfaceMethods.indices) {
-        if (!interfaceMethods[i].Equals(slot)) continue
-        val target = mapping.TargetMethods[i] as? StarProjectionMethod ?: return true
-        return targetPublishesArrays(receiver, target)
-    }
-    return true
+    val bound = (method as System.Reflection.MethodInfo).CreateDelegate(carrier as System.Type, receiver)
+    return virtualTargetPublishesArrays(bound)
 }
 
 // The caller has already selected this CLR interface operation and evaluated
