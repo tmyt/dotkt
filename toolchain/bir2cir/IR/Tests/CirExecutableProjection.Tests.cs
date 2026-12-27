@@ -117,17 +117,6 @@ static partial class CirDeclarationProjection
                 || (method == "Equals" && enumSlot.Arg.Value is not CirLocal { Operand.Kind: CirStorageKind.Argument, Operand.Index: 1 }))
                 throw new InvalidOperationException("Enum object-slot binding changed an operand or retained call-only facts");
         }
-        var metadataOnly = new CirFileDeclaration {
-            FileClass = "ReferenceLiteral", Types = [], Methods = [],
-            Fields = new[] { new CirField {
-                Name = "value", Type = new TypeNode.Fqn("kotlin.Double"),
-                Init = new CirConstant { Type = new TypeNode.Fqn("kotlin.Double"), Value = new AttributeArgument.Float64Value(BitConverter.DoubleToInt64Bits(1.0)) },
-            } },
-        };
-        var metadataPlaceholders = RefBodySquash.LowerLiteralPlaceholders(metadataOnly, new BirTypeLowering.PhysicalTypeContext(null, refBuild: true));
-        if (metadataPlaceholders.Fields[0].Init.Value is not CirConstant {
-            Type: TypeNode.Fqn { Name: "System.Object" }, Value: AttributeArgument.NullValue })
-            throw new InvalidOperationException("A metadata-only facade literal became a native runtime value");
         var malformedOptional = new JsonObject {
             ["k"] = "callInstance", ["method"] = "Read", ["target"] = new JsonObject { ["ownerType"] = TypeJson.Fqn("Consumer") },
             ["recv"] = Local(receiverKey), ["args"] = new JsonArray(), ["virtual"] = null,

@@ -72,6 +72,13 @@ static partial class KotlinOverrideSlotBridge
     {
         SourceDeclarationSelfTest();
         RepresentationSourceSelfTest();
+        using var metadata = ReferenceMetadataIndex.Build([], metadataBuild: true);
+        var objectSlot = new TypeNode.Fqn("object");
+        var kotlinAny = new TypeNode.Fqn("kotlin.Any");
+        if (Classify(objectSlot, kotlinAny, metadata, _ => false, returnPosition: false) != Fit.Bridge
+            || Classify(kotlinAny, kotlinAny, metadata, _ => false, returnPosition: false) != Fit.Same
+            || Classify(objectSlot, kotlinAny, null, _ => false, returnPosition: false) != Fit.Same)
+            throw new InvalidOperationException("Physical override fit did not distinguish the reference facade from runtime object erasure");
     }
 
     static TypeNode DeclaredSlot(TypeNode type, ValueTypeOracle isValue, bool physical) =>
@@ -144,9 +151,9 @@ static partial class KotlinOverrideSlotBridge
         if (IsBareObject(slot)
             || (hasClassifier?.Invoke(slot) ?? KotlinRuntimeTypeWitness.ValueRepresentations?.HasClassifier(slot) == true) && LowersToObject(slot, refs)
             || referencedSlot && LowersToObject(slot, refs))
-            // `Any?`/`Any` reach the same bare `object` the slot is, one lowering later — a bridge for them would
-            // declare a second member with the identical CLR signature.
-            return LowersToObject(declared, refs) ? Fit.Same : Fit.Bridge;
+            // In the reference image, alias facades retain their own TypeDefs.
+            // Only the physical comparison above can prove equality there.
+            return !context.RefBuild && LowersToObject(declared, refs) ? Fit.Same : Fit.Bridge;
         // Substitution into an interface's bare T can select a nullable companion variable, whereas the
         // overriding body's scalar T? is object-erased. The selected override relation licenses an outer
         // box/unbox bridge; it does not license rewriting invariant constructions containing either type.

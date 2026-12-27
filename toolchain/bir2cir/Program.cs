@@ -477,7 +477,10 @@ sealed class Pipeline
     {
         var inputsWithSources = new List<(string Path, BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
         foreach (var (path, source) in inputs)
+        {
+            if (!referenceBuild) MemberStrip.RemoveCompilerSuppliedBodies(source);
             inputsWithSources.Add((path, source, null));
+        }
         DeclarationSelectionCustody.CanonicalizeInputTypes(inputsWithSources.Select(input => input.Source));
         if (!appBuild)
         {
@@ -1854,7 +1857,6 @@ sealed class Pipeline
                 typeVariance.Apply(source, declarations[index], _options.Release),
                 ProjectPhysicalType);
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
-            if (_options.RefBuild) declaration = RefBodySquash.LowerLiteralPlaceholders(declaration, projectionContexts[index]);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));
         }
         if (roundtripDefinitions != null) RoundtripMetadata.PruneAttributeDefinitions(files, roundtripDefinitions);
@@ -1903,8 +1905,8 @@ sealed record LoweringOptions(IReadOnlyList<string> CompileReferences, BuildStdl
     BirTargetRuntime TargetRuntime = null)
 {
     // The pure-Kotlin REFERENCE stdlib surface (`--build-stdlib=metadata` -> DotKt.Private.Stdlib.dll) keeps kotlin.*
-    // type tokens verbatim and squashes bodies to a throw; EVERY other invocation — the runtime stdlib build and all
-    // app builds — lowers kotlin.* to the CLR vocabulary.
+    // type tokens verbatim and retires ordinary executable bodies. ilemit stubs the complete reference image;
+    // every other invocation — the runtime stdlib build and app builds — lowers kotlin.* to the CLR vocabulary.
     public bool RefBuild => StdlibMode == BuildStdlibMode.Metadata;
 
     // The RUNTIME stdlib build (`--build-stdlib=runtime` -> DotKt.Stdlib.dll) — NOT an app build. Since #66 kotc emits

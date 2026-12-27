@@ -51,9 +51,9 @@ transfers, canonical-type elision, metadata admission, variance resolution and
 schema-generated CIR projection. Earlier DOM consumers of the physical result
 oracle and native-local allocator remain at their own migration boundary; they
 share the same scalar type policy rather than wrapping the typed suffix in DOM.
-No final graph returns to DOM. Reference-only literal
-placeholders are rewritten through schema-generated executable edges in typed
-CIR; declaration signatures and opaque metadata are not executable edges.
+No final graph returns to DOM. When emitting a reference image, ilemit stubs
+whole method bodies. It does not reinterpret executable CIR literals or
+discard declaration signatures and opaque metadata.
 The remaining intermediate DOM projection is still an unfinished migration boundary.
 
 ### BIR files

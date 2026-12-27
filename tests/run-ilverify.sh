@@ -22,7 +22,8 @@
 # a two-assembly subset, where an unmatched key means "not in this subset", not "fixed".
 # tests/run-nunit-tests.sh, which verifies every emitted suite assembly, passes it.
 #
-# Usage: tests/run-ilverify.sh [--audit-baseline] <emitted-test-assembly.dll> [<more.dll> ...]
+# --strict requires zero findings and does not consult any of the allowances.
+# Usage: tests/run-ilverify.sh [--strict | --audit-baseline] <assembly.dll> [<more.dll> ...]
 set -euo pipefail
 
 # Known runtime-safe compiler defects (substring -> reason). Keys are narrow fixture/method or
@@ -59,10 +60,12 @@ RTDIR="$(ls -d /usr/share/dotnet/shared/Microsoft.NETCore.App/* 2>/dev/null | so
 [[ -d "$RTDIR" ]] || { echo "ilverify: Microsoft.NETCore.App shared framework not found"; exit 1; }
 
 audit=0
+strict=0
 declare -a DLLS=()
 for arg in "$@"; do
 	case "$arg" in
 		--audit-baseline) audit=1 ;;
+		--strict) strict=1 ;;
 		--allow-unmanaged-pointer=*)
 			key="${arg#*=}"
 			[[ -n "$key" ]] || { echo "run-ilverify: empty unmanaged-pointer method key" >&2; exit 2; }
@@ -73,6 +76,10 @@ for arg in "$@"; do
 	esac
 done
 (( ${#DLLS[@]} )) || { echo "run-ilverify: no assembly given" >&2; exit 2; }
+if (( strict && (audit || ${#ALLOWED_UNMANAGED_POINTER[@]}) )); then
+	echo "run-ilverify: --strict cannot be combined with baseline auditing or allowances" >&2
+	exit 2
+fi
 
 # Which baseline keys actually masked a finding, accumulated across every verified assembly (a key is expected
 # to match in exactly one of them). Read by the --audit-baseline dead-key verdict below.
@@ -149,7 +156,7 @@ for dll in "${DLLS[@]}"; do
 	fi
 	declare -a newfails=() xfailed=() unverifiable=() unmanaged_pointer=() span_return=()
 	for f in "${findings[@]}"; do
-		if classify_finding "$f"; then
+		if (( ! strict )) && classify_finding "$f"; then
 			case "$FINDING_CLASS" in
 				XFAIL) xfailed+=("$f") ;;
 				UNVERIFIABLE) unverifiable+=("$f") ;;
@@ -182,7 +189,11 @@ for dll in "${DLLS[@]}"; do
 		for f in ${unmanaged_pointer[@]+"${unmanaged_pointer[@]}"}; do echo "    UNMANAGED-POINTER: $f"; done
 		for f in ${span_return[@]+"${span_return[@]}"}; do echo "    SPAN-VERIFIER-LIMIT: $f"; done
 	else
-		echo "VERIFY FAIL  $(basename "$dll") — ${#newfails[@]} finding(s) outside the ILVERIFY_XFAIL/ILVERIFY_UNVERIFIABLE baselines:"
+		if (( strict )); then
+			echo "VERIFY FAIL  $(basename "$dll") — ${#newfails[@]} finding(s) in strict verification:"
+		else
+			echo "VERIFY FAIL  $(basename "$dll") — ${#newfails[@]} finding(s) outside the ILVERIFY_XFAIL/ILVERIFY_UNVERIFIABLE baselines:"
+		fi
 		for f in "${newfails[@]}"; do echo "    NEW-FAIL: $f"; done
 		rc=1
 	fi

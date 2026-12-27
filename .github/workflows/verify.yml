@@ -284,10 +284,12 @@ jobs:
           pattern: ci-corpus-*
           path: build/ci-corpus
       - run: python3 tests/ir/ci_corpus.py join build/ci-corpus/ci-corpus-core build/ci-corpus/ci-corpus-roundtrip
-      - name: Audit ILVerify once across the complete test and stdlib output
+      - name: Verify both stdlib assemblies without allowances
+        run: bash tests/run-ilverify.sh --strict build/clr-stdlib/dll/DotKt.Private.Stdlib.dll build/clr-stdlib-rt/dll/DotKt.Stdlib.dll
+      - name: Audit ILVerify once across the complete test output
         run: |
           mapfile -t assemblies < build/nunit-ilverify.list
-          bash tests/run-ilverify.sh --audit-baseline build/clr-stdlib-rt/dll/DotKt.Stdlib.dll "${assemblies[@]}"
+          bash tests/run-ilverify.sh --audit-baseline "${assemblies[@]}"
       - run: make verify-schema verify-sanity
 
   # Keep the historical `verify` required-check name while exposing each shard's own failure.
