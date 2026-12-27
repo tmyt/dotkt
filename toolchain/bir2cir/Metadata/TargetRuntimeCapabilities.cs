@@ -8,10 +8,11 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
     internal const string AttributeName = "System.Runtime.CompilerServices.UnsafeAccessorAttribute";
     internal const string KindName = "System.Runtime.CompilerServices.UnsafeAccessorKind";
     internal const string NameProperty = "Name";
+    const BindingFlags DeclaredInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly;
 
     internal enum AccessorKind { Constructor = 0, Method = 1, StaticMethod = 2, Field = 3, StaticField = 4 }
     internal sealed record AccessorEncoding(TypeNode.Fqn Attribute, MemberRefNode Constructor, TypeNode NameType);
-    sealed record AccessorSurface(AccessorEncoding Encoding, HashSet<AccessorKind> Kinds);
+    sealed record AccessorSurface(AccessorEncoding Unnamed, Lazy<AccessorEncoding> Named, HashSet<AccessorKind> Kinds);
 
     bool accessorsRead;
     AccessorSurface accessors;
@@ -23,8 +24,8 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
             accessors = BindUnsafeAccessor();
             accessorsRead = true;
         }
-        return accessors != null && accessors.Kinds.Contains(kind) && (!named || accessors.Encoding.NameType != null)
-            ? accessors.Encoding : null;
+        if (accessors == null || !accessors.Kinds.Contains(kind)) return null;
+        return named ? accessors.Named.Value : accessors.Unnamed;
     }
 
     // Generic UnsafeAccessor has no metadata marker. ByRefLikeGenerics is an independent feature.
@@ -44,8 +45,7 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
             || kind.GetEnumUnderlyingType() != references.CoreType("System.Int32"))
             return null;
 
-        const BindingFlags instance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly;
-        var candidates = attribute.GetConstructors(instance).Where(ctor =>
+        var candidates = attribute.GetConstructors(DeclaredInstance).Where(ctor =>
             HasInstanceSignature(ctor, kind)
             && SignatureValueTypes.IsVoid(references.LinkMethodSignature(ctor, required: true).Return)).Take(2).ToArray();
         if (candidates is not [var constructor]) return null;
@@ -54,10 +54,17 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
         var kinds = Enum.GetValues<AccessorKind>().Where(operation => kind.GetField(operation.ToString(), enumFields)
             is { IsLiteral: true } field && field.FieldType == kind
             && Equals(field.GetRawConstantValue(), (int)operation)).ToHashSet();
+        var owner = references.ScopedTypeNode(attribute);
+        var encoding = new AccessorEncoding(owner, ClrMemberReferences.MetadataDeclaration(references, constructor, owner), null);
+        // Unnamed encodings don't consume the Name property or its signature dependencies.
+        return new(encoding, new(() => BindName(attribute) is { } type ? encoding with { NameType = type } : null), kinds);
+    }
 
+    TypeNode BindName(Type attribute)
+    {
         var text = references.CoreType("System.String");
         var @void = references.CoreType("System.Void");
-        var name = attribute.GetProperties(instance).Where(property =>
+        var name = attribute.GetProperties(DeclaredInstance).Where(property =>
             text != null && @void != null && property.Name == NameProperty && property.PropertyType == text
             && property.GetIndexParameters().Length == 0
             && property.GetRequiredCustomModifiers().Length == 0 && property.GetOptionalCustomModifiers().Length == 0
@@ -65,9 +72,7 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
             && setter.ReturnParameter.GetRequiredCustomModifiers().Length == 0
             && setter.ReturnParameter.GetOptionalCustomModifiers().Length == 0
             && HasInstanceSignature(setter, text)).Take(2).ToArray();
-        var owner = references.ScopedTypeNode(attribute);
-        return new(new(owner, ClrMemberReferences.MetadataDeclaration(references, constructor, owner),
-            name.Length == 1 ? references.ScopedTypeNode(name[0].PropertyType) : null), kinds);
+        return name is [var property] ? references.ScopedTypeNode(property.PropertyType) : null;
     }
 
     static bool HasInstanceSignature(MethodBase method, Type parameterType) =>
