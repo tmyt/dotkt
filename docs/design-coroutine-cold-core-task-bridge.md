@@ -520,9 +520,10 @@ coroutine intrinsics (`suspendCoroutine*`, left un-lowered in stdlib
 builds because their call sites are reconstructed inline). A concrete declaration that is not admitted keeps no
 emittable body: `SuspendResidueLowering` replaces it with an explicit `throw NotSupportedException(...)` in CIR — as
 it does for the stdlib self-build's RETAINED original beside its cold entry. Two shapes are deliberately outside that
-pass: an ABSTRACT declaration, which declares a slot and no body, and the REFERENCE build, whose bodies are all
-replaced by `RefBodySquash`'s metadata-only `throw NotImplementedException()` anyway. The `suspend` modifier itself is
-dropped once the `Suspend` flag has been recorded in `[KotlinDotKtAbi]`, so no Kotlin coroutine vocabulary reaches ilemit.
+pass: an ABSTRACT declaration, which declares a slot and no body, and the REFERENCE build, which does not retain
+executable implementations. The emitter writes `ldnull; throw` for concrete managed reference members.
+The `suspend` modifier itself is dropped once the `Suspend` flag has been recorded in `[KotlinDotKtAbi]`, so no Kotlin
+coroutine vocabulary reaches ilemit.
 An app build has no such residue, and a survivor there is refused in bir2cir.
 
 **Consequences (all deletions land in the same change):**
