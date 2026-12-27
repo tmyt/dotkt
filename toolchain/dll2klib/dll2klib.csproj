@@ -24,6 +24,7 @@
     <Compile Include="../bir-common/BirCarrier.Json.cs" Link="BirCarrier.Json.cs" />
     <Compile Include="../bir-common/BirCarrier.MessagePack.cs" Link="BirCarrier.MessagePack.cs" />
     <Compile Include="../bir-common/DeclarationIdentityMetadata.cs" Link="DeclarationIdentityMetadata.cs" />
+    <Compile Include="../bir-common/StdlibDefinitionKey.cs" Link="StdlibDefinitionKey.cs" />
     <Compile Include="../bir-common/SlotMetadata.cs" Link="SlotMetadata.cs" />
     <Compile Include="../bir-common/TypeMetadata.cs" Link="TypeMetadata.cs" />
     <Compile Include="../bir-common/CompilerCarrierCatalog.cs" Link="CompilerCarrierCatalog.cs" />

@@ -65,7 +65,7 @@ static partial class RoundtripMetadata
     static void FinalizeMethodMetadata(BirFunctionDeclaration method, BirTypeParameter[] ownerFrame, int physicalOwnerArity,
         DeclarationIdentityMetadata identity, bool runtimeMode, MemberPropertyAccessor accessor, string[] inherited = null,
         MethodRole role = MethodRole.Inherited, IReadOnlyDictionary<string, string> definitions = null,
-        IReadOnlySet<string> firLinks = null)
+        IReadOnlySet<string> firLinks = null, StdlibDefinitionScope stdlibDefinitions = null)
     {
         if (!runtimeMode)
         {
@@ -168,12 +168,13 @@ static partial class RoundtripMetadata
                 MemberInvocationCodec.ValidateAddressOperands(plan, method.Params.OrEmpty().Select(p => p.Type.Value).ToArray());
             if (inherited != null && role is MethodRole.Inherited or MethodRole.InheritedProjection)
             {
-                facts = facts with { Link = new(role, [], inherited), Origin = null };
+                facts = facts with { Link = new(role, [], inherited.Select(id => new DefinitionOperand(id)).ToArray()), Origin = null };
                 inherited = null;
             }
             else if (inherited != null)
                 facts = facts with { Link = new(role, new byte[sizeof(int) * inherited.Length]), Origin = null };
-            var operands = definitions == null || facts.IsEmpty ? null : new DefinitionOperands(definitions);
+            var operands = definitions == null || facts.IsEmpty ? null
+                : StdlibDefinitionScope.PublicationOperands(definitions, stdlibDefinitions);
             var binding = MemberAttribute(MemberMetadataTarget.Method, facts, arity,
                 new(method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Length, physicalOwnerArity, method.Static.OrDefault()), operands);
             if (inherited != null || operands?.Fixups.Count > 0) LinkRows(binding, inherited ?? [], operands);

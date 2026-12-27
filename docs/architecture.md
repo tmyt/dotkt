@@ -108,9 +108,10 @@ the slot itself comes from the runtime MethodImpl, not the reference interface m
 
 The same sidecar indexes selected private reference rows by a compact key derived from
 the compiler definition key and its metadata kind. When publishing inline bodies,
-defaults, or constructor adapters, `bir2cir` uses that key in place of the private stdlib
-MVID and token. On import it resolves the key in the consuming reference image before
-lowering the body. Local fixups and exact references to other DLLs keep their own identities.
+defaults, constructor adapters, or inherited method lineage, `bir2cir` uses that key
+in place of the private stdlib MVID and token. On import it resolves the key in the
+consuming reference image before lowering the body or indexing the inherited slot.
+Local fixups and exact references to other DLLs keep their own identities.
 When no executable MethodDef describes a stdlib callable reference, its equality token
 uses the same portable key. A signature-only row can supply this key without becoming
 an invocation target. The original definition keys are only needed when building the SDK.

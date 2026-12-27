@@ -1,7 +1,5 @@
 global using FileBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.FileBirLeafLayout>;
 global using EmbeddedBirMessagePack = DotKt.Bir.Lowering.BirGraphMessagePack<DotKt.Bir.Lowering.EmbeddedBirLeafLayout>;
-using System.Buffers;
-using System.Buffers.Binary;
 using System.Text.Json;
 using MessagePack;
 
@@ -23,35 +21,15 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     internal BirGraphMessagePack(IReadOnlyDictionary<string, string> definitions, StdlibDefinitionScope stdlibDefinitions)
     {
         _definitions = definitions;
-        _operands = new(definitions);
+        _operands = StdlibDefinitionScope.PublicationOperands(definitions, stdlibDefinitions);
         _stdlibDefinitions = stdlibDefinitions;
     }
 
-    string ReadDefinition(ref MessagePackReader reader)
-    {
-        if (reader.NextMessagePackType != MessagePackType.Binary) return IrMessagePack.ReadString(ref reader);
-        var bytes = reader.ReadBytes()!.Value;
-        Span<byte> operand = stackalloc byte[StdlibDefinitionKey.Size];
-        if (bytes.Length != sizeof(int) && bytes.Length != StdlibDefinitionKey.Size)
-            throw new InvalidDataException("Invalid executable definition operand");
-        bytes.CopyTo(operand);
-        return bytes.Length == sizeof(int)
-            ? $"{_module!.Value:N}:{BinaryPrimitives.ReadInt32LittleEndian(operand):X8}"
-            : (_stdlibDefinitions ?? throw new InvalidDataException("No private stdlib selected for an executable operand"))
-                .Resolve(StdlibDefinitionKey.FromBytes(operand));
-    }
+    string ReadDefinition(ref MessagePackReader reader) =>
+        StdlibDefinitionScope.Resolve(DefinitionOperands.ReadSelected(ref reader, _module), _stdlibDefinitions);
 
-    void WriteDefinition(ref MessagePackWriter writer, string id)
-    {
-        if (_operands?.TryWrite(ref writer, id) == true) return;
-        if (_stdlibDefinitions?.TryGetKey(id, out var key) == true)
-        {
-            Span<byte> bytes = stackalloc byte[StdlibDefinitionKey.Size];
-            key.WriteBytes(bytes);
-            writer.Write(bytes);
-        }
-        else IrMessagePack.WriteString(ref writer, id);
-    }
+    void WriteDefinition(ref MessagePackWriter writer, string id) =>
+        DefinitionOperands.WriteSelected(ref writer, new(id), _operands);
 
     internal void Publish(BirOpaqueBytes bytes, BirGraphValue body)
     {
