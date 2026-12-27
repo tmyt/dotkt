@@ -19,7 +19,7 @@ internal sealed partial class StdlibLinkMap
     const int DefinitionEntrySize = sizeof(int) + StdlibDefinitionKey.Size;
 
     internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows,
-        Dictionary<int, int> bridges, IReadOnlyDictionary<int, StdlibDefinitionKey> definitions = null)
+        Dictionary<int, int> bridges, IReadOnlyDictionary<int, StdlibDefinitionKey> definitions)
     {
         using var writer = new BinaryWriter(File.Create(path));
         writer.Write(Mvid(from).ToByteArray());
@@ -33,8 +33,7 @@ internal sealed partial class StdlibLinkMap
             writer.Write(body);
             writer.Write(source);
         }
-        writer.Write(definitions?.Count ?? 0);
-        if (definitions == null) return;
+        writer.Write(definitions.Count);
         Span<byte> digest = stackalloc byte[StdlibDefinitionKey.Size];
         foreach (var (token, key) in definitions.OrderBy(pair => pair.Key))
         {
