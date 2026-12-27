@@ -22,6 +22,7 @@ static partial class UnsafeAccessorLowering
         internal BirFieldDeclaration[] Fields => Type == null ? File.Fields.OrEmpty() : Type.Fields.OrEmpty();
         internal BirFunctionDeclaration[] LookupMethods;
         internal BirFieldDeclaration[] LookupFields;
+        internal SourceHost[] Occurrences;
         internal void Append(BirFunctionDeclaration method, SuspendColdLowering.SourceDeclarationTransitions transitions)
         {
             if (Type == null) File.Methods = Methods.Append(method).ToArray();
@@ -39,6 +40,7 @@ static partial class UnsafeAccessorLowering
         internal readonly ReferenceMetadataIndex References;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
+        internal readonly Dictionary<(MethodDefinitionIdentity Target, bool Virtual), BirFunctionDeclaration> MethodRelays = new();
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), BirFunctionDeclaration> SuperForwarders = new();
         internal readonly List<string> Holders = new();
         readonly FamilyAccessPolicy<SourceHost> _family;
@@ -91,7 +93,7 @@ static partial class UnsafeAccessorLowering
             var methods = occurrences.SelectMany(h => h.Methods).ToArray();
             var fields = occurrences.SelectMany(h => h.Fields).ToArray();
             foreach (var occurrence in occurrences)
-            { occurrence.LookupMethods = methods; occurrence.LookupFields = fields; }
+            { occurrence.LookupMethods = methods; occurrence.LookupFields = fields; occurrence.Occurrences = occurrences; }
             return occurrences[0];
         }, StringComparer.Ordinal);
         return callers;

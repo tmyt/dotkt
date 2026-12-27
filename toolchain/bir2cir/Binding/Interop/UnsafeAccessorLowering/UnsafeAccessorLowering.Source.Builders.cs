@@ -18,8 +18,8 @@ static partial class UnsafeAccessorLowering
             return copy;
         }).ToArray();
     }
-    static IBirStatement[] SourceReturningBody(IBirExpression expression, TypeNode type)
-        => SignatureValueTypes.IsUnitOrVoid(type)
+    static IBirStatement[] SourceReturningBody(IBirExpression expression, TypeNode type, bool unitIsValue = false)
+        => SignatureValueTypes.IsVoid(type) || !unitIsValue && SignatureValueTypes.IsUnitOrVoid(type)
             ? new IBirStatement[] { new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(expression) }, new BirReturn() }
             : new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(expression) } };
 
