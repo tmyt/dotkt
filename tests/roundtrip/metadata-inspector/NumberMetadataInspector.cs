@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Reflection.Metadata;
-using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Klib.Metadata;
 
@@ -34,12 +33,8 @@ internal static class NumberMetadataInspector
             if (name == "toChar")
             {
                 var body = reference.GetMethodBody(method.RelativeVirtualAddress).GetILBytes()!;
-                // The emitter may append an unreachable default return after the throwing body.
-                Require(body.Length >= 6 && body[0] == 0x73 && body[5] == 0x7a,
-                    "reference body stripping did not retain the ordinary throwing stub: " + Convert.ToHexString(body));
-                var constructor = md.GetMemberReference((MemberReferenceHandle)MetadataTokens.EntityHandle(BitConverter.ToInt32(body, 1)));
-                Require(md.GetString(constructor.Name) == ".ctor" && TypeName(md, constructor.Parent) == "System.NotImplementedException",
-                    "reference stub no longer throws the reference-only exception");
+                Require(body is [0x14, 0x7a],
+                    "reference body is not the ldnull; throw stub: " + Convert.ToHexString(body));
             }
         }
 
