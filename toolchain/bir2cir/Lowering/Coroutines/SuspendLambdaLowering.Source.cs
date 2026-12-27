@@ -4,9 +4,6 @@ using DotKt.Cir;
 
 static partial class SuspendLambdaLowering
 {
-    const string SuspendLambdaFqn = "kotlin.coroutines.clr.internal.SuspendLambda";
-    const string RestrictedSuspendLambdaFqn = "kotlin.coroutines.clr.internal.RestrictedSuspendLambda";
-
     internal static void ApplyAll(SuspendColdLowering.SuspendModuleContext module)
     {
         module.BeginLambdaPhase();
@@ -80,9 +77,8 @@ static partial class SuspendLambdaLowering
                 var name = context + "_lambda" + ++counter + "$sm";
                 var function = lambda.FuncType.OrDefault() as TypeNode.Fn;
                 var restricted = function?.Recv is TypeNode.Fqn receiver && module.References.HasRestrictsSuspension(receiver);
-                var baseLocal = module.References.OwnsStdlibRuntimeDeclaration(restricted ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn);
                 var built = new SuspendColdLowering.SourceFunGen(module, new SuspendColdLowering.SourceFunctionInput.Lambda(
-                    file, owner, lambda, name, parameters, prefix, baseLocal, restricted)).Build();
+                    file, owner, lambda, name, parameters, prefix, restricted)).Build();
                 if (built.Types.Count != 1 || built.Types[0] is not BirClassDefinition machine || built.Methods.Count != 0)
                     throw new InvalidOperationException("A suspend lambda did not produce exactly its one state-machine declaration");
                 machine.SemanticOwner = ownerName;
