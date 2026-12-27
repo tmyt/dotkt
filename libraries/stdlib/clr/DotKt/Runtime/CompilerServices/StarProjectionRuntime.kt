@@ -109,6 +109,9 @@ internal interface StarProjectionType {
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsValueType")
     val isValueType: Boolean
 
+    @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsPrimitive")
+    val isPrimitive: Boolean
+
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "IsEnum")
     val isEnum: Boolean
 
@@ -1283,10 +1286,19 @@ private interface ExactMutableSet<P>
 internal interface MembershipParent<P> {
     @kotlin.clr.ClrVirtualArrayPublication
     fun Contains(value: P): Boolean
+    @kotlin.clr.ClrVirtualArrayPublication
     fun Remove(value: P): Boolean
+    @kotlin.clr.ClrVirtualArrayPublication
     fun Add(value: P)
     @property:kotlin.clr.ClrProperty(kotlin.clr.READ, "Count")
     val count: Int
+}
+
+// Same closed ICollection.Add slot, used only where exact ArrayList storage
+// proves the standard List body stores the operand without a callback.
+@kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
+private interface ArrayListStorageAdd<P> {
+    fun Add(value: P)
 }
 
 // Only a Set supplies native membership. In particular, an IList<T>.Contains
@@ -1620,13 +1632,9 @@ internal fun <P> removeFromView(receiver: Any, selected: StarProjectionType?, el
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) return false
-    kotlin.collections.arrayListRemoveFunction(receiver, element)?.let { return it }
+    kotlin.collections.arrayListRemoveByEquality(receiver, element)?.let { return it }
     if (selected == null) return (receiver as MembershipParent<P>).Remove(physical as P)
-    return try {
-        erasedProjectedMethod(selected, "Remove", 1).invoke(receiver, arrayOf(physical)) as Boolean
-    } catch (failure: StarProjectionInvocationException) {
-        throw (failure.innerException ?: failure)
-    }
+    return invokeObservedInterface(erasedProjectedMethod(selected, "Remove", 1), receiver, arrayOf(physical)) as Boolean
 }
 
 @PublishedApi
@@ -1686,21 +1694,21 @@ internal fun <P> addToView(receiver: Any, selected: StarProjectionType?, element
     }
     val parameter = exact as StarProjectionType? ?: selected!!.getGenericArguments()[0]
     val physical = writeOperand(parameter, element)
+    val storage = receiver.starProjectionRuntimeType().isArrayListStorage()
     if (selected == null) {
         val collection = receiver as MembershipParent<P>
         val before = collection.count
-        collection.Add(physical as P)
+        if (storage) (receiver as ArrayListStorageAdd<P>).Add(physical as P)
+        else collection.Add(physical as P)
         return collection.count != before
     }
-    try {
-        val count = erasedProjectedMethod(selected, "get_Count", 0)
-        val add = erasedProjectedMethod(selected, "Add", 1)
-        val before = count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int
-        add.invoke(receiver, arrayOf(physical))
-        return (count.invoke(receiver, arrayOfNulls<Any?>(0)) as Int) != before
-    } catch (failure: StarProjectionInvocationException) {
-        throw (failure.innerException ?: failure)
-    }
+    val count = erasedProjectedMethod(selected, "get_Count", 0)
+    val add = erasedProjectedMethod(selected, "Add", 1)
+    val before = invokeSelectedInterface(count, receiver, projectedNoArguments) as Int
+    val arguments = arrayOf(physical)
+    if (storage) invokeSelectedInterface(add, receiver, arguments)
+    else invokeObservedInterface(add, receiver, arguments)
+    return (invokeSelectedInterface(count, receiver, projectedNoArguments) as Int) != before
 }
 
 // The CLR reflection binder can turn null into default(T) or widen a

@@ -20,7 +20,11 @@ fun runStdlibArrayBoundary(receiver: Any, route: Int, incompatible: Boolean): Sy
             check(dictionary["value"] === array)
         }
         2 -> (receiver as Set<Any>).contains(array)
-        else -> (receiver as Set<*>).contains(array)
+        3 -> (receiver as Set<*>).contains(array)
+        4 -> check((receiver as MutableSet<Any>).add(array))
+        5 -> check(!(receiver as MutableSet<Any>).remove(array))
+        6 -> check((receiver as Map<Any, Int>)[array] == 41)
+        else -> check((receiver as MutableList<Any>).remove(array))
     }
     try {
         view[0] = StdlibArrayBox(43)
@@ -42,9 +46,26 @@ fun keepStdlibKotlinOnlyArray(receiver: Any): Boolean {
     val set = mutableSetOf(alias)
     val local = arrayOf(alias)
     check(map.containsKey(alias) && set.contains(alias) && local[0] === alias)
+    val number: Any = 1
+    val text: Any = "text"
+    val delegate: Any = System.Func1<Int> { 0 }
+    check(number != alias && text != alias && delegate != alias)
+    val hash = newStdlibKotlinHashSet()
+    val typed: MutableSet<Any> = hash
+    val erased: Set<*> = hash
+    check(!hash.contains(alias) && !typed.contains(alias) && !erased.contains(alias))
+    check(typed.add(alias) && erased.contains(alias) && typed.remove(alias))
+    val list: MutableList<Any> = arrayListOf(text)
+    check(!list.contains(alias) && !list.remove(alias))
+    val collection: MutableCollection<Any> = list
+    check(collection.add(alias) && collection.remove(alias))
+    val widened = (arrayListOf<Array<StdlibArrayBox<String>>>() as Any) as MutableList<Any>
+    check(widened.add(alias) && widened.contains(alias) && widened.remove(alias))
     view[0] = StdlibArrayBox(43)
     return view[0].value == 43
 }
+
+fun newStdlibKotlinHashSet(): HashSet<Any> = hashSetOf("seed")
 
 fun observeStdlibCyclicRows(receiver: Any, rows: Any): Boolean = receiver == rows
 

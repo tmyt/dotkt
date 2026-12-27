@@ -336,7 +336,7 @@ private val projectedArrayBatchGate = Any()
 
 // The traversal's collection receives only these identity keys. The array
 // never crosses a storage/comparer boundary, even when a row appears twice.
-private class ArrayPublicationIdentity(private val array: ProjectedArrayVector) {
+private class ArrayPublicationIdentity(val array: ProjectedArrayVector) {
     override fun equals(other: Any?): Boolean = other is ArrayPublicationIdentity && array === other.array
     override fun hashCode(): Int = equalityIdentityHash(array)
 }
@@ -364,10 +364,15 @@ internal fun mayNeedArrayPublication(value: Any?): Boolean =
 // roots eligible Kotlin virtual MethodDefs for metadata-trimmed execution.
 @PublishedApi
 internal fun virtualTargetPublishesArrays(target: Any): Boolean {
-    val method = try { (target as FunctionDelegate).dispatchMethod() }
+    val delegate = target as FunctionDelegate
+    val method = try { delegate.dispatchMethod() }
         catch (_: UnsupportedOperationException) { return true }
+    return !isReferenceEqualityImplementation(method) && targetPublishesArrays(delegate.boundTarget(), method)
+}
+
+private fun targetPublishesArrays(receiver: Any?, method: StarProjectionMethod): Boolean {
     val owner = method.declaringType ?: return true
-    return !isCompilerType(owner) && !isReferenceEqualityImplementation(method)
+    return !isCompilerType(owner) && (receiver == null || !isKotlinHashSetElementTarget(receiver, method, owner))
 }
 
 // The reflective caller already selected the interface MethodDef. Classify its
@@ -385,8 +390,8 @@ internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectio
     val interfaceMethods = mapping.InterfaceMethods
     for (i in interfaceMethods.indices) {
         if (!interfaceMethods[i].Equals(slot)) continue
-        val owner = mapping.TargetMethods[i]?.DeclaringType ?: return true
-        return !isCompilerType(owner as StarProjectionType)
+        val target = mapping.TargetMethods[i] as? StarProjectionMethod ?: return true
+        return targetPublishesArrays(receiver, target)
     }
     return true
 }
@@ -397,9 +402,12 @@ internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectio
 internal fun invokeObservedInterface(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? {
     if (arguments.any { mayNeedArrayPublication(it) } && interfaceTargetPublishesArrays(receiver, method))
         exposeProjectedArrays(arguments)
-    return try { method.invoke(receiver, arguments) }
-    catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
+    return invokeSelectedInterface(method, receiver, arguments)
 }
+
+internal fun invokeSelectedInterface(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? =
+    try { method.invoke(receiver, arguments) }
+    catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
 
 // Multiple operands are published by one call. Keep all participating states
 // locked from validation through commit. Only a batch acquires more than one
@@ -416,10 +424,10 @@ internal fun exposeProjectedArguments(arrays: Array<Any?>, indexedArrays: Array<
 
 private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any?>?, indices: IntArray?) {
     val states = mutableListOf<ProjectedArrayState>()
-    val pending = mutableListOf<ProjectedArrayVector>()
+    val pending = mutableListOf<ArrayPublicationIdentity>()
     val seen = mutableSetOf<ArrayPublicationIdentity>()
     val whole = mutableListOf<ProjectedArrayState>()
-    for (operand in arrays) if (operand is ProjectedArrayVector) pending.add(operand)
+    for (operand in arrays) if (operand is ProjectedArrayVector) pending.add(ArrayPublicationIdentity(operand))
     var acquired = 0
     enterArrayState(projectedArrayBatchGate)
     try {
@@ -440,8 +448,9 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
         }
         var next = 0
         while (next < pending.size) {
-            val array = pending[next++]
-            if (!seen.add(ArrayPublicationIdentity(array))) continue
+            val item = pending[next++]
+            if (!seen.add(item)) continue
+            val array = item.array
             val state = stateOf(array)
             if (state != null) {
                 states.add(state)
@@ -457,7 +466,7 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
                 var i = 0
                 while (i < array.length) {
                     val row = array.read(i++)
-                    if (row is ProjectedArrayVector) pending.add(row)
+                    if (row is ProjectedArrayVector) pending.add(ArrayPublicationIdentity(row))
                 }
             }
         }

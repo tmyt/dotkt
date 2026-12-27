@@ -110,17 +110,23 @@ internal fun kotlinInstanceEquals(left: Any?, right: Any?): Boolean {
     val receiver = left!!
     // Virtual dispatch precedes even the self/null shortcuts: authored equals
     // implementations may observe those calls or deliberately return false.
-    if (receiver is String) return receiver.nativeObjectEquals(right)
+    if (receiver is String) return right is String && receiver.nativeObjectEquals(right)
     if (receiver is Double) return right is Double && kotlin.clrDoubleEquals(receiver, right)
     if (receiver is Float) return right is Float && kotlin.clrFloatEquals(receiver, right)
     val type = receiver.starProjectionRuntimeType()
-    if (type.isValueType) return receiver.nativeObjectEquals(right)
+    if (type.isValueType) {
+        // CLR primitives and enums only compare with the same boxed type.
+        // An arbitrary native struct override can still observe any operand.
+        if ((type.isPrimitive || type.isEnum) &&
+            (right === null || right.starProjectionRuntimeType() !== type)) return false
+        return receiver.nativeObjectEquals(right)
+    }
     // Kotlin may hold a published reference as either a nominal view or a
     // physical delegate. Compare its selected callable, not its execution carrier.
     callableEqualityKey(receiver)?.let { return it.nativeObjectEquals(callableEqualityKey(right)) }
     // A delegate with no published key must not compare equal by native target
     // and method to a delegate whose Kotlin equality and hash use its key.
-    if (receiver is FunctionDelegate && right is FunctionDelegate && callableEqualityKey(right) !== null) return false
+    if (receiver is FunctionDelegate && (right !is FunctionDelegate || callableEqualityKey(right) !== null)) return false
     val plan = equalityTypePlan(receiver, type)
     return if (plan.nativeEquals) receiver.nativeObjectEquals(right)
         else structuralEquals(receiver, right, plan.family, plan.storage)
