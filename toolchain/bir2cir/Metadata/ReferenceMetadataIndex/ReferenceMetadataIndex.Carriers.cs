@@ -96,7 +96,7 @@ sealed partial class ReferenceMetadataIndex
     Dictionary<string, SourceAlias> _compilerSourceAliases;
     Dictionary<string, ValueRepresentationBinding> _compilerSourceRepresentations;
     readonly record struct RuntimeSourceConstructor(string Identity, bool? Primary, TypeNode[] Parameters);
-    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, int Parameters, bool Getter);
+    readonly record struct RuntimeSourceInstanceMethod(string Identity, string Name, TypeNode[] Parameters, bool Getter);
     ILookup<string, RuntimeSourceConstructor> _compilerRuntimeSourceConstructors;
     ILookup<string, RuntimeSourceInstanceMethod> _compilerRuntimeSourceInstanceMethods;
     readonly Dictionary<(string Owner, bool Primary), (TypeNode.Fqn Owner, string Identity)> _compilerRuntimeConstructors = new();
@@ -184,7 +184,8 @@ sealed partial class ReferenceMetadataIndex
                     var recipeName = property ? role == "get" ? name : null
                         : method.DeclarationSourceName.OrDefault() ?? method.Name.OrDefault();
                     return (Owner: owner.Name.Value, Method: new RuntimeSourceInstanceMethod(
-                        method.DeclarationId.Value, recipeName, method.Params.OrEmpty().Length, property));
+                        method.DeclarationId.Value, recipeName,
+                        method.Params.OrEmpty().Select(parameter => BirGraphValue.CopyType(parameter.Type.OrDefault())).ToArray(), property));
                 }).Where(row => row.Method.Name != null))
             .ToLookup(row => row.Owner, row => row.Method, StringComparer.Ordinal);
     }
@@ -255,7 +256,7 @@ sealed partial class ReferenceMetadataIndex
         if (owner.DeclarationAssembly == null)
         {
             if (_compilerRuntimeSourceInstanceMethods?[name].Where(method =>
-                method.Getter == getter && method.Parameters == parameters && method.Name == member).ToArray() is not [var source])
+                method.Getter == getter && method.Parameters.Length == parameters && method.Name == member).ToArray() is not [var source])
                 throw NoRuntimeSlot();
             return _compilerRuntimeInstanceSlots[key] = new(owner, source.Identity, member, getter);
         }
@@ -277,6 +278,25 @@ sealed partial class ReferenceMetadataIndex
         return _compilerRuntimeInstanceSlots[key] = new(owner, imported.Slot.Value.Identity, member, getter, imported.Method);
 
         InvalidOperationException NoRuntimeSlot() => new($"bir2cir: compiler runtime slot '{name}.{member}' has no unique selected MethodDef");
+    }
+
+    // Overloaded compiler protocols specify their Kotlin declaration, never an erased signature to search on CLR.
+    internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, TypeNode[] parameters)
+    {
+        var owner = CompilerRuntimeDeclaration(name);
+        if (owner.DeclarationAssembly == null)
+        {
+            if (_compilerRuntimeSourceInstanceMethods?[name].Where(method => !method.Getter && method.Name == member
+                    && method.Parameters.Length == parameters.Length
+                    && method.Parameters.Zip(parameters, SourceDeclarationDescribesCall).All(match => match))
+                .ToArray() is not [var source])
+                throw new InvalidOperationException($"Compiler runtime slot '{name}.{member}' has no unique source declaration");
+            return new(owner, source.Identity, member, Getter: false);
+        }
+        var declaration = AuthoredKotlinHelper(name, member, 0, parameters, isStatic: false);
+        var selected = SelectedReferenceMethod(declaration)
+            ?? throw new InvalidOperationException($"Compiler runtime slot '{name}.{member}' has no selected MethodDef");
+        return new(owner, declaration.DeclarationId, member, Getter: false, selected);
     }
 
     // Carrier relations are facts of the selected Kotlin declaration. A

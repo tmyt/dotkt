@@ -60,7 +60,10 @@ fun <E : CoroutineContext.Element> contextInterceptionTransitiveGet(
 // ---- il-awaitintercept: an interceptor that COUNTS resumes routed through it (#7 Part B, harness inlined) -----
 class ContextInterceptionAwaitCountingInterceptor : ContinuationInterceptor {
     var resumes: Int = 0
+    var interceptions: Int = 0
+    var releases: Int = 0
     var trace: String = ""
+    private val active = mutableSetOf<Continuation<*>>()
 
     override val key: CoroutineContext.Key<*> get() = ContinuationInterceptor
 
@@ -69,8 +72,16 @@ class ContextInterceptionAwaitCountingInterceptor : ContinuationInterceptor {
         if (key === ContinuationInterceptor) this as E else null
 
     override fun <T> interceptContinuation(continuation: Continuation<T>): Continuation<T> {
+        interceptions += 1
         trace += "I"
-        return Wrapped(continuation)
+        val wrapped = Wrapped(continuation)
+        check(active.add(wrapped))
+        return wrapped
+    }
+
+    override fun releaseInterceptedContinuation(continuation: Continuation<*>) {
+        check(active.remove(continuation))
+        releases += 1
     }
 
     private inner class Wrapped<T>(val delegate: Continuation<T>) : Continuation<T> {
@@ -150,12 +161,14 @@ class CoroutineContextInterceptionTests {
         val tcs = TaskCompletionSource1<Int>()
         val block: suspend () -> Int = { contextInterceptionAwaitCapturing(tcs) }
         block.startCoroutine(sink)   // runs to the await, which SUSPENDS (tcs not completed)
+        assertEquals(0, icept.releases)
         icept.resumes = 0            // reset: isolate the await-point resume from the start resume
         tcs.SetResult(42)            // resume -> OnCompleted -> this.intercepted() -> wrapper (resumes++)
         contextInterceptionAwaitDrain(sink)
         assertEquals(1, icept.resumes)   // A:resumes=1
         assertEquals(true, sink.done)    // done=True
         assertEquals(42, sink.value)     // value=42
+        assertEquals(icept.interceptions, icept.releases)
     }
 
     @TestAttribute

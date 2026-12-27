@@ -16,7 +16,12 @@ import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import System.Threading.Tasks.Task
 import System.Threading.Thread
 import System.Threading.ThreadStart
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.coroutineContext
+import kotlin.coroutines.intrinsics.COROUTINE_SUSPENDED
+import kotlin.coroutines.intrinsics.suspendCoroutineUninterceptedOrReturn
+import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 import kotlin.coroutines.resume
 import dotkt.support.blockOn
@@ -93,7 +98,51 @@ class SuspendContextCoroutineContextHolder(val tag: Int) {
     }
 }
 
+private class ResultResumeChain {
+    var pending: Continuation<Any?>? = null
+    var completedFrames = 0
+
+    suspend fun descend(depth: Int): Any? {
+        val value = if (depth == 0) suspendCoroutineUninterceptedOrReturn<Any?> {
+            pending = it
+            COROUTINE_SUSPENDED
+        } else descend(depth - 1)
+        completedFrames++
+        return value
+    }
+}
+
 class SuspendExceptionAndContextTests {
+    @TestAttribute
+    fun suspendedCompletionChainPreservesResult() {
+        val exception = IllegalStateException("same exception")
+        checkResumedResult(Result.success(null), null, null)
+        checkResumedResult(Result.success(exception), exception, null)
+        checkResumedResult(Result.failure(exception), null, exception)
+    }
+
+    private fun checkResumedResult(input: Result<Any?>, value: Any?, failure: Throwable?) {
+        val chain = ResultResumeChain()
+        val depth = 512
+        var completions = 0
+        val block: suspend () -> Any? = { chain.descend(depth) }
+        block.startCoroutine(object : Continuation<Any?> {
+            override val context = EmptyCoroutineContext
+            override fun resumeWith(result: Result<Any?>) {
+                check(result.isSuccess == (failure == null))
+                check(result.getOrNull() === value)
+                check(result.exceptionOrNull() === failure)
+                completions++
+            }
+        })
+
+        assertEquals(0, completions)
+        assertEquals(0, chain.completedFrames)
+        chain.pending!!.resumeWith(input)
+        assertEquals(1, completions)
+        assertEquals(if (failure == null) depth + 1 else 0, chain.completedFrames)
+    }
+
     @TestAttribute
     fun hoistedSuspendingCatch() {
         assertEquals("failed", blockOn { captureHandler() })

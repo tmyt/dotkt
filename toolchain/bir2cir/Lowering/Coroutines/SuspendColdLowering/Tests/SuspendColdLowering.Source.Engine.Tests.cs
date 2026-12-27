@@ -12,8 +12,7 @@ static partial class SuspendColdLowering
 
     internal sealed partial class SourceFunGen
     {
-        // The stdlib's continuation bases with their selected constructor rows,
-        // for fixtures that compile as the stdlib which owns them.
+        // The selected continuation base declarations for fixtures compiling as their owner.
         internal static IBirTypeDeclaration[] TestContinuationBases()
         {
             var completion = new BirParameter {
@@ -23,9 +22,23 @@ static partial class SuspendColdLowering
                 DeclarationId = owner + ":" + role, Primary = primary, Params = parameters };
             BirClassDefinition Lambda(string name) => new() { Kind = "class", Name = name, Ctors = new[] {
                 Row(name, "arity", true, new BirParameter { Name = "arity", Type = IntTn }, completion) } };
+            var any = new TypeNode.Nullable(AnyTn);
+            var starCompletion = new TypeNode.Fqn(ContinuationFqn, [new TypeNode.Star()]);
+            var unitCompletion = new TypeNode.Fqn(ContinuationFqn, [UnitTn]);
+            BirFunctionDeclaration Method(string name, string role, TypeNode result, params TypeNode[] parameters) => new() {
+                Name = name, DeclarationId = name + ":" + role, Static = false, Ret = result,
+                Params = parameters.Select(type => new BirParameter { Type = type }).ToArray(),
+            };
             return new IBirTypeDeclaration[] {
                 new BirClassDefinition { Kind = "class", Name = BaseContinuationImplFqn,
-                    Ctors = new[] { Row(BaseContinuationImplFqn, "completion", true, completion) } },
+                    Ctors = new[] { Row(BaseContinuationImplFqn, "completion", true, completion) },
+                    Methods = new[] {
+                        Method("invokeSuspend", "raw", any, any),
+                        Method("create", "none", unitCompletion, starCompletion),
+                        Method("create", "one", unitCompletion, any, starCompletion),
+                        Method("create", "many", unitCompletion, new TypeNode.Array(any), starCompletion),
+                        Method("create", "unrelated", unitCompletion, new TypeNode.Fqn("kotlin.String"), starCompletion),
+                    } },
                 new BirClassDefinition { Kind = "class", Name = ContinuationImplFqn,
                     Ctors = new[] { Row(ContinuationImplFqn, "completion", false, completion) } },
                 Lambda(SuspendLambdaFqn), Lambda(RestrictedSuspendLambdaFqn),
@@ -160,6 +173,7 @@ static partial class SuspendColdLowering
                 && entryOwner.Name == namedMachine.Name.Value,
                 "named entry did not select its generated machine constructor");
             Check(namedMachine.Methods.Value.Contains(invokeSuspend)
+                && invokeSuspend.ClrBaseImpls.Value.Single().LocalOverrideTarget == "invokeSuspend:raw"
                 && entry.Body.Value[1] is BirReturn { Value.Value: BirCallInstance dispatch }
                 && dispatch.LocalMethodDefinition != null
                 && ReferenceEquals(dispatch.LocalMethodDefinition, invokeSuspend.LocalMethodDefinition),
@@ -188,9 +202,8 @@ static partial class SuspendColdLowering
                     && machine.Fields.Value.Select(field => field.Name.Value).SequenceEqual(
                         new[] { StateLabelField }.Concat(parameters.Select(parameter => parameter.Name.Value)))
                     && create.Params.Value.Length == (arity == 0 ? 1 : 2)
-                    // A local continuation base is overridden as a local slot; only an
-                    // imported base pends a selected CLR slot.
-                    && !create.PendingOverrideOwner.IsPresent && !create.PendingOverrideNativeKey.IsPresent
+                    && create.ClrBaseImpls.Value.Single().LocalOverrideTarget
+                        == (arity == 0 ? "create:none" : arity == 1 ? "create:one" : "create:many")
                     && machine.Ctors.Value[0].ThisArgs.IsPresent
                     && !machine.Ctors.Value[0].ThisArgs.HasValue,
                     "lambda body move, field order, create arity, local base slot or explicit null changed");

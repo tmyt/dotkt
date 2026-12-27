@@ -51,18 +51,17 @@ public abstract class BaseContinuationImpl(
 ) : Continuation<Any?> {
 
     public final override fun resumeWith(result: Result<Any?>) {
-        // The loop carries the RAW resume value (result.value: plain value / boxed Result.Failure) —
-        // the same erased representation the §11 invokeSuspend contract uses.
         var current: BaseContinuationImpl = this
-        var param: Any? = result.value
+        var param = result
         while (true) {
             val completion = current.completion!! // fail fast when resuming a continuation without completion
-            var outcome: Any?
-            try {
-                outcome = current.invokeSuspend(param)
-                if (outcome === COROUTINE_SUSPENDED) return
+            val outcome: Result<Any?> = try {
+                // Only the generated state-machine entry uses the raw resume representation.
+                val value = current.invokeSuspend(param.value)
+                if (value === COROUTINE_SUSPENDED) return
+                Result.success(value)
             } catch (exception: Throwable) {
-                outcome = createFailure(exception) // the raw failure box (kotlin.Result.Failure)
+                Result.failure(exception)
             }
             current.releaseIntercepted() // this SM instance is terminating — release its intercepted continuation
             if (completion is BaseContinuationImpl) {
@@ -71,7 +70,7 @@ public abstract class BaseContinuationImpl(
                 param = outcome
             } else {
                 // top-level completion reached — hand over the outcome and stop
-                completion.resumeWith(Result(outcome))
+                completion.resumeWith(outcome)
                 return
             }
         }
