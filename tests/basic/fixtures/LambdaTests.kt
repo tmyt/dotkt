@@ -279,6 +279,33 @@ class LambdaTests {
         assertEquals("n=4,n=5", listOf(4, 5).joinToString(",", transform = ::functionReferenceRender))
         assertEquals("g=6,g=7", functionReferenceJoinRendered(listOf(6, 7)) { n -> "g=$n" })
         selectedCallableIdentity()
+        capturedCallableIdentity()
+    }
+
+    private fun counters(seed: Int): Pair<() -> Int, () -> Int> {
+        var count = seed
+        fun increment(): Int = ++count
+        return ::increment to ::increment
+    }
+
+    private fun capturedCallableIdentity() {
+        val (first, repeated) = counters(1)
+        val (other, _) = counters(100)
+        var count = 1
+        fun increment(): Int = ++count
+        val unrelated: () -> Int = ::increment
+        check(first == repeated && first == other && first != unrelated)
+        val listeners = mutableListOf(unrelated, first, repeated)
+        check(other in listeners && listeners.indexOf(other) == 1 && listeners.lastIndexOf(other) == 2)
+        check(listeners.remove(other) && listeners.remove(repeated) && listeners.single() === unrelated)
+        val concrete = arrayListOf(first)
+        check(other in concrete && concrete.indexOf(other) == 0 && concrete.remove(other))
+        check(mutableSetOf(first).remove(other))
+        check(listOf(first) == listOf(other))
+        val discard: () -> Unit = ::increment
+        val again: () -> Unit = ::increment
+        check((discard as Any) !is kotlin.reflect.KFunction<*> && mutableListOf(discard).remove(again))
+        check(first() == 2 && repeated() == 3 && other() == 101 && unrelated() == 2)
     }
 
     private fun selectedCallableIdentity() {

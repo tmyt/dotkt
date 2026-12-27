@@ -29,38 +29,62 @@ private val functionViews = FunctionViewTable<KotlinFunctionSource, FunctionView
 // Kotlin declaration's reflective view.
 private class CallableReflectionCell public constructor() { var record: CallableReferenceRecord? = null }
 private val callableReflections = FunctionViewTable<Any, CallableReflectionCell>()
-private fun callableReflection(value: Any): Any? {
+private fun callableRecord(value: Any): CallableReferenceRecord? {
     var cell: CallableReflectionCell? = null
     if (!callableReflections.find(value, byref(cell))) return null
     val entry = cell ?: return null
     enterFunctionViews(entry)
-    try { return entry.record?.view } finally { exitFunctionViews(entry) }
+    try { return entry.record } finally { exitFunctionViews(entry) }
+}
+
+// Typed storage can retain just the invocation delegate. Adapted references
+// also have a selected declaration, but deliberately have no KFunction view.
+internal fun callableEqualityKey(value: Any?): Any? = when (value) {
+    is CallableReflection<*> -> value.identity
+    is FunctionDelegate, is KotlinFunctionMarker -> callableRecord(value)?.identity
+    else -> null
+}
+
+// Lexical captures belong to the invocation, not the selected application.
+// Only explicit bound operands participate here, by object identity.
+private class CallableReferenceIdentity(
+    private val selected: Any,
+    private val signature: Array<StarProjectionType?>,
+    private val positions: IntArray,
+    private val bindings: Array<Any?>,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is CallableReferenceIdentity) return false
+        val sameSelection = if (selected is Array<*> && other.selected is Array<*>)
+            selected.contentEquals(other.selected) else selected == other.selected
+        return sameSelection && signature.contentEquals(other.signature) && positions.contentEquals(other.positions) &&
+            bindings.size == other.bindings.size && bindings.indices.all { bindings[it] === other.bindings[it] }
+    }
+
+    override fun hashCode(): Int {
+        var hash = if (selected is Array<*>) selected.contentHashCode() else selected.hashCode()
+        hash = 31 * hash + signature.contentHashCode()
+        hash = 31 * hash + positions.contentHashCode()
+        for (binding in bindings) hash = 31 * hash + (if (binding === null) 0 else equalityIdentityHash(binding))
+        return hash
+    }
 }
 
 private class CallableReferenceRecord(
     val invocation: Any,
     val view: CallableReflection<*>?,
     val suspending: Boolean,
-    val selected: Any?,
-    val signature: Array<StarProjectionType?>,
-    val positions: IntArray,
-    val bindings: Array<Any?>,
+    val identity: CallableReferenceIdentity?,
 ) {
     val value: Any get() = if (suspending && view != null) view else invocation
-    // Nonreflective suspend adapters return the state machine directly.
-    // Its generated class is not part of the selected callable identity.
+    // Sharing also needs a compatible physical carrier. Nonreflective suspend
+    // adapters all return Object, regardless of their state machine class.
     val valueType: StarProjectionType? get() =
         if (suspending && view == null) null else value.starProjectionRuntimeType()
 
-    private fun sameSelection(other: Any?): Boolean =
-        if (selected is Array<*> && other is Array<*>) selected.contentEquals(other) else selected == other
-
     fun matches(candidate: CallableReferenceRecord): Boolean =
-        sameSelection(candidate.selected) &&
-            valueType == candidate.valueType &&
-            signature.contentEquals(candidate.signature) && positions.contentEquals(candidate.positions) &&
-            bindings.size == candidate.bindings.size &&
-            bindings.indices.all { bindings[it] === candidate.bindings[it] }
+        valueType == candidate.valueType && identity == candidate.identity
 }
 
 @kotlin.clr.ClrTypeAlias("System.WeakReference")
@@ -84,6 +108,7 @@ private class CallableReflection<out R>(
     val invocation: Any,
     val arity: Int,
     val suspending: Boolean,
+    val identity: CallableReferenceIdentity?,
 ) : kotlin.reflect.KFunction<R>, KotlinFunctionSource {
     override val annotations: List<Annotation> get() = emptyList()
     override fun dotktCreateFunctionView(arity: Int): FunctionDelegate? =
@@ -107,13 +132,13 @@ private fun publishCallableReference(record: CallableReferenceRecord): Any {
 @PublishedApi
 internal fun <R> kotlinCallableReference(
     invocation: Any, name: String?, arity: Int, suspending: Boolean, selected: Any?,
-    signature: Array<StarProjectionType?>, positions: IntArray, bindings: Array<Any?>,
+    shareInvocation: Boolean, signature: Array<StarProjectionType?>, positions: IntArray, bindings: Array<Any?>,
 ): Any {
+    val identity = selected?.let { CallableReferenceIdentity(it, signature, positions, bindings) }
     val candidate = CallableReferenceRecord(
-        invocation, name?.let { CallableReflection<R>(it, invocation, arity, suspending) }, suspending,
-        selected, signature, positions, bindings,
+        invocation, name?.let { CallableReflection<R>(it, invocation, arity, suspending, identity) }, suspending, identity,
     )
-    if (selected == null) return publishCallableReference(candidate)
+    if (!shareInvocation || identity == null) return publishCallableReference(candidate)
     val key = bindings.firstOrNull() ?: candidate.valueType ?: unboundSuspendAdapters
     val cache = callableReferences.cell(key)
     enterFunctionViews(cache)
@@ -196,14 +221,14 @@ internal abstract class FunctionDelegate {
 internal fun kotlinFunctionObject(value: Any?): Any? {
     if (value is FunctionDelegate || value is KotlinFunctionMarker) {
         // The weak relation is by delegate instance, never by Delegate.Equals.
-        callableReflection(value)?.let { return it }
+        callableRecord(value)?.view?.let { return it }
     }
     var entry = value as? FunctionDelegate ?: return value
     var receiver = entry.boundTarget()
     while (receiver is KotlinCallbackEntry) {
         if (!entry.hasSingleTarget()) return value
         entry = receiver.dotktKotlinEntry() as? FunctionDelegate ?: return value
-        callableReflection(entry)?.let { return it }
+        callableRecord(entry)?.view?.let { return it }
         receiver = entry.boundTarget()
     }
     val target = receiver as? KotlinFunctionSource ?: return value

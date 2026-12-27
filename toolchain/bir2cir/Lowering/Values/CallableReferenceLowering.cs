@@ -28,7 +28,7 @@ static class CallableReferenceLowering
             var shape = (TypeNode.Fn)reference.FuncType.Value;
             var target = ApplyNativeProjection(reference.Target.Value);
             var iterator = target.Kind.Value == "iterator" ? IteratorSlots(target, refs) : null;
-            var token = reference.HasLexicalCaptures.OrDefault() ? Null() : target.Kind.Value switch {
+            var token = target.Kind.Value switch {
                 "nativeMethod" when target.ExternalMember.OrDefault()?.PairedMethodKey.OrDefault() is { } paired =>
                     ProtocolToken(ProtocolFamily.Comparison,
                         [MethodToken(target, refs, localIntrinsics),
@@ -64,7 +64,7 @@ static class CallableReferenceLowering
             };
             var application = ownerArguments.Concat(target.TypeArgs.OrEmpty())
                 .Concat(shape.DelegateParams).Append(shape.Ret);
-            var helper = new TypeNode.Fn(false, Object, [Object, Text, Integer, Boolean, Object,
+            var helper = new TypeNode.Fn(false, Object, [Object, Text, Integer, Boolean, Object, Boolean,
                 new TypeNode.Array(reflectionType), new TypeNode.Array(Integer), new TypeNode.Array(Object)]);
             // The delegate can carry an exact byref-like return; the nominal
             // reflection object is a heap value and does not store that result.
@@ -77,6 +77,9 @@ static class CallableReferenceLowering
                 },
                 Number(shape.DelegateParams.Length),
                 BooleanValue(shape.Suspend), token,
+                // The declaration is the same across activations, but the
+                // invocation must keep the environment from this activation.
+                BooleanValue(!reference.HasLexicalCaptures.OrDefault()),
                 Vector(reflectionType, token is BirConstant { Value.Value: BirLiteral.NullLiteral } ? [] :
                     application.Select(type => type is null or TypeNode.Star
                         ? (IBirExpression)new BirConstant { Type = reflectionType, Value = new BirLiteral.NullLiteral() }
