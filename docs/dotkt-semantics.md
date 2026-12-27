@@ -146,6 +146,8 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   a writable reference of a different type. Passing a jagged vector also publishes its rows. If any array operand fails its check,
   none of that call's new locations are published. A CLR-created vector enforces its component rule
   from the start. An output-only `out` argument replacing an array variable does not publish its previous vector.
+  The same publication rule applies when the stdlib dispatches to a native equality, dictionary, or set
+  implementation. An inherited Kotlin body and the identity-only default `Object.Equals` do not expose elements.
   Captured generic calls retain their declaration-owned construction witnesses independently of carrier parameters;
   erasing a value slot must not replace the selected method's captured type frame with its upper bound.
   For example, when a method takes both `Key<T>` and a Kotlin `MutableList<T>`, the key's
@@ -309,9 +311,14 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   comparison slots differently, so direct typed `compareTo` and erased `compareValues` can return different results.
   Before either native comparison face, Float/Double pairs use Kotlin's total order and String pairs use the
   same ordinal UTF-16 order as Kotlin's `String.compareTo`. Explicit CLR `CompareTo` calls retain CLR semantics.
-  For other values, typed `compareTo` retains its exact generic interface when available. The compiler
-  passes the selected argument type to a single typed stdlib entry, including for callable references
-  and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  For other values, typed `compareTo` preserves the selected Kotlin override, including
+  inherited and contravariantly applicable Kotlin comparisons. An additional CLR view
+  on a subtype does not replace that Kotlin slot. An explicit object view, an object-keyed
+  Kotlin comparison, and values without an applicable Kotlin slot use the closed CLR slot when available.
+  The compiler passes the selected argument type to a single typed stdlib entry, including for callable
+  references and inlined calls. Only the erased fallback uses the unique applicable-interface rule above.
+  `naturalOrder<T>()` and `reverseOrder<T>()` retain the comparison selected for `T` even when their
+  comparators are stored, reversed, or passed across assemblies. Comparator object identity is not guaranteed.
   For a null argument, only reference or nullable value-type generic parameters are
   applicable; reflection must not silently substitute a default non-nullable value. `compareValues` still handles
   null ordering before invoking this dispatch. Selector results, stored comparable values and DLL calls share the

@@ -17,6 +17,8 @@ static partial class StdlibSubstituteTypeParams
         var captured = Parameter("Captured", bound);
         var own = Parameter("Own", bound);
         var classParameter = Parameter("Class", bound);
+        var physicalParameter = new BirTypeParameter { Name = "Physical", Variance = "in" };
+        var generatedParameter = physicalParameter with { };
         var methodParameter = Parameter("Method", methodBound);
         var lambdaParameter = Parameter("Lambda", methodBound);
         var lambda = new BirNewSuspendLambda { Params = Array.Empty<BirLambdaParameter>(),
@@ -26,7 +28,11 @@ static partial class StdlibSubstituteTypeParams
         var contract = new BirInterfaceDefinition { Name = "Contract", Kind = "interface", CapturedTypeParams = new[] { captured },
             TypeParams = new[] { own }, Methods = new[] { method } };
         var concrete = new BirClassDefinition { Name = "Range", Kind = "class", TypeParams = new[] { classParameter } };
-        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { contract, concrete } };
+        var carrier = new BirInterfaceDefinition { Name = "Carrier", Kind = "interface", Generated = true, OwnsPhysicalVariance = true,
+            TypeParams = new[] { physicalParameter } };
+        var generated = new BirInterfaceDefinition { Name = "Generated", Kind = "interface", Generated = true,
+            TypeParams = new[] { generatedParameter } };
+        var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { contract, concrete, carrier, generated } };
         var parameters = contract.TypeParams.Value; var methods = contract.Methods.Value;
         var classConstraints = classParameter.Constraints.Value;
         var methodConstraints = methodParameter.Constraints.Value;
@@ -36,6 +42,8 @@ static partial class StdlibSubstituteTypeParams
         Need(!own.Constraints.IsPresent && !own.Variance.IsPresent && own.Reified.Value
             && ReferenceEquals(own.ErasedInnerConstraints.Value, inner) && ReferenceEquals(own.SpecialConstraints.Value, specials),
             "runtime interface rewriting changed unrelated declaration facts");
+        Need(physicalParameter.Variance.OrDefault() == "in" && !generatedParameter.Variance.IsPresent,
+            "runtime substitution must preserve only explicitly owned physical variance");
         Need(ReferenceEquals(classParameter.Constraints.Value, classConstraints)
             && ReferenceEquals(methodParameter.Constraints.Value, methodConstraints)
             && ReferenceEquals(lambdaParameter.Constraints.Value, lambdaConstraints)

@@ -26,10 +26,14 @@ internal interface ClrRawEnumerator {
 @kotlin.clr.ClrTypeAlias("System.Collections.IDictionary")
 internal interface ClrRawDictionary {
     fun GetEnumerator(): ClrRawDictionaryEnumerator
+    @kotlin.clr.ClrVirtualArrayPublication
     fun Contains(key: Any?): Boolean
+    @kotlin.clr.ClrVirtualArrayPublication
     @kotlin.clr.ClrIntrinsic("get_Item") fun rawGet(key: Any?): Any?
+    @kotlin.clr.ClrVirtualArrayPublication
     @kotlin.clr.ClrIntrinsic("set_Item") fun rawSet(key: Any?, value: Any?): Unit
     /** Non-generic `IDictionary.Remove(object)` — VOID (unlike generic `IDictionary<K,V>.Remove(K): bool`). */
+    @kotlin.clr.ClrVirtualArrayPublication
     @kotlin.clr.ClrIntrinsic("Remove") fun rawRemove(key: Any?): Unit
     @kotlin.clr.ClrIntrinsic("Clear") fun rawClear(): Unit
 }

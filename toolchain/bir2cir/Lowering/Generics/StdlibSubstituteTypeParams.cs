@@ -11,18 +11,20 @@ using DotKt.Bir;
 //       generic DIM forwarding: CoreCLR validates a nested `Key<!!E>` using its shared `object` canon before substituting
 //       the forwarding method's `E : Element`, and rejects the valid MethodSpec as `Key<object>`. Method constraints are
 //       untouched; only the runtime interface TYPE declaration drops the duplicate CLR constraint.
-//   (2) DROP `in` (contravariant) declaration-site variance. The CLR's variance-validity check is stricter than
+//   (2) DROP Kotlin's `in` (contravariant) declaration-site variance. The CLR's variance-validity check is stricter than
 //       Kotlin's (e.g. `Continuation<in T>.resumeWith(Result<out T>)` — T in an input position — is rejected). Runtime
-//       types don't need declaration-site variance (a compile-time concern; the ref.dll keeps it).
+//       substitutions do not carry that Kotlin source variance. A compiler-owned physical interface declares
+//       CLR variance for its own dispatch contract and is not a source variance substitution.
 //
 // Class and method bounds remain intact: BirTypeLowering projects them to their exact CLR declarations, including
 // IComparable<T>. Removing such a bound after constrained-call selection invalidates that call's verifier proof.
 static partial class StdlibSubstituteTypeParams
 {
-    internal static TypeParameterDeclaration Rewrite(TypeParameterDeclaration declaration, bool runtimeInterface) =>
+    internal static TypeParameterDeclaration Rewrite(TypeParameterDeclaration declaration, bool runtimeInterface,
+        bool retainPhysicalVariance = false) =>
         declaration with {
             Constraints = runtimeInterface ? null : declaration.Constraints,
-            Variance = declaration.Variance == "in" ? null : declaration.Variance,
+            Variance = !retainPhysicalVariance && declaration.Variance == "in" ? null : declaration.Variance,
         };
 
     internal static void SelfTest()

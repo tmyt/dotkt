@@ -16331,6 +16331,7 @@ internal sealed record BirPropertyDeclaration : BirGraphValue
 internal sealed record BirInterfaceDefinition : BirGraphValue, IBirTypeDeclaration
 {
     public TypeMetadata? RoundtripTypeFacts { get; set; }
+    internal bool OwnsPhysicalVariance { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> SemanticOwner { get; set; }

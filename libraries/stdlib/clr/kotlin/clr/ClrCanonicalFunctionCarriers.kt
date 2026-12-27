@@ -4,3 +4,8 @@ package kotlin.clr
 @Target(AnnotationTarget.FUNCTION)
 @Retention(AnnotationRetention.SOURCE)
 internal annotation class ClrCanonicalFunctionCarriers
+
+// Token for a delegate whose second parameter is a managed reference.
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.SOURCE)
+internal annotation class ClrRefFunctionCarrier

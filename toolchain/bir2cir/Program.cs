@@ -580,6 +580,8 @@ sealed class Pipeline
             ? sourceIndex.SelectedDeclaration(id)
             : refs.SelectedStdlibDeclaration(id);
         ValueTypeOracle sourceIsValue = type => refs.IsValueType(type, sourceIndex.ValueTypes);
+        if (!referenceBuild)
+            ComparableRepresentationLowering.MaterializeKotlinSlots(captured, refs);
         for (var index = 0; index < captured.Length; index++)
             captured[index] = NullableGenericErasure.EraseValueBounds(captured[index], sourceIsValue);
         // New physical-only forwarders are not source declarations. Keep the
