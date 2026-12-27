@@ -47,6 +47,9 @@ internal abstract record BirGraphValue
     // keep it until final value coercion; it is not source or wire metadata.
     // Compiler-authored runtime operations are not source CLR publication sites.
     internal bool SourceClrBoundary { get; set; }
+    // A compiler-owned, receiver-only call that recomputes the same selected
+    // field address. An arbitrary ref-returning method has no such guarantee.
+    internal bool ReplayableFieldAddress { get; set; }
     // A selected native virtual occurrence consumes the stdlib source directive.
     // Like SourceClrBoundary, this fact does not enter source or wire metadata.
     internal bool VirtualArrayPublication { get; set; }

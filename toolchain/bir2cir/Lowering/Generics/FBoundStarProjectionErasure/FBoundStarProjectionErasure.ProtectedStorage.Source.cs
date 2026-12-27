@@ -11,13 +11,12 @@ static partial class FBoundStarProjectionErasure
 
     static BirGraphValue BindProjectedProtectedStorageSource(BirGraphValue node, TypeNode.Fqn declaringOwner,
         IBirExpression receiver, IBirExpression value, TypeNode sourceResult, TypeNode.Fqn qualifier,
-        SourceBodyScope scope, SourceRewriteState state)
+        TypeNode.Fqn lexical, SourceRewriteState state)
     {
         var context = state.Realization;
         // The bridge belongs to the local lexical subtype, not necessarily
         // the qualifier's TypeDef (there may be a subclass on that bound).
-        if (scope.ThisType is not { DeclarationAssembly: null } lexical
-            || !state.Owners.TryGetValue(lexical.Name, out var host) || !host.Needed
+        if (!state.Owners.TryGetValue(lexical.Name, out var host) || !host.Needed
             || context.Definition(host) is not BirClassDefinition implementation
             || state.ProjectArguments(qualifier, lexical) is not { } actualOwner
             || !state.Projection.TryExistentialCarrier(lexical, out var carrier)
@@ -41,18 +40,21 @@ static partial class FBoundStarProjectionErasure
         {
             var frame = state.Projection.ReferencePrimaryArguments(lexical with { Args = actualOwner.ToArray() });
             selectedOwner = selectedOwner with { Args = selectedOwner.Args.Select(argument =>
-                CloseDeclarationType(argument, frame, [])).ToArray() };
+                SubstituteDeclarationTypeArguments(argument, frame, [])).ToArray() };
         }
-        var result = CloseDeclarationType(slot.Method.Ret.Value, selectedOwner.Args, []);
+        var result = SubstituteDeclarationTypeArguments(slot.Method.Ret.Value, selectedOwner.Args ?? [], []);
         var call = ClrMemberResolution.SelectedPhysicalInstanceCall(selectedOwner, slot.Method, new BirCast {
             Type = BirGraphValue.CopyType(selectedOwner), E = OptionalField<IBirExpression>.Of(receiver), _exactBridgeCast = true,
         }, value == null ? [] : [value], slot.Method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
             result) with { _exactExistentialBridgeOwnerCall = true, ClrOwnerResolved = true };
         if (operation == ProtectedStorageOperation.Address)
+        {
+            call.ReplayableFieldAddress = true;
             return new BirByRefLoad { Ptr = call, Elem = BirGraphValue.CopyType(((TypeNode.ByRef)result).Of) };
+        }
         if (operation == ProtectedStorageOperation.Set)
             return node is BirSetField ? new BirExpressionStatement { Expr = call } : call;
-        var semantic = sourceResult ?? CloseDeclarationType(storage.Element, actualOwner.ToArray(), []);
+        var semantic = sourceResult ?? SubstituteDeclarationTypeArguments(storage.Element, actualOwner.ToArray(), []);
         call.Sty = BirGraphValue.CopyType(semantic);
         var read = AlignProjectedInvocation(call, result, semantic, [], [], state);
         return node is BirLateinitGet lateinit
@@ -72,7 +74,7 @@ static partial class FBoundStarProjectionErasure
                 || state.ProjectArguments(lexical, owner) is not { } args)
                 return null;
             return new(localId, owner with { Args = args.Count == 0 ? null : args.ToArray() }, field.Name.Value,
-                CloseDeclarationType(field.Type.Value, args.ToArray(), []), localId, null,
+                SubstituteDeclarationTypeArguments(field.Type.Value, args.ToArray(), []), localId, null,
                 field.InitOnly.OrDefault(), field.Volatile.OrDefault());
         }
 
@@ -95,7 +97,7 @@ static partial class FBoundStarProjectionErasure
         var reference = BirMemberReference.FromPhysical(ClrMemberReferences.FieldRefOf(refs, null, selected,
             definition, arguments.ToArray()));
         return new((selected.Module.ModuleVersionId, selected.MetadataToken), ClrMemberResolution.ExactDeclaringOwner(reference),
-            selected.Name, CloseDeclarationType(SignatureValueTypes.Of(reference.ReturnType.Value), arguments.ToArray(), []),
+            selected.Name, SubstituteDeclarationTypeArguments(SignatureValueTypes.Of(reference.ReturnType.Value), arguments.ToArray(), []),
             null, reference, selected.IsInitOnly, VolatileFieldLowering.IsVolatileSignature(reference.ReturnType.Value));
     }
 
@@ -121,16 +123,24 @@ static partial class FBoundStarProjectionErasure
                 : new[] { new BirParameter { Name = "value", Type = BirGraphValue.CopyType(erased) } },
             Ret = BirGraphValue.CopyType(result), Body = Array.Empty<IBirStatement>(),
         };
-        var contractView = address
-            ? CreateReferenceContractSource(host, [], default, slot, context, (TypeNode.ByRef)result) : null;
-        if (contractView == null) context.AttachMethod(contract, slot);
-        var selectedOwner = contractView?.Owner ?? carrier;
+        TypeNode.Fqn addressContract = null;
+        if (address)
+        {
+            var dependencies = new HashSet<int>();
+            VisitSourceReferenceVariables(element, dependencies);
+            if (dependencies.Count != 0)
+                addressContract = SignatureValueTypes.Of(element) is TypeNode.Ptr or TypeNode.FnPtr
+                    ? CreateReferenceContractSource(host, [], default, slot, context, (TypeNode.ByRef)result)?.Owner
+                    : CreateProtectedAddressContract(host, implementation, slot, element, context);
+        }
+        if (addressContract == null) context.AttachMethod(contract, slot);
+        var selectedOwner = addressContract ?? carrier;
         IBirStatement body;
         if (write)
         {
+            // Coerce at the stamped FieldDef store. A second source cast can
+            // erase a physical array rank before the store sees the operand.
             IBirExpression operand = new BirLocal { Binding = parameter.Binding };
-            if (!TypeNodeDataEquality.Equal(erased, element))
-                operand = new BirCast { Type = BirGraphValue.CopyType(element), E = OptionalField<IBirExpression>.Of(operand), _exactBridgeCast = true };
             var store = new BirSetField {
                 OwnerType = BirGraphValue.CopyType(field.Owner), Name = field.Name, Recv = new BirThis(),
                 Value = OptionalField<IBirExpression>.Of(operand), MemberType = BirGraphValue.CopyType(element), Volatile = field.Volatile,
@@ -149,17 +159,41 @@ static partial class FBoundStarProjectionErasure
         }
         var target = new BirMethodImpl {
             Owner = BirGraphValue.CopyType(selectedOwner), Member = name, Arity = 0,
-            Params = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), Ret = BirGraphValue.CopyType(slot.Ret.Value),
+            Params = slot.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(), Ret = BirGraphValue.CopyType(result),
             LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(slot),
         };
         var method = new BirFunctionDeclaration {
             Name = name, Static = false, Virtual = true, Abstract = false, Vis = "private",
-            Generated = true, PhysicalSlotBridge = true, Params = Parameters(),
+            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(host.Name, "protected-storage:" + name),
+            Generated = true, GeneratedNameCanMove = true, PhysicalSlotBridge = true, Params = Parameters(),
             Ret = BirGraphValue.CopyType(result), Body = new[] { body }, ClrInterfaceImpls = new[] { target },
         };
         DeclarationSignatureIdentity.RecordSelectedImplementationSlot(method, slot);
         context.AttachMethod(implementation, method);
-        return new(selectedOwner, slot, contractView != null);
+        return new(selectedOwner, slot, addressContract != null);
+    }
+
+    static TypeNode.Fqn CreateProtectedAddressContract(Owner host, BirClassDefinition implementation,
+        BirFunctionDeclaration slot, TypeNode element, CarrierRealizationContext context)
+    {
+        // Close the address over the exact pointee, not the arguments or
+        // constraints used to construct it on a particular storage sibling.
+        // Slot-specific TypeDefs also avoid duplicate InterfaceImpls when
+        // two distinct pointees become equal in the same construction.
+        var name = context.Demand.AllocateTypeName(host.ErasedName + "$address$" + slot.Name.Value);
+        var root = context.Root(host);
+        var (scope, _) = context.ExistentialPlacement(root, implementation);
+        slot.Ret = new TypeNode.ByRef(new TypeNode.Tv("type", 0));
+        var contract = new BirInterfaceDefinition {
+            Name = name, Kind = "interface", Generated = true, Vis = "internal",
+            TypeParams = new[] { new BirTypeParameter { Name = "Element" } },
+            Methods = new[] { slot },
+        };
+        if (scope != null) contract.NestedIn = scope;
+        context.AttachType(root, contract);
+        var face = new TypeNode.Fqn(name, [BirGraphValue.CopyType(element)]);
+        implementation.Interfaces = implementation.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(face)).ToArray();
+        return face;
     }
 
     static void SelectProtectedStorageFieldUse(BirGraphValue node, ProtectedStorageField field)

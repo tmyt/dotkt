@@ -21,16 +21,79 @@ static partial class FBoundStarProjectionErasure
             BirLateinitGet n when !n.Static.OrDefault() => n.MemberVisibility.OrDefault(),
             _ => null,
         };
-        if (visibility != "protected" || receiver is not BirGraphValue value ||
-            (value.ErasedValueVariableFact.OrDefault() ?? SourceCarrierExpressionType(value)) is not TypeNode.Tv variable)
+        if (visibility != "protected" || receiver is not BirGraphValue value || receiver is BirThis
+            || SourceExactOuter(value) && !state.SharedOuters.Contains(owner.Name))
             return null;
+        var source = StripSourceNullability(value.ErasedValueVariableFact.OrDefault() ?? SourceCarrierExpressionType(value));
+        if (source is TypeNode.Fqn nominal)
+        {
+            // A closed Kotlin construction can still use its carrier as an
+            // ordinary value. Preserve the selected nominal frame for the
+            // storage slot, but do not rewrite an exact physical receiver.
+            var recorded = state.ProjectedType(value);
+            var selected = recorded ?? nominal;
+            var lowered = StripSourceNullability(state.Projection.Rewrite(nominal));
+            return (recorded != null || lowered is TypeNode.Fqn projected && state.Projection.IsCarrierOf(selected, projected))
+                && !ContainsExistentialProjection(selected) && state.ProjectArguments(selected, owner) != null
+                ? selected : null;
+        }
+        if (source is not TypeNode.Tv variable) return null;
         var matches = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
-        VisitConstraintBounds(variable, scope.TypeParameters, scope.MethodParameters, bound => {
+        void Consider(TypeNode.Fqn bound)
+        {
             // The erased companion bound is not an additional qualifying class.
             if (!ContainsExistentialProjection(bound) && state.ProjectArguments(bound, owner) != null)
                 matches.TryAdd(SupertypeGraph.TypeKey(bound), bound);
-        });
+        }
+        VisitConstraintBounds(variable, scope.TypeParameters, scope.MethodParameters, Consider);
+        if (matches.Count == 0)
+        {
+            // A lifted capture can already be read through a physical
+            // storage companion. Use that slot's original parameter and
+            // remap the frozen bound into the current closure frame.
+            GenericArrayStorageLowering.SourceTypeOperationFrame Frame(string kind) => kind switch {
+                "type" => scope.OwnerFrame, "method" => scope.MethodFrame, _ => null,
+            };
+            var seen = new HashSet<(string, int)>();
+            void Visit(TypeNode.Tv captured)
+            {
+                var declaration = Frame(captured.Scope);
+                var frame = declaration?.Frame;
+                if (frame != null && (captured.I < 0 || captured.I >= frame.PhysicalArity)) return;
+                var sourceIndex = frame?.PhysicalSlot(captured.I).SourceIndex ?? captured.I;
+                if (!seen.Add((captured.Scope, sourceIndex)) || declaration?.SourceBounds?.GetValueOrDefault(sourceIndex) is not { } bounds)
+                    return;
+                foreach (var bound in bounds)
+                    switch (TypedExecutableFrames.RewriteType(bound, argument => {
+                        var argumentFrame = Frame(argument.Scope)?.Frame;
+                        return argumentFrame != null && argument.I >= 0 && argument.I < argumentFrame.SourceArity
+                            ? argumentFrame.Variable(argument, NullableRepresentationFrame.Role.Ordinary) : null;
+                    }))
+                    {
+                        case TypeNode.Fqn named: Consider(named); break;
+                        case TypeNode.Tv parameter: Visit(parameter); break;
+                    }
+            }
+            Visit(variable);
+        }
         return matches.Count == 1 ? matches.Values.Single() : null;
+    }
+
+    static TypeNode.Fqn ProtectedFieldHost(TypeNode.Fqn qualifier, TypeNode.Fqn owner,
+        SourceBodyScope scope, SourceRewriteState state)
+    {
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        for (var name = scope.ThisType?.Name; name != null && visited.Add(name)
+            && state.Definition(name) is { } type; name = type.SemanticOwner.OrDefault() ?? type.NestedIn.OrDefault())
+        {
+            if (type.Kind.OrDefault() != "class") continue;
+            var slots = TypeParameterFrame.Count(type);
+            var host = new TypeNode.Fqn(name, slots == 0 ? null :
+                Enumerable.Range(0, slots).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
+            if (state.ProjectArguments(host, owner) != null && state.ProjectArguments(qualifier, host) != null)
+                return host;
+        }
+        return null;
     }
 
     static BirGraphValue BindProjectedFieldStorageSource(BirGraphValue node, SourceRewriteState state,
@@ -50,12 +113,13 @@ static partial class FBoundStarProjectionErasure
         if (ownerType is not TypeNode.Fqn owner || name == null || receiver == null) return node;
         var originalReceiver = receiver;
         var qualifier = scope == null ? null : ProtectedFieldQualifier(node, receiver, owner, scope, state);
-        BirGraphValue BindProtected() => qualifier is { Args.Length: > 0 }
-            ? BindProjectedProtectedStorageSource(node, owner, originalReceiver, value, result, qualifier, scope, state)
+        var host = qualifier == null ? null : ProtectedFieldHost(qualifier, owner, scope, state);
+        BirGraphValue BindProtected() => qualifier is { Args.Length: > 0 } && host is { Args.Length: > 0 }
+            ? BindProjectedProtectedStorageSource(node, owner, originalReceiver, value, result, qualifier, host, state)
             : node;
         if (qualifier != null)
         {
-            var direct = qualifier.Args is not { Length: > 0 } ? qualifier : owner.Args is not { Length: > 0 } ? owner : null;
+            var direct = qualifier.Args is not { Length: > 0 } ? qualifier : host is { Args: null } ? host : null;
             var qualified = new BirCast { Type = BirGraphValue.CopyType(direct ?? qualifier), E = OptionalField<IBirExpression>.Of(receiver) };
             // A nominal class proves family access for the actual storage. A
             // projected receiver is usable only by the selected carrier slot;

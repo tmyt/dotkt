@@ -1137,6 +1137,7 @@ for proj in "${PROJECTS[@]}"; do
 	if [[ "$proj" == "tests/roundtrip/consumer" ]]; then
 		python3 "$ROOT/tests/assert-protected-family-cir.py" producer "$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir" || rc=1
 		python3 "$ROOT/tests/assert-protected-family-cir.py" consumer "$dir/obj/$CONFIGURATION/net10.0/cir" || rc=1
+		python3 "$ROOT/tests/assert-protected-family-cir.py" storage "$dir/obj/$CONFIGURATION/net10.0/cir" || rc=1
 		event_klib="$dir/obj/$CONFIGURATION/net10.0/klib/RoundtripProducer.klib"
 		event_package=roundtrip.eventpropertyslot
 		dotnet "$METADATA_INSPECTOR_DLL" --klib-inherited-event "$event_klib" "$event_package.InheritedPublisher" Changed \

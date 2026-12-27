@@ -13,9 +13,16 @@ public class Base
 public class GenericBase<T>
 {
     protected T Value;
+    protected FieldCounter Counter;
+    protected readonly int Frozen = 17;
     protected static T StaticValue;
     protected T Echo(T value) => value;
     public GenericBase(T value) { Value = value; StaticValue = value; }
+}
+
+public struct FieldCounter
+{
+    public int Number;
 }
 
 public interface IExplicitValue { int Value { get; } }

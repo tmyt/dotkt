@@ -69,34 +69,69 @@ sealed partial class GenericRepresentationPolicy
             foreach (var declaration in root.Types.OrEmpty())
                 Fields(declaration.Name.OrDefault(), declaration.Fields.OrEmpty());
         }
+        void Record(BirGraphValue expression)
+        {
+            if (expression.LocalFieldDefinition is { } identity && fields.TryGetValue(identity, out var declaration))
+            {
+                MarkNativeStorage(declaration);
+                _sourceNativeStorage.Add(declaration);
+            }
+            else if (!IsReferencedStorageAddress(expression)) return;
+            MarkNativeAddress(expression);
+        }
+        Action<BirGraphValue> record = Record;
         void Walk(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
-            var (parameters, arguments) = Arguments(node);
-            if (parameters != null && arguments != null && parameters.Length == arguments.Length)
-                for (var index = 0; index < parameters.Length; index++)
-                {
-                    if (SignatureValueTypes.Of(parameters[index]) is not TypeNode.ByRef) continue;
-                    if (NativeAddressOperand(arguments[index]) is not { } expression) continue;
-                    if (expression.LocalFieldDefinition is { } identity && fields.TryGetValue(identity, out var declaration))
-                    {
-                        MarkNativeStorage(declaration);
-                        _sourceNativeStorage.Add(declaration);
-                    }
-                    else if (!IsReferencedStorageAddress(expression)) continue;
-                    MarkNativeAddress(expression);
-                }
+            VisitAddressedFields(node, _references, record);
             node.VisitChildren(Walk);
         }
         foreach (var root in roots) Walk(root);
     }
 
-    static BirGraphValue NativeAddressOperand(IBirExpression value)
-        => (value is BirByRefOf address ? address.Inner.OrDefault() : value) switch {
-            BirFieldGet field => field,
-            BirStaticFieldGet field => field,
-            _ => null,
+    internal static void VisitAddressedFields(BirGraphValue node, ReferenceMetadataIndex references,
+        Action<BirGraphValue> record, bool refresh = false)
+    {
+        bool ValueOwner(TypeNode owner) => SignatureValueTypes.Of(owner) is TypeNode.Fqn named
+            && references?.IsValueType(named) == true;
+        void StoragePath(IBirExpression location)
+        {
+            // A struct field receiver is itself a location; a reference
+            // receiver is only read. Never address a property's result or an
+            // operand hidden behind an arbitrary conversion.
+            while (true)
+                switch (location)
+                {
+                    case BirByRefOf address: location = address.Inner.OrDefault(); continue;
+                    case BirByRefLoad { Ptr.Value: BirByRefOf address }: location = address.Inner.OrDefault(); continue;
+                    case BirFieldGet field when field.Member.OrDefault() != "accessor":
+                        record(field);
+                        if (!ValueOwner(field.OwnerType.OrDefault())) return;
+                        location = field.Recv.OrDefault();
+                        continue;
+                    case BirStaticFieldGet field:
+                        record(field);
+                        return;
+                    default: return;
+                }
+        }
+        if (node is BirByRefOf address) StoragePath(address.Inner.OrDefault());
+        var (owner, receiver) = node switch {
+            BirSetField value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
+            BirFieldSetExpression value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
+            BirPropertySet value => (value.Type.OrDefault(), value.Recv.OrDefault()),
+            BirCallInstance value => (value.OwnerType.OrDefault(), value.Recv.OrDefault()),
+            BirNativeInstance value => (value.Type.OrDefault(), value.Recv.OrDefault()),
+            BirGenericInstance value => (value.Type.OrDefault(), value.Recv.OrDefault()),
+            _ => (null, null),
         };
+        if (receiver != null && ValueOwner(owner)) StoragePath(receiver);
+        if (refresh && (node is not BirGraphNode operation || !NativeRefreshCall(operation.Tag))) return;
+        var (parameters, arguments) = refresh ? NativeRefreshArguments(node) : Arguments(node);
+        if (parameters != null && arguments != null && parameters.Length == arguments.Length)
+            for (var i = 0; i < parameters.Length; i++)
+                if (NativeRefreshAddress(parameters[i])) StoragePath(arguments[i]);
+    }
 
     bool IsReferencedStorageAddress(BirGraphValue expression)
     {
