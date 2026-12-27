@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The dev import owns the codec/replay matrix; the packaged SDK still runs
 # a Debug consumer against a compressed DLL built by the restored Release SDK.
-set -euo pipefail
+set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:?scratch directory required}"
 sdk="${2:-Microsoft.NET.Sdk}"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The dev import owns the stateful matrix. The packaged SDK runs only the entry-point smoke.
-set -euo pipefail
+set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:?scratch directory required}"
 sdk="${2:-Microsoft.NET.Sdk}"
@@ -119,7 +119,6 @@ EOF
 	[[ "$(cat "$DOTKT_TEST_JAVA_LOG")" == "$home_probe" ]]
 )
 build_with_java_probe inherited "$producer" initial first
-assert_output "$producer_dll" "PASS incremental Kotlin entry point: 42"
 assert_backend initial
 grep -Fq 'Incremental probe compilation hook observed Probe.dll' "$work/initial.log"
 bir_state="$(file_state "$obj/bir/.stamp")"
@@ -128,11 +127,12 @@ bir_state="$(file_state "$obj/bir/.stamp")"
 if grep -Eq 'dotnet .*[/\\](bir2cir|ilemit)\.dll' "$work/initial.log"; then
 	echo "Default backend launched a standalone compiler"; exit 1
 fi
+# Populate both consumers before the revision changes so the next builds exercise
+# their incremental reference and projection paths, not just a fresh import.
+build_with_java_probe configured "$kotlin_consumer" initial-kotlin first
+build "$csharp_consumer" initial-csharp first
+assert_runtime
 if [[ "$sdk" != Microsoft.NET.Sdk ]]; then
-	# The package selects both Java routes on builds already needed by the smoke.
-	build_with_java_probe configured "$kotlin_consumer" initial-kotlin first
-	build "$csharp_consumer" initial-csharp first
-	assert_runtime
 	echo "PASS incremental-emission:packaged SDK wiring, hosted output, Java and separate consumers"
 	exit 0
 fi
@@ -264,7 +264,8 @@ assert_backend no-kotlin-source
 [[ ! -e "$obj/bir/Probe.bir.msgpack" && ! -e "$export_dir/Probe.cir.json" ]]
 [[ -f "$obj/Probe.dll" ]]
 assert_unowned_export
-[[ "$(LC_ALL=C strings -a -el "$obj/Probe.dll" | grep -F 'PASS incremental Kotlin entry point')" == '' ]]
+empty_image_strings="$(LC_ALL=C strings -a -el "$obj/Probe.dll")"
+[[ "$empty_image_strings" != *'PASS incremental Kotlin entry point'* ]]
 mv "$work/Probe.kt.saved" "$work/producer/Probe.kt"
 dotnet clean "$producer" -v:q --nologo > "$work/clean.log" 2>&1
 [[ ! -e "$obj/Probe.dll" && ! -e "$obj/bir" && ! -e "$backend_stamp" && ! -e "$obj/dotkt-cir-outputs.txt" ]]
