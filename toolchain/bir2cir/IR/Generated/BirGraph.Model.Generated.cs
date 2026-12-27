@@ -28390,6 +28390,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
 {
     public OptionalField<string> Kind { get; set; }
     public OptionalField<string> DeclarationId { get; set; }
+    public OptionalField<string> LexicalOrigin { get; set; }
     public OptionalField<string> NativeKey { get; set; }
     public OptionalField<string> OperationRole { get; set; }
     public OptionalField<BirExternalMemberBinding> ExternalMember { get; set; }
@@ -28431,6 +28432,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
     {
         if (Kind.HasValue) { visit((string)Kind.Value); }
         if (DeclarationId.HasValue) { visit((string)DeclarationId.Value); }
+        if (LexicalOrigin.HasValue) { visit((string)LexicalOrigin.Value); }
         if (NativeKey.HasValue) { visit((string)NativeKey.Value); }
         if (OperationRole.HasValue) { visit((string)OperationRole.Value); }
         if (AwaitProtocol.HasValue) { visit((string)AwaitProtocol.Value); }
@@ -28530,6 +28532,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         => other is BirCallableReferenceTarget value
             && EqualField(Kind, value.Kind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(LexicalOrigin, value.LexicalOrigin, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(NativeKey, value.NativeKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(OperationRole, value.OperationRole, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ExternalMember, value.ExternalMember, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
@@ -28542,6 +28545,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         writer.WriteStartObject();
         WriteOptional(writer, "kind", Kind, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "lexicalOrigin", LexicalOrigin, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "nativeKey", NativeKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "operationRole", OperationRole, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "externalMember", ExternalMember, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
@@ -28556,6 +28560,7 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         var result = new JsonObject();
         if (Kind.IsPresent) result["kind"] = Kind.IsNull ? null : JsonValue.Create(Kind.Value);
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
+        if (LexicalOrigin.IsPresent) result["lexicalOrigin"] = LexicalOrigin.IsNull ? null : JsonValue.Create(LexicalOrigin.Value);
         if (NativeKey.IsPresent) result["nativeKey"] = NativeKey.IsNull ? null : JsonValue.Create(NativeKey.Value);
         if (OperationRole.IsPresent) result["operationRole"] = OperationRole.IsNull ? null : JsonValue.Create(OperationRole.Value);
         if (ExternalMember.IsPresent) result["externalMember"] = ExternalMember.IsNull ? null : ((BirGraphValue)ExternalMember.Value).ToDom(bindings, projected);
