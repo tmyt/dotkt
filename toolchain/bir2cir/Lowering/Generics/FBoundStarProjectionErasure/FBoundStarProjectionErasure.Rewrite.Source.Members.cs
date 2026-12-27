@@ -8,7 +8,7 @@ static partial class FBoundStarProjectionErasure
     {
         internal BirGraphValue Node => node;
         internal bool Invocation => node is BirCallInstance;
-        internal bool Exact => node switch { BirCallInstance value => value._exactExistentialBridgeOwnerCall.OrDefault() || value.MemberRef.HasValue,
+        internal bool Exact => node.ExactConstructedReceiverOwner || node switch { BirCallInstance value => value._exactExistentialBridgeOwnerCall.OrDefault() || value.MemberRef.HasValue,
             BirNewBoundDelegate value => value.MemberRef.HasValue, _ => true };
         internal TypeNode Owner { get => node switch { BirCallInstance value => value.OwnerType.OrDefault(),
             BirNewBoundDelegate value => value.OwnerType.OrDefault(), _ => null }; set {
@@ -57,8 +57,12 @@ static partial class FBoundStarProjectionErasure
     }
 
     static TypeNode[] ProjectedReceiverArguments(TypeNode.Fqn owner, IBirExpression operand, TypeNode[] signature,
-        SourceRewriteState state)
+        SourceRewriteState state) => ProjectedReceiverArguments(owner, operand, signature, state, out _);
+
+    static TypeNode[] ProjectedReceiverArguments(TypeNode.Fqn owner, IBirExpression operand, TypeNode[] signature,
+        SourceRewriteState state, out bool ordinaryOwnerFallback)
     {
+        ordinaryOwnerFallback = false;
         if (owner.Args is not { } args) return null;
         var refs = state.References;
         var projected = state.ProjectedType(operand as BirGraphValue);
@@ -74,10 +78,26 @@ static partial class FBoundStarProjectionErasure
             && (receiverType.DeclarationAssembly == null && state.Owners.Values.Any(candidate => candidate.ErasedName == receiverType.Name)
                 || refs.IsExistentialPhysicalOwner(receiverType));
         var reference = !lexical && signature?.Any(type => SignatureValueTypes.Of(type) is TypeNode.ByRef) == true;
-        if (!args.Any(IsExistentialArgument) && !erasedCast && !existentialReceiver
-            && !(!lexical && state.Projection.RequiresKotlinValueCarrier(owner)) && !reference) return null;
-        return ownerArguments;
+        if (args.Any(IsExistentialArgument) || erasedCast || existentialReceiver || reference) return ownerArguments;
+        ordinaryOwnerFallback = !lexical && state.Projection.RequiresKotlinValueCarrier(owner);
+        return ordinaryOwnerFallback ? ownerArguments : null;
     }
+
+    // Use the source graph and require the identical constructed frame, not
+    // merely a compatible variance conversion. A nominal class receiver can
+    // prove access to a constructed head; a closed interface view still
+    // dispatches through the selected declaration's ordinary value slot.
+    static bool ProvesConstructedReceiverOwner(TypeNode.Fqn owner, IBirExpression operand, SourceRewriteState state) =>
+        StripSourceNullability(SourceCarrierExpressionType(operand as BirGraphValue)) is TypeNode.Fqn receiver
+        && (receiver.DeclarationAssembly == null && state.Definition(receiver.Name) is { } definition
+            ? definition.Kind.OrDefault() == "class" && !state.Projection.IsBindingAlias(receiver)
+            : state.References.PhysicalOwnerDefinition(receiver) is { IsClass: true })
+        && !ContainsStarOrTypeVariable(receiver) && !ContainsStarOrTypeVariable(owner)
+        && !state.Projection.RequiresKotlinValueCarrier(receiver)
+        && !state.Projection.RequiresOpaqueVariantAlias(receiver)
+        && state.ProjectArguments(receiver, owner) is { } inherited && inherited.Count == owner.Args.Length
+        && inherited.Zip(owner.Args, TypeNodeDataEquality.Equal).All(equal => equal)
+        && state.Assignable(receiver, owner);
 
     static BirGraphValue AlignProjectedInvocation(BirCallInstance node, TypeNode physical, TypeNode declaration,
         IReadOnlyList<TypeNode> declarationOwner, TypeNode[] methodArguments, SourceRewriteState state)
@@ -101,8 +121,19 @@ static partial class FBoundStarProjectionErasure
         var refs = state.References;
         state.Owners.TryGetLocalOwner(owner, out var start);
         var signature = call.SelectedSignature;
-        var ownerArguments = ProjectedReceiverArguments(owner, call.Receiver, signature, state);
+        var ownerArguments = ProjectedReceiverArguments(owner, call.Receiver, signature, state, out var ordinaryOwnerFallback);
         if (ownerArguments == null) return node;
+        // Keep the current producer's exact selected definition when the
+        // receiver proves it. An imported declaration's published value slot
+        // remains its contract here; lexical and already bound uses are separate.
+        if (ordinaryOwnerFallback && owner.DeclarationAssembly == null
+            && node.DeclarationIdentityFact.OrDefault() is { } declaration
+            && context.Preparation.Bindings.SourceLocalDeclarations.ContainsKey((owner.Name, declaration))
+            && ProvesConstructedReceiverOwner(owner, call.Receiver, state))
+        {
+            node.ExactConstructedReceiverOwner = true;
+            return node;
+        }
         var property = call.Property(out var sourceProperty, out var accessor);
         var sourceMember = property ? sourceProperty : call.Name;
         // Every existential member use rebinds the declaration its producer selected. Nothing below may choose one.

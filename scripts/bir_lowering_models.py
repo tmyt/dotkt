@@ -1142,7 +1142,7 @@ def outputs(root, definitions):
     model += ["}", ""]
     source_call = shapes["birCallInstance"]["properties"]
     target_call = shapes["birCallStatic"]["properties"]
-    consumed = {"nativeMethodKey", "awaitProtocol", "awaitResult", "anySlot", "k", "recv", "ownerType", "virtual", "super", "memberRef", "memberOwnerTypeParams",
+    consumed = {"nativeMethodKey", "awaitProtocol", "awaitResult", "anySlot", "k", "recv", "ownerType", "virtual", "super", "superQualifier", "memberRef", "memberOwnerTypeParams",
                 "memberVisibility", "shapeTypes", "declarationId", "localMethodDefinitionSlot",
                 # These selected-instance declaration/dispatch facts have no
                 # static-call field. The producer authors the new target; they
