@@ -124,14 +124,20 @@ System.Array.Resize(byref(names), 4)
 val resized = checkNotNull(names)
 ```
 
-An ordinary read of a `ref` return should copy the value. Use `var x by byref(m())` to keep a
-**live** reference whose writes flow back into the .NET storage.
+An ordinary call to a method returning `ref T` reads the value at the call site, including
+when the method is generic. Use `var x by byref(m())` to keep a **live** reference instead.
+For example, given a C# method `static ref T Element<T>(T[] a, int i) => ref a[i]`:
 
-**Avoid ordinary reads of a generic method's `ref` return** ([#2928](https://github.com/tmyt/dotkt/issues/2928)).
-The generated call can store a managed reference instead of reading its value, producing invalid IL
-even when the build succeeds. If the referent type is represented exactly, bind the live reference
-and read that variable to take a copy. Nullable annotations can introduce a separate storage mismatch,
-so this is not a general workaround for every generic `ref` return.
+```kotlin
+val a = arrayOf(41)
+val snapshot = Values.Element<Int>(a, 0)
+var live by byref(Values.Element<Int>(a, 0))
+live = 99
+check(a[0] == 99 && snapshot == 41)
+```
+
+For a reference type, the copy is the object reference, not a clone of the object.
+The live form requires matching CLR storage, including the representation of nullable values.
 
 You can also expose a real CLR `ref` parameter from a non-suspend Kotlin function. Read and write its live storage
 through `ClrRef<T>.value`:

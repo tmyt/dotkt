@@ -357,7 +357,10 @@ static partial class PhysicalValueCoercion
             var fixture = NumericFixtureForSelfTest(operation, new Dictionary<BirLocalBinding, TypeNode>());
             NormalizeNumericForSelfTest(fixture.Root, referenceBuild: false);
             if (operation.Lhs.Value is not BirConvert { To.Value: TypeNode.Fqn { Name: "System.Int64" } } conversion
-                || !ReferenceEquals(conversion.E.Value, call))
+                || (kind is "clrStatic" or "clrInstance"
+                    ? conversion.E.Value is not BirValueBlock { Result.Value: BirByRefLoad load }
+                        || load.Elem.Value != integer || !ReferenceEquals(load.Ptr.Value, call)
+                    : !ReferenceEquals(conversion.E.Value, call)))
                 throw new InvalidOperationException($"Numeric coercion lost the exact copied result of {kind}");
         }
         Console.WriteLine("[numeric operands] self-test OK (widths, stack categories, signed ties, ref mode, shifts, call values)");

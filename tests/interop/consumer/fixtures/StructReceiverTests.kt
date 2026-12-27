@@ -203,12 +203,20 @@ class StructReceiverTests {
         val key: Key<*> = TextKey()
         check(Holder.Live(first).Read(key) == 8)
         check(first.Counter.Count == 7)
+        var other = Counter(0)
+        check(Holder.Live(first).Aliased(key, byref(other)) == 8)
+        check(first.Counter.Count == 7 && other.Count == 10)
+
         val second = Holder()
         second.Counter = Counter(7)
         check(second.LiveInstance().Read(TextKey()) == 8)
         check(second.Counter.Count == 7)
         check(second.LiveInstance().Read(key) == 8)
         check(second.Counter.Count == 7)
+
+        val receiver = first.CurrentReceiver
+        check(first.Current().Read(key) == 101)
+        check(receiver.BaseReads == 1)
     }
 
 }

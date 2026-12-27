@@ -397,18 +397,18 @@ sealed partial class Emitter
         }
     }
 
-    Type EmitClrCall(CirNativeStatic e, bool deref = true) =>
-        EmitClrCall(RequiredRef<MethodInfo>(e.MemberRef, "clrStatic"), e.TypeArgs, e.Args, e.Ret, null, null, null, deref);
+    Type EmitClrCall(CirNativeStatic e) =>
+        EmitClrCall(RequiredRef<MethodInfo>(e.MemberRef, "clrStatic"), e.TypeArgs, e.Args, e.Ret, null, null, null);
 
-    Type EmitClrCall(CirNativeInstance e, bool deref = true)
+    Type EmitClrCall(CirNativeInstance e)
     {
         var receiverType = ClrRef(e.Type);
         var method = LinkClrMethod(receiverType, e.Method, e.MemberRef.OrDefault(), instance: true);
-        return EmitClrCall(method, e.TypeArgs, e.Args, e.Ret, receiverType, e.Recv, e.Dispatch, deref);
+        return EmitClrCall(method, e.TypeArgs, e.Args, e.Ret, receiverType, e.Recv, e.Dispatch);
     }
 
     Type EmitClrCall(MethodInfo mi, OptionalField<TypeNode[]> typeArguments, ICirExpression[] args,
-        OptionalField<TypeNode> ret, Type receiverType, ICirExpression receiver, string dispatch, bool deref)
+        OptionalField<TypeNode> ret, Type receiverType, ICirExpression receiver, string dispatch)
     {
         var instance = receiverType != null;
         // A generic BCL method (`System.Array.Fill<T>(T[],T,int,int)`) is named by its open DEFINITION and
@@ -431,20 +431,13 @@ sealed partial class Emitter
         }
         else
             EmitMethod(_il, OpCodes.Call, mi);
-        // A `ref T`-returning method used as a value -> dereference the managed pointer (value copy). The live-ref
-        // form (`byrefOf(m())`, behind `var x by byref(m())`) passes deref:false to keep the pointer.
+        // A ref-returning call leaves its managed pointer; a CIR byrefLoad reads the referent when needed.
         var methodReturn = ReturnTypeOf(mi);
-        if (methodReturn.IsByRef)
-        {
-            if (!deref) return methodReturn;
-            var elem = methodReturn.GetElementType();
-            _il.Emit(OpCodes.Ldobj, elem);
-            return elem;
-        }
+        if (methodReturn.IsByRef) return methodReturn;
         // TypeBuilder.GetMethod re-anchors the call onto the instantiation but leaves the method's RETURN type open
         // (e.g. `Task<Vec>::GetAwaiter()` reports `TaskAwaiter`1<!0>`, not `<Vec>`). The IL token is correct, but the
         // STATIC type we hand back must be the substituted one or the caller mis-types its temp/local — so trust the
-        // BIR `ret` hint, which already carries the substituted type. (Only when the reflected return is still open.)
+        // CIR `ret` hint, which already carries the substituted type. (Only when the reflected return is still open.)
         if ((methodReturn.IsGenericParameter || methodReturn.ContainsGenericParameters)
             && ret.IsPresent)
         {

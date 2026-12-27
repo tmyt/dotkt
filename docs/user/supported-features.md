@@ -1,7 +1,7 @@
 # Supported features — the scannable matrix
 
-Status legend: ✅ supported · ⚠️ known limitation (see
-[kotlin-on-clr-differences.md](kotlin-on-clr-differences.md) for the "why").
+✅ means the feature is exercised by the test gates. See
+[Kotlin on CLR differences](kotlin-on-clr-differences.md) for platform-specific behavior.
 
 ## Kotlin language
 
@@ -45,7 +45,7 @@ Status legend: ✅ supported · ⚠️ known limitation (see
 | Events (`X.subscribe(handler)` returning a closeable subscription), lambdas → any delegate (incl. custom generic delegates) | ✅ |
 | `out`/`ref` via `byref()`; user Kotlin `ClrRef<T>` parameters as CLR `ref T`; nullable value types (`int?`); .NET enums (including typed `[Flags]` operations) | ✅ |
 | [Native P/Invoke](using-dotnet-from-kotlin.md#5-native-calls-with-dllimportattribute) via top-level `external fun` + CLR `DllImportAttribute`: blittable primitives and enums, `IntPtr`/`UIntPtr`, `ClrRef<T>` of those types, and read-only by-value `String`/`String?` inputs | ✅ |
-| Reading a generic method's `ref` return as a value | ⚠️ [Can produce invalid IL](using-dotnet-from-kotlin.md#4-out--ref-parameters--byref) |
+| Generic CLR `ref` returns | ✅ [Value copies and live references](using-dotnet-from-kotlin.md#4-out--ref-parameters--byref) |
 | [Imported native-sized integers](using-dotnet-from-kotlin.md#imported-native-sized-integers) (`nint`/`nuint`) | ✅ |
 | C# operator overloads and extension methods | ✅ |
 | Kotlin arrays as native `System.Array` (same storage) | ✅ starting with 0.9.20 ([array interop](using-dotnet-from-kotlin.md#kotlin-arrays-as-systemarray)) |
