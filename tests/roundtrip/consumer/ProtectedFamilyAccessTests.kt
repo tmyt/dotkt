@@ -1,6 +1,8 @@
 package roundtriptests.protectedfamily
 
 import NUnit.Framework.TestAttribute
+import kotlin.clr.ClrRef
+import kotlin.clr.byref
 import roundtrip.protectedfamily.FamilyBase
 import roundtrip.protectedfamily.FamilyDerived
 import roundtrip.protectedfamily.FamilyCaptureBox
@@ -15,8 +17,21 @@ class ImportedFamily<T>(value: T) : FamilyDerived<T>(value) {
     fun importedStarCall(box: FamilyCaptureBox<*>): Any? = takeBox(box)
     fun importedAliasStarCall(box: FamilyCaptureBox<*>): Any? { val self = this; return self.takeBox(box) }
     fun <D : ImportedFamily<T>> importedViaBound(other: D): Int = other.index + other.raw
+    fun <U, D : ImportedFamily<U>> incrementAcrossBound(other: D): Int {
+        other.raw += 7
+        return other.raw
+    }
     fun importedFunctions(): Int = transform { it + raw } + callback()
     override fun read(): Int = super.read() + 1000
+}
+
+private fun incrementLocation(location: ClrRef<Int>) { location.value += 11 }
+
+open class FixedFamily(value: String) : FamilyDerived<String>(value) {
+    fun <D : FixedFamily> incrementAddressViaBound(other: D): Int {
+        incrementLocation(byref(other.raw))
+        return other.raw
+    }
 }
 
 private fun <T> checkImportedFamily(value: T) {
@@ -46,5 +61,17 @@ class ProtectedFamilyAccessTests {
         checkImportedFamily<Int?>(null)
         val reference: FamilyBase<String> = ImportedFamily("base")
         check(reference.virtualRead() == 1136)
+        protectedFieldBoundsKeepTheirActualReceiverAndStorage()
+    }
+
+    private fun protectedFieldBoundsKeepTheirActualReceiverAndStorage() {
+        val strings = ImportedFamily("caller")
+        val numbers = ImportedFamily(13)
+        check(strings.incrementAcrossBound(numbers) == 26)
+        check(numbers.importedViaBound(numbers) == 43 && strings.importedViaBound(strings) == 36)
+
+        val fixed = FixedFamily("caller")
+        val other = FixedFamily("other")
+        check(fixed.incrementAddressViaBound(other) == 30 && other.alias() == 47 && fixed.alias() == 36)
     }
 }

@@ -982,7 +982,7 @@ sealed class Pipeline
         // Close bound-owned receivers and normalize repeated variance before
         // FBound snapshots declarations and exact native proof requirements.
         genericRepresentations.RefreshPhysicalNativeLocations(captured);
-        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs);
+        ConstrainedTypeParameterReceiverBinding.CloseOpenOwners(captured, refs, retainFieldReceiverBounds: true);
         var normalizedSlotEdges = new SupertypeGraph.NullableEdgeProjections();
         FBoundStarProjectionErasure.NormalizeRedundantProjections(captured, refs, normalizedSlotEdges);
         var currentDeclarations = FBoundStarProjectionErasure.PrepareCurrentDeclarations(captured, genericRepresentations,
