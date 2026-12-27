@@ -9,7 +9,7 @@ static partial class CompanionRepresentationLowering
 
     internal sealed record Association(
         string OwnerName, string KotlinOwnerName, string SemanticName,
-        string SourceName, string Visibility, string PhysicalName, bool Hoisted, BirFieldDeclaration Singleton);
+        string SourceName, string Visibility, string PhysicalName, string PhysicalParent, BirFieldDeclaration Singleton);
     public sealed class LocalIndex
     {
         internal LocalIndex(IReadOnlyList<Association> associations) => Associations = associations;

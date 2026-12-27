@@ -1203,7 +1203,7 @@ done
 
 # ilverify once per emitted suite assembly (design §5 order; baseline in tests/run-ilverify.sh).
 if [[ "$shard" != all ]]; then
-	# The complete audit (including dead baseline entries and the runtime stdlib)
+	# Strict stdlib verification and the complete suite baseline audit
 	# runs once after both parts are available, without rebuilding the test DLLs.
 	if (( rc == 0 && ${#EMITTED[@]} > 0 )); then
 		printf '%s\n' "${EMITTED[@]}" > "$ROOT/build/nunit-ilverify.list"
@@ -1213,9 +1213,10 @@ if [[ "$shard" != all ]]; then
 elif (( ${#EMITTED[@]} )); then
 	echo "=========================================================="
 	echo "ilverify (once per emitted suite assembly)"
-	# The runtime dependency's bodies require their own whole-assembly check; -r only supplies resolution.
+	# Dependencies need their own whole-assembly checks; -r only supplies resolution.
+	bash "$ROOT/tests/run-ilverify.sh" --strict "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" || rc=1
 	# --audit-baseline: this is the COMPLETE emitted set, so a baseline key that masked nothing is a dead entry.
-	bash "$ROOT/tests/run-ilverify.sh" --audit-baseline "$STDLIB_RT_DLL" "${EMITTED[@]}" || rc=1
+	bash "$ROOT/tests/run-ilverify.sh" --audit-baseline "${EMITTED[@]}" || rc=1
 fi
 
 echo "=========================================================="
