@@ -99,7 +99,7 @@ The separate stdlib binding assembly and frontend KLIB remain stdlib-bootstrap a
 ## 4. The packaging — shared targets and composition SDK
 
 The MPP source-set split is opt-in via a property on the shared build
-pipeline, `packaging/DotKt.Toolchain/build/DotKt.Toolchain.targets`:
+pipeline, `packaging/DotKt.Toolchain/buildShared/DotKt.Toolchain.targets`:
 
 ```xml
 <PropertyGroup>

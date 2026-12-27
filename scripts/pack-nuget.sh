@@ -3,9 +3,9 @@
 #   DotKt.Sdk       — the MSBuild SDK (Sdk.props/targets; implicit refs to Toolchain + Stdlib)
 #   DotKt.Sdk.Mpp   — thin composition SDK: base DotKt.Sdk + DotKtMultiplatform=true (expect/actual)
 #   DotKt.Toolchain — the compiler: kotc + bir2cir + ilemit + dll2klib + the CLR frontend
-#                     stdlib KLIB + the COMPILE-TIME stdlib reference assembly (tools/stdlib/DotKt.Private.Stdlib.dll)
+#                     stdlib KLIB and linked reference assembly for each tools/stdlib/<family>/
 #                     and the SDK's MSBuild tasks and typed backend bridge
-#   DotKt.Stdlib    — the RUNTIME stdlib assembly (lib/net10.0/DotKt.Stdlib.dll, copy-local)
+#   DotKt.Stdlib    — the RUNTIME stdlib assemblies (lib/<family>/DotKt.Stdlib.dll, copy-local)
 #   DotKt.Templates — `dotnet new` templates
 # (There is no separate runtime package.) Version is single-sourced in
 # packaging/DotKt.Versions.props (imported by every pack .csproj). Orchestrated by `make pack` (which
@@ -111,40 +111,36 @@ for tool in ilemit dll2klib; do
         die "missing or inconsistent DotKt.Ir.dll in bir2cir-bin and $tool-bin"
 done
 
-# The CLR FRONTEND stdlib KLIB (kotc -classpath) + the stdlib dll pair are REQUIRED package contents (the shipped
-# DotKt.Toolchain.targets needs both dlls: the ref feeds bir2cir's @ClrTypeAlias/@ClrIntrinsic substitution, the rt is
-# the app's copy-local runtime). Use the FINGERPRINT-AWARE need_* builders (scripts/lib.sh), NOT a build-if-missing
-# guard: the tools were just rebuilt above, so a klib/stdlib baked by an OLDER toolchain must be REBUILT before it
-# ships — else pack would package a STALE stdlib against fresh tools (silently-broken user apps, or a false-green
-# packaged-SDK gate). need_* hash the tool+source inputs into a sidecar .toolstamp and rebuild on mismatch OR absence,
-# preserving the build-only-when-needed fast path (#106/#13).
-info "ensure CLR frontend stdlib klib (fingerprint-aware)"
-need_fe_klib
-info "ensure CLR stdlib (ref + rt) (fingerprint-aware)"
-need_stdlib_ref
-need_stdlib_rt
-[[ -f "$STDLIB_REF_DLL" ]] || die "missing $STDLIB_REF_DLL (scripts/build-stdlib-ref.sh --emit failed?)"
-[[ -f "$STDLIB_RT_DLL"  ]] || die "missing $STDLIB_RT_DLL (scripts/build-stdlib-rt.sh --emit failed?)"
+# Fingerprint each exact family against its own compile-time floor. The KLIB and reference link map are tied
+# to the reference/runtime pair that this build produces; do not stage a family until all four are present.
+stdlib_families=(net10.0 net8.0)
+for family in "${stdlib_families[@]}"; do
+	select_stdlib_family "$family"
+	info "ensure CLR stdlib family $family (frontend KLIB, reference, runtime)"
+	need_stdlib_family
+	for asset in "$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$STDLIB_RT_DLL"; do
+		[[ -f "$asset" ]] || die "missing $family stdlib asset: $asset"
+	done
+done
 
 if "$prepare_only"; then exit 0; fi
 
 info "assemble DotKt.Toolchain/tools"
 TC="$ROOT/packaging/DotKt.Toolchain/tools"; rm -rf "$TC"; mkdir -p "$TC"
 cp -r "$ROOT/toolchain/kotc/build/install/kotc" "$TC/kotc"
-cp "$FE_KLIB" "$TC/kotlin-stdlib-clr-frontend.klib"
 cp -r "$ROOT/build/ilemit-bin"    "$TC/ilemit"
 cp -r "$ROOT/build/bir2cir-bin"   "$TC/bir2cir"
 cp -r "$ROOT/build/dll2klib-bin"  "$TC/dll2klib"
 cp -r "$ROOT/build/msbuild-bin"   "$TC/msbuild"
 cp -r "$ROOT/build/backend-bin"   "$TC/backend"
-# The compile-time stdlib REFERENCE assembly rides with the compiler (DotKt.Toolchain.props points
-# $(DotKtStdlibRefAsm) here; Sdk.props turns it into a non-copy <Reference>).
-mkdir -p "$TC/stdlib"
-cp "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$TC/stdlib/"
-
-info "assemble DotKt.Stdlib/lib"
-SL="$ROOT/packaging/DotKt.Stdlib/lib/net10.0"; rm -rf "$ROOT/packaging/DotKt.Stdlib/lib"; mkdir -p "$SL"
-cp "$STDLIB_RT_DLL" "$SL/DotKt.Stdlib.dll"
+info "assemble matched Toolchain and Stdlib assets"
+SL="$ROOT/packaging/DotKt.Stdlib/lib"; rm -rf "$SL"
+for family in "${stdlib_families[@]}"; do
+	select_stdlib_family "$family"
+	mkdir -p "$TC/stdlib/$family" "$SL/$family"
+	cp "$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_REF_DLL.links" "$TC/stdlib/$family/"
+	cp "$STDLIB_RT_DLL" "$SL/$family/"
+done
 
 # Stage the templates with the release SDK version substituted into the `dotnet new` project file (single-sourced
 # from DotKt.Versions.props) so the generated project pins the shipping version — never a drifting hardcode (#53).

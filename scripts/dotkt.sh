@@ -51,13 +51,19 @@ done
 [[ -n "$out_name" ]] || { base="$(basename "${kts[0]}" .kt)"; out_name="${base^}"; [[ "$out_name" =~ Kt$ ]] || out_name="${out_name}Kt"; }
 
 # --- bootstrap the toolchain if missing -------------------------------------------------------------
+# Match the package asset family for the requested app TFM without substituting its compile references.
+family="$(dotnet msbuild "$ROOT/eng/DotKt.StdlibFamily.props" -nologo \
+	"-p:TargetFramework=$DOTKT_TFM" -getProperty:_DotKtStdlibFamily)"
+[[ -n "$family" ]] || die "no stdlib family is compatible with $DOTKT_TFM"
+select_stdlib_family "$family"
 need_kotc; need_tool ilemit; need_tool bir2cir; need_tool dll2klib
 # kotc -classpath: the CLR FRONTEND klib built FROM our CLR stdlib sources (scripts/build-stdlib-klib.sh).
 # kotlin.* resolves from THIS klib (full Kotlin semantics).
-need_fe_klib
 # A refreshed reference image requires the matching runtime link map.
 if (( use_stdlib )); then
-	need_stdlib_rt
+	need_stdlib_family
+else
+	need_fe_klib
 fi
 
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT

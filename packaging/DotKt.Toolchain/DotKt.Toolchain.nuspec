@@ -15,10 +15,10 @@
     <file src="../DotKt.README.md" target="" />
     <file src="../../THIRD-PARTY-NOTICES.md" target="" />
     <file src="tools/**" target="tools" />
-    <file src="build/DotKt.Toolchain.props" target="build/DotKt.Toolchain.props" />
-    <file src="build/DotKt.Toolchain.targets" target="build/DotKt.Toolchain.targets" />
-    <file src="buildShared/DotKt.Toolchain.public.props" target="buildShared/DotKt.Toolchain.public.props" />
-    <file src="buildShared/DotKt.Language.targets" target="buildShared/DotKt.Language.targets" />
+    <file src="build/**/*.props" target="build" />
+    <file src="build/**/*.targets" target="build" />
+    <file src="buildShared/*.props" target="buildShared" />
+    <file src="buildShared/*.targets" target="buildShared" />
     <file src="buildMultiTargeting/DotKt.Toolchain.props" target="buildMultiTargeting/DotKt.Toolchain.props" />
     <file src="buildMultiTargeting/DotKt.Toolchain.targets" target="buildMultiTargeting/DotKt.Toolchain.targets" />
   </files>

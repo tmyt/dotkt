@@ -28,7 +28,7 @@ while (( $# )); do
 	esac
 done
 
-OUT="$ROOT/build/clr-stdlib-rt"; BIR="$OUT/bir"; CIR="$OUT/cir"; DLL="$OUT/dll"
+OUT="$STDLIB_BUILD_ROOT/clr-stdlib-rt"; BIR="$OUT/bir"; CIR="$OUT/cir"; DLL="$OUT/dll"
 need_kotc
 rm -rf "$BIR" "$CIR" "$DLL"; mkdir -p "$BIR" "$CIR" "$DLL"
 
@@ -47,17 +47,17 @@ echo "BIR files: $bir_count"
 
 if (( do_emit )); then
 	need_tool bir2cir; need_tool ilemit
-	need_dotnet_reference_sets
+	need_stdlib_reference_set
 	info "bir2cir (substitute) -> CIR"
 	# bir2cir reads the REFERENCE assembly for the @ClrTypeAlias/@ClrIntrinsic call-substitution labels
 	# (member calls on CLR-bound owners -> plain BCL calls). Must exist — build the ref first.
 	[[ -f "$STDLIB_REF_DLL" ]] || die "reference stdlib dll not found at $STDLIB_REF_DLL — run 'build-stdlib-ref.sh --emit' first (the runtime build reads it for the @ClrTypeAlias/@ClrIntrinsic labels)"
-	compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
+	compile_refs="$(refset_join "$STDLIB_FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
 	run_stdlib_stage "$OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$CIR" --cir-format=json --compile-refs "$compile_refs" --build-stdlib=runtime --configuration "$(stdlib_build_configuration)" \
-		--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+		--target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		"$BIR"/*.bir.json | tail -1
 	info "ilemit (substitute) -> DotKt.Stdlib.dll"
-	run_stdlib_stage "$OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$DLL" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+	run_stdlib_stage "$OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$DLL" DotKt.Stdlib --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		--assembly-options "$STDLIB_ASSEMBLY_OPTIONS" --build-stdlib=runtime "$CIR"/*.cir.json | tail -2
 	# Diagnostic filtering is informational; process status above determines stage success.
 	grep -vE '^\s+at ' "$OUT/ilemit.err" | grep -iE 'exception|error|unresolved|no matching|not found|cannot' | head -3 || true

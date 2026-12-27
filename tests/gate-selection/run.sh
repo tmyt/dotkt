@@ -71,6 +71,7 @@ mixed_corpus="$(suite_line tests/basic/fixtures/SomeTest.kt scripts/verify-sanit
 # MSBuild and target-universe evaluate the in-repo targets; DLL-to-KLIB E2E invokes the tools directly.
 targets_suites='msbuild targetuniverse'
 assert_suites in-repo-targets-consumers eng/KotlinClr.targets "$targets_suites"
+assert_suites in-repo-family-consumers eng/DotKt.StdlibFamily.props "$targets_suites"
 assert_suites msbuild-task-consumers toolchain/msbuild/WriteAssemblyOptions.cs 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-consumers toolchain/backend/backend.csproj 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-directory toolchain/backend 'msbuild targetuniverse packagedsdk'

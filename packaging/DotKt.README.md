@@ -16,8 +16,11 @@ the real thing) and replaces only the backend, lowering Kotlin IR → CIL that r
 
 ## Getting started
 
-Use the .NET 10 SDK for `net10.0` or the .NET 11 SDK for `net11.0`. Both builds require Java 21
-or newer and the .NET 10 runtime (10.0.12 or later in the 10.0 line) for the compiler tools.
+Use the .NET 10 SDK for `net8.0`, `net9.0`, or `net10.0`, and the .NET 11 SDK for `net11.0`.
+Install the targeting pack for the project and the matching runtime to run it. The compiler tools still
+require Java 21 or newer and the .NET 10 runtime (10.0.12 or later in the 10.0 line).
+The `net8.0` and `net9.0` targets share the .NET 8 Kotlin standard-library family; the remaining targets
+share the .NET 10 family. Application .NET references always come from the project's own target.
 Add `--use-bundled-jre` to either project template to restore a private Temurin 21
 JRE through NuGet. By default the compiler uses your installed Java.
 Configure the workspace's NuGet sources as shown

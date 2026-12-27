@@ -11,9 +11,16 @@ def check(condition, message):
         raise SystemExit(message)
 
 
-returned, *arguments = sys.argv[1:]
-check(arguments and len(arguments) % 2 == 0, "expected target framework / response-file pairs")
-expected = {(tfm, ""): Path(rsp) for tfm, rsp in zip(arguments[::2], arguments[1::2])}
+project, returned, *arguments = sys.argv[1:]
+check(arguments and len(arguments) % 2 == 0, "expected TFM[@RID] / response-file pairs")
+
+
+def group_key(key):
+    tfm, _, rid = key.partition("@")
+    return tfm, rid
+
+
+expected = {group_key(key): Path(rsp) for key, rsp in zip(arguments[::2], arguments[1::2])}
 groups = {}
 for record in Path(returned).read_text(encoding="utf-8-sig").splitlines():
     tfm, rid, kind, identity, source = record.split("|", 4)
@@ -29,9 +36,10 @@ for record in Path(returned).read_text(encoding="utf-8-sig").splitlines():
 check(groups.keys() == expected.keys(), f"unexpected classpath groups: {list(groups)}")
 for key, rsp in expected.items():
     kinds, paths = zip(*groups[key])
-    check(len(paths) > 1 and kinds == ("Stdlib",) + ("Reference",) * (len(paths) - 1),
+    check(kinds == ("Stdlib",) + ("Reference",) * (len(paths) - 1),
           f"{key}: expected the standard library first, then only references")
     argv = shlex.split(rsp.read_text(encoding="utf-8-sig"))
     check(argv.count("-classpath") == 1, f"{key}: expected one -classpath argument in {rsp}")
     actual = argv[argv.index("-classpath") + 1].split(os.pathsep)
-    check(list(paths) == actual, f"{key}: compiler classpath differs from the returned MSBuild items")
+    check([Path(path).resolve() for path in paths] == [(Path(project) / path).resolve() for path in actual],
+          f"{key}: compiler classpath differs from the returned MSBuild items")

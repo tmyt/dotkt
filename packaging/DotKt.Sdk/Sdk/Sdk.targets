@@ -1,6 +1,6 @@
 <Project>
   <!-- The kt -> BIR -> CIL pipeline isn't here: it ships WITH the DotKt.Toolchain package
-       (build/DotKt.Toolchain.targets) and NuGet auto-imports it because Sdk.props references that package. So this
+       (build/<family>/DotKt.Toolchain.targets) and NuGet auto-imports it because Sdk.props references that package. So this
        file chains the standard .NET SDK and owns the optional build JRE. -->
   <Import Project="Sdk.targets" Sdk="Microsoft.NET.Sdk" />
 

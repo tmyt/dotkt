@@ -28,9 +28,9 @@ while (( $# )); do
 	esac
 done
 
-SHARED="$ROOT/build/clr-stdlib-shared"; BIR="$SHARED/bir"
-REF_OUT="$ROOT/build/clr-stdlib";    REF_CIR="$REF_OUT/cir"; REF_DLL="$REF_OUT/dll"
-RT_OUT="$ROOT/build/clr-stdlib-rt";  RT_CIR="$RT_OUT/cir";   RT_DLL="$RT_OUT/dll"
+SHARED="$STDLIB_BUILD_ROOT/clr-stdlib-shared"; BIR="$SHARED/bir"
+REF_OUT="$STDLIB_BUILD_ROOT/clr-stdlib";    REF_CIR="$REF_OUT/cir"; REF_DLL="$REF_OUT/dll"
+RT_OUT="$STDLIB_BUILD_ROOT/clr-stdlib-rt";  RT_CIR="$RT_OUT/cir";   RT_DLL="$RT_OUT/dll"
 need_kotc
 rm -rf "$BIR"; mkdir -p "$BIR"
 
@@ -51,18 +51,18 @@ echo "BIR files: $bir_count"
 
 if (( do_emit )); then
 	need_tool bir2cir; need_tool ilemit
-	need_dotnet_reference_sets
+	need_stdlib_reference_set
 
 	# --- REFERENCE assembly (DotKt.Private.Stdlib.dll): bir2cir refBuild (kotlin.* verbatim + @Clr metadata, bodies
 	#     squashed to `throw`) -> ilemit. Self-contained (no runtime ref).
 	rm -rf "$REF_CIR" "$REF_DLL"; mkdir -p "$REF_CIR" "$REF_DLL"
 	info "REF: bir2cir -> CIR"
-	run_stdlib_stage "$REF_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$REF_CIR" --cir-format=json --compile-refs "$FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
-		--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+	run_stdlib_stage "$REF_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$REF_CIR" --cir-format=json --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
+		--target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		"$BIR"/*.bir.json
 	echo "REF CIR files: $(ls "$REF_CIR"/*.cir.json 2>/dev/null | wc -l)"
 	info "REF: ilemit -> DotKt.Private.Stdlib.dll"
-	run_stdlib_stage "$REF_OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$REF_DLL" DotKt.Private.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+	run_stdlib_stage "$REF_OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$REF_DLL" DotKt.Private.Stdlib --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		--assembly-options "$STDLIB_ASSEMBLY_OPTIONS" --build-stdlib=metadata "$REF_CIR"/*.cir.json | tail -2
 	grep -vE '^\s+at ' "$REF_OUT/ilemit.err" | grep -iE 'exception|KeyNot|unresolved|no matching' | head -3 || true
 	[[ -f "$REF_DLL/DotKt.Private.Stdlib.dll" ]] || die "DotKt.Private.Stdlib.dll was not emitted (see $REF_OUT/ilemit.err)"
@@ -72,14 +72,14 @@ if (( do_emit )); then
 	#     `in`-variance drops), reading the JUST-BUILT ref.dll for the @ClrTypeAlias/@ClrIntrinsic labels -> ilemit
 	#     (metadata-stripped). Same SHARED BIR as the ref emit above.
 	rm -rf "$RT_CIR" "$RT_DLL"; mkdir -p "$RT_CIR" "$RT_DLL"
-	rt_compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
+	rt_compile_refs="$(refset_join "$STDLIB_FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
 	info "RT: bir2cir (substitute) -> CIR"
 	run_stdlib_stage "$RT_OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$RT_CIR" --cir-format=json --compile-refs "$rt_compile_refs" --build-stdlib=runtime --configuration "$(stdlib_build_configuration)" \
-		--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+		--target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		"$BIR"/*.bir.json | tail -1
 	echo "RT CIR files: $(ls "$RT_CIR"/*.cir.json 2>/dev/null | wc -l)"
 	info "RT: ilemit (substitute) -> DotKt.Stdlib.dll"
-	run_stdlib_stage "$RT_OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$RT_DLL" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+	run_stdlib_stage "$RT_OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$RT_DLL" DotKt.Stdlib --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		--assembly-options "$STDLIB_ASSEMBLY_OPTIONS" --build-stdlib=runtime "$RT_CIR"/*.cir.json | tail -2
 	grep -vE '^\s+at ' "$RT_OUT/ilemit.err" | grep -iE 'exception|error|unresolved|no matching|not found|cannot' | head -3 || true
 	[[ -f "$RT_DLL/DotKt.Stdlib.dll" ]] || die "DotKt.Stdlib.dll was not emitted (see $RT_OUT/ilemit.err)"

@@ -29,7 +29,7 @@ while (( $# )); do
 	esac
 done
 
-OUT="$ROOT/build/clr-stdlib"; BIR="$OUT/bir"; CIR="$OUT/cir"; DLL="$OUT/dll"
+OUT="$STDLIB_BUILD_ROOT/clr-stdlib"; BIR="$OUT/bir"; CIR="$OUT/cir"; DLL="$OUT/dll"
 need_kotc
 rm -rf "$BIR"; mkdir -p "$BIR"
 
@@ -48,15 +48,15 @@ echo "BIR files: $bir_count"
 
 if (( do_emit )); then
 	need_tool bir2cir; need_tool ilemit
-	need_dotnet_reference_sets
+	need_stdlib_reference_set
 	rm -rf "$CIR" "$DLL"; mkdir -p "$CIR" "$DLL"
 	info "bir2cir -> CIR (ref mode)"
-	run_stdlib_stage "$OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$CIR" --cir-format=json --compile-refs "$FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
-		--target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+	run_stdlib_stage "$OUT/bir2cir.err" dotnet "$BIR2CIR_DLL" "$CIR" --cir-format=json --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" --build-stdlib=metadata --configuration "$(stdlib_build_configuration)" \
+		--target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		"$BIR"/*.bir.json
 	echo "CIR files: $(ls "$CIR"/*.cir.json 2>/dev/null | wc -l)"
 	info "ilemit(CIR) -> DotKt.Private.Stdlib.dll"
-	run_stdlib_stage "$OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$DLL" DotKt.Private.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" \
+	run_stdlib_stage "$OUT/ilemit.err" dotnet "$ILEMIT_DLL" "$DLL" DotKt.Private.Stdlib --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" --runtime-refs "" --target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER" \
 		--assembly-options "$STDLIB_ASSEMBLY_OPTIONS" --build-stdlib=metadata "$CIR"/*.cir.json | tail -2
 	grep -vE '^\s+at ' "$OUT/ilemit.err" | grep -iE 'exception|KeyNot|unresolved|no matching' | head -3 || true
 	[[ -f "$DLL/DotKt.Private.Stdlib.dll" ]] || die "DotKt.Private.Stdlib.dll was not emitted (see $OUT/ilemit.err)"

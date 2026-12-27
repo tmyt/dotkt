@@ -1,0 +1,4 @@
+<Project>
+  <PropertyGroup><_DotKtStdlibFamily>net10.0</_DotKtStdlibFamily></PropertyGroup>
+  <Import Project="$(MSBuildThisFileDirectory)../../buildShared/DotKt.Toolchain.props" />
+</Project>

@@ -26,9 +26,12 @@ TOOL_DLLS  += build/msbuild-bin/DotKt.Build.dll build/backend-bin/DotKt.Backend.
 IR_PROJ    := toolchain/ir/DotKt.Ir.csproj
 IR_DLL     := toolchain/ir/bin/Release/net10.0/DotKt.Ir.dll
 IR_TOOL_DLLS := $(foreach t,$(TOOLS),build/$(t)-bin/DotKt.Ir.dll)
-FE_KLIB    := build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib
-STDLIB_REF := build/clr-stdlib/dll/DotKt.Private.Stdlib.dll
-STDLIB_RT  := build/clr-stdlib-rt/dll/DotKt.Stdlib.dll
+DOTKT_STDLIB_FAMILY ?= net10.0
+export DOTKT_STDLIB_FAMILY
+STDLIB_BUILD_ROOT := $(if $(filter net10.0,$(DOTKT_STDLIB_FAMILY)),build,build/stdlib-families/$(DOTKT_STDLIB_FAMILY))
+FE_KLIB    := $(STDLIB_BUILD_ROOT)/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib
+STDLIB_REF := $(STDLIB_BUILD_ROOT)/clr-stdlib/dll/DotKt.Private.Stdlib.dll
+STDLIB_RT  := $(STDLIB_BUILD_ROOT)/clr-stdlib-rt/dll/DotKt.Stdlib.dll
 FEED       := build/nuget-feed
 
 # ---- source sets (prerequisites for incrementality) ----------------------------------------------
@@ -121,7 +124,7 @@ $(STDLIB_RT): force-stdlib-check $(STDLIB_REF) $(STDLIB_SRC) scripts/build-stdli
 # Apply the same produced-library configuration to prerequisite builds and the
 # standalone pack. Compiler executable build configuration is independent.
 pack: export DOTKT_BUILD_CONFIGURATION ?= Release
-pack: toolchain stdlib ## the 5 NuGet packages (Sdk/Sdk.Mpp/Toolchain/Stdlib/Templates) -> build/nuget-feed
+pack: toolchain ## the 5 NuGet packages (Sdk/Sdk.Mpp/Toolchain/Stdlib/Templates) -> build/nuget-feed
 	bash scripts/pack-nuget.sh
 
 # ==================================================================================================

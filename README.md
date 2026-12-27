@@ -45,7 +45,8 @@ The application itself only needs .NET.
 
 Use the .NET 10 SDK for this example. The compiler tools need the .NET 10 runtime
 (10.0.12 or later in the 10.0 line) and Java 21 or newer. You can also target
-`net11.0` with the .NET 11 SDK installed alongside the .NET 10 runtime.
+`net8.0` or `net9.0` with their respective targeting packs, or `net11.0` with
+the .NET 11 SDK installed alongside the .NET 10 runtime.
 
 In a new directory, save the Kotlin example as `Program.kt` and create
 `Hello.csproj` next to it:

@@ -15,7 +15,7 @@
     <!-- Target capabilities use the framework identifier and version, independently of the platform suffix
          and the runtime that hosts the compiler tools. -->
     <DotKtSupportedTargetFrameworkIdentifier Condition="'$(DotKtSupportedTargetFrameworkIdentifier)' == ''">.NETCoreApp</DotKtSupportedTargetFrameworkIdentifier>
-    <DotKtSupportedTargetFrameworkVersion Condition="'$(DotKtSupportedTargetFrameworkVersion)' == ''">v10.0;v11.0</DotKtSupportedTargetFrameworkVersion>
+    <DotKtSupportedTargetFrameworkVersion Condition="'$(DotKtSupportedTargetFrameworkVersion)' == ''">v8.0;v9.0;v10.0;v11.0</DotKtSupportedTargetFrameworkVersion>
     <!-- We generate the assembly ourselves (kt -> BIR -> CIL); don't let the .NET SDK glob .cs and don't infer
          a language from the project file. -->
     <EnableDefaultCompileItems Condition="'$(EnableDefaultCompileItems)' == ''">false</EnableDefaultCompileItems>
@@ -25,9 +25,8 @@
   </PropertyGroup>
 
   <!-- Implicit references: the toolchain (build-only) + the CLR stdlib runtime (a normal copy-local
-       compile+runtime reference — its dll sits at lib/net10.0, so the plain PackageReference is the packaged
-       equivalent of the in-repo dev entry's <Reference Private=true> to build/clr-stdlib-rt/dll/DotKt.Stdlib.dll,
-       eng/KotlinClr.targets). Opt out of the stdlib with <KotlinClrStdlibRef>false</KotlinClrStdlibRef>.
+       compile+runtime reference — NuGet selects a compatible family from lib/). Opt out of the assembly references
+       with <KotlinClrStdlibRef>false</KotlinClrStdlibRef>.
        These versions are SDK-owned, not entries in the project's Directory.Packages.props. -->
   <ItemGroup>
     <PackageReference Include="DotKt.Toolchain" Version="$(DotKtVersion)" IsImplicitlyDefined="true" PrivateAssets="all"
@@ -37,13 +36,13 @@
   </ItemGroup>
 
   <!-- The @Clr-metadata REFERENCE stdlib (DotKt.Private.Stdlib.dll, shipped inside DotKt.Toolchain at
-       tools/stdlib/): COMPILE-TIME ONLY, never copied to output — bir2cir reads its @ClrTypeAlias/@ClrIntrinsic
+       tools/stdlib/<family>/): COMPILE-TIME ONLY, never copied to output — bir2cir reads its @ClrTypeAlias/@ClrIntrinsic
        labels to lower kotlin.* (the hosted backend receives it in the resolved compile reference set).
-       $(DotKtStdlibRefAsm) comes from DotKt.Toolchain.props (auto-imported via the PackageReference above, i.e.
+       $(_DotKtStdlibRefAsm) comes from the matching Toolchain build asset (auto-imported via the PackageReference, i.e.
        already defined by the time this ItemGroup evaluates). Mirrors eng/KotlinClr.targets' non-copy Reference. -->
-  <ItemGroup Condition="'$(KotlinClrStdlibRef)' != 'false' and '$(DotKtStdlibRefAsm)' != '' and Exists('$(DotKtStdlibRefAsm)')">
+  <ItemGroup Condition="'$(KotlinClrStdlibRef)' != 'false' and '$(_DotKtStdlibRefAsm)' != '' and Exists('$(_DotKtStdlibRefAsm)')">
     <Reference Include="DotKt.Private.Stdlib">
-      <HintPath>$(DotKtStdlibRefAsm)</HintPath>
+      <HintPath>$(_DotKtStdlibRefAsm)</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Target .NET 8 and .NET 9 with the SDK (#2550). Both use the .NET 8 Kotlin stdlib
+  family while compiling against their own framework references. .NET 10 and
+  .NET 11 use the .NET 10 stdlib family; the compiler host remains .NET 10.
+
 - **Breaking MSBuild change (#2908):** Use `DotKtResolveFrontendClasspath` and
   `@(DotKtResolvedFrontendClasspath)` in editor and analysis integrations. The
   returned classpath contains the stdlib first, then projected references for

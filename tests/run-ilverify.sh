@@ -24,7 +24,7 @@
 #
 # --strict requires zero findings and does not consult any of the allowances.
 # Usage: tests/run-ilverify.sh [--strict | --audit-baseline] <assembly.dll> [<more.dll> ...]
-set -euo pipefail
+source "$(dirname "$0")/../scripts/lib.sh"
 
 # Known runtime-safe compiler defects (substring -> reason). Keys are narrow fixture/method or
 # emitted-type identifiers so they only mask the documented shape.
@@ -56,7 +56,7 @@ declare -A ILVERIFY_SPAN_RETURN=(
 
 ILV="$(find "$HOME/.dotnet" -name 'ILVerify.dll' 2>/dev/null | head -1)"
 [[ -n "$ILV" ]] || { echo "ilverify: ILVerify.dll not found — install: dotnet tool install -g dotnet-ilverify --version 10.0.15"; exit 1; }
-RTDIR="$(ls -d /usr/share/dotnet/shared/Microsoft.NETCore.App/* 2>/dev/null | sort -V | tail -1)"
+RTDIR="${DOTKT_ILVERIFY_RUNTIME_DIR:-$(dotnet_runtime_directory "${DOTKT_ILVERIFY_RUNTIME_VERSION:-10.0}")}"
 [[ -d "$RTDIR" ]] || { echo "ilverify: Microsoft.NETCore.App shared framework not found"; exit 1; }
 
 audit=0

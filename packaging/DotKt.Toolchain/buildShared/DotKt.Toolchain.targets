@@ -1,5 +1,5 @@
 <!-- DotKt build pipeline (kt -> BIR -> CIL) — the SINGLE source of truth, shipped WITH the toolchain that it
-     drives. NuGet auto-imports this (build/<PackageId>.targets) for any project referencing DotKt.Toolchain,
+     drives. NuGet imports it through the selected build/<family>/<PackageId>.targets shim,
      so the DotKt.Sdk just references the toolchain and the pipeline comes along. The in-repo dev entry
      (eng/KotlinClr.targets) imports it explicitly. The packaged SDK companion under buildMultiTargeting handles
      cross-targeting outer builds. Tool paths come from DotKt.Toolchain.props ($(DotKt*)). -->
@@ -88,12 +88,11 @@
        exact files and never reconstruct the graph by scanning neighbouring directories.  The runtime set is
        narrowed only to DLL-shaped assets to avoid passing pdb/json files; managed-vs-native is decided from the PE
        CLI header by the shared tool-side reference catalog. -->
-  <Target Name="DotKtResolveReferenceSets" DependsOnTargets="DotKtInitializeIntermediatePaths;ResolveReferences">
+  <Target Name="DotKtResolveReferenceSets" DependsOnTargets="DotKtInitializeIntermediatePaths;FindReferenceAssembliesForReferences">
     <ItemGroup>
       <!-- A declaration key is read from the selected reference PE. Bind against that
            same PE even when the implementation uses a different type-forwarding scope. -->
       <_DotKtCompileReference Include="@(ReferencePathWithRefAssemblies)" />
-      <_DotKtCompileReference Include="@(ReferencePath)" Condition="'@(ReferencePathWithRefAssemblies)' == ''" />
       <_DotKtStdlibReference Include="@(_DotKtCompileReference)" Condition="'%(Filename)%(Extension)' == 'DotKt.Private.Stdlib.dll'" />
       <_DotKtRuntimeReference Include="@(_DotKtEmitCopyWinners)" Condition="'%(Extension)' == '.dll'" />
       <_DotKtRuntimeReference Include="@(ReferenceCopyLocalPaths)" Exclude="@(_DotKtOriginalCopyPaths);@(_DotKtRuntimeReference)"
@@ -271,7 +270,17 @@
          command-line extension point. -->
     <PropertyGroup>
       <_DotKtKlibPathSeparator>$([System.IO.Path]::PathSeparator)</_DotKtKlibPathSeparator>
-      <_DotKtFrontendClasspath>@(DotKtResolvedFrontendClasspath->'%(Identity)', '$(_DotKtKlibPathSeparator)')</_DotKtFrontendClasspath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DotKtFrontendArgument Include="@(DotKtResolvedFrontendClasspath)">
+        <Path>%(DotKtResolvedFrontendClasspath.Identity)</Path>
+        <!-- kotc splits this argument on the platform delimiter even inside a quoted response value.
+             An absolute path beneath a delimiter-bearing project directory can still use its relative spelling. -->
+        <Path Condition="$([System.String]::Copy('%(DotKtResolvedFrontendClasspath.Identity)').Contains('$(_DotKtKlibPathSeparator)'))">$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '%(DotKtResolvedFrontendClasspath.Identity)'))</Path>
+      </_DotKtFrontendArgument>
+    </ItemGroup>
+    <PropertyGroup>
+      <_DotKtFrontendClasspath>@(_DotKtFrontendArgument->'%(Path)', '$(_DotKtKlibPathSeparator)')</_DotKtFrontendClasspath>
       <_DotKtEscapedFrontendClasspath>$(_DotKtFrontendClasspath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedFrontendClasspath>
       <_DotKtEscapedBirOutputPath>$(DotKtIntermediateBirPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedBirOutputPath>
     </PropertyGroup>

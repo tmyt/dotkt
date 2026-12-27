@@ -12,11 +12,10 @@ Next steps after this page:
 
 ## 1. Prerequisites
 
-- Use the **.NET 10 SDK** for `net10.0`. Starting with **DotKt 0.9.27**, you can also
-  use the **.NET 11 SDK** to target `net11.0`.
-  Both target families support platform qualifiers such as `-windows`. For either target,
-  the compiler tools need a **.NET 10 runtime (10.0.12 or later in the 10.0 line)** on the
-  build machine (`dotnet --list-runtimes`). A `net11.0` app itself runs on .NET 11.
+- Use the **.NET 10 SDK** to target `net8.0`, `net9.0`, or `net10.0`, or the **.NET 11 SDK** to
+  target `net11.0`. Install the project's targeting pack to build and its matching runtime
+  to run. The compiler tools themselves need a **.NET 10 runtime (10.0.12 or later in the
+  10.0 line)** on the build machine (`dotnet --list-runtimes`).
 - **A Java runtime** — a JDK or JRE, **version 21 or newer** (`java -version`). The
   DotKt Kotlin compiler front-end (`kotc`) runs on the JVM, so a Java runtime is required to *build*
   a DotKt project. (Nothing Java is needed to *run* the emitted assembly — it is plain .NET IL.)
@@ -24,6 +23,10 @@ Next steps after this page:
   You can also [use the bundled JRE](#build-without-installing-java-dotkt-0943-and-later).
   To select an installed runtime for just the compiler, set the MSBuild property `DotKtJavaHome`
   to its home directory (for example, `dotnet build -p:DotKtJavaHome="/opt/java 21"`).
+
+NuGet selects the .NET 8 Kotlin stdlib for `net8.0` and `net9.0`, and the .NET 10 Kotlin stdlib
+for `net10.0` and `net11.0`. A `net9.0` project still sees the .NET 9 framework APIs, but Kotlin
+extensions that need the newer stdlib, such as `toClrOrderedDictionary`, are not in its classpath.
 
 ### Build without installing Java (DotKt 0.9.43 and later)
 

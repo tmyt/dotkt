@@ -1,0 +1,8 @@
+<Project>
+  <!-- Development builds do not restore the DotKt packages. Use MSBuild's NuGet compatibility
+       predicate to make the same nearest-floor choice for their explicit application target. -->
+  <PropertyGroup Condition="'$(TargetFramework)' != ''">
+    <_DotKtStdlibFamily Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0'))">net10.0</_DotKtStdlibFamily>
+    <_DotKtStdlibFamily Condition="'$(_DotKtStdlibFamily)' == '' and $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net8.0'))">net8.0</_DotKtStdlibFamily>
+  </PropertyGroup>
+</Project>

@@ -23,7 +23,7 @@
 #   other *.md / docs/** / CHANGELOG*  -> nothing
 #   tests/<suite>/**                   -> that suite
 #   scripts/gate.sh                    -> verify-gate-selection
-#   eng/KotlinClr.targets              -> MSBuild + target-universe
+#   eng/KotlinClr.targets / stdlib family props -> MSBuild + target-universe
 #   scripts/{lib,build-stdlib*,dotkt,  -> FULL   (shared build machinery — affects every stage)
 #     gen-*}.sh
 #   scripts/pack-nuget.sh              -> FULL + verify-packaged-sdk
@@ -156,7 +156,7 @@ classify() { # <path>
 			want targetuniverse; reason "$p -> host/target metadata-universe calibration" ;;
 		tests/basic/*|tests/coroutines/*|tests/interop/*|tests/roundtrip/*|tests/support/*|tests/ilverify/*)
 			want compiler_tests; reason "$p -> categorized compiler tests" ;;
-		eng/KotlinClr.targets)
+		eng/KotlinClr.targets|eng/DotKt.StdlibFamily.props)
 			want msbuild; want targetuniverse
 			reason "$p -> in-repo MSBuild + target-universe consumers" ;;
 		# ---- anything else ----------------------------------------------------------------------
