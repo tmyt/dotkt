@@ -68,7 +68,29 @@ static partial class RoundtripMetadata
         CallableMetadataSelfTest(user);
         ConstructorKindSelfTest();
         DeclarationIdentityCodecSelfTest();
+        CompilerSuppliedDeclarationSelfTest();
         Console.WriteLine("[typed callable metadata] self-test OK (runtime linkage, source payloads/order, exact eligibility and clock handoffs)");
+    }
+
+    static void CompilerSuppliedDeclarationSelfTest()
+    {
+        var parameter = new TypeNode.Fqn("Probe.Source");
+        var contract = new BirFunctionDeclaration {
+            Name = "physical", CompilerSuppliedBody = true,
+            Ret = parameter, Params = new[] { new BirParameter { Name = "arg", Type = parameter } },
+            RoundtripDeclarationIdentity = new BirRoundtripDeclarationIdentity {
+                DeclarationId = "contract", DeclarationSourceName = "source",
+                DeclarationSemanticSignature = new SourceDeclarationSignature([parameter], parameter),
+            },
+        };
+        FinalizeDeclarationRecords(new BirFileDeclaration { Methods = new[] { contract } },
+            runtimeMode: false, reportDefinitionRows: true, stdlibReference: true);
+        var facts = MemberPayload(contract.Attrs.Value.Single());
+        if (contract.DefinitionKey.OrDefault() != "contract" || contract.CompilerSuppliedBody.IsPresent
+            || facts.Flags != MemberFlags.None
+            || facts.Callable is not { PhysicalOnly: false, DistinctName: "source", Signature: { } signature }
+            || signature.ReturnType != parameter || !signature.Parameters.SequenceEqual(new[] { parameter }))
+            throw new InvalidOperationException("A compiler-supplied method did not retain its non-callable declaration contract");
     }
 
     static void DeclarationIdentityCodecSelfTest()

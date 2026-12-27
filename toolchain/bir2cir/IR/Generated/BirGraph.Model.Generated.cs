@@ -14017,6 +14017,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     public OptionalField<bool> VersionOverload { get; set; }
     public OptionalField<bool> CollectionReceiverView { get; set; }
     public OptionalField<string> StdlibFactory { get; set; }
+    public OptionalField<bool> CompilerSuppliedBody { get; set; }
     public OptionalField<int> LexicalOwnerTypeParamCount { get; set; }
     public OptionalField<TypeNode> RetSuspendFnTypePre { get; set; }
     public OptionalField<int> LocalMethodDefinitionSlot { get; set; }
@@ -14725,6 +14726,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
             && EqualField(VersionOverload, value.VersionOverload, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(CollectionReceiverView, value.CollectionReceiverView, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(StdlibFactory, value.StdlibFactory, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(CompilerSuppliedBody, value.CompilerSuppliedBody, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(LexicalOwnerTypeParamCount, value.LexicalOwnerTypeParamCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(RetSuspendFnTypePre, value.RetSuspendFnTypePre, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(LocalMethodDefinitionSlot, value.LocalMethodDefinitionSlot, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
@@ -14832,6 +14834,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         WriteOptional(writer, "versionOverload", VersionOverload, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "collectionReceiverView", CollectionReceiverView, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "stdlibFactory", StdlibFactory, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "compilerSuppliedBody", CompilerSuppliedBody, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "lexicalOwnerTypeParamCount", LexicalOwnerTypeParamCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "retSuspendFnTypePre", RetSuspendFnTypePre, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "localMethodDefinitionSlot", LocalMethodDefinitionSlot, (writer, value) => { writer.WriteNumberValue(value); });
@@ -14941,6 +14944,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
         if (VersionOverload.IsPresent) result["versionOverload"] = VersionOverload.IsNull ? null : JsonValue.Create(VersionOverload.Value);
         if (CollectionReceiverView.IsPresent) result["collectionReceiverView"] = CollectionReceiverView.IsNull ? null : JsonValue.Create(CollectionReceiverView.Value);
         if (StdlibFactory.IsPresent) result["stdlibFactory"] = StdlibFactory.IsNull ? null : JsonValue.Create(StdlibFactory.Value);
+        if (CompilerSuppliedBody.IsPresent) result["compilerSuppliedBody"] = CompilerSuppliedBody.IsNull ? null : JsonValue.Create(CompilerSuppliedBody.Value);
         if (LexicalOwnerTypeParamCount.IsPresent) result["lexicalOwnerTypeParamCount"] = LexicalOwnerTypeParamCount.IsNull ? null : JsonValue.Create(LexicalOwnerTypeParamCount.Value);
         if (RetSuspendFnTypePre.IsPresent) result["retSuspendFnTypePre"] = RetSuspendFnTypePre.IsNull ? null : JsonValue.Create(TypeNode.ToJson(RetSuspendFnTypePre.Value));
         if (LocalMethodDefinitionSlot.IsPresent) result["localMethodDefinitionSlot"] = LocalMethodDefinitionSlot.IsNull ? null : JsonValue.Create(LocalMethodDefinitionSlot.Value);

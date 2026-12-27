@@ -503,6 +503,10 @@ those operands when finalizing the entries. The selected FIR name or the
 actual method/property name is the default. A generated view can explicitly
 use its target's spelling (`TargetName`); a dispatch edge alone never grants
 this. Only a distinct logical spelling is literal.
+A compiler-supplied concrete override has a declaration identity in the
+private stdlib image but no callable marker or frontend KLIB row binding.
+The Kotlin frontend selects the language operation, not a call to that
+contract row. No reader needs to infer the distinction from the image's stubs.
 A field-like event links to the Event row through the adder; it does not
 make the adder a source declaration.
 A physical helper and a callable can both link to the same underlying method;

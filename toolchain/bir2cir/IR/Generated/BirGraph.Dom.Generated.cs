@@ -2267,6 +2267,7 @@ internal static class BirGraphDom
                 case "versionOverload": break;
                 case "collectionReceiverView": break;
                 case "stdlibFactory": break;
+                case "compilerSuppliedBody": break;
                 case "lexicalOwnerTypeParamCount": break;
                 case "retSuspendFnTypePre": break;
                 case "localMethodDefinitionSlot": break;
@@ -2375,6 +2376,7 @@ internal static class BirGraphDom
             VersionOverload = Field<bool>(fields, "versionOverload", value => value!.GetValue<bool>()),
             CollectionReceiverView = Field<bool>(fields, "collectionReceiverView", value => value!.GetValue<bool>()),
             StdlibFactory = Field<string>(fields, "stdlibFactory", value => value!.GetValue<string>()),
+            CompilerSuppliedBody = Field<bool>(fields, "compilerSuppliedBody", value => value!.GetValue<bool>()),
             LexicalOwnerTypeParamCount = Field<int>(fields, "lexicalOwnerTypeParamCount", value => value!.GetValue<int>()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
             LocalMethodDefinitionSlot = Field<int>(fields, "localMethodDefinitionSlot", value => value!.GetValue<int>()),

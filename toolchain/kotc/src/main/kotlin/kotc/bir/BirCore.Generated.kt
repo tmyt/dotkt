@@ -2360,7 +2360,8 @@ data class BirFunctionDeclaration(
     val payloadLift: Boolean? = null,
     val versionOverload: Boolean? = null,
     val collectionReceiverView: Boolean? = null,
-    val stdlibFactory: String? = null
+    val stdlibFactory: String? = null,
+    val compilerSuppliedBody: Boolean? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
     override fun writeJson(output: StringBuilder, localOrdinals: BirLocalBindingOrdinals) {
@@ -2541,6 +2542,10 @@ data class BirFunctionDeclaration(
         stdlibFactory?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"stdlibFactory\":")
             TypeNodeJson.writeString(value, output)
+        }
+        compilerSuppliedBody?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"compilerSuppliedBody\":")
+            output.append(value)
         }
         output.append('}')
     }

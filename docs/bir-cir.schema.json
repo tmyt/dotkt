@@ -941,7 +941,8 @@
         "payloadLift": { "type": "boolean", "$comment": "A callable lifted from an executable Kotlin body, eligible to be carried with that body's inline/default payload." },
         "versionOverload": { "const": true, "$comment": "Kotlin VERSION_OVERLOAD_WRAPPER: binary entry, not another source declaration." },
         "collectionReceiverView": { "const": true, "description": "Standard library top-level extension with a Kotlin Collection<*> receiver whose operation view is supplied by the caller." },
-        "stdlibFactory": { "type": "string", "enum": ["arrayOf"], "description": "Standard factory selected by Kotlin symbol during stdlib compilation only." }
+        "stdlibFactory": { "type": "string", "enum": ["arrayOf"], "description": "Standard factory selected by Kotlin symbol during stdlib compilation only." },
+        "compilerSuppliedBody": { "const": true, "description": "Authored concrete override whose implementation is supplied by the Kotlin compiler, not a Kotlin body." }
       },
       "required": ["params", "ret", "body"], "additionalProperties": false
     },

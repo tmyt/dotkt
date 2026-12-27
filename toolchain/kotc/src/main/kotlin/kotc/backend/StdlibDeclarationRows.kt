@@ -32,7 +32,11 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
     val files = result.irModuleFragment.files
     val emitter = BirEmitter(null, result.irBuiltIns, files.toSet(), null, true)
     emitter.classifierIds = frontend.configuration.get(clrFirClassifierIdsKey)
-    fun row(fn: IrFunction?) = fn?.let { emitter.declarationIdForPhysicalAllocation(it) }?.let(definitions::get)
+    // A compiler-supplied override has a reference contract row but no
+    // executable counterpart to bind to this Kotlin declaration.
+    fun row(fn: IrFunction?) = fn
+        ?.takeUnless { it is IrSimpleFunction && emitter.hasCompilerSuppliedOverrideBody(it) }
+        ?.let { emitter.declarationIdForPhysicalAllocation(it) }?.let(definitions::get)
     fun bind(target: IrDeclaration, first: String?, setter: String? = null) {
         val registrar = result.components.annotationsFromPluginRegistrar
         if (first != null) registrar.addCustomMetadataExtension(target, "dotkt.method", first.encodeToByteArray())
