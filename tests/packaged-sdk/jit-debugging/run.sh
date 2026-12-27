@@ -51,9 +51,9 @@ options release-unoptimized Release true -p:Optimize=false
 task_no_symbols=(-p:DebugSymbols=false -p:DebugType=none)
 task_release_no_symbols=(-p:Optimize=false "${task_no_symbols[@]}")
 options debug-unoptimized-nosymbols Debug true -p:Optimize=false "${task_no_symbols[@]}"
-options release-optimized-nosymbols Release false -p:Optimize=true "${task_no_symbols[@]}"
 options debug-optimized-symbols Debug false -p:Optimize=true -p:DebugSymbols=true -p:DebugType=portable
 options custom-configuration Staging true
+pair release-optimized-nosymbols Release false -p:Optimize=true "${task_no_symbols[@]}"
 pair release-unoptimized-nosymbols Release true "${task_release_no_symbols[@]}"
 [[ "$task_release_front" == "$(frontend Release)" ]] || { echo 'Optimize changed the Kotlin frontend or lowering' >&2; exit 1; }
 task_before_publish=$(state Release)

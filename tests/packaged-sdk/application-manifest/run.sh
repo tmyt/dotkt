@@ -36,7 +36,6 @@ printf '%s\n' 'public static class Program { public static void Main() => System
 dotnet build "$FIXTURE/ManifestInspector.csproj" -o "$ws/inspector" -v:q --nologo > "$ws/inspector.log" 2>&1
 inspect() { dotnet "$ws/inspector/ManifestInspector.dll" "$@"; }
 inspect --writer
-cp "$REPO/tests/packaged-sdk/probe-emit-options.targets" "$kt/Directory.Build.targets"
 build() {
   local project="$1" stage="$2"; shift 2
   local no_csc=()
@@ -133,7 +132,7 @@ default_payload() {
 }
 pair defaults
 mkdir "$ws/default"
-cp "$cs/$out/App.dll" "$cs/$out/App.exe" "$kt/$obj/dotkt-native.res" "$ws/default/"
+cp "$cs/$out/App.dll" "$cs/$out/App.exe" "$ws/default/"
 inspect --default "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 3.4.5.6 7.8.9-preview "$kt/$out/App.dll" "$kt/$out/App.exe"
 before="$(state)"; front_before="$(frontend_state)"
@@ -153,11 +152,9 @@ front_before="$(frontend_state)"
 pair disabled -p:NoWin32Manifest=true
 inspect --absent "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 3.4.5.6 7.8.9-preview "$kt/$out/App.dll" "$kt/$out/App.exe"
-# Explicit false selects the same resources as the default. Compare the actual
-# generated RES; the following build also verifies re-enabling in both PEs.
-dotnet msbuild "$kt/App.ktproj" -t:ProbeEmitOptions -nologo -v:q \
-  -p:DotKtEmitOptionsManifest="$obj/probe.txt" "${defaults[@]}" -p:NoWin32Manifest=false > "$ws/enabled.log" 2>&1
-cmp "$ws/default/dotkt-native.res" "$kt/$obj/probe.res"
+# Restore the default payload on both PEs before changing the versions alone.
+default_payload enabled -p:NoWin32Manifest=false
+inspect --resources "$ws/default/App.exe" "$kt/$out/App.exe"
 pair versions -p:FileVersion=8.7.6.5 -p:InformationalVersion=9.8.7-test
 inspect --default "$kt/$out/App.dll" "$kt/$out/App.exe"
 inspect --version 8.7.6.5 9.8.7-test "$kt/$out/App.dll" "$kt/$out/App.exe"

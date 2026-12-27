@@ -63,7 +63,7 @@ defaults=(-p:IncludeSourceRevisionInInformationalVersion=false)
 resolve() {
   local stage="$1"; shift
   dotnet msbuild "$kt/App.ktproj" -t:ProbeEmitOptions -nologo -v:q \
-    -p:DotKtEmitOptionsManifest="$obj/probe.txt" "${defaults[@]}" "$@" > "$ws/$stage.log" 2>&1
+    -p:DotKtEmitOptionsManifest="$obj/probe.txt" -p:NoWin32Manifest=true "${defaults[@]}" "$@" > "$ws/$stage.log" 2>&1
 }
 options() {
   local stage="$1" identity="$2" file="$3" info="$4"; shift 4

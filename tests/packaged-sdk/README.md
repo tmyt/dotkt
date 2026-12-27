@@ -40,11 +40,13 @@ cache. Explicit `.res` inputs are checked against the selected SDK's Roslyn; COF
 input. The test inspects Windows PE files on the build host; it does not execute Windows UI or validate OS policy.
 
 The manifest and managed-version scenarios use the same inspector in the packaged gate. The
-manifest scenario compares explicit enablement with the SDK's default RES file and reuses the
-matching C# control when clearing resources or icons. It still checks the actual Kotlin outputs.
+manifest scenario reuses the matching default C# control when re-enabling the manifest or
+clearing resources or icons. It checks the actual Kotlin outputs at each transition.
 
 The managed-version scenario runs the SDK's emit-option and native-resource tasks directly for
 version prefix/suffix, revision composition, attribute spellings, opt-outs and duplicate rejection.
+It checks the encoded version attributes and compares VERSIONINFO bytes with the same SDK's
+Roslyn writer without compiling either application for each permutation.
 Real Kotlin and C# outputs check defaults, explicit changes, quoting, empty attributes, disabling and
 restoring generation, and library publication. Kotlin builds also check wildcard expansion,
 incremental invalidation and no-op behavior. Separately compiled Kotlin and C# consumers check
