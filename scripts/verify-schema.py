@@ -258,6 +258,7 @@ STR_OK = {
     "memberMethodTypeParams",                   # #225 BIR-only target-method generic declaration facts.
     "sourceName",                              # #225 BIR-only lexical localFun source name.
     "operationRole",                           # selected BIR callable operation role, not a Type.
+    "lexicalOrigin",                           # BIR local callable identity before initializer or inline replay.
     "typeFrame",                               # bir2cir-internal generic-frame vocabulary (currently "dense").
     "declaringLocalFunctionId",                # #225 optional lexical owner of a synthetic captured-var ref cell.
     "nestedIn",                                 # CIR enclosing-type name (owner-FQN island — §2.2.1). (The applied-attribute
