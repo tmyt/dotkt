@@ -8,7 +8,7 @@ verify_scoped_indexer_overrides() (
     dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" \
         --scoped-indexers "$out" "$DOTNET_REFPACK_DIR"
     { sed -n '1,$p' "$OUT/consumer-references.rsp"; printf '%s\n' "$selected"; } > "$out/refs.rsp"
-    dotnet "$OUT/tools/dll2klib.dll" --out "$klib" --jobs 0 @"$out/refs.rsp"
+    dotnet "$DLL2KLIB_DLL" --out "$klib" --jobs 0 @"$out/refs.rsp"
     "$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/scoped-indexer-overrides.kt" -no-stdlib \
         -classpath "$consumer_classpath$KLIB_CP_SEP$klib/SelectedIndexers.klib" -d "$out/bir"
     local input="$out/bir/scoped-indexer-overrides.bir.json"

@@ -20,7 +20,7 @@ done
 
 OUT="$ROOT/build/dll2klib-e2e"
 rm -rf "$OUT"
-mkdir -p "$OUT/tools" "$OUT/klib" "$OUT/klib-second" "$OUT/bir" "$OUT/cir" "$OUT/il" \
+mkdir -p "$OUT/klib" "$OUT/klib-second" "$OUT/bir" "$OUT/cir" "$OUT/il" \
 	"$OUT/forwarder-inputs" "$OUT/forwarder-klib"
 case "${OS:-}" in
 	Windows_NT) KLIB_CP_SEP=';' ;;
@@ -28,17 +28,17 @@ case "${OS:-}" in
 esac
 
 need_kotc
-# The frontend KLIB embeds definition identities from the private reference.
-# Refresh its backend inputs before selecting either stdlib image or the KLIB.
+# Prepare the tools before checking the stdlib fingerprints. Framework
+# projection and the direct and nested fixtures must use the same projector.
 build_tool bir2cir
 build_tool ilemit
+build_tool dll2klib
 need_fe_klib
 need_stdlib_rt
 need_dotnet_reference_sets
 
-dotnet build "$ROOT/toolchain/dll2klib/dll2klib.csproj" -c Release -o "$OUT/tools" -v:q --nologo
 dotnet run --project "$ROOT/tests/special/dll2klib-e2e/signature-identity/Probe.csproj" -c Release \
-	-- "$OUT/tools/dll2klib.dll" "$OUT/conversion-shapes"
+	-- "$DLL2KLIB_DLL" "$OUT/conversion-shapes"
 dotnet build "$ROOT/tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj" \
 	-c Release -o "$OUT/tools/metadata-inspector" -v:q --nologo
 dotnet build "$ROOT/tests/special/dll2klib-e2e/enumeration-namesakes/external/ExternalProtocols.csproj" \
@@ -46,7 +46,7 @@ dotnet build "$ROOT/tests/special/dll2klib-e2e/enumeration-namesakes/external/Ex
 printf '%s\n' "$OUT/enumeration-namesakes/EnumerationNamesakes.dll" "$OUT/enumeration-namesakes/ExternalProtocols.dll" \
 	"$DOTNET_REFPACK_DIR/System.Runtime.dll" \
 	> "$OUT/enumeration-namesakes/references.rsp"
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/enumeration-namesakes/klib" @"$OUT/enumeration-namesakes/references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/enumeration-namesakes/klib" @"$OUT/enumeration-namesakes/references.rsp"
 namesake_klib="$OUT/enumeration-namesakes/klib/EnumerationNamesakes.klib"
 external_klib="$OUT/enumeration-namesakes/klib/ExternalProtocols.klib"
 metadata_inspector="$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll"
@@ -96,7 +96,7 @@ fixture_references() {
 dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" "$TRANSITIVE_REF" "$PROPERTY_SLOTS" "$DOTNET_REFPACK_DIR"
 dotnet "$OUT/tools/malformed-generator/StaticExtensionMalformedGenerator.dll" "$MALFORMED_REF" missing-marker
 fixture_references "$TRANSITIVE_REF" > "$OUT/transitive-references.rsp"
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/transitive-klib" --jobs 0 @"$OUT/transitive-references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/transitive-klib" --jobs 0 @"$OUT/transitive-references.rsp"
 "$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/transitive-interface-consumer.kt" \
 	-no-stdlib \
 	-classpath "$FE_KLIB$KLIB_CP_SEP$OUT/transitive-klib/TransitiveSlotProbe.klib" \
@@ -116,7 +116,7 @@ done
 # Kotlin companion TypeRefs and must fail rather than silently project their physical CLR carriers as ordinary nominal
 # classes.
 direct_out="$OUT/direct-Probe.klib"
-if direct_error="$(dotnet "$OUT/tools/dll2klib.dll" "$PROBE_REF" "$direct_out" 2>&1)"; then
+if direct_error="$(dotnet "$DLL2KLIB_DLL" "$PROBE_REF" "$direct_out" 2>&1)"; then
 	die "standalone direct projection unexpectedly succeeded without the resolved reference set"
 fi
 grep -q "direct projection requires the complete resolved reference set" <<<"$direct_error" \
@@ -128,7 +128,7 @@ grep -q "direct projection requires the complete resolved reference set" <<<"$di
 # silently because the authoritative frontend stdlib KLIB is already on kotc's classpath.
 for stdlib in "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"; do
 	stdlib_out="$OUT/$(basename "${stdlib%.dll}").klib"
-	stdlib_warning="$(dotnet "$OUT/tools/dll2klib.dll" "$stdlib" "$stdlib_out" 2>&1)"
+	stdlib_warning="$(dotnet "$DLL2KLIB_DLL" "$stdlib" "$stdlib_out" 2>&1)"
 	grep -q "warning: ignored Kotlin standard library assembly" <<<"$stdlib_warning" \
 		|| die "$(basename "$stdlib") lacks DotKt.LibraryKind=stdlib or direct dll2klib did not warn"
 	[[ ! -e "$stdlib_out" ]] \
@@ -136,7 +136,7 @@ for stdlib in "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"; do
 done
 printf '%s\n%s\n' "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" > "$OUT/stdlib-references.rsp"
 stdlib_batch_stderr="$OUT/stdlib-batch.err"
-stdlib_batch="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/stdlib-klib" @"$OUT/stdlib-references.rsp" 2>"$stdlib_batch_stderr")"
+stdlib_batch="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/stdlib-klib" @"$OUT/stdlib-references.rsp" 2>"$stdlib_batch_stderr")"
 [[ ! -s "$stdlib_batch_stderr" ]] \
 	|| die "response-file dll2klib warned while silently ignoring marked stdlib inputs"
 grep -q '0 KLIB(s) up to date' <<<"$stdlib_batch" \
@@ -146,15 +146,15 @@ grep -q '0 KLIB(s) up to date' <<<"$stdlib_batch" \
 
 fixture_references "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
 # Leave workers available for namespaces of the same assembly, not just for independent DLLs.
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 8 @"$OUT/references.rsp"
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib-second" --jobs 1 @"$OUT/references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 8 @"$OUT/references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/klib-second" --jobs 1 @"$OUT/references.rsp"
 cmp -s "$PROBE_KLIB" "$OUT/klib-second/Probe.klib" \
 	|| die "same Probe MVID did not produce a deterministic KLIB"
 cmp -s "$CONTRACTS_KLIB" "$OUT/klib-second/Probe.Contracts.klib" \
 	|| die "same contracts MVID did not produce a deterministic KLIB"
 cmp -s "$OUT/klib/TransitiveSlotProbe.klib" "$OUT/klib-second/TransitiveSlotProbe.klib" \
 	|| die "same unrelated MVID did not produce a deterministic KLIB"
-cache_hit="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+cache_hit="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q '4 KLIB(s) up to date' <<<"$cache_hit" \
 	|| die "unchanged reference set did not hit the per-assembly KLIB cache"
 
@@ -169,14 +169,14 @@ cp "$ROOT/tests/special/dll2klib-e2e/forwarder/target/bin/Release/net10.0/Forwar
 	"$FORWARDER_TARGET"
 fixture_references "$FORWARDER_CONSUMER" "$FORWARDER_FACADE" "$FORWARDER_TARGET" \
 	> "$OUT/forwarder-references.rsp"
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/forwarder-klib" --jobs 0 @"$OUT/forwarder-references.rsp"
-forwarder_cache_hit="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/forwarder-klib" --jobs 0 \
+dotnet "$DLL2KLIB_DLL" --out "$OUT/forwarder-klib" --jobs 0 @"$OUT/forwarder-references.rsp"
+forwarder_cache_hit="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/forwarder-klib" --jobs 0 \
 	@"$OUT/forwarder-references.rsp")"
 grep -q '4 KLIB(s) up to date' <<<"$forwarder_cache_hit" \
 	|| die "unchanged type-forwarder universe did not hit the cache"
 sleep 1
 touch "$FORWARDER_FACADE"
-forwarder_rebuild="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/forwarder-klib" --jobs 0 \
+forwarder_rebuild="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/forwarder-klib" --jobs 0 \
 	@"$OUT/forwarder-references.rsp")"
 grep -q 'converting 2/4 reference(s)' <<<"$forwarder_rebuild" \
 	|| die "forwarder change did not rebuild exactly the facade and its consumer"
@@ -188,7 +188,7 @@ grep -q 'converting 2/4 reference(s)' <<<"$forwarder_rebuild" \
 cp "$CONTRACTS_KLIB" "$OUT/contracts-before-failed-batch.klib"
 cp "$OUT/klib/.dll2klib-projection-catalog.json" "$OUT/state-before-failed-batch.json"
 fixture_references "$CONTRACTS_REF" "$TRANSITIVE_REF" "$MALFORMED_REF" > "$OUT/references.rsp"
-if failed_batch="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp" 2>&1)"; then
+if failed_batch="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp" 2>&1)"; then
 	die "mixed successful/malformed batch unexpectedly succeeded"
 fi
 grep -Eqi 'receiver marker.*resolve' <<<"$failed_batch" \
@@ -202,11 +202,11 @@ cmp -s "$OUT/klib/.dll2klib-projection-catalog.json" "$OUT/state-before-failed-b
 [[ -z "$(find "$OUT/klib" -maxdepth 1 -type d -name '.dll2klib-stage-*' -print -quit)" ]] \
 	|| die "failed batch left its staging directory"
 fixture_references "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
-failed_batch_restore="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+failed_batch_restore="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q '4 KLIB(s) up to date' <<<"$failed_batch_restore" \
 	|| die "restoring the last successful universe after a failed batch did not hit its intact cache"
 printf '%s\n' interrupted-publication > "$OUT/klib/.dll2klib-incomplete"
-marker_recovery="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+marker_recovery="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q 'converting 4/4 reference(s)' <<<"$marker_recovery" \
 	|| die "incomplete publication marker did not force repair of every projected KLIB"
 [[ ! -e "$OUT/klib/.dll2klib-incomplete" ]] \
@@ -214,11 +214,11 @@ grep -q 'converting 4/4 reference(s)' <<<"$marker_recovery" \
 
 # Removing an unrelated input changes the persisted projection state but must not invalidate the surviving KLIBs.
 fixture_references "$PROBE_REF" "$CONTRACTS_REF" > "$OUT/references.rsp"
-unrelated_remove="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+unrelated_remove="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q '3 KLIB(s) up to date' <<<"$unrelated_remove" \
 	|| die "removing an unrelated reference rebuilt surviving KLIBs"
 fixture_references "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
-unrelated_restore="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+unrelated_restore="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q 'converting 1/4 reference(s)' <<<"$unrelated_restore" \
 	|| die "restoring an unrelated reference rebuilt more than that reference"
 
@@ -226,30 +226,30 @@ grep -q 'converting 1/4 reference(s)' <<<"$unrelated_restore" \
 # Only Contracts owns the surviving affected classifier; restoring Probe must rebuild those two naming roots, not the
 # independent transitive-slot fixture.
 fixture_references "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
-arity_remove="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+arity_remove="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q 'converting 1/3 reference(s)' <<<"$arity_remove" \
 	|| die "arity-universe contraction did not rebuild exactly the affected surviving KLIB"
 fixture_references "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
-arity_restore="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+arity_restore="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q 'converting 2/4 reference(s)' <<<"$arity_restore" \
 	|| die "arity-universe expansion did not rebuild exactly the affected KLIBs"
 
 sleep 1
 touch "$CONTRACTS_REF"
-dependency_rebuild="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+dependency_rebuild="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q 'converting 2/4 reference(s)' <<<"$dependency_rebuild" \
 	|| die "external delegate change did not rebuild exactly the dependency and its consuming Probe KLIB"
 # Removing a required input must fail before publishing the new projection state. Restoring the complete universe then
 # reuses the last successful cache rather than treating the rejected graph as authoritative.
 fixture_references "$PROBE_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
-if catalog_remove="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp" 2>&1)"; then
+if catalog_remove="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp" 2>&1)"; then
 	die "dll2klib accepted Probe without its referenced Probe.Contracts assembly"
 fi
 # Either of these real supertype edges can be discovered first.
 grep -Eq "public-type catalog cannot resolve 'Probe\.Contracts\.(IExternalDefaultSlot|IIndependentFace)' from assembly 'Probe\.Contracts'" <<<"$catalog_remove" \
 	|| die "incomplete reference-catalog rejection did not identify the unresolved public supertype"
 fixture_references "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/references.rsp"
-catalog_restore="$(dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
+catalog_restore="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q '4 KLIB(s) up to date' <<<"$catalog_restore" \
 	|| die "rejected incomplete reference catalog corrupted the complete KLIB cache"
 for entry in default/manifest default/linkdata/module default/linkdata/root_package/0_.knm default/linkdata/package_Probe/0_Probe.knm; do
@@ -342,21 +342,21 @@ PY
 printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" "$PROPERTY_SLOTS" \
 	"$STRUCTURAL_REF" \
 	> "$OUT/consumer-references.rsp"
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 0 @"$OUT/consumer-references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/consumer-klib" --jobs 0 @"$OUT/consumer-references.rsp"
 consumer_classpath="$FE_KLIB"
 for consumer_klib in "$OUT/consumer-klib"/*.klib; do
 	consumer_classpath+="$KLIB_CP_SEP$consumer_klib"
 done
 source "$ROOT/tests/special/dll2klib-e2e/scoped-constructors/run.sh"
-verify_scoped_constructors "$OUT/scoped-constructors" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+verify_scoped_constructors "$OUT/scoped-constructors" "$consumer_classpath" "$DLL2KLIB_DLL"
 source "$ROOT/tests/special/dll2klib-e2e/scoped-owner-identity/run.sh"
-verify_scoped_owner_identity "$OUT/scoped-owner-identity" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+verify_scoped_owner_identity "$OUT/scoped-owner-identity" "$consumer_classpath" "$DLL2KLIB_DLL"
 source "$ROOT/tests/special/dll2klib-e2e/scoped-framework-roles/run.sh"
-verify_scoped_framework_roles "$OUT/scoped-framework-roles" "$consumer_classpath" "$OUT/tools/dll2klib.dll"
+verify_scoped_framework_roles "$OUT/scoped-framework-roles" "$consumer_classpath" "$DLL2KLIB_DLL"
 source "$ROOT/tests/special/dll2klib-e2e/scoped-indexer-overrides.sh"
 verify_scoped_indexer_overrides
 source "$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier/run.sh"
-verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$OUT/tools/dll2klib.dll" "$metadata_inspector"
+verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$DLL2KLIB_DLL" "$metadata_inspector"
 
 "$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
 	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \
@@ -556,7 +556,7 @@ dotnet "$ILEMIT_DLL" "$OUT/explicit-slot-il" ExplicitSlotProbe \
 for view in explicit-slot-il explicit-slot-ref; do
 	assembly="$OUT/$view/ExplicitSlotProbe.dll"
 	{ cat "$OUT/consumer-references.rsp"; printf '%s\n' "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$assembly"; } > "$OUT/$view.rsp"
-	dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/$view.rsp"
+	dotnet "$DLL2KLIB_DLL" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/$view.rsp"
 	dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" --modified-annotation-constructor \
 		"$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib"
 	dotnet "$metadata_inspector" --klib-event-properties "$assembly" "$OUT/consumer-klib/ExplicitSlotProbe.klib" \
@@ -670,7 +670,7 @@ dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" --clos
 mapfile -t closed_slot_refs < "$OUT/consumer-references.rsp"
 printf '%s\n' "${closed_slot_refs[@]}" "$STDLIB_RT_DLL" "$OUT/il/Consumer.dll" "$closed_slots" \
 	> "$OUT/closed-slot-references.rsp"
-dotnet "$OUT/tools/dll2klib.dll" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/closed-slot-references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$OUT/consumer-klib" --jobs 8 @"$OUT/closed-slot-references.rsp"
 dotnet "$OUT/tools/metadata-inspector/CompanionMetadataInspector.dll" \
 	--closed-kotlin-slots "$OUT/consumer-klib/ClosedKotlinSlots.klib"
 
