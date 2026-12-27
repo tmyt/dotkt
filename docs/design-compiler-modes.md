@@ -5,10 +5,11 @@ defined in [architecture.md](architecture.md).
 
 ## Reference projection
 
-`dll2klib` has one semantic mode: it reads an MSBuild-resolved CLR reference
-assembly and emits one metadata-only KLIB. The KLIB contains declarations and
-Kotlin-facing metadata, never implementation bodies. Every projected reference
-is loaded by `kotc` through the ordinary KLIB classpath.
+`dll2klib` projects each selected CLR reference assembly to a metadata-only
+KLIB for the ordinary `kotc` classpath. It does not copy CLR method bodies.
+For DotKt libraries it uses the embedded Kotlin declarations and exact links
+described below. Neither stdlib DLL is projected: the stdlib has its own
+source-built frontend KLIB.
 
 ## Frontend
 
@@ -19,7 +20,7 @@ frontend build paths:
 | --- | --- | --- |
 | application or library | source, stdlib frontend KLIB, reference KLIBs | BIR |
 | stdlib implementation | common and CLR stdlib source | BIR |
-| `DOTKT_BUILD_KLIB=1` | common and CLR stdlib source | stdlib frontend KLIB |
+| `DOTKT_BUILD_KLIB=1` | common and CLR stdlib source, frontend-only declarations, selected private definition rows | stdlib frontend KLIB |
 
 The last path is an artifact-production path, not a CLR representation mode.
 `kotc` does not choose CLR owners, member names, call shapes, primitive
@@ -32,11 +33,10 @@ representations, or standard-library bindings.
 | Property | metadata (`--build-stdlib=metadata`) | runtime (`--build-stdlib=runtime`) | application/library (default) |
 | --- | --- | --- | --- |
 | Artifact | `DotKt.Private.Stdlib.dll` | `DotKt.Stdlib.dll` | user assembly |
-| Bodies | replaced with metadata-only throw stubs | retained | retained |
-| Kotlin-to-CLR substitution | disabled for the reference surface | enabled | enabled |
-| Round-trip metadata | emitted | stripped | emitted |
-| Inline BIR carriers | emitted where required | not required by consumers | emitted where required |
-| Alias-only declarations | retained | omitted after substitution | omitted after substitution |
+| CLR method bodies | throwing stubs for concrete methods | implementation | implementation; optional reference image has stubs |
+| Kotlin-to-CLR substitution | preserves the nominal stdlib binding surface | enabled for the implementation | enabled for references to stdlib declarations |
+| Kotlin declarations for the frontend | separate stdlib frontend KLIB | same separate KLIB | linked FIR metadata in the DLL |
+| Other metadata | binding annotations, ABI facts and executable Kotlin payloads needed by consumers | selected representation and runtime metadata; no general source round-trip surface | required ABI facts and executable Kotlin payloads |
 
 All three modes consume the same BIR shape. Mode-specific physical decisions
 are made only in `bir2cir`; `ilemit` receives already-resolved CIR.
@@ -44,9 +44,19 @@ are made only in `bir2cir`; `ilemit` receives already-resolved CIR.
 ### Binding metadata
 
 `@ClrTypeAlias`, `@ClrIntrinsic`, and related annotations are declaration facts
-in the stdlib reference assembly. `bir2cir` consumes them while resolving
-Kotlin identities to CLR types and members. They are not runtime dispatch
-mechanisms and must not reach `ilemit` as unresolved binding instructions.
+in `DotKt.Private.Stdlib.dll`. `bir2cir` consumes them while resolving Kotlin
+identities to CLR types and members, then follows the matching `.links` map
+to the shipped definitions where there is a runtime row. These annotations are
+not runtime dispatch mechanisms and must not reach `ilemit` as unresolved
+binding instructions.
+
+Runtime filtering is selective: `DotKt.Stdlib.dll` omits the compile-time
+binding surface and ordinary Kotlin parameter/result source records, but
+retains the selected associations to Kotlin classifiers, enum metadata,
+runtime reflection carriers and retained annotations. The frontend KLIB and
+the two DLLs with their link map are distinct parts of one compatible
+[stdlib family](user/targeting.md#framework-apis-and-the-kotlin-standard-library).
+See [the artifact split](architecture.md#standard-library-artifacts).
 
 #### Development wrapper references
 
@@ -58,8 +68,9 @@ Even `fun answer(): Int = 42` needs binding metadata to map `kotlin.Int` to
 This compile-time requirement does not imply a runtime stdlib assembly reference
 in the resulting primitive-only DLL.
 
-After `make toolchain stdlib`, the same authoritative bindings can be supplied
-explicitly from the repository root, using both twins from one coherent build:
+For the default .NET 10 stdlib family, after `make toolchain stdlib` the same
+authoritative bindings can be supplied explicitly from the repository root.
+Use both twins and leave the `.links` file beside the private DLL:
 
 ```sh
 bash scripts/dotkt.sh --no-stdlib \
@@ -76,14 +87,18 @@ because a non-suspending module enters the pipeline.
 
 ### Round-trip metadata
 
-User libraries retain the metadata needed to recover their Kotlin declaration
-surface when their CLR reference assembly is projected to a KLIB. This includes
-Kotlin function modifiers, file-facade ownership, inline payloads, nullability,
-and other declaration facts that cannot be derived from a lowered CLR signature
-alone.
+An ordinary Kotlin DLL embeds the FIR KLIB header and fragments in a private
+`DotKt.KotlinMetadata` resource, with direct links to selected definition rows.
+ECMA-335 metadata supplies the physical signatures, constraints and native
+relationships. ABI records such as `KotlinDotKtAbi` carry only facts not
+expressed by those sources; `KotlinBody` carries required executable Kotlin
+payloads, such as inline bodies and defaults. See
+[the metadata contract](design-kotlin-metadata-attributes.md).
 
-Reference assembly body stripping changes statements only. It must preserve
-declaration signatures, generic constraints, nullability, and Kotlin metadata.
+An ordinary reference assembly uses the same resolved declaration graph as its
+implementation. It omits executable CLR bodies while preserving signatures,
+constraints, nullability, Kotlin metadata and the exact links within that image.
+It is not the stdlib's separate binding surface.
 
 ### By-reference parameters
 

@@ -1,7 +1,7 @@
 # Stdlib bindings from Kotlin built-in symbols
 
-The [stdlib build](design-stdlib-compilation.md) binds nine upstream Kotlin
-declarations without changing the common sources ([#1199](https://github.com/tmyt/dotkt/issues/1199)).
+The [stdlib build](design-stdlib-compilation.md) binds selected Kotlin built-ins
+without changing the upstream common sources.
 
 ## Decision
 
@@ -17,7 +17,7 @@ Use Kotlin's existing mechanism for each kind of declaration:
    add a built-in. Do not turn this into a general mechanism to override
    arbitrary declarations.
 
-All nine declarations here fall under (2). Neither adding `expect` to upstream
+The declarations below fall under (2). Neither adding `expect` to upstream
 nor aliasing away a source type in FIR would preserve the original Kotlin API.
 For instance, `Sequence<T>` must remain distinct from `Iterable<T>` even when
 both use the same physical interface.
@@ -54,6 +54,7 @@ frontend KLIB. Do not instantiate a JVM backend in kotc.
 |---|---|---|---|
 | Sequence | `StandardClassIds.Sequence` via the IR symbol finder | Sequence | Alias to core `System.Collections.Generic.IEnumerable`; use the selected owner's parameter 0. |
 | Unsigned scalar | `IrBuiltIns.ubyteClass`, `ushortClass`, `uintClass`, `ulongClass` | UByte, UShort, UInt or ULong | Alias to core `System.Byte`, `System.UInt16`, `System.UInt32` or `System.UInt64` respectively. |
+| Unsigned array class | `IrBuiltIns.unsignedTypesToUnsignedArrays` for the selected element symbol | Unsigned array of that element | Keep the Kotlin value class and record its native array storage view with the selected constructor and backing getter. |
 | Unsigned array factory | One source function symbol per unsigned array, as below | Array vararg factory | The existing vararg allocation recipe; no per-width function handling. |
 
 [ArrayFqNames.UNSIGNED_TYPE_TO_ARRAY](https://github.com/JetBrains/kotlin/blob/v2.5.0/compiler/frontend.common/src/org/jetbrains/kotlin/resolve/ArrayFqNames.kt#L29)
@@ -83,9 +84,10 @@ Never match a second time by spelling. Hold no symbols across compilations.
    are not substitutes for its identity. No tags on uses or synthetic copies.
 2. At stdlib input in `Pipeline.LoadBirFiles`, consume these roles **once**
    before any alias, representation or factory reader. For both metadata and
-   runtime modes, normalize to the existing declaration-owned `ClrTypeAlias`
-   and `ClrArrayFactory` facts on the original nodes. Reject competing inline
-   and built-in ownership even if equal. Drop the transient roles here. Do not
+   runtime modes, [normalize the roles](../toolchain/bir2cir/Metadata/ReferenceMetadataIndex/ReferenceMetadataIndex.StdlibBindings.cs)
+   to `ClrTypeAlias` for Sequence and unsigned scalars, `ClrArrayFactory` for the
+   factories, or an [unsigned array view](../toolchain/bir2cir/Metadata/ReferenceMetadataIndex/ReferenceMetadataIndex.UnsignedArrayViews.cs)
+   for an array class. Drop the transient roles here. Do not
    add role branches to every consumer or manufacture an unbound attribute.
 3. Bootstrap order matters: `CaptureCompilerRuntimeDeclarations` records local
    types and constructors **before** indexing aliases. The compiler-runtime
