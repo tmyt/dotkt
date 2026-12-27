@@ -40,7 +40,7 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     @kotlin.clr.ClrIntrinsic("Contains")
     private fun nativeContains(element: E): Boolean = TODO("clr binding should be implemented")
     actual override fun contains(element: E): Boolean =
-        arrayListFunctionIndex(this, element, last = false)?.let { it >= 0 } ?: nativeContains(element)
+        arrayListKotlinIndex(this, element, last = false)?.let { it >= 0 } ?: nativeContains(element)
     actual override fun containsAll(elements: Collection<E>): Boolean = clrCollContainsAll(this, elements)
     @kotlin.clr.ClrIntrinsic("get_Item")
     private fun nativeGet(index: Int): E = TODO("clr binding should be implemented")
@@ -52,11 +52,11 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     @kotlin.clr.ClrIntrinsic("IndexOf")
     private fun nativeIndexOf(element: E): Int = TODO("clr binding should be implemented")
     actual override fun indexOf(element: E): Int =
-        arrayListFunctionIndex(this, element, last = false) ?: nativeIndexOf(element)
+        arrayListKotlinIndex(this, element, last = false) ?: nativeIndexOf(element)
     @kotlin.clr.ClrIntrinsic("LastIndexOf")
     private fun nativeLastIndexOf(element: E): Int = TODO("clr binding should be implemented")
     actual override fun lastIndexOf(element: E): Int =
-        arrayListFunctionIndex(this, element, last = true) ?: nativeLastIndexOf(element)
+        arrayListKotlinIndex(this, element, last = true) ?: nativeLastIndexOf(element)
 
     // From MutableCollection
 
@@ -75,7 +75,7 @@ public actual class ArrayList<E> : MutableList<E>, RandomAccess {
     @kotlin.clr.ClrIntrinsic("Remove")
     private fun nativeRemove(element: E): Boolean = TODO("clr binding should be implemented")
     actual override fun remove(element: E): Boolean =
-        arrayListRemoveFunction(this, element) ?: nativeRemove(element)
+        arrayListRemoveByEquality(this, element) ?: nativeRemove(element)
     // ArrayList IS `System.Collections.Generic.List<E>` (@ClrTypeAlias), so no TypeDef is emitted for it and it can
     // never carry the compiler-authored Kotlin slot interfaces — every receiver of this class takes the BCL default.
     // Forward to that single implementation instead of restating the same algorithm here.

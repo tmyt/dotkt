@@ -330,9 +330,7 @@ static partial class TypedPhysicalValueCoercion
             var arrayResult = MayHoldArray(scope.Return, index);
             var callbackResult = Underlying(scope.Return) as TypeNode.Fn;
             if ((arrayResult || callbackResult is { Suspend: false } && MayHoldArray(callbackResult.Ret, index)) &&
-                (method.SourceClrBoundary || method.Overrides.OrEmpty().Select(o => o.Owner.OrDefault())
-                    .Concat(method.ClrInterfaceImpls.OrEmpty().Concat(method.ClrBaseImpls.OrEmpty()).Select(o => o.Owner.OrDefault()))
-                    .Any(o => IsForeignOwner(o, index))))
+                (method.SourceClrBoundary || method.LocalMethodDefinition?.NativeResultEntry == true))
             {
                 scope.NativeArrayReturn = arrayResult;
                 scope.NativeCallbackReturn = callbackResult;

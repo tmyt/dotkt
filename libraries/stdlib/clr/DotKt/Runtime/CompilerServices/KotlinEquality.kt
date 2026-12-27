@@ -29,6 +29,7 @@ private val mapEqualityStorage = mapEqualityStorageTypes()
 
 @kotlin.clr.ClrTypeAlias("System.Object")
 private interface NativeEqualityObject {
+    @kotlin.clr.ClrVirtualArrayPublication
     @kotlin.clr.ClrIntrinsic("Equals")
     fun nativeEquals(other: Any?): Boolean
 
@@ -85,6 +86,11 @@ private val objectHashSlot = (Any::class as System.Type).GetMethod("GetHashCode"
 private val equalsDelegateType = (System.Func2<Any?, Boolean> { false } as System.Object).GetType()
 private val hashDelegateType = (System.Func1<Int> { 0 } as System.Object).GetType()
 
+// Object's own equality body compares reference identity without reading or
+// retaining its operand. Overrides do not inherit that implementation fact.
+internal fun isReferenceEqualityImplementation(method: StarProjectionMethod): Boolean =
+    (method as System.Reflection.MethodInfo).Equals(objectEqualsSlot)
+
 private fun System.Reflection.MethodInfo.isOverriddenOn(value: Any, delegateType: System.Type): Boolean {
     // Both Object MethodDefs are explicitly retained by the exact lookups.
     // The selected override can be callable but lack reflection metadata under AOT.
@@ -104,17 +110,23 @@ internal fun kotlinInstanceEquals(left: Any?, right: Any?): Boolean {
     val receiver = left!!
     // Virtual dispatch precedes even the self/null shortcuts: authored equals
     // implementations may observe those calls or deliberately return false.
-    if (receiver is String) return receiver.nativeObjectEquals(right)
+    if (receiver is String) return right is String && receiver.nativeObjectEquals(right)
     if (receiver is Double) return right is Double && kotlin.clrDoubleEquals(receiver, right)
     if (receiver is Float) return right is Float && kotlin.clrFloatEquals(receiver, right)
     val type = receiver.starProjectionRuntimeType()
-    if (type.isValueType) return receiver.nativeObjectEquals(right)
+    if (type.isValueType) {
+        // CLR primitives and enums only compare with the same boxed type.
+        // An arbitrary native struct override can still observe any operand.
+        if ((type.isPrimitive || type.isEnum) &&
+            (right === null || right.starProjectionRuntimeType() !== type)) return false
+        return receiver.nativeObjectEquals(right)
+    }
     // Kotlin may hold a published reference as either a nominal view or a
     // physical delegate. Compare its selected callable, not its execution carrier.
     callableEqualityKey(receiver)?.let { return it.nativeObjectEquals(callableEqualityKey(right)) }
     // A delegate with no published key must not compare equal by native target
     // and method to a delegate whose Kotlin equality and hash use its key.
-    if (receiver is FunctionDelegate && right is FunctionDelegate && callableEqualityKey(right) !== null) return false
+    if (receiver is FunctionDelegate && (right !is FunctionDelegate || callableEqualityKey(right) !== null)) return false
     val plan = equalityTypePlan(receiver, type)
     return if (plan.nativeEquals) receiver.nativeObjectEquals(right)
         else structuralEquals(receiver, right, plan.family, plan.storage)
@@ -182,11 +194,8 @@ private fun openEqualityEnumerator(value: Any, enumerate: StarProjectionMethod):
 
 private val equalityNoArguments = emptyArray<Any?>()
 
-private fun invokeEquality(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? = try {
-    method.invoke(receiver, arguments)
-} catch (failure: StarProjectionInvocationException) {
-    throw (failure.innerException ?: failure)
-}
+private fun invokeEquality(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? =
+    invokeObservedInterface(method, receiver, arguments)
 
 // The selected closed face supplies these methods. Retain only the declaring
 // interfaces' public methods, not every implementation's reflection metadata.
