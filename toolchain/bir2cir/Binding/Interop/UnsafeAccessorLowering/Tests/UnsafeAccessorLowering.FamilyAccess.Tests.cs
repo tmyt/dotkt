@@ -73,8 +73,9 @@ static partial class UnsafeAccessorLowering
             "legal family edges lost their actual continuing occurrences");
         for (var index = 0; index < direct.Length; index++)
             RequireSourceAccess(direct[index].StructurallyEquals(snapshots[index]), "legal family edge changed owner/frame/dispatch");
-        RequireSourceAccess(SourceTestExpression(use, 5) is BirCallStatic && SourceTestExpression(use, 6) is BirCallStatic,
-            "arbitrary base receiver/private crossing acquired family permission");
+        bool CallsRelay(int index) => SourceTestExpression(use, index) is BirCallInstance { LocalMethodDefinition: { } selected }
+            && baseType.Methods.Value.Any(method => method.Generated.OrDefault() && ReferenceEquals(method.LocalMethodDefinition, selected));
+        RequireSourceAccess(CallsRelay(5) && CallsRelay(6), "arbitrary base receiver/private crossing bypassed its access relay");
         var types = SupertypeGraph.CollectSource(new[] { root });
         RequireSourceAccess(SupertypeGraph.ReachesDeclaration(Owner("Implementation", "type"), Owner("Face", "type"), types, null)
             && !SupertypeGraph.ReachesClassDeclaration(Owner("Implementation", "type"), Owner("Face", "type"), types, null),

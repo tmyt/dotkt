@@ -131,6 +131,8 @@ static partial class UnsafeAccessorLowering
         else if (target?.Params.HasValue == true) signature = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         if (context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             edge.Static, scope, signature.Append(declaredReturn))) return node;
+        if (NeedsSourceMethodRelay(target, targetHost, context))
+            return RewriteSourceMethodRelay(node, edge, owner, targetHost, target, result, context);
         var key = $"{caller.Name}|method|{SourceOpenOwnerKey(owner)}|{targetName}|{edge.Static}|{arity}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(declaredReturn) + "|declaration:" + id;
         var definition = EnsureSourceAccessor(caller, context, key, targetName, edge.Static ? AccessorKind.StaticMethod : AccessorKind.Method, owner,
@@ -202,6 +204,17 @@ static partial class UnsafeAccessorLowering
             ?? (access.FuncType.OrDefault() is TypeNode.Fn fn ? fn.Ret : new TypeNode.Fqn("kotlin.Unit"));
         if (context.Allows(caller, access.Recv.OrDefault(), owner, target?.Vis.OrDefault() ?? visibility,
             false, scope, signature.Append(result))) return access;
+        if (NeedsSourceMethodRelay(target, host, context))
+        {
+            var relay = EnsureSourceMethodRelay(host, target, access.Virtual.OrDefault(), context);
+            return access with {
+                OwnerType = CopySourceType(owner), CalleeOwner = CopySourceType(owner),
+                Method = relay.Name, DeclarationId = relay.DeclarationId, Virtual = false,
+                Sig = CopySourceTypes(relay.Params.Value.Select(FunctionSignatureIdentity.SignatureType)),
+                LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(relay),
+                SelectedGenericCallable = relay.LocalBodyEntry?.Id,
+            };
+        }
         var key = $"{caller.Name}|bound|{SourceOpenOwnerKey(owner)}|{name}|{arity}|{id}|"
             + string.Join(";", signature.Select(SourceTypeKey)) + "|" + SourceTypeKey(result);
         var definition = EnsureSourceAccessor(caller, context, key, name, AccessorKind.Method, owner,
