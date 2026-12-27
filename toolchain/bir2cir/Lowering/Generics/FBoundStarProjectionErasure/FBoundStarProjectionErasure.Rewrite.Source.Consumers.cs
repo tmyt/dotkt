@@ -29,9 +29,20 @@ static partial class FBoundStarProjectionErasure
         var call = new SourceMemberUse(node);
         if (call.Owner is not TypeNode.Fqn selected
             || SourceCarrierExpressionType(call.Receiver as BirGraphValue) is not TypeNode.Tv receiver) return;
-        var declarations = receiver.Scope == "type" ? typeParameters : receiver.Scope == "method" ? methodParameters : null;
-        if (declarations == null || receiver.I < 0 || receiver.I >= declarations.Count) return;
         var matches = new Dictionary<string, TypeNode.Fqn>(StringComparer.Ordinal);
+        VisitConstraintBounds(receiver, typeParameters, methodParameters, bound => {
+            var arguments = state.ProjectArguments(bound, selected);
+            if (arguments == null || !arguments.Any(ContainsExistentialProjection)) return;
+            var view = selected with { Args = arguments.ToArray() };
+            matches.TryAdd(SupertypeGraph.TypeKey(view), view);
+        });
+        if (matches.Count > 1) throw new InvalidOperationException($"projected generic constraint gives ambiguous owner views for `{selected.Name}`");
+        if (matches.Count == 1) call.Owner = matches.Values.Single();
+    }
+
+    static void VisitConstraintBounds(TypeNode.Tv receiver, IReadOnlyList<BirTypeParameter> typeParameters,
+        IReadOnlyList<BirTypeParameter> methodParameters, Action<TypeNode.Fqn> visitBound)
+    {
         var seen = new HashSet<(string, int)>();
         void Visit(TypeNode type)
         {
@@ -42,15 +53,9 @@ static partial class FBoundStarProjectionErasure
                 foreach (var constraint in parameters[variable.I].Constraints.OrEmpty().Concat(parameters[variable.I].ErasedInnerConstraints.OrEmpty())) Visit(constraint);
                 return;
             }
-            if (type is not TypeNode.Fqn bound) return;
-            var arguments = state.ProjectArguments(bound, selected);
-            if (arguments == null || !arguments.Any(ContainsExistentialProjection)) return;
-            var view = selected with { Args = arguments.ToArray() };
-            matches.TryAdd(SupertypeGraph.TypeKey(view), view);
+            if (type is TypeNode.Fqn bound) visitBound(bound);
         }
         Visit(receiver);
-        if (matches.Count > 1) throw new InvalidOperationException($"projected generic constraint gives ambiguous owner views for `{selected.Name}`");
-        if (matches.Count == 1) call.Owner = matches.Values.Single();
     }
 
     static BirGraphValue BindDeclarationCarrierResultSource(BirGraphValue node, SourceRewriteState state)
