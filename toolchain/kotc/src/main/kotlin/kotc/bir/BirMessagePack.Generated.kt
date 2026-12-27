@@ -1000,7 +1000,7 @@ internal object BirMessagePack {
 
     private fun writeBirCallInstance(value: BirCallInstance, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(5 + (if (value.companionCall == null) 0 else 1) + (if (value.virtual == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.dynRet == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.superCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1))
+        packer.packMapHeader(5 + (if (value.companionCall == null) 0 else 1) + (if (value.virtual == null) 0 else 1) + (if (value.prop == null) 0 else 1) + (if (value.sig == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1) + (if (value.shapeTypes == null) 0 else 1) + (if (value.argTypes == null) 0 else 1) + (if (value.dynRet == null) 0 else 1) + (if (value.ret == null) 0 else 1) + (if (value.suspendCall == null) 0 else 1) + (if (value.superCall == null) 0 else 1) + (if (value.companionReceiver == null) 0 else 1) + (if (value.sty == null) 0 else 1) + (if (value.memberVisibility == null) 0 else 1) + (if (value.memberOwnerTypeParams == null) 0 else 1) + (if (value.memberMethodTypeParams == null) 0 else 1) + (if (value.memberSignature == null) 0 else 1) + (if (value.memberReturnType == null) 0 else 1) + (if (value.superQualifier == null) 0 else 1))
         packer.packString("k")
         packer.packString("callInstance")
         packer.packString("target")
@@ -1113,6 +1113,10 @@ internal object BirMessagePack {
         }
         value.memberReturnType?.let { child ->
             packer.packString("memberReturnType")
+            writeType(child, packer, bindings, depth + 1)
+        }
+        value.superQualifier?.let { child ->
+            packer.packString("superQualifier")
             writeType(child, packer, bindings, depth + 1)
         }
     }
@@ -3814,11 +3818,15 @@ internal object BirMessagePack {
 
     private fun writeBirCallableReferenceTarget(value: BirCallableReferenceTarget, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.operationRole == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
+        packer.packMapHeader(1 + (if (value.declarationId == null) 0 else 1) + (if (value.lexicalOrigin == null) 0 else 1) + (if (value.nativeKey == null) 0 else 1) + (if (value.operationRole == null) 0 else 1) + (if (value.externalMember == null) 0 else 1) + (if (value.awaitProtocol == null) 0 else 1) + (if (value.owner == null) 0 else 1) + (if (value.typeArgs == null) 0 else 1))
         packer.packString("kind")
         MessagePackText.write(packer, value.kind)
         value.declarationId?.let { child ->
             packer.packString("declarationId")
+            MessagePackText.write(packer, child)
+        }
+        value.lexicalOrigin?.let { child ->
+            packer.packString("lexicalOrigin")
             MessagePackText.write(packer, child)
         }
         value.nativeKey?.let { child ->

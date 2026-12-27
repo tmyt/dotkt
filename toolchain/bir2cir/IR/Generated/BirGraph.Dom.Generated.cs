@@ -1334,6 +1334,7 @@ internal static class BirGraphDom
                 case "memberMethodTypeParams": break;
                 case "memberSignature": break;
                 case "memberReturnType": break;
+                case "superQualifier": break;
                 case "projectedMethodWitnesses": break;
                 case "_erasedValueVariable": break;
                 case "retSuspendFnTypePre": break;
@@ -1388,6 +1389,7 @@ internal static class BirGraphDom
             MemberMethodTypeParams = Field<BirTypeParameter[]>(fields, "memberMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
             MemberSignature = Field<TypeNode[]>(fields, "memberSignature", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             MemberReturnType = Field<TypeNode>(fields, "memberReturnType", value => TypeNode.Read(value) ?? throw new FormatException()),
+            SuperQualifier = Field<TypeNode>(fields, "superQualifier", value => TypeNode.Read(value) ?? throw new FormatException()),
             ProjectedMethodWitnesses = Field<BirMethodWitness[]>(fields, "projectedMethodWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirMethodWitness(item0!, bindings)).ToArray()),
             _erasedValueVariable = Field<TypeNode>(fields, "_erasedValueVariable", value => TypeNode.Read(value) ?? throw new FormatException()),
             RetSuspendFnTypePre = Field<TypeNode>(fields, "retSuspendFnTypePre", value => TypeNode.Parse(value!.GetValue<string>())),
@@ -4562,6 +4564,7 @@ internal static class BirGraphDom
             {
                 case "kind": break;
                 case "declarationId": break;
+                case "lexicalOrigin": break;
                 case "nativeKey": break;
                 case "operationRole": break;
                 case "externalMember": break;
@@ -4575,6 +4578,7 @@ internal static class BirGraphDom
         {
             Kind = Field<string>(fields, "kind", value => value!.GetValue<string>()),
             DeclarationId = Field<string>(fields, "declarationId", value => value!.GetValue<string>()),
+            LexicalOrigin = Field<string>(fields, "lexicalOrigin", value => value!.GetValue<string>()),
             NativeKey = Field<string>(fields, "nativeKey", value => value!.GetValue<string>()),
             OperationRole = Field<string>(fields, "operationRole", value => value!.GetValue<string>()),
             ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!, bindings)),

@@ -194,6 +194,19 @@ class GenericStarCaller<X> {
     fun call(box: GenericStarPreserver<*>, value: X): X = box.preserve(value)
 }
 
+private class ReplayedLocalCallable {
+    val next: () -> Int
+    constructor(seed: Int)
+    constructor(label: String)
+    init {
+        var count = 0
+        fun increment(): Int = ++count
+        next = ::increment
+    }
+}
+
+private inline fun repeatedListener(make: () -> (() -> Int)) = Pair(make(), make())
+
 class LambdaTests {
     @TestAttribute
     fun capturingAdder() {
@@ -279,6 +292,63 @@ class LambdaTests {
         assertEquals("n=4,n=5", listOf(4, 5).joinToString(",", transform = ::functionReferenceRender))
         assertEquals("g=6,g=7", functionReferenceJoinRendered(listOf(6, 7)) { n -> "g=$n" })
         selectedCallableIdentity()
+        capturedCallableIdentity()
+    }
+
+    private fun counters(seed: Int): Pair<() -> Int, () -> Int> {
+        var count = seed
+        fun increment(): Int = ++count
+        return ::increment to ::increment
+    }
+
+    private fun defaultedCallable(seed: Int): () -> Int {
+        fun read(value: Int = seed): Int = value
+        return ::read
+    }
+
+    private fun capturedCallableIdentity() {
+        val (first, repeated) = counters(1)
+        val (other, _) = counters(100)
+        var count = 1
+        fun increment(): Int = ++count
+        val unrelated: () -> Int = ::increment
+        check(first == repeated && first == other && first != unrelated)
+        val listeners = mutableListOf(unrelated, first, repeated)
+        check(other in listeners && listeners.indexOf(other) == 1 && listeners.lastIndexOf(other) == 2)
+        check(listeners.remove(other) && listeners.remove(repeated) && listeners.single() === unrelated)
+        val concrete = arrayListOf(first)
+        check(other in concrete && concrete.indexOf(other) == 0 && concrete.remove(other))
+        check(mutableSetOf(first).remove(other))
+        check(listOf(first) == listOf(other))
+        val discard: () -> Unit = ::increment
+        val again: () -> Unit = ::increment
+        val original: Any = discard
+        check(original !is kotlin.reflect.KFunction<*> && mutableListOf(discard).remove(again))
+        check(first() == 2 && repeated() == 3 && other() == 101 && unrelated() == 2)
+
+        val native = original as System.Delegate
+        val copy: Any? = native.Clone()
+        check(native.Equals(copy) && original !== copy)
+        check(original != copy && copy != original)
+        val delegates = arrayListOf<Any?>(original)
+        check(copy !in delegates && !delegates.remove(copy))
+
+        val one = defaultedCallable(1)
+        val two = defaultedCallable(2)
+        check(one == two && one.hashCode() == two.hashCode())
+        check(one() == 1 && two() == 2)
+
+        val fromInt = ReplayedLocalCallable(1).next
+        val fromString = ReplayedLocalCallable("s").next
+        check(fromInt == fromString && fromInt.hashCode() == fromString.hashCode())
+        check(fromInt() == 1 && fromInt() == 2 && fromString() == 1)
+
+        val (left, right) = repeatedListener {
+            var n = 0
+            fun advance(): Int = ++n
+            ::advance
+        }
+        check(left == right && left() == 1 && left() == 2 && right() == 1)
     }
 
     private fun selectedCallableIdentity() {

@@ -1243,7 +1243,8 @@ data class BirCallInstance(
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberMethodTypeParams: List<TypeParameterDeclaration>? = null,
     val memberSignature: List<TypeNode>? = null,
-    val memberReturnType: TypeNode? = null
+    val memberReturnType: TypeNode? = null,
+    val superQualifier: TypeNode? = null
 ) : BirExpression() {
     val ownerType get() = target.ownerType
     val declarationId get() = target.declarationId
@@ -1374,6 +1375,10 @@ data class BirCallInstance(
         }
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
+            value.writeJson(output, localOrdinals)
+        }
+        superQualifier?.let { value ->
+            output.append(",\"superQualifier\":")
             value.writeJson(output, localOrdinals)
         }
         output.append('}')
@@ -5005,6 +5010,7 @@ data class BirCallableReference(
 data class BirCallableReferenceTarget(
     val kind: String,
     val declarationId: String? = null,
+    val lexicalOrigin: String? = null,
     val nativeKey: String? = null,
     val operationRole: String? = null,
     val externalMember: BirExternalMemberBinding? = null,
@@ -5020,6 +5026,10 @@ data class BirCallableReferenceTarget(
         TypeNodeJson.writeString(kind, output)
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        lexicalOrigin?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"lexicalOrigin\":")
             TypeNodeJson.writeString(value, output)
         }
         nativeKey?.let { value ->

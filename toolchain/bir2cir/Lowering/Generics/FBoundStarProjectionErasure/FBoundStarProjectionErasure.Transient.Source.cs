@@ -27,7 +27,9 @@ static partial class FBoundStarProjectionErasure
                 value._innerFactoryArguments = default;
                 value._exactExistentialBridgeOwnerCall = default;
                 value._physicalDeclarationSignature = default;
+                value.ExactConstructedReceiverOwner = false;
                 break;
+            case BirNewBoundDelegate value: value.ExactConstructedReceiverOwner = false; break;
             case BirFieldGet value:
                 value.Outer = default;
                 value._nativeLocation = default;

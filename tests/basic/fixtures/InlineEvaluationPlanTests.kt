@@ -63,8 +63,9 @@ fun iepBox(tag: String): IepBox { iepLog.add(tag); return IepBox(10) }
 
 inline fun Int.iepShifted(by: Int, block: (Int) -> Int): Int = block(this + by) + this
 
-// ---- generic + value-type instantiation: the bound value's type must survive into the spliced block -------
+// ---- generic instantiation: the bound value's type must survive into the spliced block --------------------
 inline fun <T, R> iepMap(v: T, f: (T) -> R): R = f(v)
+inline fun <T> iepPass(value: T, use: (T, T) -> Unit): T { use(value, value); return value }
 
 // ---- capture: the callee's body builds a CLOSURE over a parameter (a capture names a slot, not an expression)
 inline fun iepAdder(base: Int, block: () -> Unit): (Int) -> Int { block(); return { it + base } }
@@ -155,13 +156,21 @@ class InlineEvaluationPlanTests {
         assertEquals("recv,by", iepTrace())
     }
 
-    /** A generic inline fn over a VALUE type: the binding carries the caller-instantiated type into the block. */
+    /** Generic bindings retain their instantiated types, including a lambda passed as an ordinary value. */
     @TestAttribute
-    fun genericInlineOverAValueType() {
+    fun genericInlineKeepsInstantiatedArgumentTypes() {
         iepLog.clear()
         assertEquals(21, iepMap(iepT("sev".repeat(2) + "x")) { it * 3 })   // "sevsevx".length = 7
         assertEquals(35, iepMap(7) { it * 5 })
         assertEquals("abc", iepMap(listOf("a", "b", "c")) { it.joinToString("") })
+
+        var offset = 0
+        val supplier = iepPass({ offset }) { first, second -> check(first === second) }
+        offset = 1
+        assertEquals(1, supplier())
+
+        val sum = listOf(1, 2).fold({ 0 }) { acc: () -> Int, x -> { acc() + x } }
+        assertEquals(3, sum())
     }
 
     /** A closure the callee's body builds over a parameter still sees the value the call bound. */

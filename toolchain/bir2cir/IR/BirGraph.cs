@@ -47,6 +47,9 @@ internal abstract record BirGraphValue
     // keep it until final value coercion; it is not source or wire metadata.
     // Compiler-authored runtime operations are not source CLR publication sites.
     internal bool SourceClrBoundary { get; set; }
+    // A selected native virtual occurrence consumes the stdlib source directive.
+    // Like SourceClrBoundary, this fact does not enter source or wire metadata.
+    internal bool VirtualArrayPublication { get; set; }
     // A selected physical box transports a CLR slot unchanged, without
     // converting a published delegate to its original Kotlin callable.
     internal bool BoxPhysical { get; set; }
@@ -99,6 +102,9 @@ internal abstract record BirGraphValue
     // Keep the selected application's source frame while its type arguments
     // are projected along the recorded supertype edges.
     internal TypeNode.Fqn? SourceOverrideApplication { get; set; }
+    // A nominal receiver proved the selected declaring construction. Project
+    // its arguments without replacing the dispatch head with a value carrier.
+    internal bool ExactConstructedReceiverOwner { get; set; }
     public virtual TypeNode? ResultTypeStamp => null;
     public virtual TypeNode? FunctionTypeStamp => null;
     public virtual TypeNode? CallBindingTypeHint => null;

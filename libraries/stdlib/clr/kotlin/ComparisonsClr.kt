@@ -8,7 +8,10 @@ import DotKt.Runtime.CompilerServices.KotlinEnumComparison
 import DotKt.Runtime.CompilerServices.NativeEnumValue
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.StarProjectionType
+import DotKt.Runtime.CompilerServices.exposeProjectedValue
+import DotKt.Runtime.CompilerServices.interfaceTargetPublishesArrays
 import DotKt.Runtime.CompilerServices.kotlinEnumCompareTo
+import DotKt.Runtime.CompilerServices.mayNeedArrayPublication
 import DotKt.Runtime.CompilerServices.starProjectionHasView
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
@@ -17,12 +20,14 @@ import kotlin.clrFloatCompare
 
 @kotlin.clr.ClrTypeAlias("System.IComparable")
 private interface ExactComparable<T> {
+    @kotlin.clr.ClrVirtualArrayPublication
     fun CompareTo(other: T): Int
 }
 
 @kotlin.clr.ClrTypeAlias("System.IComparable")
 internal interface ClrRawComparable {
     @kotlin.clr.ClrIntrinsic("CompareTo")
+    @kotlin.clr.ClrVirtualArrayPublication
     fun compareTo(other: Any?): Int
 }
 
@@ -68,7 +73,7 @@ internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
 
 @PublishedApi
 @Suppress("UNCHECKED_CAST")
-internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
+internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): Int {
     // Apply Kotlin ordering only to matching pairs. Keep T for exact CLR dispatch.
     when (receiver) {
         is Double -> {
@@ -87,8 +92,10 @@ internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
     if (receiver is KotlinEnumComparison) return receiver.compareEnumTo(other as Any)
 
     // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
-    val exact = receiver as? ExactComparable<T>
-    if (exact != null) return exact.CompareTo(other)
+    if (!erased) {
+        val exact = receiver as? ExactComparable<T>
+        if (exact != null) return exact.CompareTo(other)
+    }
 
     if (receiver is NativeEnumValue) return kotlinEnumCompareTo(receiver, other as Any)
     return clrErasedCompareTo(receiver, other)
@@ -118,6 +125,8 @@ internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
     // explicit implementations and inherited implementations must both work.
     for (method in view.getMethods()) {
         if (method.name != "CompareTo" || method.isStatic || method.getParameters().size != 1) continue
+        if (mayNeedArrayPublication(b) && interfaceTargetPublishesArrays(a, method))
+            exposeProjectedValue(b)
         return try {
             method.invoke(a, arrayOf<Any?>(b)) as Int
         } catch (failure: StarProjectionInvocationException) {
