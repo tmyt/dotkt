@@ -84,11 +84,14 @@ static partial class FBoundStarProjectionErasure
     }
 
     // Use the source graph and require the identical constructed frame, not
-    // merely a compatible variance conversion. A nominal derived receiver
-    // may retain a generic declaring head even when that head's ordinary
-    // Kotlin value slots are represented by the carrier.
+    // merely a compatible variance conversion. A nominal class receiver can
+    // prove access to a constructed head; a closed interface view still
+    // dispatches through the selected declaration's ordinary value slot.
     static bool ProvesConstructedReceiverOwner(TypeNode.Fqn owner, IBirExpression operand, SourceRewriteState state) =>
         StripSourceNullability(SourceCarrierExpressionType(operand as BirGraphValue)) is TypeNode.Fqn receiver
+        && (receiver.DeclarationAssembly == null && state.Definition(receiver.Name) is { } definition
+            ? definition.Kind.OrDefault() == "class" && !state.Projection.IsBindingAlias(receiver)
+            : state.References.PhysicalOwnerDefinition(receiver) is { IsClass: true })
         && !ContainsStarOrTypeVariable(receiver) && !ContainsStarOrTypeVariable(owner)
         && !state.Projection.RequiresKotlinValueCarrier(receiver)
         && !state.Projection.RequiresOpaqueVariantAlias(receiver)
@@ -120,7 +123,12 @@ static partial class FBoundStarProjectionErasure
         var signature = call.SelectedSignature;
         var ownerArguments = ProjectedReceiverArguments(owner, call.Receiver, signature, state, out var ordinaryOwnerFallback);
         if (ownerArguments == null) return node;
-        if (ordinaryOwnerFallback && node.DeclarationIdentityFact.HasValue
+        // Keep the current producer's exact selected definition when the
+        // receiver proves it. An imported declaration's published value slot
+        // remains its contract here; lexical and already bound uses are separate.
+        if (ordinaryOwnerFallback && owner.DeclarationAssembly == null
+            && node.DeclarationIdentityFact.OrDefault() is { } declaration
+            && context.Preparation.Bindings.SourceLocalDeclarations.ContainsKey((owner.Name, declaration))
             && ProvesConstructedReceiverOwner(owner, call.Receiver, state))
         {
             node.ExactConstructedReceiverOwner = true;
