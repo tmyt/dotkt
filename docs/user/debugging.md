@@ -8,6 +8,12 @@ call in the [Hello world example](getting-started.md#3-hello-world).
 
 ## Launch from VS Code
 
+If clicking the gutter in a `.kt` file does not set a breakpoint, enable
+**Debug: Allow Breakpoints Everywhere** (`debug.allowBreakpointsEverywhere`)
+in the workspace settings. This lets you place a breakpoint even if no
+extension registers Kotlin for debugging. Binding it still requires a matching
+PDB and an executable source location.
+
 Open the `hello` project directory as your workspace and run
 `dotnet build hello.csproj -c Debug` there. With a .NET debugger that supports
 [`coreclr` launch settings](https://code.visualstudio.com/docs/csharp/debugger-settings),

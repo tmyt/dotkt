@@ -133,7 +133,9 @@ dotnet run --project App/App.csproj
 
 The app compiles against the library's DLL, not against `Greeting.kt`. DotKt
 reads the Kotlin metadata from the referenced assembly, including the body
-needed to inline `greet` into the app.
+needed to inline `greet` into the app. This small example deliberately uses
+`inline` to exercise that path. Kotlin may warn that inlining a function
+this simple is unlikely to improve performance.
 
 ## Pack the library and consume it through NuGet
 

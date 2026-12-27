@@ -159,7 +159,7 @@ build the affected tool first when bypassing the canonical targets. Run `make ve
 produce a fresh NUnit corpus before schema and sanity checks.
 
 Toolchain: JDK auto-provisioned by Gradle and .NET SDK 10 required. Packaging also needs a .NET 8
-targeting pack; see the source-build prerequisites in `README.md`. Kotlin/IR APIs are pinned to
+targeting pack; see the [source-build prerequisites](docs/building-from-source.md). Kotlin/IR APIs are pinned to
 2.5.0 (bump procedure in `docs/kotlin-frontend-bump-playbook.md`).
 
 ## Layers

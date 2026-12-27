@@ -18,9 +18,10 @@ dotnet msbuild App/App.csproj -getTargetResult:DotKtResolveFrontendClasspath
 Use the same project, configuration and runtime identifier (RID) as the build
 you are analyzing. For example, if that build specifies a RID, restore for it
 and pass the same `RuntimeIdentifier` MSBuild property when querying the target.
-Restore again when the target, RID, or references change. The query runs
-reference resolution and can generate missing KLIBs; it is not a
-property-only lookup.
+Restore again when the target, RID, or references change. This command runs
+MSBuild targets, not just project evaluation. It can build projects referenced
+by `ProjectReference` and generate missing KLIBs. Allow for writes to build
+directories and handle build failures before using the returned classpath.
 
 The target returns `@(DotKtResolvedFrontendClasspath)` in compiler classpath
 order. The MSBuild JSON result exposes the items under
