@@ -17,8 +17,9 @@ static class ComparableRepresentationLowering
     static readonly TypeNode Object = new TypeNode.Fqn("kotlin.Any");
     static readonly TypeNode Result = new TypeNode.Fqn("kotlin.Int");
     static readonly TypeNode Parameter = new TypeNode.Tv("method", 0);
+    static readonly TypeNode Boolean = new TypeNode.Fqn("kotlin.Boolean");
     // Physical slot lowering mutates each call's signature in place.
-    static TypeNode[] ComparisonSignature => [Object, Parameter];
+    static TypeNode[] ComparisonSignature => [Object, Parameter, Boolean];
     sealed record ComparisonRoles(TypeNode.Fqn Comparable, TypeNode.Fqn Enum,
         Func<string> ComparableSlot, Func<string> EnumSlot, Func<TypeNode.Fqn, TypeNode.Fqn, bool> SameDefinition)
     {
@@ -27,32 +28,46 @@ static class ComparableRepresentationLowering
     }
 
     internal static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
-        ReferenceMetadataIndex references) =>
-        Apply(roots, referenceBuild, references,
+        ReferenceMetadataIndex references)
+    {
+        var helpers = new Lazy<SourceHelperBinder>(() => new(roots, references));
+        // The upstream nullable comparison operation uses Comparable<Any> as an erased view.
+        // Outside this declaration, that same type still selects the closed CLR object slot.
+        var nullableParameter = new TypeNode.Nullable(Parameter);
+        var erasedComparison = references.OwnsStdlibRuntimeDeclaration(RuntimeOwner)
+            ? helpers.Value.Select(RuntimeOwner, "compareValues", 1, [nullableParameter, nullableParameter]).Identity
+            : null;
+        return Apply(roots, referenceBuild, references,
             new(references.CompilerRuntimeDeclaration("kotlin.Comparable"), references.CompilerRuntimeDeclaration("kotlin.Enum"),
                 () => references.CompilerRuntimeInstanceSlot("kotlin.Comparable", "compareTo", 1, ownerArity: 1).Identity,
                 () => references.CompilerRuntimeInstanceSlot("kotlin.Enum", "compareTo", 1, ownerArity: 1).Identity,
                 references.SameNominalTypeDefinition),
             (member, arity) => references.CompilerRuntimeInstanceSlot(RichEnumComparisonSynthesis.Face, member, arity),
-            () => new SourceHelperBinder(roots, references).Select(RuntimeOwner, RuntimeMethod, 1, ComparisonSignature));
+            () => helpers.Value.Select(RuntimeOwner, RuntimeMethod, 1, ComparisonSignature), erasedComparison);
+    }
 
     static BirFileDeclaration[] Apply(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild,
         ReferenceMetadataIndex references, ComparisonRoles roles, Func<string, int, ReferenceMetadataIndex.RuntimeInstanceSlot> selectEnumSlot,
-        Func<SourceHelperBinder.Selected> selectDispatch)
+        Func<SourceHelperBinder.Selected> selectDispatch, string erasedComparison)
     {
         SourceHelperBinder.Selected dispatch = null;
         return roots.Select(root =>
         {
             root = RichEnumComparisonSynthesis.Apply(root, selectEnumSlot, references);
             if (!root.FileClass.HasValue) return root;
-            var rewritten = (BirFileDeclaration)Rewrite(root);
+            var rewritten = (BirFileDeclaration)RewriteTyped(root);
             return referenceBuild ? rewritten : (BirFileDeclaration)EraseBounds(rewritten, roles);
         }).ToArray();
 
-        BirGraphValue Rewrite(BirGraphValue node)
+        BirGraphValue RewriteTyped(BirGraphValue node) => Rewrite(node, erased: false);
+        BirGraphValue RewriteErased(BirGraphValue node) => Rewrite(node, erased: true);
+
+        BirGraphValue Rewrite(BirGraphValue node, bool erased)
         {
             if (node is BirAttribute or BirOverride) return node;
-            node = node.RewriteChildren(Rewrite);
+            if (node is BirFunctionDeclaration declaration)
+                erased = erasedComparison != null && declaration.DeclarationId.OrDefault() == erasedComparison;
+            node = node.RewriteChildren(erased ? RewriteErased : RewriteTyped);
             if (node is not BirCallInstance call || ComparisonContract(call, roles) is not TypeNode.Fqn comparable
                 || call.Args.OrDefault() is not { Length: 1 } args) return node;
             var argument = comparable.Args[0];
@@ -61,7 +76,8 @@ static class ComparableRepresentationLowering
             // Keep the authored declaration so normal call lowering supplies
             // its physical generic frame, including any additional storage slots.
             dispatch ??= selectDispatch();
-            return dispatch.Call(ComparisonSignature, [new BirCast { Type = Object, E = call.Recv }, args[0]],
+            var mode = new BirConstant { Type = Boolean, Value = new BirLiteral.BooleanLiteral(erased) };
+            return dispatch.Call(ComparisonSignature, [new BirCast { Type = Object, E = call.Recv }, args[0], mode],
                 Result, [argument])
                 with { Sty = Result };
         }
@@ -112,7 +128,7 @@ static class ComparableRepresentationLowering
     static readonly SourceHelperBinder.Selected FixtureDispatch = new(new TypeNode.Fqn(RuntimeOwner) { KotlinAssembly = "FixtureStdlib" },
         RuntimeMethod, "fixture-typed-comparison", Result);
     internal static BirFileDeclaration[] ApplySelfTest(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild) =>
-        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureRoles, FixtureComparisonSlot, () => FixtureDispatch);
+        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureRoles, FixtureComparisonSlot, () => FixtureDispatch, null);
 
     static BirFileDeclaration[] ApplyFixtures(IEnumerable<JsonNode> roots, bool referenceBuild)
     {
@@ -203,7 +219,9 @@ static class ComparableRepresentationLowering
                 || call.Method.OrDefault() != FixtureDispatch.Method || call.Ret.OrDefault() != Result
                 || !call.Sig.OrEmpty().SequenceEqual(ComparisonSignature)
                 || call.Args.Value is not [BirCast { E.Value: BirCallStatic { Method.Value: "ReadLeft" } },
-                    BirCallStatic { Method.Value: "ReadRight" }])
+                    BirCallStatic { Method.Value: "ReadRight" },
+                    BirConstant { Type.Value: TypeNode.Fqn { Name: "kotlin.Boolean" },
+                        Value.Value: BirLiteral.BooleanLiteral { Value: false } }])
                 throw new InvalidOperationException("Comparable dispatch lost its runtime contract, selected argument, or evaluation order");
 
             if (ReferenceEquals(previousSignature, call.Sig.Value))

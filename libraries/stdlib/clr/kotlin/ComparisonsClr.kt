@@ -68,7 +68,7 @@ internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
 
 @PublishedApi
 @Suppress("UNCHECKED_CAST")
-internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
+internal fun <T> clrTypedCompareTo(receiver: Any, other: T, erased: Boolean): Int {
     // Apply Kotlin ordering only to matching pairs. Keep T for exact CLR dispatch.
     when (receiver) {
         is Double -> {
@@ -87,8 +87,10 @@ internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
     if (receiver is KotlinEnumComparison) return receiver.compareEnumTo(other as Any)
 
     // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
-    val exact = receiver as? ExactComparable<T>
-    if (exact != null) return exact.CompareTo(other)
+    if (!erased) {
+        val exact = receiver as? ExactComparable<T>
+        if (exact != null) return exact.CompareTo(other)
+    }
 
     if (receiver is NativeEnumValue) return kotlinEnumCompareTo(receiver, other as Any)
     return clrErasedCompareTo(receiver, other)
