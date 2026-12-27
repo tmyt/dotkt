@@ -65,6 +65,7 @@ import org.jetbrains.kotlin.ir.expressions.IrContinue
 import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
+import org.jetbrains.kotlin.ir.util.isAnonymousObject
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrClassSymbol
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
@@ -2428,11 +2429,11 @@ internal fun BirEmitter.emitLiftedClass(klass: IrClass, captured: List<IrValueDe
  */
 internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
 	if (anonNames.containsKey(klass)) return kotc.bir.BirBlock(emptyList())   // already lifted
-	val cname = "dotkt\$${klass.name.asString()}\$${scopeCounter++}"
-	anonNames[klass] = cname
+	if (klass.isAnonymousObject) typeName(klass)
+	else anonNames[klass] = "dotkt\$${klass.name.asString()}\$${scopeCounter++}"
 	val captured = capturedVarsForObject(klass)
 	// Writing a captured outer local from the class is heap ref-celled the SAME way the lambda/object path is: the
-	// module-wide ref-cell scan (BirEmitter.initRefCells, run before ANY file is emitted) promoted every
+	// module-wide ref-cell scan (BirEmitter.indexModule, run before ANY file is emitted) promoted every
 	// captured-and-mutated `var` to a shared `dotkt$Ref<T>`, so `isRefCell(it)` is true here whatever root we are
 	// under — a method, a constructor/init block, an initializer expression — and the class reads/writes the shared
 	// cell. The shape is SUPPORTED; reaching the branch below means an assigned capture was not a mutable local, which valid

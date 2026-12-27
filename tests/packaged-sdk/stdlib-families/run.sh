@@ -38,6 +38,9 @@ fun intText(): (Int) -> String = Int::toString
 fun anyText(): (Any) -> String = Any::toString
 fun trimText(): (String) -> String = String::trim
 
+fun countByLength(words: List<String>): Map<Int, Int> = words.groupingBy { it.length }.eachCount()
+fun wrapSequence(values: List<Int>): Sequence<Int> = Sequence { values.iterator() }
+
 // The exported body carries a selected stdlib binding into the consuming family.
 inline fun regexMatches(hook: () -> Unit): (Regex, CharSequence) -> Boolean {
     hook()
@@ -74,11 +77,11 @@ cat > "$project/App.ktproj" <<EOF
   <ItemGroup Condition="'\$(TargetFramework)' == 'net10.0' or '\$(TargetFramework)' == 'net11.0'">
     <KotlinCompile Remove="NoKotlinOrdered.kt" />
   </ItemGroup>
-  <ItemGroup Condition="'\$(TargetFramework)' == 'net10.0'">
+  <ItemGroup Condition="'\$(TargetFramework)' == 'net8.0' or '\$(TargetFramework)' == 'net10.0'">
     <ProjectReference Include="../producer/FamilyProducer.ktproj" />
     <KotlinCompile Remove="NoCrossFamily.kt" />
   </ItemGroup>
-  <ItemGroup Condition="'\$(TargetFramework)' != 'net10.0'">
+  <ItemGroup Condition="'\$(TargetFramework)' != 'net8.0' and '\$(TargetFramework)' != 'net10.0'">
     <KotlinCompile Remove="CrossFamily.kt" />
   </ItemGroup>
   <Target Name="CaptureOuterClasspath" DependsOnTargets="DotKtResolveFrontendClasspath">
@@ -125,6 +128,10 @@ cat > "$project/CrossFamily.kt" <<'EOF'
 import familyrefs.*
 
 fun crossFamily() {
+    // Both apps call these non-inline functions in the same net8.0 producer DLL.
+    check(countByLength(listOf("a", "bb", "cc")) == mapOf(1 to 1, 2 to 2)) { "producer groupingBy" }
+    check(wrapSequence(listOf(3, 1, 4)).toList() == listOf(3, 1, 4)) { "producer Sequence factory" }
+
     val importedInt = intText()
     val localInt: (Int) -> String = Int::toString
     val repeatedInt: (Int) -> String = Int::toString
@@ -157,7 +164,6 @@ dotnet restore "$project/App.ktproj" --configfile "$work/nuget.config" --nologo
 dotnet msbuild "$project/App.ktproj" -m:1 -p:BuildInParallel=false -t:CaptureOuterClasspath -nologo
 dotnet build "$project/App.ktproj" --no-restore -m:1 -p:BuildInParallel=false --nologo
 producer_dll="$producer/bin/Debug/net8.0/FamilyProducer.dll"
-grep -Fxq "net10.0||Reference|$project/obj/Debug/net10.0/klib/FamilyProducer.klib|$producer_dll" "$work/classpath.txt"
 packages="$(jq -er '.packageFolders | keys[0]' "$work/extensions/project.assets.json")"
 packages="${packages%/}"
 toolchain="$packages/dotkt.toolchain/$version/tools"
@@ -176,12 +182,15 @@ for tfm in net8.0 net9.0 net10.0 net11.0; do
     grep -Fq "/ref/$tfm/System.Runtime.dll" "$obj/selected-refs.txt"
     test -s "$toolchain/stdlib/$family/DotKt.Private.Stdlib.dll.links"
     cmp "$bin/DotKt.Stdlib.dll" "$packages/dotkt.stdlib/$version/lib/$family/DotKt.Stdlib.dll"
+    if [[ "$tfm" == net8.0 || "$tfm" == net10.0 ]]; then
+        grep -Fxq "$tfm||Reference|$obj/klib/FamilyProducer.klib|$producer_dll" "$work/classpath.txt"
+        cmp "$bin/FamilyProducer.dll" "$producer_dll"
+    fi
     # The colon tests kotc's classpath transport, but is also CoreCLR's path-list separator.
     runnable="$work/runnable-$tfm"; mkdir -p "$runnable"; cp -a "$bin/." "$runnable/"
     test "$(dotnet "$runnable/App.dll")" = "stdlib family CLR $runtime"
     verify=("$runnable/App.dll")
     if [[ "$tfm" == net8.0 ]]; then
-        cp "$producer_dll" "$runnable/"
         verify+=("$runnable/FamilyProducer.dll")
     fi
     DOTKT_ILVERIFY_RUNTIME_VERSION="$runtime.0" bash "$root/tests/run-ilverify.sh" --strict "${verify[@]}"
