@@ -1,4 +1,5 @@
 import GenericArrayBoundaries.Api
+import GenericArrayBoundaries.ArrayElements
 import GenericArrayBoundaries.Cell
 import GenericArrayBoundaries.Transform
 import GenericArrayBoundaries.JaggedTransform
@@ -51,6 +52,24 @@ private fun <T> checkNativeArrayBoundaries(values: Array<T>, replacement: Array<
 }
 
 class GenericArrayBoundaryTests {
+    @TestAttribute
+    fun genericRefReturnsCopyValuesAndPreserveExplicitLiveLocations() {
+        val values = arrayOf(41)
+        val snapshot: Int = Api.Element<Int>(values, 0)
+        var index = 0
+        var live by byref(Api.Element<Int>(index = index++, values = values))
+        live = 42
+        check(index == 1 && values[0] == 42)
+        Api.ReplaceElement(byref(live), 43)
+        check(values[0] == 43 && live == 43)
+        check(snapshot == 41)
+
+        val texts = arrayOf("first")
+        val text: String = ArrayElements().Element<String>(texts, 0)
+        texts[0] = "replacement"
+        check(text == "first")
+    }
+
     @TestAttribute
     fun nativeGenericArraysKeepExactSignaturesAndLiveLocations() {
         checkNativeArrayBoundaries(arrayOf("first"), arrayOf("replacement"), "changed")
