@@ -11,6 +11,7 @@
 package kotlin.collections
 
 import DotKt.Runtime.CompilerServices.KotlinMutableCollectionSlots
+import DotKt.Runtime.CompilerServices.FunctionDelegate
 import DotKt.Runtime.CompilerServices.StarProjectionType
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.isArrayListStorage
@@ -66,9 +67,12 @@ private interface ClrRawMutableList {
 
 // Only exact List<T> storage guarantees that this indexed sequence is the
 // selected List/Collection view. Native operations on other receivers retain
-// their own dispatch. Null means to use the ordinary operation.
+// their own dispatch. An unpublished delegate needle can match a published
+// delegate under native equality, so it also needs the Kotlin comparison.
+// Null means to use the ordinary operation.
 internal fun arrayListFunctionIndex(source: Any, element: Any?, last: Boolean): Int? {
-    if (callableEqualityKey(element) === null || !source.starProjectionRuntimeType().isArrayListStorage()) return null
+    if (element !is FunctionDelegate && callableEqualityKey(element) === null) return null
+    if (!source.starProjectionRuntimeType().isArrayListStorage()) return null
     val list = source as ClrRawMutableList
     val count = list.count
     val step = if (last) -1 else 1

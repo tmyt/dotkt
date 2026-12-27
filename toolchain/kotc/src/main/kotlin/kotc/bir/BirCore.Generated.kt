@@ -5005,6 +5005,7 @@ data class BirCallableReference(
 data class BirCallableReferenceTarget(
     val kind: String,
     val declarationId: String? = null,
+    val lexicalOrigin: String? = null,
     val nativeKey: String? = null,
     val operationRole: String? = null,
     val externalMember: BirExternalMemberBinding? = null,
@@ -5020,6 +5021,10 @@ data class BirCallableReferenceTarget(
         TypeNodeJson.writeString(kind, output)
         declarationId?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"declarationId\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        lexicalOrigin?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"lexicalOrigin\":")
             TypeNodeJson.writeString(value, output)
         }
         nativeKey?.let { value ->

@@ -12,7 +12,8 @@ sealed partial class InlineExpansion
         var work = new BirValueBlock {
             Stmts = carrier.Body.OrEmpty(), Result = carrier.Result,
         };
-        LexicalDeclarationIds.Freshen(work);
+        if (LexicalDeclarationIds.Freshen(work))
+            FreshenOwnedSyntheticTypes(work, "$inlmat" + Pass.NextSpliceIdentity());
         if (HasNodeNonClosure(work, "return") || HasNodeNonClosure(work, "returnExpr"))
             return InlineMaterialization.Refused("MC:return-in-body");
         if (function.Suspend) return MaterializeSuspendCarrier(carrier, function, work, prefixStatements);

@@ -112,6 +112,9 @@ internal fun kotlinInstanceEquals(left: Any?, right: Any?): Boolean {
     // Kotlin may hold a published reference as either a nominal view or a
     // physical delegate. Compare its selected callable, not its execution carrier.
     callableEqualityKey(receiver)?.let { return it.nativeObjectEquals(callableEqualityKey(right)) }
+    // A delegate with no published key must not compare equal by native target
+    // and method to a delegate whose Kotlin equality and hash use its key.
+    if (receiver is FunctionDelegate && right is FunctionDelegate && callableEqualityKey(right) !== null) return false
     val plan = equalityTypePlan(receiver, type)
     return if (plan.nativeEquals) receiver.nativeObjectEquals(right)
         else structuralEquals(receiver, right, plan.family, plan.storage)

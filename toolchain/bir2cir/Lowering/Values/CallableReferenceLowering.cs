@@ -19,6 +19,7 @@ static class CallableReferenceLowering
         IReadOnlyDictionary<string, MemberCallSubstitution.LocalIntrinsic> localIntrinsics)
     {
         var reflectionType = refs.PlatformTypeNode("System.Type");
+        var lexicalTokens = new Dictionary<string, BirCallableReferenceTarget>(StringComparer.Ordinal);
         BirGraphValue Visit(BirGraphValue node)
         {
             if (node is IBirExecutablePayload or BirDefaultCarrier || node == null) return node;
@@ -28,6 +29,15 @@ static class CallableReferenceLowering
             var shape = (TypeNode.Fn)reference.FuncType.Value;
             var target = ApplyNativeProjection(reference.Target.Value);
             var iterator = target.Kind.Value == "iterator" ? IteratorSlots(target, refs) : null;
+            // Replays lift the same lexical declaration to distinct executable
+            // MethodDefs. Reuse a complete selection only for the comparison
+            // token; the invocation and application below remain independent.
+            var tokenTarget = target;
+            if (target.LexicalOrigin.OrDefault() is { } origin)
+            {
+                lexicalTokens.TryAdd(origin, target);
+                tokenTarget = lexicalTokens[origin];
+            }
             var token = target.Kind.Value switch {
                 "nativeMethod" when target.ExternalMember.OrDefault()?.PairedMethodKey.OrDefault() is { } paired =>
                     ProtocolToken(ProtocolFamily.Comparison,
@@ -37,7 +47,7 @@ static class CallableReferenceLowering
                 // declaration from a direct reference to its backing MethodDef.
                 "nativeMethod" when target.ExternalMember.HasValue =>
                     ProtocolToken(ProtocolFamily.ProjectedMethod, [MethodToken(target, refs, localIntrinsics)]),
-                "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(target, refs, localIntrinsics),
+                "kotlinMethod" or "kotlinStaticMethod" or "nativeMethod" => MethodToken(tokenTarget, refs, localIntrinsics),
                 "kotlinConstructor" or "nativeConstructor" => ConstructorToken(target, refs),
                 "functionInvoke" => FunctionProtocolToken((TypeNode.Fn)target.Owner.Value),
                 "flagsOperation" => ProtocolToken(ProtocolFamily.Flags, [TextValue(target.OperationRole.Value)]),

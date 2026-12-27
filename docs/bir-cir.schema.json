@@ -1576,6 +1576,7 @@
       "properties": {
         "kind": { "enum": ["kotlinMethod", "kotlinStaticMethod", "kotlinConstructor", "nativeMethod", "nativeConstructor", "local", "functionInvoke", "flagsOperation", "enumOperation", "primitiveOperation", "iterator", "await"] },
         "declarationId": { "type": "string", "minLength": 1 },
+        "lexicalOrigin": { "type": "string", "minLength": 1, "description": "Selected local declaration before executable replay. Unlike declarationId, this stays fixed across initializer and inline copies." },
         "nativeKey": { "type": "string", "minLength": 1 },
         "operationRole": { "type": "string", "minLength": 1 },
         "externalMember": { "$ref": "#/$defs/birExternalMemberBinding", "x-dotkt-frame-role": "ReferencedDeclaration" },
@@ -1595,7 +1596,7 @@
         { "properties": { "kind": { "const": "primitiveOperation" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": { "$ref": "#/$defs/birPrimitiveOperation/properties/op" }, "externalMember": false, "awaitProtocol": false }, "required": ["owner", "operationRole"] },
         { "properties": { "kind": { "const": "iterator" }, "declarationId": false, "nativeKey": false, "typeArgs": false, "operationRole": false, "awaitProtocol": false }, "required": ["owner", "externalMember"] },
         { "properties": { "kind": { "const": "await" }, "declarationId": false, "nativeKey": false, "operationRole": false, "externalMember": false }, "required": ["awaitProtocol"] },
-        { "properties": { "kind": { "const": "local" }, "nativeKey": false, "owner": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId"] }
+        { "properties": { "kind": { "const": "local" }, "nativeKey": false, "owner": false, "operationRole": false, "externalMember": false, "awaitProtocol": false }, "required": ["declarationId", "lexicalOrigin"] }
       ]
     },
     "birCallableReferenceBinding": {

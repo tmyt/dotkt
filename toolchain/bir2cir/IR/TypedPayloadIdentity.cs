@@ -11,7 +11,7 @@ static partial class LexicalDeclarationIds
     static int _cloneCounter;
     static int FreshCloneIdentity() => System.Threading.Interlocked.Increment(ref _cloneCounter);
 
-    internal static void Freshen(params BirGraphValue[] roots)
+    internal static bool Freshen(params BirGraphValue[] roots)
         => Freshen(null, null, roots);
 
     // Re-name declarations and re-point their selected uses in the same clone.
@@ -54,7 +54,7 @@ static partial class LexicalDeclarationIds
         node.VisitChildren(child => WalkBody(child, visit));
     }
 
-    static void Freshen(IReadOnlyDictionary<string, string> placement, TypeNode.Fqn destination, BirGraphValue[] roots)
+    static bool Freshen(IReadOnlyDictionary<string, string> placement, TypeNode.Fqn destination, BirGraphValue[] roots)
     {
         var clone = FreshCloneIdentity();
         var locals = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -68,7 +68,7 @@ static partial class LexicalDeclarationIds
                 if (node is BirLocalFunction { Id.HasValue: true } local && !locals.TryAdd(local.Id.Value, local.Id.Value + "$clone" + clone))
                     throw new InvalidOperationException($"duplicate local function declaration id '{local.Id.Value}' in one cloned BIR payload");
             });
-        if (locals.Count == 0 && generated.Count == 0) return;
+        if (locals.Count == 0 && generated.Count == 0) return false;
         string Rename(string id, bool isStatic) => id != null && generated.TryGetValue(id, out var next) && next.Static == isStatic ? next.Id : id;
         foreach (var root in roots)
             if (root != null) WalkBody(root, node => {
@@ -120,6 +120,7 @@ static partial class LexicalDeclarationIds
                         when locals.TryGetValue(value.DeclarationId.Value, out var id): value.DeclarationId = id; break;
                 }
             });
+        return true;
     }
 }
 

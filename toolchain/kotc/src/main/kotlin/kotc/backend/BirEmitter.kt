@@ -1050,6 +1050,11 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	private val refTypeParameterIds = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrTypeParameter, Int>()
 	internal val localFunctionOwnerByVariable = java.util.IdentityHashMap<IrValueDeclaration, String>()
 	internal val localFunctionIds = java.util.IdentityHashMap<IrSimpleFunction, String>()
+	// Replaying an initializer or default clones its executable bindings, not
+	// the authored declaration that callable references compare.
+	private val lexicalDeclarations = java.util.IdentityHashMap<IrSimpleFunction, String>()
+	internal fun lexicalDeclarationId(fn: IrSimpleFunction): String =
+		lexicalDeclarations.getOrPut(fn) { allocateLiftedDeclarationId() }
 
 	/**
 	 * A variable keeps its selected cell class across projections, including a

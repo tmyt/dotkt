@@ -2,6 +2,7 @@ package DotKt.Runtime.CompilerServices
 
 import kotlin.clr.ClrRef
 import kotlin.clr.byref
+import kotlin.coroutines.clr.internal.BaseContinuationImpl
 
 /** Implemented by bir2cir for nominal classes with a Kotlin function supertype. */
 @PublishedApi
@@ -39,9 +40,10 @@ private fun callableRecord(value: Any): CallableReferenceRecord? {
 
 // Typed storage can retain just the invocation delegate. Adapted references
 // also have a selected declaration, but deliberately have no KFunction view.
+// Test only concrete carrier classes: an interface check can run user code.
 internal fun callableEqualityKey(value: Any?): Any? = when (value) {
     is CallableReflection<*> -> value.identity
-    is FunctionDelegate, is KotlinFunctionMarker -> callableRecord(value)?.identity
+    is FunctionDelegate, is BaseContinuationImpl -> callableRecord(value)?.identity
     else -> null
 }
 

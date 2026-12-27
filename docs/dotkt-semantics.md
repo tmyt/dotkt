@@ -3278,7 +3278,9 @@ list even when created by different calls. Each still invokes its own captured e
 are not bound receivers, and equality does not make the underlying CLR delegates interchangeable.
 A reference adapted by Kotlin for default arguments, varargs, result discard or suspend conversion
 does not acquire a reflective view. A second reference with the same adaptation can nevertheless remove the
-first; the equivalent delegate also removes a handler registered with a CLR event. Different receiver instances
+first from a Kotlin list. Without lexical captures the equivalent delegate also removes a handler registered
+with a CLR event. With captures, including captures in an omitted default, keep the original handler for CLR
+unsubscription: two equal Kotlin references can invoke different environments. Different receiver instances
 remain distinct even if their own equality methods say otherwise; separately boxed value-type receivers
 are distinct instances. Sharing does not root the callable or its
 receiver. For a suspend reference, starting a coroutine still uses the selected cold state machine.
