@@ -2428,7 +2428,8 @@ internal fun BirEmitter.emitLiftedClass(klass: IrClass, captured: List<IrValueDe
  * IrConstructorCall handler). Returns a no-op statement (the declaration emits nothing inline).
  */
 internal fun BirEmitter.liftLocalClass(klass: IrClass): kotc.bir.BirStatement {
-	if (anonNames.containsKey(klass)) return kotc.bir.BirBlock(emptyList())   // already lifted
+	// Rendering a signature may have named the class without lifting its definition.
+	if (localClassCaptures.containsKey(klass)) return kotc.bir.BirBlock(emptyList())
 	if (klass.isAnonymousObject) typeName(klass)
 	else anonNames[klass] = "dotkt\$${klass.name.asString()}\$${scopeCounter++}"
 	val captured = capturedVarsForObject(klass)

@@ -34,6 +34,8 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
     val files = result.irModuleFragment.files
     val emitter = BirEmitter(null, result.irBuiltIns, files.toSet(), null, true)
     emitter.classifierIds = frontend.configuration.get(clrFirClassifierIdsKey)
+    // Inferred private signatures can refer to an anonymous class before any body is emitted.
+    emitter.indexModuleDeclarations(result.irModuleFragment)
     fun selectedRow(fn: IrFunction?) = fn?.let(emitter::declarationIdForPhysicalAllocation)?.let(definitions::get)
     fun callableRow(fn: IrFunction?) = selectedRow(fn
         ?.takeUnless { it is IrSimpleFunction && emitter.hasCompilerSuppliedOverrideBody(it) })

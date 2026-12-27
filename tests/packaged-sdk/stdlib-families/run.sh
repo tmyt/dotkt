@@ -41,6 +41,13 @@ fun trimText(): (String) -> String = String::trim
 fun countByLength(words: List<String>): Map<Int, Int> = words.groupingBy { it.length }.eachCount()
 fun wrapSequence(values: List<Int>): Sequence<Int> = Sequence { values.iterator() }
 
+private fun counter() = object { var value = 0 }
+fun statementObjectCount(): Int {
+    val state = counter()
+    object { init { state.value++ } }
+    return state.value
+}
+
 // The exported body carries a selected stdlib binding into the consuming family.
 inline fun regexMatches(hook: () -> Unit): (Regex, CharSequence) -> Boolean {
     hook()
@@ -131,6 +138,7 @@ fun crossFamily() {
     // Both apps call these non-inline functions in the same net8.0 producer DLL.
     check(countByLength(listOf("a", "bb", "cc")) == mapOf(1 to 1, 2 to 2)) { "producer groupingBy" }
     check(wrapSequence(listOf(3, 1, 4)).toList() == listOf(3, 1, 4)) { "producer Sequence factory" }
+    check(statementObjectCount() == 1) { "statement object initializer" }
 
     val importedInt = intText()
     val localInt: (Int) -> String = Int::toString
@@ -190,7 +198,7 @@ for tfm in net8.0 net9.0 net10.0 net11.0; do
     runnable="$work/runnable-$tfm"; mkdir -p "$runnable"; cp -a "$bin/." "$runnable/"
     test "$(dotnet "$runnable/App.dll")" = "stdlib family CLR $runtime"
     verify=("$runnable/App.dll")
-    if [[ "$tfm" == net8.0 ]]; then
+    if [[ "$tfm" == net8.0 || "$tfm" == net10.0 ]]; then
         verify+=("$runnable/FamilyProducer.dll")
     fi
     DOTKT_ILVERIFY_RUNTIME_VERSION="$runtime.0" bash "$root/tests/run-ilverify.sh" --strict "${verify[@]}"

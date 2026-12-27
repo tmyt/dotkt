@@ -1059,7 +1059,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		sourceLocalScopes.index(module)
 	}
 
-	private fun indexModuleDeclarations(module: IrModuleFragment): Set<IrSimpleFunction> {
+	/** Shared by executable projection and declaration-only stdlib row binding. */
+	internal fun indexModuleDeclarations(module: IrModuleFragment): Set<IrSimpleFunction> {
 		val materializedFunctions = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
 		for (file in module.files) {
 			val source = liftSourceCoordinate(file)
