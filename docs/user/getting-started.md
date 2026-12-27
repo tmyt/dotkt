@@ -5,6 +5,9 @@ DotKt compiles **Kotlin to a normal .NET assembly**. You write ordinary Kotlin, 
 
 Next steps after this page:
 
+- [Target frameworks](targeting.md) — choose a .NET version or build for several.
+- [Debug Kotlin](debugging.md) — set breakpoints, step through code, and inspect locals.
+- [Build and distribute a library](libraries.md) — use project references or package your library for NuGet.
 - [Using .NET from Kotlin](using-dotnet-from-kotlin.md) — `import System.X` and everything interop.
 - [Kotlin on the CLR — what's different](kotlin-on-clr-differences.md) — the friendly tour of
   deviations from Kotlin/JVM.
@@ -12,21 +15,9 @@ Next steps after this page:
 
 ## 1. Prerequisites
 
-- Use the **.NET 10 SDK** to target `net8.0`, `net9.0`, or `net10.0`, or the **.NET 11 SDK** to
-  target `net11.0`. Install the project's targeting pack to build and its matching runtime
-  to run. The compiler tools themselves need a **.NET 10 runtime (10.0.12 or later in the
-  10.0 line)** on the build machine (`dotnet --list-runtimes`).
-- **A Java runtime** — a JDK or JRE, **version 21 or newer** (`java -version`). The
-  DotKt Kotlin compiler front-end (`kotc`) runs on the JVM, so a Java runtime is required to *build*
-  a DotKt project. (Nothing Java is needed to *run* the emitted assembly — it is plain .NET IL.)
-  By default the launcher uses `JAVA_HOME`, or `java` on `PATH` if no home is set.
-  You can also [use the bundled JRE](#build-without-installing-java-dotkt-0943-and-later).
-  To select an installed runtime for just the compiler, set the MSBuild property `DotKtJavaHome`
-  to its home directory (for example, `dotnet build -p:DotKtJavaHome="/opt/java 21"`).
-
-NuGet selects the .NET 8 Kotlin stdlib for `net8.0` and `net9.0`, and the .NET 10 Kotlin stdlib
-for `net10.0` and `net11.0`. A `net9.0` project still sees the .NET 9 framework APIs, but Kotlin
-extensions that need the newer stdlib, such as `toClrOrderedDictionary`, are not in its classpath.
+This quickstart uses .NET 10. Check the [build and run prerequisites](targeting.md#build-and-run-prerequisites)
+for the .NET SDK, compiler host runtime, Java, and application runtime. If you do not
+want to install Java separately, set up the bundled JRE as described below.
 
 ### Build without installing Java (DotKt 0.9.43 and later)
 
@@ -91,15 +82,17 @@ release cycle.
 
 | Package | What it is |
 |---|---|
-| `DotKt.Sdk` | the MSBuild project SDK — `<Project Sdk="DotKt.Sdk">` is all a project needs |
+| `DotKt.Sdk` | the MSBuild SDK for Kotlin projects; adds the matching toolchain and stdlib automatically |
 | `DotKt.Sdk.Mpp` | the SDK for multiplatform projects using `expect`/`actual` in one CLR compilation |
-| `DotKt.Toolchain` | the compiler pipeline (build-time only; pulled in automatically by the Sdk) |
+| `DotKt.Toolchain` | the compiler pipeline (build-time only) |
 | `DotKt.Stdlib` | the Kotlin standard library compiled for the CLR |
 | `DotKt.Templates` | `dotnet new` project templates |
 
 For the examples below, create a workspace directory and save this `NuGet.Config` at its root.
-The projects created inside it inherit the package sources. For an existing solution, add the
-DotKt source to its NuGet configuration without removing sources it already needs.
+The mapping sends `DotKt.*`, including the optional JRE, to the public DotKt feed and
+uses nuget.org for other packages. The projects created inside the workspace inherit it.
+For an existing solution, add the DotKt source and mapping to its NuGet configuration
+without removing sources it already needs.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -120,15 +113,21 @@ DotKt source to its NuGet configuration without removing sources it already need
 </configuration>
 ```
 
-From that workspace, install the templates. **Pin the version** to select a known toolchain
-across feed updates:
+From that workspace, install the templates. This quickstart pins a stable release so it
+works the same way across feed updates:
 
 ```bash
-dotnet new install DotKt.Templates@0.9.43 --nuget-source https://dotkt.utatane.dev/nuget/index.json
+dotnet new install DotKt.Templates@0.9.44 --nuget-source https://dotkt.utatane.dev/nuget/index.json
 ```
 
 The template install's source argument does not configure package restore for generated projects;
-keep the `NuGet.Config` above in place.
+keep the `NuGet.Config` above in place. The generated project pins the matching DotKt SDK.
+
+Use stable packages by default. Stable releases and published previews share the same feed.
+To opt into a preview, pick its exact published version, including the prerelease suffix,
+when installing the templates. For an existing project, update the `Sdk` version (or the
+`msbuild-sdks` pins in `global.json`) to that same version. An unpinned template install
+does not select previews.
 
 ## 3. Hello world
 
@@ -143,7 +142,7 @@ The template generates two files: `hello.csproj` and `Program.kt`. The project u
 `DotKt.Sdk`, so the `.csproj` extension does not make it a C# compilation. The project file:
 
 ```xml
-<Project Sdk="DotKt.Sdk/0.9.43">
+<Project Sdk="DotKt.Sdk/0.9.44">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
@@ -160,8 +159,8 @@ fun main(args: Array<String>) {
 }
 ```
 
-Every `.kt` file under the project directory is compiled automatically (like `.cs` in a C#
-project). There is no required Kotlin-specific configuration.
+By default the project compiles its `.kt` files automatically. To change the .NET version
+or build for more than one version, see [Target frameworks](targeting.md).
 
 ### Multiplatform (`expect`/`actual`)
 
@@ -175,11 +174,9 @@ dotnet run
 # Hello, World, from a DotKt multiplatform app on .NET!
 ```
 
-It uses `<Project Sdk="DotKt.Sdk.Mpp">` and ships a `global.json` next to the project. The
-`global.json` is **required**: the MPP SDK imports the base `DotKt.Sdk` through a version-less
-nested import, and the NuGet MSBuild-SDK resolver reads that nested SDK's version *only* from
-`global.json`'s `msbuild-sdks` map — so both `DotKt.Sdk.Mpp` and `DotKt.Sdk` are pinned there. The
-template generates it for you, so the project builds out of the box.
+The template uses `<Project Sdk="DotKt.Sdk.Mpp">` and writes a `global.json` next to the project.
+Keep that file: it pins both `DotKt.Sdk.Mpp` and the base `DotKt.Sdk` that it imports. When
+upgrading, update both `msbuild-sdks` pins together.
 
 ## 4. Build and run
 
@@ -188,9 +185,12 @@ dotnet build        # compile only
 dotnet run          # compile + run
 ```
 
-The SDK tracks `.kt` edits in MSBuild's up-to-date checks. Editor project and launch support
-vary; `dotnet build` and `dotnet run` do not depend on that integration. A C# project can
-reference the output assembly directly via `<ProjectReference>`.
+The SDK tracks `.kt` edits in MSBuild's up-to-date checks. You can build and run from the terminal
+without editor integration. For breakpoints, stepping, and launch setup, see
+[Debug Kotlin](debugging.md). For editor tool authors, see [Editor integration](editor-integration.md).
+Other Kotlin or C# projects can use a [project reference](libraries.md).
+
+### Inspect compiler intermediates
 
 The SDK caches up to 256 KLIB ZIP readers per compilation to avoid repeatedly opening the
 CLR reference libraries. Set `DotKtKlibZipFileAccessorCacheLimit` to adjust this bound, or `0` to
@@ -207,32 +207,6 @@ CIR export reruns lowering and emission without recompiling unchanged Kotlin.
 Neither setting changes the embedded DLL metadata codec.
 Direct kotc invocations accept `-P plugin:dotkt:bir-format=json|msgpack` (also in
 Kotlin argument files), and bir2cir accepts `--cir-format=json|msgpack`.
-
-`Optimize` controls the emitted assembly's JIT optimization policy. The normal SDK defaults are
-`false` for Debug and `true` for Release; explicit overrides such as
-`dotnet build -c Release -p:Optimize=false` are honored. Unoptimized output carries
-`DebuggableAttribute` with JIT tracking and optimization suppression, without advertising Edit and
-Continue. `DebugSymbols` and `DebugType` do not choose the optimization policy.
-
-Starting with 0.9.20, the SDK normally emits a Portable PDB next to the Kotlin DLL. Use the
-matching pair and the original `.kt` files to set a line breakpoint on an executable Kotlin statement in a .NET
-debugger. Set `DebugType=none` to omit the PDB; `DebugType=portable` also works with
-`Optimize=true`. The SDK supports external Portable PDBs, not embedded PDBs.
-
-If VS Code does not find a launch target for a `.ktproj`, use a
-[`coreclr` launch configuration](https://code.visualstudio.com/docs/csharp/debugger-settings)
-with `program` pointing to the built DLL. The Kotlin editor's JVM Run/Debug action is not a
-substitute for launching the .NET debugger.
-
-Basic breakpoint binding and step-over were tested with NetCoreDbg 3.2.0-1092 on Linux and
-.NET 10.0.12. Optimized code may step differently. Inlined code within one build retains its
-original document, but breakpoint binding and stepping around multi-document methods depend on
-the debugger. Code inlined from another assembly does not carry the producer's source paths into
-the consumer's PDB. Ordinary Kotlin locals that have an actual IL slot are exposed by their
-source names within their lexical ranges, including same-build inline locals. Generated
-temporaries are not exposed as source locals. Captured cells, coroutine-spilled locals, and
-locals eliminated by compilation are not reconstructed. Kotlin expression evaluation,
-coroutine logical stepping, SourceLink, and Edit and Continue are not provided.
 
 ### Kotlin compiler plugins
 
@@ -267,11 +241,10 @@ so Build/F5 runs the same content check as `dotnet build`.
 
 ### Reference assemblies and native resources
 
-Starting with 0.9.20, set `ProduceReferenceAssembly=true` to also
-emit a declaration-only reference DLL for project-reference compilation. It preserves signatures,
-generic constraints and Kotlin metadata so C# and Kotlin consumers can compile against it. The
-implementation DLL is still used at runtime; the reference DLL is not a runnable artifact and
-does not have its own PDB. The default remains implementation-only.
+See [Build and distribute a library](libraries.md) for project references and NuGet packages.
+To also emit a declaration-only reference DLL for project-reference compilation, set
+`ProduceReferenceAssembly=true`. It preserves signatures, generic constraints and Kotlin
+metadata. Run and debug the implementation DLL, not the reference DLL.
 
 Use [managed resources](../application-manifest.md#managed-resources) to embed files in the DLL with
 `EmbeddedResource`. See [Windows application manifests](../application-manifest.md) for `ApplicationManifest`, native
@@ -279,21 +252,4 @@ resources and assembly-version settings.
 
 ## 5. Working in the DotKt repository itself (contributors)
 
-If you have the source repo rather than the NuGet packages:
-
-```bash
-make help                      # list all targets
-make all                       # build the full toolchain + stdlib
-make dev SRC=path/to/Foo.kt RUN=1 # compile + run one Kotlin file through the pipeline
-make verify                    # run all compiler, IR, MSBuild, roundtrip, and package gates
-make pack                      # produce the NuGet packages into a local feed
-```
-
-(`./scripts/dotkt.sh --run path/to/Foo.kt` is the underlying one-shot wrapper. Omit `RUN=1` from
-`make dev` to compile without running.)
-
-Release libraries may compress sufficiently large compiler metadata attributes with raw DEFLATE;
-Debug builds retain uncompressed metadata, and both can consume either form. Repository stdlib
-helpers default to Debug; set `DOTKT_BUILD_CONFIGURATION=Release` to select Release metadata emission.
-Packaging and canonical verification default their produced stdlib to Release and include
-that setting in artifact fingerprints. This setting is independent of the compiler tools' build mode.
+To build, test, or package DotKt itself, see [Building DotKt from source](../building-from-source.md).

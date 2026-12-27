@@ -7,6 +7,10 @@ The documentation tree contains current user guidance, normative contracts, and 
 | Document | Audience |
 |---|---|
 | [user/getting-started.md](user/getting-started.md) | Install the SDK, create a project, build, and run it |
+| [user/targeting.md](user/targeting.md) | Choose a target framework or build for several |
+| [user/debugging.md](user/debugging.md) | Debug Kotlin with Portable PDBs and a .NET debugger |
+| [user/libraries.md](user/libraries.md) | Build, pack and consume a library across .NET targets |
+| [user/editor-integration.md](user/editor-integration.md) | Query the compiler classpath from an editor |
 | [user/using-dotnet-from-kotlin.md](user/using-dotnet-from-kotlin.md) | Call .NET APIs, events, delegates, and by-reference parameters |
 | [user/kotlin-on-clr-differences.md](user/kotlin-on-clr-differences.md) | Understand the most visible differences from Kotlin/JVM |
 | [user/supported-features.md](user/supported-features.md) | Scan supported and not-yet-supported features |
@@ -45,6 +49,7 @@ These documents describe current implementation decisions or approved work that 
 
 ## Maintainer guide
 
+- [Building DotKt from source](building-from-source.md)
 - [agent-workflow.md](agent-workflow.md) — task, review, validation, merge, cleanup, and release runbook
 - [kotlin-frontend-bump-playbook.md](kotlin-frontend-bump-playbook.md)
 

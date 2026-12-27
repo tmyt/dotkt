@@ -63,7 +63,8 @@ Sequence and Regex coverage lives in `tests/basic/fixtures/SequenceOperationTest
 ## SDK build outputs
 
 Starting with 0.9.20, the SDK supports
-[external Portable PDBs for Kotlin source-line debugging and opt-in reference assemblies](getting-started.md#4-build-and-run).
+[external Portable PDBs for Kotlin source-line debugging](debugging.md) and
+[opt-in reference assemblies](getting-started.md#reference-assemblies-and-native-resources).
 See [Windows application manifests](../application-manifest.md) for native-resource and assembly-version settings.
 
 ## External kotlinx libraries
