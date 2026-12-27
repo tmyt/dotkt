@@ -50,17 +50,12 @@ public actual inline fun <reified T> Collection<T>.toTypedArray(): Array<T> {
     return result
 }
 
-/** Internal unsafe construction of array based on reference array type */
-// Preserve the supplied array's actual CLR component, including value types,
-// when the shared collection helper needs a larger destination.
-@kotlin.clr.ClrIntrinsic("GetType")                                     // object.GetType() -> the receiver's runtime array Type
-private fun Any.arrClrGetType(): Any = TODO("clr binding should be implemented")
-
-@kotlin.clr.ClrIntrinsic("System.Array.CreateInstanceFromArrayType")    // (Type arrayType, int length) -> Array; receiver(arrayType) -> arg0
-private fun Any.arrClrCreateArrayLike(length: Int): Any = TODO("clr binding should be implemented")
+// Allocate a vector with the supplied array's actual CLR component, including value types.
+@kotlin.clr.ClrIntrinsic("dotkt.newVectorLike")
+internal fun Any.dotktNewVectorLike(length: Int): Any = TODO("clr binding should be implemented")
 
 internal actual fun <T> arrayOfNulls(reference: Array<T>, size: Int): Array<T> {
-    val result = (reference as Any).arrClrGetType().arrClrCreateArrayLike(size) as Array<T>
+    val result = (reference as Any).dotktNewVectorLike(size) as Array<T>
     DotKt.Runtime.CompilerServices.prepareKotlinArrayCopy(result, reference)
     return result
 }
