@@ -80,6 +80,41 @@ static partial class UnsafeAccessorLowering
         RequireSourceAccess(SupertypeGraph.ReachesDeclaration(Owner("Implementation", "type"), Owner("Face", "type"), types, null)
             && !SupertypeGraph.ReachesClassDeclaration(Owner("Implementation", "type"), Owner("Face", "type"), types, null),
             "interface implementation granted class-family permission");
+        FamilySignatureVisibilitySelfTest();
         Console.WriteLine("[protected family] self-test OK (lexical scopes, physical function/capture storage, exact frames and negative crossings)");
+    }
+
+    static void FamilySignatureVisibilitySelfTest()
+    {
+        var core = typeof(object).Assembly.Location;
+        var declaring = typeof(TargetRuntimeCapabilities).Assembly;
+        var capability = typeof(TargetRuntimeCapabilities).FullName!;
+        using var references = ReferenceMetadataIndex.Build([
+            core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll"), declaring.Location,
+        ]);
+        var marker = references.ResolveRefTypeIn(capability, declaring.GetName().Name);
+        RequireSourceAccess(marker is { IsVisible: false }, "fixture modifier is not a real inaccessible reference TypeDef");
+        var inaccessible = references.ScopedTypeNode(marker);
+        var objectType = references.ScopedTypeNode(references.CoreType("System.Object"));
+        var ownerType = new TypeNode.Fqn("FamilyVisibilityBase");
+        var owner = new BirClassDefinition { Name = ownerType.Name, Kind = "class", Vis = "public" };
+        var caller = new BirClassDefinition { Name = "FamilyVisibilitySub", Kind = "class", Vis = "public", Base = ownerType };
+        bool Allows(TypeNode signature, bool withNamesake)
+        {
+            IBirTypeDeclaration[] declarations = withNamesake
+                ? [owner, caller, new BirClassDefinition { Name = capability, Kind = "class", Vis = "public" }]
+                : [owner, caller];
+            var root = new BirFileDeclaration { Types = declarations };
+            CollectSourceHosts([root], out var hosts);
+            var context = new SourceAccessContext([root], hosts, references, transitions: null);
+            return context.Allows(hosts[caller.Name.Value], new BirThis(), ownerType, "protected",
+                isStatic: false, new Dictionary<BirLocalBinding, TypeNode>(), [signature]);
+        }
+        RequireSourceAccess(Allows(new TypeNode.Mod(false, inaccessible, objectType), withNamesake: false)
+            && Allows(new TypeNode.Mod(true, inaccessible, objectType), withNamesake: false),
+            "signature-only modifiers took away legal family access");
+        RequireSourceAccess(!Allows(inaccessible, withNamesake: true)
+            && !Allows(new TypeNode.Mod(false, objectType, inaccessible), withNamesake: true),
+            "another assembly's inaccessible value type gained local namesake permission");
     }
 }
