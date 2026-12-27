@@ -975,6 +975,7 @@ sealed partial class ReferenceMetadataIndex
             using var index = Build([typeof(object).Assembly.Location, reference, runtime]);
             var owner = index.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib");
             var referenceOnly = index.ResolveRefTypeIn("ReferenceOnly", "DotKt.Private.Stdlib");
+            PortableExecutableOperand(directory, index, owner.GetMethod("ContinueRead"), runtime);
             var mapPath = StdlibLinkMap.PathFor(reference);
             var good = File.ReadAllBytes(mapPath);
             var from = index._universe.ModuleMetadata(owner.Module);
@@ -996,7 +997,8 @@ sealed partial class ReferenceMetadataIndex
             RejectMap(44 + 4, 0x02ffffff);
             // Last two entries are the reference fields. Two valid RIDs may
             // not claim the same physical field for a projected accessor.
-            var fieldsEnd = good.Length - sizeof(int); // no bridges in this fixture
+            var fieldsEnd = 44 + sizeof(int) * new[] { TableIndex.TypeDef, TableIndex.MethodDef, TableIndex.Field }
+                .Sum(table => from.GetTableRowCount(table) + 1);
             RejectMap(fieldsEnd - 4, BitConverter.ToInt32(good, fieldsEnd - 8));
             if (index.PhysicalOwnerOf(owner) is not { FullName: "ShippedSubject" } || index.PhysicalOwnerOf(referenceOnly) != null)
                 throw new InvalidOperationException("Selected TypeDef proof used a runtime namesake instead of its identity");
@@ -1221,6 +1223,67 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("A member miss substituted an unrelated same-named TypeDef");
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    static void PortableExecutableOperand(DirectoryInfo directory, ReferenceMetadataIndex producer, MethodInfo original, string runtime)
+    {
+        var alternative = Path.Combine(directory.CreateSubdirectory("alternate").FullName, "DotKt.Private.Stdlib.dll");
+        CarrierScanImage("DotKt.Private.Stdlib", BirCarrier.DotKtAbiV1, [], marked: true, generated: true,
+            fields: [], physicalMethod: ("Read", "selected-callable|cold"), linkedPath: alternative);
+        GenerateTestMap(alternative, runtime);
+        var ordinary = Path.Combine(directory.FullName, "OrdinaryTarget.dll");
+        File.WriteAllBytes(ordinary, CarrierScanImage("OrdinaryTarget", BirCarrier.DotKtAbiV1, [],
+            marked: true, generated: true, subjectName: "OrdinarySubject", fields: []));
+        using var consumer = Build([typeof(object).Assembly.Location, alternative, runtime, ordinary]);
+        var selected = consumer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read");
+        var before = ReadMethodDefinitionId(original);
+        var after = ReadMethodDefinitionId(selected);
+        if (original.MetadataToken == selected.MetadataToken ||
+            !producer.TrySelectedStdlibDefinitionKey(before, out var key) ||
+            !consumer.TrySelectedStdlibDefinitionKey(after, out var selectedKey) || key != selectedKey)
+            throw new InvalidOperationException("A portable definition key did not follow its exact compiler declaration");
+
+        var type = new TypeNode.Fqn("kotlin.String");
+        BirCallStatic Call(string id, string owner = "CarrierScanSubject") => new() {
+            Target = BirStaticTarget.Kotlin(id, new TypeNode.Fqn(owner)), Args = Array.Empty<IBirExpression>(),
+        };
+        var foreign = ReadMethodDefinitionId(consumer.ResolveRefTypeIn("OrdinarySubject", "OrdinaryTarget").GetMethod("Read"));
+        var inline = new BirInlinePayload {
+            Params = new[] { new BirParameter { Name = "value", Type = type,
+                Attrs = new[] { DefaultBirCarrier.Create(0, Call(before)) } } },
+            Body = new IBirStatement[] {
+                new BirReturn { Value = Call(before) }, new BirReturn { Value = Call("local-definition") },
+                new BirReturn { Value = Call(foreign, "OrdinarySubject") }, new BirReturn {
+                    Value = new BirConstant { Type = type, Value = new BirLiteral.TextLiteral(before) } },
+            },
+        };
+        var inlineCarrier = ExecutableBirCodec.Carrier(ExecutableBirCodec.EncodeInline(ExecutableBirCodec.Codec, inline));
+        var adapterCarrier = ConstructorAdapterCarrier.Create(new BirConstructorAdapterPayload {
+            Parameters = Array.Empty<BirLocalBinding>(), Signature = Array.Empty<TypeNode>(),
+            Statements = Array.Empty<IBirStatement>(), Arguments = new IBirExpression[] { Call(before) },
+            TerminalSignature = new TypeNode[] { type },
+        });
+        ExecutableBirCodec.LinkBodies(new BirFileDeclaration {
+            Methods = new[] { new BirFunctionDeclaration { Attrs = new[] { inlineCarrier } } },
+            Types = new IBirTypeDeclaration[] { new BirClassDefinition {
+                Ctors = new[] { new BirConstructor { Attrs = new[] { adapterCarrier } } },
+            } },
+        }, new Dictionary<string, string> { ["local-definition"] = "local-row" }, producer.StdlibDefinitions);
+        var carrier = (BirOpaqueBytes)inlineCarrier.Args.Value[2];
+        var content = carrier.Bytes.Value;
+        var module = Guid.NewGuid();
+        System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(content.AsSpan(carrier.TokenOffsets.Value.Single()), 0x06000042);
+        var decoded = ExecutableBirCodec.ReadInline(ExecutableBirCodec.Codec, content, module, consumer.StdlibDefinitions);
+        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(decoded, "OrdinaryProducer", module, consumer.StdlibDefinitions);
+        var @default = (BirCallStatic)DefaultBirCarrier.Decode(decoded.Params.Value[0].Attrs.Value[0]);
+        var adapter = ConstructorAdapterCarrier.Import(ConstructorAdapterCarrier.Codec,
+            ((BirOpaqueBytes)adapterCarrier.Args.Value[2]).Bytes.Value, "OrdinaryProducer", "portable adapter", module, consumer.StdlibDefinitions);
+        if (@default.DeclarationId.Value != after || ((BirCallStatic)adapter.Arguments.Value[0]).DeclarationId.Value != after ||
+            decoded.Body.Value[3] is not BirReturn {
+                Value.Value: BirConstant { Value.Value: BirLiteral.TextLiteral { Value: var literal } } } || literal != before ||
+            !decoded.Body.Value.Take(3).Cast<BirReturn>().Select(node => ((BirCallStatic)node.Value.Value).DeclarationId.Value)
+                .SequenceEqual(new[] { after, $"{module:N}:06000042", foreign }))
+            throw new InvalidOperationException("Executable import rebased a literal/foreign/local operand or missed a portable definition");
     }
 
     static void SelectedGeneratedStaticParameterIdentity()

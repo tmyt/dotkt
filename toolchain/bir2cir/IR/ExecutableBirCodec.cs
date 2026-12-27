@@ -14,7 +14,8 @@ static class ExecutableBirCodec
     // additionally carry the source argument index, not the physical sequence.
     internal const int DeclarationBody = -1;
 
-    internal static void LinkBodies(BirFileDeclaration file, IReadOnlyDictionary<string, string> definitions)
+    internal static void LinkBodies(BirFileDeclaration file, IReadOnlyDictionary<string, string> definitions,
+        StdlibDefinitionScope stdlibDefinitions)
     {
         void Link(BirAttribute[] attributes, bool constructor = false)
         {
@@ -27,7 +28,7 @@ static class ExecutableBirCodec
                 BirGraphValue body = constructor ? ConstructorAdapterCarrier.Decode(Codec, content)
                     : DefaultBirCarrier.IsDefault(attribute) ? (BirGraphValue)ReadExpression(Codec, content)
                     : ReadInline(Codec, content);
-                new EmbeddedBirMessagePack(definitions).Publish(bytes, body);
+                new EmbeddedBirMessagePack(definitions, stdlibDefinitions).Publish(bytes, body);
             }
         }
         var types = file.Types.OrEmpty();
@@ -60,15 +61,17 @@ static class ExecutableBirCodec
         codec, body, (writer, value) => ((BirGraphValue)value).WriteJson(writer),
         (ref MessagePackWriter writer, IBirExpression value) => EmbeddedBirMessagePack.Plain.WriteBirExpression(ref writer, value, 0));
 
-    internal static IBirExpression ReadExpression(string codec, byte[] content, Guid? module = null) => BirCarrier.DecodeBody(
-        codec, content, BirGraphJson.ReadBirExpression, new EmbeddedBirMessagePack(module).ReadBirExpression);
+    internal static IBirExpression ReadExpression(string codec, byte[] content, Guid? module = null,
+        StdlibDefinitionScope stdlibDefinitions = null) => BirCarrier.DecodeBody(
+        codec, content, BirGraphJson.ReadBirExpression, new EmbeddedBirMessagePack(module, stdlibDefinitions).ReadBirExpression);
 
     internal static byte[] EncodeInline(string codec, BirInlinePayload body) => BirCarrier.EncodeBody(
         codec, body, (writer, value) => value.WriteJson(writer),
         (ref MessagePackWriter writer, BirInlinePayload value) => EmbeddedBirMessagePack.Plain.WriteBirInlinePayload(ref writer, value, 0));
 
-    internal static BirInlinePayload ReadInline(string codec, byte[] content, Guid? module = null) => BirCarrier.DecodeBody(
-        codec, content, BirGraphJson.ReadBirInlinePayload, new EmbeddedBirMessagePack(module).ReadBirInlinePayload);
+    internal static BirInlinePayload ReadInline(string codec, byte[] content, Guid? module = null,
+        StdlibDefinitionScope stdlibDefinitions = null) => BirCarrier.DecodeBody(
+        codec, content, BirGraphJson.ReadBirInlinePayload, new EmbeddedBirMessagePack(module, stdlibDefinitions).ReadBirInlinePayload);
 
     // Conflict checks are not graph hand-offs. Compare the canonical logical
     // encoding only when duplicate declarations actually need to be compared.

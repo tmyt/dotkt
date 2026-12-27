@@ -12,9 +12,10 @@ static partial class MaterializedBirPayload
 {
     // Restore producer-relative scopes before checking custody. An imported
     // payload must never acquire the current consumer's local declarations.
-    internal static T AdmitImported<T>(T payload, string producerAssembly, string path, Guid? module) where T : BirGraphValue
+    internal static T AdmitImported<T>(T payload, string producerAssembly, string path, Guid? module,
+        StdlibDefinitionScope stdlibDefinitions = null) where T : BirGraphValue
     {
-        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(payload, producerAssembly, module);
+        OpaqueCarrierTypeBinding.BindImportedExecutablePayload(payload, producerAssembly, module, stdlibDefinitions);
         DeclarationSelectionCustody.Admit(payload, path);
         return payload;
     }
