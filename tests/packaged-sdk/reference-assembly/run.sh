@@ -72,6 +72,10 @@ cat > "$ws/kotlin/RecordCompileReferences.targets" <<'EOF'
     <WriteLinesToFile File="$(IntermediateOutputPath)backend-compile-refs.txt"
                       Lines="@(_DotKtCompileReference->'%(FullPath)')" Overwrite="true" />
   </Target>
+  <Target Name="RecordFrontendReferences" BeforeTargets="KotlinCompile" DependsOnTargets="DotKtResolveFrontendClasspath">
+    <WriteLinesToFile File="$(IntermediateOutputPath)frontend-references-$(RecordInvocation).txt"
+                      Lines="@(DotKtResolvedFrontendClasspath->'%(Identity)|%(SourceAssembly)')" Overwrite="true" />
+  </Target>
 </Project>
 EOF
 cat > "$ws/kotlin/Program.kt" <<'EOF'
@@ -226,7 +230,7 @@ ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 build kotlin "$ws/kotlin/Consumer.ktproj" -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
-    "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets"
+    "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" -p:RecordInvocation=compiler
 cmp "$ref" "$refint"
 if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
@@ -234,6 +238,15 @@ if cmp -s "$ref" "$impl"; then
 fi
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
+consumer_obj="$ws/kotlin/obj/Debug/net10.0"
+klib="$consumer_obj/klib/Producer.klib"
+before_projection="$(sha256sum "$klib")"
+dotnet msbuild "$ws/kotlin/Consumer.ktproj" -t:RecordFrontendReferences -p:RecordInvocation=editor \
+    -p:DesignTimeBuild=true -p:BuildProjectReferences=false \
+    "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" >"$ws/editor-classpath.log" 2>&1
+cmp "$consumer_obj/frontend-references-compiler.txt" "$consumer_obj/frontend-references-editor.txt"
+grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
+[[ "$(sha256sum "$klib")" == "$before_projection" ]]
 dotnet "$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.

@@ -579,8 +579,11 @@ The batch coordinator repeats the per-output staleness check, allowing a
 partially incremental target invocation to regenerate only changed
 assemblies.
 
-`KotlinCompile` places the frontend stdlib KLIB and every projected reference
-KLIB on the normal `kotc -classpath`. The classpath uses
+`DotKtResolveFrontendClasspath` returns the frontend stdlib KLIB followed by the
+projected reference KLIBs in resolution order, with absolute paths and inner
+target metadata. `KotlinCompile` uses the same ordered paths for `kotc -classpath`,
+using an equivalent relative spelling when it avoids a delimiter in the project path.
+The classpath uses
 `System.IO.Path.PathSeparator`, so it is `:` on Unix-like systems and `;` on
 Windows.
 

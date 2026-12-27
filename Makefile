@@ -26,9 +26,12 @@ TOOL_DLLS  += build/msbuild-bin/DotKt.Build.dll build/backend-bin/DotKt.Backend.
 IR_PROJ    := toolchain/ir/DotKt.Ir.csproj
 IR_DLL     := toolchain/ir/bin/Release/net10.0/DotKt.Ir.dll
 IR_TOOL_DLLS := $(foreach t,$(TOOLS),build/$(t)-bin/DotKt.Ir.dll)
-FE_KLIB    := build/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib
-STDLIB_REF := build/clr-stdlib/dll/DotKt.Private.Stdlib.dll
-STDLIB_RT  := build/clr-stdlib-rt/dll/DotKt.Stdlib.dll
+DOTKT_STDLIB_FAMILY ?= net10.0
+export DOTKT_STDLIB_FAMILY
+STDLIB_BUILD_ROOT := $(if $(filter net10.0,$(DOTKT_STDLIB_FAMILY)),build,build/stdlib-families/$(DOTKT_STDLIB_FAMILY))
+FE_KLIB    := $(STDLIB_BUILD_ROOT)/clr-stdlib-frontend-klib/kotlin-stdlib-clr-frontend.klib
+STDLIB_REF := $(STDLIB_BUILD_ROOT)/clr-stdlib/dll/DotKt.Private.Stdlib.dll
+STDLIB_RT  := $(STDLIB_BUILD_ROOT)/clr-stdlib-rt/dll/DotKt.Stdlib.dll
 FEED       := build/nuget-feed
 
 # ---- source sets (prerequisites for incrementality) ----------------------------------------------
@@ -121,7 +124,7 @@ $(STDLIB_RT): force-stdlib-check $(STDLIB_REF) $(STDLIB_SRC) scripts/build-stdli
 # Apply the same produced-library configuration to prerequisite builds and the
 # standalone pack. Compiler executable build configuration is independent.
 pack: export DOTKT_BUILD_CONFIGURATION ?= Release
-pack: toolchain stdlib ## the 5 NuGet packages (Sdk/Sdk.Mpp/Toolchain/Stdlib/Templates) -> build/nuget-feed
+pack: toolchain ## the 5 NuGet packages (Sdk/Sdk.Mpp/Toolchain/Stdlib/Templates) -> build/nuget-feed
 	bash scripts/pack-nuget.sh
 
 # ==================================================================================================
@@ -206,7 +209,7 @@ verify-sanity: ## offline IR-sanity gate (semantic invariants over fresh BIR/CIR
 verify-lowering: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,bir2cir stdlib-rt) ## synthetic BIR -> CIR assertions
 	bash tests/ir/run-lowering.sh
 
-verify-msbuild: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,backend) ## stateful MSBuild integration
+verify-msbuild: $(VERIFY_TOOLS) ## stateful MSBuild integration
 	bash tests/msbuild/run.sh
 
 verify-gate-selection: ## change-aware gate selector policy self-test
@@ -260,8 +263,9 @@ clean: clean-tools clean-stdlib clean-pack ## everything below
 clean-tools: ## the built tools (kotc install + build/<tool>-bin)
 	rm -rf $(foreach t,$(TOOLS) backend,build/$(t)-bin) toolchain/ir/bin/Release toolchain/kotc/build/install
 
-clean-stdlib: ## the built stdlib artifacts (klib + ref + rt)
-	rm -rf build/clr-stdlib build/clr-stdlib-rt build/clr-stdlib-frontend-klib
+clean-stdlib: ## the built artifacts for both stdlib families (BIR + klib + ref + rt)
+	rm -rf build/clr-stdlib build/clr-stdlib-rt build/clr-stdlib-frontend-klib \
+	       build/clr-stdlib-shared build/stdlib-families/net8.0
 
 clean-pack: ## the NuGet feed + the assembled package staging dirs
 	rm -rf $(FEED) packaging/DotKt.Toolchain/tools packaging/DotKt.Stdlib/lib \

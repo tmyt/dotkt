@@ -18,7 +18,12 @@ BUILDS = {
     "ref": ("build-stdlib-ref.sh", "need_stdlib_ref", "clr-stdlib/dll/DotKt.Private.Stdlib.dll"),
     "rt": ("build-stdlib-rt.sh", "need_stdlib_rt", "clr-stdlib-rt/dll/DotKt.Stdlib.dll"),
 }
-STAGES = ("ref:kotc", "ref:bir2cir", "ref:ilemit", "klib:kotc", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
+STAGES = ("shared:kotc", "ref:bir2cir", "ref:ilemit", "klib:kotc", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
+FAMILY_PACK_STAGES = ("shared:kotc", "ref:bir2cir", "ref:ilemit", "rt:bir2cir", "rt:ilemit", "rt:link", "klib:kotc")
+
+
+def standalone_stage_owner(stage):
+    return "ref" if stage == "shared:kotc" else stage.split(":")[0]
 
 # Only compiler processes are replaced; script control flow, fingerprints and packaging remain real.
 COMPILER = r'''#!/usr/bin/env python3
@@ -29,9 +34,12 @@ import sys
 import time
 
 args = sys.argv[1:]
+family = os.environ.get("DOTKT_STDLIB_FAMILY", "net10.0")
+floor = "8.0" if family == "net8.0" else "10.0"
+expected_ref = Path(os.environ["DOTKT_NET8_REFPACK_DIR" if family == "net8.0" else "DOTKT_NET10_REFPACK_DIR"]) / "Framework.dll"
 if Path(sys.argv[0]).name == "kotc":
     source, = (a for a in args if not a.startswith("-") and a.endswith("/KotlinVersion.kt"))
-    assert "/build/clr-stdlib-version/" in source
+    assert "/clr-stdlib-version/" in source
     assert "-Xfragment-sources=common:" + source in args
     common = next(a.split("=", 1)[1] for a in args if a.startswith("-Xcommon-sources="))
     assert source in common.split(",")
@@ -71,7 +79,7 @@ elif args[0] in ("build", "pack"):
             dll.write_text(dll.name + " " + os.environ["DOTKT_TEST_SOURCE_REVISION"])
     sys.exit(0)
 elif args[1] == "--stdlib-ordered-dictionary":
-    assert args[2:] == ["--compile-refs", os.environ["FRAMEWORK_COMPILE_REFS"]]
+    assert args[2:] == ["--compile-refs", str(expected_ref)]
     print(os.environ.get("DOTKT_TEST_ORDERED_DICTIONARY", "absent"))
     sys.exit(0)
 elif args[1] == "--link-stdlib":
@@ -80,11 +88,15 @@ elif args[1] == "--link-stdlib":
 elif Path(args[0]).stem == "dll2klib":
     stage, kind = "dll2klib", "refs"
     output = Path(args[args.index("--out") + 1]) / "Framework.klib"
+    rsp, = (a[1:] for a in args if a.startswith("@"))
+    assert Path(rsp).read_text().splitlines() == [str(expected_ref)]
 else:
     stage = Path(args[0]).stem
     output = Path(args[1])
     kind = "rt" if "clr-stdlib-rt" in output.parts else "ref"
     output = output / (args[2] + ".dll" if stage == "ilemit" else "partial.cir.json")
+    assert args[args.index("--target-framework-moniker") + 1] == ".NETCoreApp,Version=v" + floor
+    assert args[args.index("--compile-refs") + 1].split(";")[0] == str(expected_ref)
 name = kind + ":" + stage
 if stage == "bir2cir":
     configuration = args[args.index("--configuration") + 1]
@@ -92,6 +104,8 @@ if stage == "bir2cir":
         config_trace.write(kind + ":" + configuration + "\n")
 with open(os.environ["TRACE"], "a") as trace:
     trace.write(name + "\n")
+with open(os.environ["TRACE"] + ".family", "a") as trace:
+    trace.write(family + ":" + name + "\n")
 if stage in ("kotc", "ilemit"):
     version_input = source if stage == "kotc" else args[args.index("--assembly-options") + 1]
     with open(os.environ["TRACE"] + ".version", "a") as version_trace:
@@ -109,13 +123,15 @@ if stage == "dll2klib" and os.environ.get("PROJECTION_STARTED"):
         time.sleep(0.01)
     if not sentinel.exists():
         sys.exit("concurrent builder deleted an active projection")
-if name == os.environ.get("FAIL_STAGE"):
+if name == os.environ.get("FAIL_STAGE") and family == os.environ.get("FAIL_FAMILY", family):
     print("error: compiler failed after writing partial output", file=sys.stderr)
     sys.exit(41)
 if stage == "dll2klib":
     output.write_text("complete projection\n")
 if stage == "ilemit":
     Path(str(output) + ".definitions").write_text(os.environ.get("DOTKT_TEST_SOURCE_REVISION", "rows"))
+if stage in ("ilemit", "link") or kind == "klib":
+    output.write_text(family + " " + name + "\n")
 '''
 
 
@@ -126,8 +142,9 @@ class StdlibBuildTests(unittest.TestCase):
         self.root = Path(self.temp.name) / "repo with spaces"
         self.root.mkdir()
         self.trace = self.root / "trace"
-        for name in ("lib.sh", "pack-nuget.sh", "build-stdlib.sh", "build-stdlib-version.py", *(b[0] for b in BUILDS.values())):
+        for name in ("lib.sh", "dotkt.sh", "pack-nuget.sh", "build-stdlib.sh", "build-stdlib-version.py", *(b[0] for b in BUILDS.values())):
             self.copy("scripts/" + name)
+        self.copy("eng/DotKt.StdlibFamily.props")
         # Pack guards and staging use the repository's current versions/templates, not test duplicates.
         shutil.copytree(ROOT / "packaging", self.root / "packaging",
                         ignore=shutil.ignore_patterns("bin", "obj", "tools", "lib"))
@@ -146,10 +163,12 @@ class StdlibBuildTests(unittest.TestCase):
         self.write("build/msbuild-bin/DotKt.Build.dll", "fixture build task\n")
         self.write("build/backend-bin/DotKt.Backend.dll", "fixture hosted backend\n")
         self.write("refs/Framework.dll", "fixture reference\n")
+        self.write("refs8/Framework.dll", "fixture net8 reference\n")
         self.env = dict(os.environ, PATH=str(self.root / "bin") + os.pathsep + os.environ["PATH"],
                         TRACE=str(self.trace), DOTKT_TEST_REAL_DOTNET=shutil.which("dotnet"),
-                        DOTNET_REFPACK_DIR=str(self.root / "refs"),
-                        FRAMEWORK_COMPILE_REFS=str(self.root / "refs/Framework.dll"))
+                        DOTKT_NET10_REFPACK_DIR=str(self.root / "refs"),
+                        DOTKT_NET8_REFPACK_DIR=str(self.root / "refs8"))
+        self.env.pop("DOTKT_STDLIB_FAMILY", None)
         self.env.pop("DOTKT_BUILD_KLIB", None)
         self.env.pop("DOTKT_BUILD_CONFIGURATION", None)
         self.env.pop("DOTKT_TEST_ORDERED_DICTIONARY", None)
@@ -167,9 +186,13 @@ class StdlibBuildTests(unittest.TestCase):
         if executable:
             target.chmod(0o755)
 
-    def run_bash(self, command, fail_stage=""):
+    def run_bash(self, command, fail_stage="", fail_family=None):
+        env = dict(self.env, FAIL_STAGE=fail_stage)
+        env.pop("FAIL_FAMILY", None)
+        if fail_family:
+            env["FAIL_FAMILY"] = fail_family
         return subprocess.run(["bash", "-c", command], cwd=self.root,
-                              env=dict(self.env, FAIL_STAGE=fail_stage),
+                              env=env,
                               capture_output=True, text=True, timeout=30)
 
     def calls(self):
@@ -196,7 +219,7 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.calls(), list(STAGES))
         after = dict(map(json.loads, trace.read_text().splitlines()))
-        source = after["ref:kotc"]
+        source = after["shared:kotc"]
         self.assertEqual(source, after["rt:kotc"])
         self.assertEqual(source, after["klib:kotc"])
         self.assertNotEqual(source, before["shared:kotc"])
@@ -224,7 +247,7 @@ class StdlibBuildTests(unittest.TestCase):
                                        "bash scripts/build-stdlib-ref.sh && bash scripts/build-stdlib-rt.sh")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 entries = list(map(json.loads, trace.read_text().splitlines()))
-                self.assertEqual([kind for kind, _, _ in entries], ["shared", "klib", "ref", "rt"])
+                self.assertEqual([kind for kind, _, _ in entries], ["shared", "klib", "shared", "rt"])
                 expected = (self.root / base).read_text()
                 if capability == "present":
                     expected += (self.root / fragment).read_text()
@@ -271,7 +294,7 @@ class StdlibBuildTests(unittest.TestCase):
     def test_partial_failures_stop_direct_builds(self):
         for stage in STAGES:
             with self.subTest(stage=stage):
-                kind = stage.split(":")[0]
+                kind = standalone_stage_owner(stage)
                 # A runtime build consumes an already-built reference assembly.
                 self.write("build/" + BUILDS["ref"][2], "reference fixture\n")
                 script = BUILDS[kind][0]
@@ -287,10 +310,20 @@ class StdlibBuildTests(unittest.TestCase):
                 self.assertFalse(list((self.root / "build").rglob("*.toolstamp")))
 
     def test_partial_frontend_failures_stop_without_emit(self):
-        for kind in ("ref", "rt"):
+        for kind, stage in (("ref", "shared:kotc"), ("rt", "rt:kotc")):
             with self.subTest(kind=kind):
-                self.assert_failed_at(self.run_bash(f"bash scripts/{BUILDS[kind][0]}",
-                                                   kind + ":kotc"), kind + ":kotc")
+                self.assert_failed_at(self.run_bash(f"bash scripts/{BUILDS[kind][0]}", stage), stage)
+
+    def test_direct_driver_selects_net8_family_from_net9(self):
+        self.write("caller/global.json", '{"sdk":{"version":"0.0.0","rollForward":"disable"}}')
+        self.write("caller/App.kt", 'fun main() { println("hello") }\n')
+        # Real MSBuild evaluates the compatibility predicate in the tool's root, not the caller's SDK pin.
+        # Stop at the first compiler stage: no app reference pack or real stdlib build is needed for this test.
+        result = self.run_bash("cd caller && DOTKT_TFM=net9.0 bash ../scripts/dotkt.sh App.kt",
+                               "shared:kotc", fail_family="net8.0")
+        self.assert_failed_at(result, "shared:kotc")
+        trace = Path(str(self.trace) + ".family").read_text().splitlines()
+        self.assertEqual(trace[-1], "net8.0:shared:kotc")
 
     def test_unified_build_stops_at_each_failed_stage(self):
         for stage in ("shared:kotc", *STAGES[1:3], *STAGES[5:]):
@@ -308,7 +341,7 @@ class StdlibBuildTests(unittest.TestCase):
     def test_failed_builders_do_not_stamp_in_tested_shell_contexts(self):
         for stage in STAGES:
             with self.subTest(stage=stage):
-                kind = stage.split(":")[0]
+                kind = standalone_stage_owner(stage)
                 # Existing stale artifacts must not turn a failed rebuild into a cache hit.
                 self.write("build/" + BUILDS[kind][2], "stale artifact\n")
                 self.write("build/" + BUILDS["ref"][2], "reference fixture\n")
@@ -316,7 +349,7 @@ class StdlibBuildTests(unittest.TestCase):
                 self.assert_failed_at(self.run_bash(command, stage), stage)
 
     def test_pack_never_packages_partial_builds(self):
-        for stage in STAGES:
+        for stage in FAMILY_PACK_STAGES:
             with self.subTest(stage=stage):
                 # Each attempt starts without successful stamps from an earlier pack.
                 for stamp in (self.root / "build").rglob("*.toolstamp"):
@@ -326,16 +359,32 @@ class StdlibBuildTests(unittest.TestCase):
                 calls = self.calls()
                 self.assertEqual(calls[-1], stage, calls)
                 self.assertNotIn("pack", calls)
-                artifact = self.root / "build" / BUILDS[stage.split(":")[0]][2]
+                artifact = self.root / "build" / BUILDS.get(stage.split(":")[0], BUILDS["ref"])[2]
                 self.assertFalse(Path(str(artifact) + ".toolstamp").exists())
+
+    def test_pack_stops_if_the_second_family_is_incomplete(self):
+        result = self.run_bash("bash scripts/pack-nuget.sh", "rt:ilemit", "net8.0")
+        self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertNotIn("pack", self.calls())
+        build = self.root / "build"
+        self.assertTrue((build / (BUILDS["rt"][2] + ".toolstamp")).is_file())
+        self.assertFalse((build / "stdlib-families/net8.0" / (BUILDS["rt"][2] + ".toolstamp")).exists())
 
     def test_successful_pack_stamps_and_reuses_artifacts(self):
         command = "bash scripts/pack-nuget.sh"
         result = self.run_bash(command)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual([c for c in self.calls() if ":" in c], ["refs:dll2klib", *STAGES])
+        family_calls = Path(str(self.trace) + ".family").read_text().splitlines()
+        self.assertEqual(family_calls, [f"{family}:{stage}" for family in ("net10.0", "net8.0")
+                                      for stage in ("refs:dll2klib", *FAMILY_PACK_STAGES)])
         self.assertEqual(self.calls().count("pack"), 5)
-        self.assertEqual(len(list((self.root / "build").rglob("*.toolstamp"))), 4)
+        self.assertEqual(len(list((self.root / "build").rglob("*.toolstamp"))), 8)
+        for family in ("net10.0", "net8.0"):
+            toolchain = self.root / f"packaging/DotKt.Toolchain/tools/stdlib/{family}"
+            for name in ("kotlin-stdlib-clr-frontend.klib", "DotKt.Private.Stdlib.dll", "DotKt.Private.Stdlib.dll.links"):
+                self.assertTrue((toolchain / name).read_text().startswith(family + " "))
+            runtime = self.root / f"packaging/DotKt.Stdlib/lib/{family}/DotKt.Stdlib.dll"
+            self.assertTrue(runtime.read_text().startswith(family + " "))
         self.trace.unlink()
         result = self.run_bash(command)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -440,8 +489,8 @@ class StdlibBuildTests(unittest.TestCase):
                 command = f"make -j{jobs} pack"
                 result = self.run_bash(command)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                for stage in STAGES:
-                    self.assertEqual(self.calls().count(stage), 1, (stage, self.calls()))
+                for stage in FAMILY_PACK_STAGES:
+                    self.assertEqual(self.calls().count(stage), 2, (stage, self.calls()))
                 self.assertEqual(self.calls().count("pack"), 5)
                 for tool in ("ilemit", "bir2cir", "dll2klib", "msbuild"):
                     self.assertEqual((self.root / f"build/{tool}-bin/SourceLink.pdb").read_text(),
@@ -481,8 +530,8 @@ class StdlibBuildTests(unittest.TestCase):
                 result = self.run_bash(command)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 for stage in STAGES:
-                    self.assertEqual(self.calls().count(stage), int(stage.split(":")[0] in kinds),
-                                     (stage, self.calls()))
+                    expected = int(standalone_stage_owner(stage) in kinds)
+                    self.assertEqual(self.calls().count(stage), expected, (stage, self.calls()))
                 self.assertNotIn("pack", self.calls())
                 for kind in kinds:
                     result = self.run_bash('source scripts/lib.sh; _stamp_fresh '
@@ -500,7 +549,7 @@ class StdlibBuildTests(unittest.TestCase):
 
     def test_framework_and_projector_changes_invalidate_the_dependent_artifacts(self):
         command = "bash scripts/pack-nuget.sh"
-        for changed in ("refs/Framework.dll", "build/dll2klib-bin/dll2klib.dll"):
+        for changed, families in (("refs/Framework.dll", 1), ("refs8/Framework.dll", 1), ("build/dll2klib-bin/dll2klib.dll", 2)):
             with self.subTest(changed=changed):
                 result = self.run_bash(command)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -508,7 +557,8 @@ class StdlibBuildTests(unittest.TestCase):
                 self.write(changed, "changed input\n")
                 result = self.run_bash(command)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual([c for c in self.calls() if ":" in c], ["refs:dll2klib", *STAGES])
+                self.assertEqual([c for c in self.calls() if ":" in c],
+                                 ["refs:dll2klib", *FAMILY_PACK_STAGES] * families)
                 self.trace.unlink()
 
     def test_each_tool_local_ir_dll_is_an_independent_stdlib_input(self):

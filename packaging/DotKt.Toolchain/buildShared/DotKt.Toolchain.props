@@ -1,5 +1,5 @@
 <Project>
-  <Import Project="$(MSBuildThisFileDirectory)../buildShared/DotKt.Toolchain.public.props" />
+  <Import Project="$(MSBuildThisFileDirectory)DotKt.Toolchain.public.props" />
   <!-- The compiler toolchain binaries, at package-internal paths (no repo dependency). The compiler is JVM-based,
        so the launcher needs a Java runtime via DotKtJavaHome, inherited JAVA_HOME, or PATH. -->
   <PropertyGroup>
@@ -15,14 +15,16 @@
     <DotKtIlEmit Condition="'$(DotKtIlEmit)' == ''">$(DotKtToolchainDir)ilemit/ilemit.dll</DotKtIlEmit>
     <DotKtBackend Condition="'$(DotKtBackend)' == ''">$(DotKtToolchainDir)backend/DotKt.Backend.dll</DotKtBackend>
     <DotKtBuildTasks Condition="'$(DotKtBuildTasks)' == ''">$(DotKtToolchainDir)msbuild/DotKt.Build.dll</DotKtBuildTasks>
-    <LanguageTargets Condition="'$(LanguageTargets)' == ''">$(MSBuildThisFileDirectory)../buildShared/DotKt.Language.targets</LanguageTargets>
+    <LanguageTargets Condition="'$(LanguageTargets)' == ''">$(MSBuildThisFileDirectory)DotKt.Language.targets</LanguageTargets>
     <DotKtDll2Klib Condition="'$(DotKtDll2Klib)' == ''">$(DotKtToolchainDir)dll2klib/dll2klib.dll</DotKtDll2Klib>
+    <_DotKtStdlibToolsDirectory>$(DotKtToolchainDir)stdlib/$(_DotKtStdlibFamily)/</_DotKtStdlibToolsDirectory>
+    <_DotKtFrontendStdlibKlib>$(_DotKtStdlibToolsDirectory)kotlin-stdlib-clr-frontend.klib</_DotKtFrontendStdlibKlib>
     <!-- Worker-process concurrency for reference DLL -> KLIB projection. 0 means one worker per stale reference. -->
     <DotKtDll2KlibJobs Condition="'$(DotKtDll2KlibJobs)' == ''">$([System.Environment]::ProcessorCount)</DotKtDll2KlibJobs>
     <!-- The @Clr-metadata REFERENCE stdlib (DotKt.Private.Stdlib.dll): COMPILE-TIME ONLY — bir2cir reads its
          @ClrTypeAlias/@ClrIntrinsic labels to lower kotlin.* (never loaded at runtime, fully substituted away at
          app-emit), so it ships WITH the compiler here. DotKt.Sdk's Sdk.props turns this into a non-copy <Reference>;
          the RUNTIME stdlib (DotKt.Stdlib.dll) comes from the separate DotKt.Stdlib package instead. -->
-    <DotKtStdlibRefAsm Condition="'$(DotKtStdlibRefAsm)' == ''">$(DotKtToolchainDir)stdlib/DotKt.Private.Stdlib.dll</DotKtStdlibRefAsm>
+    <_DotKtStdlibRefAsm>$(_DotKtStdlibToolsDirectory)DotKt.Private.Stdlib.dll</_DotKtStdlibRefAsm>
   </PropertyGroup>
 </Project>

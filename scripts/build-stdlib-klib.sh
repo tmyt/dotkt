@@ -21,7 +21,7 @@ done
 need_kotc
 need_stdlib_ref
 cd "$ROOT"
-OUT="$ROOT/build/clr-stdlib-frontend-klib"
+OUT="$STDLIB_BUILD_ROOT/clr-stdlib-frontend-klib"
 KLIB="$FE_KLIB"
 rm -rf "$OUT"; mkdir -p "$OUT"
 

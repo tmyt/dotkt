@@ -5,7 +5,5 @@
     <!-- Public toolchain identity for editor/build integrations. Keep this value aligned with
          DotKt.Versions.props; scripts/pack-nuget.sh rejects a drift before packaging. -->
     <DotKtKotlinVersion Condition="'$(DotKtKotlinVersion)' == ''">2.5.0</DotKtKotlinVersion>
-    <!-- kotc -classpath: the CLR FRONTEND stdlib KLIB built FROM our CLR stdlib sources for the common frontend. -->
-    <DotKtStdlib Condition="'$(DotKtStdlib)' == ''">$(DotKtToolchainDir)kotlin-stdlib-clr-frontend.klib</DotKtStdlib>
   </PropertyGroup>
 </Project>

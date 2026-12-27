@@ -12,6 +12,17 @@ The Exe fixture also runs an in-memory backend host against the restored toolcha
 the exact CIR objects returned by `Bir2Cir.Lower`. The package inventory check requires identical
 `DotKt.Ir.dll` copies beside all three managed CLIs.
 
+The Exe and multi-target fixtures compare `DotKtResolveFrontendClasspath` output with the real compiler
+response files. The outer build must retain one frontend stdlib row for each inner target even when both
+targets share the same KLIB path.
+
+The family fixture builds one project for .NET 8, 9, 10, and 11, comparing each
+actual compiler response file, runtime/compile reference choice, and framework
+pack. It runs and IL-verifies each output against its own runtime, checks the
+.NET 9 native/stdlib declaration boundary, and exercises an empty reference
+set, a nonempty RID, and older-path incremental invalidation. The two shipped
+stdlib assemblies from each family also pass strict IL verification.
+
 The bundled JRE scenario checks both template switches and builds with a small launcher that
 records the SDK's Java selection and delegates to the installed JDK. It checks Windows launcher
 selection through MSBuild and verifies Unix permission repair and package isolation on Linux.

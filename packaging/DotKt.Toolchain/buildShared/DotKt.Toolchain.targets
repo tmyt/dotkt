@@ -1,5 +1,5 @@
 <!-- DotKt build pipeline (kt -> BIR -> CIL) — the SINGLE source of truth, shipped WITH the toolchain that it
-     drives. NuGet auto-imports this (build/<PackageId>.targets) for any project referencing DotKt.Toolchain,
+     drives. NuGet imports it through the selected build/<family>/<PackageId>.targets shim,
      so the DotKt.Sdk just references the toolchain and the pipeline comes along. The in-repo dev entry
      (eng/KotlinClr.targets) imports it explicitly. The packaged SDK companion under buildMultiTargeting handles
      cross-targeting outer builds. Tool paths come from DotKt.Toolchain.props ($(DotKt*)). -->
@@ -88,12 +88,11 @@
        exact files and never reconstruct the graph by scanning neighbouring directories.  The runtime set is
        narrowed only to DLL-shaped assets to avoid passing pdb/json files; managed-vs-native is decided from the PE
        CLI header by the shared tool-side reference catalog. -->
-  <Target Name="DotKtResolveReferenceSets" DependsOnTargets="DotKtInitializeIntermediatePaths;ResolveReferences">
+  <Target Name="DotKtResolveReferenceSets" DependsOnTargets="DotKtInitializeIntermediatePaths;FindReferenceAssembliesForReferences">
     <ItemGroup>
       <!-- A declaration key is read from the selected reference PE. Bind against that
            same PE even when the implementation uses a different type-forwarding scope. -->
       <_DotKtCompileReference Include="@(ReferencePathWithRefAssemblies)" />
-      <_DotKtCompileReference Include="@(ReferencePath)" Condition="'@(ReferencePathWithRefAssemblies)' == ''" />
       <_DotKtStdlibReference Include="@(_DotKtCompileReference)" Condition="'%(Filename)%(Extension)' == 'DotKt.Private.Stdlib.dll'" />
       <_DotKtRuntimeReference Include="@(_DotKtEmitCopyWinners)" Condition="'%(Extension)' == '.dll'" />
       <_DotKtRuntimeReference Include="@(ReferenceCopyLocalPaths)" Exclude="@(_DotKtOriginalCopyPaths);@(_DotKtRuntimeReference)"
@@ -106,7 +105,6 @@
            CLR TypeDefs in its resolved universe to decode any delegate TypeRef by assembly identity and Invoke shape. -->
       <_DotKtDelegateCatalogReference Include="@(_DotKtCompileReference)"
                                       Condition="'%(Extension)' == '.dll' and ('%(Filename)' == 'DotKt.Private.Stdlib' or '%(Filename)' == 'DotKt.Stdlib')" />
-      <_DotKtFrontendMetadataInput Include="@(_DotKtKlibReference->'%(KlibPath)')" />
     </ItemGroup>
     <PropertyGroup>
       <!-- DotKtGenerateReferenceKlibs is a partially incremental target: inside its body MSBuild narrows
@@ -156,26 +154,33 @@
     <WriteLinesToFile File="$(_DotKtGeneratorReceipt)" Lines="$(_DotKtSelectedGenerator)" Overwrite="true" />
   </Target>
 
-  <!-- Public extension contract for analysis/editor integrations in a single-TFM/inner build. The companion
-       buildMultiTargeting target dispatches this same target to every inner build and aggregates its returned items.
-       Each item is a generated reference KLIB, not a synthetic "complete frontend input set": the embedded frontend
-       stdlib remains available separately as $(DotKtStdlib). These are outputs, not an input-injection surface. -->
-  <Target Name="DotKtResolveKlibReferences"
+  <!-- The compiler and editor integrations share this exact classpath in a single-TFM/inner build.
+       These are outputs, not an input-injection surface. -->
+  <Target Name="DotKtResolveFrontendClasspath"
           DependsOnTargets="DotKtGenerateReferenceKlibs"
-          Returns="@(DotKtResolvedKlibReference)">
+          Returns="@(DotKtResolvedFrontendClasspath)"
+          KeepDuplicateOutputs="true">
+    <Error Condition="'$(_DotKtFrontendStdlibKlib)' == '' or !Exists('$(_DotKtFrontendStdlibKlib)')"
+           Text="DotKt frontend standard library is missing: '$(_DotKtFrontendStdlibKlib)'." />
     <ItemGroup>
-      <DotKtResolvedKlibReference Remove="@(DotKtResolvedKlibReference)" />
-      <_DotKtResolvedKlibReferenceRelative Remove="@(_DotKtResolvedKlibReferenceRelative)" />
-      <_DotKtResolvedKlibReferenceRelative Include="@(_DotKtKlibReference->'%(KlibPath)')">
+      <DotKtResolvedFrontendClasspath Remove="@(DotKtResolvedFrontendClasspath)" />
+      <_DotKtFrontendClasspathRelative Include="$(_DotKtFrontendStdlibKlib)">
+        <Kind>Stdlib</Kind>
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+        <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
+      </_DotKtFrontendClasspathRelative>
+      <_DotKtFrontendClasspathRelative Include="@(_DotKtKlibReference->'%(KlibPath)')"
+                                       KeepMetadata="Kind;SourceAssembly;TargetFramework;RuntimeIdentifier">
+        <Kind>Reference</Kind>
         <SourceAssembly>%(_DotKtKlibReference.FullPath)</SourceAssembly>
         <TargetFramework>$(TargetFramework)</TargetFramework>
         <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
-      </_DotKtResolvedKlibReferenceRelative>
+      </_DotKtFrontendClasspathRelative>
     </ItemGroup>
     <!-- Public identities must not depend on the invoking process's working directory. This task preserves the
-         source/TFM/RID metadata attached above while canonicalizing each generated KLIB path. -->
-    <ConvertToAbsolutePath Paths="@(_DotKtResolvedKlibReferenceRelative)">
-      <Output TaskParameter="AbsolutePaths" ItemName="DotKtResolvedKlibReference" />
+         metadata attached above while canonicalizing each KLIB path. -->
+    <ConvertToAbsolutePath Paths="@(_DotKtFrontendClasspathRelative)">
+      <Output TaskParameter="AbsolutePaths" ItemName="DotKtResolvedFrontendClasspath" />
     </ConvertToAbsolutePath>
   </Target>
 
@@ -194,14 +199,6 @@
     <DotKtCommon Include="common/**/*.kt" />
   </ItemGroup>
 
-  <!-- KLIB as an incremental input (#50): current toolchains ship the frontend stdlib as one packed KLIB, so its path
-       is the input. Retain the manifest path for an unpacked development KLIB too: MSBuild's Inputs timestamp check
-       treats a directory path as missing and would otherwise force KotlinCompile to rebuild every time. -->
-  <ItemGroup>
-    <_DotKtStdlibInput Include="$(DotKtStdlib)/default/manifest" Condition="Exists('$(DotKtStdlib)/default/manifest')" />
-    <_DotKtStdlibInput Include="$(DotKtStdlib)" Condition="!Exists('$(DotKtStdlib)/default/manifest') and Exists('$(DotKtStdlib)')" />
-  </ItemGroup>
-
   <!-- Materialize compile options plus the resolved source/reference sets into $(DotKtCompileOptionsManifest)
        BEFORE KotlinCompile's incremental check so the manifest is a valid Input there (#50, #338). MSBuild's
        ordinary item Inputs notice an added or changed file, but a removed item is no longer an input at all;
@@ -209,7 +206,15 @@
        invalidating any other TFM. This target deliberately runs for an empty source set too, so deleting the final
        .kt clears stale BIR and emits an empty assembly. WriteOnlyWhenDifferent preserves true no-op builds. -->
   <Target Name="DotKtComputeCompileOptions"
-          DependsOnTargets="DotKtInitializeIntermediatePaths;DotKtResolveReferenceSets">
+          DependsOnTargets="DotKtResolveFrontendClasspath">
+    <!-- An unpacked development KLIB is represented by its manifest for timestamp checks. MSBuild treats
+         a directory input as missing. The ordered classpath itself still names the KLIB directory. -->
+    <ItemGroup>
+      <_DotKtUnpackedFrontendKlib Include="@(DotKtResolvedFrontendClasspath)"
+                                  Condition="Exists('%(DotKtResolvedFrontendClasspath.FullPath)/default/manifest')" />
+      <_DotKtFrontendMetadataInput Include="@(DotKtResolvedFrontendClasspath)" Exclude="@(_DotKtUnpackedFrontendKlib)" />
+      <_DotKtFrontendMetadataInput Include="@(_DotKtUnpackedFrontendKlib->'%(FullPath)/default/manifest')" />
+    </ItemGroup>
     <PropertyGroup>
       <_DotKtBirFormat>$(DotKtBirFormat.ToLowerInvariant())</_DotKtBirFormat>
     </PropertyGroup>
@@ -233,7 +238,7 @@
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
+                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
   </Target>
 
   <Target Name="DotKtReadBirOutputs" DependsOnTargets="DotKtInitializeIntermediatePaths">
@@ -242,16 +247,12 @@
     </ReadLinesFromFile>
   </Target>
 
-  <!-- Compile every .kt to BIR from the frontend stdlib plus the complete MSBuild-resolved reference-KLIB set.
-       Incremental inputs (#50): besides the .kt sources, a recompile must also retrigger when the COMPILER changes
-       ($(DotKtCompilerFingerprint) mtime = version proxy), the frontend KLIB changes ($(DotKtStdlib)), any reference KLIB or
-       resolved compile-reference DLL changes (@(_DotKtCompileReference)), or the per-TFM source set / a non-file compile OPTION changes
-       ($(DotKtCompileOptionsManifest)). DotKtResolveReferenceSets
-       is a direct dependency so the @(_DotKt*Reference) items exist when these Inputs are evaluated.
-       The last actual BIR inventory is an input to the stamp check: a missing file must not turn into a smaller module. -->
+  <!-- The ordered classpath and compiler identities are recorded in the options manifest, so even a switch to an
+       older file invalidates the stamp. Also track file timestamps and the previous BIR inventory: a missing output
+       must not silently turn into a smaller module. -->
   <Target Name="KotlinCompile" BeforeTargets="CoreCompile"
-          DependsOnTargets="DotKtGenerateReferenceKlibs;DotKtResolveReferenceSets;DotKtComputeCompileOptions;DotKtReadBirOutputs"
-          Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtStdlibInput);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
+          DependsOnTargets="DotKtResolveFrontendClasspath;DotKtComputeCompileOptions;DotKtReadBirOutputs"
+          Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
           Outputs="$(DotKtIntermediateBirPath)/.stamp">
     <!-- A recompile produces a fresh BIR set: no files from deleted or renamed
          source remain in the directory. Publish its exact inventory before the
@@ -269,7 +270,17 @@
          command-line extension point. -->
     <PropertyGroup>
       <_DotKtKlibPathSeparator>$([System.IO.Path]::PathSeparator)</_DotKtKlibPathSeparator>
-      <_DotKtFrontendClasspath>$(DotKtStdlib)$(_DotKtKlibPathSeparator)@(_DotKtKlibReference->'%(KlibPath)', '$(_DotKtKlibPathSeparator)')</_DotKtFrontendClasspath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DotKtFrontendArgument Include="@(DotKtResolvedFrontendClasspath)">
+        <Path>%(DotKtResolvedFrontendClasspath.Identity)</Path>
+        <!-- kotc splits this argument on the platform delimiter even inside a quoted response value.
+             An absolute path beneath a delimiter-bearing project directory can still use its relative spelling. -->
+        <Path Condition="$([System.String]::Copy('%(DotKtResolvedFrontendClasspath.Identity)').Contains('$(_DotKtKlibPathSeparator)'))">$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '%(DotKtResolvedFrontendClasspath.Identity)'))</Path>
+      </_DotKtFrontendArgument>
+    </ItemGroup>
+    <PropertyGroup>
+      <_DotKtFrontendClasspath>@(_DotKtFrontendArgument->'%(Path)', '$(_DotKtKlibPathSeparator)')</_DotKtFrontendClasspath>
       <_DotKtEscapedFrontendClasspath>$(_DotKtFrontendClasspath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedFrontendClasspath>
       <_DotKtEscapedBirOutputPath>$(DotKtIntermediateBirPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedBirOutputPath>
     </PropertyGroup>

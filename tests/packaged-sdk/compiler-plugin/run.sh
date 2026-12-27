@@ -19,13 +19,13 @@ cp "$src/CompositeRef.cs" native/
 printf '%s\n' '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework></PropertyGroup><ItemGroup><ProjectReference Include="../library/Library.ktproj"/></ItemGroup></Project>' > native/Native.csproj
 cp "$src"/Fixture.* fixture/
 # Build the plugin with the JVM compiler distributed by the package being tested.
-unzip -q "$feed/DotKt.Toolchain.$ver.nupkg" 'tools/kotc/*' 'tools/kotlin-stdlib-clr-frontend.klib'
+unzip -q "$feed/DotKt.Toolchain.$ver.nupkg" 'tools/kotc/*' 'tools/stdlib/net10.0/kotlin-stdlib-clr-frontend.klib'
 lib="$ws/tools/kotc/lib"
 jars=("$lib"/*.jar); cp_arg=$(IFS=:; echo "${jars[*]}")
 java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect \
     -classpath "$cp_arg" "$src/Plugin.kt" "$src/HiddenArgument.kt" -d classes
 jar cf fixture/probe.jar -C classes . -C "$src" META-INF
-bash tools/kotc/bin/kotc -classpath tools/kotlin-stdlib-clr-frontend.klib \
+bash tools/kotc/bin/kotc -classpath tools/stdlib/net10.0/kotlin-stdlib-clr-frontend.klib \
     -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=from direct kotc' app/App.kt -d direct -P plugin:dotkt:bir-format=json
 grep -Fq 'from direct kotc' direct/App.bir.json
 jq -e '[.. | objects | select(.k? == "new" and .type.name? == "fixture.Box" and .type.args[0].name? == "kotlin.String")] |
@@ -49,7 +49,7 @@ bash "$src/../../run-ilverify.sh" app/bin/Debug/net10.0/{App,Library}.dll
 # announces a generated namesake. Keep the common reference and both
 # platform references distinct at the FIR/BIR boundary.
 DOTKT_DECLARATION_MODULE=IdentityClient bash tools/kotc/bin/kotc \
-    -classpath "tools/kotlin-stdlib-clr-frontend.klib:app/obj/Debug/net10.0/klib/Library.klib" \
+    -classpath "tools/stdlib/net10.0/kotlin-stdlib-clr-frontend.klib:app/obj/Debug/net10.0/klib/Library.klib" \
     -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=unused in identity fixture' \
     "-Xcommon-sources=$src/IdentityCommon.kt" -Xmulti-platform \
     "$src/IdentityCommon.kt" "$src/IdentityPlatform.kt" -d classifier-identity -P plugin:dotkt:bir-format=json

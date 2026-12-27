@@ -55,7 +55,16 @@ fi
 
 # Integration signal: the caller's pack wrote fresh sidecars. Preparing the same inputs again must not invoke
 # any of the three expensive baked-artifact builders. No assertion requires a second set of nupkgs.
-artifacts=("$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")
+families=(net8.0 net10.0)
+artifacts=()
+for family in "${families[@]}"; do
+	select_stdlib_family "$family"
+	artifacts+=("$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")
+	[[ -f "$FE_KLIB" ]] || die "frontend stdlib KLIB is not a packed file: $FE_KLIB"
+	unzip -tqq "$FE_KLIB" || die "frontend stdlib KLIB is not a valid ZIP archive: $FE_KLIB"
+	unzip -Z1 "$FE_KLIB" | grep -qx 'default/manifest' ||
+		die "packed frontend stdlib KLIB has no default/manifest: $FE_KLIB"
+done
 declare -a stamp_times=()
 for a in "${artifacts[@]}"; do
 	[[ -e "$a" ]] || die "first pack did not produce $a"
@@ -63,22 +72,14 @@ for a in "${artifacts[@]}"; do
 	stamp_times+=("$(stat -c '%y' "$a.toolstamp")")
 done
 
-# The frontend KLIB is intentionally one standard ZIP archive. A directory here would make NuGet restore create
-# hundreds of tiny metadata files again; a malformed archive could pass the existence/fingerprint checks above but
-# would fail only later when kotc tried to resolve the stdlib.
-[[ -f "$FE_KLIB" ]] || die "frontend stdlib KLIB is not a packed file: $FE_KLIB"
-unzip -tqq "$FE_KLIB" || die "frontend stdlib KLIB is not a valid ZIP archive"
-unzip -Z1 "$FE_KLIB" | grep -qx 'default/manifest' ||
-	die "packed frontend stdlib KLIB has no default/manifest"
-
-# Guard the actual shipping shape, not just the build artifact. The nupkg must contain exactly one frontend-KLIB
-# entry and no tools/kotlin-stdlib-clr-frontend.klib/** tree for NuGet to expand into small files.
+# Guard the actual shipping shape: one packed frontend KLIB per family, no loose metadata or legacy path.
 mapfile -t toolchain_packages < <(find "$ROOT/build/nuget-feed" -maxdepth 1 -type f -name 'DotKt.Toolchain.*.nupkg')
 [[ ${#toolchain_packages[@]} -eq 1 ]] ||
 	die "expected exactly one DotKt.Toolchain nupkg, found ${#toolchain_packages[@]}"
-mapfile -t shipped_klib_entries < <(unzip -Z1 "${toolchain_packages[0]}" | grep '^tools/kotlin-stdlib-clr-frontend\.klib' || true)
-[[ ${#shipped_klib_entries[@]} -eq 1 && "${shipped_klib_entries[0]}" == 'tools/kotlin-stdlib-clr-frontend.klib' ]] ||
-	die "DotKt.Toolchain must ship the frontend stdlib as one packed KLIB (found: ${shipped_klib_entries[*]:-none})"
+shipped_klib_entries="$(unzip -Z1 "${toolchain_packages[0]}" | grep '/kotlin-stdlib-clr-frontend\.klib' | LC_ALL=C sort)"
+expected_klib_entries="$(printf 'tools/stdlib/%s/kotlin-stdlib-clr-frontend.klib\n' "${families[@]}" | LC_ALL=C sort)"
+[[ "$shipped_klib_entries" == "$expected_klib_entries" ]] ||
+	die "DotKt.Toolchain must ship exactly one packed frontend KLIB per family (found: $shipped_klib_entries)"
 
 log="$work/prepare-pack.log"
 if ! bash "$ROOT/scripts/pack-nuget.sh" --prepare-only >"$log" 2>&1; then
@@ -107,10 +108,12 @@ for i in "${!artifacts[@]}"; do
 done
 
 make_log="$work/make-stdlib.log"
-if ! make -C "$ROOT" toolchain stdlib >"$make_log" 2>&1; then
-	tail -80 "$make_log" >&2
-	die "Make pack prerequisites failed after metadata-only dependency touch"
-fi
+for family in "${families[@]}"; do
+	if ! make -C "$ROOT" toolchain stdlib "DOTKT_STDLIB_FAMILY=$family" >>"$make_log" 2>&1; then
+		tail -80 "$make_log" >&2
+		die "Make failed for $family after metadata-only dependency touch"
+	fi
+done
 
 if grep -E 'building CLR frontend stdlib klib|building stdlib (REFERENCE|RUNTIME) dll|^bash scripts/build-stdlib-(klib|ref|rt)\.sh' "$make_log" >&2; then
 	die "Make pack prerequisites rebuilt a content-stable stdlib artifact"

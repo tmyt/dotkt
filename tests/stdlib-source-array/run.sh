@@ -41,12 +41,13 @@ java --class-path "$ROOT/toolchain/kotc/build/install/kotc/lib/*" \
 
 # Source declarations in these BIR files name their own module, including
 # the probe's references to the stdlib. Keep the module intact when emitting.
-metadata_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
+metadata_refs="$(refset_join "$STDLIB_FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL")"
+target=(--target-framework-moniker "$STDLIB_TARGET_FRAMEWORK_MONIKER")
 rm -rf -- "$OUT/cir" "$OUT/dll"
-dotnet "$BIR2CIR_DLL" "$OUT/cir" --cir-format=json --compile-refs "$metadata_refs" --build-stdlib=runtime "$OUT/bir/"*.bir.json \
+dotnet "$BIR2CIR_DLL" "$OUT/cir" --cir-format=json --compile-refs "$metadata_refs" "${target[@]}" --build-stdlib=runtime "$OUT/bir/"*.bir.json \
     > "$OUT/bir2cir.log" 2>&1
-dotnet "$ILEMIT_DLL" "$OUT/dll" DotKt.Stdlib --compile-refs "$FRAMEWORK_COMPILE_REFS" \
-    --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=runtime \
+dotnet "$ILEMIT_DLL" "$OUT/dll" DotKt.Stdlib --compile-refs "$STDLIB_FRAMEWORK_COMPILE_REFS" \
+    --runtime-refs "" "${target[@]}" --build-stdlib=runtime \
     "$OUT/cir/"*.cir.json > "$OUT/ilemit.log" 2>&1
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/dll/DotKt.Stdlib.dll"
 dotnet build "$ROOT/tests/stdlib-source-array/RuntimeProbe.csproj" -c Release -o "$OUT/runner" \
@@ -54,7 +55,7 @@ dotnet build "$ROOT/tests/stdlib-source-array/RuntimeProbe.csproj" -c Release -o
 actual="$(dotnet "$OUT/runner/RuntimeProbe.dll" "$OUT/dll/DotKt.Stdlib.dll")"
 [[ "$actual" == source-array-runtime-ok ]] || die "runtime probe did not complete: $actual"
 
-dotnet "$BIR2CIR_DLL" "$OUT/metadata-cir" --cir-format=json --compile-refs "$metadata_refs" --build-stdlib=metadata \
+dotnet "$BIR2CIR_DLL" "$OUT/metadata-cir" --cir-format=json --compile-refs "$metadata_refs" "${target[@]}" --build-stdlib=metadata \
     "$OUT/metadata-bir/NativeMetadataSlots.bir.json" > "$OUT/metadata-bir2cir.log" 2>&1
 jq -e 'any(.types[].methods[]?; .name == "Clone" and .ret.name == "kotlin.Any") and
     any(.types[].methods[]?; .name == "Compare" and .ret.name == "kotlin.Int" and
@@ -65,13 +66,13 @@ jq -e 'any(.types[].methods[]?; .name == "Clone" and .ret.name == "kotlin.Any") 
             | [.params[].type.name]] | sort == [["System.Object","System.Object"], ["kotlin.Any","kotlin.Any"]])' \
     "$OUT/metadata-cir/NativeMetadataSlots.cir.json" >/dev/null
 dotnet "$ILEMIT_DLL" "$OUT/metadata-dll" NativeMetadataSlots --compile-refs "$metadata_refs" \
-    --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=metadata \
+    --runtime-refs "" "${target[@]}" --build-stdlib=metadata \
     "$OUT/metadata-cir/"*.cir.json > "$OUT/metadata-ilemit.log" 2>&1
 cp "$STDLIB_REF_DLL" "$OUT/metadata-dll/"
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/NativeMetadataSlots.dll"
 
 # Unlike the native-only slot probe, the property reference derives from a class in the private stdlib.
-dotnet "$BIR2CIR_DLL" "$OUT/property-cir" --cir-format=json --compile-refs "$metadata_refs" --build-stdlib=metadata \
+dotnet "$BIR2CIR_DLL" "$OUT/property-cir" --cir-format=json --compile-refs "$metadata_refs" "${target[@]}" --build-stdlib=metadata \
     "$OUT/metadata-bir/MetadataPropertyReference.bir.json" > "$OUT/property-bir2cir.log" 2>&1
 property_cir="$OUT/property-cir/MetadataPropertyReference.cir.json"
 jq -e '[.types[] | select(.base.name? == "kotlin.reflect.ClrPropertyStub`1") | .ctors[].baseCtorRef] |
@@ -79,7 +80,7 @@ jq -e '[.types[] | select(.base.name? == "kotlin.reflect.ClrPropertyStub`1") | .
     and .[0].parameterTypes[0].assembly == "DotKt.Private.Stdlib"
     and .[0].declaringType.args[0].name == "kotlin.Int"' "$property_cir" >/dev/null
 dotnet "$ILEMIT_DLL" "$OUT/metadata-dll" MetadataPropertyReference --compile-refs "$metadata_refs" \
-    --runtime-refs "" --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --build-stdlib=metadata \
+    --runtime-refs "" "${target[@]}" --build-stdlib=metadata \
     "$OUT/property-cir/"*.cir.json > "$OUT/property-ilemit.log" 2>&1
 bash "$ROOT/tests/run-ilverify.sh" "$OUT/metadata-dll/MetadataPropertyReference.dll"
 

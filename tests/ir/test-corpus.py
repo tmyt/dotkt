@@ -22,7 +22,8 @@ class CorpusTests(unittest.TestCase):
         self.stdlib = set()
         self.current = set()
         for kind in ("bir", "cir"):
-            self.stdlib.add(self.file(f"build/clr-stdlib/{kind}/Stdlib.{kind}.json"))
+            stdlib_root = "clr-stdlib-shared" if kind == "bir" else "clr-stdlib"
+            self.stdlib.add(self.file(f"build/{stdlib_root}/{kind}/Stdlib.{kind}.json"))
             self.current.add(self.file(f"producer/custom/rid/{kind}/Current.{kind}.json"))
         self.manifest = self.root / "build/nunit-ir-corpus.list"
         self.record(self.current)
@@ -41,6 +42,7 @@ class CorpusTests(unittest.TestCase):
 
     def test_only_recorded_paths_and_stdlib_are_selected_once(self):
         unrelated = [self.file("build/bir-scratch/Unrelated.bir.json", "not JSON"),
+                     self.file("build/clr-stdlib/bir/Stale.bir.json", "not JSON"),
                      self.file("tests/unbuilt/obj/Release/net10.0/cir/Unrelated.cir.json", "not JSON")]
         self.record(list(self.current) * 2)
         self.assertEqual(self.selected("both"), self.current | self.stdlib)

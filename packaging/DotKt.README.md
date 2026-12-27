@@ -16,8 +16,11 @@ the real thing) and replaces only the backend, lowering Kotlin IR → CIL that r
 
 ## Getting started
 
-Use the .NET 10 SDK for `net10.0` or the .NET 11 SDK for `net11.0`. Both builds require Java 21
-or newer and the .NET 10 runtime (10.0.12 or later in the 10.0 line) for the compiler tools.
+Use the .NET 10 SDK for `net8.0`, `net9.0`, or `net10.0`, and the .NET 11 SDK for `net11.0`.
+Install the targeting pack for the project and the matching runtime to run it. The compiler tools still
+require Java 21 or newer and the .NET 10 runtime (10.0.12 or later in the 10.0 line).
+The `net8.0` and `net9.0` targets share the .NET 8 Kotlin standard-library family; the remaining targets
+share the .NET 10 family. Application .NET references always come from the project's own target.
 Add `--use-bundled-jre` to either project template to restore a private Temurin 21
 JRE through NuGet. By default the compiler uses your installed Java.
 Configure the workspace's NuGet sources as shown
@@ -44,20 +47,21 @@ guide live in the repository: <https://github.com/tmyt/dotkt>.
 
 ## MSBuild integration contract
 
-Editor and analysis integrations can depend on the public `DotKtResolveKlibReferences` target. Once it completes:
+Run `DotKtResolveFrontendClasspath` to get `@(DotKtResolvedFrontendClasspath)`. Its absolute KLIB paths
+identify the ordered classpath used by the compiler, even if the compiler response uses an equivalent
+relative spelling. Each inner build returns one `Kind=Stdlib` row first, followed by `Kind=Reference` rows in
+resolution order. Reference rows carry the absolute `SourceAssembly` DLL path; the stdlib row does not.
+Every row carries its `TargetFramework` and `RuntimeIdentifier` (empty if unset). To inspect the returned
+items after restoring a project, use `dotnet msbuild App.ktproj -getTargetResult:DotKtResolveFrontendClasspath`.
 
-- `@(DotKtResolvedKlibReference)` contains every generated reference KLIB. Its item identity is the absolute KLIB path;
-  `SourceAssembly` is the MSBuild-selected source DLL, and `TargetFramework` / `RuntimeIdentifier` identify the
-  inner build that resolved it. `RuntimeIdentifier` is empty for framework-dependent builds.
-- On a project declaring `TargetFrameworks`, invoking the target without an explicit `TargetFramework` dispatches
-  to every inner build and returns their combined, TFM-specific items.
-- `$(DotKtStdlib)` is the evaluation-time path to DotKt's embedded frontend standard-library KLIB; the target does
-  not produce or mutate it.
-- `$(DotKtKotlinVersion)` identifies the embedded Kotlin toolchain.
+An outer build dispatches to every inner target and returns their combined items. Group them by
+`TargetFramework` and `RuntimeIdentifier`, keeping the order within each group. The same KLIB path can
+appear in multiple groups; don't deduplicate across groups. `$(DotKtKotlinVersion)` still identifies the
+embedded Kotlin toolchain.
 
-The item contains only the KLIB set projected from references selected by MSBuild for each TFM. It deliberately does
-not duplicate `$(DotKtStdlib)` inside the item or synthesize a second "complete frontend input set" contract. A
-consumer that needs kotc's complete frontend classpath composes `$(DotKtStdlib)` with the returned item set.
+To migrate from `DotKtResolveKlibReferences`, use the new target and consume its returned classpath as-is.
+The old `@(DotKtResolvedKlibReference)` item and `$(DotKtStdlib)` property have been removed. If you only
+need projected reference KLIBs, filter the returned items by `Kind=Reference`.
 
 Names beginning with `_DotKt` and the layout below `$(DotKtToolchainDir)` remain private implementation details.
 

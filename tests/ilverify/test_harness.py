@@ -32,7 +32,6 @@ class HarnessTests(unittest.TestCase):
         # Only discovery and the verifier executable are stubbed. The production shell parser,
         # exit handling, baseline classifier, and dead-entry audit all execute unmodified.
         self.command("find", 'printf "%s\\n" "$PROBE_WORK/ILVerify.dll"')
-        self.command("ls", 'printf "%s\\n" "$PROBE_WORK/runtime"')
         self.command("dotnet", 'printf "%s\\n" "$PROBE_OUTPUT"; exit "$PROBE_STATUS"')
 
     def command(self, name, body):
@@ -50,6 +49,7 @@ class HarnessTests(unittest.TestCase):
 
     def run_probe(self, output, status, expected, *args, missing=False):
         env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
+                   DOTKT_ILVERIFY_RUNTIME_DIR=str(self.runtime),
                    PROBE_WORK=str(self.work), PROBE_OUTPUT=output, PROBE_STATUS=str(status))
         dll = self.work / "missing.dll" if missing else self.dll
         result = subprocess.run(["bash", str(ROOT / "tests/run-ilverify.sh"), *args, str(dll)],
@@ -157,6 +157,7 @@ class HarnessTests(unittest.TestCase):
         # A per-assembly VERIFY may precede the final dead-key audit failure.
         result = subprocess.run(["bash", str(ROOT / "tests/run-ilverify.sh"), "--audit-baseline", str(self.dll)],
                                 env=dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}",
+                                         DOTKT_ILVERIFY_RUNTIME_DIR=str(self.runtime),
                                          PROBE_WORK=str(self.work), PROBE_OUTPUT=self.complete(), PROBE_STATUS="0"),
                                 text=True, capture_output=True)
         self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
