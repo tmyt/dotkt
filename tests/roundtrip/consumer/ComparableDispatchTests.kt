@@ -194,9 +194,13 @@ class ComparableDispatchTests {
     fun erasedComparisonPreservesNativePrecedenceAndExceptions() {
         val dual = DualComparable() as Comparable<DualComparable>
         assertTrue(dual.compareTo(DualComparable()) == 53)
+        assertTrue(compareSelectedReference(dual, DualComparable()) == 53)
+        assertTrue((dual as System.IComparable).CompareTo(DualComparable()) == 41)
         assertTrue(compareValues(dual, dual) == 41)
         val throwing = ThrowingComparable()
         val view = throwing as Comparable<ThrowingComparable>
+        assertTrue(try { compareSelectedReference(view, throwing); false }
+            catch (failure: System.InvalidOperationException) { failure === throwing.Failure })
         assertTrue(try { compareValues(view, view); false }
             catch (failure: System.InvalidOperationException) { failure === throwing.Failure })
         assertTrue(compareValues(1, 2) < 0)

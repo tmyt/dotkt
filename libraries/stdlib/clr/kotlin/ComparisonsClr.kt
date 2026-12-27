@@ -1,14 +1,24 @@
 /*
- * CLR raw-comparable binding for kotlin.comparisons.
+ * CLR comparison bindings for kotlin.comparisons.
  */
 
 package kotlin.comparisons
 
+import DotKt.Runtime.CompilerServices.KotlinEnumComparison
+import DotKt.Runtime.CompilerServices.NativeEnumValue
 import DotKt.Runtime.CompilerServices.StarProjectionInvocationException
 import DotKt.Runtime.CompilerServices.StarProjectionType
+import DotKt.Runtime.CompilerServices.kotlinEnumCompareTo
 import DotKt.Runtime.CompilerServices.starProjectionHasView
 import DotKt.Runtime.CompilerServices.starProjectionRuntimeType
 import DotKt.Runtime.CompilerServices.starProjectionTypeAcceptsNull
+import kotlin.clrDoubleCompare
+import kotlin.clrFloatCompare
+
+@kotlin.clr.ClrTypeAlias("System.IComparable")
+private interface ExactComparable<T> {
+    fun CompareTo(other: T): Int
+}
 
 @kotlin.clr.ClrTypeAlias("System.IComparable")
 internal interface ClrRawComparable {
@@ -51,6 +61,35 @@ internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { 
 // Kotlin String implementation with direct calls, including the exact result.
 @PublishedApi
 internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
+
+@PublishedApi
+@Suppress("UNCHECKED_CAST")
+internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
+    // Keep Kotlin ordering for matching pairs. Only box the argument for
+    // these tests after the receiver matches, not on the exact generic path.
+    when (receiver) {
+        is Double -> {
+            val value: Any? = other
+            if (value is Double) return clrDoubleCompare(receiver, value)
+        }
+        is Float -> {
+            val value: Any? = other
+            if (value is Float) return clrFloatCompare(receiver, value)
+        }
+        is String -> {
+            val value: Any? = other
+            if (value is String) return clrStringCompare(receiver, value)
+        }
+    }
+    if (receiver is KotlinEnumComparison) return receiver.compareEnumTo(other as Any)
+
+    // Use the selected closed CLR slot, not Kotlin Comparable's erased view.
+    val exact = receiver as? ExactComparable<T>
+    if (exact != null) return exact.CompareTo(other)
+
+    if (receiver is NativeEnumValue) return kotlinEnumCompareTo(receiver, other as Any)
+    return clrErasedCompareTo(receiver, other)
+}
 
 @PublishedApi
 internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
