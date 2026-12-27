@@ -2,6 +2,19 @@
 
 private class StdlibArrayBox<T>(val value: T)
 
+open class KotlinArrayLookup {
+    @kotlin.clr.ClrName("ContainsKey")
+    open fun containsKey(key: System.Array): Boolean = (key as Array<StdlibArrayBox<Int>>)[0].value == 42
+}
+
+fun checkInheritedArrayLookup(receiver: Any) {
+    val array = arrayOf(StdlibArrayBox("original"))
+    val view = array as Array<StdlibArrayBox<Int>>
+    view[0] = StdlibArrayBox(42)
+    check((receiver as Map<Any, Any>).containsKey(array))
+    view[0] = StdlibArrayBox(43)
+}
+
 open class KotlinStdlibArrayEquality {
     override fun equals(other: Any?): Boolean = (other as Array<StdlibArrayBox<Int>>)[0].value == 42
     override fun hashCode(): Int = 0

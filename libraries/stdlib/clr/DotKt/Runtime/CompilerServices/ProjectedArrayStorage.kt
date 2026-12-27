@@ -381,12 +381,27 @@ private fun refFunctionCarrier(): StarProjectionType = error("compiler-authored 
 private val unaryAction = (System.Action1<Any?> { } as System.Object).GetType().GetGenericTypeDefinition()
 private val binaryAction = (System.Action2<Any?, Any?> { _, _ -> } as System.Object).GetType().GetGenericTypeDefinition()
 private val unaryFunction = (System.Func2<Any?, Boolean> { false } as System.Object).GetType().GetGenericTypeDefinition()
+// CompareTo has a fixed Int32 result. NativeAOT does not share this delegate
+// instantiation with the Boolean predicates.
+private val comparisonFunction = (System.Func2<Any?, Int> { 0 } as System.Object).GetType().GetGenericTypeDefinition()
 private val refFunction = refFunctionCarrier().getGenericTypeDefinition()
 
 // Only operations with an observed input get here. Bind the exact selected
 // slot without asking for reflection metadata for other implementations of
 // this interface. The actual call (including out writes) still uses Invoke.
 internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectionMethod): Boolean {
+    val bound = try {
+        bindObservedSlot(receiver, method)
+    } catch (_: UnsupportedOperationException) {
+        // A runtime-only value type (e.g. the out V of TryGetValue) may have
+        // no native delegate instantiation. As with missing dispatch metadata,
+        // a slot we cannot inspect must be treated as a publication boundary.
+        return true
+    }
+    return virtualTargetPublishesArrays(bound)
+}
+
+private fun bindObservedSlot(receiver: Any, method: StarProjectionMethod): Any {
     val parameters = method.getParameters()
     val first = parameters[0].parameterType
     val result = method.returnType
@@ -399,10 +414,11 @@ internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectio
         }
         result == (System.Void::class as StarProjectionType) ->
             (unaryAction as StarProjectionType).makeGenericType(arrayOf(first))
+        result == (Int::class as StarProjectionType) ->
+            (comparisonFunction as StarProjectionType).makeGenericType(arrayOf(first, result))
         else -> (unaryFunction as StarProjectionType).makeGenericType(arrayOf(first, result))
     }
-    val bound = (method as System.Reflection.MethodInfo).CreateDelegate(carrier as System.Type, receiver)
-    return virtualTargetPublishesArrays(bound)
+    return (method as System.Reflection.MethodInfo).CreateDelegate(carrier as System.Type, receiver)
 }
 
 // The caller has already selected this CLR interface operation and evaluated
