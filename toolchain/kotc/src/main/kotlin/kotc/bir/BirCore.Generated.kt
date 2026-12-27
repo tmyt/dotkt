@@ -1243,7 +1243,8 @@ data class BirCallInstance(
     val memberOwnerTypeParams: List<TypeParameterDeclaration>? = null,
     val memberMethodTypeParams: List<TypeParameterDeclaration>? = null,
     val memberSignature: List<TypeNode>? = null,
-    val memberReturnType: TypeNode? = null
+    val memberReturnType: TypeNode? = null,
+    val superQualifier: TypeNode? = null
 ) : BirExpression() {
     val ownerType get() = target.ownerType
     val declarationId get() = target.declarationId
@@ -1374,6 +1375,10 @@ data class BirCallInstance(
         }
         memberReturnType?.let { value ->
             output.append(",\"memberReturnType\":")
+            value.writeJson(output, localOrdinals)
+        }
+        superQualifier?.let { value ->
+            output.append(",\"superQualifier\":")
             value.writeJson(output, localOrdinals)
         }
         output.append('}')
