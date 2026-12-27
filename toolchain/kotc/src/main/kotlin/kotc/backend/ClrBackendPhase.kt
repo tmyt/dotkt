@@ -91,10 +91,9 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 				}
 		}
 		moduleFragment.files.forEach(versionOverloads::lower)
-		// Which local `var`s need a heap ref-cell is a property of the variable, not of the emission frame, and one
-		// declaration's expression can be emitted in another file's frame (an omitted default argument is inlined at
-		// the caller). Decide it ONCE over the whole module, before any file is emitted, so every emission root agrees.
-		bir.initRefCells(moduleFragment)
+		// Ref cells and anonymous object identities belong to their declarations, not to the
+		// emission frame that happens to project them (e.g. an omitted default at a call site).
+		bir.indexModule(moduleFragment)
 		var metadata = pluginSources?.metadata(result, bir)
 		// MSBuild treats artifact paths case-insensitively even on Linux. Reserve each emitted stem,
 		// including generated suffixes: another source can itself be named Foo__2.kt.

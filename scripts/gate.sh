@@ -22,6 +22,7 @@
 #   BIR/CIR spec/schema + architecture docs -> verify-schema + DLL-to-KLIB E2E
 #   other *.md / docs/** / CHANGELOG*  -> nothing
 #   tests/<suite>/**                   -> that suite
+#   shared MSBuild scenario fixtures  -> MSBuild + packaged SDK
 #   scripts/gate.sh                    -> verify-gate-selection
 #   eng/KotlinClr.targets               -> MSBuild + target-universe
 #   eng/DotKt.StdlibFamily.props       -> MSBuild + target-universe + DLL-to-KLIB E2E + packaged SDK
@@ -146,6 +147,8 @@ classify() { # <path>
 		tests/ir/backend-host|tests/ir/backend-host/*)
 			want targetuniverse; want packagedsdk
 			reason "$p -> shared backend host consumers: target-universe + packaged SDK" ;;
+		tests/msbuild/incremental-emission.sh|tests/msbuild/carrier-compression.sh|tests/msbuild/carrier-inspector|tests/msbuild/carrier-inspector/*)
+			want msbuild; want packagedsdk; reason "$p -> stateful MSBuild matrix and packaged smoke" ;;
 		tests/msbuild/*) want msbuild; reason "$p -> stateful MSBuild tests" ;;
 		tests/packaged-sdk/*) want packagedsdk; reason "$p -> packaged SDK tests" ;;
 		tests/gate-selection/*) want gate_selection; reason "$p -> gate selector policy tests" ;;

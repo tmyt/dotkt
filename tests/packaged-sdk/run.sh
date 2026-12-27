@@ -12,8 +12,9 @@
 #   exe      — a plain `Sdk="DotKt.Sdk"` Exe under a punctuation/whitespace-containing path: build + RUN, assert
 #              stdout, and prove each >8191-byte compiler argument set travels through a packaged response file.
 #   diagnostics — reuse the restored exe and check the warning and error events emitted by MSBuild.
-#   incremental-emission — C#-only recompilation retains Kotlin execution/metadata and separate consumers;
-#              true no-op rebuilds preserve DLL timestamps and skip downstream C# compilation.
+#   incremental-emission — packaged Java selection, hosted DLL ownership and real Kotlin/C# consumers.
+#   carrier-compression — packaged Release carrier encoding and consumption by a Debug app.
+#              The in-repo integration gate owns the full stateful/transport matrices.
 #   application-manifest — Windows apphost native manifest parity with C#, build/publish and incremental inputs.
 #   embedded-resource — CLR manifest resource parity with C# before post-processing, incremental emission.
 #   reference-assembly — opt-in SDK reference image used by both Kotlin and C# ProjectReferences.
@@ -1627,7 +1628,7 @@ case_incremental_emission() {
 			>"$WS/incremental-emission.log" 2>&1; then
 		pass incremental-emission
 	else
-		fail incremental-emission "Kotlin DLL ownership regression" "$(tail -40 "$WS/incremental-emission.log")"
+		fail incremental-emission "packaged SDK wiring or Kotlin DLL ownership regression" "$(tail -40 "$WS/incremental-emission.log")"
 	fi
 }
 
@@ -1651,6 +1652,7 @@ case_application_manifest() {
 
 case_managed_versions() {
 	if bash "$ROOT/tests/packaged-sdk/managed-versions/run.sh" "$FEED" "$VER" "$WS/managed-versions" \
+			"$WS/application-manifest/inspector/ManifestInspector.dll" \
 			>"$WS/managed-versions.log" 2>&1; then
 		pass managed-versions
 	else

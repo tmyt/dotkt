@@ -100,11 +100,14 @@ control --no-restore -p:RemoveBlob=true
 build --no-restore -p:RemoveBlob=true
 check_resource_edit 4
 touch "$ws/lib/extra" "$ws/lib/extra.fr.txt"
-if build --no-restore -p:Duplicate=true; then exit 1; fi
+# These item errors belong to WriteAssemblyOptions. Use the restored SDK project
+# without scheduling KotlinCompile or emission. Keep the empty-project build below.
+options() { dotnet msbuild "$ws/lib/Lib.ktproj" -t:DotKtComputeEmitOptions -nologo -v:minimal "$@" | tee "$ws/result.log"; }
+if options -p:Duplicate=true; then exit 1; fi
 grep -q "duplicate manifest resource name '!Custom'" "$ws/result.log"
-if build --no-restore -p:Localized=true; then exit 1; fi
+if options -p:Localized=true; then exit 1; fi
 grep -q 'culture-specific EmbeddedResource.*extra.fr.txt' "$ws/result.log"
-if build --no-restore -p:BadAccess=true; then exit 1; fi
+if options -p:BadAccess=true; then exit 1; fi
 grep -q 'Access must be public or private' "$ws/result.log"
 # The SDK must reserve the name even before the first Kotlin file is added.
 mv "$ws/lib/Sample.kt" "$ws/lib/Sample.disabled"

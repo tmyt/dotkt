@@ -10,7 +10,9 @@ under test resolve the SDK and toolchain from the feed.
 
 The runner is the scenario inventory. Cases cover package and assembly identity,
 CLI and MPP templates, C# and Kotlin consumers, and references across .NET
-target families. The multi-target and Exe cases compare the evaluated frontend
+target families. The [stdlib family test](stdlib-families/run.sh) runs the same .NET 8 producer
+DLL against both stdlib families and verifies it with each runtime's references.
+The multi-target and Exe cases compare the evaluated frontend
 classpath with actual compiler inputs. The Exe case also exercises the in-memory
 backend against the packaged tools, which must share the same `DotKt.Ir.dll`.
 The coroutine case uses a real suspension across a packaged assembly boundary
@@ -30,6 +32,28 @@ selection, Unix permissions, and isolation with a probe launcher. The
 [JRE repository](https://github.com/tmyt/dotkt.build.jre) tests the real Temurin
 packages. Third-party full-source builds and public-feed release smoke are not
 part of this local gate.
+
+The version and manifest tests share the same inspector. Version permutations
+check encoded attributes and VERSIONINFO bytes with the SDK tasks and a Roslyn
+control. Real builds cover identity and reference changes, apphost updates,
+publishing, and the CLR JIT flags with and without symbols.
+
+## Shared MSBuild scenarios
+
+Both entry points run the same scripts in isolated workspaces. The development
+import covers state transitions; the packaged SDK checks the installed targets
+with real consumers.
+
+| Scenario | Development import | Packaged SDK |
+| --- | --- | --- |
+| [Incremental emission](../msbuild/incremental-emission.sh) | Rebuild existing Kotlin and C# consumers across a revision change. Check unchanged producer images, downstream no-op, hook failure and retry, missing artifacts, runtime-only references, BIR recovery, source removal and clean. | Run the producer and both consumers, select Java through `JAVA_HOME` and `DotKtJavaHome`, and check the compilation hook, hosted backend, reference DLL and PDB. |
+| [Carrier compression](../msbuild/carrier-compression.sh) | Inspect both codecs on implementation and reference assemblies, switch configurations, replay shifted type tokens and consume both images. | Inspect compressed Release carriers and run a Debug consumer against that DLL. |
+
+[Target-universe](../target-universe/run.sh) checks codec changes, BIR versus
+CIR invalidation and identical DLL output. The incremental test exercises
+custom export paths, repairs missing exports and protects unrelated files.
+In the individual build logs, `DotKt: lowering BIR and emitting CIL` identifies
+a hosted backend invocation, not a skipped target or a standalone replay.
 
 ## Isolation and diagnostics
 

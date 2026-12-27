@@ -28,6 +28,7 @@ import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrPackageFragment
 import org.jetbrains.kotlin.ir.declarations.IrField
+import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
@@ -81,6 +82,7 @@ import org.jetbrains.kotlin.ir.expressions.IrStatementOrigin
 import org.jetbrains.kotlin.ir.util.classId
 import org.jetbrains.kotlin.ir.util.fqNameWhenAvailable
 import org.jetbrains.kotlin.ir.util.getPackageFragment
+import org.jetbrains.kotlin.ir.util.isAnonymousObject
 import org.jetbrains.kotlin.ir.util.resolveFakeOverride
 import org.jetbrains.kotlin.ir.declarations.IrTypeParameter
 import org.jetbrains.kotlin.ir.symbols.IrTypeParameterSymbol
@@ -468,6 +470,10 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 				files.sortedBy { File(it.fileEntry.name).invariantSeparatorsPath }.mapIndexed { index, file -> file to index }
 			}.toMap()
 	}
+	private fun liftSourceCoordinate(file: IrFile): String {
+		val (pkg, source) = liftSourceName(file)
+		return "${pkg.length}:$pkg|${source.length}:$source|${liftSourceDisambiguators[file] ?: 0}"
+	}
 	private var liftSource = ""
 	private var liftOrdinal = 0
 	internal data class LiftedCallable(val name: String, val declarationId: String)
@@ -477,12 +483,16 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 
 	internal fun allocateLiftedDeclarationId(): String = liftedDeclarationIdentity(liftSource, liftOrdinal++)
 
-	internal fun liftedDeclarationIdentity(source: String, ordinal: Int): String {
+	internal fun liftedDeclarationIdentity(source: String, ordinal: Int): String =
+		"dotkt-lifted-v1:" + liftedDeclarationDigest(source, ordinal)
+
+	private fun liftedDeclarationDigest(source: String, ordinal: Int, domain: String = ""): String {
 		val key = buildString {
+			append(domain)
 			appendDeclarationModule(declarationModule)
 			append(source.length).append(':').append(source).append('|').append(ordinal)
 		}
-		return "dotkt-lifted-v1:" + MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).toHexString()
+		return MessageDigest.getInstance("SHA-256").digest(key.toByteArray(Charsets.UTF_8)).toHexString()
 	}
 
 	/** Explicit source-authored CLR MethodDef name. kotc supplies annotation and override facts;
@@ -778,6 +788,8 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// "<no name provided>" (not a valid IL identifier), so map the IrClass identity -> its assigned name;
 	// every self-reference (ownerType / `@<no name>` type) is routed through `typeName`.
 	internal val anonNames = java.util.IdentityHashMap<IrClass, String>()
+	// The declaration index assigns object identities without registering the class as lifted.
+	private val anonymousObjectNames = java.util.IdentityHashMap<IrClass, String>()
 	// Bindings installed when projecting a declaration in a different body or evaluation frame.
 	internal val captureSubst = java.util.IdentityHashMap<IrValueDeclaration, SelectedValueBinding>()
 	// A declaration that is an immutable alias of the current lexical dispatch receiver remains the exact enclosing
@@ -904,10 +916,10 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun typeName(k: IrClass): String =
 		// A companion keeps a deliberately non-CLR semantic identity in BIR. CompanionRepresentationLowering consumes
 		// this name before CIR and chooses the physical owner/static or singleton representation.
-		anonNames[k] ?: classifierIds?.identity(k.classId)?.logical?.asSingleFqName()?.asString()
-		?: if (k.name.asString() == "<no name provided>")
-			"dotkt\$obj${scopeCounter++}".also { anonNames[k] = it }
-		else if (k.isCompanion && k.parent is IrClass)
+		anonNames[k]
+		?: (if (k.isAnonymousObject) anonymousObjectNames.getValue(k).also { anonNames[k] = it } else null)
+		?: classifierIds?.identity(k.classId)?.logical?.asSingleFqName()?.asString()
+		?: if (k.isCompanion && k.parent is IrClass)
 			typeName(k.parent as IrClass) + ".<companion:" + k.name.asString() + ">"
 		else if (k.parent is IrClass) {
 			val p = k.parent as IrClass
@@ -1031,7 +1043,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// reads/writes of such a var go through `.v`. An inline argument carries deferred shared-location facts:
 	// direct invocation reads the enclosing location; materialization requires shared storage.
 	// Needing shared storage is a property of the VARIABLE — mutable and captured — not of
-	// the frame that happens to be emitting it. So the set is computed ONCE for the whole module ([initRefCells],
+	// the frame that happens to be emitting it. So the set is computed ONCE for the whole module ([indexModule],
 	// before any file is emitted) and is IDENTITY-keyed, which makes an entry for a declaration the tree at hand never
 	// mentions inert. Every emission root therefore sees the same decision for the same variable — a method body, a
 	// constructor / init block, a property or static-field initializer, a member or interface accessor, a default
@@ -1041,10 +1053,36 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal var refCellVars: Set<IrValueDeclaration> = emptySet()
 		private set
 
-	/** Compute the module-wide heap ref-cell set (see [refCellVars]). Called ONCE, before any file is emitted. */
-	internal fun initRefCells(module: IrElement) {
-		refCellVars = computeRefCells(module)
+	/** Index declaration facts once, before any file is emitted. */
+	internal fun indexModule(module: IrModuleFragment) {
+		refCellVars = computeRefCells(module, indexModuleDeclarations(module))
 		sourceLocalScopes.index(module)
+	}
+
+	/** Shared by executable projection and declaration-only stdlib row binding. */
+	internal fun indexModuleDeclarations(module: IrModuleFragment): Set<IrSimpleFunction> {
+		val materializedFunctions = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
+		for (file in module.files) {
+			val source = liftSourceCoordinate(file)
+			var objectOrdinal = 0
+			file.acceptChildrenVoid(object : IrVisitorVoid() {
+				override fun visitElement(element: IrElement) {
+					when (element) {
+						// Only the defining file's declaration order determines the ordinal, even when an IR
+						// declaration is shared by multiple projections.
+						is IrClass -> if (element.isAnonymousObject && element.getPackageFragment() === file) {
+							anonymousObjectNames.getOrPut(element) {
+								"dotkt\$obj" + liftedDeclarationDigest(source, objectOrdinal++, "dotkt-anonymous-object-v1|")
+							}
+						}
+						is IrFunctionExpression -> materializedFunctions.add(element.function)
+						is IrFunctionReference -> (element.symbol.owner as? IrSimpleFunction)?.let(materializedFunctions::add)
+					}
+					element.acceptChildrenVoid(this)
+				}
+			})
+		}
+		return materializedFunctions
 	}
 
 	internal data class RefTypeFact(
@@ -1192,19 +1230,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 *  A class or function that captures nothing (every top-level/member one) contributes nothing, so those arms are
 	 *  inert for it — but note a local class's MEMBER is a function whose capture set is non-empty; it is redundant
 	 *  rather than inert, being a subset of what the enclosing class arm already contributes. */
-	private fun computeRefCells(node: IrElement): Set<IrValueDeclaration> {
+	private fun computeRefCells(node: IrElement, materializedFunctions: Set<IrSimpleFunction>): Set<IrValueDeclaration> {
 		val out = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrValueDeclaration, Boolean>())
 		val inlineArguments = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
-		val materializedFunctions = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<IrSimpleFunction, Boolean>())
-		node.acceptChildrenVoid(object : IrVisitorVoid() {
-			override fun visitElement(element: IrElement) {
-				when (element) {
-					is IrFunctionExpression -> materializedFunctions.add(element.function)
-					is IrFunctionReference -> (element.symbol.owner as? IrSimpleFunction)?.let(materializedFunctions::add)
-				}
-				element.acceptChildrenVoid(this)
-			}
-		})
 		node.acceptChildrenVoid(object : IrVisitorVoid() {
 			override fun visitElement(element: IrElement) {
 				// Only inline lambda carriers have deferred captures. The inherited dispatch view can substitute
@@ -1319,8 +1347,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			return null
 		val className = fileClassName(file)
 		fileClass = className
-		val (pkg, source) = liftSourceName(file)
-		liftSource = "${pkg.length}:$pkg|${source.length}:$source|${liftSourceDisambiguators[file] ?: 0}"
+		liftSource = liftSourceCoordinate(file)
 		liftOrdinal = 0
 		refCellSource = file.packageFqName.asString() + '\u0000' + File(file.fileEntry.name).name
 		// Prefer the argv form over main() when both are present in the file.

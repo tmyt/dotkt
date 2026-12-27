@@ -134,7 +134,7 @@ for format in json MsgPack; do
     [[ "$(stat -c '%y' "$obj/dotkt-backend.stamp")" != "$backend_stamp" ]] || die "CIR codec change did not rerun the backend"
     [[ "$(stat -c '%y' "$obj/bir/.stamp")" == "$bir_stamp" ]] || die "CIR codec change recompiled Kotlin"
     if [[ "${format,,}" == msgpack ]]; then old_format=json; else old_format=msgpack; fi
-    [[ -f "$obj/cir/TargetUniverseProbe.cir.${format,,}" && ! -e "$obj/cir/TargetUniverseProbe.cir.$old_format" ]] \
+    [[ -s "$obj/cir/TargetUniverseProbe.cir.${format,,}" && ! -e "$obj/cir/TargetUniverseProbe.cir.$old_format" ]] \
         || die "Backend export did not replace its old format"
     grep -Fxq 'Unrelated file' "$obj/cir/External.cir.json" || die "Backend overwrote unrelated CIR"
     cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "CIR codec changed deterministic CIL/metadata"
