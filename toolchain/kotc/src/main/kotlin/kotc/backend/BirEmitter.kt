@@ -1195,8 +1195,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				if (element is IrCall && element.symbol.owner.isInline) {
 					val callee = element.symbol.owner
 					callee.parameters.forEachIndexed { index, parameter ->
-						if (parameter.kind == IrParameterKind.Regular && !parameter.isNoinline &&
-							birType(parameter.type) is TypeNode.Fn) {
+						if (parameter.isInlineLambdaParameter()) {
 							(element.arguments.getOrNull(index) as? IrFunctionExpression)?.function?.let(inlineArguments::add)
 						}
 					}

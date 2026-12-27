@@ -2883,7 +2883,7 @@ internal fun BirEmitter.classModifiers(fnIface: Boolean = false, sealed: Boolean
  *  available. The per-arg carrier-vs-delegate split (AXIS ②) is decided in the emitters, not here. Lambda-less inline
  *  funs degrade to ordinary calls (the JIT inlines those). */
 internal fun BirEmitter.isInlineWithLambda(fn: IrSimpleFunction): Boolean =
-	fn.isInline && fn.parameters.any { it.kind == IrParameterKind.Regular && birType(it.type) is TypeNode.Fn }
+	fn.isInline && fn.parameters.any { it.isRegularFunctionParameter() }
 
 // ===== Coroutine SUSPEND FACTS (kotc emits facts only; ALL coroutine lowering is bir2cir's) =====
 // kotc does NO coroutine lowering. A `suspend fun`/lambda body emits PLAINLY: decls carry `"suspend":true`
