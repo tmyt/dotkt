@@ -284,19 +284,37 @@ sealed partial class ReferenceMetadataIndex
     internal RuntimeInstanceSlot CompilerRuntimeInstanceSlot(string name, string member, TypeNode[] parameters)
     {
         var owner = CompilerRuntimeDeclaration(name);
+        var producer = owner.DeclarationAssembly == null ? null : CompileStdlibName;
+        var expected = parameters.Select(ParameterKey).ToArray();
         if (owner.DeclarationAssembly == null)
         {
             if (_compilerRuntimeSourceInstanceMethods?[name].Where(method => !method.Getter && method.Name == member
-                    && method.Parameters.Length == parameters.Length
-                    && method.Parameters.Zip(parameters, SourceDeclarationDescribesCall).All(match => match))
+                    && Matches(method.Parameters))
                 .ToArray() is not [var source])
-                throw new InvalidOperationException($"Compiler runtime slot '{name}.{member}' has no unique source declaration");
+                throw NoDeclaration();
             return new(owner, source.Identity, member, Getter: false);
         }
-        var declaration = AuthoredKotlinHelper(name, member, 0, parameters, isStatic: false);
+        if (SelectedTypeKey(owner) is not { } key || DeclaredMembersOf(key) is not { } declarations
+            || declarations.Where(candidate => !candidate.IsStatic && !candidate.Suspend && candidate.MethodArity == 0
+                    && candidate.SourcePropertyName == null && candidate.DeclarationId != null
+                    && candidate.DeclarationSourceName == member
+                    && Matches(candidate.DeclarationSemanticParams ?? candidate.KotlinParameterTypes))
+                .ToArray() is not [var declaration])
+            throw NoDeclaration();
         var selected = SelectedReferenceMethod(declaration)
             ?? throw new InvalidOperationException($"Compiler runtime slot '{name}.{member}' has no selected MethodDef");
         return new(owner, declaration.DeclarationId, member, Getter: false, selected);
+
+        // Unscoped Kotlin vocabulary here belongs to the protocol's stdlib. Normalize only that
+        // scope and its ref/runtime spellings, not source shape or explicitly foreign classifiers.
+        TypeNode ParameterKey(TypeNode type) => type == null ? null : SourceDeclarationSignature.RewriteType(type,
+            classifier => classifier.Assembly != null ? classifier : classifier with {
+                KotlinAssembly = classifier.KotlinAssembly is { } scope ? ScopedReference(scope)?.Name ?? scope : producer,
+            });
+        bool Matches(TypeNode[] declared) => declared != null && declared.Length == expected.Length
+            && declared.Select(ParameterKey).Zip(expected, TypeNodeDataEquality.Equal).All(match => match);
+        InvalidOperationException NoDeclaration() =>
+            new($"Compiler runtime slot '{name}.{member}' has no unique source declaration");
     }
 
     // Carrier relations are facts of the selected Kotlin declaration. A

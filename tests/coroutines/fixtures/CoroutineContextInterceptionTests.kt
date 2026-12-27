@@ -14,6 +14,7 @@
 // Top-level names are family-prefixed (`ContextInterceptionContextKey`/`ContextInterceptionInterceptor`/`ContextInterceptionAwait`/`contextInterceptionAwait`).
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
+import System.InvalidOperationException
 import System.Threading.Tasks.Task1
 import System.Threading.Tasks.TaskCompletionSource1
 import System.Threading.Thread
@@ -98,9 +99,11 @@ class ContextInterceptionAwaitSink<T>(override val context: CoroutineContext) : 
     var done: Boolean = false
     var value: Any? = null
     var error: Throwable? = null
+    var releasesAtCompletion: Int = 0
     override fun resumeWith(result: Result<T>) {
         value = result.getOrNull()
         error = result.exceptionOrNull()
+        releasesAtCompletion = (context as? ContextInterceptionAwaitCountingInterceptor)?.releases ?: 0
         done = true
     }
 }
@@ -156,6 +159,11 @@ class CoroutineContextInterceptionTests {
 
     @TestAttribute
     fun interceptorPrecedence() {
+        checkInterceptedAwait(null)
+        checkInterceptedAwait(InvalidOperationException("failed await"))
+    }
+
+    private fun checkInterceptedAwait(failure: InvalidOperationException?) {
         val icept = ContextInterceptionAwaitCountingInterceptor()
         val sink = ContextInterceptionAwaitSink<Int>(icept)
         val tcs = TaskCompletionSource1<Int>()
@@ -163,11 +171,14 @@ class CoroutineContextInterceptionTests {
         block.startCoroutine(sink)   // runs to the await, which SUSPENDS (tcs not completed)
         assertEquals(0, icept.releases)
         icept.resumes = 0            // reset: isolate the await-point resume from the start resume
-        tcs.SetResult(42)            // resume -> OnCompleted -> this.intercepted() -> wrapper (resumes++)
+        // OnCompleted -> this.intercepted() -> wrapper (resumes++), even for a faulted Task.
+        if (failure == null) tcs.SetResult(42) else tcs.SetException(failure)
         contextInterceptionAwaitDrain(sink)
         assertEquals(1, icept.resumes)   // A:resumes=1
         assertEquals(true, sink.done)    // done=True
-        assertEquals(42, sink.value)     // value=42
+        assertEquals(if (failure == null) 42 else null, sink.value)
+        check(sink.error === (failure as Any?))
+        assertEquals(icept.interceptions, sink.releasesAtCompletion)
         assertEquals(icept.interceptions, icept.releases)
     }
 

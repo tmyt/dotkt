@@ -37,6 +37,10 @@ static partial class SuspendColdLowering
                         Method("create", "none", unitCompletion, starCompletion),
                         Method("create", "one", unitCompletion, any, starCompletion),
                         Method("create", "many", unitCompletion, new TypeNode.Array(any), starCompletion),
+                        Method("create", "non-null", unitCompletion, AnyTn, starCompletion)
+                            with { Name = "createNonNull", DeclarationSourceName = "create" },
+                        Method("create", "foreign", unitCompletion,
+                            new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any") { KotlinAssembly = "Foreign" }), starCompletion),
                         Method("create", "unrelated", unitCompletion, new TypeNode.Fqn("kotlin.String"), starCompletion),
                     } },
                 new BirClassDefinition { Kind = "class", Name = ContinuationImplFqn,
@@ -181,13 +185,14 @@ static partial class SuspendColdLowering
 
             // A no-suspension lambda still has a real SM/create protocol. Each
             // actual donor body moves once; object ABI stores use typed casts.
-            for (var arity = 0; arity <= 2; arity++)
+            foreach (var (arity, restricted) in new[] { (0, false), (1, false), (2, false), (2, true) })
             {
                 var result = Ret(IntConst(arity));
                 var parameters = Enumerable.Range(0, arity).Select(index => new BirLambdaParameter { Name = "p" + index, Type = IntTn }).ToArray();
                 var lambda = new BirNewSuspendLambda { Arity = arity, Params = parameters, Captures = Array.Empty<BirCaptureDescriptor>(),
                     SuspendRet = IntTn, Body = new IBirStatement[] { result } };
-                var input = new SourceFunctionInput.Lambda(file, null, lambda, "EngineLambda" + arity, [], 0, context.ContinuationBaseIsLocal, false);
+                var input = new SourceFunctionInput.Lambda(file, null, lambda,
+                    "EngineLambda" + arity + (restricted ? "Restricted" : ""), [], 0, restricted);
                 var built = new SourceFunGen(context, input).Build();
                 var machine = (BirClassDefinition)built.Types.Single();
                 var invoke = machine.Methods.Value.Single(candidate => candidate.Name.Value == "invokeSuspend");
@@ -202,6 +207,8 @@ static partial class SuspendColdLowering
                     && machine.Fields.Value.Select(field => field.Name.Value).SequenceEqual(
                         new[] { StateLabelField }.Concat(parameters.Select(parameter => parameter.Name.Value)))
                     && create.Params.Value.Length == (arity == 0 ? 1 : 2)
+                    && machine.Base.Value is TypeNode.Fqn baseType
+                    && baseType.Name == (restricted ? RestrictedSuspendLambdaFqn : SuspendLambdaFqn)
                     && create.ClrBaseImpls.Value.Single().LocalOverrideTarget
                         == (arity == 0 ? "create:none" : arity == 1 ? "create:one" : "create:many")
                     && machine.Ctors.Value[0].ThisArgs.IsPresent
