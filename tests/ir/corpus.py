@@ -23,7 +23,8 @@ def collect(root, phase, *, literal=False):
     for kind in phases:
         extension = f".{kind}.json"
         test_files = {file for file in files if file.name.endswith(extension)}
-        stdlib_files = {file for file in (root / "build/clr-stdlib" / kind).glob(f"*{extension}")
+        stdlib_root = root / ("build/clr-stdlib-shared" if kind == "bir" else "build/clr-stdlib")
+        stdlib_files = {file for file in (stdlib_root / kind).glob(f"*{extension}")
                         if file.is_file()}
         if not test_files or not stdlib_files:
             raise ValueError(f"missing {kind} corpus from the NUnit cohort or reference stdlib")

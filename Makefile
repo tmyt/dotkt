@@ -209,7 +209,7 @@ verify-sanity: ## offline IR-sanity gate (semantic invariants over fresh BIR/CIR
 verify-lowering: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,bir2cir stdlib-rt) ## synthetic BIR -> CIR assertions
 	bash tests/ir/run-lowering.sh
 
-verify-msbuild: $(if $(filter 1,$(DOTKT_VERIFY_PREBUILT_TOOLS)),verify-prebuilt-tools,backend) ## stateful MSBuild integration
+verify-msbuild: $(VERIFY_TOOLS) ## stateful MSBuild integration
 	bash tests/msbuild/run.sh
 
 verify-gate-selection: ## change-aware gate selector policy self-test
@@ -263,8 +263,9 @@ clean: clean-tools clean-stdlib clean-pack ## everything below
 clean-tools: ## the built tools (kotc install + build/<tool>-bin)
 	rm -rf $(foreach t,$(TOOLS) backend,build/$(t)-bin) toolchain/ir/bin/Release toolchain/kotc/build/install
 
-clean-stdlib: ## the built stdlib artifacts (klib + ref + rt)
-	rm -rf build/clr-stdlib build/clr-stdlib-rt build/clr-stdlib-frontend-klib
+clean-stdlib: ## the built artifacts for both stdlib families (BIR + klib + ref + rt)
+	rm -rf build/clr-stdlib build/clr-stdlib-rt build/clr-stdlib-frontend-klib \
+	       build/clr-stdlib-shared build/stdlib-families/net8.0
 
 clean-pack: ## the NuGet feed + the assembled package staging dirs
 	rm -rf $(FEED) packaging/DotKt.Toolchain/tools packaging/DotKt.Stdlib/lib \

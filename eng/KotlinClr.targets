@@ -82,22 +82,15 @@
   <Target Name="EnsureDotKtBuildTasks" BeforeTargets="DotKtComputeCompileOptions;DotKtComputeEmitOptions" Condition="!Exists('$(DotKtBuildTasks)')">
     <Exec Command="dotnet build &quot;$(KotlinClrRoot)/toolchain/msbuild&quot; -c Release -o &quot;$(KotlinClrRoot)/build/msbuild-bin&quot; -v q --nologo" />
   </Target>
-  <!-- The CLR frontend stdlib KLIB (kotc -classpath): build once from our CLR stdlib sources if missing. -->
-  <Target Name="EnsureKotlinClrFrontendKlib" BeforeTargets="DotKtResolveFrontendClasspath"
-          Condition="'$(_DotKtStdlibFamily)' != '' and !Exists('$(_DotKtFrontendStdlibKlib)') and Exists('$(KotlinClrRoot)/scripts/build-stdlib-klib.sh')">
-    <Message Importance="high" Text="kotlin/clr: building CLR frontend stdlib KLIB (first run)..." />
-    <Exec Command="bash &quot;$(KotlinClrRoot)/scripts/build-stdlib-klib.sh&quot;" WorkingDirectory="$(KotlinClrRoot)"
-          EnvironmentVariables="DOTKT_STDLIB_FAMILY=$(_DotKtStdlibFamily)" />
-  </Target>
-
-  <!-- The CLR stdlib ref/rt assemblies are the canonical CACHED builds (scripts/build-stdlib-{ref,rt}.sh in emit
-       mode): the runtime carries the real Kotlin bodies, the reference carries the @Clr metadata. Do NOT auto-rebuild
-       them here (the runtime emit is the slow, blocker-prone path; the OLD build-dotkt-stdlib.sh bootstrap that rm'd
-       and rebuilt the cache is RETIRED); fail clearly if the cached pair is missing. The shipping SDK would supply the
-       runtime stdlib via a PackageReference instead. Opt out of referencing it with KotlinClrStdlibRef=false. -->
-  <Target Name="EnsureDotKtStdlib" BeforeTargets="KotlinCompile"
-          Condition="'$(KotlinClrStdlibRef)' != 'false' and !Exists('$(DotKtStdlibAsm)')">
-    <Error Text="kotlin/clr: missing $(DotKtStdlibAsm). Build the CLR stdlib with: make stdlib DOTKT_STDLIB_FAMILY=$(_DotKtStdlibFamily) (or set &lt;KotlinClrStdlibRef&gt;false&lt;/KotlinClrStdlibRef&gt; to skip referencing it)." />
+  <!-- Inner builds can use the same family concurrently. Consume a prepared family; rebuilding just the
+       KLIB here can replace the reference image after MSBuild has evaluated the assembly references. -->
+  <Target Name="EnsureDotKtStdlib" BeforeTargets="DotKtResolveReferenceSets">
+    <Error Condition="'$(_DotKtStdlibFamily)' == ''"
+           Text="kotlin/clr: no stdlib family is compatible with $(TargetFramework)." />
+    <Error Condition="!Exists('$(_DotKtFrontendStdlibKlib)')"
+           Text="kotlin/clr: missing $(_DotKtFrontendStdlibKlib). Run make stdlib DOTKT_STDLIB_FAMILY=$(_DotKtStdlibFamily)." />
+    <Error Condition="'$(KotlinClrStdlibRef)' != 'false' and (!Exists('$(DotKtStdlibAsm)') or !Exists('$(DotKtRefAsm)') or !Exists('$(DotKtRefAsm).links'))"
+           Text="kotlin/clr: missing the matched stdlib reference/runtime pair. Run make stdlib DOTKT_STDLIB_FAMILY=$(_DotKtStdlibFamily)." />
   </Target>
 
   <Import Project="$(KotlinClrRoot)/packaging/DotKt.Toolchain/buildShared/DotKt.Toolchain.targets"

@@ -63,6 +63,7 @@ assert_suites source-metadata-contract docs/kotlin-typealias.schema.json 'nunit_
 assert_suites sanity-corpus scripts/verify-sanity.py 'nunit_corpus sanity'
 assert_suites schema-runner tests/ir/run-schema.sh 'nunit_corpus schema'
 assert_suites sanity-runner tests/ir/run-sanity.sh 'nunit_corpus sanity'
+assert_suites corpus-selection tests/ir/corpus.py 'nunit_corpus schema sanity'
 mixed_corpus="$(suite_line scripts/verify-schema.py scripts/verify-sanity.py)"
 [[ "$mixed_corpus" == 'nunit_corpus schema sanity dll2klib' ]] || die "IR consumers must share one NUnit producer"
 mixed_corpus="$(suite_line tests/basic/fixtures/SomeTest.kt scripts/verify-sanity.py)"
@@ -71,7 +72,7 @@ mixed_corpus="$(suite_line tests/basic/fixtures/SomeTest.kt scripts/verify-sanit
 # MSBuild and target-universe evaluate the in-repo targets; DLL-to-KLIB E2E invokes the tools directly.
 targets_suites='msbuild targetuniverse'
 assert_suites in-repo-targets-consumers eng/KotlinClr.targets "$targets_suites"
-assert_suites in-repo-family-consumers eng/DotKt.StdlibFamily.props "$targets_suites"
+assert_suites in-repo-family-consumers eng/DotKt.StdlibFamily.props "$targets_suites dll2klib packagedsdk"
 assert_suites msbuild-task-consumers toolchain/msbuild/WriteAssemblyOptions.cs 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-consumers toolchain/backend/backend.csproj 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-directory toolchain/backend 'msbuild targetuniverse packagedsdk'

@@ -18,8 +18,12 @@ BUILDS = {
     "ref": ("build-stdlib-ref.sh", "need_stdlib_ref", "clr-stdlib/dll/DotKt.Private.Stdlib.dll"),
     "rt": ("build-stdlib-rt.sh", "need_stdlib_rt", "clr-stdlib-rt/dll/DotKt.Stdlib.dll"),
 }
-STAGES = ("ref:kotc", "ref:bir2cir", "ref:ilemit", "klib:kotc", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
+STAGES = ("shared:kotc", "ref:bir2cir", "ref:ilemit", "klib:kotc", "rt:kotc", "rt:bir2cir", "rt:ilemit", "rt:link")
 FAMILY_PACK_STAGES = ("shared:kotc", "ref:bir2cir", "ref:ilemit", "rt:bir2cir", "rt:ilemit", "rt:link", "klib:kotc")
+
+
+def standalone_stage_owner(stage):
+    return "ref" if stage == "shared:kotc" else stage.split(":")[0]
 
 # Only compiler processes are replaced; script control flow, fingerprints and packaging remain real.
 COMPILER = r'''#!/usr/bin/env python3
@@ -138,8 +142,9 @@ class StdlibBuildTests(unittest.TestCase):
         self.root = Path(self.temp.name) / "repo with spaces"
         self.root.mkdir()
         self.trace = self.root / "trace"
-        for name in ("lib.sh", "pack-nuget.sh", "build-stdlib.sh", "build-stdlib-version.py", *(b[0] for b in BUILDS.values())):
+        for name in ("lib.sh", "dotkt.sh", "pack-nuget.sh", "build-stdlib.sh", "build-stdlib-version.py", *(b[0] for b in BUILDS.values())):
             self.copy("scripts/" + name)
+        self.copy("eng/DotKt.StdlibFamily.props")
         # Pack guards and staging use the repository's current versions/templates, not test duplicates.
         shutil.copytree(ROOT / "packaging", self.root / "packaging",
                         ignore=shutil.ignore_patterns("bin", "obj", "tools", "lib"))
@@ -214,7 +219,7 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(self.calls(), list(STAGES))
         after = dict(map(json.loads, trace.read_text().splitlines()))
-        source = after["ref:kotc"]
+        source = after["shared:kotc"]
         self.assertEqual(source, after["rt:kotc"])
         self.assertEqual(source, after["klib:kotc"])
         self.assertNotEqual(source, before["shared:kotc"])
@@ -242,7 +247,7 @@ class StdlibBuildTests(unittest.TestCase):
                                        "bash scripts/build-stdlib-ref.sh && bash scripts/build-stdlib-rt.sh")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 entries = list(map(json.loads, trace.read_text().splitlines()))
-                self.assertEqual([kind for kind, _, _ in entries], ["shared", "klib", "ref", "rt"])
+                self.assertEqual([kind for kind, _, _ in entries], ["shared", "klib", "shared", "rt"])
                 expected = (self.root / base).read_text()
                 if capability == "present":
                     expected += (self.root / fragment).read_text()
@@ -289,7 +294,7 @@ class StdlibBuildTests(unittest.TestCase):
     def test_partial_failures_stop_direct_builds(self):
         for stage in STAGES:
             with self.subTest(stage=stage):
-                kind = stage.split(":")[0]
+                kind = standalone_stage_owner(stage)
                 # A runtime build consumes an already-built reference assembly.
                 self.write("build/" + BUILDS["ref"][2], "reference fixture\n")
                 script = BUILDS[kind][0]
@@ -305,10 +310,20 @@ class StdlibBuildTests(unittest.TestCase):
                 self.assertFalse(list((self.root / "build").rglob("*.toolstamp")))
 
     def test_partial_frontend_failures_stop_without_emit(self):
-        for kind in ("ref", "rt"):
+        for kind, stage in (("ref", "shared:kotc"), ("rt", "rt:kotc")):
             with self.subTest(kind=kind):
-                self.assert_failed_at(self.run_bash(f"bash scripts/{BUILDS[kind][0]}",
-                                                   kind + ":kotc"), kind + ":kotc")
+                self.assert_failed_at(self.run_bash(f"bash scripts/{BUILDS[kind][0]}", stage), stage)
+
+    def test_direct_driver_selects_net8_family_from_net9(self):
+        self.write("caller/global.json", '{"sdk":{"version":"0.0.0","rollForward":"disable"}}')
+        self.write("caller/App.kt", 'fun main() { println("hello") }\n')
+        # Real MSBuild evaluates the compatibility predicate in the tool's root, not the caller's SDK pin.
+        # Stop at the first compiler stage: no app reference pack or real stdlib build is needed for this test.
+        result = self.run_bash("cd caller && DOTKT_TFM=net9.0 bash ../scripts/dotkt.sh App.kt",
+                               "shared:kotc", fail_family="net8.0")
+        self.assert_failed_at(result, "shared:kotc")
+        trace = Path(str(self.trace) + ".family").read_text().splitlines()
+        self.assertEqual(trace[-1], "net8.0:shared:kotc")
 
     def test_unified_build_stops_at_each_failed_stage(self):
         for stage in ("shared:kotc", *STAGES[1:3], *STAGES[5:]):
@@ -326,7 +341,7 @@ class StdlibBuildTests(unittest.TestCase):
     def test_failed_builders_do_not_stamp_in_tested_shell_contexts(self):
         for stage in STAGES:
             with self.subTest(stage=stage):
-                kind = stage.split(":")[0]
+                kind = standalone_stage_owner(stage)
                 # Existing stale artifacts must not turn a failed rebuild into a cache hit.
                 self.write("build/" + BUILDS[kind][2], "stale artifact\n")
                 self.write("build/" + BUILDS["ref"][2], "reference fixture\n")
@@ -515,8 +530,8 @@ class StdlibBuildTests(unittest.TestCase):
                 result = self.run_bash(command)
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 for stage in STAGES:
-                    self.assertEqual(self.calls().count(stage), int(stage.split(":")[0] in kinds),
-                                     (stage, self.calls()))
+                    expected = int(standalone_stage_owner(stage) in kinds)
+                    self.assertEqual(self.calls().count(stage), expected, (stage, self.calls()))
                 self.assertNotIn("pack", self.calls())
                 for kind in kinds:
                     result = self.run_bash('source scripts/lib.sh; _stamp_fresh '

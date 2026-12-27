@@ -130,9 +130,13 @@ and [BIR/CIR specification](docs/bir-cir-spec.md) for details.
 ## Building DotKt from source
 
 To build the compiler, use the .NET 10 SDK, JDK 21, Bash, and Make.
-Building the standard library and packages also requires Python 3.
-For `make verify`, also install the .NET 11 SDK, `jq`, a C compiler
-(`cc`), and [the version of ILVerify used by CI](.github/workflows/verify.yml).
+Building the standard library and packages also requires Python 3. `make pack`
+needs the .NET 8 targeting pack as well: install the .NET 8 SDK, or set
+`DOTKT_NET8_REFPACK_DIR` to the targeting pack's `ref/net8.0` directory.
+For `make verify`, also install the .NET 9 and 11 SDKs, the .NET 8 runtime,
+`jq`, a C compiler (`cc`), and [the version of ILVerify used by CI](.github/workflows/verify.yml).
+Before building an in-repo `.ktproj` directly, run `make stdlib`; add
+`DOTKT_STDLIB_FAMILY=net8.0` if it targets .NET 8 or 9.
 Application developers only need the published SDK and its
 [prerequisites](docs/user/getting-started.md#1-prerequisites).
 

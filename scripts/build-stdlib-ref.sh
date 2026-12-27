@@ -29,9 +29,9 @@ while (( $# )); do
 	esac
 done
 
-OUT="$STDLIB_BUILD_ROOT/clr-stdlib"; BIR="$OUT/bir"; CIR="$OUT/cir"; DLL="$OUT/dll"
+OUT="$STDLIB_BUILD_ROOT/clr-stdlib"; BIR="$STDLIB_BUILD_ROOT/clr-stdlib-shared/bir"; CIR="$OUT/cir"; DLL="$OUT/dll"
 need_kotc
-rm -rf "$BIR"; mkdir -p "$BIR"
+rm -rf "$BIR"; mkdir -p "$BIR" "$OUT"
 
 collect_stdlib_sources
 stdlib_fragment_args

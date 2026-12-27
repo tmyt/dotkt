@@ -23,7 +23,8 @@
 #   other *.md / docs/** / CHANGELOG*  -> nothing
 #   tests/<suite>/**                   -> that suite
 #   scripts/gate.sh                    -> verify-gate-selection
-#   eng/KotlinClr.targets / stdlib family props -> MSBuild + target-universe
+#   eng/KotlinClr.targets               -> MSBuild + target-universe
+#   eng/DotKt.StdlibFamily.props       -> MSBuild + target-universe + DLL-to-KLIB E2E + packaged SDK
 #   scripts/{lib,build-stdlib*,dotkt,  -> FULL   (shared build machinery — affects every stage)
 #     gen-*}.sh
 #   scripts/pack-nuget.sh              -> FULL + verify-packaged-sdk
@@ -36,7 +37,7 @@
 #   tests/run-ilverify.sh              -> compiler tests + C# ABI + P/Invoke + DLL-to-KLIB E2E + packaged SDK
 #   anything else                      -> FULL
 #
-# CLEAN STDLIB REBUILD (rm -rf build/clr-stdlib*) happens iff a stdlib-BAKING axis changed
+# CLEAN STDLIB REBUILD (make clean-stdlib) happens iff a stdlib-BAKING axis changed
 # (kotc / bir2cir / ilemit / stdlib sources / --full) — the exact axes the cache-masking
 # landmine names. On every other selection the stdlib artifacts are reused (lib.sh need_* + the #13
 # toolstamp still rebuild them if their fingerprint drifted, so reuse is safe).
@@ -139,7 +140,8 @@ classify() { # <path>
 		tests/run-ilverify.sh)
 			want compiler_tests; want stdlib_source_array; want csharp14; want pinvoke; want dll2klib; want packagedsdk
 			reason "$p -> all shared ILVerify consumers, including packaged SDK" ;;
-		tests/ir/run-schema.sh) want schema; reason "$p -> verify-schema" ;;
+		tests/ir/run-schema.sh|tests/ir/test-corpus.py) want schema; reason "$p -> verify-schema" ;;
+		tests/ir/corpus.py) want schema; want sanity; reason "$p -> shared IR corpus selection" ;;
 		tests/ir/run-sanity.sh) want sanity; reason "$p -> verify-sanity" ;;
 		tests/ir/backend-host|tests/ir/backend-host/*)
 			want targetuniverse; want packagedsdk
@@ -156,9 +158,12 @@ classify() { # <path>
 			want targetuniverse; reason "$p -> host/target metadata-universe calibration" ;;
 		tests/basic/*|tests/coroutines/*|tests/interop/*|tests/roundtrip/*|tests/support/*|tests/ilverify/*)
 			want compiler_tests; reason "$p -> categorized compiler tests" ;;
-		eng/KotlinClr.targets|eng/DotKt.StdlibFamily.props)
+		eng/KotlinClr.targets)
 			want msbuild; want targetuniverse
 			reason "$p -> in-repo MSBuild + target-universe consumers" ;;
+		eng/DotKt.StdlibFamily.props)
+			want msbuild; want targetuniverse; want dll2klib; want packagedsdk
+			reason "$p -> in-repo MSBuild, target-universe, and direct-driver consumers" ;;
 		# ---- anything else ----------------------------------------------------------------------
 		*)
 			NEED_FULL=1; reason "$p -> FULL (unrecognized path: conservative fallback)" ;;
@@ -239,8 +244,8 @@ fi
 
 # ---- execute --------------------------------------------------------------------------------------
 if (( CLEAN )); then
-	echo "gate.sh: clean stdlib rebuild — removing build/clr-stdlib{,-rt,-frontend-klib}"
-	rm -rf "$ROOT/build/clr-stdlib" "$ROOT/build/clr-stdlib-rt" "$ROOT/build/clr-stdlib-frontend-klib"
+	echo "gate.sh: clean stdlib rebuild — clearing both built stdlib families"
+	make -C "$ROOT" clean-stdlib
 fi
 
 if (( ${#selected[@]} == 0 )); then

@@ -52,7 +52,7 @@ done
 
 # --- bootstrap the toolchain if missing -------------------------------------------------------------
 # Match the package asset family for the requested app TFM without substituting its compile references.
-family="$(dotnet msbuild "$ROOT/eng/DotKt.StdlibFamily.props" -nologo \
+family="$(cd "$ROOT" && dotnet msbuild eng/DotKt.StdlibFamily.props -nologo \
 	"-p:TargetFramework=$DOTKT_TFM" -getProperty:_DotKtStdlibFamily)"
 [[ -n "$family" ]] || die "no stdlib family is compatible with $DOTKT_TFM"
 select_stdlib_family "$family"

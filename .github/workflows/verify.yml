@@ -121,6 +121,7 @@ jobs:
           build/ci-tools-source-commit.txt
           build/clr-stdlib-frontend-klib
           build/clr-stdlib
+          build/clr-stdlib-shared/bir
           build/clr-stdlib-rt/dll
           build/clr-stdlib-rt/cir/Result.cir.json
           build/clr-stdlib-rt/cir/Continuation.cir.json
