@@ -9,7 +9,20 @@ internal sealed partial class AssemblyScanner
     private const string TargetEnum = "kotlin.annotation.AnnotationTarget";
 
     private const string OptInAnnotation = "kotlin.RequiresOptIn";
+    private const string RestrictsSuspensionAnnotation = "kotlin.coroutines.RestrictsSuspension";
     private static readonly string[] MarkerMetaAnnotations = [TargetAnnotation, OptInAnnotation];
+
+    // FIR-backed classes already carry source annotations. Only the CLR
+    // projection needs to import this selected application from the PE.
+    private Annotation? RestrictsSuspension(TypeDefinitionHandle owner, NameTable names)
+    {
+        foreach (var type in _attrs.AttributeTypes(owner, RestrictsSuspensionAnnotation))
+            if (_publicTypeCatalog.TryResolveDefinition(_md, type, out var definition, _definitionPath, exactAssemblyIdentity: true)
+                && SignatureDecoderSeeds.Attributes(definition.Reader).HasStandardLibraryMarker(marker =>
+                    _publicTypeCatalog.IsCoreType(definition.Reader, marker, "System.Reflection.AssemblyMetadataAttribute")))
+                return new Annotation { Id = names.Class(RestrictsSuspensionAnnotation, MetadataAttributes.StdlibClassifierAssembly) };
+        return null;
+    }
 
     private IEnumerable<Annotation> KotlinMarkerAnnotations(TypeDefinitionHandle owner, NameTable names)
     {

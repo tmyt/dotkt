@@ -75,8 +75,7 @@ static partial class SuspendLambdaLowering
                     if (!capture.Type.HasValue)
                         throw new NotSupportedException($"bir2cir: suspend-lambda lowering: the capture `{capture.Name.OrDefault()}` carries no type — an earlier lowering dropped it.");
                 var name = context + "_lambda" + ++counter + "$sm";
-                var function = lambda.FuncType.OrDefault() as TypeNode.Fn;
-                var restricted = function?.Recv is TypeNode.Fqn receiver && module.References.HasRestrictsSuspension(receiver);
+                var restricted = lambda.RestrictedSuspension.OrDefault();
                 var built = new SuspendColdLowering.SourceFunGen(module, new SuspendColdLowering.SourceFunctionInput.Lambda(
                     file, owner, lambda, name, parameters, prefix, restricted)).Build();
                 if (built.Types.Count != 1 || built.Types[0] is not BirClassDefinition machine || built.Methods.Count != 0)

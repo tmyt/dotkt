@@ -21248,6 +21248,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
     public OptionalField<TypeNode> FuncType { get; set; }
     public OptionalField<TypeNode> ExternalCompanionOwner { get; set; }
     public OptionalField<TypeNode> CompanionCaptureOwner { get; set; }
+    public OptionalField<bool> RestrictedSuspension { get; set; }
     public OptionalField<string> DeclarationId { get; set; }
     public OptionalField<string> TypeFrame { get; set; }
     public OptionalField<TypeNode[]> _suspendDeclarationTypeArgs { get; set; }
@@ -21544,6 +21545,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
             && EqualField(FuncType, value.FuncType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(ExternalCompanionOwner, value.ExternalCompanionOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(CompanionCaptureOwner, value.CompanionCaptureOwner, (left, right) => TypeNodeDataEquality.Equal(left, right))
+            && EqualField(RestrictedSuspension, value.RestrictedSuspension, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DeclarationId, value.DeclarationId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(TypeFrame, value.TypeFrame, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(_suspendDeclarationTypeArgs, value._suspendDeclarationTypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
@@ -21563,6 +21565,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         WriteOptional(writer, "funcType", FuncType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "externalCompanionOwner", ExternalCompanionOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "companionCaptureOwner", CompanionCaptureOwner, (writer, value) => { TypeNode.WriteJson(writer, value); });
+        WriteOptional(writer, "restrictedSuspension", RestrictedSuspension, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "declarationId", DeclarationId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "typeFrame", TypeFrame, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "_suspendDeclarationTypeArgs", _suspendDeclarationTypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
@@ -21584,6 +21587,7 @@ internal sealed record BirNewSuspendLambda : BirGraphNode, IBirExpression, IBirA
         if (FuncType.IsPresent) result["funcType"] = FuncType.IsNull ? null : TypeNode.Write(FuncType.Value);
         if (ExternalCompanionOwner.IsPresent) result["externalCompanionOwner"] = ExternalCompanionOwner.IsNull ? null : TypeNode.Write(ExternalCompanionOwner.Value);
         if (CompanionCaptureOwner.IsPresent) result["companionCaptureOwner"] = CompanionCaptureOwner.IsNull ? null : TypeNode.Write(CompanionCaptureOwner.Value);
+        if (RestrictedSuspension.IsPresent) result["restrictedSuspension"] = RestrictedSuspension.IsNull ? null : JsonValue.Create(RestrictedSuspension.Value);
         if (DeclarationId.IsPresent) result["declarationId"] = DeclarationId.IsNull ? null : JsonValue.Create(DeclarationId.Value);
         if (TypeFrame.IsPresent) result["typeFrame"] = TypeFrame.IsNull ? null : JsonValue.Create(TypeFrame.Value);
         if (_suspendDeclarationTypeArgs.IsPresent) result["_suspendDeclarationTypeArgs"] = _suspendDeclarationTypeArgs.IsNull ? null : new JsonArray(_suspendDeclarationTypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());

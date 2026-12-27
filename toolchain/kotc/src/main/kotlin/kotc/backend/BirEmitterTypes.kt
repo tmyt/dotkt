@@ -379,7 +379,7 @@ private fun BirEmitter.sourceClassifierType(klass: IrClass, args: List<TypeNode>
 		kotlinAssembly = scope)
 }
 
-private fun BirEmitter.selectedClassifierIdentity(klass: IrClass): kotc.pipeline.ClrFirClassifierIds.Identity? {
+internal fun BirEmitter.selectedClassifierIdentity(klass: IrClass): kotc.pipeline.ClrFirClassifierIds.Identity? {
 	val ids = classifierIds ?: return null
 	// Deserialized IR classes retain their originating FIR declaration. Consult that exact
 	// symbol, not its ClassId: the canonical Kotlin spelling is not an assembly identity.
