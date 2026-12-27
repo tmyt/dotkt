@@ -17,7 +17,8 @@ static class ComparableRepresentationLowering
     static readonly TypeNode Object = new TypeNode.Fqn("kotlin.Any");
     static readonly TypeNode Result = new TypeNode.Fqn("kotlin.Int");
     static readonly TypeNode Parameter = new TypeNode.Tv("method", 0);
-    static readonly TypeNode[] ComparisonSignature = [Object, Parameter];
+    // Physical slot lowering mutates each call's signature in place.
+    static TypeNode[] ComparisonSignature => [Object, Parameter];
     sealed record ComparisonRoles(TypeNode.Fqn Comparable, TypeNode.Fqn Enum,
         Func<string> ComparableSlot, Func<string> EnumSlot, Func<TypeNode.Fqn, TypeNode.Fqn, bool> SameDefinition)
     {
@@ -192,6 +193,7 @@ static class ComparableRepresentationLowering
         if (rewrittenFixtures[0].Methods.Value is not [_, { ExplicitClrName.Value: "$comparableDispatch$0" }]
             || rewrittenFixtures[1].Methods.Value.Length != 1)
             throw new InvalidOperationException("Comparable dispatch changed authored declarations or generated a local helper");
+        TypeNode[] previousSignature = null;
         foreach (var (root, expectedArgument) in rewrittenFixtures.Zip(new TypeNode[] { Parameter, textArgument }))
         {
             var declaration = root.Methods.Value[0];
@@ -204,6 +206,9 @@ static class ComparableRepresentationLowering
                     BirCallStatic { Method.Value: "ReadRight" }])
                 throw new InvalidOperationException("Comparable dispatch lost its runtime contract, selected argument, or evaluation order");
 
+            if (ReferenceEquals(previousSignature, call.Sig.Value))
+                throw new InvalidOperationException("Comparable calls share a mutable signature");
+            previousSignature = call.Sig.Value;
             var method = declaration.ToDom();
             var bounds = JsonNode.Parse(Text(method[NullableGenericErasure.MethodTypeParameterBoundsPre]));
             if (method["typeParams"][0]["constraints"].AsArray().Count != 0

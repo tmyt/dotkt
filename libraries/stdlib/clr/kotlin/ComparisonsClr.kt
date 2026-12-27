@@ -29,7 +29,11 @@ internal interface ClrRawComparable {
 @kotlin.clr.ClrIntrinsic("System.Type.GetType")
 private fun comparisonRuntimeType(name: String): StarProjectionType = error("CLR binding")
 
-private val genericComparisonDefinition = comparisonRuntimeType("System.IComparable`1")
+// Only classifier tests and erased comparisons need the open generic definition.
+// A typed call must not trigger its lookup through the file's static initializer.
+private object ComparisonTypes {
+    val generic = comparisonRuntimeType("System.IComparable`1")
+}
 
 @kotlin.clr.ClrTypeAlias("System.Array")
 private interface ComparisonArrayStorage
@@ -52,7 +56,7 @@ private fun comparisonArrayTypeMatches(type: StarProjectionType, shape: String, 
 @PublishedApi
 internal fun clrComparableComponentMatches(component: StarProjectionType): Boolean =
     (ClrRawComparable::class as StarProjectionType).isAssignableFrom(component) ||
-        starProjectionHasView(component, genericComparisonDefinition)
+        starProjectionHasView(component, ComparisonTypes.generic)
 
 @PublishedApi
 internal fun clrComparableClassifier(arrayShape: String): (Any?) -> Boolean = { clrComparableMatches(it, arrayShape) }
@@ -65,8 +69,7 @@ internal fun clrStringCompare(a: String, b: String): Int = a.compareTo(b)
 @PublishedApi
 @Suppress("UNCHECKED_CAST")
 internal fun <T> clrTypedCompareTo(receiver: Any, other: T): Int {
-    // Keep Kotlin ordering for matching pairs. Only box the argument for
-    // these tests after the receiver matches, not on the exact generic path.
+    // Apply Kotlin ordering only to matching pairs. Keep T for exact CLR dispatch.
     when (receiver) {
         is Double -> {
             val value: Any? = other
@@ -99,6 +102,7 @@ internal fun clrErasedCompareTo(a: Any, b: Any?): Int {
     // compareValues has no exact closed Comparable witness. A generic-only CLR
     // value is comparable here only when exactly one interface accepts b.
     val argumentType = b?.starProjectionRuntimeType()
+    val genericComparisonDefinition = ComparisonTypes.generic
     var selected: StarProjectionType? = null
     for (face in a.starProjectionRuntimeType().getInterfaces()) {
         if (!face.isGenericType || face.getGenericTypeDefinition() != genericComparisonDefinition) continue
