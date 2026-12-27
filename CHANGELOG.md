@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- A .NET 8 library using inline stdlib functions such as `groupingBy` or
+  `Sequence { ... }` can run against the .NET 10 stdlib family without
+  losing the generated anonymous class. Rebuild libraries and consumers
+  with the same SDK.
+
 - Ordinary Kotlin reads of CLR `ref` returns now copy the value at the call site,
   including generic methods. Use `var x by byref(m())` to keep a live reference.
 
