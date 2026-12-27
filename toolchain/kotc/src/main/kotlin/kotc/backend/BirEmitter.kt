@@ -305,14 +305,6 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 
 	internal var importedBinding: (org.jetbrains.kotlin.ir.declarations.IrDeclaration, String) -> ByteArray? = { _, _ -> null }
 
-	internal fun stdlibCallableSourceId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
-		if (ownsSourceCallable(fn)) return if (compilerStdlibSource) declarationIdForPhysicalAllocation(fn) else null
-		if (fn is IrSimpleFunction && fn.isFakeOverride) return null
-		val property = (fn as? IrSimpleFunction)?.correspondingPropertySymbol?.owner
-		val role = if (property?.setter === fn) STDLIB_MUTATOR_SOURCE_ROLE else STDLIB_CALLABLE_SOURCE_ROLE
-		return importedBinding(property ?: fn, role)?.decodeToString()
-	}
-
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
 		// FIR copies plugin data onto fake overrides. Only the actual declaration
 		// owns that row; an inherited view must follow its selected edges.

@@ -17,6 +17,13 @@ internal readonly record struct StdlibDefinitionKey(Guid First, Guid Last)
         Last.TryWriteBytes(bytes[16..]);
     }
 
+    internal string TokenText()
+    {
+        Span<byte> digest = stackalloc byte[Size];
+        WriteBytes(digest);
+        return Convert.ToHexString(digest);
+    }
+
     internal static StdlibDefinitionKey FromCompilerKey(HandleKind kind, string key)
     {
         var bytes = new byte[1 + Encoding.UTF8.GetByteCount(key)];

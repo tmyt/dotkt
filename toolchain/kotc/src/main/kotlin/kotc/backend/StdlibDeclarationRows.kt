@@ -16,8 +16,6 @@ import org.jetbrains.kotlin.fir.pipeline.Fir2IrActualizedResult
 import org.jetbrains.kotlin.ir.declarations.*
 
 internal const val STDLIB_CONTRACT_REFERENCE_ROLE = "dotkt.stdlibContractReference"
-internal const val STDLIB_CALLABLE_SOURCE_ROLE = "dotkt.stdlibCallableSource"
-internal const val STDLIB_MUTATOR_SOURCE_ROLE = "dotkt.stdlibMutatorSource"
 
 /** The stdlib KLIB is compiled from source, not projected from the reference PE.
  * Join its declarations while the reference build's temporary keys still exist. */
@@ -36,21 +34,13 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
     val files = result.irModuleFragment.files
     val emitter = BirEmitter(null, result.irBuiltIns, files.toSet(), null, true)
     emitter.classifierIds = frontend.configuration.get(clrFirClassifierIdsKey)
-    data class SelectedRow(val source: String, val physical: String)
-    fun selectedRow(fn: IrFunction?) = fn?.let(emitter::declarationIdForPhysicalAllocation)?.let { source ->
-        definitions[source]?.let { SelectedRow(source, it) }
-    }
+    fun selectedRow(fn: IrFunction?) = fn?.let(emitter::declarationIdForPhysicalAllocation)?.let(definitions::get)
     fun callableRow(fn: IrFunction?) = selectedRow(fn
         ?.takeUnless { it is IrSimpleFunction && emitter.hasCompilerSuppliedOverrideBody(it) })
     val registrar = result.components.annotationsFromPluginRegistrar
-    fun bind(target: IrDeclaration, first: SelectedRow?, setter: SelectedRow? = null) {
-        fun bindRow(row: SelectedRow?, physicalRole: String, sourceRole: String) {
-            row ?: return
-            registrar.addCustomMetadataExtension(target, physicalRole, row.physical.encodeToByteArray())
-            registrar.addCustomMetadataExtension(target, sourceRole, row.source.encodeToByteArray())
-        }
-        bindRow(first, "dotkt.method", STDLIB_CALLABLE_SOURCE_ROLE)
-        bindRow(setter, "dotkt.mutator", STDLIB_MUTATOR_SOURCE_ROLE)
+    fun bind(target: IrDeclaration, first: String?, setter: String? = null) {
+        first?.let { registrar.addCustomMetadataExtension(target, "dotkt.method", it.encodeToByteArray()) }
+        setter?.let { registrar.addCustomMetadataExtension(target, "dotkt.mutator", it.encodeToByteArray()) }
     }
     fun visit(container: IrDeclarationContainer) {
         for (decl in container.declarations) when (decl) {
@@ -79,10 +69,10 @@ internal fun bindStdlibRows(frontend: MetadataFrontendPipelineArtifact, result: 
                     decl.metadata = FirMetadataSource.Function(slot)
                 }
                 if (emitter.hasCompilerSuppliedOverrideBody(decl)) {
-                    // The private image retains the declaration, but there is no executable
-                    // MethodDef. Keep its selected source identity stable across stdlib families.
+                    // The private image retains the signature, but there is no executable
+                    // counterpart. This row is an equality witness, not a callable binding.
                     selectedRow(decl)?.let { selected ->
-                        registrar.addCustomMetadataExtension(decl, STDLIB_CONTRACT_REFERENCE_ROLE, selected.source.encodeToByteArray())
+                        registrar.addCustomMetadataExtension(decl, STDLIB_CONTRACT_REFERENCE_ROLE, selected.encodeToByteArray())
                     }
                 } else bind(decl, callableRow(decl))
             } else if (emitter.ownsInheritedAbstractDeclaration(decl)) {

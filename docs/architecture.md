@@ -111,7 +111,9 @@ the compiler definition key and its metadata kind. When publishing inline bodies
 defaults, or constructor adapters, `bir2cir` uses that key in place of the private stdlib
 MVID and token. On import it resolves the key in the consuming reference image before
 lowering the body. Local fixups and exact references to other DLLs keep their own identities.
-The original definition keys are only needed when building the SDK.
+When no executable MethodDef describes a stdlib callable reference, its equality token
+uses the same portable key. A signature-only row can supply this key without becoming
+an invocation target. The original definition keys are only needed when building the SDK.
 
 The split prevents frontend declarations, binding metadata, and executable implementations from being treated as one interchangeable artifact.
 

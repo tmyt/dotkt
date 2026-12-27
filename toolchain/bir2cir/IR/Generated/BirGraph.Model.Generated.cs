@@ -28423,7 +28423,6 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
     public OptionalField<BirExternalMemberBinding> ExternalMember { get; set; }
     public OptionalField<string> AwaitProtocol { get; set; }
     public OptionalField<TypeNode> Owner { get; set; }
-    public OptionalField<string> StdlibSourceId { get; set; }
     public OptionalField<TypeNode[]> TypeArgs { get; set; }
     public OptionalField<SourceDeclarationType> DeclarationOwner { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
@@ -28465,7 +28464,6 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         if (OperationRole.HasValue) { visit((string)OperationRole.Value); }
         if (AwaitProtocol.HasValue) { visit((string)AwaitProtocol.Value); }
         if (Owner.HasValue) { BirGraphNameFields.VisitTypeStrings((TypeNode)Owner.Value, visit); }
-        if (StdlibSourceId.HasValue) { visit((string)StdlibSourceId.Value); }
         if (TypeArgs.HasValue) { foreach (var item0 in TypeArgs.Value) { BirGraphNameFields.VisitTypeStrings((TypeNode)item0, visit); } }
     }
     public override void VisitNameFields(Action<string> visit, bool includeVariableNames = true)
@@ -28567,7 +28565,6 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
             && EqualField(ExternalMember, value.ExternalMember, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
             && EqualField(AwaitProtocol, value.AwaitProtocol, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(Owner, value.Owner, (left, right) => TypeNodeDataEquality.Equal(left, right))
-            && EqualField(StdlibSourceId, value.StdlibSourceId, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(TypeArgs, value.TypeArgs, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
             && EqualField(DeclarationOwner, value.DeclarationOwner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right));
     internal override void WriteJson(Utf8JsonWriter writer, BirLocalBindings.Writer bindings)
@@ -28581,7 +28578,6 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         WriteOptional(writer, "externalMember", ExternalMember, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
         WriteOptional(writer, "awaitProtocol", AwaitProtocol, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "owner", Owner, (writer, value) => { TypeNode.WriteJson(writer, value); });
-        WriteOptional(writer, "stdlibSourceId", StdlibSourceId, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "typeArgs", TypeArgs, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
         WriteOptional(writer, "declarationOwner", DeclarationOwner, (writer, value) => { SourceDeclarationType.Write(writer, value); });
         writer.WriteEndObject();
@@ -28597,7 +28593,6 @@ internal sealed record BirCallableReferenceTarget : BirGraphValue
         if (ExternalMember.IsPresent) result["externalMember"] = ExternalMember.IsNull ? null : ((BirGraphValue)ExternalMember.Value).ToDom(bindings, projected);
         if (AwaitProtocol.IsPresent) result["awaitProtocol"] = AwaitProtocol.IsNull ? null : JsonValue.Create(AwaitProtocol.Value);
         if (Owner.IsPresent) result["owner"] = Owner.IsNull ? null : TypeNode.Write(Owner.Value);
-        if (StdlibSourceId.IsPresent) result["stdlibSourceId"] = StdlibSourceId.IsNull ? null : JsonValue.Create(StdlibSourceId.Value);
         if (TypeArgs.IsPresent) result["typeArgs"] = TypeArgs.IsNull ? null : new JsonArray(TypeArgs.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
         if (DeclarationOwner.IsPresent) result["declarationOwner"] = DeclarationOwner.IsNull ? null : SourceDeclarationType.ToDom(DeclarationOwner.Value);
         projected?.Invoke(this, result);

@@ -4574,7 +4574,6 @@ internal static class BirGraphDom
                 case "externalMember": break;
                 case "awaitProtocol": break;
                 case "owner": break;
-                case "stdlibSourceId": break;
                 case "typeArgs": break;
                 case "declarationOwner": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirCallableReferenceTarget at {source.GetPath()}");
@@ -4589,7 +4588,6 @@ internal static class BirGraphDom
             ExternalMember = Field<BirExternalMemberBinding>(fields, "externalMember", value => ReadBirExternalMemberBinding(value!, bindings)),
             AwaitProtocol = Field<string>(fields, "awaitProtocol", value => value!.GetValue<string>()),
             Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
-            StdlibSourceId = Field<string>(fields, "stdlibSourceId", value => value!.GetValue<string>()),
             TypeArgs = Field<TypeNode[]>(fields, "typeArgs", value => ((JsonArray)value!).Select(item0 => TypeNode.Read(item0) ?? throw new FormatException()).ToArray()),
             DeclarationOwner = Field<SourceDeclarationType>(fields, "declarationOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
         };

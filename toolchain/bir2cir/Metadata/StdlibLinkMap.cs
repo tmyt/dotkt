@@ -1,6 +1,5 @@
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
-using System.Reflection.PortableExecutable;
 
 // Only the SDK build sees declaration IDs on both sides. Consumption follows
 // the selected reference row into exactly one runtime module.
@@ -15,6 +14,8 @@ internal sealed partial class StdlibLinkMap
     internal int BridgeSource(int runtimeBody) => _bridgeSources.GetValueOrDefault(runtimeBody);
     internal static string PathFor(string reference) => reference + ".links";
     static Guid Mvid(MetadataReader reader) => reader.GetGuid(reader.GetModuleDefinition().Mvid);
+    const int BridgeEntrySize = 2 * sizeof(int);
+    const int DefinitionEntrySize = sizeof(int) + StdlibDefinitionKey.Size;
 
     internal static void Write(string path, MetadataReader from, MetadataReader to, int[][] rows,
         Dictionary<int, int> bridges, IReadOnlyDictionary<int, StdlibDefinitionKey> definitions = null)
@@ -49,17 +50,24 @@ internal sealed partial class StdlibLinkMap
         _ => throw new InvalidDataException($"Not a stdlib definition: {kind}")
     };
 
+    static int[] ReadHeader(BinaryReader reader, Guid reference, Guid? runtime = null)
+    {
+        var from = new Guid(reader.ReadBytes(16));
+        var to = new Guid(reader.ReadBytes(16));
+        if (from != reference || runtime is { } selected && to != selected)
+            throw new InvalidDataException("The stdlib link map does not match the selected modules");
+        return Tables.Select(_ => reader.ReadInt32()).ToArray();
+    }
+
     internal static StdlibLinkMap Load(string path, MetadataReader from, MetadataReader to)
     {
         using var reader = new BinaryReader(File.OpenRead(path));
-        if (new Guid(reader.ReadBytes(16)) != Mvid(from) || new Guid(reader.ReadBytes(16)) != Mvid(to))
-            throw new InvalidDataException("The stdlib link map does not match the selected reference and runtime modules");
+        var sizes = ReadHeader(reader, Mvid(from), Mvid(to));
         var rows = Tables.Select(table => new int[from.GetTableRowCount(table) + 1]).ToArray();
-        foreach (var table in rows)
-            if (reader.ReadInt32() != table.Length)
-                throw new InvalidDataException("Invalid stdlib link map table length");
         for (var i = 0; i < rows.Length; i++)
         {
+            if (sizes[i] != rows[i].Length)
+                throw new InvalidDataException("Invalid stdlib link map table length");
             var count = to.GetTableRowCount(Tables[i]);
             for (var rid = 0; rid < rows[i].Length; rid++)
             {
@@ -72,9 +80,11 @@ internal sealed partial class StdlibLinkMap
             }
         }
         var bridges = new Dictionary<int, int>();
-        for (int remaining = ReadCount(reader, 2 * sizeof(int)); remaining > 0; remaining--)
+        for (int remaining = reader.ReadInt32(); remaining > 0; remaining--)
             bridges.Add(reader.ReadInt32(), reader.ReadInt32());
-        SkipDefinitions(reader, from);
+        reader.BaseStream.Seek((long)reader.ReadInt32() * DefinitionEntrySize, SeekOrigin.Current);
+        if (reader.BaseStream.Position != reader.BaseStream.Length)
+            throw new InvalidDataException("Trailing data in stdlib link map");
         // A projected accessor or a suspend call can already be linked to the
         // runtime image. Its related declarations are described on the source side.
         return new(rows, Reverse(HandleKind.FieldDefinition), Reverse(HandleKind.MethodDefinition), bridges);
@@ -100,74 +110,25 @@ internal sealed partial class StdlibLinkMap
 
     internal static DefinitionIndex LoadDefinitions(string image, Guid module)
     {
-        using var pe = new PEReader(File.OpenRead(image), PEStreamOptions.PrefetchMetadata);
-        var reference = pe.GetMetadataReader();
         using var reader = new BinaryReader(File.OpenRead(PathFor(image)));
-        if (new Guid(reader.ReadBytes(16)) != module || Mvid(reference) != module)
-            throw new InvalidDataException("The stdlib link map does not match the selected reference module");
         // The portable index is reference-side data; a caller need not load
         // the shipped image just to read or write an executable operand.
-        Skip(reader, 16);
-        foreach (var table in Tables)
-            if (reader.ReadInt32() != reference.GetTableRowCount(table) + 1)
-                throw new InvalidDataException("Invalid stdlib link map table length");
-        Skip(reader, sizeof(int) * Tables.Sum(table => reference.GetTableRowCount(table) + 1));
-        Skip(reader, 2L * sizeof(int) * ReadCount(reader, 2 * sizeof(int)));
-        var count = ReadDefinitionCount(reader, reference);
+        var sizes = ReadHeader(reader, module);
+        reader.BaseStream.Seek((long)sizes.Sum() * sizeof(int), SeekOrigin.Current);
+        reader.BaseStream.Seek((long)reader.ReadInt32() * BridgeEntrySize, SeekOrigin.Current);
+        var count = reader.ReadInt32();
         var keys = new Dictionary<int, StdlibDefinitionKey>(count);
         var tokens = new Dictionary<StdlibDefinitionKey, int>(count);
         Span<byte> digest = stackalloc byte[StdlibDefinitionKey.Size];
         for (int i = 0; i < count; i++)
         {
             var token = reader.ReadInt32();
-            ValidateDefinitionToken(reference, token);
             reader.BaseStream.ReadExactly(digest);
             var key = StdlibDefinitionKey.FromBytes(digest);
-            if (!keys.TryAdd(token, key) || !tokens.TryAdd(key, token))
-                throw new InvalidDataException("Ambiguous stdlib definition key");
+            keys.Add(token, key);
+            tokens.Add(key, token);
         }
-        RequireEnd(reader);
         return new(keys, tokens);
-    }
-
-    static void ValidateDefinitionToken(MetadataReader from, int token)
-    {
-        var handle = MetadataTokens.EntityHandle(token);
-        var rid = MetadataTokens.GetRowNumber(handle);
-        if (rid == 0 || rid > from.GetTableRowCount(Tables[Slot(handle.Kind)]))
-            throw new InvalidDataException($"Invalid selected stdlib definition token 0x{token:X8}");
-    }
-
-    const int DefinitionEntrySize = sizeof(int) + StdlibDefinitionKey.Size;
-
-    static int ReadDefinitionCount(BinaryReader reader, MetadataReader reference) =>
-        ReadCount(reader, DefinitionEntrySize, Tables.Sum(table => reference.GetTableRowCount(table)));
-
-    static void SkipDefinitions(BinaryReader reader, MetadataReader reference)
-    {
-        Skip(reader, (long)DefinitionEntrySize * ReadDefinitionCount(reader, reference));
-        RequireEnd(reader);
-    }
-
-    static int ReadCount(BinaryReader reader, int entrySize, int maximum = int.MaxValue)
-    {
-        var count = reader.ReadInt32();
-        if (count < 0 || count > maximum || (long)count * entrySize > reader.BaseStream.Length - reader.BaseStream.Position)
-            throw new InvalidDataException("Invalid stdlib link map count");
-        return count;
-    }
-
-    static void Skip(BinaryReader reader, long count)
-    {
-        if (count > reader.BaseStream.Length - reader.BaseStream.Position)
-            throw new InvalidDataException("Incomplete stdlib link map");
-        reader.BaseStream.Seek(count, SeekOrigin.Current);
-    }
-
-    static void RequireEnd(BinaryReader reader)
-    {
-        if (reader.BaseStream.Position != reader.BaseStream.Length)
-            throw new InvalidDataException("Trailing data in stdlib link map");
     }
 
     internal int Lookup(int token)

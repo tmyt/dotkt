@@ -40,8 +40,11 @@ internal sealed partial class StdlibLinkMap
         var distinctKeys = new HashSet<StdlibDefinitionKey>();
         foreach (var (token, declaration) in DefinitionRows.Read(reference, Mvid(from)))
         {
-            ValidateDefinitionToken(from, token);
             var handle = MetadataTokens.EntityHandle(token);
+            var rid = MetadataTokens.GetRowNumber(handle);
+            var slot = Slot(handle.Kind);
+            if (rid == 0 || rid >= rows[slot].Length)
+                throw new InvalidDataException($"Invalid selected stdlib definition token 0x{token:X8}");
             var key = StdlibDefinitionKey.FromCompilerKey(handle.Kind, declaration);
             if (!definitions.TryAdd(token, key) || !distinctKeys.Add(key))
                 throw new InvalidDataException($"Ambiguous stdlib definition key for {declaration}");
@@ -57,7 +60,7 @@ internal sealed partial class StdlibLinkMap
                     physical = helper;
                 }
             }
-            rows[Slot(handle.Kind)][MetadataTokens.GetRowNumber(handle)] = physical;
+            rows[slot][rid] = physical;
         }
         Write(PathFor(reference), from, to, rows, bridges, definitions);
     }

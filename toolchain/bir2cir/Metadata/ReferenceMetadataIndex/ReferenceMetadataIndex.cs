@@ -893,6 +893,10 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return StdlibDefinitions?.TryGetKey(id, out key) == true;
     }
 
+    internal StdlibDefinitionKey SelectedStdlibDefinitionKey(string id) =>
+        TrySelectedStdlibDefinitionKey(id, out var key) ? key
+            : throw new InvalidOperationException($"'{id}' is not a definition of the selected private stdlib");
+
     internal StdlibDefinitionKey OwnedStdlibDefinitionKey(HandleKind kind, string sourceDeclaration) =>
         CompilesStdlib ? StdlibDefinitionKey.FromCompilerKey(kind, sourceDeclaration)
             : throw new InvalidOperationException("Only the stdlib producer owns its source definition keys");
