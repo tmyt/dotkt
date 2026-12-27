@@ -1027,7 +1027,7 @@ static partial class TypedPhysicalValueCoercion
         var kotlin = !foreign && call is BirCallStatic or BirCallInstance or BirConstrainedCall;
         if (!kotlin && !foreign && call is not (BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance or BirNewClr)) return result;
         var operands = Arguments(call);
-        var virtualBoundary = kotlin ? VirtualArrayTarget(call, scope, index) : null;
+        var virtualBoundary = kotlin || call.VirtualArrayPublication ? VirtualArrayTarget(call, scope, index) : null;
         if (kotlin && virtualBoundary == null && operands?.Any(a => a is BirArrayGet || a is BirByRefOf ptr && ptr.Inner.OrDefault() is BirArrayGet) != true) return result;
         var statements = StageNativeArrayOperands(call, member, operands, ParameterTypes(call), scope, index, foreign,
             kotlin && virtualBoundary == null, virtualBoundary: virtualBoundary);

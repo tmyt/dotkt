@@ -43,15 +43,18 @@ static partial class TypedPhysicalValueCoercion
 
     static Func<IBirExpression, IBirExpression> VirtualArrayTarget(BirGraphValue call, Scope scope, Index index)
     {
-        if (index.References == null || call is not (BirCallInstance or BirConstrainedCall) ||
+        if (index.References == null || call is not (BirCallInstance or BirConstrainedCall or BirNativeInstance { VirtualArrayPublication: true }) ||
+            call is BirNativeInstance native && native.Dispatch.OrDefault() != "callvirt" ||
             call is BirCallInstance ordinary && (!ordinary.Virtual.OrDefault() || ordinary.Super.OrDefault()) ||
             ParameterTypes(call) is not {} args || !args.Any(t => MayHoldArray(SignatureValueTypes.Of(t) is TypeNode.ByRef by ? by.Of : t, index)) ||
-            CallOwner(call) is not TypeNode.Fqn owner) return null;
+            (call is BirNativeInstance ? Member(call).SelectedOwner() : CallOwner(call)) is not TypeNode.Fqn owner) return null;
         var bound = call switch {
             BirCallInstance i => new BirNewBoundDelegate { Method = i.Method, Sig = i.Sig,
                 CalleeParams = i.CalleeParams, CalleeRet = i.CalleeRet, TypeArgs = i.TypeArgs, MemberRef = i.MemberRef },
             BirConstrainedCall c => new BirNewBoundDelegate { Method = c.Method, Sig = c.Sig,
                 CalleeParams = c.CalleeParams, CalleeRet = c.CalleeRet, TypeArgs = c.TypeArgs, MemberRef = c.MemberRef },
+            BirNativeInstance n => new BirNewBoundDelegate { Method = n.Method, Sig = n.Sig,
+                TypeArgs = n.TypeArgs, MemberRef = n.MemberRef },
             _ => throw new InvalidOperationException(),
         };
         bound.LocalMethodDefinition = call.LocalMethodDefinition;

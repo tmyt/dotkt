@@ -147,3 +147,8 @@ public annotation class ClrRefArgument
 // binding vocabulary, not a user-facing interop annotation.
 @Target(AnnotationTarget.VALUE_PARAMETER)
 internal annotation class ClrCountFromExclusiveEnd(val startIndex: Int)
+
+// The selected slot publishes arrays only when its virtual implementation is native.
+@Target(AnnotationTarget.FUNCTION)
+@Retention(AnnotationRetention.SOURCE)
+internal annotation class ClrVirtualArrayPublication

@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../ListGetDispatchChecks.cs" Link="ListGetDispatchChecks.cs" />
+    <Compile Include="../ComparisonArrayPublicationChecks.cs" Link="ComparisonArrayPublicationChecks.cs" />
     <ProjectReference Include="../../../../toolchain/dll2klib/dll2klib.csproj" />
     <ProjectReference Include="../kotlin-producer/BidirectionalKotlin.ktproj" />
     <ProjectReference Include="../../producer/RoundtripProducer.ktproj" />

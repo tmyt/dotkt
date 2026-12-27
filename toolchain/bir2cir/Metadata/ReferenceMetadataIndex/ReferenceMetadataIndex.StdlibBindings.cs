@@ -4,6 +4,31 @@ using DotKt.Cir;
 
 sealed partial class ReferenceMetadataIndex
 {
+    readonly HashSet<string> _virtualArrayPublicationDeclarations = new(StringComparer.Ordinal);
+
+    // The directive is a stdlib producer input only: neither its declaration nor
+    // its applications need to survive into the metadata for another module.
+    internal void CaptureVirtualArrayPublicationDeclarations(IEnumerable<BirFileDeclaration> roots)
+    {
+        const string directive = "kotlin.clr.ClrVirtualArrayPublication";
+        static bool IsDirective(BirAttribute attribute) =>
+            attribute.Attr.OrDefault() is TypeNode.Fqn { Name: directive, DeclarationAssembly: null };
+        foreach (var root in roots)
+        {
+            if (root.Types.OrEmpty().Any(type => type.Name.OrDefault() == directive))
+                root.Types = root.Types.Value.Where(type => type.Name.OrDefault() != directive).ToArray();
+            foreach (var method in root.Types.OrEmpty().SelectMany(type => type.Methods.OrEmpty()))
+            {
+                if (!method.Attrs.OrEmpty().Any(IsDirective)) continue;
+                method.Attrs = method.Attrs.Value.Where(attribute => !IsDirective(attribute)).ToArray();
+                _virtualArrayPublicationDeclarations.Add(method.DeclarationId.Value);
+            }
+        }
+    }
+
+    internal bool SelectsVirtualArrayPublication(string declarationId) =>
+        declarationId != null && _virtualArrayPublicationDeclarations.Contains(declarationId);
+
     // The BIR role belongs to this declaration, not to a name or use site.
     // Install the same binding as an inline marker before indexing aliases.
     void NormalizeStdlibBindings(IEnumerable<BirFileDeclaration> roots, IBirTypeDeclaration[] types)

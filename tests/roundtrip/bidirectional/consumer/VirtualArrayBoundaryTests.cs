@@ -6,6 +6,9 @@ namespace DotKt.Tests.Bidirectional;
 
 public class VirtualArrayBoundaryTests
 {
+    [Test]
+    public void PublishesComparedArraysOnlyForNativeImplementations() => ComparisonArrayPublicationChecks.Run();
+
     sealed class NativeHolder : ArrayHolder { public object item { get; set; } }
     [Test]
     public void DoesNotEnterNativeSetterWithIncompatibleContents()
