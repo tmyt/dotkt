@@ -99,6 +99,9 @@ internal abstract record BirGraphValue
     // Keep the selected application's source frame while its type arguments
     // are projected along the recorded supertype edges.
     internal TypeNode.Fqn? SourceOverrideApplication { get; set; }
+    // A nominal receiver proved the selected declaring construction. Project
+    // its arguments without replacing the dispatch head with a value carrier.
+    internal bool ExactConstructedReceiverOwner { get; set; }
     public virtual TypeNode? ResultTypeStamp => null;
     public virtual TypeNode? FunctionTypeStamp => null;
     public virtual TypeNode? CallBindingTypeHint => null;

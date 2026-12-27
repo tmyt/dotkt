@@ -155,6 +155,7 @@ static partial class FBoundStarProjectionErasure
         internal bool FieldAddress { get; init; }
         internal bool ValueTemporaryConstruction { get; init; }
         internal bool LexicalReceiver { get; init; }
+        internal bool ExactConstructedReceiverOwner { get; init; }
         internal bool ExactOuter { get; init; }
         internal bool TypeDefinition { get; init; }
     }
@@ -195,8 +196,9 @@ static partial class FBoundStarProjectionErasure
         || facts.NativeLocation && field is "ret" or "sty" && facts.Kind is "field" or "staticField" or "lateinitGet"
         || facts.Kind is "byrefLoad" or "byrefStore" && field == "elem";
 
-    internal static bool ExactLexicalTypeSlot(TypeSlotFacts facts, string field) =>
-        (field == "ownerType" || facts.Kind == "newBoundDelegate" && field == "calleeOwner") && facts.LexicalReceiver
+    internal static bool ExactReceiverTypeSlot(TypeSlotFacts facts, string field) =>
+        (field == "ownerType" || facts.Kind == "newBoundDelegate" && field == "calleeOwner")
+        && (facts.LexicalReceiver || facts.ExactConstructedReceiverOwner)
         || field is "type" or "sty" or "memberType" or "ret" or "ownerType" && (facts.ExactOuter || facts.Kind == "this");
 
     static bool SourceExactOuter(BirGraphValue node) => node switch {
@@ -273,6 +275,7 @@ static partial class FBoundStarProjectionErasure
                     BirFieldGet use => use.OwnerType.OrDefault(), BirSetField use => use.OwnerType.OrDefault(),
                     BirFieldSetExpression use => use.OwnerType.OrDefault(), _ => null,
                 }) is TypeNode.Fqn o && sharedOuters?.Contains(o.Name) == true),
+            ExactConstructedReceiverOwner = node.ExactConstructedReceiverOwner,
             ExactOuter = SourceExactOuter(node), TypeDefinition = node is IBirTypeDeclaration definition && IsTypeDefinition(definition.Kind.OrDefault()),
         };
     }
