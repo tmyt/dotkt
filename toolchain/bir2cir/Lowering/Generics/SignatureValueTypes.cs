@@ -14,6 +14,10 @@ static class SignatureValueTypes
     internal static bool IsUnitOrVoid(TypeNode type) =>
         IsVoid(type) || BirTypeLowering.IsKotlinUnitToken(type);
 
+    // Receiver binding uses the value's type, independently of whether the
+    // invocation later needs its address. A managed pointer is not the owner.
+    internal static TypeNode Receiver(TypeNode result) => result is TypeNode.ByRef address ? address.Of : result;
+
     internal static TypeNode Of(TypeNode type) => type switch
     {
         TypeNode.Mod modifier => Of(modifier.Of),

@@ -616,7 +616,7 @@ static partial class CapturedGenericInvocation
                     {
                         // A nested caller can invoke a family member on its enclosing derived
                         // instance. The instance forwarder belongs to that receiver, not the caller.
-                        var receiver = (TypeNode.Fqn)physicalType((BirGraphValue)call.Receiver, scope);
+                        var receiver = (TypeNode.Fqn)SignatureValueTypes.Receiver(physicalType((BirGraphValue)call.Receiver, scope));
                         var definition = definitions[receiver.Name].Type;
                         var frame = TypeParameterFrame.Declarations(definition).ToArray();
                         var open = new TypeNode.Fqn(receiver.Name, frame.Length == 0 ? null : Enumerable.Range(0, frame.Length)
@@ -673,7 +673,7 @@ static partial class CapturedGenericInvocation
                 // family access for a thunk nested in its caller.
                 var receiverType = call.Receiver is BirThis ? new TypeNode.Fqn(lexicalOwner, ownerFrame.Length == 0 ? null
                     : Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray())
-                    : physicalType((BirGraphValue)call.Receiver, scope);
+                    : SignatureValueTypes.Receiver(physicalType((BirGraphValue)call.Receiver, scope));
                 if (receiverType == null) throw new InvalidOperationException("Captured invocation has no physical receiver type");
                 parameterTypes.Insert(0, LiftCaller(receiverType));
             }

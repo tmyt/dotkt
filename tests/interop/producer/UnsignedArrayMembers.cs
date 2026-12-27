@@ -14,6 +14,8 @@ public static class NativeArrays
     public static byte[] Bytes() => [0, 128, byte.MaxValue];
     public static ushort[] Shorts() => [0, 32768, ushort.MaxValue];
     public static uint[] Ints() => [0, 2147483648u, uint.MaxValue];
+    private static readonly uint[][] Slots = [Ints()];
+    public static ref uint[] RefInts() => ref Slots[0];
     public static ulong[] Longs() => [0, 9223372036854775808uL, ulong.MaxValue];
 
     public static uint[] ReplaceDuringCallback(ref uint[] slot, System.Action callback)

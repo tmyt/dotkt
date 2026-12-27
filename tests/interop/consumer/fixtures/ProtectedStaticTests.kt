@@ -6,7 +6,10 @@ private class ProtectedStaticChild : Base() {
         val staticReference: (Int) -> Int = Base::Method
     }
     fun exercise() {
+        Base.Field = 72
+        val snapshot: Int = Base.Slot()
         Base.Field = 73
+        check(snapshot == 72)
         ProtectedStaticChild.Property = 79
         check(Base.Field == 73 && ProtectedStaticChild.Field == 73)
         check(Base.ReadField() == 73 && Base.ReadProperty() == 79)

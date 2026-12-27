@@ -64,7 +64,8 @@ static partial class UnsafeAccessorLowering
             bool isStatic, IReadOnlyDictionary<BirLocalBinding, TypeNode> scope, IEnumerable<TypeNode> signature)
         {
             if (visibility != "protected" || isStatic || receiver == null) return false;
-            return _family.Allows(caller, receiver is BirThis ? SourceSelfType(caller) : _physicalType((BirGraphValue)receiver, scope),
+            return _family.Allows(caller, receiver is BirThis ? SourceSelfType(caller)
+                : SignatureValueTypes.Receiver(_physicalType((BirGraphValue)receiver, scope)),
                 owner, visibility, isStatic, true, signature);
         }
     }

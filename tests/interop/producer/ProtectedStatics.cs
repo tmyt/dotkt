@@ -5,6 +5,7 @@ public class Base
     protected static int Field = 61;
     protected static int Property { get; set; } = 67;
     protected static int Method(int value) => value + 2;
+    protected static ref int Slot() => ref Field;
     public static int Restricted { get; protected set; } = 71;
     public static int ReadField() => Field;
     public static int ReadProperty() => Property;

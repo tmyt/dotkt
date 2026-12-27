@@ -118,7 +118,11 @@ static partial class CapturedGenericInvocation
         if (site.Instance)
         {
             bool byAddress = selected.ValueOwner;
-            Operand(site.Receiver, byAddress ? new TypeNode.ByRef(owner) : owner,
+            // A typed adapter takes a struct receiver by address. Only an
+            // lvalue supplies storage; take the address of a copy for an rvalue.
+            var receiver = byAddress && !TypedCallEvalLowering.IsLvalueFormer(site.Receiver)
+                ? Retain(site.Receiver, owner) : site.Receiver;
+            Operand(receiver, byAddress ? new TypeNode.ByRef(owner) : owner,
                 byAddress ? new TypeNode.ByRef(adapterOwner) : adapterOwner, byAddress, true);
         }
         var selectedSignature = lexical?.Method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray() ??
