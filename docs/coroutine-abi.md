@@ -10,7 +10,12 @@ This document fixes the public boundary between Kotlin coroutines and ordinary C
 | `suspend fun f(...): Unit` | `Task f(...)` |
 | `suspend fun f(...): Unit?` | `Task<kotlin.Unit?> f(...)` |
 
-The public method has no hidden `Continuation` parameter. C# and F# consume it as an ordinary task-returning method:
+The return type is determined by the declaration of the slot. A generic
+`suspend fun read(): T` still returns `Task<T>` when `T` is instantiated with
+`Unit`. It does not become the non-generic `Task` of a declaration returning
+`Unit` directly. See [the two interface slots in SuspendUnitSlotTests](../tests/roundtrip/bidirectional/consumer/SuspendUnitSlotTests.cs).
+
+The exported Task method has no hidden `Continuation` parameter. C# and F# consume it as an ordinary task-returning method:
 
 ```csharp
 var value = await ProducerKt.f(...);

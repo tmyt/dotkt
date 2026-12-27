@@ -17,7 +17,7 @@ Status legend: ✅ works today (exercised by the test gates) · 🚧 in progress
 | Null safety: `?.` `?:` `!!`, smart casts, `Int?` → `Nullable<int>`, NRT interop | ✅ |
 | Control flow, `when`, ranges, labeled jumps, `try`/`catch`, string templates | ✅ |
 | Operator overloading, `infix`, destructuring | ✅ |
-| `suspend` functions (`Task<T>` ABI), continuations, coroutine context, Task/ValueTask await | ✅ |
+| `suspend` functions ([`Task` / `Task<T>` ABI](../coroutine-abi.md)), continuations, coroutine context, Task/ValueTask await | ✅ |
 | `Sequence` / `iterator` builders, `yield` / `yieldAll` | ✅ |
 | Structured concurrency (`Job`, `CoroutineScope`, `launch`, `async`, Flow, channels) | Available through the separate `dotktx.coroutines` library; see [external libraries](#external-kotlinx-libraries) |
 | Context parameters (`context(s: S) fun f()`), incl. cross-module | ✅ (a leading CLR parameter; see the differences doc) |

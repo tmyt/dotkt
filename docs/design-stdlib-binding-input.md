@@ -116,12 +116,11 @@ Never match a second time by spelling. Hold no symbols across compilations.
   erased aliases need no surrogate TypeDefs. `.links` matches actual private
   and runtime rows. Neither link format is a binding catalog.
 - Client DLLs retain their normal FIR/CLR links and ABI deltas. No use-site
-  builtin classification or body inspection by `dll2klib`. This intentionally
-  revises November's proposal: require consistent meaning, not identical
-  copies of records in KLIB, runtime DLL and stripped assemblies.
+  builtin classification or body inspection by `dll2klib` is needed. The KLIB,
+  runtime DLL and reference assembly share the same binding decisions without
+  duplicating the records in every artifact.
 - Keep conservative SDK build stamps and reference-universe invalidation;
-  never reuse physical rows
-  on semantic equality alone (#1228). For #2550 keep the private image,
+  never reuse physical rows on semantic equality alone. Keep the private image,
   row-linked KLIB, runtime and link map coherent for each target.
 
 ## Verification

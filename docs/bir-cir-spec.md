@@ -1,8 +1,7 @@
 # BIR/CIR specification
 
-> NORMATIVE. This is the single source of truth for the BIR/CIR serialization format. Every layer
-> (kotc emit / bir2cir consume+produce / ilemit consume / dll2klib carrier decoding / [KotlinBody] splice)
-> implements to THIS. Earlier freeze proposals and producer/consumer audits are preserved in Git history.
+> This specification defines the BIR/CIR serialization contract for all producers and consumers,
+> including executable BIR carried across modules by `KotlinBody`.
 > This is a same-toolchain internal ABI, not a compatibility promise across compiler versions.
 > Keep it uniform, self-describing and codec-agnostic. **Types are nodes, not compound string tokens.**
 
@@ -23,38 +22,23 @@ unaccounted alias-profile omissions. The current file/annotation input profiles
 deliberately exclude physical assembly attributes and resolved attribute identity;
 those are produced after the input frontier. No arbitrary field bag is part of the IR.
 
-Input construction, suspend declaration inventory, source-default freezing,
-source fact capture, and source-known inherited suspend forwarders own this
-graph. The source declaration index is captured before these physical-only
-forwarders are added. The remaining value-representation index retains the
-original declarations' live occurrences and exact membership, not a frozen
-signature snapshot or newly generated forwarding methods.
-The owning module remains typed through local event-slot binding, collection
-identity and pointer validation, source array/nested-type fact capture, inner
-application projection, native event raises, and erased element/witness capture.
-It then admits late physical native storage separately from original source
-origins, closes bound-owned receivers, and normalizes repeated variance before
-FBound captures its declaration and proof snapshots.
-Override parameter shapes are captured before inner projection and associated
-with the exact continuing method occurrences at the single projection below.
-Remaining DOM-based passes currently receive a direct one-way
-projection, including a numeric-token leaf adapter. This is an incremental
-migration seam, not completion of #1414; it must disappear as owning passes move
-to the typed graph. No enclosing graph is serialized and reparsed at that seam.
+Both BIR file codecs construct the same typed source graph. `bir2cir` captures
+the source declaration index before adding physical-only forwarders. An
+override's parameter shapes belong to the original method occurrence, not
+to a later declaration selected by name. Likewise, a materialized inline
+body enters the graph through the [phase contracts](bir2cir-phase-contracts.md);
+its origin does not change the representation rules.
 
-Final physical declaration synthesis (wide delegates and compiler metadata
-attribute classes) constructs typed CIR directly. After exact member binding and
-foreign-slot validation, source roots enter an owning typed graph once and remain
-typed through physical value/storage coercion, function-signature completion,
-ordered-operand normalization, final declaration validation, protected-region
-transfers, canonical-type elision, metadata admission, variance resolution and
-schema-generated CIR projection. Earlier DOM consumers of the physical result
-oracle and native-local allocator remain at their own migration boundary; they
-share the same scalar type policy rather than wrapping the typed suffix in DOM.
-No final graph returns to DOM. When emitting a reference image, ilemit stubs
-whole method bodies. It does not reinterpret executable CIR literals or
-discard declaration signatures and opaque metadata.
-The remaining intermediate DOM projection is still an unfinished migration boundary.
+Lowering works on typed declarations, expressions and statements. After
+member binding, the backend completes physical storage and signatures,
+normalizes operand evaluation and protected-region transfers, and projects
+the resulting graph to typed CIR. There is no intermediate JSON document
+handoff. This does not preclude JSON at a codec boundary or for individual
+metadata values.
+
+`ilemit` consumes the resolved CIR. Reference images omit executable
+implementations, not declaration signatures, generic constraints or Kotlin
+metadata.
 
 ### BIR files
 
@@ -299,9 +283,9 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The logical suspend result may refer to
   the same MethodDef's original return fact only when its occurrence and binder are preserved; it is distinct
   from both the Task return and a slot whose value is itself a suspend function.
-- **STATUS (#37 m6): LANDED.** The carrier attributes stamp `(string version, byte[] content)`. `version` is a
-  codec identifier: `dotkt-abi/1` for CLR binding deltas,
-  and `bir-msgpack/1` for executable BIR. Each uses MessagePack. In an embedded graph, type snapshots, bounds and
+- `KotlinDotKtAbiAttribute(string codec, byte[] content)` uses `dotkt-abi/1`
+  for ABI differences. `KotlinBodyAttribute(int index, string codec, byte[] content)`
+  uses `bir-msgpack/1` for executable BIR. Both use MessagePack. In an embedded graph, type snapshots, bounds and
   frames are MessagePack maps or arrays, not strings containing JSON. Kotlin string literals keep
   their original contents even when they look like JSON. This does not change the inter-stage BIR
   file codec. Scalar CLR markers and external attributes are not BIR.
@@ -320,18 +304,6 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The actual selected codec ID and bytes are emitted together. Captured bodies and nested opaque bytes
   remain unchanged; `ilemit` does not interpret or decompress them. Inter-stage BIR/CIR files are unaffected.
   Reader dispatch depends solely on the declared codec, so Debug consumers can use Release dependencies.
-- The selection experiment on the `b7a405a5` stdlib's 2,404 actual inline/default attributes measured
-  12,226,502 bytes for JSON and 9,040,041 for MessagePack. With the same independent per-attribute
-  compression, JSON+DEFLATE/JSON+Brotli Optimal measured 2,313,365/2,342,955 bytes, and
-  MessagePack+DEFLATE/MessagePack+Brotli Optimal 2,326,265/2,354,402 bytes. MessagePack DEFLATE
-  Optimal encoded that corpus in about 72 ms; Brotli SmallestSize reached 2,077,454 bytes in about
-  7,206 ms. The chosen threshold retained the useful savings while skipping 438 compression attempts.
-  Size-only DLL rewrites measured a 50.68% reference-DLL reduction but a 2.67% Toolchain nupkg increase
-  relative to the equally rewritten uncompressed control: outer ZIP compression can exploit repetition
-  between uncompressed attributes. This policy favors DLL/expanded size rather than download size.
-  With the selected fallback policy, the strict runtime reader decoded the same corpus in about 26 ms
-  with about 22 MiB of managed allocation for transport buffers/output, excluding BIR parsing and the
-  already-materialized input corpus. These are reference measurements, not performance guarantees.
 - Readers dispatch on the declared codec. Source file formats and diagnostic JSON views are independent
   of embedded transport; no reader guesses an attribute's format from its content.
 - MessagePack scalar strings use UTF-8 unless the logical UTF-16 value contains a lone surrogate. Such strings
@@ -377,7 +349,7 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
   The canonical stdlib's unscoped scalar and array vocabulary remains unscoped, as it is in BIR.
   A projected method plan's facet bounds are physical constraints: there an application module marks
   every TypeDef it emits, synthesized star-projection carriers included, with the same flag.
-- A decoded `[KotlinBody]` content is the current payload object
+- For an inline method, the decoded `[KotlinBody]` content is
   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}`. The numeric `v` identifies the inline
   payload contract independently of the carrier's `codec/schema-version` identifier (`bir-msgpack/1`). `body` is the raw BIR body.
   `lifted` is the transitive closure of executable-body lifts (`payloadLift:true`) reached by selected,
@@ -392,30 +364,30 @@ continues to exclude its DLLs from projection because its dedicated frontend KLI
 
 ## 1. Type — the universal type representation (FULL structured, no exceptions)
 
-A `Type` is ALWAYS a JSON object with a `t` discriminator. **There is no bare-string type.** Readers
-`dispatch(t)`; they never split/scan a string. `T` below denotes a nested `Type`.
+A `Type` is a structured node with a `t` discriminator in both JSON and MessagePack.
+Readers dispatch on the tag, never on the spelling of a bare string. `T` below denotes a nested `Type`.
 
-| `t` | fields | Kotlin meaning | replaces (old string token) |
-|-----|--------|----------------|-----------------------------|
-| `fqn` | `name:string`, `args?:[T…]`, `classifier?:{packageName,ownerPath,name}` | a named type, optionally carrying the Kotlin source classifier path | plain FQN, `clr:`, `clrg:Name[..]`, `@Name`/`@Name[..]`, primitive shorthand (`int`/`string`/`void`/`object`/…) |
-| `tv` | `scope:"type"\|"method"`, `i:int`, optional BIR `definitelyNotNull:true` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index | `gp:X` (name-keyed, space-blind) |
-| `star` | — | a Kotlin `*` projection; preserved in BIR so bir2cir can choose a provenance-backed CLR existential representation | no CIR form |
-| `projection` | `variance:"in"\|"out"`, `of:T` | a Kotlin use-site `in T` / `out T` projection; preserved in BIR so bir2cir can choose a CLR-safe representation | no CIR form |
-| `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. | `func:ret:args`, `sfunc:ret:args` |
-| `nullable` | `of:T` | `T?` (NRT-annotated nullable, `NullableAttribute`=2) | `nullable:X` |
-| `oblivious` | `of:T` | `T!` — an NRT-*oblivious* flexible type `(T..T?)` (`NullableAttribute`=0); the CLR term, not the Kotlin-consumer "platform" name | the META `!` platform suffix |
-| `array` | `elem:T`, `rank?:1..32`, `sizes?:[int…]`, `lowerBounds?:[int…]` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]`. Exact CLR signatures may carry both ArrayShape vectors; these are not value-flow facts. | `array:X` |
-| `byRef` | `of:T` | a CLR by-ref `ref T` | `byRef:X` |
-| `ptr` | `of:T` | **CIR-only**: a CLR unmanaged pointer `T*`; BIR uses the semantic `kotlin.clr.ClrPointer<T>` vocabulary | no old physical form |
-| `fnPtr` | `cc:byte`, `genericArity:int`, `requiredParams:int`, `ret:T`, `params:[T…]` | **CIR-only**: exact ECMA function-pointer header and callable signature; nested modifiers remain attached to their signature positions | — |
-| `mod` | `req:bool`, `m:T`, `of:T` | **CIR-only**: an ECMA custom modifier (II.7.1.1) at its signature position — `req` selects modreq from modopt | no Kotlin form |
+| `t` | fields | Kotlin meaning |
+|-----|--------|----------------|
+| `fqn` | `name:string`, `assembly?:string`, `kotlinAssembly?:string`, `args?:[T…]`, `classifier?:{packageName,ownerPath,name}` | a named type, optionally carrying the Kotlin source classifier path |
+| `tv` | `scope:"type"\|"method"`, `i:int`, optional BIR `definitelyNotNull:true` | a type variable — `scope` is the CLR generic-param SPACE, `i` the owner-local positional index |
+| `star` | — | a Kotlin `*` projection; preserved in BIR so bir2cir can choose a provenance-backed CLR existential representation |
+| `projection` | `variance:"in"\|"out"`, `of:T` | a Kotlin use-site `in T` / `out T` projection; preserved in BIR so bir2cir can choose a CLR-safe representation |
+| `fn` | `suspend:bool`, `ret:T`, `params:[T…]`, `recv?:T` | a Kotlin function type; `suspend` is a flag, `recv` = extension receiver. Physical delegate slots in CIR name a CLR declaration instead. |
+| `nullable` | `of:T` | `T?` (NRT-annotated nullable, `NullableAttribute`=2) |
+| `oblivious` | `of:T` | `T!` — an NRT-*oblivious* flexible type `(T..T?)` (`NullableAttribute`=0); the CLR term, not the Kotlin-consumer "platform" name |
+| `array` | `elem:T`, `rank?:1..32`, `sizes?:[int…]`, `lowerBounds?:[int…]` | `Array<T>`; an absent `rank` is the SZ vector `T[]`. A **CIR-only** stated rank names the general ECMA ARRAY: ≥2 is `T[,…]`, and 1 is the non-vector `T[*]`, a distinct type from `T[]`. Exact CLR signatures may carry both ArrayShape vectors; these are not value-flow facts. |
+| `byRef` | `of:T` | a CLR by-ref `ref T` |
+| `ptr` | `of:T` | **CIR-only**: a CLR unmanaged pointer `T*`; BIR uses the semantic `kotlin.clr.ClrPointer<T>` vocabulary |
+| `fnPtr` | `cc:byte`, `genericArity:int`, `requiredParams:int`, `ret:T`, `params:[T…]` | **CIR-only**: exact ECMA function-pointer header and callable signature; nested modifiers remain attached to their signature positions |
+| `mod` | `req:bool`, `m:T`, `of:T` | **CIR-only**: an ECMA custom modifier (II.7.1.1) at its signature position — `req` selects modreq from modopt |
 
 Notes:
 - **Kotlin classifier identity.** The BIR `fqn.classifier` is the exact Kotlin package name, ordered enclosing
   class names (empty for a top-level class), and simple class name from the frontend's ClassId. Kotlin type carriers preserve it even when CLR
   representation changes or erases the type. It is not a physical type or member signature and does not change
   the lowering lookup key `fqn.name`. dll2klib uses the classifier's stated package/class boundary directly.
-- **The three CIR-only ECMA signature carriers** (`ptr`, `mod`, `array.rank`) allow CIR to spell physical shapes
+- **CIR-only ECMA signature forms** (`ptr`, `fnPtr`, `mod`, `array.rank`) allow CIR to spell physical shapes
   that kotc does not own. A §2.2.2 `memberRef` must describe any signature the *target metadata* can declare;
   `ptr` additionally represents ordinary values whose BIR type is the semantic `kotlin.clr.ClrPointer<T>` carrier.
   `mod` also appears in CIR MethodDef parameter/return signatures and their exact local call, MethodImpl,
@@ -431,13 +403,10 @@ Notes:
 - **No CLR-resolution marker in kotc output.** kotc emits `{t:"fqn",name:"kotlin.Int"}` — the *identity*
   only. bir2cir DERIVES the CLR form (primitive opcode, generic construction, referenced-type resolution).
   `clr:`/`clrg:`/`@`/shorthand are DELETED; the resolution decision lives below the kotc boundary.
-- **`tv` is scope-tagged + positional**, killing the `gp:`-name remap (`CanonSig`/`FindReflectedMethodBySigLoose`
-  deleted). `scope:"method"` → the method's own generic params (CLR `!!i`, `GenericMethodParameter`);
-  `scope:"type"` → the enclosing TYPE's generic params (CLR `!i`, `GenericTypeParameter`), where `i` is
-  FLATTENED over the nesting chain (a nested generic type repeats its enclosing types' params — kotc computes
-  the flattened type-index, as it already does). The two spaces are DISTINCT on the CLR; a single flat index
-  conflating type+method is a Reflection.Emit bug (Codex-confirmed), so `scope` is MANDATORY. bir2cir/ilemit
-  map `scope`+`i` straight to `!i` / `!!i`.
+- **`tv` is scope-tagged and positional.** `scope:"method"` selects the method's own
+  generic parameter (CLR `!!i`); `scope:"type"` selects the enclosing type's parameter
+  (CLR `!i`). For a nested type, `kotc` flattens the enclosing types' parameters into
+  the type index. The method and type scopes are distinct even at the same index.
   In BIR `definitelyNotNull:true` qualifies a use of that variable (`T & Any`), not the declaration
   or its bound. A substitution retains the qualification on another variable, or removes the
   replacement type's outer nullability without changing its nested type arguments. The qualification
@@ -585,12 +554,9 @@ Notes:
   NEVER a `Nullable<T>` wrapper; ilemit has no oblivious case, so the wrapper must not survive bir2cir. A genuine
   user `Int?` (no marker) stays `{t:"nullable"}` → `Nullable<Int32>`. `dll2klib` encodes all three states in
   standard KLIB type metadata (a .NET member with no `NullableAttribute` gets flexible lower/upper bounds).
-  `oblivious` is a coherent sibling node (each state names itself), NOT a `nullable`-node refinement flag —
-  additive per principle 3. **STATUS (#48): FOLDED — landed.** The old duplicate nullability encodings — the type
-  wrapper AND the separate decl-level `"nullable":true` / `"retNullable":true` flags — have collapsed onto the Type
-  node: **kotc BIR emits `{t:"nullable","of":T}` UNIFORMLY** for value AND reference AND type-variable `?` (the
-  decl-level scalar flags are RETIRED — a type's nullability lives on its Type node, nowhere else). The value-vs-
-  reference split is derived BELOW the kotc boundary, on the tri-state model where `{t:"nullable"}` means
+  `oblivious` and `nullable` are distinct type nodes. kotc represents `?` as
+  `{t:"nullable","of":T}` for value, reference and type-variable occurrences.
+  The physical split is owned by bir2cir. For NRT, `nullable` means
   "NRT-annotated nullable" (`NullableAttribute`=2):
   - **bir2cir** (`DeclNullableFlags` → `ReferenceNullableStrip` → `BirTypeLowering`, in that order, all on the
     semantic tree): `DeclNullableFlags` walks each decl slot's Type node and emits the flattened `NullableAttribute`
@@ -661,16 +627,14 @@ records containing `name` and their optional variance/constraint facts. Optional
 absence, explicit null and a value separately. Opaque `inlineBir` contents remain bytes, not trees.
 Implementation and reference emission reuse the declarations without dropping signature metadata.
 
-This is an incremental migration, not the completed typed-IR/binary-transport design. Earlier
-bir2cir passes still own a DOM, but the final physical tail projects its owning typed graph
-directly into CIR without a DOM reader or attribute-value wrapper. Generic parameter declarations
-are records in both BIR and CIR, including unconstrained slots.
+Generic parameter declarations are records in both BIR and CIR, including
+unconstrained slots. The typed projection preserves their order and constraints.
 Executable bodies, constructor operands and field initializers use concrete generated `CirNode`
 records with explicit statement/expression roles. ilemit consumes these records directly; executable
 child traversal follows their generated child edges, not JSON key names. Constants use the closed
 physical scalar subset of `AttributeArgument`, retaining widths, IEEE bit patterns and UTF-16 units.
 The typed sanity entry passes declaration/scope and executable facts to the shared invariants
-directly, without serializing them back into a DOM. No executable JSON adapter remains.
+directly, without serializing them back into a DOM.
 
 ## 2. Node kinds — the `{"k":…}` expression/statement/decl vocabulary
 
@@ -733,27 +697,10 @@ state edge in `KotlinDotKtAbi` to a private physical accessor; no storage
 layout or getter body is reconstructed. The accessor declaration and edge survive
 reference-body stripping.
 
-Node kinds stay `{"k":…}`-tagged objects (already structured). The freeze CLEANS them (no representation
-change). Canonical set = the live kinds from the audit, MINUS the dead/merged below. Every `type`/`ret`/
-`elem`-valued field inside a node now holds a **`Type` node** (§1), never a string.
-
-Deleted producer-zero vocabulary:
-- The entire `clr.*` twin family: `clr.const`, `clr.bin`, `clr.un`, `clr.conv`, `clr.obj.eq`, `clr.newarr`,
-  `clr.ldelem`, `clr.stelem`, `clr.ldlen`, `clr.str.concat`, `clr.obj.method`, `clr.default`,
-  `clr.array.spread`, `clr.stackalloc`, `clr.stack.*`, `clr.constrained.compareTo`, `clr.nullable.*`,
-  `clr.enum.*`, `clr.safeCast.value`, `clr.typeof`, `clr.getType`. (The live spelling is the non-`clr.` twin.)
-- `sequenceNew` and `tupleNew`: producer-zero construction kinds. `sequenceNew` was retired in the coroutine
-  sequence cutover (the real `SequenceBuilderIterator` landed); `tupleNew` is unused (`Pair`/`Triple` construct
-  via `new`). Removed from the KINDS set (the rest of the construction family renamed thing-first→operation-first
-  `<thing>New`→`new<Thing>` in the same change).
-
-MERGED (same-shape variants → one canonical kind):
-- `setField` / `setFieldExpr` / `staticFieldSet` field-write family → decide one canonical write node
-  (a `field`/`staticField` target + a `value`; stmt-vs-expr is a position, not a kind). [finalize in impl]
-- `objMethod` (one `ToString` site) → `callInstance`.
-
-KEPT distinct (NOT synonyms — different semantics): `staticField`≠`clrStaticField`,
-`callInstance`≠`clrInstance`, `field`≠`clrPropGet`, `field`/`setField` (this-asm field) ≠ property accessors.
+The schema defines the node kinds for each phase. In particular, `setField`
+is a statement, `setFieldExpr` is an expression and `staticFieldSet` writes
+a static field. They are not property setters. `objMethod` records an object
+operation; it is not a general instance-call selector.
 
 Companion vocabulary (#275) also stays phase-owned. kotc emits `companionValue` as a BIR-only semantic singleton
 access and records `kotlinCompanion:{owner,name,visibility}` on the semantic companion declaration. bir2cir alone
@@ -947,9 +894,8 @@ metadata. On reimport, an ordinary getter that exposes an inherited class event 
 Event row. A getter emitted solely to satisfy an interface slot remains a physical implementation and does not
 create a Kotlin property on the class.
 
-Control flow: the structured `for*` family and the CFG `label`/`brIf`/`goto` while-family coexist
-(mid-migration, audit D8) — the freeze picks the CFG form as canonical for lowered output; the structured
-`for*` may remain as a kotc-emit sugar that bir2cir lowers. [finalize in impl]
+CIR supports both structured loops and explicit `label` / `brIf` / `goto`
+control flow. Their transfer instructions follow the same region rules.
 
 Every executable CIR `break`, `continue`, `goto`, and `brIf` states a mandatory Boolean `leave` fact.
 Structured loops and their `break`/`continue` edges carry the same exact integer `loopId`; bir2cir consumes
@@ -964,12 +910,10 @@ outward transfer is lowered by bir2cir into one ordinary cleanup site with a pen
 the cleanup may override that completion, or fall through and resume it. Exceptions retain their identity and
 original stack through `ExceptionDispatchInfo`. Other finally handlers retain their native CLR form.
 
-### 2.1 Declaration modifiers — structured `mods` (replaces string-concat fragments, audit D7)
-Today a decl's modifiers are **order-dependent string-concatenated fragments** (`$inlineFlag$kmods`, the
-meta `final,inline,ext,suspend,infix,operator` comma string) — a stringly-typed set that drifts on ordering
-and forces substring/`Contains` checks. FREEZE: every declaration (method/property/class/param) carries a
-single **`mods` object**, a set of `name:true` flags (absent = not set). Order-free, self-describing,
-additive (a new modifier = a new key). No comma strings, no `Contains`/`StartsWith` on a modifier blob.
+### 2.1 Declaration modifiers — structured `mods`
+
+A declaration's `mods` object contains named Boolean flags. An omitted flag
+is unset. Ordering is not significant.
 ```jsonc
 "mods": { "inline":true, "infix":true, "operator":true }        // a fun; omitted keys = false
 ```
@@ -982,99 +926,99 @@ additive (a new modifier = a new key). No comma strings, no `Contains`/`StartsWi
 - **Visibility is NOT a mod** (it is an enum, not a boolean): a separate
   `"vis": "public"|"private"|"protected"|"internal"|"protectedInternal"`. `protectedInternal` is CIR-only:
   bir2cir authors it when lifted code needs the CLR `FamORAssem` accessibility; kotc never emits it.
-- **Modifier semantics that drive lowering stay first-class** where a consumer keys on them (e.g. `suspend`
-  already gates cold-lowering) — `mods.suspend` is the single source; a redundant top-level `suspend` field is removed.
-  `suspend` is also the one modifier that is **BIR-only**: bir2cir consumes it (the cold lowering, then the
-  suspend flag in `KotlinDotKtAbi`) and drops it, so no CIR declaration carries it and ilemit has no
-  coroutine vocabulary to interpret.
+- `mods.suspend` drives cold lowering in `bir2cir`. The linked FIR declaration
+  supplies the Kotlin modifier. A physical entry whose convention is not
+  already given by FIR can carry a `KotlinDotKtAbi` delta. CIR has no
+  `suspend` modifier for `ilemit` to interpret.
+
 Reference KLIB declarations preserve the corresponding standard Kotlin modifier flags.
 
-(The full per-kind field table is enforced by the schema and validators; this section
-lists only the freeze DECISIONS. The validator (§4) enforces the canonical set.)
-
-### 2.5 Node-kind FORMAT stabilization — canonical field names + per-kind schema + validator
-
-`binOp` uses `op: "==="` for Kotlin identity comparison while bir2cir is still
-selecting operand representations, including in captured inline BIR. This is
-distinct from numeric `op: "=="`. After physical types are final, heterogeneous
-identity operands receive explicit object conversions and the operator becomes
-`==`. The semantic `===` operator must not survive into emitted CIR; ilemit does
-not choose boxing or infer identity semantics from operand types. Homogeneous
-comparisons retain the documented physical comparison contract (§5a-bis in
-`dotkt-semantics.md`).
-
-A `binOp` has no result slot; an arithmetic result has its left operand's type.
-Lowering a `primitiveOperation` therefore states its declared `ret` immediately.
-An Int, Long, Float or UInt receiver narrower than `ret` (`Int + Long`) is
-converted to it. For a Byte, Short, Char, UByte or UShort receiver the operands
-stay unconverted and a `conv` to `ret` wraps the whole `binOp`. The remaining
-mixed numeric `binOp` operands receive explicit `conv` nodes in bir2cir once
-their physical types are final; ilemit does not select or widen operand types.
-Small integer storage types use the CLR Int32 evaluation-stack category. Shift
-operands retain their value width and Int32 distance rather than a shared
-arithmetic width.
-
-Node kinds are `{k}`-tagged objects but their FIELD names drifted (each wave's agent named fields ad-hoc).
-Audit-confirmed drift: the "a type" concept is spelled `type`/`retType`/`ret`/`elem`/`of`/`keyType`
-(`retType`≡`ret` are the SAME return type; `type`≡`of` overlap); a value/sub-expr is `value`/`val`/`init`/
-**`e`/`l`/`r`** (cryptic single letters = expression/left/right); a list is `args`/`params`/`elems`; a name is
-`name`/`member`/`method`/`field`. (`recv` is the good case — one spelling.)
-
-Unlike `Type` (§1), node kinds CANNOT be collapsed to one shared model — there are ~95 distinct shapes. So
-node-format stability is achieved DECLARATIVELY, in three parts:
-0. **Casing convention** — every `k` value AND every field name is **lowerCamelCase**, uniformly. Audit
-   (89 kotc `k` values): no snake_case/UpperCamel/dotted (good), but flattened abbreviations HIDE case
-   boundaries inconsistently — `isinst`/`isinstRef` spell "instance" as `inst` while `callInstance` uses
-   `Instance`. **APPLIED policy (m5 batch-1, landed): de-abbreviate** — `isinst`→`isInst`, `isinstRef`→`isInstRef`,
-   `bin`→`binOp`, `un`→`unaryOp`. No short-operator exception is used; every `k` value is spelled-out lowerCamel.
-   Single-word kinds (`for`/`if`/`block`) are already one-word lowerCamel (fine). The validator's canonical
-   `k` set is the casing enforcer: any spelling not in the frozen set reddens the gate.
-1. **Canonical field names** — one name per concept. **APPLIED (m5 batches 2-4, landed):** pure synonyms
-   collapsed — `retType`→`ret`, `val`→`value` (map-entry value); cryptic left/right renamed `l`/`r`→`lhs`/`rhs`
-   (on `binOp`/`objEq`). **`e` is KEPT and DOCUMENTED** as the canonical single-sub-expression / operand field —
-   it is shared uniformly by `unaryOp`, `conv`, `cast`, `isInst`, `isInstRef`, `cond`/`if` (as a child), and the
-   `nullable*` nodes, so it is one documented name per concept, not a cryptic drift (the schema's per-kind shapes
-   use `e` accordingly; `conv` carries its target type as `to`, the `nullable*` element as `elem`). Keep genuinely
-   role-distinct fields distinct (a call's `args` ≠ a decl's `params` ≠ an array's `elems`; `ret`≠`elem`≠`keyType`
-   when the roles differ). Every type-valued field holds a `Type` node (§1).
-   - **Return-position type keys** (schema `physicalProjection.returnFields` — a return-slot type where `kotlin.Unit` lowers to `void`)
-     = **`{ret, dynRet, suspendRet}`**, a consistent `<context>Ret` family: `ret` (plain return), `dynRet`
-     (`@Clr` dynamic-dispatch return), `suspendRet` (a suspend fn/lambda's `T` of `Continuation<T>` — renamed from
-     the odd-one-out `resultType` in m5). These are DISTINCT ROLES that can COEXIST on one node (a `callInstance`
-     carries `ret`+`dynRet`; a `newSuspendLambda` carries `ret`+`suspendRet`) — grouped by shared position, NOT
-     synonyms; the return-position parallel to `physicalProjection.valueFields`. Generated owning visitors carry
-     those roles to the shared physical type core. Dead keys `selRet`/`returnType`
-     (0 emit, never read) were deleted in m5.
-2. **Per-kind schema** — the spec pins each `k`'s exact field set (name, required/optional, value shape),
-   generated from the audit. This is the normative node shape.
-3. **Schema validator (§4/§5)** — validates every node against its kind's schema: unknown `k`, unknown/missing
-   field, or a wrong value shape reddens a gate. **This is the ENFORCER** — because there is no single shared
-   node model, the validator is node-format's ONLY structural safety net (contrast `Type`, which is drift-proof
-   by construction). Therefore the validator is NOT deferred to last; it lands early enough to guard the flip.
-
-`enumOrdinal` names its enum in `type`. In BIR its operand `e` can still have the type `E?`, when the source has
-established that it is not null. bir2cir converts the operand explicitly to `type` unless the enum is a rich one, whose
-ordinal is a field read. In CIR the operand is therefore always a value of the enum.
-
-`enumBits` is a CIR-only physical reinterpretation node with the exact shape
-`{"k":"enumBits","type":<enum Type>,"underlying":<integral Type>,"e":<expression>}`. bir2cir authors it only
-after resolving a typed Kotlin enum operation against the selected CLR reference universe. Its `e` is already an
-explicitly converted value of `underlying`; ilemit emits that expression and treats the resulting stack value as
-`type` without inspecting `FlagsAttribute`, enum fields, or operation names. The BIR-only
-`flagsOperation` expression carries an `op` of `or`/`and`/`xor`/`inv`/`contains` from the exact frontend-selected
-metadata declaration. It carries `ownerType`, `recv`, `args`, `argTypes` and `ret`, not a method selector.
-Both direct calls and callable references use this operation; bir2cir must consume it before CIR.
-
 ### 2.2 `sig` — resolved declaration signature is a `Type[]`
-A call node carries `sig` so its consumer links the already-resolved overload by name and declaration signature.
-It is a **JSON array of `Type` nodes** (§1) — `"sig":[T, T, …]` (extension receiver first, then value params).
-Generic params use positional `tv` (§1), including their distinct type/method scopes.
 
-In BIR this descriptor remains in Kotlin vocabulary. For a call into a referenced assembly, bir2cir reads the
-referenced declaration, applies the selected runtime actual/type-alias representation, and writes its physical
-declaration shape to CIR. Compiler-generated alias helpers also remap the aliased class and member type variables
-onto the helper method's flattened generic-parameter space. ilemit consumes a present CIR `sig` exactly: zero or
-multiple structural matches are ABI errors, never a request to retry by name and arity.
+Where present, `sig` describes the selected declaration's parameter types in
+declaration order. It is an array of structured types (§1), including positional
+`tv` references with distinct type and method scopes. Neither a name nor a
+signature selects a declaration.
+
+BIR describes the Kotlin declaration. `bir2cir` applies the selected runtime
+representation and closes the physical call. For an alias helper it remaps the
+class and method variables into the helper's combined generic frame. The
+signature does not replace a definition slot or an external `memberRef`.
+
+### 2.2.1 Internal indexes do not define another type format
+The BIR/CIR **wire format** carries no stringly-typed compound type token (§1): every `type`/`ret`/`elem`/
+`funcType`/`base`/`interfaces`/`sig` slot is a structured `Type` node or an array of them. Consumer indexes preserve
+that structure: constructed owners are decomposed as `Fqn.Name` plus `Fqn.Args`, and bir2cir reflection keys use
+structural `TypeKey` / `SignatureKey` values. ilemit may render a `TypeNode` one-way into a private dictionary key,
+but no reader parses such a key back into a type and no owner name is scanned for embedded generic arguments.
+
+In BIR, a selected native declaration carries its reference scope in
+`fqn.assembly`. An imported Kotlin declaration carries `fqn.kotlinAssembly`
+from the selected declaration, including when its frontend KLIB supplies a
+Kotlin classifier name rather than a CLR metadata name. bir2cir reads the
+metadata name, alias and parameter frame from that producer's selected
+definition. If the definition is absent, physical projection fails rather
+than consulting the unscoped indexes. Compiler vocabulary that does not name
+a declaration (for example, the unmanaged pointer form) remains unscoped.
+The Kotlin origin
+must survive substitution and inheritance projection but does not select an
+ABI or appear in a physical CIR slot.
+Retained `suspendFnType` and `retSuspendFnType` describe Kotlin source
+signatures for re-import, not CLR linking operands, and keep that origin.
+bir2cir selects the physical representation and declaring owner, then
+writes its link scope to `fqn.assembly`. Selecting a distinct alias or
+carrier uses that declaration's scope, not the originating classifier's by
+default. Receiver, signature and result operands use the same selected
+declaration facts as their related member reference. A member reference
+stores the scope of its own declaring head beside the head, not twice in it.
+ilemit links a scope naming the output assembly directly to its emitted
+TypeDef. For external scopes it follows normal CLR type forwarding; the
+copy-local set cannot give an unrelated type priority over a selected one.
+The external `memberRef` form does not name an output MethodDef or FieldDef;
+those members use the compiler's local definition linkage.
+An unscoped ECMA primitive names the target core primitive. A scoped nominal
+TypeRef is distinct even if it uses the same spelling as a primitive.
+For a local non-generic TypeDef whose name collides with a primitive token
+(including a shorthand), bir2cir writes `localDefinition: true` on the CIR
+`fqn`. This is an exact link to the output TypeDef, without an assembly name
+or arguments. A primitive token without this link is never captured by an
+identically named output type.
+
+An unscoped `fqn` therefore means one of three things, and no layer re-resolves it by spelling:
+a declaration of the module being compiled, an ECMA primitive token (plus the document's canonical
+`void`), or compiler vocabulary, meaning a spelling the compiler authors for the compile stdlib or
+the target platform. bir2cir reads unscoped owner facts (aliases, frames, carriers, companion and
+existential associations) only from those two configured sources. A spelling that only another
+reference declares has lost its scope upstream, and reading it fails ("the producer dropped its assembly
+scope"). When two admitted sources disagree, reading also fails ("the consumer must carry the
+declaration's assembly"). It never answers "absent" for such a spelling. The compiler runtime namespace
+(`DotKt.Runtime.CompilerServices`) is the compile stdlib's alone: the compiler authors those spellings for
+its own runtime and for the module-private carriers it synthesizes, so another reference's namesake there is
+never read, and a spelling the compile stdlib does not declare has no reference fact. A type read from
+reference metadata is scoped the same way: a scanned row, and a semantic hierarchy edge, names a TypeDef by
+its exact metadata name in the assembly the consumer reaches it through, except that a TypeDef of the compile
+stdlib is spelled as the vocabulary it is. The physical hierarchy keeps every edge exact and scoped. A
+`memberRef`'s declaring head is read in the `memberRef`'s own `assembly`. A compiler-authored physical
+operand that needs a stdlib or platform TypeDef selects it from that configured provider as part of
+its owning lowering. Subsequent phases carry the selected link scope; CIR projection does not repair
+a missing scope by looking up vocabulary. In CIR, ilemit resolves an unscoped `fqn` only to an emitted
+TypeDef of the output or to a core-assembly primitive.
+Anything else is an earlier layer's drop and fails; ilemit has no unscoped search of the compile
+references.
+
+Kotlin callable IDs are minted in the declaring compilation's domain, not
+globally from the package and signature alone. The SDK and command-line
+driver supply the output's identity as the source domain. The stdlib's
+frontend KLIB, reference assembly and runtime assembly share one domain.
+An imported callable retains its producer's ID; default expressions,
+inline payloads and their external uses are not rebased to the caller.
+Newly lifted callables use the emitter's same logical module domain plus
+their source file coordinate and a file-local allocation ordinal, hashed
+independently of their generated CLR name. The declaration and its delegate
+operand share the same allocated ID.
+A direct `kotc` invocation that supplies BIR for an independently linkable
+assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
+to its target name.
 
 ### 2.2.2 `memberRef` — ONE resolved external-member identity (CIR-only, #370)
 A reference to a member of ANOTHER assembly is a single scalar object, not a set of adjacent fields:
@@ -1268,127 +1212,73 @@ the operand: the schema requires the instruction and reference together, while t
 Each carrier is the sole external-member identity for its operation. Consumers read that current scalar reference
 directly and do not recognize earlier owner/name/signature layouts.
 
-### 2.2.1 Internal indexes do not define another type format
-The BIR/CIR **wire format** carries no stringly-typed compound type token (§1): every `type`/`ret`/`elem`/
-`funcType`/`base`/`interfaces`/`sig` slot is a structured `Type` node or an array of them. Consumer indexes preserve
-that structure: constructed owners are decomposed as `Fqn.Name` plus `Fqn.Args`, and bir2cir reflection keys use
-structural `TypeKey` / `SignatureKey` values. ilemit may render a `TypeNode` one-way into a private dictionary key,
-but no reader parses such a key back into a type and no owner name is scanned for embedded generic arguments.
+### 2.3 Property accessor bindings
 
-In BIR, a selected native declaration carries its reference scope in
-`fqn.assembly`. An imported Kotlin declaration carries `fqn.kotlinAssembly`
-from the selected declaration, including when its frontend KLIB supplies a
-Kotlin classifier name rather than a CLR metadata name. bir2cir reads the
-metadata name, alias and parameter frame from that producer's selected
-definition. If the definition is absent, physical projection fails rather
-than consulting the unscoped indexes. Compiler vocabulary that does not name
-a declaration (for example, the unmanaged pointer form) remains unscoped.
-The Kotlin origin
-must survive substitution and inheritance projection but does not select an
-ABI or appear in a physical CIR slot.
-Retained `suspendFnType` and `retSuspendFnType` describe Kotlin source
-signatures for re-import, not CLR linking operands, and keep that origin.
-bir2cir selects the physical representation and declaring owner, then
-writes its link scope to `fqn.assembly`. Selecting a distinct alias or
-carrier uses that declaration's scope, not the originating classifier's by
-default. Receiver, signature and result operands use the same selected
-declaration facts as their related member reference. A member reference
-stores the scope of its own declaring head beside the head, not twice in it.
-ilemit links a scope naming the output assembly directly to its emitted
-TypeDef. For external scopes it follows normal CLR type forwarding; the
-copy-local set cannot give an unrelated type priority over a selected one.
-The external `memberRef` form does not name an output MethodDef or FieldDef;
-those members use the compiler's local definition linkage.
-An unscoped ECMA primitive names the target core primitive. A scoped nominal
-TypeRef is distinct even if it uses the same spelling as a primitive.
-For a local non-generic TypeDef whose name collides with a primitive token
-(including a shorthand), bir2cir writes `localDefinition: true` on the CIR
-`fqn`. This is an exact link to the output TypeDef, without an assembly name
-or arguments. A primitive token without this link is never captured by an
-identically named output type.
+The stdlib binding `@ClrProperty(access, name)` supplies the CLR property name
+and an integer bitmask: `READ` (1), `WRITE` (2), or both. `bir2cir` uses these
+roles on the selected declaration; a method prefix is not an accessor binding.
 
-An unscoped `fqn` therefore means one of three things, and no layer re-resolves it by spelling:
-a declaration of the module being compiled, an ECMA primitive token (plus the document's canonical
-`void`), or compiler vocabulary, meaning a spelling the compiler authors for the compile stdlib or
-the target platform. bir2cir reads unscoped owner facts (aliases, frames, carriers, companion and
-existential associations) only from those two configured sources. A spelling that only another
-reference declares has lost its scope upstream, and reading it fails ("the producer dropped its assembly
-scope"). When two admitted sources disagree, reading also fails ("the consumer must carry the
-declaration's assembly"). It never answers "absent" for such a spelling. The compiler runtime namespace
-(`DotKt.Runtime.CompilerServices`) is the compile stdlib's alone: the compiler authors those spellings for
-its own runtime and for the module-private carriers it synthesizes, so another reference's namesake there is
-never read, and a spelling the compile stdlib does not declare has no reference fact. A type read from
-reference metadata is scoped the same way: a scanned row, and a semantic hierarchy edge, names a TypeDef by
-its exact metadata name in the assembly the consumer reaches it through, except that a TypeDef of the compile
-stdlib is spelled as the vocabulary it is. The physical hierarchy keeps every edge exact and scoped. A
-`memberRef`'s declaring head is read in the `memberRef`'s own `assembly`. A compiler-authored physical
-operand that needs a stdlib or platform TypeDef selects it from that configured provider as part of
-its owning lowering. Subsequent phases carry the selected link scope; CIR projection does not repair
-a missing scope by looking up vocabulary. In CIR, ilemit resolves an unscoped `fqn` only to an emitted
-TypeDef of the output or to a core-assembly primitive.
-Anything else is an earlier layer's drop and fails; ilemit has no unscoped search of the compile
-references.
+### 2.4 Synthetic names
 
-Kotlin callable IDs are minted in the declaring compilation's domain, not
-globally from the package and signature alone. The SDK and command-line
-driver supply the output's identity as the source domain. The stdlib's
-frontend KLIB, reference assembly and runtime assembly share one domain.
-An imported callable retains its producer's ID; default expressions,
-inline payloads and their external uses are not rebased to the caller.
-Newly lifted callables use the emitter's same logical module domain plus
-their source file coordinate and a file-local allocation ordinal, hashed
-independently of their generated CLR name. The declaration and its delegate
-operand share the same allocated ID.
-A direct `kotc` invocation that supplies BIR for an independently linkable
-assembly sets the process environment variable `DOTKT_DECLARATION_MODULE`
-to its target name.
+A generated name is not a serialization of a type or a declaration key.
+Keep the selected definition and its structured type arguments when naming or
+relocating a helper. A consumer must not reverse a naming convention to
+recover the target.
 
-### 2.3 `@ClrProperty(access:Int)` bitmask → structured flags (no encoded int)
-The stdlib `@ClrProperty` accessor binding encodes read/write as an **int bitmask** (`READ=1`/`WRITE=2`,
-`bir2cir Program.cs:580` `out int access`). A "mysterious int" — replace with explicit booleans
-`{"read":true,"write":true}` (or two attr fields). Same principle for any binding-annotation argument that
-packs structure into an int/string. (`@ClrIntrinsic("System.String.Format")` stays a string — it names one
-BCL method, not an encoded structure — but its target should resolve through the shared naming, not ad-hoc.)
+### 2.5 Node fields and operand roles
 
-### 2.4 Synthetic type/name generation — collision-free + documented (no lossy regex-mangle)
-Synthetic CLR type names are built by **lossy regex-mangle** of a type FQN
-(`"<>dotkt_ClrH_" + Regex.Replace(fqn, "[^A-Za-z0-9]", "_")` and peers). The abbreviation zoo — `ClrH`
-(CLR helper), `K*` (`KIterator`/`KIterable`/`KProperty` Kotlin synthetics), `RW`/`RO` (read-write/read-only
-property), `tryval` (try-expr temp), `obj` (object-expr) — encodes a TYPE into a NAME
-lossily: `kotlin.Char` and a hypothetical `kotlin$Char` collide (both → `kotlin_Char`), and it is not
-reversible. FREEZE: derive synthetic names through a **single registry** that assigns a stable, collision-free
-unique name per DISTINCT structured `Type` (dedup by the `Type` node, not by the mangled string), with the
-prefix set (`ClrH`/`KIterator`/…) DOCUMENTED here as an enum. Name-mangling is not a serialization DSL, but a
-lossy type→string encoding is the same durable-ABI smell (structure hidden in a string) and a real collision bug.
+`binOp` uses `op: "==="` for Kotlin identity comparison while bir2cir is still
+selecting operand representations, including in captured inline BIR. This is
+distinct from numeric `op: "=="`. After physical types are final, heterogeneous
+identity operands receive explicit object conversions and the operator becomes
+`==`. The semantic `===` operator must not survive into emitted CIR; ilemit does
+not choose boxing or infer identity semantics from operand types. Homogeneous
+comparisons retain the documented physical comparison contract (§5a-bis in
+`dotkt-semantics.md`).
 
-### 2.6 Naming convention — ONE rule for the whole format vocabulary
-Every identifier in the serialization vocabulary is **lowerCamelCase**, uniformly: node `k` values, type
-`t` values (§1), ALL field names (§2.5.1), `mods` keys (§2.1), `vis` enum values, and carrier field names. Rules:
-- **Multi-word → camelCase boundaries; never case-hiding-flat.** `byref`→`byRef`, `isinst`→`isInst`,
-  `staticfieldset`→`staticFieldSet`. A boundary between words is always a case change.
-- **No cryptic single letters / silent truncations** where they hide meaning: `l`/`r`→`lhs`/`rhs` (applied);
-  `e` is KEPT as the DOCUMENTED single-operand field (§2.5 part 1); `bin`/`un`→`binOp`/`unaryOp` (applied,
-  de-abbreviated — no short-operator exception).
-- **Accepted acronym tags** (documented, treated as a single lowercase unit — like the top-level `k`/`t`
-  keys themselves): `fqn`, `tv`, `fn`. These are universal 2-3 letter type-tag units, NOT case-hiding
-  multiword flattenings; they stay lowercase. (If one ever appears mid-identifier it becomes `Fqn`/`Tv`/`Fn`.)
-- **Documented EXCEPTIONS (different domain, intentionally not lowerCamel):**
-  - **.NET attribute TYPE names** are UpperCamel — `KotlinBodyAttribute`, `KotlinDotKtAbiAttribute`,
-    `KotlinStdlibCallableAttribute` — because they are CLR types and MUST follow the CLR/BCL convention. Their
-    *constructor-arg / field* names still follow the lowerCamel rule.
-  - **carrier codec tags** use the `type/version` shape — `"bir-json/1"`, `"bir-msgpack/1"` and `"dotkt-abi/1"` — and are not vocabulary
-    identifiers; the `/` separates codec from schema-major.
-- **SCOPE — vocabulary, NOT payload data.** This policy governs the format's OWN identifiers (the
-  meta-language: `k`/`t` tags, field names, `mods` keys, decl kinds). It does **NOT** govern the DATA those
-  fields carry — the Kotlin/CLR **symbol names** in a `name` value (`{"t":"fqn","name":"…"}`), which follow
-  their SOURCE language's conventions and are copied verbatim. Concretely: the BIR type TAG for a by-ref is
-  `byRef` (our vocabulary → lowerCamel), but the user-facing Kotlin by-ref SYMBOL is `kotlin.clr.byref`
-  (lowercase BY DESIGN — a Kotlin API name, carried as a `name` value, untouched by this policy). Same for
-  `kotlin.Int`, `System.String`, a user's `myFun` — `name` values are object-language data, never re-cased.
-- **The validator enforces the canonical sets** (§4/§5): any `k`/`t`/field/mod/decl-kind spelling not in the
-  frozen spec — wrong casing, an undocumented abbreviation, a synonym — reddens the gate. There is no
-  case-insensitive fallback and no alias table; the spelling in this spec is THE spelling. (The validator
-  checks VOCABULARY spelling, never a `name`-value's payload.)
+A `binOp` has no result slot; an arithmetic result has its left operand's type.
+Lowering a `primitiveOperation` therefore states its declared `ret` immediately.
+An Int, Long, Float or UInt receiver narrower than `ret` (`Int + Long`) is
+converted to it. For a Byte, Short, Char, UByte or UShort receiver the operands
+stay unconverted and a `conv` to `ret` wraps the whole `binOp`. The remaining
+mixed numeric `binOp` operands receive explicit `conv` nodes in bir2cir once
+their physical types are final; ilemit does not select or widen operand types.
+Small integer storage types use the CLR Int32 evaluation-stack category. Shift
+operands retain their value width and Int32 distance rather than a shared
+arithmetic width.
+
+The [schema](bir-cir.schema.json) defines required and optional fields for
+each node kind. A field's role belongs to its parent node. For example, `e`
+holds a single operand, `lhs` and `rhs` the operands of a binary operation,
+and `args`, `params` and `elems` are call arguments, formal parameters and
+array elements respectively. Each type-valued field holds a Type node (§1).
+
+The generated visitors distinguish return positions from value positions.
+The schema's `physicalProjection.returnFields` covers `ret` (declared result),
+`dynRet` (dynamic dispatch result) and `suspendRet` (logical suspend result).
+These roles can coexist on one node. Position matters when lowering
+`kotlin.Unit` to a CLR return type rather than a stored value.
+
+`enumOrdinal` names its enum in `type`. In BIR its operand `e` can still have the type `E?`, when the source has
+established that it is not null. bir2cir converts the operand explicitly to `type` unless the enum is a rich one, whose
+ordinal is a field read. In CIR the operand is therefore always a value of the enum.
+
+`enumBits` is a CIR-only physical reinterpretation node with the exact shape
+`{"k":"enumBits","type":<enum Type>,"underlying":<integral Type>,"e":<expression>}`. bir2cir authors it only
+after resolving a typed Kotlin enum operation against the selected CLR reference universe. Its `e` is already an
+explicitly converted value of `underlying`; ilemit emits that expression and treats the resulting stack value as
+`type` without inspecting `FlagsAttribute`, enum fields, or operation names. The BIR-only
+`flagsOperation` expression carries an `op` of `or`/`and`/`xor`/`inv`/`contains` from the exact frontend-selected
+metadata declaration. It carries `ownerType`, `recv`, `args`, `argTypes` and `ret`, not a method selector.
+Both direct calls and callable references use this operation; bir2cir must consume it before CIR.
+
+### 2.6 Naming convention
+
+Node and type tags, field names and modifier keys use lower camel case
+(`byRef`, `isInst`, `staticFieldSet`). Short tags such as `fqn`, `tv` and `fn`
+are part of the schema. The rule does not apply to symbol names:
+`kotlin.clr.byref` is a Kotlin name, and `KotlinBodyAttribute` is a CLR type.
+Carrier codec identifiers are defined in §0.
 
 ### 2.7 Call-evaluation plan — `callEval` / `bindRef` / `delegationBindings` (BIR-only)
 
@@ -1396,13 +1286,8 @@ Every identifier in the serialization vocabulary is **lowerCamelCase**, uniforml
 defaults — each exactly once, however many emitted positions read it. On the CLR the readers are not one position: a
 same-module default splices an earlier value, and an imported default (including a generated data-class `copy` default)
 uses a `[DotKt.Runtime.CompilerServices.KotlinBodyAttribute]` carrier to bind `{defaultArgReceiver kind}` / `{defaultArgParam n}` to the call's own
-values. While a call
-was represented TWICE — as expressions substituted into those readers, and as independently hoisted `var`s sorted
-ahead of the call — an illegal storage answer forced one of the two to be abandoned, and **no point in that design
-satisfies all three of single evaluation, Kotlin order and legal storage at once**. That is a property of the
-representation, not of any gate: three successive attempts each fixed one invariant by breaking another (evidence:
-PR #270's three iterations and the read-only enumeration at commit `cb4ff8d`, reachable via `refs/pull/270/head`).
-The plan replaces the two representations with one.
+values. The plan separates evaluation order and use from physical storage
+selection. A value with multiple readers is still evaluated only once.
 
 **Shape.**
 
@@ -1469,6 +1354,11 @@ Constructor delegation operands and the body share one frame. Each static field 
 even when several initializers are emitted in the same `.cctor`. A slot selects an emitter local in that frame;
 it is not the index in the final IL locals signature, which may include emitter temporaries. Debug/source names
 do not select storage.
+
+Moving a body preserves its internal bindings. A reference crossing a new frame boundary
+needs an explicit input, field or shared location. Copying a body instead creates a fresh
+binding for each owned declaration and updates all its uses, including those in nested bodies.
+Local bindings, control-flow targets and call-plan bindings use independent identities.
 
 **Inline capture inputs.** Every `inlineLambda.captures` entry carries a required expression `value` in the enclosing
 frame. In mode `free`, `binding` selects the same enclosing declaration as the body. In mode `binding`, it declares the
@@ -1622,7 +1512,7 @@ keep it in the frame or must promote it to an instance field — and whether the
 READER. bir2cir's suspend lowering emits one where a value must be evaluated on a particular SIDE of a suspension, which
 is a different question with the same answer. Its owning stage 0 (`SuspendOperandPlan.Source.cs`, invoked once across
 all roots by `SuspendColdLowering.ApplyNamedSource` through `SuspendModuleContext.PrepareStage0`) runs after slot
-materialization and before any named or lambda state machine is built, still before the single DOM frontier. It
+materialization and before any named or lambda state machine is built. It
 wraps a node whose operands contain a suspension in a plan binding every operand in array order, and lowers it on
 the spot through `TypedCallEvalLowering.MaterialiseOwned`, sharing the call-evaluation policy and supplying the ordering itself:
 every operand LEFT of the last suspension-bearing one is forced to a `var`, and so is that operand when the node is
@@ -1712,7 +1602,7 @@ receiver bindings before rendering the constructor body or subsequent members.
   `goto`/`brIf` with int ids; no textual resume-label vocabulary).
 - Synthetic types `<>dotkt_*`; capture fields `__outer`/`$this`/`__self`; temp vars via a fresh counter.
 
-## 4. Shared helper API (single-source — the anti-drift linchpin)
+## 4. Shared type model and codecs
 
 The `type` union and its `x-dotkt-model` annotations in `bir-cir.schema.json` own the structural
 type declarations and boundary codecs. `scripts/generate-ir-model.py` emits the C# partial records,
@@ -1727,36 +1617,24 @@ generate Kotlin and C# source records and boundary codecs too: `discriminator` a
 closed cases in sealed unions, and language-specific integer annotations retain source metadata widths.
 The `literalText` codec annotation reuses the schema's shared UTF-16 literal contract without introducing
 a second model or generic extension-data bag.
-The producer carries typed declarations, annotations and source type references until file output;
-bir2cir reads this domain directly into the C# model before creating the remaining BIR DOM, then
-freezes typed declarations to carrier bytes. dll2klib decodes those bytes directly into the same
-source model and projects its facts to KLIB; neither path constructs an alias JSON DOM or reparses
-JSON text. The schema gate checks actual Kotlin output through both compiled C# codecs and the
-KLIB type/annotation projection. These are not executable CLR types. Semantic relations remain in the owning
-producer and validator rather than becoming CLR representation choices in the generator.
+Type aliases describe Kotlin source, not executable CLR types. The FIR KLIB
+retains the source declaration (see §0). Neither the type model generator
+nor a consumer reconstructs an alias from a CLR type name.
 
-Semantic equality, classifier identity, delegate-argument order and CLR representation decisions
-remain in their owning helpers/passes. JSON boundary encoding is separate from structural model
-declarations. This generated type vocabulary is an incremental foundation; it does not itself
-replace expression/declaration DOM manipulation or implement the binary transport.
+`kotc` projects Kotlin IR types into the sealed `TypeNode` model. On the CLR
+side, `bir2cir`, `ilemit` and `dll2klib` share the generated `DotKt.Bir.TypeNode`
+records in `DotKt.Ir.dll`. The JSON boundary includes streaming readers and
+writers and adapters for individual JSON values. These helpers do not define
+a second interchange model or an intermediate document between passes.
+Semantic equality, classifier identity, delegate-argument order and CLR
+representation decisions remain with their owning passes.
 
-ONE type read/write per language, used by EVERY site. No other code parses/builds a `Type`.
-
-**Kotlin (kotc)** — `kotc.bir.TypeNode` (sealed) + `TypeNode.toJson()`.
-`birType(IrType): TypeNode` produces the node; nothing emits a type string.
-
-**C# (bir2cir / ilemit / dll2klib)** — the shared, generated `DotKt.Bir.TypeNode` record hierarchy plus
-`ReadJson(ref Utf8JsonReader)` / `WriteJson(Utf8JsonWriter, TypeNode)` boundary codecs are defined in
-`DotKt.Ir.dll`, referenced by all three tools. `Parse(string)` and `ToJson(TypeNode)` use these codecs
-directly, without constructing a JSON DOM.
-The `Read(JsonElement)` / `Read(JsonNode?)` / `Write(TypeNode)` DOM adapters remain for passes and consumers
-not yet migrated to typed documents; they are not a serialization/reparse handoff between typed passes.
 Physical CLR fields and variants belong only to the C# model: `Fn.Clr` is absent in kotc
 BIR and required on ilemit-facing function types; ranked arrays, pointers, function pointers and signature
 modifiers retain the exact phase contracts in §1. Serialized types are read only through `TypeNode`; internal CLR identity lookup and
 signature-key canonicalization consume the resulting nodes rather than parsing wire-format strings.
 
-## 5b. Reference declarations (dll2klib → kotc)
+## 5. Reference declarations (dll2klib → kotc)
 
 `dll2klib` projects one reference assembly to one packed metadata KLIB. The
 [declaration-scope extension](design-dll2klib.md#klib-representation) keeps
@@ -1777,10 +1655,9 @@ Read, write, and managed-address operations use the same binding.
 The fixed `kotlin.clr` intrinsic vocabulary is declared in the CLR stdlib and loaded from its frontend KLIB.
 
 ## 7. Structural validation
-`scripts/verify-schema.py` (corpus runner `tests/ir/run-schema.sh`, Makefile target `verify-schema`) is the
-structural enforcer for this contract. Because `Type` is drift-proof by construction but node FIELD names are
-NOT (§2.5 — there is no single shared node model), the validator is node-format's ONLY safety net: it walks the
-freshly-emitted BIR + CIR and reddens the gate on any drift.
+`scripts/verify-schema.py` checks freshly emitted BIR and CIR against the
+structural contract. The corpus checks complement the generated models
+and the phase-specific checks in the compiler.
 
 **What it checks**
 - **Types are nodes (§1) — the core invariant.** Enforced by an INVERSE allow-list: the finite set of keys that
@@ -1792,12 +1669,9 @@ freshly-emitted BIR + CIR and reddens the gate on any drift.
   `kotlinCompanion.owner`/`.visibility` exception is path-scoped to that declaration fact; it does not re-admit a
   bare `owner` type slot elsewhere. This fails closed across the whole tree — a future
   string type token anywhere reddens without the validator having to enumerate every type slot.
-- **Canonical node kinds + type tags (§2.5/§2.6).** Every `{k}` must be in the frozen `KINDS` set (the union of
-  every kind the current toolchain emits across a full fresh build — regenerate with `--dump-kinds`); every emitted
-  BIR/CIR `{t}` is in `{fqn,tv,star,projection,fn,nullable,oblivious,array,byRef}`. `star` and `projection` are valid only in BIR and must be
-  eliminated by bir2cir before CIR. A typo, a retired spelling (`bin`/`un`/
-  `isinst`/`isinstRef`/
-  `setFieldExpr`/`staticFieldSet`), or an ad-hoc new kind reds. Casing is enforced by set membership.
+- **Node kinds and type tags (§1, §2).** A node's tag and fields must belong
+  to its profile. In particular, `star` and `projection` are BIR-only.
+  `bir2cir` selects a physical representation before emitting CIR.
 - **Well-formed types (§1):** each `{t}` carries its required fields with the right value shapes; a `{k}`+`{t}`
   mixed object (roles are disjoint) reds.
 - **Current rich-enum declaration facts:** `enumRich:true` and the exact `richEnum` member map occur together only
@@ -1813,14 +1687,12 @@ selected encoding on read. Round-trip tests exercise consumed carriers end-to-en
 structured IR where it appears in the emitted corpus; it does not unpack and revalidate each assembly
 attribute's encoded body.
 
-**Residual string type slots structuralized to land the enforcer clean** (bir2cir/kotc were still injecting a few
-bare-FQN strings the wire format forbids):
+**Field roles depend on their enclosing node.**
 - `to` is deliberately shared: under `k:"conv"` it is a structured target type; under `k:"for"`/`k:"forRange"` it
   is a range endpoint expression. The parent `k`, never the child's value shape or global key uniqueness, owns the role.
-- Synthetic `<>dotkt_KProperty` interface refs (kotc `synthDelegate`/`kPropertyDefs`) — `str(iface)`/literal → `fqnJson`.
 - `newSuspendLambda`'s `typeParams` is one complete declaration frame (name, variance, reification and bounds),
-  not a type-usage slot or a second name-only view. A DISTINCT `typeArgs` (a type-USAGE list) is the SM **construction channel** (#75
-  Batch B, 2A): each generic `newSuspendLambda` carries the ORIGINAL enclosing type for every dense SM parameter, so
+  not a type-usage slot or a second name-only view. The separate `typeArgs` list
+  carries the enclosing type for each state-machine parameter, so
   `SuspendLambdaLowering` instantiates `new smName<typeArgs…>(…)` without interpreting a declaration position in the
   enclosing generic frame. Omission on a generic node is malformed internal ABI; only a non-generic node may omit the
   list. A non-dispatch capture declares its own `binding` for the body; its name describes the generated field only.
@@ -1833,13 +1705,9 @@ bare-FQN strings the wire format forbids):
   receiver-first because those descriptors supply the state-machine field names and `create` arguments. Receiver
   reads in `body` select that leading parameter explicitly; a bare `this` is therefore reserved for a captured enclosing
   dispatch receiver and bir2cir never guesses which meaning was intended.
-The OWNER-FQN and SIG-KEY string islands (§2.2.1) are deliberately OUT of scope — they are not document type slots
-(owner is its own slot kind; the sig-key is a transient reflection-comparison key), so `STR_OK` allow-lists the
-narrow owner/member-name keys and the validator never flags them. As of #48, `ownerType` is NO LONGER one of those
-keys: kotc emits EVERY owner slot (`owner`/`ownerType`) as a structured `{t:"fqn",…}` node (the last bare-string
-sites — top-level file-class calls, `__mref` interop forwarders, class-delegation forwarders — now use `fqnJson`),
-so `ownerType` is removed from `STR_OK` and the owner-FQN island survives ONLY as ilemit's private in-assembly
-`_types` string-keyed lookup, never on the wire.
+
+Type-valued owner slots contain structured types. Declaration names and
+internal signature keys are not type slots (see §2.2.1).
 
 **`sty` — the frontend static-type stamp (#122, BIR-only transient).** kotc stamps the instantiated `node.type` as a
 structured `{t:…}` `sty` slot on every value node (`local`/`callStatic`/`callInstance`/`field`/`lateinitGet`/
@@ -1878,30 +1746,17 @@ four variants that preceded this paragraph came to disagree.
 > reshapes) must carry `sty` with the change or drop it, alongside the `ret`/`dynRet` it already updates. A stale
 > `sty` surviving on a retyped node is a bug in THAT pass — never a reason to demote the stamp below `ret`.
 
-That invariant is MECHANICALLY CHECKED, not merely stated (#305). bir2cir runs `SourceStampSanity` over each
-owning file's fully-passed BIR immediately before `BirTypeLowering` — the last point at which the stamp
-still exists — and refuses a `sty` that names a different type than the `ret`/`dynRet` beside it. The shared
-`IrSanity.StampAgrees` documents the accepted-equivalence set and the corpus it is calibrated on; the short version
-is that the relation is a REFUTATION test (a type VARIABLE, a `*`, `kotlin.Nothing`, a nullability wrapper, a
-spelling difference between the kotlin.*/shorthand/System.* vocabularies, and any
-pair of unlike or different-arity shapes all AGREE), so it names only the class that motivated it: a same-shape
-pair whose argument names a genuinely different type. A MISSING stamp is not a disagreement — dropping it is one of
-the two things this invariant permits.
+`SourceStampSanity` checks source graphs and `TypedCirProjection` checks
+stamps at physical projection. Both use `IrSanity.StampAgrees` to detect
+contradictions, not to prove two declarations identical. A missing stamp
+does not contradict a result. A pass that knows the new instantiated type
+rewrites the stamp; otherwise it must not leave a stale claim in place.
 
-A pass that CAN compute the new instantiated type rewrites the stamp; a pass that cannot — because what it wrote is
-the physical, erased or declared shape rather than this call site's instantiation — deletes it through
-`bir-common/NodeType.cs` `DropStampIfStale`, which deletes it *when, and only when, the new result refutes it*. The
-qualifier is not caution, it is correctness in both directions: a stamp the new result still describes is worth
-keeping (`ret` would answer the same, so nothing is gained by dropping), while a physical erasure that genuinely
-changes the result must not leave a semantic stamp that downstream trusts first. For constructed member returns,
-exact equality with `sty` is also the slot-level closed-frame marker: an equal `ret`/`dynRet` already belongs to the
-caller frame and is not substituted again; a distinct callee-relative result is closed through the constructed owner.
-Any bir2cir synthesizer that authors a caller-frame result must carry that exact `sty`, just as kotc does; the
-inherited-class/interface forwarding bridge is one such producer. This makes caller-closed calls stable across source
-admission and construction-boundary normalization without adding a third `tv` scope. `DropStampIfStale` asks
-`IrSanity.StampAgrees`, the same relation the check refutes with, so a pass and the chokepoint cannot answer the
-question differently; the check consequently cannot fire on a pass that discharges its obligation this way, which is
-the intended outcome and not a gap. The chokepoint is for the pass that has not been written yet.
+For constructed member returns, an exact match between `sty` and the
+result marks a caller-frame result. A callee-relative result still needs
+substitution through the constructed owner. A synthesized forwarding call
+whose result is already closed must carry that fact to avoid a second
+substitution.
 
 **No `kotlin.Any` for a slot whose type could not be derived.** A declared slot — a state-machine field, a spill
 local, a plan binding — with an underivable type is a REFUSAL that names the shape, not a box: `kotlin.Any` hides

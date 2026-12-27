@@ -8,7 +8,7 @@ the accessor slots required by CLR interfaces; the value path lets ordinary Kotl
 source without depending on a compiler-recognized adapter name. For example, the MVVM declaration/raise path is:
 
 ```kotlin
-class ViewModelBase : INotifyPropertyChanged {
+open class ViewModelBase : INotifyPropertyChanged {
     override val PropertyChanged by clrEvent()                 // IMPLEMENT — synthesize add_/remove_/raise_
 }
 class ViewModelProperty<T>(private val vm: ViewModelBase, initial: T) {
@@ -19,19 +19,16 @@ class ViewModelProperty<T>(private val vm: ViewModelBase, initial: T) {
     }
 }
 fun <T> ViewModelBase.viewModelProperty(initial: T) = ViewModelProperty(this, initial)
-class PersonViewModel : ViewModelBase() { val name by viewModelProperty("John Doe") }
+class PersonViewModel : ViewModelBase() { var name by viewModelProperty("John Doe") }
 ```
 
-Related reading: `docs/dotkt-semantics.md` §8d (the consume side + the raise deviation this note
-adds), the layer table in `docs/architecture.md` §0, and the existing consume pass
-`toolchain/bir2cir/Binding/Interop/ClrEventSubscriptionBinding.Materialization.cs`.
+See [event subscriptions](dotkt-semantics.md#8d-net-event-subscriptions-and-closeable-tokens),
+[layer responsibilities](architecture.md#layer-responsibilities), and
+[handle materialization](../toolchain/bir2cir/Binding/Interop/ClrEventSubscriptionBinding.Materialization.cs).
 
 ---
 
 ## 1. The ECMA-335 event contract (what the runtime actually requires)
-
-Confirmed against ECMA-335 (Partition I §12, Partition II §22.11–13; Codex read-only pass, verified
-against the spec PDF):
 
 - **An event is `add_` + `remove_`; a metadata `.event` row is reflection sugar.** The `Event`
   table row associates accessor methods through `MethodSemantics` (`AddOn 0x0008`, `RemoveOn 0x0010`,
@@ -44,9 +41,8 @@ against the spec PDF):
   implements an interface declaring `event Action E` loads iff it supplies **virtual method
   implementations for the interface's `add_E`/`remove_E` slots** (name/signature match to a public
   virtual, or an explicit `MethodImpl`). The `.event` directive on the implementing type is
-  **optional** for loading; its absence is exactly why kotc's silent emit fails — the accessors are
-  missing, not the `.event` row. **We emit both** (accessors for correctness, `.event` for a clean
-  reflectable type).
+  **optional** for loading. DotKt emits both the accessors for dispatch and the event row
+  for reflection and language tooling.
 - **`raise_`/`.fire` is never required by the runtime.** Event invocation is ordinary code invoking
   the stored delegate. We synthesize a `raise_` accessor **by choice** (§5) to expose raise-from-
   outside cleanly and to give the `.event` a `.fire` association.
@@ -388,59 +384,13 @@ Kotlin-declared events.)
 
 ---
 
-## 7. Decision 5 — the canonical conformance case (NUnit)
+## 7. Subscription conformance
 
-The user's `ViewModelBase`/`PersonViewModel` is the acceptance test, added as an NUnit fixture under
-the migration (`tests/interop/consumer/fixtures/ClrEventTests.kt`, the `@TestAttribute` + `ClassicAssert`
-shape of the migrated `*Tests.kt` batteries). It exercises IMPLEMENT (`by clrEvent()`), the property-delegate
-RAISE-from-outside, and CONSUME via the `INotifyPropertyChanged` interface slot:
-
-```kotlin
-import NUnit.Framework.TestAttribute
-import NUnit.Framework.Legacy.ClassicAssert
-import System.ComponentModel.INotifyPropertyChanged
-import System.ComponentModel.PropertyChangedEventArgs
-import kotlin.clr.clrEvent
-import kotlin.reflect.KProperty
-
-open class ViewModelBase : INotifyPropertyChanged {
-    override val PropertyChanged by clrEvent()                        // IMPLEMENT
-}
-class ViewModelProperty<T>(private val vm: ViewModelBase, initial: T) {
-    private var value = initial
-    operator fun getValue(r: Any?, p: KProperty<*>): T = value
-    operator fun setValue(r: Any?, p: KProperty<*>, nv: T) {
-        if (value != nv) { value = nv; vm.PropertyChanged.invoke(vm, PropertyChangedEventArgs(p.name)) }  // RAISE
-    }
-}
-fun <T> ViewModelBase.viewModelProperty(initial: T) = ViewModelProperty(this, initial)
-class PersonViewModel : ViewModelBase() { var name by viewModelProperty("John Doe") }
-
-class ClrEventTests {
-    @TestAttribute
-    fun propertyChangedFiresWithPropertyName() {
-        val vm = PersonViewModel()
-        var fired = 0
-        var lastName: String? = null
-        val subscription = (vm as INotifyPropertyChanged).PropertyChanged.subscribe { _, e ->
-            fired++; lastName = e.PropertyName
-        }                                                            // CONSUME through the interface slot
-        vm.name = "Jane Doe"
-        ClassicAssert.AreEqual(1, fired)                             // raised exactly once
-        ClassicAssert.AreEqual("name", lastName)                     // args carry the KProperty name
-        vm.name = "Jane Doe"                                         // unchanged value -> no raise
-        ClassicAssert.AreEqual(1, fired)
-        subscription.close()
-        vm.name = "Bob"
-        ClassicAssert.AreEqual(1, fired)                             // unsubscribed -> no raise
-    }
-}
-```
-
-Pass criteria: the type **loads** (no `TypeLoadException`), **ilverify-clean** (`add_/remove_` satisfy
-the `INotifyPropertyChanged` slots), closing the subscription removes the exact handler, and the raise
-carries `"name"`. A pure-CLR control (a C# `INotifyPropertyChanged` implementer subscribed from Kotlin)
-already passes via the consume path and stays a control.
+[ClrEventTests.kt](../tests/interop/consumer/fixtures/ClrEventTests.kt) exercises the
+example above through the `INotifyPropertyChanged` slot. A change to the delegated
+property raises one notification with the property name. Assigning the same value
+does not raise another notification. Closing the subscription detaches that handler.
+The CLR type must load and the generated accessors must satisfy the interface slots.
 
 ---
 

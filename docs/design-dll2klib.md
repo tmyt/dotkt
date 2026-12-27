@@ -436,10 +436,10 @@ The reference KLIB marks a parameter with standard
 omission. It does not copy the default expression into BIR.
 
 After the frontend has selected a declaration, `bir2cir` reads the
-authoritative default from the referenced DLL:
+authoritative default for each omitted parameter of the selected MethodDef:
 
-1. a DotKt `KotlinDefault` carrier, if present; otherwise
-2. an ECMA-335 constant default.
+1. the expression in the parameter's indexed `KotlinBody` payload, if present;
+2. otherwise, its ECMA-335 constant default.
 
 This preserves Kotlin's call semantics while keeping declaration selection in
 the frontend and CLR metadata binding in `bir2cir`. `ilemit` never invents or

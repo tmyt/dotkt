@@ -754,49 +754,26 @@ From the **consumer surface**, an imported inline body and a reified type parame
   lifted into a closure, SAM shim, suspend state machine, or generated object captures the witness using the lift's
   explicit type-argument correspondence. Physical call arguments are materialized only after Kotlin factory and
   intrinsic recognition, so those semantic passes continue to see exactly the source-visible arity.
-- No full frontend body is needed merely for reification. `[KotlinBody]` carries raw BIR only when lambda/non-local
-  return splicing requires the body.
-- The **only** thing true inlining buys that a generic-method call can't: a **non-local return through a lambda
-  parameter**. Without the body we can't inline, so such a call simply won't compile on the consumer (a normal
-  "return not allowed here") — not silent breakage.
+- Reification alone does not require importing a function body. A generic
+  method call can pass the required witnesses directly.
 
-`[KotlinDotKtAbi]` and `[KotlinBody]` carry these separate facts. The inline matrix is:
+### Inline calls across modules
 
-| case | result |
-|---|---|
-| same-module inline (incl. non-local return, crossinline) | ✅ raw BIR splicing |
-| cross-module inline without a lambda literal | ✅ ordinary method call |
-| cross-module **reified** inline | ✅ real generic method; nullable-sensitive positions receive hidden witnesses that stay hidden from Kotlin source |
-| cross-module inline + lambda with **non-local return** | ✅ carried as raw BIR and spliced by bir2cir |
+The Kotlin `inline` modifier belongs to the linked FIR declaration. It allows
+the consumer frontend to check the call, including whether a lambda may return
+from its enclosing function. It does not supply executable code.
 
-**Where inlining happens.** DotKt does NOT run the standard JVM IR `FunctionInlining` lowering — its pipeline is the
-four layers `dll2klib` / `kotc` / `bir2cir` / `ilemit` (the frontend is
-`…Fir2Ir then ClrBackendPhase`, no JVM lowerings). **Inlining (the `[KotlinBody]` splice) is a `bir2cir` (BIR→CIR)
-responsibility.** kotc projects the call and caller-lambda body to a `callInline` BIR node; bir2cir resolves either
-the same-module raw stash or the referenced `[KotlinBody]` payload and performs the splice. Lambda-less inline funs
-are left as ordinary calls for the JIT. `inline` is decoration unless a lambda literal is passed; `reified` remains
-a Kotlin semantic declaration fact, independent of the structurally derived nullability-witness ABI.
-Because inlining is over raw BIR, the
-cross-module fix is **lighter than JVM's `@Metadata`** (no frontend IR deserializer):
+When a call needs a splice, `kotc` projects the call and its lambda to BIR.
+The producer's `bir2cir` has preserved the pre-lowering body and the selected
+transitive lifts it depends on in the method's `KotlinBody` payload (index
+`-1`). The consumer's `bir2cir` reads that payload from the selected method,
+instantiates fresh local and control-flow identities, and binds parameters
+to the call's evaluated arguments. A non-local return in the spliced lambda
+targets the caller. `ilemit` only emits the resulting CIR.
 
-1. **emit** — `bir2cir` freezes the raw inline payload
-   `{v:1,fqn,owner,fileClass,recv,static,typeParams,params,ret,body,lifted}` before lowering; `ilemit` stamps those
-   bytes verbatim as `[KotlinBody(-1, "bir-msgpack/1", content)]`. `lifted` closes the body transitively over every
-   `generated:true` file-class method reached by a `newDelegate`.
-2. **project** — `dll2klib` preserves the inline modifier in KLIB metadata; the body stays in the assembly
-   and is read at splice time.
-3. **resolve** — the ordinary KLIB frontend sees the function as inline, so the consumer frontend accepts a
-   non-local `return` through the lambda.
-4. **splice** — the consumer's `bir2cir` emits an `inlineSplice` node (the call's value/lambda bindings), reads
-   `[KotlinBody].Body` from the `--ref`'d library, parses it, re-hoists carried generated methods into the
-   consumer file class under fresh names, and splices the callee body HERE with substitution: a
-   callee param `local` → its bound value; a `delegateInvoke` of a lambda param → the caller's lambda body (binding its
-   param). A `return` in that spliced lambda body emits a `ret` from the caller → non-local return works. CFG labels are
-   freshened per splice. ilemit only realizes the resulting CIR.
-
-Scope: lambda-taking inline funcs only (the only ones whose body must travel; lambda-less calls degrade to
-plain/generic methods). Splice hygiene covers callee locals, labels, generic lifted methods, transitively nested
-non-capturing lambdas, member inline functions, and non-local returns.
+See [carrier envelopes](bir-cir-spec.md#carrier-envelopes) for the payload
+and [inline calls](dotkt-semantics.md#3-inline-calls-and-non-local-returns)
+for evaluation order.
 
 ## Verification and related contracts
 

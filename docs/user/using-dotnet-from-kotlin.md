@@ -380,7 +380,7 @@ Some BCL types are *also* what a Kotlin stdlib type is bound to (`kotlin.text.St
 ## 8. Consuming your Kotlin from C#
 
 A DotKt assembly is plain public IL. A C# project can `<ProjectReference>` a `.ktproj`; Kotlin
-classes, properties, `suspend` functions (as `Task<T>`), and nullability annotations (`String?`
+classes, properties, `suspend` functions (as `Task` or `Task<T>`), and nullability annotations (`String?`
 → NRT) all surface naturally. Top-level functions live on the `<FileName>Kt` static class.
 
 For the full mapping rules and deliberate deviations, see
