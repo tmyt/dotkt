@@ -7,42 +7,38 @@ static partial class ConstrainedTypeParameterReceiverBinding
 {
     // Phase 1 only: do not author constrained dispatch or align arguments. The
     // inherited-owner walk still needs the receiver's constructed direct bound.
-    internal static void CloseOpenOwners(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs = null,
-        bool retainFieldReceiverBounds = false)
+    internal static void CloseOpenOwners(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex refs = null)
     {
-        var hierarchy = retainFieldReceiverBounds ? SupertypeGraph.CollectSource(roots) : null;
         foreach (var file in roots)
         {
-            foreach (var method in file.Methods.OrEmpty()) CloseMethod(method, Array.Empty<ConstraintSlot>(), refs, hierarchy);
+            foreach (var method in file.Methods.OrEmpty()) CloseMethod(method, Array.Empty<ConstraintSlot>(), refs);
             foreach (var type in file.Types.OrEmpty())
             {
                 var facts = NullableRepresentationViews.TypeFacts((BirGraphValue)type);
                 var frame = ResolvedConstraintFrame(TypeParameterFrame.Declarations(type).ToArray(),
                     DispatchBounds((BirGraphValue)type), facts?.Bounds, facts?.NullableFrame);
                 foreach (var constructor in type.Ctors.OrEmpty())
-                    CloseBody(constructor.Params.OrEmpty(), constructor.Body.OrEmpty(), frame, Array.Empty<ConstraintSlot>(), refs, hierarchy);
-                foreach (var method in type.Methods.OrEmpty()) CloseMethod(method, frame, refs, hierarchy);
+                    CloseBody(constructor.Params.OrEmpty(), constructor.Body.OrEmpty(), frame, Array.Empty<ConstraintSlot>(), refs);
+                foreach (var method in type.Methods.OrEmpty()) CloseMethod(method, frame, refs);
             }
         }
         // The current property vocabulary contains accessor names/signatures,
         // not executable getter/setter records. Actual accessors are methods.
     }
 
-    static void CloseMethod(BirFunctionDeclaration method, ConstraintSlot[] owner, ReferenceMetadataIndex refs = null,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null)
+    static void CloseMethod(BirFunctionDeclaration method, ConstraintSlot[] owner, ReferenceMetadataIndex refs = null)
     {
         var frame = ResolvedConstraintFrame(method.TypeParams.OrEmpty(), method._ownerConstraintDispatchBounds.OrDefault(),
             method.MethodTypeParameterBoundsPre.OrDefault()?.Bounds, null);
-        CloseBody(method.Params.OrEmpty(), method.Body.OrEmpty(), owner, frame, refs, hierarchy);
+        CloseBody(method.Params.OrEmpty(), method.Body.OrEmpty(), owner, frame, refs);
     }
 
     static void CloseBody(BirParameter[] parameters, IBirStatement[] body, ConstraintSlot[] owner, ConstraintSlot[] method,
-        ReferenceMetadataIndex refs, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
-        => CloseBody(parameters.Select(parameter => (parameter.Binding.OrDefault(), parameter.Type.OrDefault())), body, owner, method, refs, hierarchy);
+        ReferenceMetadataIndex refs)
+        => CloseBody(parameters.Select(parameter => (parameter.Binding.OrDefault(), parameter.Type.OrDefault())), body, owner, method, refs);
 
     static void CloseBody(IEnumerable<(BirLocalBinding Binding, TypeNode Type)> parameters, IBirStatement[] body,
-        ConstraintSlot[] owner, ConstraintSlot[] method, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy = null)
+        ConstraintSlot[] owner, ConstraintSlot[] method, ReferenceMetadataIndex refs)
     {
         var locals = new Dictionary<BirLocalBinding, TypeNode>();
         foreach (var parameter in parameters) RecordLocal(locals, parameter.Binding, parameter.Type);
@@ -70,33 +66,6 @@ static partial class ConstrainedTypeParameterReceiverBinding
                 foreach (var value in suspend.CapValues.OrEmpty())
                     if (value is BirGraphValue capture) Bind(capture);
                 return;
-            }
-            if (hierarchy != null)
-            {
-                var (fieldOwner, fieldReceiver, visibility) = node switch {
-                    BirFieldGet n => (n.OwnerType.OrDefault(), n.Recv.OrDefault(), n.MemberVisibility.OrDefault()),
-                    BirSetField n => (n.OwnerType.OrDefault(), n.Recv.OrDefault(), n.MemberVisibility.OrDefault()),
-                    BirFieldSetExpression n => (n.OwnerType.OrDefault(), n.Recv.OrDefault(), n.MemberVisibility.OrDefault()),
-                    BirLateinitGet n when !n.Static.OrDefault() => (n.OwnerType.OrDefault(), n.Recv.OrDefault(), n.MemberVisibility.OrDefault()),
-                    _ => ((TypeNode)null, (IBirExpression)null, (string)null),
-                };
-                if (fieldOwner is TypeNode.Fqn field && fieldReceiver != null
-                    && visibility == "protected" && Receiver(fieldReceiver) is { } fieldVariable)
-                {
-                    var bounds = ConstraintDeclarations(fieldVariable, owner, method)
-                        .Where(candidate => !candidate.Erased && !ContainsProjection(candidate.Constraint))
-                        .Select(candidate => candidate.Constraint)
-                        .Where(bound => SupertypeGraph.ReachesClassDeclaration(bound, field, hierarchy, refs))
-                        .DistinctBy(SupertypeGraph.TypeKey).Take(2).ToArray();
-                    // The qualifier (not the field's declaring type) carries
-                    // the family proof. Let ordinary carrier projection rewrite
-                    // its construction, so a value access can select an existing
-                    // exact FieldDef slot even after the original local erases.
-                    // An address must keep a real class qualifier instead.
-                    if (bounds is [var bound] && (node is not BirFieldGet read || !read._nativeFieldAddress.OrDefault()
-                        || bound.Args is not { Length: > 0 }))
-                        SetSourceReceiver(node, SourceDispatchCast(fieldReceiver, bound));
-                }
             }
             var (selectedOwner, receiver) = node switch {
                 BirCallInstance call => (call.OwnerType.OrDefault(), call.Recv.OrDefault()),

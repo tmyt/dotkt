@@ -27,6 +27,16 @@ class ImportedFamily<T>(value: T) : FamilyDerived<T>(value) {
 
 private fun incrementLocation(location: ClrRef<Int>) { location.value += 11 }
 
+open class PlainFamily {
+    @kotlin.clr.ClrField protected var number = 19
+    fun <T, D : GenericFamily<T>> update(other: D): Int {
+        other.number += 1
+        return other.number
+    }
+}
+
+class GenericFamily<T> : PlainFamily()
+
 open class FixedFamily(value: String) : FamilyDerived<String>(value) {
     fun <D : FixedFamily> incrementAddressViaBound(other: D): Int {
         incrementLocation(byref(other.raw))
@@ -65,6 +75,7 @@ class ProtectedFamilyAccessTests {
     }
 
     private fun protectedFieldBoundsKeepTheirActualReceiverAndStorage() {
+        check(PlainFamily().update(GenericFamily<String>()) == 20)
         val strings = ImportedFamily("caller")
         val numbers = ImportedFamily(13)
         check(strings.incrementAcrossBound(numbers) == 26)
