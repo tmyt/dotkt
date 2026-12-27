@@ -191,12 +191,41 @@ class ComparableDispatchTests {
     }
 
     @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun erasedComparisonCountsTheObjectSlotWithoutSelectingIt() {
+        val left = ObjectAndSelfComparable()
+        val right = ObjectAndSelfComparable()
+        val concrete = left as Comparable<ObjectAndSelfComparable>
+        val broad = left as Comparable<Any>
+        assertTrue(concrete.compareTo(right) == 42)
+        assertTrue(broad.compareTo(right) == 21)
+        val selected = broad::compareTo
+        assertTrue(selected(right) == 21)
+        assertTrue(compareValues(broad, GenericOnlyComparable(0) as Comparable<*>) == 21)
+
+        fun assertAmbiguous(compare: () -> Int) {
+            assertTrue(try { compare(); false }
+                catch (failure: ClassCastException) { failure.message == "Ambiguous CLR comparison interfaces" })
+        }
+        assertAmbiguous { compareValues(concrete, right as Comparable<ObjectAndSelfComparable>) }
+        val selector: (Int) -> Comparable<*>? = { if (it == 0) broad else right as Comparable<*> }
+        assertAmbiguous { compareValuesBy(0, 1, selector) }
+        assertAmbiguous { compareValuesBy(0, 1, { 0 }, selector) }
+    }
+
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
     fun erasedComparisonPreservesNativePrecedenceAndExceptions() {
-        val dual = DualComparable() as Comparable<DualComparable>
-        assertTrue(dual.compareTo(DualComparable()) == 53)
-        assertTrue(compareSelectedReference(dual, DualComparable()) == 53)
-        assertTrue((dual as System.IComparable).CompareTo(DualComparable()) == 41)
-        assertTrue(compareValues(dual, dual) == 41)
+        val dual = DualComparable()
+        val other = DualComparable()
+        val typed = dual as Comparable<DualComparable>
+        val broad = dual as Comparable<Any>
+        assertTrue(typed.compareTo(other) == 53)
+        assertTrue(compareSelectedReference(typed, other) == 53)
+        assertTrue(broad.compareTo(other) == 67)
+        assertTrue((dual as System.IComparable).CompareTo(other) == 41)
+        assertTrue(compareValues(typed, other as Comparable<DualComparable>) == 41)
+        assertTrue(compareValuesBy(0, 1) { if (it == 0) typed else other as Comparable<DualComparable> } == 41)
         val throwing = ThrowingComparable()
         val view = throwing as Comparable<ThrowingComparable>
         assertTrue(try { compareSelectedReference(view, throwing); false }
@@ -207,6 +236,8 @@ class ComparableDispatchTests {
         assertTrue(compareValues("a", "b") < 0)
         assertTrue(compareValues(ComparisonValue(3), ComparisonValue(8)) == -5)
         assertTrue(compareValues(ComparisonOrder.FIRST, ComparisonOrder.SECOND) < 0)
+        assertTrue(compareValues(ExplicitComparisonOrder.FIRST, ExplicitComparisonOrder.SECOND) < 0)
+        assertTrue(compareValues(RichComparisonOrder.FIRST, RichComparisonOrder.SECOND) < 0)
     }
 
     @TestAttribute
