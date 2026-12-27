@@ -683,7 +683,8 @@ static partial class CapturedGenericInvocation
             // not the erased Kotlin star at the original call site.
             ForgetReopenedMaterial(forwardCall, closedSlots.Contains);
             string name;
-            do { name = lexicalOwner + ".dotkt$captured$" + _next++; } while (emitted.Contains(name));
+            do { name = lexicalOwner + ".dotkt$captured$" + _next++; }
+            while (emitted.Contains(name) || emitted.Contains(name + "$operation"));
             var returnsVoid = IsVoid(declaredReturn);
             var body = Body(forwardCall, returnsVoid, objectResult: true);
             var receiverPlan = call.Instance && !local && refs.IsValueType(owner)
@@ -715,12 +716,15 @@ static partial class CapturedGenericInvocation
             var fallback = call.TypeArguments.Value.Concat(Enumerable.Range(0, ownerFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("type", index)))
                 .Concat(Enumerable.Range(0, methodFrame.Length).Select(index => (TypeNode)new TypeNode.Tv("method", index))).ToArray();
             var runtimeMethod = returnsVoid && receiverPlan == null ? "starProjectionInvokeCapturedHelperUnit" : "starProjectionInvokeCapturedHelper";
+            var operation = receiverPlan == null
+                ? CapturedOperation(name, lexicalOwner, invokeMethod, rows, fallback, generated, refs)
+                : Null();
             var runtimeArguments = new IBirExpression[] { RuntimeMethodDefinitions.SelectLocal(invokeMethod, refs),
                 TypeTokens(refs, fallback.Select(ClassRef)),
-                CaptureOwners(refs, rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values) };
+                CaptureOwners(refs, rows), CaptureCoordinates(rows, call.Instance ? 1 : 0), NewArray(Object, values), operation };
             var runtimeCall = RuntimeCall(runtimeMethod, runtimeArguments, returnsVoid && receiverPlan == null, refs);
             ForeignStarProjectionBinding.RequireRuntimeFallback();
-            var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, runtimeArguments.Length - 1);
+            var invocation = receiverPlan == null ? runtimeCall : CapturedValueReceiverInvocation.Invoke(receiverPlan, call.Receiver, runtimeCall, name, 4);
             return returnsVoid || result == null || IsObject(result) ? (BirGraphValue)invocation : Cast(result, invocation);
         }
 
@@ -735,7 +739,7 @@ static partial class CapturedGenericInvocation
             var runtimeType = RuntimeTypeAlias(refs);
             var signature = new TypeNode[] { RuntimeMethodAlias(refs),
                 new TypeNode.Array(runtimeType), new TypeNode.Nullable(new TypeNode.Array(runtimeType)),
-                new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(RuntimeNullableAny(refs)) };
+                new TypeNode.Nullable(new TypeNode.Fqn("kotlin.IntArray")), new TypeNode.Array(RuntimeNullableAny(refs)), RuntimeNullableAny(refs) };
             var member = BindRuntimeHelper(refs, name, signature);
             return new BirNativeStatic { Type = ClrMemberResolution.ExactDeclaringOwner(member), Method = member.Name, Args = arguments, Ret = result,
                 MemberRef = member, ResolvedMemberReturn = BirGraphValue.CopyType(member.ReturnType.Value) };

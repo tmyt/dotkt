@@ -5,6 +5,12 @@ using NUnit.Framework;
 public class NativeCollectionMembershipTests
 {
     [Test]
+    public void CapturedCollectionOperationsKeepTheBackingTypeAndLiveView()
+    {
+        NativeCollectionMembershipKt.checkAotCollectionOperations();
+    }
+
+    [Test]
     public void NativeReadOnlyIndexOfPreservesOverridesAndNonDispatchingDefaults()
     {
         void Check<T>(object value, T needle, T stored, MembershipCallCounter counter)

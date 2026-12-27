@@ -1,3 +1,6 @@
+import BidirectionalInterop.NativeCapturedListElement
+import BidirectionalInterop.NativeCapturedListSource
+
 class MembershipCallCounter {
     private var count: Int = 0
     fun record() { count++ }
@@ -143,17 +146,44 @@ class ForeignIndexList : BidirectionalInterop.NativeReadOnlyIndexBase()
 @Suppress("UNCHECKED_CAST")
 fun kotlinIndexOf(value: Any, element: Any?): Int = (value as List<Any?>).indexOf(element)
 
-private fun checkCapturedList(items: MutableList<*>) {
-    val reversed = items.asReversed()
-    check(reversed[0] == "c")
-    items.reverse()
-    check(items[0] == "c" && reversed[0] == "a")
-    check(items.removeAll { it == "b" })
-    check(items.removeLast() == "a" && items.single() == "c")
+private class CapturedListChecks<Context>(private val context: Context) {
+    fun <Marker> checkCapturedList(items: MutableList<*>, first: Any, middle: Any, last: Any, marker: Marker) {
+        val reversed = items.asReversed()
+        check(reversed[0] == last) { "Wrong reversed view for $context/$marker" }
+        items.reverse()
+        check(items[0] == last && reversed[0] == first)
+        var calls = 0
+        val failure = IllegalStateException("predicate failure")
+        try {
+            items.removeAll { calls++; throw failure }
+            error("Predicate failed to throw")
+        } catch (thrown: IllegalStateException) {
+            check(thrown === failure && calls == 1)
+        }
+        calls = 0
+        check(items.removeAll { calls++; it == middle })
+        check(calls == 3 && items.removeLast() == first && items.single() == last)
+    }
+}
+
+// The dictionary's pair view must not recursively grow the captured frame.
+private fun <T> MutableList<T>.distinctCount(): Int {
+    val seen = HashMap<T, Int>()
+    for (item in this) seen[item] = 1
+    return seen.size
 }
 
 fun checkAotCollectionOperations() {
-    checkCapturedList(mutableListOf("a", "b", "c"))
+    val checks = CapturedListChecks(7)
+    checks.checkCapturedList(mutableListOf("a", "b", "c"), "a", "b", "c", 11L)
+    checks.checkCapturedList(mutableListOf(1, 2, 3), 1, 2, 3, 12L)
+    checks.checkCapturedList(
+        NativeCapturedListSource.Create() as MutableList<*>,
+        NativeCapturedListElement(1), NativeCapturedListElement(2), NativeCapturedListElement(3), 13L,
+    )
+    val empty: MutableList<*> = mutableListOf<Int>()
+    check(empty.asReversed().isEmpty())
+    check(empty.distinctCount() == 0)
     val names = listOf("b", "a", "c")
     check(names.sortedBy { it }.first() == "a")
     check(listOf(2, 1).sortedBy { it }.first() == 1)

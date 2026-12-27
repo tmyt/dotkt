@@ -10,7 +10,7 @@ static partial class CapturedGenericInvocation
     static TypeNode[] RuntimeSignature(ReferenceMetadataIndex refs, TypeNode methodType)
     {
         var tokens = new TypeNode.Array(refs.PlatformTypeNode("System.Type"));
-        return [methodType, tokens, tokens, new TypeNode.Array(Int), new TypeNode.Array(Object)];
+        return [methodType, tokens, tokens, new TypeNode.Array(Int), new TypeNode.Array(Object), Object];
     }
 
     static BirLocal Local(BirParameter parameter) => new() { Binding = parameter.Binding };

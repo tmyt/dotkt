@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Support NativeAOT calls such as `reverse()` and `removeLast()` through
+  `MutableList<*>` backed by a DotKt-created list of value types (#2842).
+
 - Restore the upstream unsigned array collection contracts. Kotlin object and
   generic slots now preserve the unsigned view, while native array arguments
   and managed references still share the same live backing storage (#1241).

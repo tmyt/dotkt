@@ -273,12 +273,17 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   `DOTKTSTAR001`, because the
   referenced generic type/member metadata must be preserved; known BCL families with a faithful non-generic surface
   continue to use that surface directly.
-- **Captured generic calls under NativeAOT.** A generated invocation helper keeps its own
-  reflective entry point. This covers shared reference-type instantiations, such as
-  `MutableList<*>` backed by strings in a non-generic caller. The full helper frame
-  includes the enclosing type and method parameters too. Preserving the definition
-  does not generate native code for arbitrary value-type instantiations of any of these slots.
-  The actual captured type still determines dispatch; it is not replaced by `object`.
+- **Captured generic calls under NativeAOT.** A typed producer such as the construction
+  behind `mutableListOf(1, 2, 3)` supplies code for its actual CLR element type. A
+  by-value call through `MutableList<*>` with one independent, unconstrained capture
+  can then invoke the selected helper with that type, keeping its other type arguments
+  and the caller's generic context. The receiver determines the capture, not the
+  available code or the contents of the list. Producers supply a type parameter directly
+  or a closed, accessible type, never an open construction that would recursively
+  enlarge the frame. Calls without a matching typed producer
+  (for example, a foreign value received only as `object`), multiple independent captures,
+  nullable companion slots and dependent constraints still use the reflective entry.
+  Keeping that entry does not guarantee NativeAOT code for every instantiation.
 - **The same semantic-boundary rule applies to projected `@ClrTypeAlias` types.** A projection must not be lowered
   mechanically as an invariant construction of its CLR alias. For example, `MutableList<out T>` is carried as Kotlin
   declaration metadata over an opaque CLR slot, and member access binds to the exact closed interface implemented by

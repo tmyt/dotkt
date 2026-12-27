@@ -4,6 +4,8 @@ package DotKt.Runtime.CompilerServices
 
 import System.Diagnostics.CodeAnalysis.DynamicDependencyAttribute
 import System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes
+import kotlin.clr.ClrRef
+import kotlin.clr.byref
 
 // Minimal CLR reflection vocabulary for the runtime implementation below. These internal bindings follow the same
 // @ClrTypeAlias pattern as the array runtime helpers. They are erased to
@@ -729,6 +731,51 @@ private fun starProjectionCollectCaptures(arity: Int, arguments: Array<Any?>,
     return found
 }
 
+// The compiler selects the operation and fixes its other method and owner slots.
+// An executor supplies only the one remaining, independently captured type.
+@PublishedApi
+internal interface CapturedOperation {
+    fun <T> applyCaptured(arguments: Array<Any?>): Any?
+}
+
+private interface CapturedExecutor {
+    fun run(operation: CapturedOperation, arguments: Array<Any?>): Any?
+}
+
+private class CapturedTypeExecutor<T> : CapturedExecutor {
+    override fun run(operation: CapturedOperation, arguments: Array<Any?>): Any? =
+        operation.applyCaptured<T>(arguments)
+}
+
+@kotlin.clr.ClrTypeAlias("System.Runtime.CompilerServices.ConditionalWeakTable")
+private class CapturedExecutorTable<K : Any, V : Any> {
+    constructor()
+    @kotlin.clr.ClrIntrinsic("TryAdd") fun tryAdd(key: K, value: V): Boolean = error("CLR binding")
+    @kotlin.clr.ClrIntrinsic("TryGetValue") fun find(key: K, value: ClrRef<V?>): Boolean = error("CLR binding")
+}
+
+private object CapturedExecutors {
+    // The key is the exact CLR runtime type. Keeping the executor behind a
+    // weak key allows its closed generic type and assembly to be collected.
+    val table = CapturedExecutorTable<StarProjectionType, CapturedExecutor>()
+}
+
+@kotlin.clr.ClrIntrinsic("System.Runtime.CompilerServices.RuntimeFeature.get_IsDynamicCodeSupported")
+private fun capturedDynamicCodeSupported(): Boolean = error("CLR binding")
+
+private fun capturedExecutor(type: StarProjectionType): CapturedExecutor? {
+    var executor: CapturedExecutor? = null
+    CapturedExecutors.table.find(type, byref(executor))
+    return executor
+}
+
+@PublishedApi
+internal fun <T> supplyCapturedType(type: StarProjectionType) {
+    // The compiler passes typeof(T), not a type recovered from a value.
+    if (!capturedDynamicCodeSupported() && capturedExecutor(type) == null)
+        CapturedExecutors.table.tryAdd(type, CapturedTypeExecutor<T>())
+}
+
 // A captured invocation carries explicit argument witnesses and method-slot ownership. Other slots retain the
 // compiler-authored type arguments, even if variance permits a witness to expose a different physical view.
 @PublishedApi
@@ -738,11 +785,18 @@ internal fun starProjectionInvokeCapturedHelper(
     capturedOwners: Array<StarProjectionType>?,
     capturePlan: IntArray?,
     arguments: Array<Any?>,
+    operation: Any?,
 ): Any? {
+    val inferred = starProjectionCollectCaptures(authoredTypeArguments.size, arguments, capturedOwners, capturePlan)
+    if (operation != null && inferred != null && !capturedDynamicCodeSupported()) {
+        // An operation is emitted only for one independent capture, with no nullable companion.
+        val type = inferred[capturePlan!![2]]
+        val executor = if (type != null) capturedExecutor(type) else null
+        if (executor != null) return executor.run(operation as CapturedOperation, arguments)
+    }
     val parameters = method.getParameters()
     if (!method.isStatic || parameters.size != arguments.size)
         throw IllegalStateException("Projected helper declaration does not match its call")
-    val inferred = starProjectionCollectCaptures(authoredTypeArguments.size, arguments, capturedOwners, capturePlan)
     val closedArguments = if (inferred == null) authoredTypeArguments else Array<StarProjectionType>(authoredTypeArguments.size) { slot ->
         inferred[slot] ?: authoredTypeArguments[slot]
     }
@@ -761,8 +815,9 @@ internal fun starProjectionInvokeCapturedHelperUnit(
     capturedOwners: Array<StarProjectionType>?,
     capturePlan: IntArray?,
     arguments: Array<Any?>,
+    operation: Any?,
 ) {
-    starProjectionInvokeCapturedHelper(method, authoredTypeArguments, capturedOwners, capturePlan, arguments)
+    starProjectionInvokeCapturedHelper(method, authoredTypeArguments, capturedOwners, capturePlan, arguments, operation)
 }
 
 // A boxed generic value receiver must be written back even when its method throws. Keep the invoke result separate
