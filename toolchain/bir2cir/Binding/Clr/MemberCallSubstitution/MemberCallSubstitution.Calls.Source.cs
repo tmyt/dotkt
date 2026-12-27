@@ -173,6 +173,8 @@ static partial class MemberCallSubstitution
                     throw new InvalidOperationException($"bir2cir: selected referenced declaration identity '{id}' lost its intrinsic binding");
                 if (intrinsic == "dotkt.boxPhysical")
                     return new BirCast { E = OptionalField<IBirExpression>.Of(args.Single()), Type = new TypeNode.Fqn("System.Object"), BoxPhysical = true };
+                if (intrinsic == "dotkt.newVectorLike")
+                    return NewVectorLike(node, args, refs);
                 if (CompilerMetadataIntrinsicValue(intrinsic, refs) is { } metadata) return (BirGraphValue)metadata;
                 var dot = intrinsic.LastIndexOf('.');
                 if (dot > 0) return ClrCallNode(node, new TypeNode.Fqn(intrinsic[..dot]), intrinsic[(dot + 1)..],
@@ -750,6 +752,8 @@ static partial class MemberCallSubstitution
         bool instance, ExactClrMemberBinding binding, ReferenceMetadataIndex refs,
         CollectionHelperBinding.CollectionSourceContext context, TypeNode.Fqn sourceOwner)
     {
+        if (binding.Intrinsic == "dotkt.delegateSingleTarget")
+            return DelegateSingleTarget(node, instance, arguments, refs);
         if (binding.CountStart < 0 && binding.CountEnd < 0)
             return Constrainify(ClrCallNode(node, owner, binding.Intrinsic, member, arguments, refs, instance,
                 binding.ByrefPositions), node, refs, context, sourceOwner);

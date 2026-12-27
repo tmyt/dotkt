@@ -683,13 +683,6 @@ public actual fun <T> Array<T>.copyOf(newSize: Int): Array<T?> {
     return this.copyOfNulls(newSize)
 }
 
-// Non-null generic copies retain the allocation's actual component, independently of T.
-@kotlin.clr.ClrIntrinsic("GetType")                                     // object.GetType() -> the receiver's runtime array Type (e.g. int[])
-private fun Any.nativeGetType(): Any = TODO("clr binding should be implemented")
-
-@kotlin.clr.ClrIntrinsic("System.Array.CreateInstanceFromArrayType")    // (Type arrayType, int length) -> Array; receiver(arrayType) -> arg0 (net10.0)
-private fun Any.nativeCreateArrayLike(length: Int): Any = TODO("clr binding should be implemented")
-
 @kotlin.clr.ClrIntrinsic("System.Array.Copy")                           // Copy(src, srcIndex, dst, dstIndex, length); receiver(src) -> arg0
 private fun <T> Array<out T>.nativeArrayCopy(sourceIndex: Int, dest: Array<T>, destIndex: Int, length: Int): Unit = TODO("clr binding should be implemented")
 
@@ -726,7 +719,7 @@ internal fun <T> Array<T>.copyOfUninitializedElements(fromIndex: Int, toIndex: I
     if (newSize < 0) {
         throw IllegalArgumentException("$fromIndex > $toIndex")
     }
-    val result = (this as Any).nativeGetType().nativeCreateArrayLike(newSize) as Array<T>
+    val result = (this as Any).dotktNewVectorLike(newSize) as Array<T>
     prepareKotlinArrayCopy(result, this)
     this.copyInto(result, 0, fromIndex, toIndex.coerceAtMost(size))
     return result

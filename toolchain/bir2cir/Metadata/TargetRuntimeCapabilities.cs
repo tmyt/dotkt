@@ -2,9 +2,12 @@ using System.Reflection;
 using DotKt.Bir;
 
 // Capability facts belong to one compilation, not to its process or a BIR artifact.
-sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTargetRuntime targetRuntime)
+sealed partial class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTargetRuntime targetRuntime)
 {
     const string RuntimeScope = "System.Runtime";
+    internal const string CollectionsScope = "System.Collections";
+    internal const string OrderedDictionaryName = "System.Collections.Generic.OrderedDictionary`2";
+    internal const string EqualityComparerName = "System.Collections.Generic.IEqualityComparer`1";
     internal const string AttributeName = "System.Runtime.CompilerServices.UnsafeAccessorAttribute";
     internal const string KindName = "System.Runtime.CompilerServices.UnsafeAccessorKind";
     internal const string NameProperty = "Name";
@@ -16,6 +19,29 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
 
     bool accessorsRead;
     AccessorSurface accessors;
+    bool? orderedDictionary;
+
+    internal bool SupportsOrderedDictionary() => orderedDictionary ??= BindOrderedDictionary();
+
+    bool BindOrderedDictionary()
+    {
+        var dictionary = references.ResolveRefTypeIn(OrderedDictionaryName, CollectionsScope);
+        var comparer = references.ResolveRefTypeIn(EqualityComparerName, RuntimeScope);
+        var integer = references.CoreType("System.Int32");
+        var empty = references.CoreType("System.Void");
+        if (dictionary is not { IsPublic: true, IsClass: true, IsAbstract: false, IsGenericTypeDefinition: true }
+            || comparer is not { IsPublic: true, IsInterface: true, IsGenericTypeDefinition: true }
+            || dictionary.GetGenericArguments() is not [var key, var value] || comparer.GetGenericArguments().Length != 1
+            || integer == null || empty == null)
+            return false;
+        var keyComparer = comparer.MakeGenericType(key);
+        return dictionary.GetConstructors(DeclaredInstance).Count(ctor =>
+                HasSignature(ctor, CallingConventions.Standard | CallingConventions.HasThis, [integer, keyComparer])
+                && SignatureValueTypes.IsVoid(references.LinkMethodSignature(ctor, required: true).Return)) == 1
+            && dictionary.GetMethods(DeclaredInstance).Count(method => method.Name == "Add"
+                && HasSignature(method, CallingConventions.Standard | CallingConventions.HasThis, [key, value])
+                && HasReturn(method, empty)) == 1;
+    }
 
     internal AccessorEncoding UnsafeAccessor(AccessorKind kind, bool named)
     {
@@ -76,7 +102,18 @@ sealed class TargetRuntimeCapabilities(ReferenceMetadataIndex references, BirTar
     }
 
     static bool HasInstanceSignature(MethodBase method, Type parameterType) =>
-        !method.IsGenericMethod && method.CallingConvention == (CallingConventions.Standard | CallingConventions.HasThis)
-        && method.GetParameters() is [var parameter] && parameter.ParameterType == parameterType
-        && parameter.GetRequiredCustomModifiers().Length == 0 && parameter.GetOptionalCustomModifiers().Length == 0;
+        HasSignature(method, CallingConventions.Standard | CallingConventions.HasThis, [parameterType]);
+
+    static bool HasSignature(MethodBase method, CallingConventions convention, IReadOnlyList<Type> types)
+    {
+        if (method.IsGenericMethod || method.CallingConvention != convention) return false;
+        var parameters = method.GetParameters();
+        return parameters.Length == types.Count && parameters.Select((parameter, index) =>
+            parameter.ParameterType == types[index] && parameter.GetRequiredCustomModifiers().Length == 0
+            && parameter.GetOptionalCustomModifiers().Length == 0).All(exact => exact);
+    }
+
+    static bool HasReturn(MethodInfo method, Type type) =>
+        method.ReturnType == type && method.ReturnParameter.GetRequiredCustomModifiers().Length == 0
+        && method.ReturnParameter.GetOptionalCustomModifiers().Length == 0;
 }

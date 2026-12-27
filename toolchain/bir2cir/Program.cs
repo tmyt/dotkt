@@ -125,6 +125,14 @@ public static class Bir2Cir
                 StdlibLinkMap.Generate(referenceImage, runtimeImage);
                 return 0;
             }
+            if (args is ["--stdlib-ordered-dictionary", "--compile-refs", var framework])
+            {
+                var paths = ManagedReferenceCatalog.Split(framework);
+                if (paths.Length == 0) throw new UsageException("bir2cir: expected framework compile references");
+                using var references = ReferenceMetadataIndex.Build(paths);
+                Console.WriteLine(references.RuntimeCapabilities.SupportsOrderedDictionary() ? "present" : "absent");
+                return 0;
+            }
             if (args is ["--selftest-target-runtime", _] or ["--selftest-target-runtime", _, _])
             {
                 TargetRuntimeCapabilitiesTests.Run(ManagedReferenceCatalog.Split(args[1]),
