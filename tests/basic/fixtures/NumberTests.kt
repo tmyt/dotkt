@@ -7,6 +7,13 @@ import kotlin.coroutines.EmptyCoroutineContext
 import kotlin.coroutines.startCoroutine
 import kotlin.coroutines.suspendCoroutine
 
+private inline fun inlinePrimitiveText(action: () -> Unit): (Int) -> String {
+    action()
+    return Int::toString
+}
+
+private fun defaultPrimitiveText(text: (Int) -> String = Int::toString): (Int) -> String = text
+
 abstract class NumericRoot : Number()
 open class AuthoredNumber(private val value: Int) : NumericRoot() {
     override fun toByte(): Byte = value.toByte()
@@ -85,6 +92,8 @@ class NumberTests {
         check(text(12) == "12" && anyText(12) == "12")
         check(text == sameText && text.hashCode() == sameText.hashCode() && text != anyText)
         check(anyText == sameAnyText && anyText.hashCode() == sameAnyText.hashCode())
+        var calls = 0
+        check(inlinePrimitiveText { calls++ } == text && calls == 1 && defaultPrimitiveText() == text)
         val longText: (Long) -> String = Long::toString
         val sameLongText: (Long) -> String = Long::toString
         check(longText(4_000_000_000L) == "4000000000" && longText == sameLongText)
@@ -96,6 +105,11 @@ class NumberTests {
         val anyDiscard: (Int) -> Unit = Any::toString
         check(discard == sameDiscard && discard != anyDiscard && (discard as Any) != text)
         discard(12)
+
+        val discardNumber: (Number) -> Unit = Number::toInt
+        val sameDiscardNumber: (Number) -> Unit = Number::toInt
+        check(discardNumber == sameDiscardNumber && discardNumber.hashCode() == sameDiscardNumber.hashCode())
+        discardNumber(12)
 
         val array: (Int) -> IntArray = ::IntArray
         val sameArray: (Int) -> IntArray = ::IntArray

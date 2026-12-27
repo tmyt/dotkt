@@ -12,7 +12,7 @@ static class CallableReferenceLowering
     static readonly TypeNode.Fqn Text = new("System.String");
     static readonly TypeNode.Fqn Integer = new("System.Int32");
     static readonly TypeNode.Fqn Boolean = new("System.Boolean");
-    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence, StdlibDeclaration }
+    enum ProtocolFamily { FunctionInvoke, Flags, Enum, Primitive, Iterator, Await, Comparison, ProjectedMethod, Adapted, CharacterSequence }
     enum AdaptationArgument { Omitted, Input, Vararg }
 
     internal static void MaterializeViews(BirFileDeclaration file, ReferenceMetadataIndex refs,
@@ -115,8 +115,10 @@ static class CallableReferenceLowering
     static BirNewArray ProtocolToken(ProtocolFamily family, IEnumerable<IBirExpression> identities) =>
         Vector(Object, identities.Prepend(Number((int)family)));
 
-    static BirNewArray StdlibDeclarationToken(string sourceId) =>
-        ProtocolToken(ProtocolFamily.StdlibDeclaration, [TextValue(sourceId)]);
+    // A source identity is a scalar string, disjoint from MethodBase and
+    // the compound protocol arrays. It also stays scalar when a pending
+    // method definition is bound inside an already built adaptation token.
+    static BirConstant StdlibDeclarationToken(string sourceId) => TextValue(sourceId);
 
     static BirNewArray AdaptedToken(IBirExpression token, BirCallableReferenceAdaptation adaptation)
     {
@@ -226,8 +228,9 @@ static class CallableReferenceLowering
     static IBirExpression ConstructorToken(BirCallableReferenceTarget target, ReferenceMetadataIndex refs)
     {
         if (target.Kind.Value == "kotlinConstructor" && target.Owner.Value is TypeNode.Fqn alias && HasErasedOwner(alias, refs))
-            return refs.IsPrivateStdlibCallable(refs.SelectedCallableReferenceConstructor(alias, target.DeclarationId.Value))
-                ? StdlibDeclarationToken(target.StdlibSourceId.Value) : Null();
+            // No executable constructor handle describes this selection. The
+            // source ID travels with an inline body even across stdlib families.
+            return StdlibDeclarationToken(target.StdlibSourceId.Value);
         return new BirConstructorDefinition {
             PendingCallableTarget = FreezeSelection(target),
             FromHandleRef = ClrMemberReferences.FromMethodHandle(refs),
