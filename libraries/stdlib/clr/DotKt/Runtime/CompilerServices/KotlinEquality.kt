@@ -29,6 +29,7 @@ private val mapEqualityStorage = mapEqualityStorageTypes()
 
 @kotlin.clr.ClrTypeAlias("System.Object")
 private interface NativeEqualityObject {
+    @kotlin.clr.ClrVirtualArrayPublication
     @kotlin.clr.ClrIntrinsic("Equals")
     fun nativeEquals(other: Any?): Boolean
 
@@ -84,6 +85,11 @@ private val objectEqualsSlot = (Any::class as System.Type).GetMethod("Equals", 0
 private val objectHashSlot = (Any::class as System.Type).GetMethod("GetHashCode", 0, System.Type.EmptyTypes)!!
 private val equalsDelegateType = (System.Func2<Any?, Boolean> { false } as System.Object).GetType()
 private val hashDelegateType = (System.Func1<Int> { 0 } as System.Object).GetType()
+
+// Object's own equality body compares reference identity without reading or
+// retaining its operand. Overrides do not inherit that implementation fact.
+internal fun isReferenceEqualityImplementation(method: StarProjectionMethod): Boolean =
+    (method as System.Reflection.MethodInfo).Equals(objectEqualsSlot)
 
 private fun System.Reflection.MethodInfo.isOverriddenOn(value: Any, delegateType: System.Type): Boolean {
     // Both Object MethodDefs are explicitly retained by the exact lookups.
@@ -182,11 +188,8 @@ private fun openEqualityEnumerator(value: Any, enumerate: StarProjectionMethod):
 
 private val equalityNoArguments = emptyArray<Any?>()
 
-private fun invokeEquality(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? = try {
-    method.invoke(receiver, arguments)
-} catch (failure: StarProjectionInvocationException) {
-    throw (failure.innerException ?: failure)
-}
+private fun invokeEquality(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? =
+    invokeObservedInterface(method, receiver, arguments)
 
 // The selected closed face supplies these methods. Retain only the declaring
 // interfaces' public methods, not every implementation's reflection metadata.

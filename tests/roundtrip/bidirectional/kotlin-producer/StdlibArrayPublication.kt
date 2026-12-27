@@ -1,0 +1,67 @@
+@file:Suppress("UNCHECKED_CAST")
+
+private class StdlibArrayBox<T>(val value: T)
+
+open class KotlinStdlibArrayEquality {
+    override fun equals(other: Any?): Boolean = (other as Array<StdlibArrayBox<Int>>)[0].value == 42
+    override fun hashCode(): Int = 0
+}
+
+fun runStdlibArrayBoundary(receiver: Any, route: Int, incompatible: Boolean): System.Array {
+    val original = StdlibArrayBox("original")
+    val array = arrayOf(original)
+    val view = array as Array<StdlibArrayBox<Int>>
+    if (incompatible) view[0] = StdlibArrayBox(42)
+    when (route) {
+        0 -> check(receiver == array)
+        1 -> {
+            val dictionary = receiver as MutableMap<String, Any>
+            dictionary["value"] = array
+            check(dictionary["value"] === array)
+        }
+        2 -> (receiver as Set<Any>).contains(array)
+        else -> (receiver as Set<*>).contains(array)
+    }
+    try {
+        view[0] = StdlibArrayBox(43)
+        error("Native observation did not seal the original array")
+    } catch (_: ClassCastException) {
+        check(array[0] === original)
+    }
+    return array as System.Array
+}
+
+fun keepStdlibKotlinOnlyArray(receiver: Any): Boolean {
+    val array = arrayOf(StdlibArrayBox("original"))
+    val view = array as Array<StdlibArrayBox<Int>>
+    view[0] = StdlibArrayBox(42)
+    val alias: Any = array
+    check(receiver == array)
+    check(alias == array && Any() != alias)
+    val map = mutableMapOf<Any, Any>(alias to alias)
+    val set = mutableSetOf(alias)
+    val local = arrayOf(alias)
+    check(map.containsKey(alias) && set.contains(alias) && local[0] === alias)
+    view[0] = StdlibArrayBox(43)
+    return view[0].value == 43
+}
+
+fun observeStdlibCyclicRows(receiver: Any, rows: Any): Boolean = receiver == rows
+
+fun failedStdlibMapBatchLeavesKeyWritable(receiver: Any): Boolean {
+    val key = arrayOf(StdlibArrayBox("key"))
+    val value = arrayOf(StdlibArrayBox("value"))
+    val keyView = key as Array<StdlibArrayBox<Int>>
+    val valueView = value as Array<StdlibArrayBox<Int>>
+    valueView[0] = StdlibArrayBox(42)
+    // The selected native setter receives both operands together. A Kotlin
+    // source map can retain them without publishing either first.
+    val source = mutableMapOf<Any, Any>(key to value)
+    try {
+        (receiver as MutableMap<Any, Any>).putAll(source)
+        return false
+    } catch (_: ClassCastException) {
+        keyView[0] = StdlibArrayBox(43)
+        return keyView[0].value == 43 && valueView[0].value == 42
+    }
+}

@@ -1273,11 +1273,15 @@ private fun projectedOperationFamily(receiver: Any, sourceWitness: Any?, family:
         else projectedViewSelection(receiver, sourceWitness as StarProjectionType?, family).view
 
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.IReadOnlySet")
-private interface ExactSet<P> { fun Contains(value: P): Boolean }
+private interface ExactSet<P> {
+    @kotlin.clr.ClrVirtualArrayPublication
+    fun Contains(value: P): Boolean
+}
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ISet")
 private interface ExactMutableSet<P>
 @kotlin.clr.ClrTypeAlias("System.Collections.Generic.ICollection")
 internal interface MembershipParent<P> {
+    @kotlin.clr.ClrVirtualArrayPublication
     fun Contains(value: P): Boolean
     fun Remove(value: P): Boolean
     fun Add(value: P)
@@ -1333,11 +1337,7 @@ internal fun projectedMembershipContainsErased(receiver: Any, sourceWitness: Any
     val selected = contains ?: return null
     val physical = kotlinGenericSlot(element, parameter)
     if (!nativeSlotAccepts(parameter, physical)) return false
-    return try {
-        selected.invoke(receiver, arrayOf(physical)) as Boolean
-    } catch (failure: StarProjectionInvocationException) {
-        throw (failure.innerException ?: failure)
-    }
+    return invokeObservedInterface(selected, receiver, arrayOf(physical)) as Boolean
 }
 
 @DynamicDependencyAttribute(DynamicallyAccessedMemberTypes.PublicMethods, "System.Collections.Generic.IEnumerable`1", "System.Runtime")

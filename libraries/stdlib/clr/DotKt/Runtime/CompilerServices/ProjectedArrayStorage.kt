@@ -334,6 +334,13 @@ internal fun exposeProjectedArray(array: ProjectedArrayVector?): ProjectedArrayV
 
 private val projectedArrayBatchGate = Any()
 
+// The traversal's collection receives only these identity keys. The array
+// never crosses a storage/comparer boundary, even when a row appears twice.
+private class ArrayPublicationIdentity(private val array: ProjectedArrayVector) {
+    override fun equals(other: Any?): Boolean = other is ArrayPublicationIdentity && array === other.array
+    override fun hashCode(): Int = equalityIdentityHash(array)
+}
+
 private fun StarProjectionType.isRowComponent(): Boolean =
     isArray || this == (ProjectedArrayVector::class as StarProjectionType)
 
@@ -360,7 +367,7 @@ internal fun virtualTargetPublishesArrays(target: Any): Boolean {
     val method = try { (target as FunctionDelegate).dispatchMethod() }
         catch (_: UnsupportedOperationException) { return true }
     val owner = method.declaringType ?: return true
-    return !isCompilerType(owner)
+    return !isCompilerType(owner) && !isReferenceEqualityImplementation(method)
 }
 
 // The reflective caller already selected the interface MethodDef. Classify its
@@ -384,6 +391,16 @@ internal fun interfaceTargetPublishesArrays(receiver: Any, method: StarProjectio
     return true
 }
 
+// The caller has already selected this CLR interface operation and evaluated
+// and converted its operands. Publish operands as one batch, not the
+// reflection transport vector; Invoke can still write its out/ref entries.
+internal fun invokeObservedInterface(method: StarProjectionMethod, receiver: Any, arguments: Array<Any?>): Any? {
+    if (arguments.any { mayNeedArrayPublication(it) } && interfaceTargetPublishesArrays(receiver, method))
+        exposeProjectedArrays(arguments)
+    return try { method.invoke(receiver, arguments) }
+    catch (failure: StarProjectionInvocationException) { throw (failure.innerException ?: failure) }
+}
+
 // Multiple operands are published by one call. Keep all participating states
 // locked from validation through commit. Only a batch acquires more than one
 // state; serializing that acquisition also handles reversed and aliased inputs.
@@ -400,7 +417,7 @@ internal fun exposeProjectedArguments(arrays: Array<Any?>, indexedArrays: Array<
 private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any?>?, indices: IntArray?) {
     val states = mutableListOf<ProjectedArrayState>()
     val pending = mutableListOf<ProjectedArrayVector>()
-    val seen = mutableSetOf<ProjectedArrayVector>()
+    val seen = mutableSetOf<ArrayPublicationIdentity>()
     val whole = mutableListOf<ProjectedArrayState>()
     for (operand in arrays) if (operand is ProjectedArrayVector) pending.add(operand)
     var acquired = 0
@@ -424,7 +441,7 @@ private fun publishProjectedArrays(arrays: Array<Any?>, indexedArrays: Array<Any
         var next = 0
         while (next < pending.size) {
             val array = pending[next++]
-            if (!seen.add(array)) continue
+            if (!seen.add(ArrayPublicationIdentity(array))) continue
             val state = stateOf(array)
             if (state != null) {
                 states.add(state)
