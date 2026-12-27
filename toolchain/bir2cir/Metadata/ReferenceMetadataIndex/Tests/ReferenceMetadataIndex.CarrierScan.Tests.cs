@@ -1263,12 +1263,13 @@ sealed partial class ReferenceMetadataIndex
             Statements = Array.Empty<IBirStatement>(), Arguments = new IBirExpression[] { Call(before) },
             TerminalSignature = new TypeNode[] { type },
         });
+        var definitions = new Dictionary<string, string> { ["local-definition"] = "local-row" };
         ExecutableBirCodec.LinkBodies(new BirFileDeclaration {
             Methods = new[] { new BirFunctionDeclaration { Attrs = new[] { inlineCarrier } } },
             Types = new IBirTypeDeclaration[] { new BirClassDefinition {
                 Ctors = new[] { new BirConstructor { Attrs = new[] { adapterCarrier } } },
             } },
-        }, new Dictionary<string, string> { ["local-definition"] = "local-row" }, producer.StdlibDefinitions);
+        }, definitions, producer.StdlibDefinitions);
         var carrier = (BirOpaqueBytes)inlineCarrier.Args.Value[2];
         var content = carrier.Bytes.Value;
         var module = Guid.NewGuid();
@@ -1284,6 +1285,21 @@ sealed partial class ReferenceMetadataIndex
             !decoded.Body.Value.Take(3).Cast<BirReturn>().Select(node => ((BirCallStatic)node.Value.Value).DeclarationId.Value)
                 .SequenceEqual(new[] { after, $"{module:N}:06000042", foreign }))
             throw new InvalidOperationException("Executable import rebased a literal/foreign/local operand or missed a portable definition");
+
+        foreach (var role in new[] { MethodRole.Inherited, MethodRole.InheritedProjection })
+        {
+            var operands = StdlibDefinitionScope.PublicationOperands(definitions, producer.StdlibDefinitions);
+            var payload = MemberMetadataCodec.Encode(new(Link: new(role, [],
+                new[] { new DefinitionOperand(before), new DefinitionOperand("local-definition"), new DefinitionOperand(foreign) })),
+                MemberMetadataTarget.Method, operands: operands);
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(payload.AsSpan(operands.Fixups.Single().Offset), 0x06000042);
+            var link = MemberMetadataCodec.Decode(BirCarrier.DotKtAbiV1, payload, MemberMetadataTarget.Method, module: module).Link!;
+            if (link.Role != role || link.Sources![0].StdlibKey != key ||
+                !link.Sources.Select(value => StdlibDefinitionScope.Resolve(value, consumer.StdlibDefinitions))
+                    .SequenceEqual(new[] { after, $"{module:N}:06000042", foreign }) ||
+                StdlibDefinitionScope.Resolve(link.Sources[0], producer.StdlibDefinitions) != before)
+                throw new InvalidOperationException("Inherited lineage did not preserve independently resolvable definition operands");
+        }
     }
 
     static void SelectedGeneratedStaticParameterIdentity()

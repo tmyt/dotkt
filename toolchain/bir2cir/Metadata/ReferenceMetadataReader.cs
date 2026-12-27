@@ -233,6 +233,10 @@ static class ReferenceMetadataReader
         bool bindSourceRows)
     {
         TypeNode Declare(Type type) => ScanTypeNode(type, scan);
+        // Module facts retain the producer's operands. Each scan indexes lineage
+        // against its own selected private stdlib without changing the cache.
+        IEnumerable<string> ReadLineage(MethodLink link) =>
+            link.Sources.Select(source => StdlibDefinitionScope.Resolve(source, scan.StdlibDefinitions));
         var metadata = new ReferenceDotKtMetadata();
         var trusted = false;
         try
@@ -586,11 +590,11 @@ static class ReferenceMetadataReader
                             // A published view belongs to this exact TypeDef, regardless of
                             // Kotlin nesting, CLR relocation or a separate classifier carrier.
                             PublishedPhysicalId = member?.Link is { Role: MethodRole.Inherited } inherited
-                                ? DeclarationIdentityBinding.InheritedProjectionId(exactPhysicalOwner, inherited.Sources)
+                                ? DeclarationIdentityBinding.InheritedProjectionId(exactPhysicalOwner, ReadLineage(inherited))
                                 : dotKtAuthored && declarationIdentity == null ? ReadMethodDefinitionId(method) : null,
                             SourceMethodDeclaration = member?.Link is { Role: MethodRole.InheritedProjection } view
                                 ? DeclarationIdentityBinding.InheritedProjectionId(
-                                    StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), view.Sources)
+                                    StripGenericArity(DottedFqn(((TypeNode.Fqn)TypeFacts(type).Representation).Name)), ReadLineage(view))
                                 : sourceMethod?.SourceDeclaration,
                             DeclaringReference = DeclaringReference.Of(method.DeclaringType),
                             SemanticOwnerTypeDef = semanticTypeDefByStaticCarrier.GetValueOrDefault(type) ?? exactPhysicalOwner,

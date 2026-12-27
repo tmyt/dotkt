@@ -12,7 +12,7 @@ namespace DotKt.Bir;
 internal enum MemberMetadataTarget { Method, Constructor, Field }
 
 internal enum MethodRole { Inherited = 13, Projection = 14, Continuation = 15, ConstructorFactory = 16, ConstraintEntry = 17, ConstraintDispatch = 18, ConstructedDispatch = 19, InheritedProjection = 21, ProjectedBase = 22 }
-internal sealed record MethodLink(MethodRole Role, byte[] Rows, string[]? Sources = null)
+internal sealed record MethodLink(MethodRole Role, byte[] Rows, DefinitionOperand[]? Sources = null)
 {
     internal int Row(int index = 0) =>
         System.Buffers.Binary.BinaryPrimitives.ReadInt32LittleEndian(Rows.AsSpan(index * sizeof(int)));
@@ -182,9 +182,9 @@ internal static class MemberMetadataCodec
                         break;
                     case (int)MethodRole.Inherited:
                     case (int)MethodRole.InheritedProjection:
-                        var sources = new string[reader.ReadArrayHeader()];
+                        var sources = new DefinitionOperand[reader.ReadArrayHeader()];
                         for (var index = 0; index < sources.Length; ++index)
-                            sources[index] = DefinitionOperands.Read(ref reader, module);
+                            sources[index] = DefinitionOperands.ReadSelected(ref reader, module);
                         link = new((MethodRole)key, [], sources);
                         break;
                     case > FieldSlot: link = new((MethodRole)key, reader.ReadBytes()!.Value.ToArray()); break;
@@ -337,7 +337,7 @@ internal static class MemberMetadataCodec
             if (link.Sources is { } sources)
             {
                 writer.WriteArrayHeader(sources.Length);
-                foreach (var source in sources) DefinitionOperands.Write(ref writer, source, operands);
+                foreach (var source in sources) DefinitionOperands.WriteSelected(ref writer, source, operands);
             }
             else writer.Write(link.Rows);
         }

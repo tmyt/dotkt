@@ -1734,7 +1734,7 @@ sealed class Pipeline
                 ownsBuiltinVocabulary: _options.StdlibMode != BuildStdlibMode.App);
             RoundtripMetadata.FinalizeDeclarationRecords(root, _options.SubstituteStdlibBuild, shortenedAccessors, typeVariance,
                 publishPhysicalFieldIdentities: true, reportDefinitionRows: true, definitions: definitions,
-                firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild);
+                firLinks: linked, nativeNames: nativeNames, stdlibReference: _options.RefBuild, stdlibDefinitions: refs.StdlibDefinitions);
         }
         var moduleResource = RoundtripMetadata.PublishSourceDeclarations(publication, _options.Release);
         if (!_options.SubstituteStdlibBuild)
