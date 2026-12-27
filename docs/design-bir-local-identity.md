@@ -127,7 +127,7 @@ they are not display data. Audit all creators of local reads/writes, direct
 byref operands, implicit capture initializers and binders, not only visitors
 of `BirLocal`. No legacy decoding branch or tests for manually broken input.
 
-## Migration controls and 0.9.43 triage
+## Migration controls
 
 Use [#2635](https://github.com/tmyt/dotkt/issues/2635) as a positive control,
 not as evidence that every lowering still has that bug. #2751 already scopes
@@ -142,18 +142,3 @@ Keep the existing `SourceGraphRewrite.LocalWritesSelfTest` and
 `CollectionHelperBinding.SourceContextSelfTest` behavioral cases when
 switching their construction syntax. Test real imports with separate source
 roots so the consuming project cannot compile the library sources itself.
-
-| Reports | First distinction to check before grouping fixes |
-|---|---|
-| #2747 | Duplicate **local function** declaration in loop alternatives. Inspect emission and hoisting, not just variable references. |
-| #2737, #2738 | An outer parameter in an adapted reference versus a handler variable used by a suspend lambda. Trace each capture edge up to its first missing input. These are different frame transitions. |
-| #2726 | Follow the shared mutable cell, reads and writes. A bad cast may be a storage representation error even if every use selects the correct local. |
-| #2668, #2734, #2735, #2736, #2742 | Keep type-parameter owners and actual call operands separate from local keys. Check class versus method frames and captured expressions across splicing and DLL boundaries. |
-| #2740, #2741, #2743, #2744 | Check suspension in an initializer, lifted object ownership, loop control targets, and compound-access selection respectively. A temporary in a failing example is not evidence of a binding collision. |
-
-For each fix inspect the declaration/use pair in the producer and the first
-rewrite that changes it. Check an adjacent non-failing case and actual output
-(or selected target and side-effect counts). A successful build alone cannot
-detect a lost write or a call through the wrong view. Migrate only the
-boundary implicated by evidence; do not make all of these reports depend on
-a pipeline-wide schema switch.

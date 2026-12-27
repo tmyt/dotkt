@@ -31,7 +31,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
 | [2](#2-generics-are-reified--nullable-sensitive-uses-carry-a-separate-witness) | Reified generics — CLR storage plus structurally demanded Kotlin type witness |
 | [3](#3-inline-happens-at-emit-time-and-is-decoration-unless-a-lambda-literal-is-passed) | `inline` is emit-time, decoration unless a lambda is passed |
 | [4](#4-suspend-fun--an-async-taskt-function-hot-not-cold) | `suspend fun` = an async `Task<T>` function; **hot, not cold** |
-| [5](#5-primitive-stringification-is-clr-native-not-kotlinjvm-cosmetics) | CLR-native stringification; `String.format` = .NET composite format |
+| [5](#5-kotlin-value-descriptions-and-clr-native-primitive-spelling) | CLR-native stringification; `String.format` = .NET composite format |
 | [5-number](#5-number-number-values-keep-native-clr-boxing-authored-subclasses-use-nominal-slots) | Number values use native CLR boxes and source-aware dispatch |
 | [5b](#5b-charsequence-preserves-the-original-object) | `CharSequence` preserves the original object |
 | [5c](#5c-map-values-preserve-kotlin-covariance-across-invariant-clr-dictionaries) | Covariant `Map` values and exact CLR dictionary declarations |

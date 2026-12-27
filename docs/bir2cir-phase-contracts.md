@@ -4,12 +4,31 @@ bir2cir may receive executable BIR from the source file, deserialize it from a m
 after the main per-file lowering has started. A graph is normalized at the boundary that admits it; a later phase
 must not repair the containing file by repeating an idempotent whole-tree pass.
 
+## State ownership
+
+Keep declaration changes separate from borrowed facts. A producer that
+introduces or replaces a declaration publishes the change to the physical
+view before subsequent phases consume it.
+
+- `ReferenceMetadataUniverse` owns the metadata context for a fixed set of
+  compile references. Borrowed types, assemblies and cached lookups must not
+  escape that context. `ReferenceExecutablePayloads` supplies independent
+  copies of imported bodies by declaration identity, not mutable templates.
+- `ReferencedCallSignatures` owns pre-erasure call snapshots for one
+  compilation. Cold lowering projects an extended signature for its new
+  call; releasing markers from one root must not invalidate a sibling copy.
+  A snapshot is not authority to select a different overload.
+- `SuspendModuleContext` owns coroutine lowering state through the cold
+  and lambda phases. The restricted-suspension decision belongs to the
+  suspend literal's receiver declaration and its supertypes, not to a
+  captured receiver or a helper generated for an inline argument.
+
 ## Capability entries
 
 | Producer / transition | Newly invalid capability | Admission path before publication |
 |---|---|---|
 | Source BIR | Kotlin `Any` slot names are not CLR slot names | `ObjectSlotRename` at module entry, before source helper recognition |
-| `InlineSplice`, `DefaultArgSplice` / `KotlinInline`, `KotlinDefault` | The deserialized raw payload has not entered representation lowering | `MaterializedBirPayload.Normalize` before inspection, substitution, or re-hoisting |
+| `InlineSplice`, `DefaultArgSplice` / `KotlinBody` | The deserialized raw payload has not entered representation lowering | `MaterializedBirPayload.Normalize` before inspection, substitution, or re-hoisting |
 | `ClrEventSubscriptionBinding` | New fixed receiver/handler slots and a new closure ingredient graph | exact non-overlapping typed roots through `FunctionValueRepresentation`, `NullableTvErasureCallRealign.ApplyMaterialized`, `ClosureSynthesis.ApplyMaterialized`, then target-slot alignment; explicitly admit appended physical types into the continuing declaration vector |
 | `LogicalText` | Original values in ordinary object slots, nominal contracts for dispatch | Consumes the selected operation, evaluates operands once and branches to nominal or native implementation |
 | interface/collection/comparable and suspend synthesizers | New receiver-relative call result and possible `Nothing` value position | `MaterializedExecutable.Normalize` before appending the executable graph |

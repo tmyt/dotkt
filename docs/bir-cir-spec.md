@@ -506,8 +506,10 @@ Notes:
   live local definition, or an exact external instance method reference.
   Embedded bodies may carry the source selection or the reference but not a
   live definition or allocated local slot. CIR retains the physical link
-  and exposes its applied owner. This does not introduce a kotc operation;
-  see the [constrained dispatch design](design-constrained-call-selection.md).
+  and exposes its applied owner. Converting between instance and constrained
+  dispatch preserves that selection. For `T : I<X>` calling `I<X>.pick<Y>`,
+  the receiver address is for `T`; `X` applies to the interface and `Y` to
+  the method. Neither application changes the selected open definition.
   The BIR expression `functionInvoke` selects the Kotlin built-in function
   operator. Its `invokedType` is the applied Kotlin `fn` (including its suspend
   kind), `recv` is the function value, and `args` supplies one argument per
