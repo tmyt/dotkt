@@ -352,6 +352,11 @@ CLR API expecting `System.Array`. The base view does not copy the array or chang
 Inherited CLR members such as `Length`, `Rank` and `Clone()` are available alongside Kotlin
 array operations; a native member takes precedence over a same-named extension.
 
+For an unsigned array such as `UIntArray`, the CLR API gets the backing array.
+Kotlin still sees an unsigned collection when the value passes through `Any`
+or a generic parameter. The two views share storage: a change to an element
+through the CLR array is visible through the Kotlin view.
+
 ```kotlin
 val numbers = intArrayOf(7, 8)
 val native: System.Array = numbers
