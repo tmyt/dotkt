@@ -4,6 +4,8 @@ import kotc.bir.BirInlineLambda
 import kotc.bir.BirConstant
 import kotc.bir.BirValue
 import kotc.bir.TypeNodeJson
+import org.jetbrains.kotlin.KtFakeSourceElementKind
+import org.jetbrains.kotlin.KtPsiSourceElement
 import org.jetbrains.kotlin.KtPsiSourceFile
 import org.jetbrains.kotlin.KtRealPsiSourceElement
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
@@ -13,6 +15,7 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.fir.declarations.FirConstructor
 import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -29,6 +32,7 @@ import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.descriptors.ClassKind
 import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrConstructor
 import org.jetbrains.kotlin.ir.declarations.IrField
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrLocalDelegatedProperty
@@ -102,6 +106,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
+	private val originalConstructors = IdentityHashMap<IrConstructor, EditSourceOccurrence>()
 	private val inputFunctions = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val inputClasses = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val generatedStorage = IdentityHashMap<IrField, EditSourceOccurrence>()
@@ -197,6 +202,19 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private fun IrSimpleFunction.fir() = (metadata as? FirMetadataSource.Function)?.fir
 
+	private fun constructorOccurrence(ctor: IrConstructor): EditSourceOccurrence? {
+		val fir = (ctor.metadata as? FirMetadataSource.Function)?.fir as? FirConstructor ?: return null
+		val source = fir.source as? KtPsiSourceElement ?: return null
+		val occurrence = callableOccurrences[source.psi] ?: return null
+		return when {
+			source is KtRealPsiSourceElement && occurrence.role == "constructor" -> occurrence
+			// FIR anchors the implicit primary constructor to its source class.
+			source.kind == KtFakeSourceElementKind.ImplicitConstructor && fir.isPrimary &&
+				ctor.isPrimary && occurrence.role == "classifier" -> occurrence.copy(role = "constructor")
+			else -> null
+		}
+	}
+
 	private fun IrModuleFragment.visitFunctions(action: (IrSimpleFunction) -> Unit) {
 		acceptChildrenVoid(object : IrVisitorVoid() {
 			override fun visitElement(element: IrElement) {
@@ -236,6 +254,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				override fun visitElement(element: IrElement) {
 					when (element) {
 						is IrClass -> inputClasses.add(element.attributeOwnerId)
+						is IrConstructor -> constructorOccurrence(element)?.let { originalConstructors[element] = it }
 						is IrVariable -> if (element.origin == IrDeclarationOrigin.DEFINED)
 							at(element, "local")?.let { valueOrigins.bind(element, it) }
 						is IrLocalDelegatedProperty -> {
@@ -312,6 +331,11 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		callableOccurrences[psi]?.takeIf { it.role == "classifier" }?.let {
 			edges += Edge(it, "declaration", birId = id)
 		}
+	}
+
+	// This declaration can be a retained operand; it does not acquire an editable body.
+	internal fun recordConstructor(ctor: IrConstructor, id: String?) {
+		if (id != null) originalConstructors[ctor]?.let { edges += Edge(it, "declaration", birId = id) }
 	}
 
 	internal fun recordCell(variable: IrValueDeclaration, id: String) {

@@ -9,6 +9,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtConstructor
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtExpression
@@ -107,6 +108,8 @@ internal fun editOriginSyntax(
 			if (psi is KtFunctionLiteral) functionPaths[psi] = occurrencePath
 			if (psi is KtClassOrObject)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "classifier"))
+			if (psi is KtConstructor<*>)
+				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "constructor"))
 			if (psi is KtProperty && psi.isLocal)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "local"))
 			if (reference != null)

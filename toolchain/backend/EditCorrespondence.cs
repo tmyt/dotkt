@@ -83,7 +83,7 @@ public sealed partial record EditImage
             foreach (var (origin, token) in image.Definitions)
             {
                 if (!edit.Contains(origin.Document, origin.Path)) continue;
-                if (origin.Role == "classifier") return null;
+                if (origin.Role is "classifier" or "constructor") return null;
                 if (origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
                     BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
                     BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration)) return null;

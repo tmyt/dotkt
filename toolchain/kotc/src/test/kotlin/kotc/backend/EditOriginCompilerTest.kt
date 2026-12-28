@@ -179,6 +179,51 @@ class EditOriginCompilerTest {
 		}
 	}
 
+	@Test
+	fun recordsSelectedSourceConstructorsAsDeclarationsOnly() {
+		val root = Files.createTempDirectory("kotc-edit-ctor-origins-").toFile()
+		try {
+			val file = File(root, "Fixture.kt")
+			val source = """
+				class Implicit
+				class Authored constructor(val value: Int) {
+				    constructor(text: String?) : this(0) { val local = "not editable" }
+				}
+				fun implicit(): Implicit? = Implicit()
+				fun primary(): Authored? = Authored(1)
+				fun secondary(): Authored? = Authored(null)
+			""".trimIndent()
+			fun run(tag: String, text: String): JsonObject {
+				file.writeText(text)
+				val output = File(root, tag)
+				val sidecar = File(root, "$tag.json")
+				compile(listOf(file), output, sidecar)
+				val batch = parseJson(sidecar.readText()) as JsonObject
+				val nodes = objects(parseJson(output.listFiles()!!.single().readText())).toList()
+				val expected = listOf("implicit", "primary", "secondary").map { caller ->
+					val function = nodes.single { it.maybeString("name") == caller && "body" in it.properties }
+					objects(function).mapNotNull { it.maybeString("constructorDeclarationId") }.single()
+				}.toSet()
+				assertEquals(3, expected.size)
+				val constructors = batch.array("origins").filter { it.string("role") == "constructor" }
+				assertEquals(expected, constructors.map { it.string("birId") }.toSet())
+				assertEquals(3, constructors.map { it.string("path") }.distinct().size)
+				for (edge in constructors) {
+					assertEquals("declaration", edge.string("birKind"))
+					assertTrue(nodes.any { "body" in it.properties && it.maybeString("declarationId") == edge.string("birId") })
+				}
+				val document = batch.array("documents").single()
+				assertTrue(constructors.none { ctor -> document.array("bodies").any { it.string("ownerPath") == ctor.string("path") } })
+				return document
+			}
+			val before = run("before", source)
+			val after = run("after", source.replace("not editable", "still not editable"))
+			assertNotEquals(before.string("surfaceSha256"), after.string("surfaceSha256"))
+		} finally {
+			root.deleteRecursively()
+		}
+	}
+
 	private fun compile(sources: List<File>, target: File, origins: File?) {
 		val args = K2MetadataCompilerArguments().apply {
 			destination = target.path
