@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -11,7 +10,6 @@ using DotKt.Cir;
 // Calls through the existential slot then use ordinary typed forwarding, without reflective generic binding.
 static partial class OwnerConstrainedMethodLowering
 {
-    internal const string OverrideBoundsKey = "_ownerConstraintOverrideBounds";
     static readonly List<MethodRegistration> Methods = new();
     static ReferenceMetadataIndex References;
     internal static void Reset(ReferenceMetadataIndex references)
@@ -21,14 +19,6 @@ static partial class OwnerConstrainedMethodLowering
         PreparedMethods = false;
         References = references;
     }
-
-    internal static NullableRepresentationFrame ReadMethodFrame(JsonObject method) =>
-        method[NullableRepresentationTypes.MethodFrameKey] is JsonValue encoded
-            ? NullableRepresentationFrame.Read(JsonNode.Parse(encoded.GetValue<string>())) : null;
-
-    internal static bool ProjectsBound(JsonObject method, int index, TypeNode bound,
-        Func<TypeNode, bool> dependsOnOwner = null) =>
-        ProjectsBound(index, bound, ReadMethodFrame(method), ReadOverrideBounds(method), References, dependsOnOwner);
 
     internal static bool ProjectsBound(int index, TypeNode bound, NullableRepresentationFrame frame,
         OwnerConstraintOverrideBounds overrides, ReferenceMetadataIndex references,
@@ -133,9 +123,6 @@ static partial class OwnerConstrainedMethodLowering
     static TypeNode ProjectMethodVariables(TypeNode bound, int self, NullableRepresentationFrame frame) =>
         MapVariables(bound, tv => tv.Scope == "method" && !SameSourceParameter(tv.I, self, frame)
             ? new TypeNode.Star() : tv);
-
-    static OwnerConstraintOverrideBounds ReadOverrideBounds(JsonObject method) => method[OverrideBoundsKey] is JsonValue encoded
-        ? OwnerConstraintOverrideBounds.ReadFrozenText(encoded.GetValue<string>()) : null;
 
     internal static void PreserveDispatchBounds(BirFunctionDeclaration declaration, BirTypeParameter[] parameters)
         => declaration._ownerConstraintDispatchBounds = DispatchBoundsFromParameters(parameters);

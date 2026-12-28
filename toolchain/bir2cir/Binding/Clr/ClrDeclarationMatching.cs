@@ -109,10 +109,9 @@ static class ClrDeclarationMatching
         return exact.Count == 1 ? exact[0] : null;
     }
 
-    // `PickUnique`'s first two tiers without its diagnostics: the exact structural match, then the single applicable
-    // one. Null where the set is empty or leaves more than one standing — the caller has another set to ask before it
-    // may call that a hard error. The third tier (fewest `object` parameters) is deliberately absent: a DECLARED
-    // parameter vector either is the member's or is not, and there is nothing to be more-specific about.
+    // Prefer an exact structural match, then a single applicable candidate.
+    // Return null for an empty or ambiguous set; the caller may have another
+    // set to check. Do not rank declarations by the number of object parameters.
     internal static MethodInfo TryPickUnique(ReferenceMetadataIndex references, List<MethodInfo> cands, List<TypeNode> sig, TypeNode[] ownerArgs)
     {
         var scored = cands.Select(c => (c, m: Match(references, c.GetParameters(), sig, ownerArgs)))

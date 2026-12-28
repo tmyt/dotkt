@@ -282,6 +282,9 @@ static partial class DeclarationIdentityBinding
                 ?? throw new InvalidOperationException(
                     "bir2cir: final PropertyDef has an untyped physical index parameter"), refs)));
 
+    // Compare CLR signatures after BirTypeLowering: suspend-function values
+    // use `object`, which must collide with `System.Object` from Any. Keep the
+    // physical equivalences aligned with ilemit's MapType rules.
     internal static string PhysicalTypeSignature(TypeNode type, ReferenceMetadataIndex refs) => type switch
     {
         TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + PhysicalTypeSignature(m.M, refs) + ":" + PhysicalTypeSignature(m.Of, refs),

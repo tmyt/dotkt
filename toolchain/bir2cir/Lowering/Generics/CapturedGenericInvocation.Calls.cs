@@ -6,7 +6,6 @@ static partial class CapturedGenericInvocation
 {
     static readonly TypeNode Object = new TypeNode.Fqn("object");
     static readonly TypeNode Int = new TypeNode.Fqn("int");
-    static readonly TypeNode String = new TypeNode.Fqn("string");
     static TypeNode[] RuntimeSignature(ReferenceMetadataIndex refs, TypeNode methodType)
     {
         var tokens = new TypeNode.Array(refs.PlatformTypeNode("System.Type"));

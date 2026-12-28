@@ -2582,7 +2582,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The struct-ness ORACLE (#37/#48 nullability fold). True iff a CONCRETE Kotlin/CLR type FQN is a VALUE type
     // (a foundational primitive, or a ref.dll struct/enum). A value `T?` is `System.Nullable<T>` (keeps its wrapper);
     // a reference `T?` is a bare type + an NRT byte. Consulted by BirTypeLowering (the Nullable strip) and the decl
-    // NRT-byte walk. Not for type VARIABLES — use TvConstraint for those. Foundational value primitives resolve from
+    // NRT-byte walk. Not for type variables. Foundational value primitives resolve from
     // the hardcoded seed even with no ref.dll; a ref.dll struct/enum resolves from its TypeDef's catalog kind.
     public bool IsValueType(TypeNode.Fqn type)
     {

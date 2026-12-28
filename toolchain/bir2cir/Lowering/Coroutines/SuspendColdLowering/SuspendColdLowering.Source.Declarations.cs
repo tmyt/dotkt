@@ -216,6 +216,8 @@ static partial class SuspendColdLowering
             method.PhysicalSlotBridge = true;
             method.OverrideAdapterGroup = _m.OverrideAdapterGroup;
             if (_clrInterfaceSlotBridge) method.ClrInterfaceSlotBridge = true;
+            // A hot-only adapter fills the Task slot; binding its cold entry
+            // to the same override would redispatch the adapter to itself.
             if (coldEntry && _taskOnlySlotBridge) return;
             if (_taskOnlySlotBridge) method.SuspendTaskOnlyBridge = true;
             if (Project(_clrInterfaceImpls) is { } interfaces) method.ClrInterfaceImpls = interfaces;
