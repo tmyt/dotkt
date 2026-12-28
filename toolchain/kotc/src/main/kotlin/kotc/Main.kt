@@ -1,73 +1,29 @@
 package kotc
 
-import kotc.pipeline.ClrCliPipeline
-import kotc.pipeline.ClrCompilerArguments
-import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
-import org.jetbrains.kotlin.cli.common.arguments.ArgumentParseErrors
-import org.jetbrains.kotlin.cli.common.arguments.parseCommandLineArguments
-import org.jetbrains.kotlin.cli.common.arguments.preprocessCommandLineArguments
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
 import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
-import org.jetbrains.kotlin.config.Services
-import org.jetbrains.kotlin.platform.CommonPlatforms
-import org.jetbrains.kotlin.util.PerformanceManagerImpl
 
 /**
  * CLI entry. We accept the subset of kotlinc-style arguments used by the scripts (-classpath, -d,
  * source roots, ...) and run the common metadata frontend against KLIB dependencies.
  */
 fun main(args: Array<String>) {
-	val sdkPluginArgs = "-Xdotkt-plugin-arguments="
-	val sdkFriendPaths = "-Xdotkt-friend-paths="
-	val (pluginFiles, remainingArgs) = args.partition { it.startsWith(sdkPluginArgs) }
-	val (friendFiles, cliArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
-	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" }
-	val arguments = parseCommandLineArguments<K2MetadataCompilerArguments>(normalizedArgs)
-	for (file in pluginFiles) {
-		val tokens = readSdkArgumentFile(file.removePrefix(sdkPluginArgs)).iterator()
-		val jars = mutableListOf<String>()
-		val options = mutableListOf<String>()
-		while (tokens.hasNext()) {
-			val token = tokens.next()
-			when {
-				token.startsWith("-Xplugin=") -> jars += token.removePrefix("-Xplugin=")
-				token == "-P" -> options += tokens.next()
-				else -> error("Unexpected SDK plugin argument: $token")
-			}
-		}
-		arguments.pluginClasspaths += jars
-		arguments.pluginOptions += options
+	if (args.singleOrNull() == "--worker") {
+		runCompilerWorker()
+		return
 	}
-	for (file in friendFiles) {
-		arguments.friendPaths += readSdkArgumentFile(file.removePrefix(sdkFriendPaths))
-	}
-	// CLR reference KLIBs represent CLR statics with Kotlin metadata's standard static-member flags. Ignore either
-	// user spelling after parsing (including spellings expanded from @argfiles): ClrMetadataConfigurationUpdater
-	// installs this as a CLR platform capability, not as a manually selected preview language feature.
-	arguments.internalArguments = arguments.internalArguments.filterNot {
-		it.languageFeature == org.jetbrains.kotlin.config.LanguageFeature.CompanionBlocks ||
-			it.languageFeature == org.jetbrains.kotlin.config.LanguageFeature.CompanionExtensions
-	}
-	arguments.multiPlatform = true
-	val collector = MsBuildMessageCollector(arguments.verbose)
-	val perfManager = PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "Kotlin/CLR compiler")
-	val compilation = ClrCompilerArguments(arguments, metadataCompilation = System.getenv("DOTKT_BUILD_KLIB") != null)
-	val exitCode = ClrCliPipeline(perfManager).execute(compilation, Services.EMPTY, collector)
+	val compilation = parseCompilationArguments(args.asList(),
+		metadataCompilation = System.getenv("DOTKT_BUILD_KLIB") != null,
+		declarationModule = System.getenv("DOTKT_DECLARATION_MODULE"),
+		stdlibRowsPath = System.getenv("DOTKT_STDLIB_ROWS"),
+	)
+	val exitCode = executeCompilation(compilation, MsBuildMessageCollector(compilation.metadata.verbose))
 	System.err.println("kotc finished: $exitCode")
 	// Propagate the compiler's exit code to the process, so a COMPILATION_ERROR (e.g. an unsupported construct
 	// reported with source location) stops the MSBuild/CLI pipeline before ilemit runs on partial output.
 	if (exitCode.code != 0) kotlin.system.exitProcess(exitCode.code)
-}
-
-// The SDK supplies individual items. Tokenize its Kotlin-quoted files without
-// applying the CLI's comma-list grammar to those items.
-private fun readSdkArgumentFile(path: String): List<String> {
-	val errors = lazy { ArgumentParseErrors() }
-	val tokens = preprocessCommandLineArguments(listOf("@$path"), errors)
-	require(!errors.isInitialized() || errors.value.argfileErrors.isEmpty()) { errors.value.argfileErrors.joinToString() }
-	return tokens
 }
 
 private class MsBuildMessageCollector(private val verbose: Boolean) : MessageCollectorWithDiagnosticId {

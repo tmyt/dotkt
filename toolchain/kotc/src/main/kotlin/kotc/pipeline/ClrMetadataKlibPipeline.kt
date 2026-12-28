@@ -40,6 +40,7 @@ import kotc.backend.TypeAliasDeclarations
 import kotc.backend.declarationModuleKey
 
 internal val compilerStdlibKlibKey = CompilerConfigurationKey.create<Boolean>("Compiler stdlib KLIB")
+internal val stdlibRowsPathKey = CompilerConfigurationKey.create<String>("Compiler stdlib declaration rows path")
 
 /**
  * The klib-build-only tail of the pipeline: run Fir2Ir on the fragment-actualized FIR (SAME
@@ -104,7 +105,7 @@ object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtif
 		val destDir = configuration.metadataDestinationDirectory!!
 		val metadataVersion = configuration.metadataVersion()
 		if (configuration.get(compilerStdlibKlibKey) == true)
-			kotc.backend.bindStdlibRows(frontend, input.fir2IrResult, java.io.File(checkNotNull(System.getenv("DOTKT_STDLIB_ROWS"))))
+			kotc.backend.bindStdlibRows(frontend, input.fir2IrResult, java.io.File(configuration.getNotNull(stdlibRowsPathKey)))
 
 		// Upstream's actualization-aware serializer core: serializes each FirFile against the Fir2Ir-
 		// actualized session (input.fir2IrResult) and drops actualized `expect` declarations, so the klib

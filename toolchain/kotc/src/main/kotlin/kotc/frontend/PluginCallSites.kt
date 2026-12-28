@@ -15,8 +15,9 @@ internal object PluginCallSites {
     private class Occurrence(val original: IrElement, val symbol: IrSymbol)
     private var targets: Map<Pair<String, Int>, List<Occurrence>> = emptyMap()
 
+    fun reset() { targets = emptyMap() }
+
     fun guard(extensions: List<IrGenerationExtension>): List<IrGenerationExtension> {
-        targets = emptyMap()
         if (extensions.isEmpty()) return extensions
         val sites = (ClrStaticOwners.sites() + SelectedCallDeclarations.sites()).associateWith { mutableListOf<Occurrence>() }
         if (sites.isEmpty()) return extensions

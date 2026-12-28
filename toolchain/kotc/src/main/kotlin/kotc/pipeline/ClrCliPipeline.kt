@@ -87,10 +87,11 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 		}
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
 		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
+		configuration.putIfNotNull(stdlibRowsPathKey, input.arguments.stdlibRowsPath)
 		if (!arguments.stdlibCompilation) {
 			// Build-owned scalar, independent of the caller's Kotlin module
 			// name and lossless for names with plugin-option separators.
-			val declarationModule = System.getenv("DOTKT_DECLARATION_MODULE")
+			val declarationModule = input.arguments.declarationModule
 			if (declarationModule != null && declarationModule.isBlank())
 				configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(
 					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,

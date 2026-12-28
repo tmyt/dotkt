@@ -111,9 +111,8 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		// Per-FILE resilience: an unexpected exception while emitting ONE file must NOT abort the whole loop. The loop
 		// walks `moduleFragment.files` in order, so a raw throw (e.g. a mis-shaped-call NPE) silently dropped EVERY file
 		// after the offender — the stdlib build lost ~120 type-defs (Sequence/PrimitiveIterators/Continuation/… all live
-		// after Maps.kt) yet still reported "success" because the earlier files had already written BIR. Catch, report the
-		// crash as a compile ERROR (so the build fails loudly + names the file), and continue so the remaining files still
-		// emit and the failure is a single clear diagnostic instead of a catastrophic cascade.
+		// after Maps.kt) yet still reported "success" because the earlier files had already written BIR. Report the crash
+		// as an exception diagnostic so the build fails with the file name and a hosted worker can retire the JVM.
 		var crashed = false
 		for (irFile in moduleFragment.files) {
 			try {
@@ -127,7 +126,7 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 			} catch (e: Throwable) {
 				crashed = true
 				messageCollector?.report(
-					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,
+					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.EXCEPTION,
 					"BIR emit crashed for ${irFile.fileEntry.name}: ${e.javaClass.simpleName}: ${e.message}")
 			}
 		}
