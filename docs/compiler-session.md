@@ -106,7 +106,9 @@ dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/
 
 `DotKtWatchPrepare` runs the same SDK preparation as `DotKtWriteCompilationPlan`
 and stages the runtime configuration, dependencies and copy-to-output files in
-`run/` next to the plan. It does not compile or overwrite the normal application.
+`run/` next to the plan. Preparation may build project references and refresh
+the normal generated sources and reference caches under `obj`. It does not
+compile or overwrite the normal application DLL, PDB or launch files.
 Invoke the target on the application project, not a solution, and omit global
 output-path overrides. The watch host builds the initial implementation from
 that plan and starts one child with `run/` as its working directory. Additional

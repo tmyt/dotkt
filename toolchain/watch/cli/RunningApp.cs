@@ -25,6 +25,8 @@ internal sealed class RunningApp : IDisposable
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = directory };
         start.ArgumentList.Add(image);
         foreach (var arg in args) start.ArgumentList.Add(arg);
+        start.Environment[Protocol.PriorModifiable] = Environment.GetEnvironmentVariable("DOTNET_MODIFIABLE_ASSEMBLIES");
+        start.Environment[Protocol.PriorHooks] = Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS");
         start.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
         start.Environment["DOTNET_STARTUP_HOOKS"] = start.Environment.TryGetValue("DOTNET_STARTUP_HOOKS", out var hooks) && !string.IsNullOrEmpty(hooks)
             ? hooks + Path.PathSeparator + hook : hook;
@@ -43,21 +45,10 @@ internal sealed class RunningApp : IDisposable
     internal async Task Connect(CancellationToken stop)
     {
         var generation = new Generation(session, edits.ModuleId, 0, Guid.Empty);
-        var reply = await Exchange(new(Command.Query, generation), stop);
+        var reply = await channel.Exchange(new(Command.Query, generation), stop);
         if (reply.Status != Status.Ready || reply.Current != generation)
             throw new InvalidOperationException(reply.Diagnostic ?? "Unexpected running generation.");
         Console.Error.WriteLine($"watch: ready pid={process.Id}");
-    }
-
-    async Task<Receipt> Exchange(Request request, CancellationToken stop)
-    {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        timeout.CancelAfter(TimeSpan.FromSeconds(30));
-        try { return await channel.Exchange(request, timeout.Token); }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
-        {
-            throw new IOException("Runtime did not acknowledge the request.");
-        }
     }
 
     internal async Task Update(CompilationArtifacts candidate, SourceRevision revision,
@@ -83,13 +74,13 @@ internal sealed class RunningApp : IDisposable
             edits.Complete(change, false);
             return;
         }
-        var receipt = await Exchange(request, stop);
+        var receipt = await channel.Exchange(request, stop);
         if (receipt.Status != Status.Applied || receipt.Current != next)
             throw new InvalidOperationException(receipt.Diagnostic ?? "No positive acknowledgement.");
 
         edits.Complete(change, true);
         Console.Error.WriteLine($"watch: applied generation={change.Generation}");
-        var notification = await Exchange(new(Command.Notify, next), stop);
+        var notification = await channel.Exchange(new(Command.Notify, next), stop);
         if (notification.Current != next || notification.Status != Status.Applied ||
             notification.Notification == Notification.None)
             throw new InvalidOperationException("Code was applied, but notification status is unknown.");

@@ -79,6 +79,7 @@
            preparation hooks, but do not copy the SDK's ordinary apphost. -->
       <_SourceItemsToCopyToOutputDirectory Remove="$(AppHostIntermediatePath)" Condition="'$(AppHostIntermediatePath)' != ''" />
       <_DotKtWatchCopy Include="@(ReferenceCopyLocalPaths->'$(_DotKtWatchDirectory)%(DestinationSubDirectory)%(Filename)%(Extension)');
+                               @(AppConfigWithTargetPath->'$(_DotKtWatchDirectory)%(TargetPath)');
                                @(_SourceItemsToCopyToOutputDirectory->'$(_DotKtWatchDirectory)%(TargetPath)');
                                @(_SourceItemsToCopyToOutputDirectoryAlways->'$(_DotKtWatchDirectory)%(TargetPath)');
                                @(_SourceItemsToCopyToOutputDirectoryIfDifferent->'$(_DotKtWatchDirectory)%(TargetPath)')" />
@@ -94,5 +95,5 @@
   </Target>
 
   <Target Name="DotKtWatchPrepare"
-          DependsOnTargets="_DotKtWatchOutput;GenerateBuildDependencyFile;GenerateBuildRuntimeConfigurationFiles;_DotKtWatchValidateCopies;_CopyFilesMarkedCopyLocal;_CopySourceItemsToOutputDirectory" />
+          DependsOnTargets="_DotKtWatchOutput;GenerateBuildDependencyFile;GenerateBuildRuntimeConfigurationFiles;_DotKtWatchValidateCopies;_CopyFilesMarkedCopyLocal;_CopySourceItemsToOutputDirectory;_CopyAppConfigFile" />
 </Project>
