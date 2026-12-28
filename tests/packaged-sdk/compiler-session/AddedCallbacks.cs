@@ -38,12 +38,12 @@ public static class AddedCallbacks
             }
         }
 
-        fun installHotReloadButtons(state: IntArray, board: HotReloadButtons) {
-            val auto = 1
-            board.layout(intArrayOf({{(increment == null ? "auto" : "auto, auto")}})) {
+        private fun rowValue(value: Int): Int = value
+
+        fun installHotReloadButtons(state: IntArray, board: HotReloadButtons) =
+            board.layout(intArrayOf({{(increment == null ? "1" : "1, 1")}})) {
                 board.add({ state[0]++; state[0] }, { "first" })
         {{(increment is int step ? "        var clicks = 0\n        board.add({ clicks++; state[0] += " + step + "; state[0] + clicks }, { \"next\" })\n" : "")}}    }
-        }
 
         fun buildHotReloadButtons(state: IntArray): Array<HotReloadButton> {
             val board = HotReloadButtons()
@@ -129,6 +129,9 @@ public static class AddedCallbacks
             using (var ambiguous = await Compile(initial.Replace(statement, statement + "\n    state[0]++; " + statement)))
                 Require(edits.Prepare(ambiguous.AssemblyPath, ambiguous.Image) is RestartRequired && edits.Generation == 0,
                     "An ambiguous callback edit was accepted.");
+            using (var hidden = await Compile(Source(original, 2).Replace("intArrayOf(1, 1)", "intArrayOf(rowValue(1), 1)")))
+                Require(edits.Prepare(hidden.AssemblyPath, hidden.Image) is RestartRequired && edits.Generation == 0,
+                    "The row change masked a new invocation before the retained content.");
             var plainReference = Entry("retainedHotReloadReference").Invoke(null, null);
             var boundReference = Entry("retainedHotReloadBoundReference").Invoke(null, [Build(new[] { 60 }).Single()]);
             var invokeReference = Entry("invokeHotReloadReference");

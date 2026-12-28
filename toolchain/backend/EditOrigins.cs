@@ -9,7 +9,8 @@ namespace DotKt.Build;
 public sealed record EditDocument(string Path, string Sha256, string SyntaxSha256, ImmutableArray<EditLiteral> Literals,
     string SurfaceSha256, ImmutableArray<EditBody> Bodies,
     ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements);
-public sealed record EditChunk(string Exact, string? ArgumentShape);
+public sealed record EditChunk(string Exact, EditCallHeader? Header);
+public sealed record EditCallHeader(string Shape, string OwnerPath, string ContentPath);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End);
 public sealed record EditBody(string OwnerPath, string Sha256);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);

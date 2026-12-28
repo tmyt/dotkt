@@ -15,6 +15,11 @@ import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
+import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
+import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
@@ -58,7 +63,9 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
 		val environment: List<String>? = null, val creatorPath: String? = null)
-	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>)
+	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>,
+		val parameterCount: Int)
+	private val transformed = mutableMapOf<String, MutableSet<String>>()
 
 	private class OriginalOccurrences {
 		private val byIr = IdentityHashMap<IrElement, EditSourceOccurrence?>()
@@ -122,11 +129,26 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	private val edges = mutableListOf<Edge>()
 	private val documents: List<EditSourceDocument>
 
+	@OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+	private fun directRead(element: FirElement): Boolean = when (element) {
+		is FirResolvedQualifier -> (element.qualifierSymbol as? org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol)
+			?.fir?.classKind == ClassKind.OBJECT
+		is FirPropertyAccessExpression -> when (val symbol =
+			(element.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol) {
+			is FirValueParameterSymbol -> true
+			is FirPropertySymbol -> symbol.isLocal && symbol.fir.delegate == null
+			else -> false
+		}
+		else -> false
+	}
+
 	init {
 		val files = frontend.frontendOutput.outputs.flatMap { it.fir }
+		val reads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
 		val numericKinds = IdentityHashMap<KtConstantExpression, MutableSet<String>>()
 		val visitor = object : FirVisitorVoid() {
 			override fun visitElement(element: FirElement) {
+				if (directRead(element)) (element.source as? KtRealPsiSourceElement)?.psi?.let { reads.add(it) }
 				if (element is FirLiteralExpression) {
 					val source = (element.source as? KtRealPsiSourceElement)?.psi as? KtConstantExpression
 					val type = (element.resolvedType as? ConeClassLikeType)?.lookupTag?.classId?.asString()
@@ -139,7 +161,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		documents = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
-				{ token, literal -> literalAt(path, token, literal) }) { element, occurrence ->
+				{ token, literal -> literalAt(path, token, literal) }, reads::contains) { element, occurrence ->
 				when (occurrence.role) {
 					"local", "callable-reference" -> {
 						if (occurrence.role == "local") localOccurrences[element] = occurrence
@@ -176,7 +198,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val psi = (fir.source as? KtRealPsiSourceElement)?.psi ?: return@visitFunctions
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
 			val constants = fn.ownConstants()
-			original[fn] = Original(occurrence, fir, constants)
+			original[fn] = Original(occurrence, fir, constants, fn.parameters.size)
 			// Parameters are explicit slots of this original source function.
 			fn.parameters.forEachIndexed { index, p ->
 				valueOrigins.bind(p, occurrence.copy(path = "${occurrence.path}/parameter/$index", role = "parameter"))
@@ -238,6 +260,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				inherited.isNotEmpty() -> inherited.singleOrNull()
 				else -> metadata[source.fir]?.singleOrNull()
 			} ?: continue
+			if (surviving.parameters.size != source.parameterCount)
+				transformed.getOrPut(source.occurrence.document) { mutableSetOf() }.add(source.occurrence.path)
 			if (source.constants.any { implementations[it]?.singleOrNull() !== surviving }) continue
 			claims.getOrPut(surviving) { mutableListOf() }.add(source.occurrence)
 		}
@@ -377,11 +401,16 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 					append('{'); key("path", it.path); append(','); key("kind", it.kind); append(','); key("value", it.value)
 					append(','); key("ownerPath", it.ownerPath); append('}')
 				}
-				append(','); key("surfaceSha256", doc.surfaceSha256); append(",\"bodies\":")
+				append(','); key("surfaceSha256", doc.surfaceWithTransformedBodies(transformed[doc.path].orEmpty()))
+				append(",\"bodies\":")
 				array(doc.bodies) { append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256); append('}') }
 				append(",\"chunks\":"); array(doc.chunks) {
 					append('{'); key("exact", it.exact)
-					it.argumentShape?.let { shape -> append(','); key("argumentShape", shape) }
+					it.header?.let { header ->
+						append(",\"header\":{"); key("shape", header.shape)
+						append(','); key("ownerPath", header.ownerPath)
+						append(','); key("contentPath", header.contentPath); append('}')
+					}
 					append('}')
 				}
 				append(",\"statements\":")

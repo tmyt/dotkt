@@ -5,6 +5,7 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
 import org.jetbrains.kotlin.psi.KtBlockExpression
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
@@ -21,9 +22,11 @@ import java.security.MessageDigest
 
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
-internal data class EditSourceBody(val ownerPath: String, val sha256: String)
+internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String)
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int)
-internal data class EditChunk(val exact: String, val argumentShape: String?)
+internal data class EditCallHeader(val shape: String, val ownerPath: String, val contentPath: String)
+internal data class EditChunk(val exact: String, val header: EditCallHeader?)
+private data class ArgumentList(val range: IntRange, val owner: String, val content: KtFunctionLiteral)
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
 	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>,
 	val chunks: List<EditChunk>, val statements: List<EditStatement>)
@@ -37,19 +40,35 @@ private class EditBodyRange(val owner: String, val start: Int) {
 private val numberTypes = setOf("Byte", "Short", "Int", "Long", "Float", "Double", "UByte", "UShort", "UInt", "ULong")
 	.mapTo(mutableSetOf()) { "kotlin/$it" }
 
+private fun sha256(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
+
+// A plugin introducing hidden parameters can attach state to otherwise
+// ordinary invocations. Require statement correspondence for structural
+// edits to those bodies, not just when a new lambda is visible in source.
+internal fun EditSourceDocument.surfaceWithTransformedBodies(owners: Set<String>): String {
+	if (owners.isEmpty()) return surfaceSha256
+	return sha256(buildString {
+		append(surfaceSha256)
+		for (body in bodies) if (body.ownerPath in owners)
+			append(':').append(body.ownerPath).append(':').append(body.structure)
+	})
+}
+
 /** A same-shape position is a correspondence only within documents that pass the whole shape check. */
 internal fun editOriginSyntax(
 	file: KtFile,
 	path: String,
 	numericType: (KtConstantExpression) -> String?,
 	literalAt: (PsiElement, EditSourceLiteral) -> Unit = { _, _ -> },
+	directRead: (KtExpression) -> Boolean = { false },
 	occurrenceAt: (PsiElement, EditSourceOccurrence) -> Unit,
 ): EditSourceDocument {
 	val literals = mutableListOf<EditSourceLiteral>()
-	fun sha256(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
 	val bodyRanges = mutableListOf<EditBodyRange>()
 	val editableRanges = mutableListOf<IntRange>()
-	val arguments = mutableListOf<IntRange>()
+	val arguments = mutableListOf<ArgumentList>()
+	val functionPaths = mutableMapOf<KtFunctionLiteral, String>()
+	val values = mutableMapOf<Int, String>()
 	var boundaries = 0
 	var nestedDeclarations = 0
 	val statements = mutableListOf<EditStatement>()
@@ -75,6 +94,7 @@ internal fun editOriginSyntax(
 			if (psi is KtDeclaration || reference != null) boundaries++
 			if (callable != null || reference != null || psi is KtClassOrObject) nestedDeclarations++
 			if (callable != null) occurrenceAt(psi, callable)
+			if (psi is KtFunctionLiteral) functionPaths[psi] = occurrencePath
 			if (psi is KtClassOrObject)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "classifier"))
 			if (psi is KtProperty && psi.isLocal)
@@ -92,6 +112,7 @@ internal fun editOriginSyntax(
 				}
 				if (kind == null) { append('T'); part(node.text) }
 				else {
+					values[length] = node.text
 					append('L'); part(kind)
 					val literal = EditSourceLiteral(occurrencePath, kind, node.text, checkNotNull(owner).path)
 					literals += literal
@@ -142,8 +163,18 @@ internal fun editOriginSyntax(
 					if (childEditable && child.psi is KtExpression && (leafBody || prior == boundaries) &&
 						(reference == null || child.psi === reference.callableReference)) {
 						editableRanges += start until length
-						if (psi is KtValueArgument && prior == boundaries && child.psi === psi.getArgumentExpression())
-							arguments += start until length
+					}
+					if (childEditable && owner != null && psi is KtCallExpression && child.psi === psi.valueArgumentList) {
+						// Only shrink/extend the operands of a direct argument call.
+						// A nested invocation (including through an alias) can acquire
+						// state even when it declares no lambda at this call site.
+						val argument = psi.parent as? KtValueArgument
+						val outer = argument?.parent?.parent as? KtCallExpression
+						val content = outer?.lambdaArguments?.singleOrNull()?.getLambdaExpression()?.functionLiteral
+						if (content != null && psi.valueArguments.isNotEmpty() && psi.valueArguments.all { item ->
+								!item.isNamed() && item.getSpreadElement() == null &&
+									item.getArgumentExpression()?.let { it is KtConstantExpression || directRead(it) } == true
+							}) arguments += ArgumentList(start until length, owner.path, content)
 					}
 					if (nestedBody != null) {
 						nestedBody.end = length
@@ -178,20 +209,36 @@ internal fun editOriginSyntax(
 		}
 		append(shape, previous, end)
 	}
-	val bodies = bodyRanges.map { EditSourceBody(it.owner, sha256(mask(it.start, it.end, it.nestedBodies))) }
+	val byOwner = arguments.groupBy { it.owner }
+	val bodies = bodyRanges.map { body ->
+		val exact = sha256(mask(body.start, body.end, body.nestedBodies))
+		val lists = byOwner[body.owner]
+		val structure = if (lists == null) exact else
+			sha256(mask(body.start, body.end, body.nestedBodies + lists.map { it.range }))
+		EditSourceBody(body.owner, exact, structure)
+	}
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
 	// Partition the syntax once at block-interior and statement boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
 	val cuts = java.util.TreeSet(listOf(0, shape.length)).apply { addAll(blockInteriors) }
 	statements.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	val ordinals = cuts.withIndex().associate { it.value to it.index }
-	// Preserve the exact statement proof. The second digest allows a call's
-	// arguments to change alongside its nested block, not a new declaration
-	// or a change in the surrounding callable structure.
-	val byChunk = arguments.groupBy { cuts.floor(it.first) }
+	// Unlike the surface digest, the statement proof includes literal values.
+	// A second digest binds only arguments of this call to its own trailing lambda.
+	val byChunk = arguments.groupBy { cuts.floor(it.range.first) }
+	val chunkValues = values.entries.groupBy { cuts.floor(it.key) }
 	val chunks = cuts.zipWithNext { a, b ->
-		val ranges = byChunk[a].orEmpty().filter { it.last < b }
-		EditChunk(sha256(shape.substring(a, b)), if (ranges.isEmpty()) null else sha256(mask(a, b, ranges)))
+		fun digest(ranges: List<IntRange>) = sha256(buildString {
+			val syntax = mask(a, b, ranges)
+			append(syntax.length).append(':').append(syntax)
+			for ((offset, value) in chunkValues[a].orEmpty())
+				if (ranges.none { offset in it }) append(value.length).append(':').append(value)
+		})
+		val lists = byChunk[a].orEmpty().filter { it.range.last < b }
+		val header = lists.map { it.content }.distinct().singleOrNull()?.let { content ->
+			functionPaths[content]?.let { EditCallHeader(digest(lists.map { it.range }), lists.first().owner, it) }
+		}
+		EditChunk(digest(emptyList()), header)
 	}
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
 		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, statements.map {
