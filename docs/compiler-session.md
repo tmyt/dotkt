@@ -95,6 +95,16 @@ Initializers are not replayed. Removing code does not reclaim metadata:
 re-adding it allocates new runtime rows. This requires an editable runtime
 with support for adding the relevant definitions.
 
+The enclosing call can change a declaration-free argument in the same save,
+for example extending a row list while appending a button in its content
+block. Both bodies must have explicit origins. The retained statements,
+their literals and their nested declarations must still correspond; identical
+siblings that admit more than one insertion point require a restart.
+The compiler does not transfer UI state. The host recomposes the retained
+content, creates the appended subtree normally and disposes it on removal.
+Adding it back creates fresh state. Inserting an unkeyed remembered value
+before an existing slot is not supported, even if both have the same type.
+
 The writer relocates references and signatures into the live module, including
 new reference rows and catch types. It can update the payload of an unambiguous
 existing method or type attribute on a matched declaration. It does not infer a definition from a generated

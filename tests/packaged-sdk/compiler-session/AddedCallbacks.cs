@@ -26,6 +26,11 @@ public static class AddedCallbacks
                 }
             }
 
+            fun layout(rows: IntArray, content: () -> Unit) {
+                content()
+                check(snapshot().size == rows.size)
+            }
+
             fun snapshot(): Array<HotReloadButton> {
                 val head = checkNotNull(first)
                 val tail = second
@@ -34,8 +39,11 @@ public static class AddedCallbacks
         }
 
         fun installHotReloadButtons(state: IntArray, board: HotReloadButtons) {
-            board.add({ state[0]++; state[0] }, { "first" })
-        {{(increment is int step ? "    var clicks = 0\n    board.add({ clicks++; state[0] += " + step + "; state[0] + clicks }, { \"next\" })\n" : "")}}}
+            val auto = 1
+            board.layout(intArrayOf({{(increment == null ? "auto" : "auto, auto")}})) {
+                board.add({ state[0]++; state[0] }, { "first" })
+        {{(increment is int step ? "        var clicks = 0\n        board.add({ clicks++; state[0] += " + step + "; state[0] + clicks }, { \"next\" })\n" : "")}}    }
+        }
 
         fun buildHotReloadButtons(state: IntArray): Array<HotReloadButton> {
             val board = HotReloadButtons()

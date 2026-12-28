@@ -127,7 +127,7 @@ class EditOriginSyntaxTest {
 		}
 	}
 
-	private fun List<String>.removing(begin: Int, end: Int) = take(begin) + drop(end)
+	private fun List<EditChunk>.removing(begin: Int, end: Int) = take(begin) + drop(end)
 
 	private data class Snapshot(val document: EditSourceDocument, val occurrences: List<EditSourceOccurrence>)
 
