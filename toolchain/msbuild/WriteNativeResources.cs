@@ -14,6 +14,7 @@ public sealed class WriteNativeResources : Microsoft.Build.Utilities.Task
     [Required] public string InputFile { get; set; } = "";
     [Required] public string OutputFile { get; set; } = "";
     [Required] public string ResourceFile { get; set; } = "";
+    [Output] public string[] ResourceInputs { get; private set; } = [];
 
     public override bool Execute()
     {
@@ -57,6 +58,7 @@ public sealed class WriteNativeResources : Microsoft.Build.Utilities.Task
                 options.NativeResource = Path.GetFullPath(ResourceFile);
             }
             File.WriteAllText(OutputFile, JsonSerializer.Serialize(options, SdkAssemblyOptionsJsonContext.Default.SdkAssemblyOptions), new UTF8Encoding(false));
+            ResourceInputs = [options.NativeResource, options.NativeResourceSdkAssembly, typeof(CSharpCompilation).Assembly.Location];
             return true;
         }
         catch (Exception ex)

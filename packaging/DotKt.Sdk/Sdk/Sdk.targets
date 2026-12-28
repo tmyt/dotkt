@@ -18,7 +18,7 @@
   <!-- NuGet emits a Pkg property named after the selected package ID. MSBuild expands
        item metadata before properties in a target, so the RID selects the current host's
        property even if a different host restored the project last. -->
-  <Target Name="DotKtResolveBundledJre" BeforeTargets="KotlinCompile"
+  <Target Name="DotKtResolveBundledJre" BeforeTargets="KotlinCompile;DotKtWriteCompilationPlan"
           Condition="'$(DotKtUseBundledJre)' == 'true' and '$(DotKtJavaHome)' == '' and '@(KotlinCompile)' != ''">
     <ItemGroup>
       <_DotKtJreHost Include="$(NETCoreSdkPortableRuntimeIdentifier)" />

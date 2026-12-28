@@ -1,0 +1,65 @@
+# SDK compilation sessions
+
+This is an internal build-host API. The normal SDK build does not start a worker.
+The reusable session compiles the entire Kotlin module on each request. There is
+no incremental FIR cache or machine-wide daemon. See [the worker protocol](kotc-worker.md).
+
+## Preparing a session
+
+Restore the project, select one SDK or MPP inner build, then run
+`dotnet msbuild App.ktproj -t:DotKtWriteCompilationPlan -p:TargetFramework=net10.0 -p:DotKtCompilationPlanPath=/absolute/private/directory/app.json`.
+Use a fresh, host-owned private directory per plan. Keep the JSON and its
+companions together until disposal. They contain local paths, compiler arguments
+and JVM environment settings and must not be logged or distributed.
+
+The target can build project dependencies. It runs the SDK's own reference
+projection, generator, friend, plugin and resource preparation, including producers
+hooked before `KotlinCompile` and `CoreCompile`. It rechecks the resolved PE inputs
+with the projector even if their timestamps are unchanged. It does not compile
+the app or write a completion stamp. Projects that require
+`TargetsTriggeredByCompilation` must use an ordinary build; a plan cannot
+represent a post-compilation step on the emitted assembly.
+
+Portable `DotKtKotcOptions` are supported, such as `-module-name MyModule` or
+`-Xallow-kotlin-package`. Use ordinary literal words or simple double quotes for
+spaces. A plan cannot export shell expansions, external argument files, or options
+that override SDK-owned sources, references, plugins, or output paths. Use the
+corresponding SDK items and properties when available. The ordinary build still
+supports the legacy shell command-line extension point.
+
+Build `toolchain/service` against the same tools as the SDK. By default the
+project uses the repository's built tools. For an installed package, pass
+`-p:DotKtToolchainTools=...` with the evaluated `DotKtToolchainDir`.
+The service reads the plan without loading MSBuild task instances. It uses
+the SDK-selected JVM to run Kotlin and the SDK-selected references to build
+for the target framework. These runtimes need not be the same as the host.
+
+## Ownership and invalidation
+
+- Open a `DotKt.Build.CompilerSession` for a stable plan. It owns private
+  snapshots of CLR references, so building another copy of a referenced
+  project does not overwrite or lock the active compiler's inputs. Dispose
+  the session asynchronously to release these snapshots and the JVM.
+- Each save gets a host-supplied revision number. Call `Capture(number)`
+  on the saved source set, then `CompileAsync(revision, cancellation)`.
+  The session serializes requests. Only `Success` has artifacts. Dispose these
+  independently after consuming the DLL, PDB, reference assembly, optional
+  CIR and edit origins. Their output paths never belong to the ordinary build.
+- The host owns save ordering, source-set discovery and project evaluation.
+  Discard superseded results, including any result overtaken after return.
+  A source error is recoverable. Cancellation throws and can retire the JVM;
+  the next request starts a fresh worker. A compiler failure is not retried
+  transparently. With plugins, each request starts its own JVM unless the host
+  has established plugin isolation and explicitly opts into reuse.
+- Re-evaluate on project/configuration, glob membership, added or deleted
+  source files, generator inputs, references, plugin, environment or tool
+  changes. Add inputs known only to a custom target via
+  `DotKtCompilationPlanInput`. One-shot builds remain the option for extensions
+  whose dependencies cannot be enumerated. The host must coordinate graph
+  changes with evaluation: a list of existing files cannot predict future
+  imports or new glob matches.
+- In addition, the SDK fingerprints resolved dependencies by content. An
+  obsolete plan cannot be reopened. A `PlanChanged` result invalidates the
+  entire session, including its reference index. Re-run the SDK target and
+  open a new session; replace the host process if the loaded toolchain changes.
+  A plan does not authorize reusing a previous output on a compilation failure.

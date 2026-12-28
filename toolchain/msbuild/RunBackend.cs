@@ -4,7 +4,7 @@ using Microsoft.Build.Utilities;
 
 namespace DotKt.Build;
 
-public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
+public abstract class BackendInvocationTask : Microsoft.Build.Utilities.Task
 {
     [Required] public string BackendPath { get; set; } = "";
     [Required] public string Bir2CirPath { get; set; } = "";
@@ -13,7 +13,6 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
     [Required] public string AssemblyName { get; set; } = "";
     [Required] public ITaskItem[] CompileReferences { get; set; } = [];
     public ITaskItem[] RuntimeReferences { get; set; } = [];
-    public ITaskItem[] BirInputs { get; set; } = [];
     public bool Release { get; set; }
     public bool ReflectionRestricted { get; set; }
     public string? TargetFrameworkMoniker { get; set; }
@@ -29,6 +28,23 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
     public string? CirFormat { get; set; }
     public string? CirOutputsManifest { get; set; }
 
+    protected BackendPlan MakePlan() => new(Paths(CompileReferences), Paths(RuntimeReferences), AssemblyName, Release,
+        ReflectionRestricted, Optional(TargetFrameworkMoniker), Optional(TargetPlatform),
+        Optional(SupportedOsPlatform), Optional(TargetRid), Optional(RidGraphPath),
+        Optional(AssemblyOptionsPath), Optional(JitDebugging) is { } jit ? bool.Parse(jit) : null);
+
+    protected BackendModuleRequest MakeModule(ITaskItem[] birInputs) => new(Paths(birInputs), OutputDirectory,
+        Optional(ReferenceAssemblyPath), Optional(PortablePdbPath), Optional(CirExportDirectory),
+        Optional(CirFormat), Optional(CirOutputsManifest));
+
+    protected static string? Optional(string? value) => string.IsNullOrEmpty(value) ? null : value;
+    protected static string[] Paths(ITaskItem[] items) => items.Select(item => item.GetMetadata("FullPath")).ToArray();
+}
+
+public sealed class RunBackend : BackendInvocationTask, ICancelableTask
+{
+    public ITaskItem[] BirInputs { get; set; } = [];
+
     readonly CancellationTokenSource cancellation = new();
     public void Cancel() => cancellation.Cancel();
 
@@ -38,13 +54,7 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
         {
             var token = cancellation.Token;
             token.ThrowIfCancellationRequested();
-            var plan = new BackendPlan(Paths(CompileReferences), Paths(RuntimeReferences), AssemblyName, Release,
-                ReflectionRestricted, Optional(TargetFrameworkMoniker), Optional(TargetPlatform),
-                Optional(SupportedOsPlatform), Optional(TargetRid), Optional(RidGraphPath),
-                Optional(AssemblyOptionsPath), Optional(JitDebugging) is { } jit ? bool.Parse(jit) : null);
-            var module = new BackendModuleRequest(Paths(BirInputs), OutputDirectory, Optional(ReferenceAssemblyPath),
-                Optional(PortablePdbPath), Optional(CirExportDirectory), Optional(CirFormat), Optional(CirOutputsManifest));
-            var request = new BackendRequest(plan, module);
+            var request = new BackendRequest(MakePlan(), MakeModule(BirInputs));
             var context = BackendLoadContext.Create(Bir2CirPath, IlEmitPath);
             try
             {
@@ -85,9 +95,6 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
                 break;
         }
     }
-
-    static string? Optional(string? value) => string.IsNullOrEmpty(value) ? null : value;
-    static string[] Paths(ITaskItem[] items) => items.Select(item => item.GetMetadata("FullPath")).ToArray();
 }
 
 // Only driver values, diagnostics and cancellation cross the load boundary; no IR or reflection objects.
