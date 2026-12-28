@@ -68,6 +68,12 @@ class State(private val initialized: Boolean) : Both {
 inline fun probeReady(state: Both, transform: (Boolean) -> Boolean): Boolean =
     transform(state.isInitialized())
 EOF
+cat > "$producer/Generic.kt" <<'EOF'
+package System.Runtime.CompilerServices
+
+// Its CLR name includes arity, unlike the embedded C# extension marker.
+class ExtensionMarkerAttribute<T>(val value: T)
+EOF
 cat > "$project/App.ktproj" <<EOF
 <Project Sdk="DotKt.Sdk">
   <PropertyGroup>
@@ -212,6 +218,29 @@ for tfm in net8.0 net9.0 net10.0 net11.0; do
     DOTKT_ILVERIFY_RUNTIME_VERSION="$runtime.0" bash "$root/tests/run-ilverify.sh" --strict "${verify[@]}"
 done
 python3 "$root/tests/packaged-sdk/assert-frontend-classpath.py" "$project" "$work/classpath.txt" "${classpath_args[@]}"
+
+# Kotlin uses KLIB metadata. Only a C# consumer exercises the extension graph itself.
+mkdir "$work/marker"
+cat > "$work/marker/Marker.csproj" <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net8.0</TargetFramework><OutputType>Exe</OutputType><LangVersion>14</LangVersion></PropertyGroup>
+  <ItemGroup><Reference Include="FamilyProducer" HintPath="../producer/bin/Debug/net8.0/FamilyProducer.dll" /></ItemGroup>
+</Project>
+EOF
+cat > "$work/marker/Program.cs" <<'EOF'
+using System;
+using System.Linq;
+using familyrefs;
+
+if (FamilyHost.answer != 42) throw new Exception("Unexpected extension result");
+var library = typeof(FamilyHost).Assembly;
+var marker = library.GetType("System.Runtime.CompilerServices.ExtensionMarkerAttribute", throwOnError: true);
+var property = library.GetTypes().SelectMany(t => t.GetProperties()).Single(p => p.IsDefined(marker, false));
+var instance = property.GetCustomAttributes(marker, false).Single();
+if (marker.GetProperty("Name").GetValue(instance) is not string { Length: > 0 })
+    throw new Exception("Missing extension marker name");
+EOF
+dotnet run --project "$work/marker/Marker.csproj"
 
 # The v9 app can use its native OrderedDictionary but must not see the Kotlin extension from v10.
 mkdir "$work/absence"

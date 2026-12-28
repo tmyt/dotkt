@@ -209,13 +209,16 @@ static partial class CompanionExtensionBinding
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }),
     } };
     static BirAttribute ExtensionAttribute() => Attribute("System.Runtime.CompilerServices.ExtensionAttribute");
+    // Local CIR names do not carry generic arity. The CLR marker must coexist
+    // with an unrelated generic classifier that has the same unadorned name.
+    internal const string LocalExtensionMarker = "<>dotkt$ExtensionMarker";
     sealed record ExtensionMarker(MemberRefNode Constructor)
     {
         internal BirAttribute Apply(string name)
         {
             var text = new TypeNode.Fqn("System.String");
             var attribute = new BirAttribute {
-                Attr = new TypeNode.Fqn(TargetRuntimeCapabilities.ExtensionMarkerName),
+                Attr = new TypeNode.Fqn(Constructor == null ? LocalExtensionMarker : TargetRuntimeCapabilities.ExtensionMarkerName),
                 ArgTypes = new TypeNode[] { text },
                 Args = new IBirAttributeValue[] { new BirAttributeLiteral { Value = new BirLiteral.TextLiteral(name), Type = text } },
             };

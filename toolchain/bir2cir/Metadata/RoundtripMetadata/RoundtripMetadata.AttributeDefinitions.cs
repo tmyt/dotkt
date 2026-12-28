@@ -16,7 +16,7 @@ static partial class RoundtripMetadata
             AttrExternal: true, AttrAssembly: "System.Runtime", NamedArgs: [
                 new NamedAttributeArgument("property", "Inherited", new TypeNode.Fqn("System.Boolean"), new AttributeArgument.BooleanValue(false)),
             ]);
-        var owner = new TypeNode.Fqn(TargetRuntimeCapabilities.ExtensionMarkerName);
+        var owner = new TypeNode.Fqn(CompanionExtensionBinding.LocalExtensionMarker);
         var text = new TypeNode.Fqn("System.String");
         var field = new CirField { Name = "_name", Type = text, Vis = "private", InitOnly = true, LocalFieldDefinitionSlot = fieldSlot };
         var ctor = new CirConstructor {
@@ -33,6 +33,7 @@ static partial class RoundtripMetadata
             }) } },
         };
         return AttrClass(owner.Name, refs, ctor) with {
+            TypeDefName = TargetRuntimeCapabilities.ExtensionMarkerName,
             Attrs = new[] { ClrMemberResolution.BindFrameworkAttribute(usage, refs) },
             Fields = new[] { field }, Methods = new[] { getter },
             Properties = new[] { new CirProperty { Name = "Name", Type = text, GetSlot = getterSlot } },
