@@ -59,13 +59,22 @@ sealed partial class NullableWitnessDemand
             || lifted.Name.Value != "defaultTarget" || lifted.DeclarationId.Value != "default-target")
             throw new InvalidOperationException("Owning default demand lost omission specificity, hoisted target mapping, or source independence");
         var index = new TypedInlineBirIndex(new[] { root });
-        var first = DefaultArgSplice.CreateDemandView(root, refs, index);
-        var second = DefaultArgSplice.CreateDemandView(root, refs, index);
+        var instances = new DefaultArgSplice.Instances();
+        var first = DefaultArgSplice.CreateDemandView(root, refs, index, instances);
+        var second = DefaultArgSplice.CreateDemandView(root, refs, index, instances);
         var firstTarget = first.Methods.Value.Last();
         var secondTarget = second.Methods.Value.Last();
         if (ReferenceEquals(firstTarget, secondTarget) || firstTarget.Name.Value == secondTarget.Name.Value
             || firstTarget.DeclarationId.Value == secondTarget.DeclarationId.Value)
             throw new InvalidOperationException("Independent demand views share a lifted declaration identity");
+        var repeated = DefaultArgSplice.CreateDemandView(root, refs, index, new());
+        var repeatedTarget = repeated.Methods.Value.Last();
+        var repeatedCall = (BirCallInline)((BirReturn)repeated.Methods.Value[1].Body.Value[0]).Value.Value;
+        // Emitted names are deterministic; cloned declaration IDs are private to each graph.
+        if (firstTarget.Name.Value != repeatedTarget.Name.Value
+            || repeatedCall.Args.Value[1] is not BirNewDelegate link
+            || link.DeclarationId.Value != repeatedTarget.DeclarationId.Value)
+            throw new InvalidOperationException("A new demand traversal inherited an earlier module's names or bindings");
         var firstCall = (BirCallInline)((BirReturn)first.Methods.Value[1].Body.Value[0]).Value.Value;
         if (firstCall.Args.Value[1] is not BirNewDelegate value || value.Method.Value != firstTarget.Name.Value
             || value.DeclarationId.Value != firstTarget.DeclarationId.Value
@@ -152,7 +161,7 @@ sealed partial class NullableWitnessDemand
         if (!demands["planned"].SequenceEqual(new[] { 1 }) || !demands["draining"].SequenceEqual(new[] { 1 })
             || demands["trailing"].Length != 0)
             throw new InvalidOperationException("Default demand lost static owner closure or recursively drained helper demand");
-        var view = DefaultArgSplice.CreateDemandView(source, refs, new TypedInlineBirIndex(new[] { source }));
+        var view = DefaultArgSplice.CreateDemandView(source, refs, new TypedInlineBirIndex(new[] { source }), new());
         var plan = (BirCallEvaluation)((BirReturn)view.Methods.Value[0].Body.Value[0]).Value.Value;
         if (plan.Bindings.Value[1].Expr.Value is not BirIsInstance {
                 Type.Value: TypeNode.Tv { Scope: "method", I: 1 }, E.Value: BirBindingReference { Id.Value: "given" } }

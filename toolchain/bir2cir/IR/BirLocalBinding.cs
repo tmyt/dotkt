@@ -10,8 +10,9 @@ internal enum BirLocalBindingRole { Binder, Use }
 
 internal static class BirLocalBindings
 {
-    internal sealed class Reader
+    internal sealed class Reader(string? hostedInputName = null)
     {
+        internal string? HostedInputName { get; } = hostedInputName;
         Dictionary<int, BirLocalBinding>? bindings;
 
         internal BirLocalBinding Intern(int ordinal)

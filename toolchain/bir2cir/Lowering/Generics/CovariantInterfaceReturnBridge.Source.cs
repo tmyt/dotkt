@@ -481,6 +481,8 @@ static partial class CovariantInterfaceReturnBridge
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
             OverrideAdapterGroup = new KotlinOverrideSlotBridge.OverrideAdapterOrigin(implementation.DeclarationId.OrDefault()) {
                 DirectCovariantTarget = directFrame ? call.LocalMethodDefinition : null,
+                HostedDefinition = HostedDefinitionOrigins.SelectedSource(implementation, implementation.DeclarationId.OrDefault()) is { } origin
+                    ? (origin, "CovariantReturnBridge") : null,
             },
             ClrInterfaceImpls = Array.Empty<BirMethodImpl>() };
         if (valueReturn) bridge.DotktValueReturn = true;

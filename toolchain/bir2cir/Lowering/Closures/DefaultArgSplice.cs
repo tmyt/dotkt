@@ -1,5 +1,3 @@
-using System.Threading;
-
 // Cross-module defaults are materialized in the owning typed source preparation,
 // before representation selection and executable inline publication. The exact
 // selected declaration supplies KotlinDefault payloads or CLR optional constants.
@@ -18,8 +16,13 @@ using System.Threading;
 // source preparation or generic-argument substitution for that occurrence again.
 static partial class DefaultArgSplice
 {
-    static int _counter;
-    static int FreshDefaultIdentity() => Interlocked.Increment(ref _counter);
+    // A traversal owns one sequence across all files. The disposable demand
+    // graph must not advance the sequence used to emit the actual module.
+    internal sealed class Instances
+    {
+        int next;
+        internal int Allocate() => ++next;
+    }
 
     static string DiagnosticPrefix(string context) => context == null ? "bir2cir: " : context + ": bir2cir: ";
 

@@ -119,12 +119,14 @@ static class SupertypeGraph
     // set keyed on the constructed spec, so cyclic or repeated metadata terminates.
     public static IEnumerable<(TypeNode.Fqn spec, bool isInterface)> Reachable(Def cls,
         IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames = false,
-        bool physicalSourceApplications = false, bool linkedDefinitions = false, InnerApplicationOrder sourceOrder = null)
+        bool physicalSourceApplications = false, bool linkedDefinitions = false, InnerApplicationOrder sourceOrder = null,
+        bool includeInterfaces = true)
     {
         var queue = new Queue<(TypeNode.Fqn, bool, bool)>();
-        foreach (var i in cls.Interfaces) queue.Enqueue((i, true, physicalSourceApplications));
+        if (includeInterfaces)
+            foreach (var i in cls.Interfaces) queue.Enqueue((i, true, physicalSourceApplications));
         if (cls.Base != null) queue.Enqueue((cls.Base, false, physicalSourceApplications));
-        foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions, sourceOrder)) yield return edge;
+        foreach (var edge in Walk(queue, defs, refs, sourceFrames, linkedDefinitions, sourceOrder, includeInterfaces)) yield return edge;
     }
 
     internal static bool SameLocalApplication(TypeNode selected, TypeNode.Fqn application) =>
@@ -269,7 +271,7 @@ static class SupertypeGraph
 
     static IEnumerable<(TypeNode.Fqn spec, bool isInterface)> Walk(Queue<(TypeNode.Fqn, bool, bool)> queue,
         IReadOnlyDictionary<string, Def> defs, ReferenceMetadataIndex refs, bool sourceFrames, bool linkedDefinitions = false,
-        InnerApplicationOrder sourceOrder = null)
+        InnerApplicationOrder sourceOrder = null, bool includeInterfaces = true)
     {
         var seen = new HashSet<string>(StringComparer.Ordinal);
         while (queue.Count > 0)
@@ -285,7 +287,8 @@ static class SupertypeGraph
                 // reference source shapes below already restore own-first binders.
                 if (!physicalApplication && sourceOrder != null)
                     args = sourceOrder.DeclarationArguments(spec) ?? args;
-                foreach (var parent in def.Interfaces) queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(parent, args), true, physicalApplication));
+                if (includeInterfaces)
+                    foreach (var parent in def.Interfaces) queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(parent, args), true, physicalApplication));
                 if (def.Base != null) queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(def.Base, args), false, physicalApplication));
                 continue;
             }
@@ -302,15 +305,45 @@ static class SupertypeGraph
                     continue;
                 var sourceArgs = physicalApplication ? refs.SourceArgumentsOfPhysicalOwner(spec) : EffectiveArgs(spec, arity);
                 if (sourceArgs == null) continue;
-                foreach (var parent in interfaces)
-                    queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(parent, sourceArgs), true, false));
+                if (includeInterfaces)
+                    foreach (var parent in interfaces)
+                        queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(parent, sourceArgs), true, false));
                 if (baseType != null) queue.Enqueue(((TypeNode.Fqn)SubstOwnerTvs(baseType, sourceArgs), false, false));
                 continue;
             }
             var refArgs = spec.Args ?? Array.Empty<TypeNode>();
             foreach (var (parent, parentIsInterface) in refs.ReferencedSupertypes(spec, linkedDefinitions))
-                if (SubstOwnerTvs(parent, refArgs) is TypeNode.Fqn constructed)
+                if ((includeInterfaces || !parentIsInterface) && SubstOwnerTvs(parent, refArgs) is TypeNode.Fqn constructed)
                     queue.Enqueue((constructed, parentIsInterface, physicalApplication));
+        }
+    }
+
+    // A native class slot already selects a MethodDef and thus its exact
+    // declaring TypeDef. Take its arguments from the physical class path, not
+    // from a separately lowered source view of the same declaration.
+    internal sealed class PhysicalBaseApplications(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    {
+        readonly Lazy<Dictionary<string, Def>> definitions = new(() => CollectSource(roots));
+        readonly Dictionary<BirClassDefinition, Dictionary<Type, TypeNode.Fqn>> owners = new(ReferenceEqualityComparer.Instance);
+
+        internal TypeNode.Fqn Require(BirClassDefinition owner, Type selectedDefinition)
+        {
+            if (owner != null)
+            {
+                if (!owners.TryGetValue(owner, out var instances))
+                {
+                    owners.Add(owner, instances = new());
+                    var type = new Def { Base = owner.Base.OrDefault() as TypeNode.Fqn };
+                    foreach (var (spec, _) in Reachable(type, definitions.Value, refs, linkedDefinitions: true, includeInterfaces: false))
+                        if (spec.Assembly != null && refs.LinkedSlotDefinition(spec) is { IsGenericTypeDefinition: true } definition)
+                            instances.Add(definition, spec);
+                }
+                if (refs.LinkedSlotType(selectedDefinition) is { } linked && instances.TryGetValue(linked, out var application)
+                    && EffectiveArgs(application, linked.GetGenericArguments().Length) != null)
+                    return application;
+            }
+            throw new InvalidOperationException(
+                $"bir2cir: selected generic override owner '{selectedDefinition}' is not on the physical base path of '{owner?.Name.OrDefault() ?? "<no class>"}'");
         }
     }
 

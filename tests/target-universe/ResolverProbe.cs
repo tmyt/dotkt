@@ -183,7 +183,8 @@ static class ResolverProbe
         var merge = emitter.GetType("IlEmit", throwOnError: true)!
             .GetMethod("MergeByFileClass", BindingFlags.Static | BindingFlags.NonPublic)!;
         // Follow the emitter's signature to the shared declaration and its production codec.
-        var declaration = merge.GetParameters().Single().ParameterType.GenericTypeArguments.Single();
+        var parameters = merge.GetParameters();
+        var declaration = parameters[0].ParameterType.GenericTypeArguments.Single();
         var codec = declaration.Assembly.GetType("DotKt.Cir.DeclarationJson", throwOnError: true)!;
         object Read(string json) => codec.GetMethod("Read")!.Invoke(null, [System.Text.Encoding.UTF8.GetBytes(json)])!;
         JsonNode Inspect(object value) => JsonNode.Parse((string)codec.GetMethod("Write")!.Invoke(null, [value, false])!)!;
@@ -200,18 +201,22 @@ static class ResolverProbe
         var synthetic = Root("", "Synthetic");
         var empty = Root("", "Empty");
         var continuation = Root("Shared", "second", true);
-        System.Collections.IList Merge(params object[] documents)
+        var origins = (System.Collections.IDictionary)Activator.CreateInstance(parameters[1].ParameterType, ReferenceEqualityComparer.Instance)!;
+        System.Collections.IList Merge(System.Collections.IDictionary? report, params object[] documents)
         {
             var list = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(declaration))!;
             foreach (var document in documents) list.Add(document);
-            return (System.Collections.IList)merge.Invoke(null, [list])!;
+            return (System.Collections.IList)merge.Invoke(null, [list, report])!;
         }
-        var distinct = Merge(first, synthetic, empty, other);
+        var distinct = Merge(null, first, synthetic, empty, other);
         var original = new[] { first, synthetic, empty, other };
         for (var index = 0; index < original.Length; index++)
             if (!ReferenceEquals(distinct[index], original[index]))
                 throw new Exception("Distinct CIR containers were copied/reordered");
-        var combined = Merge(first, synthetic, continuation, other, empty);
+        var combined = Merge(origins, first, synthetic, continuation, other, empty);
+        if (origins.Count != 1 || origins[combined[0]!] is not System.Collections.IList sources ||
+            sources.Count != 2 || !ReferenceEquals(sources[0], first) || !ReferenceEquals(sources[1], continuation))
+            throw new Exception("Merged CIR facade lost its input declaration identities");
         var grouped = combined.Cast<object>().Select(Inspect).ToArray();
         if (combined.Count != 4 || !grouped[0]["methods"]![1]!["entryPoint"]!.GetValue<bool>()
             || grouped[1]["types"]![0]!["name"]!.GetValue<string>() != "Synthetic"

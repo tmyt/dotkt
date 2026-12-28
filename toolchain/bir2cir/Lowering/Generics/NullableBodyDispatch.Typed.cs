@@ -63,6 +63,8 @@ static partial class NullableBodyDispatch
             methods.Add(helper);
             chain.Add((helper, frame));
         }
+        chain[^1].Item1.HostedSourceOrigin = source.HostedSourceOrigin;
+        HostedDefinitionOrigins.Forward(entry);
         owner.Methods = methods.ToArray();
         for (var step = 0; step < missing.Length; step++)
         {

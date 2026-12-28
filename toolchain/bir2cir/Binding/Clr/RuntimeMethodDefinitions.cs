@@ -14,6 +14,7 @@ internal sealed class MethodDefinitionIdentity
     internal string EventDeclaration { get; set; }
     internal List<(BirMethodImpl Slot, bool IsInterface)> ImplicitDispatchSlots { get; set; }
     internal bool NativeResultEntry { get; set; }
+    internal IReadOnlyList<string> HostedClosureCaptures { get; set; }
 }
 internal sealed record ProjectedOverrideOrigin(string Owner, string DeclarationId, BirOverride[] Lineage);
 internal sealed record LocalEventAccessors(MethodDefinitionIdentity Add, MethodDefinitionIdentity Remove, MethodDefinitionIdentity Raise);
@@ -117,9 +118,15 @@ static partial class RuntimeMethodDefinitions
         copies = owned;
         return result;
 
-        MethodDefinitionIdentity Map(MethodDefinitionIdentity identity) => identity == null ? null
-            : owned.TryGetValue(identity, out var selected) ? IdentityOf(selected)
-                : throw new InvalidOperationException("bir2cir: a copied declaration lost its owned method");
+        MethodDefinitionIdentity Map(MethodDefinitionIdentity identity)
+        {
+            if (identity == null) return null;
+            if (!owned.TryGetValue(identity, out var selected))
+                throw new InvalidOperationException("bir2cir: a copied declaration lost its owned method");
+            var copy = IdentityOf(selected);
+            copy.HostedClosureCaptures = identity.HostedClosureCaptures;
+            return copy;
+        }
     }
 
     // The projection owns the decision to replace a declaring application.
