@@ -14,6 +14,15 @@ internal sealed partial class AssemblyScanner
         ILookup<string, MethodDefinitionHandle> Virtuals, TypeNode.Fqn NativeOwner);
     private readonly ConcurrentDictionary<(MetadataReader Reader, TypeDefinitionHandle Owner), ILookup<string, MethodDefinitionHandle>> _virtualIndices = new();
 
+    private static (bool Class, bool Interface) OverrideSlotTraversal(
+        TypeDefinition owner, MethodDefinition method, bool nativeInterfaceSlots)
+    {
+        var classSlots = (method.Attributes & MethodAttributes.NewSlot) == 0 ||
+            owner.GetMethodImplementations().Count != 0;
+        return (classSlots, nativeInterfaceSlots && IsPublicInstanceVirtual(method.Attributes) &&
+            (classSlots || owner.GetInterfaceImplementations().Count != 0));
+    }
+
     private RawSignatureTypeProvider SlotIdentity(string? path, ImmutableArray<string> arguments = default,
         bool exactAssemblyIdentity = false) =>
         new((md, entity) => _publicTypeCatalog.TryResolveDefinition(md, entity, out var def, path, exactAssemblyIdentity)
@@ -21,10 +30,14 @@ internal sealed partial class AssemblyScanner
             : RawSignatureTypeProvider.ScopedReferenceIdentity(md, (TypeReferenceHandle)entity), arguments);
 
     private List<OverrideBase> OverrideBases(TypeDefinition definition, GenericContext context, NameTable names, SignatureDecoder signatures)
+        => OverrideBases(new(_md, context.Type, _definitionPath), definition, context, names, signatures);
+
+    private List<OverrideBase> OverrideBases(ResolvedTypeDefinition source, TypeDefinition definition, GenericContext context,
+        NameTable names, SignatureDecoder signatures)
     {
         var result = new List<OverrideBase>();
         foreach (var (parent, decoder, _, arguments, nativeOwner) in
-                 BaseClassApplications(definition, names, signatures, context))
+                 BaseClassApplications(definition, names, signatures, context, source))
         {
             var reader = parent.Reader;
             var methods = _virtualIndices.GetOrAdd((reader, parent.Handle), static key =>
@@ -37,14 +50,14 @@ internal sealed partial class AssemblyScanner
     }
 
     private void VisitClassOverrides(List<OverrideBase> bases, int start, MethodDefinitionHandle body,
-        GenericContext context, Func<OverrideBase, MethodDefinitionHandle, bool> visit)
+        GenericContext context, Func<OverrideBase, MethodDefinitionHandle, bool> visit, ResolvedTypeDefinition? source = null)
     {
         var visited = new HashSet<(int, MethodDefinitionHandle)>();
         Visit(start, body, context);
         void Visit(int level, MethodDefinitionHandle handle, GenericContext sourceContext)
         {
-            var reader = level < 0 ? _md : bases[level].Reader;
-            var path = level < 0 ? _definitionPath : bases[level].Path;
+            var reader = level < 0 ? source?.Reader ?? _md : bases[level].Reader;
+            var path = level < 0 ? source is null ? _definitionPath : source.DefinitionPath : bases[level].Path;
             var method = reader.GetMethodDefinition(handle);
             var ownerDefinition = reader.GetTypeDefinition(method.GetDeclaringType());
             // A covariant return (or an explicitly selected hidden slot) uses a class MethodImpl,
@@ -114,9 +127,10 @@ internal sealed partial class AssemblyScanner
 
     private void ReconcileOverrideNullability(Function function, MethodDefinitionHandle body, GenericContext context,
         NameTable names, SignatureDecoder signatures, List<OverrideBase> bases, bool visitClassSlots,
-        ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract>? interfaceContracts)
+        ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract>? interfaceContracts,
+        ResolvedTypeDefinition? source = null)
     {
-        var valueOwnerParameters = ValueOwnerParameters(context);
+        var valueOwnerParameters = ValueOwnerParameters(context, source?.Reader);
         ApplyInterfaceContracts(-1, body);
         if (!visitClassSlots) return;
         VisitClassOverrides(bases, -1, body, context, (parent, decl) =>
@@ -126,7 +140,7 @@ internal sealed partial class AssemblyScanner
                 valueOwnerParameters);
             ApplyInterfaceContracts(bases.IndexOf(parent), decl);
             return true;
-        });
+        }, source);
 
         void ApplyInterfaceContracts(int level, MethodDefinitionHandle method)
         {
@@ -135,6 +149,35 @@ internal sealed partial class AssemblyScanner
                 ReconcileSlotParameters(function, contract.Reader, contract.Method, contract.Decoder,
                     contract.Arguments, names, signatures, valueOwnerParameters);
         }
+    }
+
+    private ValueParameter[] EffectiveInheritedParameters(OverrideBase parent, MethodDefinitionHandle handle, NameTable names)
+    {
+        var reader = parent.Reader;
+        var method = reader.GetMethodDefinition(handle);
+        var context = InheritedContext(reader, handle, method);
+        var signature = method.DecodeProjectedSignature(parent.Decoder, context);
+        var parameters = InheritedParameters(reader, handle, method, signature.ParameterTypes, names, parent.Decoder,
+            valueOwnerParameters: ValueOwnerParameters(context, reader)).ToArray();
+        if (parent.Decoder.ProjectsKotlinAbi) return parameters;
+
+        // The MethodDef has already been selected. Project its parameters as on its own open owner:
+        // contracts joined later by the borrowing class cannot change the base's source declaration.
+        var owner = reader.GetTypeDefinition(parent.Owner);
+        var nativeInterfaceSlots = !IsAttributeType(reader, parent.Owner) &&
+            !IsSystemType(reader, owner.BaseType, "System", "MulticastDelegate") &&
+            (!IsSystemType(reader, owner.BaseType, "System", "Enum") ||
+                parent.Decoder.Attributes.RichEnums.ContainsKey(parent.Owner));
+        var (classSlots, interfaceSlots) = OverrideSlotTraversal(owner, method, nativeInterfaceSlots);
+        if (!classSlots && !interfaceSlots) return parameters;
+        var source = new ResolvedTypeDefinition(reader, parent.Owner, parent.Path);
+        var ownerContext = context with { Method = default };
+        var bases = OverrideBases(source, owner, ownerContext, names, parent.Decoder);
+        var contracts = interfaceSlots ? ImplicitInterfaceContracts(bases, ownerContext, names, parent.Decoder,
+            source, projectInheritedViews: false).Contracts : null;
+        var function = new Function { ValueParameter = { parameters } };
+        ReconcileOverrideNullability(function, handle, context, names, parent.Decoder, bases, classSlots, contracts, source);
+        return parameters;
     }
 
     private void ReconcileSlotParameters(Function function, MetadataReader reader, MethodDefinitionHandle handle,

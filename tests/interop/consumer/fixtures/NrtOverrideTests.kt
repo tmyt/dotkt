@@ -13,6 +13,15 @@ import NrtOverrides.IInheritedLookup
 import NrtOverrides.JoinsLookup
 import NrtOverrides.IInheritedGenericLookup
 import NrtOverrides.JoinsGenericLookup
+import NrtOverrides.INestedLookup
+import NrtOverrides.JoinsCompatibleNestedLookup
+import NrtOverrides.JoinsConflictingNestedLookup
+import NrtOverrides.Triple
+import NrtOverrides.JoinsReconciledDescription
+import NrtOverrides.IIndexLookup
+import NrtOverrides.JoinsIndexLookup
+import NrtOverrides.JoinsHiddenDescription
+import NrtOverrides.IAlternateDescription
 import NrtOverrides.ICompatibleDescription
 import NrtOverrides.JoinsCompatibleDescription
 import NrtOverrides.GenericInterfaceWrapper
@@ -31,6 +40,11 @@ private class OverrideJoinedDescription : JoinsDescription() {
 }
 private class InheritJoinedLookup : JoinsLookup()
 private class InheritGenericLookup : JoinsGenericLookup()
+private class InheritCompatibleNestedLookup : JoinsCompatibleNestedLookup()
+private class InheritConflictingNestedLookup : JoinsConflictingNestedLookup()
+private class InheritReconciledDescription : JoinsReconciledDescription()
+private class InheritIndexLookup : JoinsIndexLookup()
+private class InheritHiddenDescription : JoinsHiddenDescription()
 private class InheritCompatible : JoinsCompatibleDescription()
 private class InheritGenericInterface : GenericInterfaceWrapper()
 private class InheritMixedInterface : MixedInterfaceWrapper()
@@ -54,6 +68,26 @@ class NrtOverrideTests {
         check(generic.Search(originalKey = null) == "base generic search")
         check((generic as IInheritedGenericLookup<String>).Search(key = "generic") == "generic")
         check((InheritCompatible() as ICompatibleDescription).Describe(null) == "base")
+
+        val key = Triple<Invariant<String>, String, String?>()
+        check((InheritCompatibleNestedLookup() as INestedLookup<Invariant<String>>).Find(key) == "nested")
+        val conflicting = InheritConflictingNestedLookup()
+        check(conflicting.Find(Triple<Invariant<String>, String?, String?>()) == "conflicting nested")
+        check((conflicting as INestedLookup<Invariant<String>>).Find(key) == "conflicting nested")
+        check((InheritReconciledDescription() as IDescription).Describe("interface") == "interface")
+
+        val hidden = InheritHiddenDescription()
+        val direct: String = hidden.Describe("direct")
+        check(direct == "base")
+        check((hidden as IDescription).Describe("interface") == "base")
+        check((hidden as IAlternateDescription).Describe("alternate") == "base")
+
+        val indexed = InheritIndexLookup()
+        val indexedInterface: IIndexLookup = indexed
+        indexed[null] = "direct index"
+        check(indexedInterface["interface"] == "direct index")
+        indexedInterface["interface"] = "interface index"
+        check(indexed[null] == "interface index")
     }
 
     @TestAttribute

@@ -90,6 +90,62 @@ public class GenericLookupBase<T> where T : class
 
 public class JoinsGenericLookup : GenericLookupBase<string>, IInheritedGenericLookup<string> { }
 
+public class Triple<T, U, V> { }
+
+public interface INestedLookup<T> where T : class
+{
+    string Find(Triple<T, string, string?> key);
+}
+
+public class NestedLookupBase
+{
+    public virtual string Find(Triple<Invariant<string>, string, string?> key) => "nested";
+}
+
+public class ConflictingNestedLookupBase
+{
+    public virtual string Find(Triple<Invariant<string>, string?, string?> key) => "conflicting nested";
+}
+
+public class JoinsCompatibleNestedLookup : NestedLookupBase, INestedLookup<Invariant<string>> { }
+#pragma warning disable CS8614
+public class JoinsConflictingNestedLookup : ConflictingNestedLookupBase, INestedLookup<Invariant<string>> { }
+#pragma warning restore CS8614
+
+public class JoinsReconciledDescription : Wrapper, IDescription { }
+
+public abstract class AbstractDescription
+{
+    public abstract string Describe(string? name);
+}
+public abstract class JoinsAbstractDescription : AbstractDescription, IDescription { }
+
+public class AmbiguousLookupBase<T> where T : class
+{
+    public virtual string Search(T? key) => "generic";
+    public virtual string Search(string? key) => "string";
+}
+#pragma warning disable CS1956
+public class JoinsAmbiguousLookup : AmbiguousLookupBase<string>, IInheritedGenericLookup<string> { }
+#pragma warning restore CS1956
+
+public interface IIndexLookup
+{
+    string this[string key] { get; set; }
+}
+
+public class IndexLookupBase
+{
+    private string text = "index";
+    public virtual string this[string? key]
+    {
+        get => text;
+        set => text = value;
+    }
+}
+
+public class JoinsIndexLookup : IndexLookupBase, IIndexLookup { }
+
 public interface ICompatibleDescription
 {
     string? Describe(string? name);
@@ -172,3 +228,8 @@ public class ClassOverridesHiddenDescription : IHiddenDescription
 {
     public virtual string Describe(string? name) => "class";
 }
+public interface IAlternateDescription
+{
+    string? Describe(string name);
+}
+public class JoinsHiddenDescription : UnrelatedDescription, IHiddenDescription, IAlternateDescription { }

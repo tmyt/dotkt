@@ -2665,10 +2665,14 @@ return annotations stay precise. Value types and struct-constrained type paramet
 become platform types. An unrelated overload does not inherit annotations from a separate
 explicit implementation or from a slot outside the projected Kotlin supertype graph.
 
-When introducing an interface reuses an inherited method rather than declaring one,
-the joining class can carry a hidden interface view to satisfy the Kotlin contract.
+When introducing an interface reuses an inherited concrete method or indexed accessor,
+the joining class can carry a hidden view of the selected interface slot if the
+inherited declaration's published parameter types would not satisfy it. Nullability is
+read in each declaration's own generic frame before applying type arguments.
 Direct calls still see the original base declaration and its annotations; interface
-calls still dispatch through the CLR interface slot. No CLR method is added.
+calls still dispatch through the CLR interface slot. No CLR method is added. An abstract
+base slot is still an implementation obligation, and no completion is inferred when
+constructing a generic base makes distinct candidate slots appear identical.
 
 A **value type never takes an annotation from this metadata**, whatever the declaration's `[NullableContext]` says: its
 one nullable form is the structural `System.Nullable<T>`, which the signature already states. The byte array is a
