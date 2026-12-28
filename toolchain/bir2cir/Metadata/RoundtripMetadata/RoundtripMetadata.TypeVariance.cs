@@ -55,7 +55,7 @@ static partial class RoundtripMetadata
                     LocalCtorIndex: CompilerCarrierConstructorIndex);
                 updated ??= physical.Types.ToArray();
                 updated[i] = type with { Attrs = type.Attrs.OrEmpty().Append(SelectCarrierTransport(attribute, release)).ToArray() };
-                origins?.ReplaceType(type, updated[i]);
+                origins?.ReplaceDefinition(type, updated[i]);
             }
             return updated is null ? physical : physical with { Types = updated };
         }

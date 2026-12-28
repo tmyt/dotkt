@@ -1970,7 +1970,7 @@ sealed class Pipeline
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
                 typeVariance.Apply(source, declarations[index], _options.Release, origins),
                 ProjectPhysicalType);
-            if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
+            if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs, origins);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));
         }
         if (roundtripDefinitions != null) RoundtripMetadata.PruneAttributeDefinitions(files, roundtripDefinitions);

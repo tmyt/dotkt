@@ -23,6 +23,13 @@ The sidecar separates three kinds of information:
   supply this kind of edge. The backend, not kotc, records where an actual
   inline splice executes.
 
+A declaration edge is not proof of executable body ownership. kotc checks
+the lineage of the original IR constants through plugin transformations;
+discarded or duplicated contributions cannot be attributed to a surviving
+wrapper. bir2cir tracks body placement separately when lowering creates a
+forwarder, moves the code or duplicates it. A changed body must have one
+unambiguous implementation in both images to be eligible for this first slice.
+
 Structural positions are meaningful across snapshots only with the same
 document paths and syntax digests. A source occurrence can be absent or have
 multiple materializations. In particular, the carrier record alone does not

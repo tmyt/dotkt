@@ -17,6 +17,10 @@ inline fun applyText(block: () -> String) = block()
 fun nested() = applyText { "inline argument" }
 
 class Box<T>(val x: T) {
+    private fun echo(value: T): T {
+        println("echo")
+        return value
+    }
     fun display(): T {
         println("display")
         return x
@@ -24,3 +28,14 @@ class Box<T>(val x: T) {
 }
 
 fun printable(box: Box<*>): Any? = box.display()
+
+open class Root
+interface Mark
+fun <T> duplicated(x: T): String where T : Root, T : Mark = "duplicate"
+open class Moving {
+    open fun <T> moved(x: T): String where T : Root, T : Mark = "moved"
+}
+class Holder<T>(val value: T) where T : Root, T : Mark {
+    private fun privateCopy() = "storage copy"
+    fun read() = privateCopy()
+}

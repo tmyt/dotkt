@@ -9,6 +9,7 @@ public enum BirDefinitionOriginKind
     ClosureField,
     GeneratedMethod,
     InlineRegion,
+    ExecutableBody,
 }
 
 /// <summary>A node coordinate in one admitted BIR MessagePack buffer, measured from the first uncompressed root byte.</summary>
@@ -21,5 +22,7 @@ public sealed record BirInlineRegion(string InputName, long Offset);
 /// <param name="CaptureIds">The producer-assigned storage identities of the closure, in capture order.</param>
 /// <param name="GeneratedRole">The producer's generation role, when explicitly known.</param>
 /// <param name="InlineRegion">An inline carrier whose spliced region actually reached this body.</param>
+/// <param name="SourceKind">The input callable kind for a generated method or a body contribution.</param>
 public sealed record BirDefinitionOrigin(object Definition, BirDefinitionOriginKind Kind, string SourceId,
-    IReadOnlyList<string> CaptureIds, string GeneratedRole = null, BirInlineRegion InlineRegion = null);
+    IReadOnlyList<string> CaptureIds, string GeneratedRole = null, BirInlineRegion InlineRegion = null,
+    BirDefinitionOriginKind SourceKind = BirDefinitionOriginKind.Declaration);
