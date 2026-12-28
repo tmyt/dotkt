@@ -23,6 +23,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PACKAGE_IDS: DotKt.Toolchain DotKt.Stdlib DotKt.Sdk DotKt.Sdk.Mpp DotKt.Templates
+
 concurrency:
   group: release-${{ github.ref }}
 
@@ -68,7 +71,10 @@ jobs:
       # packages into build/nuget-feed, wiping it first. Its need_* checks are fingerprint-aware, so a klib or
       # stdlib baked by an older toolchain is never shipped (#106).
       - name: make pack (five packages into build/nuget-feed)
-        run: make pack
+        run: |
+          make pack
+          python3 .github/actions/publish-nuget/release.py --packages "$PACKAGE_IDS" \
+            --version "$(dotnet msbuild packaging/DotKt.Versions.props -nologo -getProperty:Version)"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -93,36 +99,7 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/publish-nuget
         with:
-          name: unsigned-nupkgs
-          path: build/nuget-feed
-
-      - name: Check the package set, version, source commit and current tag
-        run: python3 scripts/nuget-release.py --check-tag
-
-      - name: Get a temporary NuGet.org API key
-        id: login
-        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
-        with:
-          user: ${{ vars.NUGET_USER }}
-
-      - name: Push to NuGet.org
-        env:
-          KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
-        run: |
-          set -euo pipefail
-          test -n "$KEY"
-          for p in build/nuget-feed/*.nupkg; do
-            dotnet nuget push "$p" --source https://api.nuget.org/v3/index.json --api-key "$KEY" --skip-duplicate
-          done
-
-      - name: Verify every signed download, including skipped duplicates
-        run: python3 scripts/nuget-release.py --download build/published
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: nupkgs
-          path: build/published/*.nupkg
-          compression-level: 0
-          if-no-files-found: error
+          nuget-user: ${{ vars.NUGET_USER }}
+          packages: ${{ env.PACKAGE_IDS }}

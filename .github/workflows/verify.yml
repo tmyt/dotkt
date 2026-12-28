@@ -97,7 +97,11 @@ jobs:
         run: bash tests/packaged-sdk/verify-pack-idempotency.sh
 
       - name: Check the unsigned release package identities
-        run: python3 scripts/nuget-release.py
+        run: |
+          python3 .github/actions/publish-nuget/test_release.py
+          python3 .github/actions/publish-nuget/release.py \
+            --packages 'DotKt.Toolchain DotKt.Stdlib DotKt.Sdk DotKt.Sdk.Mpp DotKt.Templates' \
+            --version "$(dotnet msbuild packaging/DotKt.Versions.props -nologo -getProperty:Version)"
 
       - name: Record feed provenance
         run: git rev-parse HEAD > build/nuget-feed/source-commit.txt

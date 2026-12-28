@@ -244,7 +244,8 @@ Before reporting completion, confirm all of the following:
 - An annotated matching `vVERSION` tag points to that release commit and has
   been pushed. A version bump or local package build is not publication.
 - The tag's release workflow succeeded. The publish job checks all five
-  packages against the tag commit and version before pushing. It downloads
+  packages against the tag commit and version, verifies already published
+  copies and pushes only missing versions without ignoring conflicts. It downloads
   each public package, verifies its NuGet.org repository signature and compares
   the content hash with the SHA-512 of the corresponding `unsigned-nupkgs`
   input. This includes skipped duplicates. If publishing fails, rerun the
