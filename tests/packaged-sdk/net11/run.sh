@@ -31,3 +31,4 @@ if dotnet msbuild App.ktproj -t:DotKtValidateTargetFramework -p:TargetFramework=
 fi
 grep -F 'DOTKTSDK001' unsupported.log
 bash "$scenario/closed-hierarchy.sh" "$PWD/obj/closed-hierarchy"
+bash "$scenario/extension-indexers.sh" "$PWD/obj/extension-indexers"

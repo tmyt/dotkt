@@ -297,6 +297,12 @@ packaging and runtime lookup follow ordinary .NET platform rules and remain the 
   witness and signatures whose CLR array rank is lost in Kotlin are not imported
   as direct calls. Calling `op_True` or `op_False` does not make a receiver a Kotlin Boolean.
 - C#-defined **extension methods** surface as Kotlin extension functions.
+- C# 15 **extension indexers** surface as Kotlin `get` and `set` operators.
+  Import the extension's CLR namespace (for example, `import MyLibrary.*`),
+  then use `value[index]` or `value[index] = newValue` as permitted by its
+  accessors. A CLR `ref` or `in` receiver projects as `ClrRef<T>`, not as an
+  extension on the ordinary value type `T`. Reference and implementation
+  assemblies expose the same syntax.
 
 ### CLR conversion operators
 

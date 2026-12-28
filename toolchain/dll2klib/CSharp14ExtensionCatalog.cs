@@ -5,7 +5,7 @@ using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using System.Text.RegularExpressions;
 
-// Validated view of the released C# 14 static extension-member graph. Names are deliberately not discovery keys:
+// Validated view of the C# extension-member graph. Names are deliberately not discovery keys:
 // ExtensionMarkerAttribute supplies the marker edge, ExtensionAttribute supplies the two containers, and only then
 // are the special-name/shape requirements checked. This keeps ordinary user types named <G>$... or <M>$... inert.
 internal sealed class CSharp14ExtensionCatalog
@@ -25,7 +25,14 @@ internal sealed class CSharp14ExtensionCatalog
 
     internal sealed record Container(
         IReadOnlyList<Function> Functions,
-        IReadOnlyList<Property> Properties);
+        IReadOnlyList<Property> Properties,
+        IReadOnlyList<Indexer> Indexers);
+
+    internal sealed record Indexer(
+        MethodDefinitionHandle GetterImplementation,
+        MethodDefinitionHandle SetterImplementation);
+
+    private sealed record ReceiverMarker(TypeDefinitionHandle Type, MethodDefinitionHandle Method, string ReceiverType);
 
     private const string ExtensionAttribute = "System.Runtime.CompilerServices.ExtensionAttribute";
     private const string ExtensionMarkerAttribute = "System.Runtime.CompilerServices.ExtensionMarkerAttribute";
@@ -50,7 +57,8 @@ internal sealed class CSharp14ExtensionCatalog
     internal static CSharp14ExtensionCatalog Discover(
         PEReader pe,
         MetadataReader md,
-        MetadataAttributes attrs)
+        MetadataAttributes attrs,
+        Func<TypeDefinitionHandle, string?> defaultIndexedMember)
     {
         // DotKt imports follow the operands on the FIR declarations. The C#
         // projection is a distinct initial selection for foreign images only.
@@ -72,17 +80,18 @@ internal sealed class CSharp14ExtensionCatalog
             foreach (var propertyHandle in md.GetTypeDefinition(typeHandle).GetProperties())
                 propertyOwners.Add(propertyHandle, typeHandle);
 
-        var groupHandles = markers.Keys.Select(parent => parent.Kind switch
+        var groups = markers.GroupBy(pair => pair.Key.Kind switch
         {
-            HandleKind.MethodDefinition => md.GetMethodDefinition((MethodDefinitionHandle)parent).GetDeclaringType(),
-            HandleKind.PropertyDefinition => propertyOwners[(PropertyDefinitionHandle)parent],
+            HandleKind.MethodDefinition => md.GetMethodDefinition((MethodDefinitionHandle)pair.Key).GetDeclaringType(),
+            HandleKind.PropertyDefinition => propertyOwners[(PropertyDefinitionHandle)pair.Key],
             _ => default,
-        }).Distinct().ToArray();
+        });
 
         var containers = new Dictionary<TypeDefinitionHandle, Container>();
         var infrastructure = new HashSet<TypeDefinitionHandle>();
-        foreach (var groupHandle in groupHandles)
+        foreach (var groupParents in groups)
         {
+            var groupHandle = groupParents.Key;
             var group = md.GetTypeDefinition(groupHandle);
             var containerHandle = group.GetDeclaringType();
             if (containerHandle.IsNil ||
@@ -96,77 +105,61 @@ internal sealed class CSharp14ExtensionCatalog
                 !attrs.Has(containerHandle, ExtensionAttribute, requireTrust: false))
                 throw Malformed(md, groupHandle, "grouping type must belong to a top-level static [Extension] container");
 
-            var groupParents = markers.Where(pair => pair.Key.Kind switch
-            {
-                HandleKind.MethodDefinition =>
-                    md.GetMethodDefinition((MethodDefinitionHandle)pair.Key).GetDeclaringType() == groupHandle,
-                HandleKind.PropertyDefinition => propertyOwners[(PropertyDefinitionHandle)pair.Key] == groupHandle,
-                _ => false,
-            }).ToArray();
-            var markerNames = groupParents.Select(pair => pair.Value).Distinct(StringComparer.Ordinal).ToArray();
-            if (markerNames.Length != 1 || string.IsNullOrEmpty(markerNames[0]))
-                throw Malformed(md, groupHandle, "group declarations must name exactly one receiver marker");
-            var markerName = markerNames[0];
-            var markerMatches = group.GetNestedTypes()
-                .Where(handle => md.GetString(md.GetTypeDefinition(handle).Name) == markerName)
-                .ToArray();
-            if (markerMatches.Length != 1)
-                throw Malformed(md, groupHandle, $"receiver marker '{markerName}' does not resolve exactly once");
-            var markerHandle = markerMatches[0];
-            var marker = md.GetTypeDefinition(markerHandle);
-            if ((marker.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.SpecialName)) !=
-                    (TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.SpecialName))
-                throw Malformed(md, markerHandle, "receiver marker has invalid TypeDef flags");
-
-            var markerMethods = marker.GetMethods()
-                .Where(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "<Extension>$")
-                .ToArray();
-            if (markerMethods.Length != 1)
-                throw Malformed(md, markerHandle, "receiver marker must declare exactly one <Extension>$ method");
-            var markerMethodHandle = markerMethods[0];
-            var markerMethod = md.GetMethodDefinition(markerMethodHandle);
-            var markerSignature = markerMethod.DecodeSignature(
-                RawSignatureTypeProvider.Instance,
-                new GenericContext(markerHandle, markerMethodHandle,
-                    ImmutableDictionary<GenericParameterHandle, int>.Empty));
-            if ((markerMethod.Attributes & (MethodAttributes.Static | MethodAttributes.SpecialName)) !=
-                    (MethodAttributes.Static | MethodAttributes.SpecialName) ||
-                !attrs.Has(markerMethodHandle, CompilerGeneratedAttribute, requireTrust: false) ||
-                markerSignature.GenericParameterCount != 0 ||
-                markerSignature.ParameterTypes.Length != 1 ||
-                markerSignature.ReturnType != $"primitive:{(int)PrimitiveTypeCode.Void}" ||
-                !MarkerBodyIsSignatureOnly(pe, markerMethod))
-                throw Malformed(md, markerHandle, "receiver marker method has an invalid signature or body");
-
             var blockArity = group.GetGenericParameters().Count;
-            if (marker.GetGenericParameters().Count != blockArity ||
-                !GenericParametersMatch(md, groupHandle, default, markerHandle, default, blockArity, 0, 0))
-                throw Malformed(md, markerHandle, "receiver marker generic constraints differ from its grouping type");
+            // One CLR grouping type can carry several source receiver markers. Resolve each explicit
+            // attribute edge within this group, sharing the validated metadata for the selected marker.
+            var receivers = new Dictionary<string, ReceiverMarker>(StringComparer.Ordinal);
+            var declaredReceivers = new Dictionary<EntityHandle, ReceiverMarker>();
+            foreach (var (declaration, markerName) in groupParents)
+            {
+                if (!receivers.TryGetValue(markerName, out var receiver))
+                {
+                    receiver = ReadReceiverMarker(pe, md, attrs, groupHandle, markerName, blockArity);
+                    receivers.Add(markerName, receiver);
+                    infrastructure.Add(receiver.Type);
+                }
+                declaredReceivers.Add(declaration, receiver);
+            }
 
             var propertyAccessorMethods = new HashSet<MethodDefinitionHandle>();
             var properties = new List<Property>();
+            var indexers = new List<Indexer>();
+            var defaultMember = new Lazy<string?>(() => defaultIndexedMember(groupHandle));
             foreach (var propertyHandle in group.GetProperties())
             {
                 var property = md.GetPropertyDefinition(propertyHandle);
                 var accessors = property.GetAccessors();
                 var handles = new[] { accessors.Getter, accessors.Setter }.Where(h => !h.IsNil).ToArray();
-                if (!markers.TryGetValue(propertyHandle, out var propertyMarker))
+                if (!declaredReceivers.TryGetValue(propertyHandle, out var receiver))
                 {
                     if (handles.Any(handle => markers.ContainsKey(handle)))
                         throw Malformed(md, groupHandle, "marked property accessor has no marked Property row");
                     continue;
                 }
-                if (propertyMarker != markerName || handles.Length == 0 ||
-                    handles.Any(handle => !markers.TryGetValue(handle, out var value) || value != markerName))
+                if (handles.Length == 0 ||
+                    handles.Any(handle => !declaredReceivers.TryGetValue(handle, out var accessorReceiver) ||
+                        accessorReceiver.Type != receiver.Type))
                     throw Malformed(md, groupHandle, "property and accessor marker edges are inconsistent");
                 foreach (var handle in handles) propertyAccessorMethods.Add(handle);
 
+                if ((md.GetMethodDefinition(handles[0]).Attributes & MethodAttributes.Static) == 0)
+                {
+                    // C# 15 indexers declare indexed Property rows in the grouping graph. Unlike ordinary
+                    // extension methods, their physical accessors have no method-level [Extension] marker.
+                    var signature = property.DecodeSignature(RawSignatureTypeProvider.Instance,
+                        new GenericContext(groupHandle, default, ImmutableDictionary<GenericParameterHandle, int>.Empty));
+                    MethodDefinitionHandle PairAccessor(MethodDefinitionHandle accessor) => accessor.IsNil
+                        ? default
+                        : PairImplementation(pe, md, containerHandle, groupHandle, accessor, blockArity,
+                            receiverType: receiver.ReceiverType);
+                    if (signature.Header.IsInstance && signature.ParameterTypes.Length != 0 &&
+                        md.GetString(property.Name) == defaultMember.Value)
+                        indexers.Add(new Indexer(
+                            PairAccessor(accessors.Getter), PairAccessor(accessors.Setter)));
+                    continue;
+                }
                 if (accessors.Getter.IsNil)
                     throw Malformed(md, groupHandle, "static extension property has no getter");
-                // Instance extension members share the same C# 14 grouping graph, but their executable method keeps
-                // the ordinary [Extension] + leading-receiver ABI already handled by ReadCSharpExtensions.
-                if ((md.GetMethodDefinition(accessors.Getter).Attributes & MethodAttributes.Static) == 0)
-                    continue;
                 var getterImplementation = PairImplementation(
                     pe, md, containerHandle, groupHandle, accessors.Getter, blockArity);
                 var setterImplementation = accessors.Setter.IsNil
@@ -176,7 +169,7 @@ internal sealed class CSharp14ExtensionCatalog
                     propertyHandle,
                     getterImplementation,
                     setterImplementation,
-                    markerMethodHandle,
+                    receiver.Method,
                     blockArity));
             }
 
@@ -188,10 +181,8 @@ internal sealed class CSharp14ExtensionCatalog
                 // sealed grouping TypeDef. Constructors are not extension declarations and Roslyn ignores this one;
                 // keep validating every non-constructor callable exactly like a native C# 14 graph.
                 if (declarationName is ".ctor" or ".cctor") continue;
-                if (!markers.TryGetValue(declarationHandle, out var declarationMarker))
+                if (!declaredReceivers.TryGetValue(declarationHandle, out var receiver))
                     throw Malformed(md, groupHandle, "grouping type contains an unmarked callable declaration");
-                if (declarationMarker != markerName)
-                    throw Malformed(md, groupHandle, "callable declaration names the wrong receiver marker");
                 if (propertyAccessorMethods.Contains(declarationHandle)) continue;
                 if ((md.GetMethodDefinition(declarationHandle).Attributes & MethodAttributes.Static) == 0)
                     continue;
@@ -200,19 +191,62 @@ internal sealed class CSharp14ExtensionCatalog
                 functions.Add(new Function(
                     declarationHandle,
                     implementation,
-                    markerMethodHandle,
+                    receiver.Method,
                     blockArity));
             }
 
             if (!containers.TryGetValue(containerHandle, out var prior))
-                prior = new Container([], []);
+                prior = new Container([], [], []);
             containers[containerHandle] = new Container(
                 prior.Functions.Concat(functions).ToArray(),
-                prior.Properties.Concat(properties).ToArray());
+                prior.Properties.Concat(properties).ToArray(),
+                prior.Indexers.Concat(indexers).ToArray());
             infrastructure.Add(groupHandle);
-            infrastructure.Add(markerHandle);
         }
         return new CSharp14ExtensionCatalog(containers, infrastructure);
+    }
+
+    private static ReceiverMarker ReadReceiverMarker(
+        PEReader pe, MetadataReader md, MetadataAttributes attrs, TypeDefinitionHandle groupHandle,
+        string markerName, int blockArity)
+    {
+        if (string.IsNullOrEmpty(markerName))
+            throw Malformed(md, groupHandle, "receiver marker name is empty");
+        var markerMatches = md.GetTypeDefinition(groupHandle).GetNestedTypes()
+            .Where(handle => md.GetString(md.GetTypeDefinition(handle).Name) == markerName)
+            .ToArray();
+        if (markerMatches.Length != 1)
+            throw Malformed(md, groupHandle, $"receiver marker '{markerName}' does not resolve exactly once");
+        var markerHandle = markerMatches[0];
+        var marker = md.GetTypeDefinition(markerHandle);
+        if ((marker.Attributes & (TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.SpecialName)) !=
+                (TypeAttributes.Abstract | TypeAttributes.Sealed | TypeAttributes.SpecialName))
+            throw Malformed(md, markerHandle, "receiver marker has invalid TypeDef flags");
+
+        var markerMethods = marker.GetMethods()
+            .Where(handle => md.GetString(md.GetMethodDefinition(handle).Name) == "<Extension>$")
+            .ToArray();
+        if (markerMethods.Length != 1)
+            throw Malformed(md, markerHandle, "receiver marker must declare exactly one <Extension>$ method");
+        var markerMethodHandle = markerMethods[0];
+        var markerMethod = md.GetMethodDefinition(markerMethodHandle);
+        var markerSignature = markerMethod.DecodeSignature(
+            RawSignatureTypeProvider.Instance,
+            new GenericContext(markerHandle, markerMethodHandle,
+                ImmutableDictionary<GenericParameterHandle, int>.Empty));
+        if ((markerMethod.Attributes & (MethodAttributes.Static | MethodAttributes.SpecialName)) !=
+                (MethodAttributes.Static | MethodAttributes.SpecialName) ||
+            !attrs.Has(markerMethodHandle, CompilerGeneratedAttribute, requireTrust: false) ||
+            markerSignature.GenericParameterCount != 0 ||
+            markerSignature.ParameterTypes.Length != 1 ||
+            markerSignature.ReturnType != $"primitive:{(int)PrimitiveTypeCode.Void}" ||
+            !MarkerBodyIsSignatureOnly(pe, markerMethod))
+            throw Malformed(md, markerHandle, "receiver marker method has an invalid signature or body");
+
+        if (marker.GetGenericParameters().Count != blockArity ||
+            !GenericParametersMatch(md, groupHandle, default, markerHandle, default, blockArity, 0, 0))
+            throw Malformed(md, markerHandle, "receiver marker generic constraints differ from its grouping type");
+        return new ReceiverMarker(markerHandle, markerMethodHandle, markerSignature.ParameterTypes[0]);
     }
 
     private static MethodDefinitionHandle PairImplementation(
@@ -221,15 +255,18 @@ internal sealed class CSharp14ExtensionCatalog
         TypeDefinitionHandle containerHandle,
         TypeDefinitionHandle groupHandle,
         MethodDefinitionHandle declarationHandle,
-        int blockArity)
+        int blockArity,
+        string? receiverType = null)
     {
         var declaration = md.GetMethodDefinition(declarationHandle);
-        if (!DeclarationBodyIsSignatureOnly(pe, declaration))
+        // Indexer declarations are identified by their marked Property/MethodSemantics edges, not their bodies.
+        if (receiverType is null && !DeclarationBodyIsSignatureOnly(pe, declaration))
             throw Malformed(md, groupHandle, $"declaration '{md.GetString(declaration.Name)}' is callable");
         var name = md.GetString(declaration.Name);
         var matches = md.GetTypeDefinition(containerHandle).GetMethods()
             .Where(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name)
-            .Where(handle => MethodSignaturesMatch(md, groupHandle, declarationHandle, containerHandle, handle, blockArity))
+            .Where(handle => MethodSignaturesMatch(md, groupHandle, declarationHandle, containerHandle, handle,
+                blockArity, receiverType))
             .ToArray();
         if (matches.Length != 1)
             throw Malformed(md, groupHandle,
@@ -243,7 +280,8 @@ internal sealed class CSharp14ExtensionCatalog
         MethodDefinitionHandle declarationHandle,
         TypeDefinitionHandle containerHandle,
         MethodDefinitionHandle implementationHandle,
-        int blockArity)
+        int blockArity,
+        string? receiverType)
     {
         var declaration = md.GetMethodDefinition(declarationHandle);
         var implementation = md.GetMethodDefinition(implementationHandle);
@@ -260,14 +298,27 @@ internal sealed class CSharp14ExtensionCatalog
             RawSignatureTypeProvider.Instance,
             new GenericContext(containerHandle, implementationHandle,
                 ImmutableDictionary<GenericParameterHandle, int>.Empty));
+        var declarationAttributes = declarationSignature.Header.Attributes;
+        var declarationParameters = declarationSignature.ParameterTypes;
+        var requiredParameterCount = declarationSignature.RequiredParameterCount;
+        if (receiverType is not null)
+        {
+            if (!declarationSignature.Header.IsInstance ||
+                (declaration.Attributes & MethodAttributes.SpecialName) == 0)
+                return false;
+            declarationAttributes &= ~SignatureAttributes.Instance;
+            declarationParameters = declarationParameters.Insert(0, receiverType);
+            requiredParameterCount++;
+        }
         if (implementationSignature.GenericParameterCount !=
                 blockArity + declarationSignature.GenericParameterCount ||
+            implementationSignature.Header.CallingConvention != declarationSignature.Header.CallingConvention ||
             (implementationSignature.Header.Attributes & ~SignatureAttributes.Generic) !=
-                (declarationSignature.Header.Attributes & ~SignatureAttributes.Generic) ||
-            implementationSignature.RequiredParameterCount != declarationSignature.RequiredParameterCount ||
+                (declarationAttributes & ~SignatureAttributes.Generic) ||
+            implementationSignature.RequiredParameterCount != requiredParameterCount ||
             declarationSignature.ReturnType != NormalizeImplementationType(
                 implementationSignature.ReturnType, blockArity) ||
-            !declarationSignature.ParameterTypes.SequenceEqual(
+            !declarationParameters.SequenceEqual(
                 implementationSignature.ParameterTypes.Select(type => NormalizeImplementationType(type, blockArity)),
                 StringComparer.Ordinal))
             return false;
@@ -367,6 +418,6 @@ internal sealed class CSharp14ExtensionCatalog
     {
         var definition = md.GetTypeDefinition(type);
         var name = md.GetString(definition.Name);
-        return new InvalidDataException($"malformed C# 14 static extension graph at '{name}': {detail}");
+        return new InvalidDataException($"malformed C# extension graph at '{name}': {detail}");
     }
 }

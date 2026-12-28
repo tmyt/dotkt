@@ -1186,45 +1186,14 @@ static class ReferenceMetadataReader
             if (!group.IsSpecialName || !HasAttribute(group.GetCustomAttributesData(), extensionAttribute))
                 throw new InvalidDataException(
                     $"malformed C# 14 static extension graph at '{group.FullName}': invalid grouping type");
-            var markerNames = declarations.SelectMany(entry => entry.Markers)
-                .Distinct(StringComparer.Ordinal).ToArray();
-            if (markerNames.Length != 1)
-                throw new InvalidDataException(
-                    $"malformed C# 14 static extension graph at '{group.FullName}': ambiguous receiver marker");
-            var markerMatches = group.GetNestedTypes(
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
-                .Where(type => type.Name == markerNames[0]).ToArray();
-            if (markerMatches.Length != 1)
-                throw new InvalidDataException(
-                    $"malformed C# 14 static extension graph at '{group.FullName}': receiver marker does not resolve");
-            var marker = markerMatches[0];
-            var markerMethods = marker.GetMethods(
-                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
-                .Where(method => method.Name == "<Extension>$").ToArray();
-            if (markerMethods.Length != 1 || !marker.IsSpecialName || !marker.IsAbstract || !marker.IsSealed)
-                throw new InvalidDataException(
-                    $"malformed C# 14 static extension graph at '{marker.FullName}': invalid receiver marker");
-            var receiverMarker = markerMethods[0];
-            var markerIsGenerated = HasAttribute(receiverMarker.GetCustomAttributesData(), CompilerGeneratedAttr);
-            var markerBodyIsSignatureOnly = CSharp14MarkerBodyIsSignatureOnly(receiverMarker);
-            if (!receiverMarker.IsStatic || !receiverMarker.IsSpecialName ||
-                receiverMarker.ReturnType.FullName != "System.Void" ||
-                receiverMarker.GetGenericArguments().Length != 0 || receiverMarker.GetParameters().Length != 1 ||
-                !markerIsGenerated || !markerBodyIsSignatureOnly)
-                throw new InvalidDataException(
-                    $"malformed C# 14 static extension graph at '{marker.FullName}': invalid marker method " +
-                    $"(static={receiverMarker.IsStatic}, special={receiverMarker.IsSpecialName}, " +
-                    $"return={receiverMarker.ReturnType.FullName}, generic={receiverMarker.GetGenericArguments().Length}, " +
-                    $"params={receiverMarker.GetParameters().Length}, generated={markerIsGenerated}, " +
-                    $"signatureOnly={markerBodyIsSignatureOnly})");
             var blockParameters = group.GetGenericArguments();
-            if (!CSharp14GenericParametersMatch(
-                    blockParameters, marker.GetGenericArguments(), implementationBlockArity: 0))
-                throw new InvalidDataException(
-                    $"malformed C# 14 static extension graph at '{marker.FullName}': marker constraints differ");
+            var validatedMarkers = new HashSet<string>(StringComparer.Ordinal);
+            void ValidateMarker(string markerName)
+            {
+                if (validatedMarkers.Add(markerName))
+                    ValidateCSharp14ReceiverMarker(group, markerName, blockParameters);
+            }
 
-            // The receiver must project to a Kotlin classifier; uses select members by declaration identity.
-            CSharp14KotlinClassifier(receiverMarker.GetParameters()[0].ParameterType);
             var propertyAccessors = new HashSet<MethodInfo>();
             foreach (var property in group.GetProperties(
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
@@ -1238,11 +1207,12 @@ static class ReferenceMetadataReader
                             $"malformed C# 14 static extension graph at '{group.FullName}': unmarked Property row");
                     continue;
                 }
-                if (propertyMarkers.Length != 1 || propertyMarkers[0] != marker.Name || accessors.Length == 0 ||
+                if (propertyMarkers is not [var propertyMarker] || accessors.Length == 0 ||
                     accessors.Any(accessor =>
-                        CSharp14MarkerNames(accessor, markerAttribute) is not [var value] || value != marker.Name))
+                        CSharp14MarkerNames(accessor, markerAttribute) is not [var value] || value != propertyMarker))
                     throw new InvalidDataException(
                         $"malformed C# 14 static extension graph at '{group.FullName}': inconsistent property markers");
+                ValidateMarker(propertyMarker);
                 foreach (var accessor in accessors) propertyAccessors.Add(accessor);
                 var getter = property.GetMethod ?? throw new InvalidDataException(
                     $"malformed C# 14 static extension graph at '{group.FullName}': property has no getter");
@@ -1256,14 +1226,53 @@ static class ReferenceMetadataReader
                 BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
                 var declarationMarkers = CSharp14MarkerNames(declaration, markerAttribute);
-                if (declarationMarkers.Length != 1 || declarationMarkers[0] != marker.Name)
+                if (declarationMarkers is not [var markerName])
                     throw new InvalidDataException(
                         $"malformed C# 14 static extension graph at '{group.FullName}': unmarked callable declaration");
                 if (propertyAccessors.Contains(declaration)) continue;
+                ValidateMarker(markerName);
                 if (!declaration.IsStatic) continue;
                 CSharp14Implementation(container, group, declaration, blockParameters.Length);
             }
         }
+    }
+
+    // The grouping type can contain more than one receiver marker. Each static declaration's attribute names
+    // the marker to validate; that edge is validation only, not a new selection of a callable declaration.
+    static void ValidateCSharp14ReceiverMarker(Type group, string markerName, Type[] blockParameters)
+    {
+        var markerMatches = group.GetNestedTypes(
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
+            .Where(type => type.Name == markerName).ToArray();
+        if (markerMatches.Length != 1)
+            throw new InvalidDataException(
+                $"malformed C# 14 static extension graph at '{group.FullName}': receiver marker does not resolve");
+        var marker = markerMatches[0];
+        var markerMethods = marker.GetMethods(
+                BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.DeclaredOnly)
+            .Where(method => method.Name == "<Extension>$").ToArray();
+        if (markerMethods.Length != 1 || !marker.IsSpecialName || !marker.IsAbstract || !marker.IsSealed)
+            throw new InvalidDataException(
+                $"malformed C# 14 static extension graph at '{marker.FullName}': invalid receiver marker");
+        var receiverMarker = markerMethods[0];
+        var markerIsGenerated = HasAttribute(receiverMarker.GetCustomAttributesData(), CompilerGeneratedAttr);
+        var markerBodyIsSignatureOnly = CSharp14MarkerBodyIsSignatureOnly(receiverMarker);
+        if (!receiverMarker.IsStatic || !receiverMarker.IsSpecialName ||
+            receiverMarker.ReturnType.FullName != "System.Void" ||
+            receiverMarker.GetGenericArguments().Length != 0 || receiverMarker.GetParameters().Length != 1 ||
+            !markerIsGenerated || !markerBodyIsSignatureOnly)
+            throw new InvalidDataException(
+                $"malformed C# 14 static extension graph at '{marker.FullName}': invalid marker method " +
+                $"(static={receiverMarker.IsStatic}, special={receiverMarker.IsSpecialName}, " +
+                $"return={receiverMarker.ReturnType.FullName}, generic={receiverMarker.GetGenericArguments().Length}, " +
+                $"params={receiverMarker.GetParameters().Length}, generated={markerIsGenerated}, " +
+                $"signatureOnly={markerBodyIsSignatureOnly})");
+        if (!CSharp14GenericParametersMatch(
+                blockParameters, marker.GetGenericArguments(), implementationBlockArity: 0))
+            throw new InvalidDataException(
+                $"malformed C# 14 static extension graph at '{marker.FullName}': marker constraints differ");
+
+        CSharp14KotlinClassifier(receiverMarker.GetParameters()[0].ParameterType);
     }
 
     static string[] CSharp14MarkerNames(MemberInfo member, string markerAttribute)

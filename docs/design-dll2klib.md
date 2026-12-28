@@ -232,6 +232,16 @@ overload surfaces. Thus Kotlin can use either `Extensions.method(value, ...)`
 or the namespace-imported `value.method(...)`, while each form has one metadata
 declaration.
 
+C# 15 extension indexers publish namespace-level Kotlin `operator fun get`
+and `operator fun set` extensions for their visible accessors. The grouping
+type's default indexed Property row and its accessor associations tie the
+declaration to the same receiver-marker graph. At import, the projector pairs
+each accessor with the static implementation by its CLR name and signature, including the prepended
+receiver and any extension-block type parameters. The Kotlin callable carries
+that implementation's physical owner, name and method key; it never calls the
+grouping accessor. This works on reference assemblies without accessor bodies
+and does not assign operator meaning to ordinary `get_Item` methods.
+
 A real Kotlin companion is a different shape: it is a nested
 `Class.Kind.COMPANION_OBJECT`, is named by the containing class's
 `companion_object_name`, and its members have a companion-instance dispatch

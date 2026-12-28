@@ -1343,7 +1343,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         _innerCatalog = innerCatalog;
         _publicTypeCatalog = publicTypeCatalog;
         _signatureSeeds = SignatureDecoderSeeds.Discover(md, arityNames, publicTypeCatalog);
-        _csharp14Extensions = CSharp14ExtensionCatalog.Discover(pe, md, _attrs);
+        _csharp14Extensions = CSharp14ExtensionCatalog.Discover(pe, md, _attrs,
+            handle => DefaultIndexedMember(new(md, handle, _definitionPath)));
         if (_attrs.IsDotKtAssembly)
         {
             foreach (var handle in md.TypeDefinitions)
@@ -4613,6 +4614,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             var method = _md.GetMethodDefinition(x.Handle);
             return (
                 Name: _md.GetString(method.Name),
+                // An indexer operator and an ordinary extension can share a physical accessor name.
+                KotlinName: x.Declaration.Name,
                 Static: (method.Attributes & MethodAttributes.Static) != 0,
                 GenericArity: method.GetGenericParameters().Count,
                 Companion: CompanionSurfaceKey(x.Declaration));
@@ -4911,26 +4914,40 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures)
     {
+        var indexerOperators = new Dictionary<MethodDefinitionHandle, string>();
+        if (_csharp14Extensions.TryGetContainer(owner, out var container))
+            foreach (var indexer in container.Indexers)
+            {
+                if (!indexer.GetterImplementation.IsNil)
+                    indexerOperators.Add(indexer.GetterImplementation, "get");
+                if (!indexer.SetterImplementation.IsNil)
+                    indexerOperators.Add(indexer.SetterImplementation, "set");
+            }
         var projectedFunctions = new List<ProjectedFunction>();
         foreach (var methodHandle in def.GetMethods())
         {
             var method = _md.GetMethodDefinition(methodHandle);
+            var isIndexer = indexerOperators.TryGetValue(methodHandle, out var operatorName);
             if ((method.Attributes & MethodAttributes.Static) == 0 ||
                 !IsPublicOrProtected(method.Attributes) ||
-                !_attrs.Has(methodHandle, "System.Runtime.CompilerServices.ExtensionAttribute", requireTrust: false))
+                (!isIndexer && !_attrs.Has(methodHandle, "System.Runtime.CompilerServices.ExtensionAttribute", requireTrust: false)))
                 continue;
             var typeParameterIds = new Dictionary<GenericParameterHandle, int>();
             var context = new GenericContext(owner, methodHandle, typeParameterIds);
+            if (isIndexer && !HasOperatorSurface(method.DecodeSignature(signatures.NativeProjectionProvider, context)))
+                continue;
             var sig = method.DecodeProjectedSignature(signatures, context);
             var function = new Function
             {
-                Name = names.String(_md.GetString(method.Name)),
-                Flags = Flags.Callable(method.Attributes, CallableModality(method.Attributes)) & ~(1 << 18),
+                Name = names.String(operatorName ?? _md.GetString(method.Name)),
+                Flags = (isIndexer ? Flags.Operator : 0) |
+                    (Flags.Callable(method.Attributes, CallableModality(method.Attributes)) & ~(1 << 18)),
                 ReturnType = ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
                 ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context) },
             };
             PromoteContextParameters(method, function);
-            PromoteReceiver(methodHandle, method, function);
+            if (isIndexer) PromoteFirstParameterToReceiver(function);
+            else PromoteReceiver(methodHandle, method, function);
             foreach (var gpHandle in SourceMethodParameters(methodHandle))
             {
                 var gp = _md.GetGenericParameter(gpHandle);
@@ -4946,8 +4963,11 @@ internal sealed partial class AssemblyScanner : IDisposable
                 }
                 function.TypeParameter.Add(tp);
             }
-            ExternalMethodBinding(function, names, owner);
-            AttachMethodKey(function, names, owner, methodHandle);
+            if (isIndexer)
+                RecordProjectedMethod(ExternalMethodBinding(function, names, owner), names, _md, methodHandle,
+                    new TypeNode.Fqn(ExactMetadataTypeName(owner)) { Assembly = AssemblySimpleName(_md) });
+            else
+                AttachMethodKey(function, names, owner, methodHandle);
             package.Function.Add(function);
             projectedFunctions.Add(new ProjectedFunction(
                 methodHandle,
@@ -6889,6 +6909,11 @@ internal sealed partial class AssemblyScanner : IDisposable
                 _attrs.Has(handle, "System.Runtime.CompilerServices.ExtensionAttribute", requireTrust: false)) ||
             HasKotlinExtensionReceiver(handle);
         if (!isReceiver) return;
+        PromoteFirstParameterToReceiver(function);
+    }
+
+    private static void PromoteFirstParameterToReceiver(Function function)
+    {
         function.ReceiverType = function.ValueParameter[0].Type;
         function.ValueParameter.RemoveAt(0);
     }
