@@ -1,29 +1,25 @@
 # Categorized NUnit compiler tests
 
-The compiler behavior tests are grouped by the contract they exercise, rather than by the old shell-case or
-backend batch that happened to create them:
+The compiler behavior tests are grouped by the contract they exercise:
 
 - `basic/` — Kotlin language and standard-library behavior with no CLR-specific dependency.
 - `interop/` — BCL, C# producer, PackageReference, delegate, event, by-ref, and other CLR interop behavior.
 - `coroutines/` — suspend lowering, continuations, coroutine context, sequences, and Task/ValueTask bridges.
 - `roundtrip/` — emitted Kotlin metadata consumed by another Kotlin or C# project through a real project reference.
 - `support/` — shared test-only projects, currently the coroutine driver used by coroutine and interop fixtures.
+- [`ir/`](ir/README.md) — emitted IR schema and sanity checks, and synthetic lowering tests.
+- [`msbuild/`](msbuild/README.md) — stateful builds and other process-boundary tests.
+- [`packaged-sdk/`](packaged-sdk/README.md) — isolated NuGet restore, templates, and packaged SDK scenarios.
 - `special/` — valid compiler tests whose required build shape does not fit an NUnit method (for example a
   greater-than-16-parameter delegate assembly-shape check).
 
-Fixture files and classes use feature names. Historical migration batches such as `MigratedM2`, `CorA`, and the
-old undifferentiated `il` suite are not categories.
+Name fixtures for the feature under test. See the [NUnit test architecture](../docs/design-nunit-test-harness.md)
+for fixture design, shared compilation graphs, and when to use a process-boundary test.
 
-External-process fixtures follow the same subject grouping. Multiple verdicts must share the smallest valid
-compilation graph; use separate runtime processes when crashes need independent attribution rather than compiling
-one program per assertion.
-
-`run-nunit-tests.sh` builds all categorized projects against the locally packed SDK, runs `dotnet test`, and then
-runs `run-ilverify.sh` once for every DotKt-emitted assembly. A project build failure, test failure, discovery
-failure (including a zero-test TRX), or ILVerify finding outside the narrow baseline fails the gate. Before any
-build, every suite graph is restored and transitively cleaned against one fresh SDK extraction. Independent
-consumer builds then reuse unchanged shared producers within that cohort; a same-version SDK repack starts a new
-clean cohort so previous compiler outputs cannot survive.
+`run-nunit-tests.sh` builds the selected projects against the locally packed SDK, runs `dotnet test`, and
+IL-verifies the DotKt-emitted test and producer assemblies. A build, test, or test discovery failure (including a
+zero-test TRX), or an ILVerify finding outside the baseline, fails the gate. The runner defaults to all suites;
+CI splits them into `core` and `roundtrip` shards and combines their outputs for the final corpus checks.
 
 The build records its actual BIR/CIR paths, including transitive producers, and publishes
 `build/nunit-ir-corpus.list` only after the whole NUnit/ILVerify cohort succeeds. Schema and sanity use that list
@@ -35,7 +31,7 @@ make pack
 bash tests/run-nunit-tests.sh
 ```
 
-`make verify-nunit` packs the current SDK and invokes the NUnit runner. `make verify-tests` adds
+`make verify-nunit` packs the current SDK and invokes the NUnit runner in a local run. `make verify-tests` adds
 the isolated negative compilation lane, and `make verify-test-corpus` runs schema and sanity over
 the freshly emitted NUnit corpus. `nuget.config` uses an isolated cache and the local
 `build/nuget-feed`, so a same-version repack cannot be masked by a previously extracted package.

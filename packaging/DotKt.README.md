@@ -19,16 +19,17 @@ the real thing) and replaces only the backend, lowering Kotlin IR → CIL that r
 Use the .NET 10 SDK for `net8.0`, `net9.0`, or `net10.0`, and the .NET 11 SDK for `net11.0`.
 Install the targeting pack for the project and the matching runtime to run it. The compiler tools still
 require Java 21 or newer and the .NET 10 runtime (10.0.12 or later in the 10.0 line).
-The `net8.0` and `net9.0` targets share the .NET 8 Kotlin standard-library family; the remaining targets
-share the .NET 10 family. Application .NET references always come from the project's own target.
+See [target frameworks](https://github.com/tmyt/dotkt/blob/main/docs/user/targeting.md) for
+multi-target builds and [library distribution](https://github.com/tmyt/dotkt/blob/main/docs/user/libraries.md)
+for a cross-target NuGet example.
 Add `--use-bundled-jre` to either project template to restore a private Temurin 21
 JRE through NuGet. By default the compiler uses your installed Java.
-Configure the workspace's NuGet sources as shown
-in the [Getting started guide](https://github.com/tmyt/dotkt/blob/main/docs/user/getting-started.md#2-install).
-Then replace `<version>` with this package's version; an unpinned install skips pre-releases.
+Use the default NuGet.org source. If your workspace customizes package sources
+or mappings, see the [Getting started guide](https://github.com/tmyt/dotkt/blob/main/docs/user/getting-started.md#2-install).
+Replace `<version>` with this package's version; an unpinned install skips pre-releases.
 
 ```
-dotnet new install DotKt.Templates@<version> --nuget-source https://dotkt.utatane.dev/nuget/index.json
+dotnet new install DotKt.Templates@<version>
 dotnet new dotkt-cli -o hello
 cd hello
 dotnet run
@@ -47,21 +48,12 @@ guide live in the repository: <https://github.com/tmyt/dotkt>.
 
 ## MSBuild integration contract
 
-Run `DotKtResolveFrontendClasspath` to get `@(DotKtResolvedFrontendClasspath)`. Its absolute KLIB paths
-identify the ordered classpath used by the compiler, even if the compiler response uses an equivalent
-relative spelling. Each inner build returns one `Kind=Stdlib` row first, followed by `Kind=Reference` rows in
-resolution order. Reference rows carry the absolute `SourceAssembly` DLL path; the stdlib row does not.
-Every row carries its `TargetFramework` and `RuntimeIdentifier` (empty if unset). To inspect the returned
-items after restoring a project, use `dotnet msbuild App.ktproj -getTargetResult:DotKtResolveFrontendClasspath`.
-
-An outer build dispatches to every inner target and returns their combined items. Group them by
-`TargetFramework` and `RuntimeIdentifier`, keeping the order within each group. The same KLIB path can
-appear in multiple groups; don't deduplicate across groups. `$(DotKtKotlinVersion)` still identifies the
-embedded Kotlin toolchain.
-
-To migrate from `DotKtResolveKlibReferences`, use the new target and consume its returned classpath as-is.
-The old `@(DotKtResolvedKlibReference)` item and `$(DotKtStdlib)` property have been removed. If you only
-need projected reference KLIBs, filter the returned items by `Kind=Reference`.
+Starting with DotKt 0.9.44, use `DotKtResolveFrontendClasspath` instead of
+`DotKtResolveKlibReferences` and `$(DotKtStdlib)`. The returned
+`@(DotKtResolvedFrontendClasspath)` already includes the stdlib for each target.
+See the [editor migration guide](https://github.com/tmyt/dotkt/blob/main/docs/user/editor-integration.md)
+for item metadata, grouping by target and runtime identifier, and a query example.
+Ordinary builds do not need to query the classpath.
 
 Names beginning with `_DotKt` and the layout below `$(DotKtToolchainDir)` remain private implementation details.
 

@@ -139,7 +139,7 @@ Not a single `gradle build` — a multi-stage native pipeline. Don't guess these
 | Optional local full-gate equivalent / diagnosis | `make verify` |
 | Compiler behavior only (NUnit, ILVerify and negative compilation) | `make verify-tests` |
 | Compile and run one file | `./scripts/dotkt.sh --run path/to/Foo.kt` |
-| The CLR stdlib: frontend KLIB, then reference dll, then runtime dll | `make stdlib` |
+| The CLR stdlib: private reference DLL, linked frontend KLIB and matching runtime DLL | `make stdlib` |
 
 Validation cadence is part of the review contract in `AGENTS.md`: iterate with the narrowest focused check,
 spend the review budget on the stable focused-green diff, then await complete full-gate CI on the final head.
@@ -159,7 +159,7 @@ build the affected tool first when bypassing the canonical targets. Run `make ve
 produce a fresh NUnit corpus before schema and sanity checks.
 
 Toolchain: JDK auto-provisioned by Gradle and .NET SDK 10 required. Packaging also needs a .NET 8
-targeting pack; see the source-build prerequisites in `README.md`. Kotlin/IR APIs are pinned to
+targeting pack; see the [source-build prerequisites](docs/building-from-source.md). Kotlin/IR APIs are pinned to
 2.5.0 (bump procedure in `docs/kotlin-frontend-bump-playbook.md`).
 
 ## Layers
@@ -181,11 +181,11 @@ Two invariants that are easy to violate by accident:
 
 ## The cardinal rule
 
-There is a real CLR stdlib in `libraries/stdlib/`, and the point of compiling it is to retire the compiler's
-hand-written lowerings. So a stdlib function that doesn't work is fixed stdlib-side — emit the real type, or
-add an `actual` in `libraries/stdlib/clr/` — never with a denylist, type-map or ilemit stub. Prefer binding a
-named BCL method as `@ClrIntrinsic` metadata over a compiler lowering; only genuine primitive IL ops stay
-lowered. If a stdlib function seems to need a compiler hack, the binding is wrong.
+Keep common sources upstream. Use [CLR actuals and bindings](docs/design-stdlib-compilation.md)
+for platform implementations. For an upstream built-in with a distinct CLR representation,
+follow the [selected declaration](docs/design-stdlib-binding-input.md): `kotc` carries the
+Kotlin role and `bir2cir` owns its physical lowering. Never patch a call by name, add a
+denylist or teach `ilemit` a stdlib rule.
 
 Source analysis uses the Kotlin PSI, not regex.
 

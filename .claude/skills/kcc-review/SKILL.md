@@ -29,24 +29,17 @@ Never skip Phase 0 or Phase 6. Never report a behavioral claim without Phase-3 e
 
 ## The mental model (what "correct" means here)
 
-The authoritative layer table and invariants are `docs/architecture.md`. The review-relevant core:
+Use [the layer contracts](../../../docs/architecture.md) to identify the owner of each finding.
+Trace the selected Kotlin declaration through BIR to the physical operand chosen by `bir2cir`.
+Distinguish carrying a projected key from deciding the CLR representation, and emitting an
+already selected operand from searching for a candidate again. Check for name-based
+special cases and compatibility paths that reconstruct missing compiler facts.
 
-| Layer | Reads | Owns | Must NOT contain |
-|---|---|---|---|
-| dll2klib | CLR reference dll | CLR declarations → metadata-only KLIB | call binding or CLR physical lowering |
-| kotc | stdlib KLIB + reference KLIBs | source → FIR → BIR, symbol resolution | **any CLR/BCL knowledge** (owners, slots, or physical type tokens) |
-| bir2cir | stdlib.ref.dll | BIR → CIR; inline/type-substitute/suspend lowering; consumes `@ClrIntrinsic`/`@ClrTypeAlias`/`@ClrProperty` | passing `@ClrIntrinsic` (or any intrinsic label) into CIR |
-| ilemit | stdlib.rt.dll | CIR → CIL, ilverify-clean | **any Kotlin knowledge** |
-| stdlib (`libraries/stdlib/`) | — | pure-Kotlin `kotlin.*` + `@Clr*` bindings | compiler special-casing on its behalf |
-
-Binding invariants every finding is judged against:
-1. `@ClrIntrinsic`: sourced from ref.dll → consumed by bir2cir → **never reaches ilemit**.
-2. `kotlin.*` and referenced CLR declarations come from frontend **KLIBs**.
-3. The cardinal rule: a stdlib problem is fixed **stdlib-side**, never by a compiler
-   special-case/denylist/stub. A kotc hardcode that shadows a working stdlib actual is itself a bug.
-4. NO compat shims / dual-track paths — legacy code kept "just in case" is a finding, not a courtesy.
-5. Every finding must name the **owning layer** of the violated knowledge. Layer placement is a
-   lookup (CLAUDE.md), never an open question in the report.
+For stdlib calls, follow the [binding model](../../../docs/design-stdlib-compilation.md)
+and [built-in symbol selection](../../../docs/design-stdlib-binding-input.md).
+Check the selected member and its owner. A `TODO()` body or the presence or absence
+of `@ClrIntrinsic` alone proves neither a working binding nor a missing implementation.
+Show which body or substitution the call actually reaches.
 
 ## Fixed phase order
 
@@ -55,9 +48,8 @@ Binding invariants every finding is judged against:
 1. Record HEAD commit + date. **All file:line citations in the report are pinned to this commit.**
 2. `git status` — note dirty build artifacts (`dotkt-out/` churn is known noise, not a finding
    unless the tracking itself is in scope).
-3. Build the stdlib through its canonical scripts before trusting cached artifacts:
-   `./scripts/build-stdlib-klib.sh`, `./scripts/build-stdlib-ref.sh --emit`, and
-   `./scripts/build-stdlib-rt.sh --emit`.
+3. For a build-dependent review, use `make stdlib` to prepare the matching reference
+   assembly, frontend KLIB, runtime assembly and link map.
 4. **Run gates solo and quiescent.** Use `make verify` for the full gate and the focused runners
    under `tests/` when narrowing a failure. Capture complete output.
 5. Read test configuration and expected-failure data from the current test projects and runners;
@@ -95,8 +87,8 @@ in parallel, each with the subagent contract below. Four sub-passes each:
 
 ### Phase 3 — Empirical behavioral pass (the ship-quality core)
 
-Compile and RUN minimal `.kt` samples via `./scripts/dotkt.sh --run` (options: `--exe`,
-`--no-stdlib`, `--retarget`, `--ref <dll>`). The oracle is **real Kotlin/JVM semantics** — run
+Compile and RUN minimal `.kt` samples via `./scripts/dotkt.sh --run` (see `--help`
+for options). The oracle is **real Kotlin/JVM semantics** — run
 `kotlinc` if available, otherwise cite documented Kotlin semantics — never DotKt's own output.
 
 - **Check `docs/dotkt-semantics.md` and `docs/user/` first**: a documented, intentional deviation
@@ -116,9 +108,8 @@ Compile and RUN minimal `.kt` samples via `./scripts/dotkt.sh --run` (options: `
 
 For every confirmed Phase-3 bug, name the gate that should have caught it. Audit structurally:
 
-- **The self-scoring trap (COV1 pattern)**: samples validated against fixed strings *captured from
-  DotKt's own output* are self-consistent but Kotlin-wrong-forever. Count how many samples the JVM
-  oracle (`PURE` list in verify-differential) actually covers vs the total; flag the gap.
+- Check how expected values were established. Output captured from DotKt itself is not
+  independent evidence of Kotlin semantics. Compare with Kotlin/JVM where applicable.
 - Features marked ✅ in docs with **zero test cases**; dead/unwired fixtures; XFAIL-comment
   contradictions inside the gate scripts.
 - Each confirmed bug gets a "needs a regression case" note with the target gate.
@@ -171,16 +162,8 @@ must include:
 
 ## Known false-positive traps (each has already burned one review — check before reporting)
 
-- **stdlib `TODO()` is filler, not a backlog.** The `@kotlin.clr.ClrIntrinsic` annotation is the
-  discriminator: a bound member keeps a filler `TODO()` body that is never emitted.
-  `grep TODO | wc` is a false metric.
-- **Reference-KLIB interop in kotc is LEGIT**: `get_Item`/`set_Item` indexers (gated on
-  `clrInteropName != null`), .NET event `add_`/`remove_` accessors, numeric `toInt`/`toLong` →
-  `conv`, primitive `bin`/`un`/`ceq`. Codex has over-reported all of these as kotc layer
-  violations; they are the .NET-interop surface, not `kotlin.*` leakage.
-- **Genuine primitive IL ops stay compiler-lowered** — that is the architecture, not a violation.
-- **`kotlin.clr.*` compiler-intrinsic surface** (e.g. `ClrRef` → `byref:`) is boundary-adjacent by
-  design; grade it Low/contextual, not as a hard violation.
+- A CLR spelling in `kotc` can be data from a selected reference KLIB declaration.
+  Verify where the physical decision is made before reporting a layer violation.
 - **A green gate is weak evidence of correctness** (self-scored fixed strings — see Phase 4); a
   red gate under concurrent builds is weak evidence of breakage (see Phase 0.4).
 - **Documented deviations** in `docs/dotkt-semantics.md` are design, not bugs.

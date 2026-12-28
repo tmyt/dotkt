@@ -1,6 +1,7 @@
 # CLR collection binding
 
-Status: implemented design record. This document records the collection identities and iterator boundary that remain part of the current architecture.
+The CLR interfaces below describe collection operations, not necessarily the storage of a Kotlin
+value. Iterator adapters bridge the Kotlin and CLR protocols without changing collection identity.
 
 ## Public type mapping
 
@@ -23,8 +24,9 @@ Kotlin `ArrayList` ordinary value slots also retain an opaque reference: the sam
 carry different native list constructions. Allocations and signatures belonging to CLR declarations remain
 exact. At a Kotlin call the selected class method uses the exact closed receiver when it matches, or the
 selected method definition on the actual receiver otherwise; an unrelated interface slot is not substituted.
-Factories return ordinary BCL implementations;
-widening passes the same reference without requiring CLR variance between value-element instantiations.
+Factories can use a native implementation (such as the list behind `ArrayList`) or Kotlin-owned
+storage (such as the null-capable `LinkedHashMap`). Widening passes the same reference without
+requiring CLR variance between value-element instantiations.
 The mapping is declared by stdlib `@ClrTypeAlias` and `@ClrIntrinsic` metadata and applied by bir2cir; kotc does not hard-code it.
 
 Emitted Kotlin Set implementations carry the nominal Kotlin Set classifier; foreign Sets are recognized through
@@ -174,9 +176,10 @@ present the requested element view; they do not implement the CLR enumeration pr
 
 ### CLR enumeration consumed as Kotlin
 
-Kotlin iterators buffer advancement, not the value: repeated `hasNext()` calls do not advance again,
-and only `next()` reads `Current`. Kotlin iteration has no implicit disposal contract. Operations
-that own a CLR cursor (for example collection equality) keep their own disposal responsibility.
+Kotlin iterators buffer advancement, not the value: enumeration remains lazy and single-pass.
+Repeated `hasNext()` calls do not advance again, and only `next()` reads `Current`.
+Kotlin iteration has no implicit disposal contract. Operations that own a CLR cursor
+(for example collection equality) keep their own disposal responsibility.
 
 For a projected read-only view with an exact implemented construction, bir2cir passes the
 physical element of that view to the stdlib. Its invariant aliases call the selected
@@ -324,16 +327,5 @@ name. Even a same-named interface in another assembly is not a BCL view.
 
 These responsibilities follow [architecture.md](architecture.md). User-visible equality, mutability, and representation rules are documented in [dotkt-semantics.md](dotkt-semantics.md).
 
-## Required properties
-
-Collection changes must preserve:
-
-- lazy, single-pass enumeration without skipped or duplicated elements;
-- stable repeated `hasNext()` calls;
-- disposal of CLR enumerators;
-- structural Kotlin equality and stringification where specified;
-- read-only versus mutable interface distinction;
-- generic value-type support without boxing-driven signature changes;
-- implementation by user Kotlin classes and consumption by ordinary .NET APIs.
-
-Regression coverage lives in the collection fixtures under `tests/basic/` and the interop fixtures under `tests/interop/`.
+Regression coverage lives in the [basic collection fixtures](../tests/basic/fixtures/) and
+[interop fixtures](../tests/interop/consumer/fixtures/).

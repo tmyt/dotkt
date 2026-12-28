@@ -17,7 +17,7 @@
 | Null safety: `?.` `?:` `!!`, smart casts, `Int?` → `Nullable<int>`, NRT interop | ✅ |
 | Control flow, `when`, ranges, labeled jumps, `try`/`catch`, string templates | ✅ |
 | Operator overloading, `infix`, destructuring | ✅ |
-| `suspend` functions (`Task<T>` ABI), continuations, coroutine context, Task/ValueTask await | ✅ |
+| `suspend` functions ([`Task` / `Task<T>` ABI](../coroutine-abi.md)), continuations, coroutine context, Task/ValueTask await | ✅ |
 | `Sequence` / `iterator` builders, `yield` / `yieldAll` | ✅ |
 | Structured concurrency (`Job`, `CoroutineScope`, `launch`, `async`, Flow, channels) | Available through the separate `dotktx.coroutines` library; see [external libraries](#external-kotlinx-libraries) |
 | Context parameters (`context(s: S) fun f()`), incl. cross-module | ✅ (a leading CLR parameter; see the differences doc) |
@@ -62,8 +62,13 @@ Sequence and Regex coverage lives in `tests/basic/fixtures/SequenceOperationTest
 
 ## SDK build outputs
 
+DotKt 0.9.44 targets .NET 8, 9, 10 and 11. See [target frameworks](targeting.md)
+for build requirements and standard-library selection, or [library distribution](libraries.md)
+to use a .NET 8 library from a .NET 10 application.
+
 Starting with 0.9.20, the SDK supports
-[external Portable PDBs for Kotlin source-line debugging and opt-in reference assemblies](getting-started.md#4-build-and-run).
+[external Portable PDBs for Kotlin source-line debugging](debugging.md) and
+[opt-in reference assemblies](getting-started.md#reference-assemblies-and-native-resources).
 See [Windows application manifests](../application-manifest.md) for native-resource and assembly-version settings.
 
 ## External kotlinx libraries

@@ -1,6 +1,6 @@
 # Function-value representation
 
-Status: current implementation record. Ordinary Kotlin function values use identity-preserving
+Ordinary Kotlin function values use identity-preserving
 carriers; native CLR delegates are projected as nominal SAM types.
 
 ## Ordinary Kotlin function values
@@ -74,5 +74,4 @@ and resolution preserve the exact CLR declaration separately.
 
 The ILVerify harness classifies the specific Span-return `ReturnPtrToStack` findings reproduced by
 C# controls as `SPAN-VERIFIER-LIMIT`, and retains their runtime tests. Other diagnostics and incomplete
-verifier runs still fail. Current validation outcomes belong to gate output and CI; this design record
-does not preserve point-in-time review results or an implementation checklist.
+verifier runs still fail.

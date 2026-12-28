@@ -357,6 +357,11 @@ CLR API expecting `System.Array`. The base view does not copy the array or chang
 Inherited CLR members such as `Length`, `Rank` and `Clone()` are available alongside Kotlin
 array operations; a native member takes precedence over a same-named extension.
 
+For an unsigned array such as `UIntArray`, the CLR API gets the backing array.
+Kotlin still sees an unsigned collection when the value passes through `Any`
+or a generic parameter. The two views share storage: a change to an element
+through the CLR array is visible through the Kotlin view.
+
 ```kotlin
 val numbers = intArrayOf(7, 8)
 val native: System.Array = numbers
@@ -380,7 +385,7 @@ Some BCL types are *also* what a Kotlin stdlib type is bound to (`kotlin.text.St
 ## 8. Consuming your Kotlin from C#
 
 A DotKt assembly is plain public IL. A C# project can `<ProjectReference>` a `.ktproj`; Kotlin
-classes, properties, `suspend` functions (as `Task<T>`), and nullability annotations (`String?`
+classes, properties, `suspend` functions (as `Task` or `Task<T>`), and nullability annotations (`String?`
 → NRT) all surface naturally. Top-level functions live on the `<FileName>Kt` static class.
 
 For the full mapping rules and deliberate deviations, see

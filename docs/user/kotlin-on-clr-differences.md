@@ -31,10 +31,11 @@ observable through the same `CharSequence`, including after a call across assemb
 Implementing either interface in another file does not change these signatures.
 Use `toString()` explicitly to take a snapshot. Native CLR parameters keep their declared types.
 
-## `suspend` functions are async `Task<T>` functions
+## Calling suspend functions from .NET
 
 ```kotlin
 suspend fun fetch(): Int          // CLR signature: Task<int> fetch()
+suspend fun refresh(): Unit       // CLR signature: Task refresh()
 ```
 
 - C# awaits the exported task. Kotlin suspend callers compose through a compiler-generated

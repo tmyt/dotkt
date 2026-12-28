@@ -1,0 +1,175 @@
+# Build and distribute a Kotlin library
+
+A DotKt library builds to a .NET DLL. Use a `ProjectReference` while developing
+the library and its consumer together, or pack it as a NuGet package for
+consumers in other workspaces.
+
+This walkthrough uses **DotKt 0.9.44** for both projects. See [Getting started](getting-started.md) for the build
+prerequisites. The example needs both the .NET 8 and .NET 10 targeting packs;
+it runs the app on .NET 10.
+
+## Choose a library target
+
+Start with the lowest [target framework](targeting.md) that provides the APIs
+you need and supports your dependencies. A `net8.0` library can serve a
+`net10.0` app without publishing a separate `net10.0` DLL. The library builds
+against .NET 8 APIs; the app builds against .NET 10 APIs and uses the .NET 10
+Kotlin stdlib family. The app does not need the .NET 8 runtime just because it
+references a `net8.0` library.
+
+Use `<TargetFrameworks>net8.0;net10.0</TargetFrameworks>` when you want to ship
+separate implementations or expose additional APIs on the higher target. The
+SDK builds each target separately, and NuGet selects a compatible asset for the
+consumer. Build and test every target you ship. Public signatures as well as
+implementation code must use APIs available for that target, and each dependency
+must provide suitable assets. A higher-target app cannot make an API available
+when the library itself is being compiled for a lower target.
+
+## Reference the library from a project
+
+Create a workspace with this layout and make an empty `local-feed` directory:
+
+```text
+global.json
+NuGet.Config
+Library/
+  Library.csproj
+  Greeting.kt
+App/
+  App.csproj
+  Program.kt
+local-feed/
+```
+
+Use NuGet.org for the released SDK, as in
+[Getting started](getting-started.md#2-install), and a local source for the
+example package. For a workspace just for this example, use this `NuGet.Config`.
+If you are testing a locally built SDK, add its package directory as a separate
+source and map `DotKt.*` to it. Keep NuGet.org enabled for other dependencies;
+map `DotKt.Build.Jre.*` to NuGet.org too if you use the bundled JRE.
+For a local SDK build, set `NUGET_PACKAGES` to a fresh directory before the
+first restore and keep it set for every command in this example. Otherwise
+a cached package of the same version can hide the build you want to test.
+
+```xml
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <packageSources>
+    <clear />
+    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
+    <add key="local" value="./local-feed" />
+  </packageSources>
+  <packageSourceMapping>
+    <clear />
+    <packageSource key="nuget.org">
+      <package pattern="*" />
+    </packageSource>
+    <packageSource key="local">
+      <package pattern="Example.Greetings" />
+    </packageSource>
+  </packageSourceMapping>
+</configuration>
+```
+
+Pin both projects to the same SDK in `global.json`:
+
+```json
+{
+  "msbuild-sdks": {
+    "DotKt.Sdk": "0.9.44"
+  }
+}
+```
+
+`Library/Library.csproj`:
+
+```xml
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <PackageId>Example.Greetings</PackageId>
+    <Version>1.0.0</Version>
+  </PropertyGroup>
+</Project>
+```
+
+`Library/Greeting.kt`:
+
+```kotlin
+package greetings
+
+public inline fun greet(name: String): String = "Hello, $name!"
+```
+
+`App/App.csproj`:
+
+```xml
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Library/Library.csproj" />
+  </ItemGroup>
+</Project>
+```
+
+`App/Program.kt`:
+
+```kotlin
+import greetings.greet
+
+fun main() {
+    println(greet("DotKt"))
+}
+```
+
+From the workspace root:
+
+```bash
+dotnet run --project App/App.csproj
+# Hello, DotKt!
+```
+
+The app compiles against the library's DLL, not against `Greeting.kt`. DotKt
+reads the Kotlin metadata from the referenced assembly, including the body
+needed to inline `greet` into the app. This small example deliberately uses
+`inline` to exercise that path. Kotlin may warn that inlining a function
+this simple is unlikely to improve performance.
+
+## Pack the library and consume it through NuGet
+
+Pack the library into the local feed:
+
+```bash
+dotnet pack Library/Library.csproj -c Release -o ./local-feed
+```
+
+Replace the `ProjectReference` in `App/App.csproj` with:
+
+```xml
+<PackageReference Include="Example.Greetings" Version="1.0.0" />
+```
+
+Restore again so the app uses the package, then run it:
+
+```bash
+dotnet restore App/App.csproj --force
+dotnet run --project App/App.csproj --no-restore
+# Hello, DotKt!
+```
+
+Your package contains the library for each target you packed and records its
+NuGet dependencies. The SDK supplies the normal `DotKt.Stdlib` dependency;
+`DotKt.Toolchain` is a private build dependency and is not required to run the
+library. Declare your own dependencies with `PackageReference`, and do not mark
+one private if consumers need it to compile or run. When retesting a changed
+package, increment its version and update the reference so an existing NuGet
+cache cannot select the old package with the same ID and version.
+
+Cross-target use within one DotKt SDK release does not imply binary
+compatibility across DotKt releases. Kotlin consumers need the compiler metadata
+in the library DLL, including metadata for inline functions and default
+arguments. Use the same DotKt SDK release for Kotlin producers and consumers;
+rebuild and repack your Kotlin libraries when changing SDK releases.

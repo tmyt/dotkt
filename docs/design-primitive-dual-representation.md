@@ -1,6 +1,6 @@
 # Primitive and Number representation on the CLR
 
-Status: current implementation record. Kotlin source types are preserved in frontend metadata;
+Kotlin source types are preserved in frontend metadata;
 `bir2cir` selects their CLR storage and operations.
 
 ## Primitive storage

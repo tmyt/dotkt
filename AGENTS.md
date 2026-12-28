@@ -51,10 +51,9 @@ platform deviations.
 - The binding annotations that define the compiler-provided stdlib's CLR
   representation are trusted stdlib/compiler inputs. User-authored use of
   `ClrTypeAlias`, `ClrIntrinsic`, `ClrProperty`, `ClrConv`,
-  `ClrRefArgument`, or `ClrArrayFactory` is undefined behavior. User-authored use of the compiler
-  metadata carriers `ClrExternal`, `ClrEventDeclaration`, `ClrAwaitBridge`,
-  `ClrFlagsOperation`, and `KotlinDefault` is also
-  undefined behavior.
+  `ClrRefArgument`, or `ClrArrayFactory` is undefined behavior. The same applies
+  to user-authored use of the compiler metadata carriers `ClrExternal`,
+  `ClrEventDeclaration`, `ClrAwaitBridge`, and `ClrFlagsOperation`.
   This does not apply to ordinary use of stdlib declarations carrying those
   annotations, nor to the supported user-facing `ClrName` and `ClrField`
   annotations.

@@ -1,7 +1,5 @@
 # Compiling the CLR standard library
 
-Status: current maintainer guide. Historical implementation roadmaps for the stdlib are preserved in Git history.
-
 ## Artifacts
 
 The same Kotlin sources under `libraries/stdlib/` produce three distinct artifacts:
@@ -35,16 +33,14 @@ retain their native numerical implementations; no portable transcendental librar
 
 ## `TODO()` bodies
 
-A `TODO()` body is not by itself evidence of missing work. An `actual` declaration carrying `@ClrIntrinsic`, or enclosed by a bound type, can retain a throwing Kotlin body as metadata filler because application call sites are substituted before runtime.
+Trace a supported call from its selected declaration to the implementation
+or substitution selected by `bir2cir`. Check the member and its owner,
+including bindings supplied by [built-in roles](design-stdlib-binding-input.md).
+Neither a source annotation nor a count of `TODO()` bodies answers this question.
 
-Classify a declaration by reading its annotations and enclosing type:
-
-- bound annotation plus filler body: implemented binding;
-- real Kotlin body: implemented library code;
-- declaration-only interface or abstract member: contract;
-- unbound `TODO()` with no covering binding: genuine missing implementation.
-
-Do not use raw `TODO` counts as a progress metric. Track real missing behavior in GitHub Issues and add a focused regression test.
+A throwing body can be a placeholder when calls use a CLR operation instead.
+An abstract declaration specifies a contract, not a missing body. If a supported
+call actually reaches a placeholder, demonstrate that path with a focused test.
 
 ## Cardinal rule
 
@@ -54,4 +50,6 @@ introduce CLR representation decisions into kotc or ilemit.
 
 ## Verification
 
-Run the three artifact builds for stdlib changes, then the focused NUnit fixtures and `make verify`. Collection, coroutine, metadata, or generic representation changes should also run their corresponding roundtrip or interop suites.
+Use `make stdlib` to build the matching artifacts. Run focused NUnit fixtures
+and the relevant roundtrip or interop cases, then follow the
+[repository workflow](agent-workflow.md) for the full gate.

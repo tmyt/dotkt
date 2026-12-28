@@ -1,89 +1,28 @@
-# verify-schema / verify-sanity self-tests
+# IR validator self-tests
 
-Both gates validate whatever BIR/CIR is on disk, so a check that silently stopped checking would look exactly
-like a clean corpus. These synthetic documents pin the checks that have no natural negative in the emitted
-corpus, and the legitimate shape next door for each — without the positive half, a validator that rejected
-everything would pass the negative half.
+Synthetic fixtures test validator rules that a clean emitted corpus cannot exercise. A negative
+fixture must isolate the rule being tested, and a positive fixture must show that the neighboring
+valid shape is accepted. Otherwise a validator that rejects everything could pass the negative tests.
 
-In **this** directory the **file extension picks the lane**, because the two validators have different scopes
-(§2.7 plan vocabulary is BIR-only; the sanity invariants are post-lowering CIR):
+The directory and file extension select the driver:
 
-| files | driver | validator |
+| Fixtures | Driver | Validator |
 |---|---|---|
-| `tests/ir/selftest/*.bir.json` | `tests/ir/run-schema.sh` | `scripts/verify-schema.py` |
-| `tests/ir/selftest/*.cir.json` | `tests/ir/run-sanity.sh` | `scripts/verify-sanity.py` + C# `IrSanity` |
-| `tests/ir/selftest-schema/*.cir.json` | `tests/ir/run-schema.sh` | `scripts/verify-schema.py` |
+| `selftest/*.bir.json` | [`run-schema.sh`](../run-schema.sh) | [`verify-schema.py`](../../../scripts/verify-schema.py) |
+| `selftest/*.cir.json` | [`run-sanity.sh`](../run-sanity.sh) | [`verify-sanity.py`](../../../scripts/verify-sanity.py) and C# `IrSanity` |
+| `selftest-schema/*.cir.json` | [`run-schema.sh`](../run-schema.sh) | [`verify-schema.py`](../../../scripts/verify-schema.py) |
 
-The third row exists because the schema validator also has CIR-only rules — a shape whose *well-formed* half
-only exists after lowering, such as the resolved #370 `memberRef`. Those fixtures cannot sit here: the
-extension is already spoken for by the sanity lane, which would hand a schema-only refusal to a validator that
-has no opinion about it and (correctly) accept it. So the schema lane's CIR fixtures get their own directory,
-and the rule becomes *directory + extension* picks the lane. Both lanes run the same reject/accept contract
-and the same "one of each or the lane asserts nothing" requirement.
+- `reject-<name>` must be rejected with the substring in its nonempty `reject-<name>.expected` file.
+  A parse failure or another unrelated failure does not count.
+- `accept-<name>` must be accepted. Each of the three fixture groups requires at least one accept
+  and one reject case.
 
-- `reject-*` — the validator MUST reject each, and its message must contain the file's expected substring
-  (`reject-<name>.expected`).
-- `accept-*` — the validator MUST accept each.
+Use the [BIR/CIR specification](../../../docs/bir-cir-spec.md) for vocabulary and layer rules. For example,
+[call-evaluation planning](../../../docs/bir-cir-spec.md#27-call-evaluation-plan--calleval--bindref--delegationbindings-bir-only)
+is BIR-only; suspension alone does not require a plan around an operand. A [resolved external member](../selftest-schema/README.md)
+is CIR-only and its well-formed shape belongs in the CIR schema lane, not in the CIR sanity lane.
 
-Each runner runs its own half before the real corpus, and fails if it discovered no fixture of either
-kind — a lane that asserted nothing is indistinguishable from a lane that passed.
-
-The sanity lane checks each fixture with both the offline mirror (`scripts/verify-sanity.py`) and
-the producer's `IrSanity.Check` in the built `bir2cir.dll`. The test host calls the checker directly:
-fixtures describe validation rules, not complete assemblies. A positive fixture must exit successfully;
-an unrelated failure does not count as acceptance.
-
-## What is pinned today
-
-**Schema (`*.bir.json`).**
-
-- The current **`constrainedCall.args` operand vector** — `accept-constrained-call-args` carries the sole current
-  array shape, while `reject-constrained-call-args-not-array` corrupts that present-day field without preserving or
-  recognizing the retired single-`arg` dialect.
-- The §2.7 **nesting rule** (`plan_scope`) — `reject-dangling-bindref`, `reject-forward-bindref`,
-  `reject-nested-plan-unknown-id`, `accept-nested-plans`.
-- The **CIR-only vocabulary that must not appear in kotc BIR** — `reject-cir-only-signature-carrier` (a
-  pointer type), `reject-cir-only-array-rank` (a multi-dimensional array rank) and `reject-memberref-in-bir`
-  (a resolved #370 member identity). Kotlin source cannot spell any of the three, so one in BIR means the
-  frontend projection started deciding physical CLR shape — the layer inversion, not a typo.
-- The §2.7 **granularity rule**: a plan exists only where a value can acquire a SECOND reader, so a call whose
-  operand subtree merely *suspends* — `h(f(), 1)` with `f` suspending — is plain BIR with no `callEval` around
-  it (`accept-unplanned-suspension-operand`). Where a suspension is planned, and by whom, is bir2cir's
-  decision; a BIR-side "every suspension-bearing operand must be planned" rule would make the emitter's own
-  legal output illegal, and this fixture reddens if one is added.
-- The **current rich-enum declaration carrier** — `accept-current-rich-enum-carrier` and
-  `accept-current-populated-rich-enum-carrier` pin the exact `enumRich:true` + `richEnum` pair with empty and
-  populated entry maps. The matching reject fixtures pin root `types[]` declaration placement, class kind, pairing,
-  exact carrier/member/entry shapes, and non-empty physical names; CIR fixtures pin that bir2cir consumes both facts.
-
-**Sanity (`*.cir.json`).**
-
-- `accept-lowered-suspension` exercises an ordinary cold-entry call. Source-only `suspendCall` flags cannot
-  inhabit the typed CIR graph; there are no fixtures pinning a dedicated diagnostic for that obsolete CIR input.
-- The **stamp-agreement** invariant (check 7, spec §2.7) lives in `../source-stamps/*.bir.json`.
-  These current BIR fixtures exercise the actual pre-lowering checkpoint, not the physical CIR reader.
-  Four refusals, one per way the relation can refute:
-  `reject-stale-sty` is the shape that motivated the check — a call retyped to `List<object>` whose frontend `sty`
-  still claims `List<Int?>`, two unrelated invariant reified generics, so a slot declared from the stamp is invalid
-  IL; `reject-stale-sty-scalar` is a `dynRet` whose head name simply differs; `reject-stale-sty-under-nullable` and
-  `reject-stale-sty-array-element` are what hold the wrapper-stripping and the two array spellings in place, since
-  those two arms exist to make a refutation REACHABLE (delete either and its fixture is silently accepted).
-  `accept-sty-stamp-equivalences` is the other direction — one method per documented equivalence, so the check is
-  RED the day it starts reddening on a legitimate pair. Read it as a guard against a future arm that over-refutes
-  rather than as a pin on each present arm: several of its cases (a type variable, an absent stamp, a shape of
-  unlike arity) are accepted by the relation's catch-all, so they would still pass with the arm that names them
-  deleted. The arms a fixture genuinely pins are the vocabulary table, `kotlin.Nothing`, and the two above.
-  `sty` is stripped on the way to CIR, so bir2cir checks it on
-  the pre-lowering BIR and `tests/ir/lowering/reject-stale-sty-after-passes` is what pins that call.
-- The **collection-view completeness** invariant (check 8) — `reject-missing-readonly-collection-view` states
-  `IList<String>` and nothing else, which is the CIR of a type whose Kotlin read-only view has no CLR face to land
-  on, so a caller passing it into a `List<String>` slot would fail at an `InvalidCastException` far from here.
-  `accept-readonly-collection-view` is the same type with both faces stated, plus a map face (BCL
-  `IDictionary<K,V>` has no read-only twin in the lattice DotKt uses) that must stay untouched. Neither half has a
-  natural witness: bir2cir states the sibling on every type that owes one, so the refusal never occurs in the
-  corpus, and a check that had stopped checking would leave the acceptance green.
-- The **suspend-modifier-consumed** invariant (check 9) — `reject-suspend-declaration-in-cir` carries
-  `mods.suspend` on a declaration. Check 6 used to EXEMPT such a method, because ilemit keyed its own
-  stdlib-stub/app-refusal policy on the same flag before walking a body. That policy moved into bir2cir, which
-  now states the physical body of an un-lowered suspend declaration itself and drops the modifier, so the flag
-  is refused outright and the exemption is gone. The fixture isolates that current declaration invariant.
+The [sanity host](../sanity-check/Program.cs) calls `IrSanity.Check` directly: the fixtures describe validation rules, not complete
+assemblies. `run-sanity.sh` also runs `../source-stamps/*.bir.json` against the actual pre-lowering stamp
+checker and the Python mirror. These fixtures are separate because `sty` is consumed before CIR.
+Use `../lowering/` to exercise the checkpoint in a normal lowering run.
