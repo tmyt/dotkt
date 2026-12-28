@@ -10,5 +10,4 @@
                       Condition="'$(DotKtComposeRuntimeVersion)' != ''" />
     <ProjectReference Include="driver/Driver.csproj" />
   </ItemGroup>
-  <Import Project="../../../../toolchain/watch/compose/DotKt.Watch.Compose.targets" />
 </Project>

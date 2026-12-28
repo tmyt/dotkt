@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
 using androidx.compose.runtime;
 using DotKt.Watch;
-using DotKt.Watch.Compose;
 
 namespace ComposeWatchProbe;
 
@@ -13,12 +12,21 @@ public sealed class HostDispatcher
     public bool FailQueue { get; set; }
     public bool RunInline { get; set; }
 
-    public IDisposable Attach(Recomposer recomposer) => ComposeUpdates.Attach(recomposer, action =>
+    private static Func<Recomposer, Action<Action>, IDisposable>? Connect =>
+        AppContext.GetData("DotKt.Watch.Compose.Attach") as Func<Recomposer, Action<Action>, IDisposable>;
+
+    public IDisposable Attach(Recomposer recomposer) => Connect?.Invoke(recomposer, action =>
     {
         if (FailQueue) throw new InvalidOperationException("Probe dispatcher rejected the request.");
         if (RunInline) action();
         else queue.Enqueue(action);
-    });
+    }) ?? Empty.Instance;
+
+    private sealed class Empty : IDisposable
+    {
+        public static readonly Empty Instance = new();
+        public void Dispose() { }
+    }
 
     public void Drain()
     {
@@ -29,8 +37,10 @@ public sealed class HostDispatcher
 
     public static void NotifyOnWorker()
     {
-        if (Task.Run(() => UpdateHandlers.Notify(null)).GetAwaiter().GetResult() != Notification.Delivered)
-            throw new InvalidOperationException("No metadata update handler was found.");
+        var result = Task.Run(() => UpdateHandlers.Notify(null)).GetAwaiter().GetResult();
+        // Other assemblies can have handlers even without the optional hook.
+        if (Connect != null && result != Notification.Delivered)
+            throw new InvalidOperationException($"Unexpected notification: {result}");
     }
 
     public static bool NotificationFailed(string reason)

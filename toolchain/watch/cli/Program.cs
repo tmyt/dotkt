@@ -2,11 +2,14 @@ using DotKt.Build;
 using DotKt.Watch;
 using System.Runtime.InteropServices;
 
-if (args.Length < 2)
+bool hasHook = args.Length > 0 && args[0] == "--startup-hook";
+if (args.Length < (hasHook ? 4 : 2))
 {
-    Console.Error.WriteLine("Usage: DotKt.Watch <DotKtWatchPrepare plan> <update agent> [application arguments...]");
+    Console.Error.WriteLine("Usage: DotKt.Watch [--startup-hook <path>] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
     return 2;
 }
+var developmentHook = hasHook ? Path.GetFullPath(args[1]) : null;
+if (hasHook) args = args[2..];
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
 using var terminate = OperatingSystem.IsWindows() ? null :
@@ -29,10 +32,14 @@ async Task<int> Run(CancellationToken stop)
 {
     if (!Directory.Exists(launch) || !File.Exists(hook))
         throw new InvalidOperationException("Prepare a private launch with DotKtWatchPrepare and supply the built update agent.");
+    if (hook.Contains(Path.PathSeparator) || developmentHook is not null &&
+        (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) || developmentHook == hook))
+        throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
     await using var compiler = new CompilerSession(plan, log: Console.Error.WriteLine);
     using var first = await NextBuild(compiler, null, stop);
-    using var app = new RunningApp(first.Artifacts, launch, hook, args[2..]);
+    var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
+    using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..]);
     var exit = app.WaitForExitAsync();
     var updates = Watch(compiler, app, first.Revision, lifetime.Token);
     await Task.WhenAny(exit, updates);

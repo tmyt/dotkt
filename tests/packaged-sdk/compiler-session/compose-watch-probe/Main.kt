@@ -10,6 +10,7 @@ import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCompositionContext
 import androidx.compose.runtime.snapshots.Snapshot
@@ -97,8 +98,12 @@ fun main(args: Array<String>) = runBlocking {
     val all = listOf(first, nested, second)
     val firstComposition = ControlledComposition(Applier(first.root), firstRecomposer)
     val secondComposition = ControlledComposition(Applier(second.root), secondRecomposer)
+    val showNested = mutableStateOf(true)
     fun initialContent() {
-        firstComposition.setContent { Counter(first); NestedHost(nested) }
+        firstComposition.setContent {
+            Counter(first)
+            if (showNested.value) NestedHost(nested)
+        }
         secondComposition.setContent { Counter(second) }
     }
     if (mode == "late") initialContent()
@@ -186,18 +191,33 @@ fun main(args: Array<String>) = runBlocking {
             check(view.effectStarts == 1 && view.effectStops == 0)
         }
 
-        // A pending update must not touch a removed root or its nested composition.
+        // Remove only the nested composition while both registrations stay active.
         label = "fourth"
         HostDispatcher.NotifyOnWorker()
-        firstComposition.dispose()
-        firstRegistration.Dispose()
-        val before = listOf(first.childDraws, nested.childDraws)
+        val nestedDraws = nested.childDraws
+        showNested.value = false
+        frames()
+        check(nested.effectStops == 1 && first.effectStops == 0)
         firstDispatcher.Drain()
         secondDispatcher.Drain()
         frames()
-        check(listOf(first.childDraws, nested.childDraws) == before)
-        check(first.effectStops == 1 && nested.effectStops == 1)
+        check(nested.childDraws == nestedDraws)
+        check(first.root.children.last().text == "child fourth")
         check(second.root.children.last().text == "child fourth")
+
+        // The queued refresh must skip the last disposed root; future updates
+        // should not queue on that still-registered but empty host at all.
+        label = "fifth"
+        HostDispatcher.NotifyOnWorker()
+        check(firstDispatcher.Pending == 1 && secondDispatcher.Pending == 1)
+        firstComposition.dispose()
+        val firstDraws = first.childDraws
+        firstDispatcher.Drain()
+        secondDispatcher.Drain()
+        frames()
+        check(first.childDraws == firstDraws && nested.childDraws == nestedDraws)
+        check(first.effectStops == 1 && nested.effectStops == 1)
+        check(second.root.children.last().text == "child fifth")
         HostDispatcher.NotifyOnWorker()
         check(firstDispatcher.Pending == 0 && secondDispatcher.Pending == 1)
         println("early: state and nodes retained; child, live callback, effects, dispatch and disposal OK")

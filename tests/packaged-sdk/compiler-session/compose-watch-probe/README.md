@@ -20,5 +20,6 @@ recomposer has a distinct queue, drained on the offscreen owner thread.
   live click handler and checks disposal, dispatcher rejection, and coalescing.
 - Late registration checks that observing an existing composition does not
   replace its state or nodes. Already skipped child scopes can remain stale.
-- Starting without the optional hook must not observe or refresh Compose,
-  even when the adapter is available to the test host.
+- Starting without the optional hook must not observe or refresh Compose.
+  The host neither references nor ships the adapter. The probe exercises
+  this path before building the separate hook.

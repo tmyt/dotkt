@@ -139,30 +139,38 @@ dotnet build toolchain/watch/compose/compose.csproj -c Release \
     -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
 ```
 
-Import `toolchain/watch/compose/DotKt.Watch.Compose.targets` by path in the
-development project, and pass
-`-p:DotKtWatchComposeAdapterPath="$watch_dir/compose/DotKt.Watch.Compose.dll"`
-to the `DotKtWatchPrepare` command above. That target stages the adapter in the
-private `run/compose-watch/` directory and appends its path to the private
-runtime configuration's `STARTUP_HOOKS`. The update agent keeps its own startup
-hook on the child process. The optional import does not add dependencies,
-copy the adapter, or enable it in a normal build.
+Launch with the optional hook before the plan argument. Only the watched
+process receives this hook; the CLI does not change the app's runtime
+configuration, replace existing startup hooks or copy development files into
+ordinary build or publish output.
 
-The host must explicitly connect once at the point where it creates a
-`Recomposer`, on its owning dispatcher, **before the first composition**.
-Call `ComposeUpdates.Attach(recomposer, enqueue)`, supply a dispatcher
-callback that queues (never invokes inline) and reports rejection by throwing,
-and dispose the returned registration with the recomposer. Hosts do not
-need to instrument individual composables, windows or dialogs. When enabled,
-the adapter occupies the runtime's single composition tooling observer slot.
-It tracks scopes through composition and disposal and invalidates them on the
-host dispatcher without replacing content. Attaching after first composition
-can observe existing roots, but does not guarantee that it has seen their
-restart scopes.
+```sh
+dotnet "$watch_dir/cli/DotKt.Watch.dll" \
+    --startup-hook "$watch_dir/compose/DotKt.Watch.Compose.dll" \
+    "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+```
 
-The generic metadata-update notification reports successful scheduling, not a
-rendered frame. A rejected dispatch is a notification failure; it does not
-undo applied code or prevent dispatch to another host. The offscreen probe
-checks nested roots, state and node identity, unchanged effect keys, updated
-input handling, and disposal. Automatic WinUI host integration and validation
-on a real window are not implemented or verified here.
+A supporting **host** must opt in once per recomposer, on its dispatcher
+before initial composition. The hook publishes this callback through
+`AppContext`; the host needs only the framework and its own Compose runtime:
+
+```csharp
+var attach = AppContext.GetData("DotKt.Watch.Compose.Attach")
+    as Func<Recomposer, Action<Action>, IDisposable>;
+var registration = attach?.Invoke(recomposer, enqueue);
+// At host shutdown, before disposing the recomposer:
+registration?.Dispose();
+```
+
+The dispatcher callback must queue work (not run it inline), and throw on
+rejection. No callback is present in a normal launch. Merely loading the hook
+cannot connect a host that does not implement this contract. Applications do
+not instrument individual composables, windows or dialogs. The adapter uses
+the single Compose tooling observer slot. Attaching after initial composition
+can miss the restart scopes of skipped children.
+
+`Delivered` acknowledges invocation of metadata handlers. There may be no
+live roots, or work may already be queued. It does not confirm a new dispatch
+or a rendered frame. Queue rejection is a notification failure, not a rollback
+of applied code. Other hosts are still notified. The offscreen probe checks
+nested roots, state and node identity, effect keys, input and disposal.

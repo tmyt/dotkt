@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using androidx.compose.runtime;
 using androidx.compose.runtime.tooling;
 
@@ -7,7 +8,9 @@ public static class ComposeUpdates
 {
     private static readonly object Gate = new();
     private static readonly Dictionary<Recomposer, Registration> Hosts = new(ReferenceEqualityComparer.Instance);
-    private static readonly Dictionary<RecomposeScope, ObservedComposition> Scopes = new(ReferenceEqualityComparer.Instance);
+    // A scope can move to another composition without entering it, or be released
+    // without a disposal callback. Track it weakly on its recomposer's dispatcher.
+    private static readonly ConditionalWeakTable<RecomposeScope, Registration> Scopes = new();
     private static bool enabled;
 
     internal static void Enable()
@@ -47,6 +50,8 @@ public static class ComposeUpdates
     {
         Registration[] hosts;
         lock (Gate) hosts = Hosts.Values.ToArray();
+        if (hosts.Length == 0)
+            Console.Error.WriteLine("watch: Compose hook loaded, but no recomposer is attached.");
         List<Exception>? failures = null;
         foreach (var host in hosts)
         {
@@ -145,17 +150,17 @@ public static class ComposeUpdates
 
         private void Refresh()
         {
-            KeyValuePair<RecomposeScope, ObservedComposition>[] targets;
+            RecomposeScope[] targets;
             lock (Gate)
             {
                 pending = false;
-                if (disposed) return;
-                targets = Scopes.Where(pair => ReferenceEquals(pair.Value.Host, this)).ToArray();
+                if (disposed || compositions.Count == 0) return;
+                targets = Scopes.Where(pair => ReferenceEquals(pair.Value, this)).Select(pair => pair.Key).ToArray();
             }
-            foreach (var (scope, owner) in targets)
+            foreach (var scope in targets)
             {
                 lock (Gate)
-                    if (!Scopes.TryGetValue(scope, out var current) || !ReferenceEquals(current, owner)) continue;
+                    if (!Scopes.TryGetValue(scope, out var current) || !ReferenceEquals(current, this)) continue;
                 try { scope.invalidate(); }
                 catch (Exception e) { Console.Error.WriteLine($"watch: Compose invalidation failed: {e.Message}"); }
             }
@@ -175,6 +180,8 @@ public static class ComposeUpdates
                 handles = compositions.Values.Select(composition => composition.Stop())
                     .OfType<CompositionObserverHandle>().ToArray();
                 compositions.Clear();
+                foreach (var (scope, owner) in Scopes)
+                    if (ReferenceEquals(owner, this)) Scopes.Remove(scope);
             }
             registration?.dispose();
             foreach (var handle in handles) handle.dispose();
@@ -184,7 +191,6 @@ public static class ComposeUpdates
     private sealed class ObservedComposition(Registration host) : CompositionObserver
     {
         private readonly MutableIntState scopeRead = SnapshotIntStateKt.mutableIntStateOf(0);
-        internal Registration Host { get; } = host;
         internal bool Active { get; private set; } = true;
         internal CompositionObserverHandle? Handle { get; set; }
 
@@ -193,7 +199,7 @@ public static class ComposeUpdates
             lock (Gate)
             {
                 if (!Active) return;
-                Scopes[scope] = this;
+                Scopes.AddOrUpdate(scope, host);
             }
             // The observer runs inside composition. A read keeps even a stateless
             // scope restartable without changing user state or invoking user code.
@@ -204,14 +210,14 @@ public static class ComposeUpdates
         public void onScopeDisposed(RecomposeScope scope)
         {
             lock (Gate)
-                if (Scopes.TryGetValue(scope, out var current) && ReferenceEquals(current, this)) Scopes.Remove(scope);
+                if (Scopes.TryGetValue(scope, out var current) && ReferenceEquals(current, host)) Scopes.Remove(scope);
         }
 
         internal CompositionObserverHandle? Stop()
         {
             Active = false;
-            foreach (var scope in Scopes.Where(pair => ReferenceEquals(pair.Value, this)).Select(pair => pair.Key).ToArray())
-                Scopes.Remove(scope);
+            // Do not remove scopes here: a skipped movable scope can still be
+            // in use in a different composition on this recomposer.
             var handle = Handle;
             Handle = null;
             return handle;
