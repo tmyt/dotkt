@@ -147,7 +147,6 @@ static partial class SuspendColdLowering
                         Target = BirStaticTarget.Kotlin(entry.Id, owner: ExplicitCallType(call.Owner), calleeOwner: call.CalleeOwner),
                         Method = entry.Method, LocalMethodDefinition = entry.Definition,
                         Args = arguments, Ret = AnyTn, TypeArgs = typeArguments };
-                    _module.ProjectCallSignature(call, plain, ContStar());
                     var staticSignature = SelectedColdSignature(call.CalleeParams, call.Sig, call.ArgTypes, call.ShapeTypes,
                         arguments.Length - 1, call.NullableWitnessCount.OrDefault());
                     plain.Sig = staticSignature;

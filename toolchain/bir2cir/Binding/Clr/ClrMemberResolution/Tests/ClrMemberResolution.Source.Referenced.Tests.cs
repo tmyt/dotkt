@@ -46,15 +46,10 @@ static partial class ClrMemberResolution
             Ret = text, Sty = text, Args = new IBirExpression[] {
                 new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("left") },
                 new BirConstant { Type = text, Value = new BirLiteral.TextLiteral("right") } } };
-        using var signatures = new ReferencedCallSignatures();
         {
             var call = Concat();
-            signatures.Capture(call);
-            var clone = (BirCallStatic)call.DeepClone();
             // The exact key stays authoritative even after the visible shape changed.
             call.Sig = new TypeNode[] { declarationObject, declarationObject }; call.ArgTypes = new TypeNode[] { declarationObject, declarationObject };
-            var sibling = Concat(); signatures.Capture(sibling);
-            var siblingId = sibling.DotktKotlinSigId.Value;
             var receiver = new BirLocal { Binding = new BirLocalBinding(), Sty = listType };
             var index = new BirConstant { Type = integer, Value = new BirLiteral.IntegerLiteral(0) };
             var item = new BirCallInstance { Target = BirInstanceTarget.Native(receiver.Sty, Key(typeof(List<>).GetProperty("Item")!.GetMethod!)), Method = "get_Item", Ret = text, Sty = text,
@@ -105,7 +100,7 @@ static partial class ClrMemberResolution
                 localBound, keyless, keylessDelegate, keylessInstance, keylessBound);
             var methods = root.Methods.Value; var body = methods[0].Body.Value; var callArguments = call.Args.Value;
             var saved = new byte[] { 1, 2, 4 }; methods[0].InlineBir = saved;
-            ResolveReferencedStaticCalls(root, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Consumer.kt");
+            ResolveReferencedStaticCalls(root, refs, locals, ids, "Consumer.kt");
             Require(!localBound.MemberRef.IsPresent, "reference binding overwrote a selected local delegate target");
             Require(!keyless.MemberRef.IsPresent && !keylessDelegate.MemberRef.IsPresent
                 && !keylessInstance.MemberRef.IsPresent && !keylessBound.MemberRef.IsPresent,
@@ -113,26 +108,15 @@ static partial class ClrMemberResolution
             Require(call.MemberRef.Value.Name.Value == "Concat", "canonical runtime owner did not bind Concat");
             var prelinked = call with { Target = call.Target.WithNativeKey(concatKey) };
             var local = call with { Target = call.Target.WithDeclarationId("local-method") };
-            ResolveReferencedStaticCalls(File(prelinked, local), refs, locals, ids,
-                _ => throw new InvalidOperationException("Re-read an already linked signature"), signatures.ReleaseMarkers);
+            ResolveReferencedStaticCalls(File(prelinked, local), refs, locals, ids);
             Require(ReferenceEquals(prelinked.MemberRef.Value, call.MemberRef.Value) && !prelinked.NativeMethodKey.IsPresent
                 && ReferenceEquals(local.MemberRef.Value, call.MemberRef.Value) && local.DeclarationId.Value == "local-method",
                 "reference binding replaced a native link or consumed a local declaration");
             Require(call.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text }),
-                "source snapshot selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));
+                "native key selected unexpected MemberRef parameters: " + string.Join(", ", call.MemberRef.Value.ParameterTypes.Value.AsEnumerable()));
             Require(call.Sig.Value.SequenceEqual(new TypeNode[] { text, text }),
                 "selected comparison signature changed: " + string.Join(", ", call.Sig.Value.AsEnumerable()));
             Require(!call.ArgTypes.IsPresent, "selected call retained its old argument descriptor");
-            Require(!call.DotktKotlinSigId.IsPresent && signatures.Read(call) == null,
-                "current file retained its source token");
-            Require(sibling.DotktKotlinSigId.Value == siblingId && signatures.Read(sibling).Length == 2,
-                "current file consumed a sibling's snapshot");
-            // Resolve the independently owned clone after the original file
-            // released its token. The exact selection survives either file.
-            clone.Sig = new TypeNode[] { declarationObject, declarationObject };
-            ResolveReferencedStaticCalls(File(clone), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Clone.kt");
-            Require(clone.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new TypeNode[] { text, text })
-                && !clone.DotktKotlinSigId.IsPresent, "a cross-file clone lost the selected overload after file release");
             Require(item.MemberRef.Value.DeclaringType.Value == receiver.Sty.Value
                 && item.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && item.Ret.Value == text && item.Sty.Value == text && !item.Super.IsPresent && !item.Virtual.Value
@@ -170,7 +154,7 @@ static partial class ClrMemberResolution
             bool rejectedMismatchedOwner = false;
             try
             {
-                ResolveReferencedStaticCalls(File(stale), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+                ResolveReferencedStaticCalls(File(stale), refs, locals, ids);
             }
             catch (InvalidOperationException) when (stale.DeclarationId.OrDefault() == "referenced-wrapper"
                 && !stale.MemberRef.HasValue)
@@ -203,7 +187,7 @@ static partial class ClrMemberResolution
             var rejected = false;
             try
             {
-                ResolveReferencedStaticCalls(File(conflicting), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+                ResolveReferencedStaticCalls(File(conflicting), refs, locals, ids);
             }
             catch (InvalidOperationException) when (!conflicting.MemberRef.IsPresent) { rejected = true; }
             Require(rejected, "the native key replaced the selected getter with " + conflicting.MemberRef.OrDefault()?.Name.OrDefault());
@@ -212,13 +196,13 @@ static partial class ClrMemberResolution
             NetInteropBinding.Apply(witnessedFile, refs);
             Require(witnessed.DeclarationId.OrDefault() == selectedPropertyId && !witnessed.NativeMethodKey.IsPresent,
                 "the native witness survived as an independent selection");
-            ResolveReferencedStaticCalls(witnessedFile, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            ResolveReferencedStaticCalls(witnessedFile, refs, locals, ids);
             Require(witnessed.MemberRef.Value.Name.Value == "get_Item" && !witnessed.NativeMethodKey.IsPresent
                 && !witnessed.DeclarationId.IsPresent && witnessed.Virtual.Value,
                 "an agreeing native witness bypassed the Kotlin property contract");
             var retained = witnessed with { Target = BirInstanceTarget.Kotlin(witnessed.OwnerType, selectedPropertyId, nativeMethodKey: Key(typeof(IList<>).GetProperty("Item")!.GetMethod!)),
  };
-            ResolveReferencedStaticCalls(File(retained), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            ResolveReferencedStaticCalls(File(retained), refs, locals, ids);
             Require(ReferenceEquals(retained.MemberRef.Value, witnessed.MemberRef.Value)
                 && !retained.DeclarationId.IsPresent && !retained.NativeMethodKey.IsPresent,
                 "an exact link was rebuilt or kept a second selector");
@@ -226,7 +210,7 @@ static partial class ClrMemberResolution
             rejected = false;
             try
             {
-                ResolveReferencedStaticCalls(File(mixed), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+                ResolveReferencedStaticCalls(File(mixed), refs, locals, ids);
             }
             catch (InvalidOperationException) when (ReferenceEquals(mixed.MemberRef.Value, retained.MemberRef.Value))
             { rejected = true; }
@@ -266,7 +250,7 @@ static partial class ClrMemberResolution
             selectedStatic.Method = "unused-display-label";
             selectedStaticDelegate.Method = "unused-display-label";
             locals.Add(((TypeNode.Fqn)interfaceType).Name);
-            ResolveReferencedStaticCalls(selectedRoot, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Selected.kt");
+            ResolveReferencedStaticCalls(selectedRoot, refs, locals, ids, "Selected.kt");
             Require(!selectedStatic.DeclarationId.IsPresent && !selectedStaticDelegate.DeclarationId.IsPresent
                 && selectedStatic.MemberRef.Value.Name.Value == "Empty"
                 && selectedStatic.MemberRef.Value.StructurallyEquals(selectedStaticDelegate.MemberRef.Value)
@@ -292,8 +276,7 @@ static partial class ClrMemberResolution
             var selectedTarget = selectedConstrained.Target;
             var restoredInstance = ConstrainedTypeParameterReceiverBinding.RestoreInstance(selectedConstrained,
                 selectedConstrained.Iface.Value, selectedConstrained.Recv);
-            ResolveReferencedStaticCalls(File(selectedConstrained, restoredInstance), refs, locals, ids,
-                signatures.Read, signatures.ReleaseMarkers, "SecondPass.kt");
+            ResolveReferencedStaticCalls(File(selectedConstrained, restoredInstance), refs, locals, ids, "SecondPass.kt");
             Require(ReferenceEquals(selectedConstrained.Target, selectedTarget)
                 && ReferenceEquals(restoredInstance.MemberRef.Value, selectedTarget.MemberRef.Value),
                 "converting or rebinding a linked constrained call changed its selected MethodDef");
@@ -313,10 +296,32 @@ static partial class ClrMemberResolution
             Require(!keylessProperty.MemberRef.IsPresent && keylessProperty.Method.Value == "element"
                 && keylessProperty.Prop.Value == "get" && !keylessProperty.Virtual.Value,
                 "an unselected property changed its dispatch through a name lookup");
-            ResolveReferencedStaticCalls(File(sibling), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Sibling.kt");
-            Require(!sibling.DotktKotlinSigId.IsPresent && signatures.Read(sibling) == null,
-                "a sibling file lost its own snapshot lifetime");
-            Console.WriteLine("[source final referenced calls] shared exact selection, snapshots, current owners, delegate slots and physical frames: OK");
+            // Identical current slot vectors need not describe the two
+            // physical MethodDefs. Only the selected declaration does.
+            const string textId = "selected-concat-text", objectId = "selected-concat-object";
+            refs.RegisterFixtureSourceMethod(concatMethod, textId, "concat");
+            refs.RegisterFixtureSourceMethod(concat, objectId, "concat");
+            BirCallStatic ErasedConcat(string id) => Concat() with {
+                Target = BirStaticTarget.Kotlin(id, owner: text), Method = "concat",
+                Sig = new TypeNode[] { declarationObject, declarationObject },
+            };
+            var selectedText = ErasedConcat(textId);
+            var clone = (BirCallStatic)selectedText.DeepClone();
+            var selectedObject = ErasedConcat(objectId);
+            ResolveReferencedStaticCalls(File(selectedText, selectedObject), refs, locals, ids, "First.kt");
+            ResolveReferencedStaticCalls(File(clone), refs, locals, ids, "Clone.kt");
+            Require(!selectedText.DeclarationId.IsPresent && !clone.DeclarationId.IsPresent && !selectedObject.DeclarationId.IsPresent
+                && selectedText.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new[] { text, text })
+                && clone.MemberRef.Value.StructurallyEquals(selectedText.MemberRef.Value)
+                && selectedObject.MemberRef.Value.ParameterTypes.Value.SequenceEqual(new[] { obj, obj }),
+                "identical erased descriptors or a cross-file clone changed the selected MethodDef");
+            var wrongCount = ErasedConcat(textId) with { Sig = new TypeNode[] { declarationObject } };
+            rejected = false;
+            try { ResolveReferencedStaticCalls(File(wrongCount), refs, locals, ids); }
+            catch (InvalidOperationException ex) when (ex.Message.Contains("1 parameter(s)")) { rejected = true; }
+            Require(rejected && !wrongCount.MemberRef.IsPresent && wrongCount.DeclarationId.OrDefault() == textId,
+                "a missing current parameter slot was silently ignored");
+            Console.WriteLine("[source final referenced calls] exact selection, current slot counts, delegate slots and physical frames: OK");
         }
     }
 }
