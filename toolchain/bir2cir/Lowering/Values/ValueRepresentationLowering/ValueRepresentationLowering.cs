@@ -21,7 +21,7 @@ sealed partial class ValueRepresentationLowering
     readonly Dictionary<string, IReadOnlyList<string>> localParameters = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> adapters = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Owner, LiveMethod Method, string Slot)> members = new(StringComparer.Ordinal);
-    readonly Dictionary<string, (string Owner, LiveMethod Method)> locals = new(StringComparer.Ordinal);
+    readonly IReadOnlySet<string> localDeclarationIds;
     readonly IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy;
     readonly ReferenceMetadataIndex refs;
     readonly bool referenceBuild;
@@ -30,11 +30,12 @@ sealed partial class ValueRepresentationLowering
     static string Text(JsonNode node) => (node as JsonValue)?.TryGetValue<string>(out var value) == true ? value : null;
     static bool Bool(JsonNode node) => node is JsonValue value && value.TryGetValue<bool>(out var result) && result;
     ValueRepresentationLowering(ReferenceMetadataIndex references, bool refBuild,
-        ValueRepresentationSourcePolicy sourcePolicy, SourceHelperBinder helpers)
+        ValueRepresentationSourcePolicy sourcePolicy, SourceHelperBinder helpers, IReadOnlySet<string> localDeclarationIds)
     {
         refs = references;
         referenceBuild = refBuild;
         this.helpers = helpers ?? throw new ArgumentNullException(nameof(helpers));
+        this.localDeclarationIds = localDeclarationIds;
         this.sourcePolicy = sourcePolicy;
         sourceHierarchy = sourcePolicy.Hierarchy;
         aliases = sourcePolicy.Aliases;
@@ -390,6 +391,7 @@ sealed partial class ValueRepresentationLowering
         var policy = new ValueRepresentationSourcePolicy(new[] { source }, null, false);
         var index = CaptureSource(new[] { source }, membership);
         var indexed = CreateFixtureSource(new[] { source }, false, policy, index);
+        var live = indexed.sourceMethods.Single().Method;
         var declarations = FixtureProjection(source);
         var forwarder = new BirFunctionDeclaration {
             Name = "forwarder", DeclarationId = "new-physical-only", Generated = true,
@@ -403,10 +405,9 @@ sealed partial class ValueRepresentationLowering
         indexed.CompleteSourceContinuation(new[] { source }, null, declarations);
         var method = source.Methods.Value[0];
         method.Ret = new TypeNode.Fqn("kotlin.Int");
-        if (!indexed.locals.ContainsKey("existing-generated") || indexed.locals.ContainsKey("new-physical-only")
-            || !ReferenceEquals(indexed.locals["existing-generated"].Method.SourceOccurrence, method)
-            || ReferenceEquals(indexed.locals["existing-generated"].Method.SourceOccurrence, repeatedIdentity)
-            || indexed.locals["existing-generated"].Method.Return is not TypeNode.Fqn { Name: "kotlin.Int" })
+        if (!indexed.localDeclarationIds.SetEquals(new[] { "existing-generated" })
+            || !ReferenceEquals(live.SourceOccurrence, method)
+            || live.Return is not TypeNode.Fqn { Name: "kotlin.Int" })
             throw new InvalidOperationException("Source membership lost preexisting generated declarations or live representation signatures");
         declarations.Release();
         SourceIndexSelfTest();

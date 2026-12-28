@@ -81,13 +81,13 @@ sealed partial class ValueRepresentationLowering
         GenericRepresentationPolicy representations, SourceHelperBinder helpers)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var result = new ValueRepresentationLowering(refs, referenceBuild, policy, helpers);
+        var identities = source.Methods.Select(method => method.Id).ToHashSet(StringComparer.Ordinal);
+        var result = new ValueRepresentationLowering(refs, referenceBuild, policy, helpers, identities);
         result.representations = representations;
         foreach (var shape in source.Parameters)
             // An absent/null later declaration did not replace an earlier
             // declared vector in the original source index; empty did.
             if (shape.Variances.HasValue) result.localParameters[shape.Owner] = shape.Variances.Value;
-        var identities = source.Methods.Select(method => method.Id).ToHashSet(StringComparer.Ordinal);
         var actual = new Dictionary<string, List<BirFunctionDeclaration>>(StringComparer.Ordinal);
         void Methods(IEnumerable<BirFunctionDeclaration> methods)
         {
@@ -111,7 +111,6 @@ sealed partial class ValueRepresentationLowering
         {
             var view = new LiveMethod(actual[method.Id][method.Occurrence]);
             result.sourceMethods.Add((method, view));
-            result.locals[method.Id] = (method.Owner, view);
             if (!method.ValueMember) continue;
             result.adapters[method.Id] = method.Adapter;
             result.members[method.Id] = (method.Owner, view, method.Slot);
@@ -135,12 +134,11 @@ sealed partial class ValueRepresentationLowering
         if (sourceCompleted) throw new InvalidOperationException("Value representation declarations already completed their source continuation");
         foreach (var root in roots) declarations.RequireOccurrence(root);
         aliases?.ValidateSourceContinuations(roots);
-        var identities = sourceMethods.Select(method => method.Fact.Id).ToHashSet(StringComparer.Ordinal);
         var actual = new Dictionary<string, List<BirFunctionDeclaration>>(StringComparer.Ordinal);
         void Methods(IEnumerable<BirFunctionDeclaration> methods)
         {
             foreach (var method in methods)
-                if (method.DeclarationId.HasValue && identities.Contains(method.DeclarationId.Value)
+                if (method.DeclarationId.HasValue && localDeclarationIds.Contains(method.DeclarationId.Value)
                     && !declarations.IsPublished(method))
                 {
                     if (!actual.TryGetValue(method.DeclarationId.Value, out var occurrences))

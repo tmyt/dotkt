@@ -155,7 +155,7 @@ sealed partial class ValueRepresentationLowering
     {
         var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(owner), source.Name, source.Id,
             true, receiver != null, arguments.Count, source.Parameters, Array.Empty<TypeNode>(), source.Return, source.Return,
-            locals.Keys.ToHashSet(StringComparer.Ordinal), representations);
+            localDeclarationIds, representations);
         var operands = (receiver == null ? arguments : new[] { receiver }.Concat(arguments))
             .Select(argument => preserveOwnership ? argument : CloneValue(argument)).ToArray();
         return MemberCallSubstitution.RenderRule3HelperCall(plan, operands, refs);
