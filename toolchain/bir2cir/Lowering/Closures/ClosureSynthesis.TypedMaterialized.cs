@@ -37,10 +37,10 @@ static partial class ClosureSynthesis
     // are snapshotted; the saved provenance therefore has the normalized shape.
     internal static MaterializedClosures ApplyMaterialized(BirFileDeclaration file,
         IEnumerable<MaterializedOccurrence> inputs, ReferenceMetadataIndex refs,
-        Action<BirFunctionDeclaration, NullableRepresentationFrame> projectMethod = null)
+        Action<BirFunctionDeclaration, NullableRepresentationFrame> projectMethod = null, HostedDefinitionOrigins origins = null)
     {
         var provenance = new List<ClosureProvenance>();
-        var appended = SynthesizeTyped(file, inputs, refs, projectMethod, provenance, skipAttributes: true);
+        var appended = SynthesizeTyped(file, inputs, refs, projectMethod, provenance, skipAttributes: true, origins);
         return new MaterializedClosures(appended, provenance);
     }
 
@@ -49,7 +49,7 @@ static partial class ClosureSynthesis
     static IReadOnlyList<BirClassDefinition> SynthesizeTyped(BirFileDeclaration file,
         IEnumerable<MaterializedOccurrence> inputs, ReferenceMetadataIndex refs,
         Action<BirFunctionDeclaration, NullableRepresentationFrame> projectMethod,
-        ICollection<ClosureProvenance> provenance, bool skipAttributes)
+        ICollection<ClosureProvenance> provenance, bool skipAttributes, HostedDefinitionOrigins origins)
     {
         var admitted = new Dictionary<string, IBirTypeDeclaration>(StringComparer.Ordinal);
         foreach (var type in file.Types.OrEmpty())
@@ -103,7 +103,7 @@ static partial class ClosureSynthesis
                 WalkBody(source.Body, context);
                 Record(source.Name.OrDefault(), source.Fields.OrEmpty().Where(field => field.Type.HasValue)
                     .Select(field => (field.Name.OrDefault(), field.Type.Value)), context);
-                var declaration = BuildClosureClass((BirClosureDefinition)TypedExecutableFrames.PrepareSynthetic(source, closure.TypeArgs.OrDefault()), refs);
+                var declaration = BuildClosureClass((BirClosureDefinition)TypedExecutableFrames.PrepareSynthetic(source, closure.TypeArgs.OrDefault()), refs, origins);
                 // Ordinary Kotlin scalar slots must be selected before nullable
                 // use flow inserts conversions into the newly created body.
                 if (!closure.HasDeclaredDelegateSlot && closure.FuncType.OrDefault() is TypeNode.Fn { Suspend: false, Clr: null })
@@ -226,7 +226,8 @@ static partial class ClosureSynthesis
         GenericParameterSignatureBounds = value.GenericParameterSignatureBounds,
     };
 
-    static BirClassDefinition BuildClosureClass(BirClosureDefinition source, ReferenceMetadataIndex references)
+    static BirClassDefinition BuildClosureClass(BirClosureDefinition source, ReferenceMetadataIndex references,
+        HostedDefinitionOrigins origins)
     {
         const string runtimeBase = "DotKt.Runtime.CompilerServices.KotlinClosureTarget";
         var selectedBase = references?.CompilerRuntimeConstructor(runtimeBase) ?? (new TypeNode.Fqn(runtimeBase), null);
@@ -245,6 +246,17 @@ static partial class ClosureSynthesis
             Params = source.Params.OrEmpty().Select(parameter => ToParameter((BirLambdaParameter)parameter.DeepClone())).ToArray(),
             Ret = source.Ret, Body = body,
         };
+        var constructor = new BirConstructor {
+            Params = ctorParams,
+            BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(),
+            DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
+            Body = storage.Zip(ctorParams).Where(pair => pair.First.Name.HasValue)
+                .Select(pair => (IBirStatement)LocalFieldDefinitions.Select(new BirSetField {
+                    OwnerType = self, Recv = new BirThis(), Name = pair.First.Name,
+                    Value = new BirLocal { Binding = pair.Second.Binding, Outer = pair.First.Outer },
+                    Outer = pair.First.Outer,
+                }, pair.First)).ToArray(),
+        };
         var declaration = new BirClassDefinition {
             Name = source.Name, Kind = "class", Generated = true, SemanticOwner = source.SemanticOwner,
             TypeParams = source.TypeParams,
@@ -252,21 +264,13 @@ static partial class ClosureSynthesis
             KotlinSupertypesPre = source.KotlinSupertypesPre,
             Base = selectedBase.Owner, Interfaces = Array.Empty<TypeNode>(),
             Fields = storage,
-            Ctors = new[] { new BirConstructor {
-                Params = ctorParams,
-                BaseArgs = Array.Empty<IBirExpression>(), DelegationSig = Array.Empty<TypeNode>(),
-                DelegationDeclarationId = selectedBase.Identity == null ? default(OptionalField<string>) : selectedBase.Identity,
-                Body = storage.Zip(ctorParams).Where(pair => pair.First.Name.HasValue)
-                    .Select(pair => (IBirStatement)LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = self, Recv = new BirThis(), Name = pair.First.Name,
-                    Value = new BirLocal { Binding = pair.Second.Binding, Outer = pair.First.Outer },
-                    Outer = pair.First.Outer,
-                }, pair.First)).ToArray(),
-            } },
+            Ctors = new[] { constructor },
             Methods = new[] { invoke },
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
         LocalFieldDefinitions.BindMaterializedStorage(declaration, fields.Zip(storage, (capture, field) => ((BirGraphValue)capture, field)));
+        if (origins != null && source.HostedCaptureIds is { } captures)
+            HostedDefinitionOrigins.MaterializeClosure(captures, declaration.ClosureInvokeDefinition, constructor, fields.Zip(storage).ToArray());
         return declaration;
     }
 }

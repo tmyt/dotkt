@@ -171,7 +171,7 @@ static partial class UnsafeAccessorLowering
                 }, identity);
             var body = valueGetter ? storage : new BirByRefOf { Inner = OptionalField<IBirExpression>.Of(storage) };
             var unitValue = valueGetter && SignatureValueTypes.IsUnitOrVoid(fieldType);
-            relay = SourceRelayDeclaration(host, field.Name.Value, isStatic: true, parameters, Result(fieldType), body,
+            relay = SourceRelayDeclaration(host, context, field.Name.Value, isStatic: true, parameters, Result(fieldType), body,
                 unitValue ? OptionalField<bool>.Of(true) : default);
             var nullableReturn = field.NullableGeneric.OrDefault() is { } nullable ? Result(nullable) : null;
             StampSourceNullableOwnership(relay, nullableReturn, known: true);

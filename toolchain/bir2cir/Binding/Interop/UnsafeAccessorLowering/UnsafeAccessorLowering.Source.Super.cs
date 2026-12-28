@@ -46,7 +46,7 @@ static partial class UnsafeAccessorLowering
                     Recv = self, OwnerType = declaration, Value = value }, result);
         }
         var bridge = new BirFunctionDeclaration {
-            Name = AccessorName(edge.Name), Generated = true, GeneratedNameCanMove = true,
+            Name = context.Names.Accessor(edge.Name), Generated = true, GeneratedNameCanMove = true,
             Static = false, Virtual = false, Vis = "public", Params = parameters, Ret = result, Body = body,
             Attrs = Array.Empty<BirAttribute>(),
         };
@@ -98,7 +98,7 @@ static partial class UnsafeAccessorLowering
     // The same private nonvirtual forwarder is used by its local and exported
     // inline bodies; normal lexical-access lowering handles relocated callers.
     internal static void PrepareInlineSuper(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        Action<BirGraphValue> bindLocalDefaultFields = null)
+        ModuleNames names, Action<BirGraphValue> bindLocalDefaultFields = null)
     {
         SourceAccessContext context = null;
         Dictionary<string, BirFunctionDeclaration> lifts = null;
@@ -118,7 +118,7 @@ static partial class UnsafeAccessorLowering
                 if (context == null)
                 {
                     CollectSourceHosts(roots, out var hosts);
-                    context = new(roots, hosts, refs, null, sourceFrames: true);
+                    context = new(roots, hosts, refs, null, names, sourceFrames: true);
                 }
                 return context.Hosts[type.Name.Value];
             }
@@ -175,7 +175,7 @@ static partial class UnsafeAccessorLowering
                 if (receiver == null || SourceEnclosingHost(host, receiver.Name, context.Hosts, source: true) is not { } lexicalHost)
                     return node;
                 var identity = method.DeclarationId.Value + "|inline-super:" + site++;
-                return node is BirEventRaise raise ? PrepareSuperRaise(raise, lexicalHost, receiver, identity)
+                return node is BirEventRaise raise ? PrepareSuperRaise(raise, lexicalHost, receiver, identity, context)
                     : BuildSourceSuper(node, edge, lexicalHost, receiver, context, identity);
             }
             foreach (var statement in method.Body.OrEmpty()) Walk((BirGraphValue)statement);
@@ -193,7 +193,8 @@ static partial class UnsafeAccessorLowering
 
     // Keep the raise in its lexical host. The event binder still selects its
     // accessor and performs the vararg length/element checks at its usual phase.
-    static BirCallInstance PrepareSuperRaise(BirEventRaise raise, SourceHost host, TypeNode.Fqn receiver, string identity)
+    static BirCallInstance PrepareSuperRaise(BirEventRaise raise, SourceHost host, TypeNode.Fqn receiver, string identity,
+        SourceAccessContext context)
     {
         var unit = new TypeNode.Fqn("kotlin.Unit");
         var element = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
@@ -204,7 +205,7 @@ static partial class UnsafeAccessorLowering
         var body = raise with { Recv = OptionalField<IBirExpression>.Of(new BirThis()) };
         if (raise.PackedArgs.HasValue) body.PackedArgs = OptionalField<IBirExpression>.Of(reads[0]);
         else body.Args = reads;
-        var name = SuperForwarderName("raise");
+        var name = context.Names.SuperForwarder("raise");
         host.Append(new BirFunctionDeclaration {
             Name = name, DeclarationId = identity, Generated = true, Static = false, Virtual = false, Vis = "private",
             Params = parameters, Ret = unit, Body = SourceReturningBody(body, unit), Attrs = Array.Empty<BirAttribute>(),
@@ -373,7 +374,7 @@ static partial class UnsafeAccessorLowering
         var cacheKey = (key, targetId == null ? target?.LocalMethodDefinition : null);
         if (!context.SuperForwarders.TryGetValue(cacheKey, out var forwarder))
         {
-            var name = SuperForwarderName(edge.Method);
+            var name = context.Names.SuperForwarder(edge.Method);
             var parameters = signature.Select((type, index) => SourceParameter("arg" + index, type)).ToArray();
             // Copy only the call header. Original executable operands move to
             // the continuing outer call; the forwarder gets fresh this/locals.

@@ -35,3 +35,107 @@ public class GenericWrapper : Intermediate<string>
     public override int Count(Invariant<string> value) => 1;
 #pragma warning restore CS8610
 }
+
+public interface IDescription
+{
+    string? Describe(string name);
+}
+
+public class InterfaceWrapper : IDescription
+{
+    public virtual string Describe(string? name) => name ?? "missing";
+    public string Describe(int number) => number.ToString();
+}
+
+public class InterfaceOverride : InterfaceWrapper
+{
+    public override string Describe(string? name) => name ?? "overridden";
+}
+
+public class UnrelatedDescription
+{
+    public virtual string Describe(string? name) => "base";
+}
+
+public class JoinsDescription : UnrelatedDescription, IDescription { }
+
+public class JoinedDescriptionOverride : JoinsDescription
+{
+    public override string Describe(string? name) => "joined override";
+}
+
+public interface IGenericDescription<T> where T : class
+{
+    string Render(Invariant<T?> value);
+}
+
+public interface IStringDescription : IGenericDescription<string> { }
+
+public class GenericInterfaceWrapper : IStringDescription
+{
+#pragma warning disable CS8614
+    public virtual string Render(Invariant<string> value) => "generic";
+#pragma warning restore CS8614
+}
+
+public interface IArrayDescription<T> where T : class
+{
+    string Read(T[]? value);
+}
+
+public class MixedInterfaceWrapper : IArrayDescription<string>, IArrayDescription<object>
+{
+    string IArrayDescription<string>.Read(string[]? value) => "explicit";
+    public virtual string Read(string[] value) => "separate";
+#pragma warning disable CS8767
+    public string Read(object[] value) => value is null ? "implicit" : "object";
+#pragma warning restore CS8767
+}
+
+public interface IValueReader<T> { void Read(T? value); }
+public class ValueReader<T> : IValueReader<T> where T : struct
+{
+    public virtual void Read(T value) { }
+}
+
+public interface IKeyed { void Key(int key, string? text); }
+public class KeyedBase<T> : IKeyed
+{
+#pragma warning disable CS8767
+    public virtual void Key(int key, string text) { }
+#pragma warning restore CS8767
+    public virtual void Key(T key, string text) { }
+}
+public class KeyedMiddle<T> : KeyedBase<T>
+{
+    public override void Key(T key, string text) { }
+}
+public class KeyedLeaf : KeyedMiddle<int>
+{
+    public override void Key(int key, string text) { }
+}
+
+public interface ITag { void Tag(string? value); }
+public class TagAttribute : System.Attribute, ITag
+{
+#pragma warning disable CS8767
+    public virtual void Tag(string value) { }
+#pragma warning restore CS8767
+}
+
+public class LegacyComparer : System.Collections.IComparer, System.Collections.Generic.IComparer<string>
+{
+#pragma warning disable CS8767
+    public int Compare(object x, object y) => 1;
+#pragma warning restore CS8767
+    public int Compare(string? x, string? y) => 2;
+}
+
+internal interface IHiddenDescription : IDescription
+{
+    string? IDescription.Describe(string name) => "default";
+}
+public class ClassOverridesHiddenDescription : IHiddenDescription
+{
+    public virtual string Describe(string? name) => "class";
+}

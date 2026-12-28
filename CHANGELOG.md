@@ -8,20 +8,27 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Preserve the stdlib's reflection dependencies when ILLink output is passed
   to NativeAOT, so collection operations such as `filter` and `map` keep
   working (#2969).
-
+- Preserve property override dispatch when a CLR generic base uses a
+  star-projected Kotlin type declared in the same module (#2997).
 - Build `net11.0` Kotlin projects with the .NET 11 SDK on machines that have
   only the .NET 11 runtime. The packaged compiler tools still support .NET
   10.0.12 and later patches in .NET 10, and generated applications retain
   their own runtime policy (#2805).
 - Reject direct inheritance from external C# `closed` classes, including
   supertypes selected through multiplatform type aliases (#2806).
+- Inherit CLR methods that implicitly implement an interface even when their
+  parameter nullability annotations differ from the interface contract (#2990).
 - Use C# extension indexers from Kotlin with `value[index]` and
   `value[index] = item` via the imported operators (#2807).
 - Use public Kotlin extension operators `get` and `set` as extension
   indexers from C# 15 (#2959).
+- Publish Kotlin executables directly with NativeAOT. The emitted PE now
+  identifies the entry module as an executable instead of a library (#2968).
 - Decode independent BIR inputs concurrently within one module. Hosted callers
   can set `BirLoweringOptions.MaxDegreeOfParallelism` to limit workers or use
   `1` for serial decoding. Module-wide binding and lowering remain serialized.
+- Generate access helpers in module order so earlier compilations in a host
+  process no longer affect their emitted names (#2971).
 - Fix access to internal top-level properties in Kotlin friend modules, including
   reads and writes through property references (#2943).
 - Preserve the selected internal constructor when taking a Kotlin friend
@@ -32,6 +39,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   `DOTKTFRIEND001` when generic access also requires a CLR grant (#2947).
 - Opt in to Kotlin friend access with `KotlinFriend="true"` on a
   `ProjectReference`, without specifying a generated KLIB path (#2957).
+- Reuse a fixed reference snapshot across full application compilations with
+  `HostedBackend.OpenSession`. Each request receives its own diagnostics and
+  outputs, including reproducible names for inline and default-argument
+  helpers (#2973).
 
 ## 0.9.44 (2026-12-28)
 

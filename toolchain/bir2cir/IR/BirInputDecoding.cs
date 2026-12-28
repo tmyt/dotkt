@@ -10,12 +10,12 @@ static class BirInputDecoding
     const int MinimumParallelBytes = 32 * 1024;
 
     internal static IEnumerable<(string Path, BirFileDeclaration Source)> Decode(
-        IEnumerable<BirBuffer> inputs, int? maxDegree)
+        IEnumerable<BirBuffer> inputs, int? maxDegree, bool inlineOrigins = false)
     {
         var degree = Math.Min(maxDegree ?? 4, Environment.ProcessorCount);
         if (degree == 1)
         {
-            foreach (var input in inputs) yield return DecodeFile(input);
+            foreach (var input in inputs) yield return DecodeFile(input, inlineOrigins);
             yield break;
         }
 
@@ -50,27 +50,27 @@ static class BirInputDecoding
                 if (batch.Count < batchCapacity) continue;
             }
 
-            foreach (var result in DecodeBatch(batch, degree)) yield return result;
+            foreach (var result in DecodeBatch(batch, degree, inlineOrigins)) yield return result;
             batch.Clear();
             // A preceding decode (or its consumer) can fail before this later
             // MoveNext/Current failure. No running workers survive the yield.
             enumerationFailure?.Throw();
             if (!hasInput) yield break;
-            if (onCaller) yield return DecodeFile(input);
+            if (onCaller) yield return DecodeFile(input, inlineOrigins);
         }
     }
 
-    static (string Path, BirFileDeclaration Source) DecodeFile(BirBuffer input)
+    static (string Path, BirFileDeclaration Source) DecodeFile(BirBuffer input, bool inlineOrigins)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(input.Name, "inputs");
-        return (input.Name, BirFileCodec.Decode(input));
+        return (input.Name, BirFileCodec.Decode(input, inlineOrigins));
     }
 
-    static IEnumerable<(string Path, BirFileDeclaration Source)> DecodeBatch(List<BirBuffer> batch, int degree)
+    static IEnumerable<(string Path, BirFileDeclaration Source)> DecodeBatch(List<BirBuffer> batch, int degree, bool inlineOrigins)
     {
         if (batch.Count < 2 || batch.Sum(input => (long)input.Content.Length) < MinimumParallelBytes)
         {
-            foreach (var input in batch) yield return DecodeFile(input);
+            foreach (var input in batch) yield return DecodeFile(input, inlineOrigins);
             yield break;
         }
 
@@ -83,7 +83,7 @@ static class BirInputDecoding
             {
                 var index = Interlocked.Increment(ref next);
                 if (index >= batch.Count) return;
-                try { results[index] = DecodeFile(batch[index]); }
+                try { results[index] = DecodeFile(batch[index], inlineOrigins); }
                 catch (Exception error) { failures[index] = ExceptionDispatchInfo.Capture(error); }
             }
         }

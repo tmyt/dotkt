@@ -114,7 +114,7 @@ static partial class KotlinOverrideSlotBridge
                 var semanticArguments = refs.SourceArgumentsOfPhysicalOwner(spec);
                 ReferencedMethodDeclaration selected;
                 var found = nativeMethodKey is { } key
-                    ? refs.TrySelectedInheritedNativeDeclaration(spec,implementation.Member.Value,key,out selected)
+                    ? refs.TrySelectedInheritedNativeDeclaration(spec,key,out selected)
                     : selectedId != null && spec.DeclarationAssembly != null
                     ? refs.TrySelectedInheritedKotlinDeclaration(spec,selectedId,out selected)
                     : selectedId != null && refs.HasDotKtOwner(spec)
