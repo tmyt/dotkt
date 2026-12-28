@@ -7366,7 +7366,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
     public OptionalField<bool> DeclarationReferencedFactory { get; set; }
     public OptionalField<bool> DotktProjectedCollection { get; set; }
     public OptionalField<BirTypeParameter[]> _resolvedMethodTypeParams { get; set; }
-    public OptionalField<int> DotktKotlinSigId { get; set; }
     public OptionalField<int> ProjectedHelperReceiver { get; set; }
     public OptionalField<int> NullableWitnessCount { get; set; }
     public OptionalField<IBirExpression[]> NullablePendingWitnesses { get; set; }
@@ -8000,7 +7999,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
             && EqualField(DeclarationReferencedFactory, value.DeclarationReferencedFactory, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DotktProjectedCollection, value.DotktProjectedCollection, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(_resolvedMethodTypeParams, value._resolvedMethodTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(DotktKotlinSigId, value.DotktKotlinSigId, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(ProjectedHelperReceiver, value.ProjectedHelperReceiver, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(NullableWitnessCount, value.NullableWitnessCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(NullablePendingWitnesses, value.NullablePendingWitnesses, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -8051,7 +8049,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         WriteOptional(writer, "declarationReferencedFactory", DeclarationReferencedFactory, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "dotktProjectedCollection", DotktProjectedCollection, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "_resolvedMethodTypeParams", _resolvedMethodTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
-        WriteOptional(writer, "dotktKotlinSigId", DotktKotlinSigId, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "projectedHelperReceiver", ProjectedHelperReceiver, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "nullableWitnessCount", NullableWitnessCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "nullablePendingWitnesses", NullablePendingWitnesses, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
@@ -8102,7 +8099,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         if (DeclarationReferencedFactory.IsPresent) result["declarationReferencedFactory"] = DeclarationReferencedFactory.IsNull ? null : JsonValue.Create(DeclarationReferencedFactory.Value);
         if (DotktProjectedCollection.IsPresent) result["dotktProjectedCollection"] = DotktProjectedCollection.IsNull ? null : JsonValue.Create(DotktProjectedCollection.Value);
         if (_resolvedMethodTypeParams.IsPresent) result["_resolvedMethodTypeParams"] = _resolvedMethodTypeParams.IsNull ? null : new JsonArray(_resolvedMethodTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
-        if (DotktKotlinSigId.IsPresent) result["dotktKotlinSigId"] = DotktKotlinSigId.IsNull ? null : JsonValue.Create(DotktKotlinSigId.Value);
         if (ProjectedHelperReceiver.IsPresent) result["projectedHelperReceiver"] = ProjectedHelperReceiver.IsNull ? null : JsonValue.Create(ProjectedHelperReceiver.Value);
         if (NullableWitnessCount.IsPresent) result["nullableWitnessCount"] = NullableWitnessCount.IsNull ? null : JsonValue.Create(NullableWitnessCount.Value);
         if (NullablePendingWitnesses.IsPresent) result["nullablePendingWitnesses"] = NullablePendingWitnesses.IsNull ? null : new JsonArray(NullablePendingWitnesses.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
@@ -13522,6 +13518,7 @@ internal sealed record BirDefaultCarrier : BirGraphNode, IBirExpression, IBirAtt
 
 internal sealed record BirLocalFunction : BirGraphNode, IBirStatement
 {
+    internal string? HostedSourceId { get; set; }
     public override string Tag => "localFun";
     public OptionalField<string> Id { get; set; }
     public OptionalField<BirFunctionDeclaration> Decl { get; set; }
@@ -13978,6 +13975,8 @@ internal sealed record BirDeclarationPosition : BirGraphValue
 internal sealed record BirFunctionDeclaration : BirGraphValue
 {
     internal SlotOccurrenceProof? SlotSourceOrigin { get; set; }
+    internal HostedDefinitionOrigins.Callable? HostedSourceOrigin { get; set; }
+    internal (string SourceId, string Role)? HostedGeneratedOrigin { get; set; }
     internal object? OverrideAdapterGroup { get; set; }
     internal bool GeneratedNameCanMove { get; set; }
     internal string? SelectedClrAccessorName { get; set; }
@@ -15044,6 +15043,7 @@ internal sealed record BirConstructor : BirGraphValue
     internal System.Reflection.ConstructorInfo? SelectedBaseConstructor { get; set; }
     internal string? ProjectedFrom { get; set; }
     internal MemberInvocationPlan.Factory? ProjectedFrame { get; set; }
+    internal IReadOnlyList<string>? HostedClosureCaptures { get; set; }
     public OptionalField<BirParameter[]> Params { get; set; }
     public OptionalField<IBirExpression[]> BaseArgs { get; set; }
     public OptionalField<TypeNode[]> DelegationSig { get; set; }
@@ -20385,6 +20385,7 @@ internal sealed record BirCaptureDescriptor : BirGraphValue
 
 internal sealed record BirClosureDefinition : BirGraphValue
 {
+    internal IReadOnlyList<string>? HostedCaptureIds { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<BirCaptureDescriptor[]> Fields { get; set; }
     public OptionalField<BirLambdaParameter[]> Params { get; set; }
@@ -22767,6 +22768,7 @@ internal sealed record BirInlineCapture : BirGraphValue
 
 internal sealed record BirInlineLambda : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal BirInlineRegion? HostedInputRegion { get; set; }
     public override string Tag => "inlineLambda";
     public OptionalField<BirLambdaParameter[]> Params { get; set; }
     public OptionalField<BirInlineCapture[]> Captures { get; set; }
@@ -29078,6 +29080,7 @@ internal sealed record BirCallableReferenceAdaptationElement : BirGraphValue
 
 internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal IReadOnlyList<HostedDefinitionOrigins.Splice>? HostedInlineSplices { get; set; }
     public override string Tag => "valueBlock";
     public OptionalField<bool> JoinNullBranch { get; set; }
     public OptionalField<string> SourceScope { get; set; }

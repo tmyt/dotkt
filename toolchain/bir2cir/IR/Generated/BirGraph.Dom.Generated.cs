@@ -1204,7 +1204,6 @@ internal static class BirGraphDom
                 case "declarationReferencedFactory": break;
                 case "dotktProjectedCollection": break;
                 case "_resolvedMethodTypeParams": break;
-                case "dotktKotlinSigId": break;
                 case "projectedHelperReceiver": break;
                 case "nullableWitnessCount": break;
                 case "nullablePendingWitnesses": break;
@@ -1254,7 +1253,6 @@ internal static class BirGraphDom
             DeclarationReferencedFactory = Field<bool>(fields, "declarationReferencedFactory", value => value!.GetValue<bool>()),
             DotktProjectedCollection = Field<bool>(fields, "dotktProjectedCollection", value => value!.GetValue<bool>()),
             _resolvedMethodTypeParams = Field<BirTypeParameter[]>(fields, "_resolvedMethodTypeParams", value => ((JsonArray)value!).Select(item0 => ReadBirTypeParameter(item0!, bindings)).ToArray()),
-            DotktKotlinSigId = Field<int>(fields, "dotktKotlinSigId", value => value!.GetValue<int>()),
             ProjectedHelperReceiver = Field<int>(fields, "projectedHelperReceiver", value => value!.GetValue<int>()),
             NullableWitnessCount = Field<int>(fields, "nullableWitnessCount", value => value!.GetValue<int>()),
             NullablePendingWitnesses = Field<IBirExpression[]>(fields, "nullablePendingWitnesses", value => ((JsonArray)value!).Select(item0 => ReadBirExpression(item0!, bindings)).ToArray()),

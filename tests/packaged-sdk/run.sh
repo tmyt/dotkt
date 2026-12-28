@@ -19,6 +19,7 @@
 #   embedded-resource — CLR manifest resource parity with C# before post-processing, incremental emission.
 #   reference-assembly — opt-in SDK reference image used by both Kotlin and C# ProjectReferences.
 #   portable-pdb — Kotlin source maps and matching PE/PDB identity through build, publish, and clean.
+#   linked-aot — retain stdlib reflection dependencies through ILLink and ILC in a C# host.
 #   multi-target-klib-references — one parallel two-TFM producer plus matching C# and DotKt consumers: preserve
 #              target-specific references/sources/KLIB ownership, metadata, runtime/IL validity and independent
 #              no-op/deletion behavior; also pin the unsupported-TFM restore diagnostic.
@@ -38,6 +39,7 @@
 #              pass ILVerify (#137, #439).
 #   mpp      — a `Sdk="DotKt.Sdk.Mpp"` multiplatform Exe (common `expect` + clr `actual`): the MPP SDK path
 #              end-to-end through nupkg resolution. build + RUN, assert stdout.
+#   compiler-session — a packaged MPP build plan and serial session with byte-for-byte CLI parity.
 #   template — install DotKt.Templates, scaffold the CLI template, then build + RUN it.
 #   mpp-template — scaffold the MPP template and verify both SDK pins before build + RUN.
 #   bundled-jre — Java selection, host RID and isolation from publish and pack outputs.
@@ -1721,11 +1723,23 @@ if bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/co
 else
 	fail compiler-plugin "JVM plugin package, execution or invalidation failed" "$(tail -30 "$WS/compiler-plugin.log")"
 fi
+if bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER" "$WS/compiler-session" >"$WS/compiler-session.log" 2>&1; then
+	pass compiler-session
+else
+	fail compiler-session "SDK plan or compiler session regression" "$(tail -50 "$WS/compiler-session.log")"
+fi
 case_portable_pdb
 case_multitarget_klib_references
 case_library
 case_central_package_management
 case_csharp_consumer
+if [[ "$(uname -sm)" == 'Linux x86_64' ]]; then
+	if bash "$ROOT/tests/packaged-sdk/linked-aot/run.sh" "$FEED" "$VER" "$WS/linked-aot" >"$WS/linked-aot.log" 2>&1; then
+		pass linked-aot
+	else
+		fail linked-aot "stdlib reflection dependencies across ILLink and NativeAOT" "$(tail -40 "$WS/linked-aot.log")"
+	fi
+fi
 case_coroutine_cross_module
 # MPP's project-level global.json supplies package pins, not a .NET CLI version. Select the
 # .NET 10 SDK from the invoking directory without modifying (or supplying pins for) the project.

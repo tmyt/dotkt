@@ -755,6 +755,8 @@ sealed partial class ProjectedCallableEntries
         };
         RuntimeMethodDefinitions.IdentityOf(slot).GeneratedFrom = (MethodRole.ConstraintDispatch, id);
         constrainedSlots.Add(id, slot);
+        slot.HostedSourceOrigin = exact.HostedSourceOrigin;
+        HostedDefinitionOrigins.Forward(exact);
         if (!referenceBuild)
             exact.Body = ForwardBody(owner, exact, slot, Enumerable.Range(0, slot.TypeParams.Value.Length)
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray());
@@ -811,6 +813,8 @@ sealed partial class ProjectedCallableEntries
         exact.ClrFinal = exact.Virtual.OrDefault();
         exact.ClrBaseImpls = default;
         exact.ClrInterfaceImpls = default;
+        // The cloned entry owns the executable source. This declaration only forwards.
+        HostedDefinitionOrigins.Forward(exact);
         if (referenceBuild) { exact.Body = RefBodySquash.LinkedThrowStubBody(references); return; }
         exact.Body = ForwardBody(owner, exact, implementation, ExactFacadeArguments(exact, plan));
     }

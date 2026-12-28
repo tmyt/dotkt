@@ -7,6 +7,14 @@ sealed partial class InlineExpansion
     internal InlineMaterialization MaterializeCarrier(BirInlineLambda carrier, TypeNode functionType,
         List<IBirStatement> prefixStatements, string semanticOwner)
     {
+        var materialized = BuildMaterializedCarrier(carrier, functionType, prefixStatements, semanticOwner);
+        if (materialized.Succeeded && carrier.HostedInputRegion is { } source) Pass.Origins?.MaterializeInlineRegion(source);
+        return materialized;
+    }
+
+    InlineMaterialization BuildMaterializedCarrier(BirInlineLambda carrier, TypeNode functionType,
+        List<IBirStatement> prefixStatements, string semanticOwner)
+    {
         if (functionType is not TypeNode.Fn function) return InlineMaterialization.Refused("MC:funcType-not-fn");
         carrier = ExecutableLocalBindings.Instantiate(carrier);
         var work = new BirValueBlock {

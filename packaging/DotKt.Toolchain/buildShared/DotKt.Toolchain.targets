@@ -20,7 +20,16 @@
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.RunBackend" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
+  <UsingTask TaskName="DotKt.Build.WriteCompilationPlan" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+  <UsingTask TaskName="DotKt.Build.WriteCompilationPlan" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
+  <UsingTask TaskName="DotKt.Build.WriteCompilerOptions" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+  <UsingTask TaskName="DotKt.Build.WriteCompilerOptions" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
   <PropertyGroup>
+    <_DotKtSharedTargetsPath>$(MSBuildThisFileFullPath)</_DotKtSharedTargetsPath>
     <DotKtDll2KlibJobs Condition="'$(DotKtDll2KlibJobs)' == ''">$([System.Environment]::ProcessorCount)</DotKtDll2KlibJobs>
     <DotKtBirFormat Condition="'$(DotKtBirFormat)' == ''">msgpack</DotKtBirFormat>
     <!-- CLR targeting packs exceed the upstream CLI's 64-entry ZIP cache. Keep project builds bounded but avoid
@@ -156,10 +165,11 @@
 
   <!-- The in-process launcher keeps one project-local packed KLIB per DLL and schedules independent stale references
        concurrently. Its persisted MVID/direct-TypeRef graph selects changed roots and their reverse dependents so this
-       aggregate MSBuild target does not regenerate the whole set. No shared machine-wide cache participates. -->
+       aggregate MSBuild target does not regenerate the whole set. A fresh plan's not-yet-written output forces
+       this target to ask the projector to inspect the PEs even when their file timestamps did not change. -->
   <Target Name="DotKtGenerateReferenceKlibs"
           DependsOnTargets="DotKtWriteReferenceKlibRsp"
-          Inputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference);@(_DotKtProjectionGenerator);$(_DotKtGeneratorIr);$(DotKtReferenceKlibResponseFile)"
+          Inputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference);@(_DotKtProjectionGenerator);$(_DotKtGeneratorIr);$(DotKtReferenceKlibResponseFile);$(_DotKtPlanProjectionInput)"
           Outputs="@(_DotKtKlibReference->'%(KlibPath)');@(_DotKtProjectionGenerator->'%(Receipt)')">
     <Message Importance="high" Text="DotKt: projecting $(_DotKtAllKlibReferenceCount) reference assembly/assemblies -> KLIB (jobs=$(DotKtDll2KlibJobs))" />
     <Exec Command="dotnet &quot;$(DotKtDll2Klib)&quot; --out &quot;$(DotKtReferenceKlibPath)&quot; --jobs &quot;$(DotKtDll2KlibJobs)&quot; @&quot;$(DotKtReferenceKlibResponseFile)&quot;" />
@@ -243,15 +253,15 @@
       <DotKtMppFlags>-Xmulti-platform -Xexpect-actual-classes -Xcommon-sources=&quot;$(_DotKtEscapedCommonSourcePaths)&quot;</DotKtMppFlags>
     </PropertyGroup>
     <PropertyGroup Condition="'@(DotKtCompilerPlugin)' != '' or '@(DotKtCompilerPluginOption)' != ''">
-      <_DotKtPluginArguments>&quot;-Xdotkt-plugin-arguments=$(IntermediateOutputPath)dotkt-plugins.rsp&quot;</_DotKtPluginArguments>
+      <_DotKtPluginArgumentsFile>$(IntermediateOutputPath)dotkt-plugins.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
-    <WriteCompilerPluginArguments Condition="'$(_DotKtPluginArguments)' != ''"
-                                  OutputFile="$(IntermediateOutputPath)dotkt-plugins.rsp"
+    <WriteCompilerPluginArguments Condition="'$(_DotKtPluginArgumentsFile)' != ''"
+                                  OutputFile="$(_DotKtPluginArgumentsFile)"
                                   Plugins="@(DotKtCompilerPlugin)" Options="@(DotKtCompilerPluginOption)">
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(DotKtResolvedFrontendClasspath->WithMetadataValue('KotlinFriend', 'true')->'friend=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
+                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$([MSBuild]::Escape($(DotKtKotcOptions)));declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(DotKtResolvedFrontendClasspath->WithMetadataValue('KotlinFriend', 'true')->'friend=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
   </Target>
 
   <Target Name="DotKtReadBirOutputs" DependsOnTargets="DotKtInitializeIntermediatePaths">
@@ -260,27 +270,13 @@
     </ReadLinesFromFile>
   </Target>
 
-  <!-- The ordered classpath and compiler identities are recorded in the options manifest, so even a switch to an
-       older file invalidates the stamp. Also track file timestamps and the previous BIR inventory: a missing output
-       must not silently turn into a smaller module. -->
-  <Target Name="KotlinCompile" BeforeTargets="CoreCompile"
-          DependsOnTargets="DotKtResolveFrontendClasspath;DotKtComputeCompileOptions;DotKtReadBirOutputs"
-          Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
-          Outputs="$(DotKtIntermediateBirPath)/.stamp">
-    <!-- A recompile produces a fresh BIR set: no files from deleted or renamed
-         source remain in the directory. Publish its exact inventory before the
-         success stamp so a later missing artifact forces kotc to run again. -->
-    <RemoveDir Directories="$(DotKtIntermediateBirPath)" />
-    <MakeDir Directories="$(DotKtIntermediateBirPath)" />
-    <Message Importance="high" Text="DotKt: compiling @(KotlinCompile->Count()) .kt file(s) -> BIR" />
+  <Target Name="DotKtResolveFrontendArguments" DependsOnTargets="DotKtComputeCompileOptions">
     <!-- Keep the process command line short on Windows. cmd.exe limits a batch invocation to 8191 characters, while
          the complete frontend KLIB classpath alone routinely exceeds that for net10.0. kotc already implements the
-         standard Kotlin @argfile syntax, so put the generated compile arguments there and leave only the explicitly
-         user-authored $(DotKtKotcOptions) on the command line. -no-stdlib was a launcher compatibility spelling that
+         standard Kotlin @argfile syntax, so put the generated compile arguments there. -no-stdlib was a launcher compatibility spelling that
          kotc discarded before parsing; the explicit frontend classpath makes it unnecessary here. Paths are quoted
          for whitespace and escaped according to Kotlin's argfile parser: inside quotes both backslashes and double
-         quotes must be escaped with a backslash. $(DotKtKotcOptions) remains verbatim because it is an intentional raw
-         command-line extension point. -->
+         quotes must be escaped with a backslash. Legacy shell-dependent options still use the command line. -->
     <PropertyGroup>
       <_DotKtKlibPathSeparator>$([System.IO.Path]::PathSeparator)</_DotKtKlibPathSeparator>
     </PropertyGroup>
@@ -295,17 +291,11 @@
     <PropertyGroup>
       <_DotKtFrontendClasspath>@(_DotKtFrontendArgument->'%(Path)', '$(_DotKtKlibPathSeparator)')</_DotKtFrontendClasspath>
       <_DotKtEscapedFrontendClasspath>$(_DotKtFrontendClasspath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedFrontendClasspath>
-      <_DotKtEscapedBirOutputPath>$(DotKtIntermediateBirPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedBirOutputPath>
     </PropertyGroup>
     <ItemGroup>
-      <_DotKtKotcResponseArgument Remove="@(_DotKtKotcResponseArgument)" />
-      <_DotKtEscapedKotlinCompile Remove="@(_DotKtEscapedKotlinCompile)" />
-      <_DotKtEscapedKotlinCompile Include="@(KotlinCompile->'%(FullPath)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
       <_DotKtEscapedFriendKlib Include="@(_DotKtFrontendArgument->WithMetadataValue('KotlinFriend', 'true')->'%(Path)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
-      <_DotKtKotcResponseArgument Include="_classpath_option"><Value>-classpath</Value></_DotKtKotcResponseArgument>
-      <_DotKtKotcResponseArgument Include="_classpath_value"><Value>&quot;$(_DotKtEscapedFrontendClasspath)&quot;</Value></_DotKtKotcResponseArgument>
-      <_DotKtKotcResponseArgument Include="_output_option"><Value>-d</Value></_DotKtKotcResponseArgument>
-      <_DotKtKotcResponseArgument Include="_output_value"><Value>&quot;$(_DotKtEscapedBirOutputPath)&quot;</Value></_DotKtKotcResponseArgument>
+      <_DotKtKotcClasspathArgument Include="_classpath_option"><Value>-classpath</Value></_DotKtKotcClasspathArgument>
+      <_DotKtKotcClasspathArgument Include="_classpath_value"><Value>&quot;$(_DotKtEscapedFrontendClasspath)&quot;</Value></_DotKtKotcClasspathArgument>
       <_DotKtKotcResponseArgument Include="_klib_zip_cache"><Value>-Xklib-zip-file-accessor-cache-limit=$(DotKtKlibZipFileAccessorCacheLimit)</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_bir_format_option"><Value>-P</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_bir_format_value"><Value>plugin:dotkt:bir-format=$(_DotKtBirFormat)</Value></_DotKtKotcResponseArgument>
@@ -313,26 +303,59 @@
            kotc tokenizes its three arguments, while the quoted common-source value remains one token. -->
       <_DotKtKotcResponseArgument Include="_mpp_flags" Condition="'$(DotKtMppFlags)' != ''"><Value>$(DotKtMppFlags)</Value></_DotKtKotcResponseArgument>
     </ItemGroup>
-    <!-- Transform each source directly: metadata batching can reuse the first path's
-         spelling for case-only siblings on a case-sensitive filesystem. -->
-    <WriteLinesToFile File="$(DotKtCompilerResponseFile)"
-                      Lines="@(_DotKtEscapedKotlinCompile->'&quot;%(Identity)&quot;');@(_DotKtKotcResponseArgument->'%(Value)')"
-                      Overwrite="true" />
     <!-- MSBuild already selected individual friends. Transport those paths as quoted tokens,
          not as -Xfriend-paths values, where a comma would split a path into other entries. -->
     <WriteLinesToFile File="$(_DotKtFriendPathsResponseFile)"
                       Lines="@(_DotKtEscapedFriendKlib->'&quot;%(Identity)&quot;')"
                       Condition="'@(_DotKtEscapedFriendKlib)' != ''"
                       Overwrite="true" WriteOnlyWhenDifferent="true" />
-    <PropertyGroup Condition="'@(_DotKtEscapedFriendKlib)' != ''">
-      <_DotKtFriendPathsArgument>&quot;-Xdotkt-friend-paths=$(_DotKtFriendPathsResponseFile)&quot;</_DotKtFriendPathsArgument>
+    <PropertyGroup>
+      <_DotKtPluginArguments Condition="'$(_DotKtPluginArgumentsFile)' != ''">&quot;-Xdotkt-plugin-arguments=$(_DotKtPluginArgumentsFile)&quot;</_DotKtPluginArguments>
+      <_DotKtFriendPathsArgument Condition="'@(_DotKtEscapedFriendKlib)' != ''">&quot;-Xdotkt-friend-paths=$(_DotKtFriendPathsResponseFile)&quot;</_DotKtFriendPathsArgument>
     </PropertyGroup>
+  </Target>
+
+  <!-- The ordered classpath and compiler identities are recorded in the options manifest, so even a switch to an
+       older file invalidates the stamp. Also track file timestamps and the previous BIR inventory: a missing output
+       must not silently turn into a smaller module. -->
+  <Target Name="KotlinCompile" BeforeTargets="CoreCompile"
+          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true'"
+          DependsOnTargets="DotKtResolveFrontendArguments;DotKtReadBirOutputs"
+          Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);$(DotKtBuildTasks);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
+          Outputs="$(DotKtIntermediateBirPath)/.stamp">
+    <!-- A recompile produces a fresh BIR set: no files from deleted or renamed
+         source remain in the directory. Publish its exact inventory before the
+         success stamp so a later missing artifact forces kotc to run again. -->
+    <RemoveDir Directories="$(DotKtIntermediateBirPath)" />
+    <MakeDir Directories="$(DotKtIntermediateBirPath)" />
+    <Message Importance="high" Text="DotKt: compiling @(KotlinCompile->Count()) .kt file(s) -> BIR" />
+    <PropertyGroup>
+      <_DotKtEscapedBirOutputPath>$(DotKtIntermediateBirPath.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedBirOutputPath>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DotKtEscapedKotlinCompile Include="@(KotlinCompile->'%(FullPath)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
+      <_DotKtKotcOutputArgument Include="_output_option"><Value>-d</Value></_DotKtKotcOutputArgument>
+      <_DotKtKotcOutputArgument Include="_output_value"><Value>&quot;$(_DotKtEscapedBirOutputPath)&quot;</Value></_DotKtKotcOutputArgument>
+    </ItemGroup>
+    <!-- Transform each source directly: metadata batching can reuse the first path's
+         spelling for case-only siblings on a case-sensitive filesystem. -->
+    <WriteLinesToFile File="$(DotKtCompilerResponseFile)"
+                      Lines="@(_DotKtEscapedKotlinCompile->'&quot;%(Identity)&quot;');@(_DotKtKotcClasspathArgument->'%(Value)');@(_DotKtKotcOutputArgument->'%(Value)');@(_DotKtKotcResponseArgument->'%(Value)')"
+                      Overwrite="true" />
     <ItemGroup>
       <_DotKtKotcEnvironment Include="JAVA_HOME=$([MSBuild]::Escape($(DotKtJavaHome)))" Condition="'$(DotKtJavaHome)' != ''" />
       <_DotKtKotcEnvironment Include="DOTKT_DECLARATION_MODULE=$([MSBuild]::Escape($(TargetName)))" />
     </ItemGroup>
+    <DotKt.Build.WriteCompilerOptions Condition="'@(KotlinCompile)' != '' and '$(DotKtKotcOptions)' != ''"
+        Options="$(DotKtKotcOptions)" OutputFile="$(DotKtCompilerResponseFile).options">
+      <Output TaskParameter="UsesResponseFile" PropertyName="_DotKtUsesCompilerOptionsResponseFile" />
+    </DotKt.Build.WriteCompilerOptions>
+    <PropertyGroup>
+      <_DotKtCompilerOptions Condition="'$(_DotKtUsesCompilerOptionsResponseFile)' == 'true'">@&quot;$(DotKtCompilerResponseFile).options&quot;</_DotKtCompilerOptions>
+      <_DotKtCompilerOptions Condition="'$(_DotKtUsesCompilerOptionsResponseFile)' != 'true'">$(DotKtKotcOptions)</_DotKtCompilerOptions>
+    </PropertyGroup>
     <Exec Condition="'@(KotlinCompile)' != ''" EnvironmentVariables="@(_DotKtKotcEnvironment)"
-          Command="&quot;$(DotKtCompiler)&quot; @&quot;$(DotKtCompilerResponseFile)&quot; $(_DotKtPluginArguments) $(_DotKtFriendPathsArgument) $(DotKtKotcOptions)" />
+          Command="&quot;$(DotKtCompiler)&quot; @&quot;$(DotKtCompilerResponseFile)&quot; $(_DotKtPluginArguments) $(_DotKtFriendPathsArgument) $(_DotKtCompilerOptions)" />
     <ItemGroup>
       <_DotKtProducedBir Include="$(DotKtIntermediateBirPath)/*.bir.$(_DotKtBirFormat)" />
     </ItemGroup>
@@ -383,8 +406,8 @@
 
   <!-- Snapshot options separately from the frontend so switching export or
        publish modes (including switching back) does not recompile Kotlin. -->
-  <Target Name="DotKtPrepareBackend"
-          DependsOnTargets="KotlinCompile;DotKtResolveReferenceSets;DotKtComputeEmitOptions">
+  <Target Name="DotKtResolveBackendOptions"
+          DependsOnTargets="DotKtResolveReferenceSets;DotKtComputeEmitOptions">
     <PropertyGroup>
       <_DotKtCirFormat>$(DotKtCirFormat.ToLowerInvariant())</_DotKtCirFormat>
       <_DotKtBackendRelease>false</_DotKtBackendRelease>
@@ -421,6 +444,9 @@
       <!-- The task loads the selected tool directories, including their shared IR and dependencies. -->
       <_DotKtBackendToolDependency Include="$(_DotKtBir2CirDirectory)/*.dll;$(_DotKtBir2CirDirectory)/*.deps.json;$(_DotKtIlEmitDirectory)/*.dll;$(_DotKtIlEmitDirectory)/*.deps.json" />
     </ItemGroup>
+  </Target>
+
+  <Target Name="DotKtPrepareBackend" DependsOnTargets="KotlinCompile;DotKtResolveBackendOptions">
     <ReadLinesFromFile File="$(_DotKtBirOutputsManifest)">
       <Output TaskParameter="Lines" ItemName="_DotKtBir" />
     </ReadLinesFromFile>
@@ -431,10 +457,79 @@
         Lines="task=$(DotKtBuildTasks);backend=$(_DotKtBackendPath);lower=$(_DotKtBir2CirPath);emit=$(_DotKtIlEmitPath);@(_DotKtBackendToolDependency->'tool-dep=%(FullPath)');@(_DotKtRuntimeReference->'runtime-ref=%(FullPath)');release=$(_DotKtBackendRelease);reflection-restricted=$(_DotKtReflectionRestricted);cir-format=$(_DotKtCirFormat);cir-dir=$(_DotKtCirExportDirectory);tfm=$(TargetFrameworkMoniker);platform=$(_DotKtTargetPlatformAttributeValue);supported-os=$(_DotKtSupportedOSPlatformAttributeValue);rid=$(RuntimeIdentifier);rid-graph=$(_DotKtRidGraphPath);hook=$([MSBuild]::Escape($(TargetsTriggeredByCompilation)))" />
   </Target>
 
+  <Target Name="DotKtValidateCompilationPlan">
+    <Error Condition="'$(TargetFramework)' == '' or '$(IsCrossTargetingBuild)' == 'true'"
+           Text="DotKtWriteCompilationPlan requires one inner build. Select a TargetFramework." />
+    <Error Condition="'$(Language)' != 'Kotlin'"
+           Text="DotKtWriteCompilationPlan requires the DotKt Kotlin compile target." />
+    <Error Condition="'$(DotKtCompilationPlanPath)' == '' or !$([System.IO.Path]::IsPathFullyQualified('$(DotKtCompilationPlanPath)'))"
+           Text="DotKtWriteCompilationPlan requires an absolute DotKtCompilationPlanPath." />
+    <Error Condition="'$(TargetsTriggeredByCompilation)' != ''"
+           Text="DotKtWriteCompilationPlan cannot run TargetsTriggeredByCompilation. Use the normal build for required post-compilation hooks." />
+    <Error Condition="Exists('$(DotKtCompilationPlanPath)') or Exists('$(DotKtCompilationPlanPath).kotc.rsp') or Exists('$(DotKtCompilationPlanPath).assembly-options.json') or Exists('$(DotKtCompilationPlanPath).native.res')"
+           Text="DotKtWriteCompilationPlan requires a fresh output path for each plan." />
+    <PropertyGroup>
+      <!-- Local to this app evaluation; project-reference builds still compile normally. -->
+      <_DotKtPreparingCompilationPlan>true</_DotKtPreparingCompilationPlan>
+      <_DotKtPlanProjectionInput>$(DotKtCompilationPlanPath)</_DotKtPlanProjectionInput>
+    </PropertyGroup>
+  </Target>
+
+  <!-- Enter the SDK's empty CoreCompile to run the same preparation hooks and build dependencies.
+       The KotlinCompile/DotKtIlEmit conditions suppress compiler bodies, not BeforeTargets hooks.
+       Compute frontend arguments after the hooks (KotlinCompile's dependencies were skipped). -->
+  <Target Name="DotKtWriteCompilationPlan"
+          DependsOnTargets="DotKtValidateCompilationPlan;BeforeBuild;BuildOnlySettings;PrepareForBuild;PreBuildEvent;ResolveReferences;PrepareResources;ResolveKeySource;BeforeCompile;CoreCompile;DotKtResolveFrontendArguments;DotKtResolveBackendOptions">
+    <Error Condition="'$(TargetsTriggeredByCompilation)' != ''"
+           Text="DotKtWriteCompilationPlan cannot run TargetsTriggeredByCompilation. Use the normal build for required post-compilation hooks." />
+    <PropertyGroup>
+      <_DotKtPlanResponseFile>$(DotKtCompilationPlanPath).kotc.rsp</_DotKtPlanResponseFile>
+      <_DotKtPlanAssemblyOptions>$(DotKtCompilationPlanPath).assembly-options.json</_DotKtPlanAssemblyOptions>
+      <_DotKtPlanNativeResources>$(DotKtCompilationPlanPath).native.res</_DotKtPlanNativeResources>
+      <_DotKtPlanCompilerPath>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtCompiler)'))</_DotKtPlanCompilerPath>
+      <_DotKtPlanCompilerLibDir Condition="'$(DotKtCompilerFingerprint)' != ''">$([System.IO.Path]::GetDirectoryName($([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(DotKtCompilerFingerprint)'))))</_DotKtPlanCompilerLibDir>
+      <_DotKtPlanFriendRsp Condition="'$(_DotKtFriendPathsArgument)' != ''">$(_DotKtFriendPathsResponseFile)</_DotKtPlanFriendRsp>
+      <_DotKtPlanGlobalJson>$([MSBuild]::GetPathOfFileAbove('global.json', '$(MSBuildProjectDirectory)'))</_DotKtPlanGlobalJson>
+    </PropertyGroup>
+    <ItemGroup>
+      <_DotKtKotcEnvironment Include="JAVA_HOME=$([MSBuild]::Escape($(DotKtJavaHome)))" Condition="'$(DotKtJavaHome)' != ''" />
+      <_DotKtPlanToolInputs Include="$(_DotKtPlanCompilerLibDir)/*.jar" Condition="'$(_DotKtPlanCompilerLibDir)' != ''" />
+      <_DotKtPlanToolInputs Include="$(_DotKtSelectedGenerator);$(_DotKtGeneratorIr);$(_DotKtRidGraphPath)" />
+      <_DotKtPlanGraphInput Include="$(MSBuildAllProjects);$(_DotKtSharedTargetsPath);$(LanguageTargets);$(DirectoryBuildPropsPath);$(DirectoryBuildTargetsPath);$(DirectoryPackagesPropsPath);$(_DotKtPlanGlobalJson);$(ProjectAssetsFile);$(MSBuildProjectExtensionsPath)$(MSBuildProjectFile).nuget.g.props;$(MSBuildProjectExtensionsPath)$(MSBuildProjectFile).nuget.g.targets;@(ProjectReference);@(_MSBuildProjectReferenceExistent)" />
+    </ItemGroup>
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DotKtCompilationPlanPath)'))" />
+    <!-- The host supplies all positional source paths and its own -d per request. -->
+    <WriteLinesToFile File="$(_DotKtPlanResponseFile)" Overwrite="true"
+                      Lines="@(_DotKtKotcClasspathArgument->'%(Value)');@(_DotKtKotcResponseArgument->'%(Value)')" />
+    <DotKt.Build.WriteNativeResources InputFile="$(DotKtEmitOptionsManifest)" OutputFile="$(_DotKtPlanAssemblyOptions)"
+                                     ResourceFile="$(_DotKtPlanNativeResources)">
+      <Output TaskParameter="ResourceInputs" ItemName="_DotKtPlanResolvedResourceInput" />
+    </DotKt.Build.WriteNativeResources>
+    <!-- Preparation extensions can declare additional generated or plugin dependency files that the SDK
+         doesn't otherwise consume. Source bodies remain request inputs, not fixed plan inputs. -->
+    <DotKt.Build.WriteCompilationPlan PlanPath="$(DotKtCompilationPlanPath)" ProjectPath="$(MSBuildProjectFullPath)"
+        TargetFramework="$(TargetFramework)" Configuration="$(Configuration)" CompilerPath="$(_DotKtPlanCompilerPath)"
+        CompilerFingerprint="$(DotKtCompilerFingerprint)" BirFormat="$(_DotKtBirFormat)" Sources="@(KotlinCompile)" CommonSources="@(DotKtCommon)"
+        CompilerOptions="$(DotKtKotcOptions)"
+        CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
+        CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
+        PlanInputs="@(DotKtCompilationPlanInput);@(CustomAdditionalCompileInputs);@(_DotKtPlanToolInputs);@(_DotKtBackendToolDependency);@(DotKtResolvedFrontendClasspath);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);@(_DotKtPlanResolvedResourceInput)"
+        GraphInputs="@(_DotKtPlanGraphInput);@(EmbeddedResource);@(UpToDateCheckInput)"
+        BackendPath="$(_DotKtBackendPath)" Bir2CirPath="$(_DotKtBir2CirPath)" IlEmitPath="$(_DotKtIlEmitPath)"
+        CompileReferences="@(_DotKtCompileReference)" RuntimeReferences="@(_DotKtRuntimeReference)"
+        OutputDirectory="$(_DotKtBackendOutputDirectory)" AssemblyName="$(TargetName)" AssemblyOptionsPath="$(_DotKtPlanAssemblyOptions)"
+        ReferenceAssemblyPath="$(_DotKtReferenceAssemblyPath)" PortablePdbPath="$(_DotKtPortablePdbPath)" JitDebugging="$(_DotKtJitDebugging)"
+        TargetFrameworkMoniker="$(TargetFrameworkMoniker)" TargetPlatform="$(_DotKtTargetPlatformAttributeValue)"
+        SupportedOsPlatform="$(_DotKtSupportedOSPlatformAttributeValue)" TargetRid="$(RuntimeIdentifier)" RidGraphPath="$(_DotKtRidGraphPath)"
+        Release="$(_DotKtBackendRelease)" ReflectionRestricted="$(_DotKtReflectionRestricted)"
+        CirFormat="$(_DotKtCirFormat)" CirExportDirectory="$(_DotKtCirExportDirectory)" CirOutputsManifest="$(_DotKtCirExportReceipt)" />
+  </Target>
+
   <!-- A missing or externally changed output invalidates completion. The
        stamp is written after emission and its hook, so we do not compare
        the implementation DLL timestamp with the later reference/PDB write. -->
   <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtPrepareBackend"
+          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true'"
           Inputs="$(DotKtIntermediateBirPath)/.stamp;$(_DotKtBackendInputsManifest);$(_DotKtBackendPath);$(_DotKtBir2CirPath);$(_DotKtIlEmitPath);$(DotKtBuildTasks);@(_DotKtBackendToolDependency);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(_DotKtRidGraphPath);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(_DotKtCirExportReceipt);@(_DotKtPreviousCirOutput)"
           Outputs="$(_DotKtBackendStamp)">
     <Delete Files="$(_DotKtBackendStamp)" />
@@ -466,6 +561,6 @@
     <Delete Files="@(_DotKtCleanCirOutput)" />
     <Delete Files="$(_DotKtCirOutputsManifest);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest)" />
     <RemoveDir Directories="$(DotKtIntermediateBirPath);$(DotKtReferenceKlibPath)" />
-    <Delete Files="$(DotKtReferenceKlibResponseFile);$(DotKtCompilerResponseFile);$(IntermediateOutputPath)dotkt-plugins.rsp;$(DotKtCompileOptionsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
+    <Delete Files="$(DotKtReferenceKlibResponseFile);$(DotKtCompilerResponseFile);$(DotKtCompilerResponseFile).options;$(IntermediateOutputPath)dotkt-plugins.rsp;$(DotKtCompileOptionsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
   </Target>
 </Project>

@@ -248,7 +248,7 @@ static partial class InheritedMemberOwnerBinding
                 new BirExpressionStatement { Expr = generic }, new BirExpressionStatement { Expr = exact },
             } } } };
             ApplyAll([root], refs);
-            ClrMemberResolution.ResolveReferencedStaticCalls(root, refs, null, null, _ => null, _ => { });
+            ClrMemberResolution.ResolveReferencedStaticCalls(root, refs, null, null);
             ApplyAll([new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "missing",
                 Body = new IBirStatement[] { new BirExpressionStatement { Expr = unselected } } } } }], refs);
             var failures = new List<string>();

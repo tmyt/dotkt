@@ -1,0 +1,1 @@
+Resource declared by BeforeTargets="CoreCompile".

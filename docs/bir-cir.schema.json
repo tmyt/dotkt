@@ -538,7 +538,6 @@
         "declarationReferencedFactory": { "type": "boolean" },
         "dotktProjectedCollection": { "type": "boolean" },
         "_resolvedMethodTypeParams": { "x-dotkt-frame-role": "ResolvedDeclaration", "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
-        "dotktKotlinSigId": { "type": "integer" },
         "projectedHelperReceiver": { "type": "integer" },
         "nullableWitnessCount": { "type": "integer" },
         "nullablePendingWitnesses": { "type": "array", "items": { "$ref": "#/$defs/birExpressionNode" } },

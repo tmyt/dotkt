@@ -21,18 +21,21 @@ sealed partial class ValueRepresentationLowering
     readonly Dictionary<string, IReadOnlyList<string>> localParameters = new(StringComparer.Ordinal);
     readonly Dictionary<string, string> adapters = new(StringComparer.Ordinal);
     readonly Dictionary<string, (string Owner, LiveMethod Method, string Slot)> members = new(StringComparer.Ordinal);
-    readonly Dictionary<string, (string Owner, LiveMethod Method)> locals = new(StringComparer.Ordinal);
+    readonly IReadOnlySet<string> localDeclarationIds;
     readonly IReadOnlyDictionary<string, SupertypeGraph.Def> sourceHierarchy;
     readonly ReferenceMetadataIndex refs;
     readonly bool referenceBuild;
+    readonly SourceHelperBinder helpers;
 
     static string Text(JsonNode node) => (node as JsonValue)?.TryGetValue<string>(out var value) == true ? value : null;
     static bool Bool(JsonNode node) => node is JsonValue value && value.TryGetValue<bool>(out var result) && result;
     ValueRepresentationLowering(ReferenceMetadataIndex references, bool refBuild,
-        ValueRepresentationSourcePolicy sourcePolicy)
+        ValueRepresentationSourcePolicy sourcePolicy, SourceHelperBinder helpers, IReadOnlySet<string> localDeclarationIds)
     {
         refs = references;
         referenceBuild = refBuild;
+        this.helpers = helpers ?? throw new ArgumentNullException(nameof(helpers));
+        this.localDeclarationIds = localDeclarationIds;
         this.sourcePolicy = sourcePolicy;
         sourceHierarchy = sourcePolicy.Hierarchy;
         aliases = sourcePolicy.Aliases;
@@ -40,14 +43,6 @@ sealed partial class ValueRepresentationLowering
         {
             members[member.DeclarationId] = (member.Owner, new LiveMethod(member, refBuild), member.ValueSlot);
         }
-    }
-
-    internal JsonNode Predicate(TypeNode type)
-    {
-        var (binding, shape) = Classifier(type);
-        return !referenceBuild && binding != null
-            ? Helper(binding.ClassifierFactory, new[] { Shape(shape) }, new[] { new TypeNode.Fqn("kotlin.String") },
-                KotlinRuntimeTypeWitness.PredicateType) : null;
     }
 
     internal bool HasClassifier(TypeNode type) => Classifier(type).Binding != null;
@@ -110,12 +105,6 @@ sealed partial class ValueRepresentationLowering
     // value's physical slot. Reified checks must not reopen a native generic face.
     internal TypeNode ClassifierType(TypeNode type) => OpaqueScalar(type) ? new TypeNode.Fqn("kotlin.Any") : type;
 
-    internal JsonNode ComponentPredicate(TypeNode type, JsonNode actualType)
-        => ComponentClassifier(type) is { } target
-            ? Helper(target, new[] { actualType },
-                new TypeNode[] { new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType") }, new TypeNode.Fqn("kotlin.Boolean"))
-            : null;
-
     string ComponentClassifier(TypeNode type)
     {
         var (binding, shape) = Classifier(type);
@@ -123,24 +112,6 @@ sealed partial class ValueRepresentationLowering
     }
 
     (ValueRepresentationBinding Binding, string Shape) Classifier(TypeNode type) => sourcePolicy.Classifier(type);
-
-    // One character per vector, outermost first: open System.Array storage or exact array storage.
-    static JsonObject Shape(string shape) => new() { ["k"] = "const", ["type"] = TypeJson.Fqn("kotlin.String"), ["value"] = shape };
-
-    JsonObject Helper(string target, IReadOnlyList<JsonNode> arguments, IReadOnlyList<TypeNode> parameters, TypeNode result)
-    {
-        var split = target.LastIndexOf('.');
-        var owner = target[..split];
-        var name = target[(split + 1)..];
-        var identity = HelperIdentity(owner, name, parameters);
-        return new JsonObject {
-            ["k"] = "callStatic", ["method"] = name,
-            ["target"] = BirStaticTarget.Kotlin(identity, owner: new TypeNode.Fqn(owner)).ToDom(),
-            ["sig"] = new JsonArray(parameters.Select(TypeJson.Write).ToArray()),
-            ["args"] = new JsonArray(arguments.Select(argument => argument.DeepClone()).ToArray()),
-            ["ret"] = TypeJson.Write(result), ["sty"] = TypeJson.Write(result),
-        };
-    }
 
     TypeNode AliasFace(TypeNode type) => sourcePolicy.AliasFace(type);
 
@@ -158,10 +129,10 @@ sealed partial class ValueRepresentationLowering
           {"name":"Child","kind":"class","base":{"t":"fqn","name":"Union"},"methods":[
            {"name":"differentName","declarationId":"child-convert","ret":{"t":"fqn","name":"kotlin.Int"},"params":[],
             "overrides":[{"declarationId":"convert"}],"abstract":false}]}],"methods":[
-          {"name":"matches","declarationId":"matches","params":[{"binding":0,"type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}}},{"binding":1,"type":{"t":"fqn","name":"kotlin.String"}}]},
-          {"name":"classifier","declarationId":"classifier","params":[{"binding":2,"type":{"t":"fqn","name":"kotlin.String"}}]},
-          {"name":"component","declarationId":"component","params":[{"binding":3,"type":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.StarProjectionType"}}]},
-          {"name":"convert","declarationId":"helper-convert","params":[{"binding":4,"type":{"t":"fqn","name":"kotlin.Any"}}]},
+          {"name":"matches","declarationId":"matches","static":true,"params":[{"binding":0,"type":{"t":"nullable","of":{"t":"fqn","name":"kotlin.Any"}}},{"binding":1,"type":{"t":"fqn","name":"kotlin.String"}}]},
+          {"name":"classifier","declarationId":"classifier","static":true,"params":[{"binding":2,"type":{"t":"fqn","name":"kotlin.String"}}]},
+          {"name":"component","declarationId":"component","static":true,"params":[{"binding":3,"type":{"t":"fqn","name":"DotKt.Runtime.CompilerServices.StarProjectionType"}}]},
+          {"name":"convert","declarationId":"helper-convert","static":true,"params":[{"binding":4,"type":{"t":"fqn","name":"kotlin.Any"}}]},
           {"name":"use","params":[{"name":"value","binding":5,"type":{"t":"fqn","name":"Union"}}],
            "ret":{"t":"array","elem":{"t":"fqn","name":"Union"}},
            "typeParams":[{"name":"T","constraints":[{"t":"fqn","name":"Union"}]}],"body":[
@@ -197,14 +168,17 @@ sealed partial class ValueRepresentationLowering
         var sourcePolicy = new ValueRepresentationSourcePolicy(new[] { source }, null, false);
         source = sourcePolicy.EraseBounds(source);
         var sourceIndex = CaptureSource(new[] { source });
-        var policy = CreateSource(new[] { source }, FixtureFailures(), false, sourcePolicy, sourceIndex, null);
+        var policy = CreateFixtureSource(new[] { source }, false, sourcePolicy, sourceIndex);
         var actualComponent = new BirLocal { Binding = new BirLocalBinding(),
             Sty = new TypeNode.Fqn("DotKt.Runtime.CompilerServices.StarProjectionType") };
+        // The helper catalog's source shape, not the live declaration name, selects the call.
+        var componentDeclaration = source.Methods.Value.Single(method => method.Name.OrDefault() == "component");
+        componentDeclaration.Name = "allocatedComponent";
         var component = policy.ComponentPredicate(new TypeNode.Fqn("Union"), (IBirExpression)actualComponent);
-        var componentDom = policy.ComponentPredicate(new TypeNode.Fqn("Union"), actualComponent.ToDom());
+        componentDeclaration.Name = "component";
         if (component is not BirCallStatic componentCall || !ReferenceEquals(componentCall.Args.Value[0], actualComponent)
             || componentCall.DeclarationId.OrDefault() != "component"
-            || !JsonNode.DeepEquals(componentCall.ToDom(), componentDom)
+            || componentCall.Owner.OrDefault() != new TypeNode.Fqn("Helpers")
             || policy.ComponentPredicate(new TypeNode.Array(new TypeNode.Fqn("Union")), (IBirExpression)actualComponent) != null)
             throw new InvalidOperationException("Owning component predicate changed classifier selection, exact helper or operand identity");
         var inheritedCall = JsonNode.Parse("""
@@ -295,8 +269,8 @@ sealed partial class ValueRepresentationLowering
             throw new InvalidOperationException("Nominal slots lost exact override/member bindings");
         declarations.Release();
         var referenceSource = ReadFixture(referenceRoot);
-        var referencePolicy = CreateSource(new[] { referenceSource }, FixtureFailures(), true,
-            new ValueRepresentationSourcePolicy(new[] { referenceSource }, null, true), CaptureSource(new[] { referenceSource }), null);
+        var referencePolicy = CreateFixtureSource(new[] { referenceSource }, true,
+            new ValueRepresentationSourcePolicy(new[] { referenceSource }, null, true), CaptureSource(new[] { referenceSource }));
         referencePolicy.SynthesizeSlots(new[] { referenceSource }, _ => false, null, null);
         referenceRoot = referenceSource.ToDom();
         foreach (var face in new[] { root, referenceRoot })
@@ -379,11 +353,15 @@ sealed partial class ValueRepresentationLowering
     internal static ReferenceMetadataIndex FixtureFailures() => ClrMemberResolution.RuntimeFailureFixture(
         Array.Empty<string>(), "kotlin.NullPointerException", "kotlin.ClassCastException");
 
+    static ValueRepresentationLowering CreateFixtureSource(IReadOnlyList<BirFileDeclaration> roots,
+        bool referenceBuild, ValueRepresentationSourcePolicy policy, SourceIndex source)
+        => CreateSource(roots, FixtureFailures(), referenceBuild, policy, source, null, new(roots, null));
+
     static ValueRepresentationLowering FixturePolicy(JsonNode root, bool referenceBuild)
     {
         var source = ReadFixture(root);
-        var result = CreateSource(new[] { source }, FixtureFailures(), referenceBuild,
-            new ValueRepresentationSourcePolicy(new[] { source }, null, referenceBuild), CaptureSource(new[] { source }), null);
+        var result = CreateFixtureSource(new[] { source }, referenceBuild,
+            new ValueRepresentationSourcePolicy(new[] { source }, null, referenceBuild), CaptureSource(new[] { source }));
         var declarations = FixtureProjection(source);
         declarations.SealSourceContinuations();
         result.CompleteSourceContinuation(new[] { source }, null, declarations);
@@ -412,7 +390,8 @@ sealed partial class ValueRepresentationLowering
         var membership = new SourceModuleIndex(new[] { source }, new Dictionary<string, string>()).DeclarationIds;
         var policy = new ValueRepresentationSourcePolicy(new[] { source }, null, false);
         var index = CaptureSource(new[] { source }, membership);
-        var indexed = CreateSource(new[] { source }, FixtureFailures(), false, policy, index, null);
+        var indexed = CreateFixtureSource(new[] { source }, false, policy, index);
+        var live = indexed.sourceMethods.Single().Method;
         var declarations = FixtureProjection(source);
         var forwarder = new BirFunctionDeclaration {
             Name = "forwarder", DeclarationId = "new-physical-only", Generated = true,
@@ -426,10 +405,9 @@ sealed partial class ValueRepresentationLowering
         indexed.CompleteSourceContinuation(new[] { source }, null, declarations);
         var method = source.Methods.Value[0];
         method.Ret = new TypeNode.Fqn("kotlin.Int");
-        if (!indexed.locals.ContainsKey("existing-generated") || indexed.locals.ContainsKey("new-physical-only")
-            || !ReferenceEquals(indexed.locals["existing-generated"].Method.SourceOccurrence, method)
-            || ReferenceEquals(indexed.locals["existing-generated"].Method.SourceOccurrence, repeatedIdentity)
-            || indexed.locals["existing-generated"].Method.Return is not TypeNode.Fqn { Name: "kotlin.Int" })
+        if (!indexed.localDeclarationIds.SetEquals(new[] { "existing-generated" })
+            || !ReferenceEquals(live.SourceOccurrence, method)
+            || live.Return is not TypeNode.Fqn { Name: "kotlin.Int" })
             throw new InvalidOperationException("Source membership lost preexisting generated declarations or live representation signatures");
         declarations.Release();
         SourceIndexSelfTest();

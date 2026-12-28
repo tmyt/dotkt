@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the stdlib's reflection dependencies when ILLink output is passed
+  to NativeAOT, so collection operations such as `filter` and `map` keep
+  working (#2969).
+- Preserve property override dispatch when a CLR generic base uses a
+  star-projected Kotlin type declared in the same module (#2997).
 - Build `net11.0` Kotlin projects with the .NET 11 SDK on machines that have
   only the .NET 11 runtime. The packaged compiler tools still support .NET
   10.0.12 and later patches in .NET 10, and generated applications retain
@@ -22,6 +27,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   `value[index] = item` via the imported operators (#2807).
 - Use public Kotlin extension operators `get` and `set` as extension
   indexers from C# 15 (#2959).
+- Keep compiler-generated value representation calls bound to the standard
+  library when an application declares a matching helper in a same-named file
+  facade (#2967).
 - Publish Kotlin executables directly with NativeAOT. The emitted PE now
   identifies the entry module as an executable instead of a library (#2968).
 - Decode independent BIR inputs concurrently within one module. Hosted callers

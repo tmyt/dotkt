@@ -58,7 +58,8 @@ static partial class RefBodySquash
         var roots = new[] { file };
         var generic = GenericRepresentationPolicy.CreateSource(roots, new Dictionary<string, string>(), references);
         var values = ValueRepresentationLowering.CreateSource(roots, references, false,
-            new ValueRepresentationSourcePolicy(roots, references, false), ValueRepresentationLowering.CaptureSource(roots), generic);
+            new ValueRepresentationSourcePolicy(roots, references, false),
+            ValueRepresentationLowering.CaptureSource(roots), generic, new(roots, references));
         var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
         Check(pending.SourceDeclarations.ByIdentity.ContainsKey("reference-read"), "fixture did not use the actual unchecked selector");
         pending.EraseOwnedReturn(pending.SourceDeclarations.ByIdentity["reference-read"]);
