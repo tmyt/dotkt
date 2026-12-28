@@ -12,6 +12,8 @@ public enum BirDefinitionOriginKind
     ExecutableBody,
     Literal,
     DelegateAdapter,
+    CompilerCarrierConstructor,
+    SharedCell,
     ObjectSingleton,
 }
 

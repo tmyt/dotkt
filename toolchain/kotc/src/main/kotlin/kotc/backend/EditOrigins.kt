@@ -261,12 +261,27 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		}
 	}
 
+	internal fun recordClassifier(declaration: org.jetbrains.kotlin.fir.declarations.FirRegularClass, id: String) {
+		val psi = (declaration.source as? KtRealPsiSourceElement)?.psi ?: return
+		callableOccurrences[psi]?.takeIf { it.role == "classifier" }?.let {
+			edges += Edge(it, "declaration", birId = id)
+		}
+	}
+
+	internal fun recordCell(variable: IrValueDeclaration, id: String) {
+		valueOrigins[variable]?.let { edges += Edge(it.copy(role = "cell"), "cell", birId = id) }
+	}
+
 	internal fun recordStorage(field: IrField, id: String) {
 		generatedStorage[field]?.let { edges += Edge(it, "declaration", birId = id) }
 	}
 
 	internal fun recordLifted(fn: IrSimpleFunction, id: String?) {
-		if (id != null) selected[fn]?.let { edges += Edge(it.copy(role = "lifted"), "declaration", birId = id) }
+		val occurrence = selected[fn] ?: return
+		if (id == null) return
+		val creator = (fn.parent as? IrSimpleFunction)?.let { selected[it] }
+		edges += Edge(occurrence.copy(role = "lifted"), "declaration", birId = id, environment = emptyList(),
+			creatorPath = creator?.takeIf { it.document == occurrence.document }?.path)
 	}
 
 	internal fun record(fn: IrSimpleFunction, kind: String, id: String) {

@@ -63,7 +63,9 @@ internal fun serializeDeclarations(
             val data = plugins.findMetadataExtensionsFor(declaration)
             if (declaration is FirRegularClass) {
                 val target = classes[declaration] ?: return data
-                val key = emitter.classDefinitions.getOrPut(target) { "type:${emitter.classDefinitions.size}" }
+                val key = emitter.classDefinitions.getOrPut(target) {
+                    "type:${emitter.classDefinitions.size}".also { emitter.editOrigins?.recordClassifier(declaration, it) }
+                }
                 if (target in changedClasses) transformed += key
                 val role = if (target.declaresClrClassAbi()) "dotkt.nativeType" else "dotkt.type"
                 val bound = data + (role to reference(key))

@@ -35,6 +35,33 @@ sealed class HostedDefinitionOrigins
 
     readonly Dictionary<BirFileDeclaration, string> inputs = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<BirGraphValue, (string Key, string Role)> adapters = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<FieldDefinitionIdentity, string> inputCells = new();
+    readonly Dictionary<BirGraphValue, (string Id, string Role)> cells = new(ReferenceEqualityComparer.Instance);
+
+    // A registry entry can be copied during representation lowering. Keep
+    // the exact storage identity established at the local binding boundary.
+    internal void BindCells(IEnumerable<BirFileDeclaration> roots)
+    {
+        foreach (var root in roots)
+            foreach (var cell in root.RefTypes.OrEmpty())
+                if (cell.LocalFieldDefinition is { } storage && cell.SourceFieldId.OrDefault() is { } id)
+                    inputCells.Add(storage, id);
+    }
+
+    internal void MaterializeCell(BirRefTypeDeclaration input, BirClassDefinition type,
+        BirFieldDeclaration field, BirConstructor constructor)
+    {
+        if (input.LocalFieldDefinition is not { } storage || !inputCells.TryGetValue(storage, out var id)) return;
+        cells.Add(type, (id, "type"));
+        cells.Add(field, (id, "storage"));
+        cells.Add(constructor, (id, "constructor"));
+    }
+
+    // Each compiler carrier schema owns one constructor. Bind it at the
+    // catalog entry, before a delta needs to attach it to a new definition.
+    internal void MaterializeCarrier(CompilerCarrier schema, CirConstructor constructor) =>
+        projected.Add(constructor, [new(constructor, BirDefinitionOriginKind.CompilerCarrierConstructor,
+            schema.Name, Array.Empty<string>())]);
 
     // The same template can be instantiated in different documents and by
     // separate caches. Only the creating cache knows the key and the roles.
@@ -143,6 +170,8 @@ sealed class HostedDefinitionOrigins
         if (inlineSplices != null) projectedSplices.Add(definition, inlineSplices);
         if (adapters.TryGetValue(source, out var template))
             Add(BirDefinitionOriginKind.DelegateAdapter, template.Key, generatedRole: template.Role);
+        if (cells.TryGetValue(source, out var cell))
+            Add(BirDefinitionOriginKind.SharedCell, cell.Id, generatedRole: cell.Role);
 
         switch (source)
         {

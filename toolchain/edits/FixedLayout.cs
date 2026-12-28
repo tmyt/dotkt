@@ -22,7 +22,7 @@ internal static class FixedLayout
         // contract. The ledger already has the producer's unique source edge.
         var closures = candidate.Origins.Definitions.Where(p => p.Key.Kind == BirDefinitionOriginKind.ClosureType)
             .Select(p => p.Value).ToHashSet();
-        var lifted = candidate.Origins.Definitions.Where(p => p.Key.Role == "lifted" &&
+        var liftedMethods = candidate.Origins.Definitions.Where(p => p.Key.Role is "lifted" or "callable-reference" &&
             p.Key.Kind == BirDefinitionOriginKind.Declaration).Select(p => p.Value).ToHashSet();
         var changes = new List<AttributeUpdate>();
         bool Text(StringHandle x, StringHandle y) => a.GetString(x) == b.GetString(y);
@@ -99,7 +99,7 @@ internal static class FixedLayout
                     var p = x.GetImport(); var q = y.GetImport();
                     if (!Text(x.Name, y.Name))
                     {
-                        if (!ledger.IsSelected(h) || !lifted.Contains(MetadataTokens.GetToken(h))) return false;
+                        if (!ledger.IsSelected(h) || !liftedMethods.Contains(MetadataTokens.GetToken(h))) return false;
                         ledger.RememberName(h, previous.Definitions.MethodName(a, (MethodDefinitionHandle)ledger.Previous(h)));
                     }
                     return x.Attributes == y.Attributes && x.ImplAttributes == y.ImplAttributes &&

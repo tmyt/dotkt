@@ -59,9 +59,10 @@ internal sealed class EditLinks
             singletonFields.Add(fact.Definition);
             return;
         }
-        if (fact.Kind == BirDefinitionOriginKind.DelegateAdapter)
+        if (fact.Kind is BirDefinitionOriginKind.DelegateAdapter or BirDefinitionOriginKind.CompilerCarrierConstructor)
         {
-            var template = new EditOccurrence("", fact.SourceId, "adapter", fact.Kind, fact.GeneratedRole);
+            var templateRole = fact.Kind == BirDefinitionOriginKind.DelegateAdapter ? "adapter" : "carrier-constructor";
+            var template = new EditOccurrence("", fact.SourceId, templateRole, fact.Kind, fact.GeneratedRole);
             if (!physical.TryAdd(fact.Definition, template)) physical[fact.Definition] = null;
             return;
         }
@@ -77,6 +78,7 @@ internal sealed class EditLinks
         }
         var edge = fact.Kind switch
         {
+            BirDefinitionOriginKind.SharedCell => declarations.GetValueOrDefault(("cell", fact.SourceId)),
             BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod or BirDefinitionOriginKind.ExecutableBody =>
                 declarations.GetValueOrDefault((fact.SourceKind == BirDefinitionOriginKind.LocalFunction ?
                     "local-function" : "declaration", fact.SourceId)),
@@ -152,20 +154,19 @@ internal sealed class EditLinks
             if (physical.GetValueOrDefault(load.Method) is { } key && definitions.TryGetValue(key, out int token))
                 sites.Add(group.Key, (token, load.Offset));
         }
+        var closureEdges = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated" ||
+                e.BirKind == "declaration" && e.Role == "lifted")
+            .GroupBy(e => (e.Document, e.Path)).Where(g => g.Count() == 1).Select(g => g.Single()).ToArray();
         Image = new(mvid, [.. source.Documents], definitions,
             owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
         {
             LiteralLoads = sites.ToImmutable(),
             SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
                 .Select(r => r.MetadataToken).ToImmutableHashSet(),
-            Creators = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated")
-                .GroupBy(e => (e.Document, e.Path))
-                .Where(g => g.Count() == 1 && g.Single().CreatorPath != null)
-                .ToImmutableDictionary(g => g.Key, g => g.Single().CreatorPath!),
-            Environments = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated")
-                .GroupBy(e => (e.Document, e.Path))
-                .Where(g => g.Count() == 1 && g.Single().Environment != null)
-                .ToImmutableDictionary(g => g.Key, g => ImmutableArray.CreateRange(g.Single().Environment!))
+            Creators = closureEdges.Where(e => e.CreatorPath != null)
+                .ToImmutableDictionary(e => (e.Document, e.Path), e => e.CreatorPath!),
+            Environments = closureEdges.Where(e => e.Environment != null)
+                .ToImmutableDictionary(e => (e.Document, e.Path), e => ImmutableArray.CreateRange(e.Environment!))
         };
 
         void Claim((string, string) sourceBody, EditOccurrence? implementation)
