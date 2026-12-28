@@ -65,7 +65,7 @@ static partial class ContinuationErasure
         var generic = GenericRepresentationPolicy.CreateSource(roots, references.Vocabulary.Aliases, references);
         var valueSource = ValueRepresentationLowering.CaptureSource(roots);
         var values = ValueRepresentationLowering.CreateSource(roots, references, false,
-            new ValueRepresentationSourcePolicy(roots, references, false), valueSource, generic);
+            new ValueRepresentationSourcePolicy(roots, references, false), valueSource, generic, new(roots, references));
         var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
         var uncheckedIndex = pending.SourceDeclarations;
         Need(uncheckedIndex.ByIdentity.Count == 1 && ReferenceEquals(uncheckedIndex.ByIdentity[uncheckedMethod.DeclarationId.Value].SourceMethod, uncheckedMethod),

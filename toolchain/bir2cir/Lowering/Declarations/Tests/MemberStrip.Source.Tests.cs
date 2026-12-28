@@ -52,7 +52,8 @@ static partial class MemberStrip
         refs.SetLocalEmittedTypes(new HashSet<string> { "Owner", "SiblingOwner", "Interface" });
         var roots = new[] { source };
         var values = ValueRepresentationLowering.CreateSource(roots, refs, false,
-            new ValueRepresentationSourcePolicy(roots, refs, false), ValueRepresentationLowering.CaptureSource(roots), null);
+            new ValueRepresentationSourcePolicy(roots, refs, false),
+            ValueRepresentationLowering.CaptureSource(roots), null, new(roots, refs));
         var generic = GenericRepresentationPolicy.CreateSource(roots, new Dictionary<string, string>(), refs);
         generic.PrepareSourceLocations(roots);
         var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
