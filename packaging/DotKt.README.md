@@ -17,9 +17,9 @@ the real thing) and replaces only the backend, lowering Kotlin IR → CIL that r
 ## Getting started
 
 Use the .NET 10 SDK for `net8.0`, `net9.0`, or `net10.0`, and the .NET 11 SDK for `net11.0`.
-Install the targeting pack for the project and the matching runtime to run it. The compiler tools
-require Java 21 or newer and either .NET 10 (10.0.12 or later in the 10.0 line) or .NET 11.
-A .NET 11-only SDK installation does not need a separate .NET 10 runtime to build a `net11.0` app.
+Install Java 21 or newer, the project's targeting pack and the matching runtime to run the app.
+The emitter runs inside MSBuild. With the .NET 10 SDK, use runtime 10.0.12 or a later 10.0 patch.
+The .NET 11 SDK can build a `net11.0` app using only the .NET 11 runtime.
 See [target frameworks](https://github.com/tmyt/dotkt/blob/main/docs/user/targeting.md) for
 multi-target builds and [library distribution](https://github.com/tmyt/dotkt/blob/main/docs/user/libraries.md)
 for a cross-target NuGet example.

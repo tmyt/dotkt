@@ -120,7 +120,7 @@ app="bin/Debug/net11.0/App.dll"
     roslyn="$(realpath "$roslyn")"
     [[ "$roslyn" == "$(realpath "$sdk_dir/$sdk")/"* && "${roslyn##*/}" == Microsoft.CodeAnalysis.dll ]]
     grep -aFq 'DotKt.Net11.HostSmoke' "$app"
-    jq -e '.runtimeOptions.rollForward != "Major"' "bin/Debug/net11.0/App.runtimeconfig.json" >/dev/null
+    jq -e '(.runtimeOptions.rollForward // "Minor") == "Minor"' "bin/Debug/net11.0/App.runtimeconfig.json" >/dev/null
     dotnet "$app"
     check_tool_launches "$(jq -er '.Properties.DotKtToolchainDir' selected.json)"
     if dotnet msbuild App.ktproj -t:DotKtValidateTargetFramework -p:TargetFramework=net7.0 > unsupported.log 2>&1; then
