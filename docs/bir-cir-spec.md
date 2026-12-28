@@ -101,6 +101,12 @@ foreach (var (name, model) in files)
 
 Keep buffers stable until the call returns. Each call owns its decoded graph;
 results are independent of subsequent calls. Calls are serialized, not reentrant.
+One call may decode multiple input buffers concurrently; enumeration still occurs
+once on the calling thread and can read ahead in bounded batches. A host can set
+`BirLoweringOptions.MaxDegreeOfParallelism` to a positive maximum, capped by the
+available processor count. The default uses at most four decoders; `1` decodes
+serially. Diagnostics and host-provided memory-manager access stay on the calling
+thread, and decoding reports failures in input order.
 Use distinct basenames for output keys: recognized input suffixes are stripped
 and `.cir.json` is appended as a logical label, not a request to serialize CIR.
 `Bir2Cir.Lower` itself writes no CIR files. The CLI writes CIR files, and the SDK
