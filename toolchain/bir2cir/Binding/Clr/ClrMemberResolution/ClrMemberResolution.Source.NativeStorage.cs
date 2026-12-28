@@ -209,6 +209,18 @@ static partial class ClrMemberResolution
             : ClrMemberReferences.FieldRefOf(refs, localTypes, field, definition, owner.Args ?? []);
     }
 
+    internal static void BindReferencedObjectField(BirStaticFieldGet read, ReferenceMetadataIndex refs,
+        IReadOnlySet<string> localTypes = null, bool metadataBuild = false)
+    {
+        var owner = read.OwnerType.OrDefault() as TypeNode.Fqn
+            ?? throw new InvalidOperationException("Singleton load has no selected object classifier");
+        var reference = BirMemberReference.FromPhysical(SelectedObjectField(localTypes, refs, owner, metadataBuild));
+        StampSelectedField(read, ExactDeclaringOwner(reference), reference);
+        read.Name = reference.Name;
+        read.ObjectValue = default;
+        LocalFieldDefinitions.ConsumePublishedFieldId(read);
+    }
+
     static void ResolveNativeStorageSource(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex bindingReferences,
         BirGraphValue node, Func<string, BirStaticFieldGet> stdlibSingleton, bool metadataBuild = false)
     {
@@ -224,17 +236,9 @@ static partial class ClrMemberResolution
         }
         if (node is BirStaticFieldGet objectRead && objectRead.ObjectValue.OrDefault())
         {
-            objectRead.ObjectValue = default;
             if (objectRead.LocalFieldDefinition == null)
-            {
-                var owner = objectRead.OwnerType.OrDefault() as TypeNode.Fqn
-                    ?? throw new InvalidOperationException("Singleton load has no selected object classifier");
-                var reference = BirMemberReference.FromPhysical(
-                    SelectedObjectField(bindingLocalTypes, bindingReferences, owner, metadataBuild));
-                StampSelectedField(objectRead, ExactDeclaringOwner(reference), reference);
-                objectRead.Name = reference.Name;
-                LocalFieldDefinitions.ConsumePublishedFieldId(objectRead);
-            }
+                BindReferencedObjectField(objectRead, bindingReferences, bindingLocalTypes, metadataBuild);
+            else objectRead.ObjectValue = default;
             return;
         }
         // Local storage has already been selected by its producer. Neither a

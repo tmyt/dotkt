@@ -1363,7 +1363,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     internal SelectedTypeFacts DescribeSelectedType(TypeNode.Fqn owner) => DescribeTypeDef(ResolveSelectedType(owner));
 
-    SelectedTypeFacts DescribeTypeDef(Type definition)
+    internal SelectedTypeFacts DescribeTypeDef(Type definition)
     {
         if (!_selectedTypeFacts.TryGetValue(definition, out var facts))
         {

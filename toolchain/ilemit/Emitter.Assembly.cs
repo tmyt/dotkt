@@ -140,7 +140,7 @@ sealed partial class Emitter
 
                 if (type.Kind == CirTypeKind.Delegate)
                 {
-                    var builder = _mod.DefineType(name, TypeAccess(type.Vis.OrDefault("public"), false) | TypeAttributes.Sealed | TypeAttributes.Class,
+                    var builder = _mod.DefineType(type.TypeDefName.OrDefault(name), TypeAccess(type.Vis.OrDefault("public"), false) | TypeAttributes.Sealed | TypeAttributes.Class,
                         Bcl("System.MulticastDelegate"));
                     if (generated) StampCompilerGenerated(builder);
                     var declaration = new TypeInfo { TB = builder, Def = type, IsDelegate = true };
@@ -157,6 +157,7 @@ sealed partial class Emitter
                 var simpleName = nested && name.Contains('.') ? name[(name.LastIndexOf('.') + 1)..] : name;
                 if (type.Kind == CirTypeKind.Enum)
                 {
+                    simpleName = type.TypeDefName.OrDefault(simpleName);
                     // Spell the target ECMA enum shape without host Reflection.Emit enum classification.
                     var builder = nested
                         ? parent.TB.DefineNestedType(simpleName, TypeAccess(visibility, true) | TypeAttributes.Sealed, Bcl("System.Enum"))
@@ -186,7 +187,7 @@ sealed partial class Emitter
                 if (type.BeforeFieldInit.OrDefault()) attributes |= TypeAttributes.BeforeFieldInit;
                 // Only the type's own declarations contribute to the metadata-name suffix, not nested captures.
                 var arity = type.TypeParams.OrEmpty().Length;
-                var metadataName = arity > 0 ? simpleName + "`" + arity : simpleName;
+                var metadataName = type.TypeDefName.OrDefault(arity > 0 ? simpleName + "`" + arity : simpleName);
                 var typeBuilder = nested ? parent.TB.DefineNestedType(metadataName, attributes) : _mod.DefineType(metadataName, attributes);
                 if (generated) StampCompilerGenerated(typeBuilder);
                 var baseType = type.Base.OrDefault() as DotKt.Bir.TypeNode.Fqn;

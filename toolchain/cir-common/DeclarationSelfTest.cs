@@ -74,7 +74,8 @@ public static class DeclarationSelfTest
             PhysicalValue = "-19", Attrs = attributes };
         var @event = new CirEvent { K = "clrEventDecl", Name = "Changed", DelegateType = new TypeNode.Fqn("Physical.Handler"),
             AddSlot = 0, RemoveSlot = 1, RaiseSlot = 2 };
-        var type = new CirTypeDeclaration { DefinitionKey = "key-TypeDeclaration", Name = "Nested", Kind = CirTypeKind.Class, Vis = "internal",
+        var type = new CirTypeDeclaration { DefinitionKey = "key-TypeDeclaration", Name = "Nested", TypeDefName = "PhysicalNested",
+            Kind = CirTypeKind.Class, Vis = "internal",
             Generated = false, Abstract = false, Final = false, SpecialName = false, BeforeFieldInit = false,
             NestedIn = "Parent", Base = owner, Interfaces = new TypeNode[] { owner }, TypeParams = new[] { generic },
             CapturedTypeParams = new[] { generic }, Fields = new[] { field }, Ctors = new[] { ctor },
