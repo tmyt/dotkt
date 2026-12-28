@@ -23,6 +23,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Subclass CLR types whose newly introduced interfaces use inherited methods or
   indexers with different reference nullability, without changing direct calls
   or CLR dispatch (#2992).
+- Reimplement a final CLR implementation's interface slot by explicitly
+  reintroducing the interface, including with nullable type arguments (#3010).
 - Use C# extension indexers from Kotlin with `value[index]` and
   `value[index] = item` via the imported operators (#2807).
 - Use public Kotlin extension operators `get` and `set` as extension

@@ -2752,13 +2752,13 @@ internal sealed partial class AssemblyScanner : IDisposable
             else if (functionKeys.Add(FunctionKey(function, names)))
                 result.Function.Add(function);
         }
-        foreach (var (completion, isOperator) in inheritedCompletions ?? [])
+        foreach (var (completion, isOperator, finalClassImplementation) in inheritedCompletions ?? [])
         {
             if (surfacedImplementations.Any(item => item.SlotKey == completion.SlotKey)) continue;
             // This view only discharges the Kotlin obligation. The inherited
             // class member (including a namesake on this owner) stays as published.
             var function = InheritedFunction(completion, completion.Name, isOperator, names, projectInDeclarationFrame: true);
-            AttachInheritedMethodKey(function, names, handle, completion);
+            AttachInheritedMethodKey(function, names, handle, completion, finalClassImplementation);
             result.Function.Add(function);
         }
 
@@ -6373,7 +6373,7 @@ internal sealed partial class AssemblyScanner : IDisposable
     }
 
     private void AttachInheritedMethodKey(Function function, NameTable names, TypeDefinitionHandle owner,
-        InheritedDefaultImplementation inherited)
+        InheritedDefaultImplementation inherited, bool finalClassImplementation = false)
     {
         // An inherited view denotes the inherited declaration itself. On a Kotlin-ABI owner a Kotlin declaration is
         // named by its declaration identity; every other declaration by its MethodDef on the selected native owner.
@@ -6383,8 +6383,10 @@ internal sealed partial class AssemblyScanner : IDisposable
             function.Flags |= 1;
             return;
         }
-        RecordProjectedMethod(ExternalMethodBinding(function, names, owner), names,
-            inherited.Reader, inherited.Declaration, inherited.NativeOwner);
+        var binding = ExternalMethodBinding(function, names, owner);
+        RecordProjectedMethod(binding, names, inherited.Reader, inherited.Declaration, inherited.NativeOwner);
+        if (finalClassImplementation)
+            AddBooleanAnnotationArgument(binding, names, "finalClassImplementation", true);
     }
 
     private static string? InheritedKotlinIdentity(InheritedDefaultImplementation inherited) =>
