@@ -16,6 +16,9 @@ static class ProbeApp
 
     static void Main()
     {
+        if (Environment.GetEnvironmentVariable("DOTNET_STARTUP_HOOKS") != null ||
+            Environment.GetEnvironmentVariable("DOTNET_MODIFIABLE_ASSEMBLIES") != null)
+            throw new Exception("Watch settings leaked into the application environment.");
         while (Console.ReadLine() == "state")
             lock (Events)
                 Console.WriteLine($"{Environment.ProcessId}|{Subject.Value()}|{string.Join(",", Events)}");

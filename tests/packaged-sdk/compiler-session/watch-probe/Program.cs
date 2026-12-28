@@ -91,6 +91,31 @@ using (var app = new Target(release.Image, agent))
     app.Stop();
 }
 
+// A stalled notification can be retried only if a fresh receipt still
+// shows it outstanding. Synchronize on the host closing the expired pipe.
+{
+    var update = new Generation(Guid.NewGuid(), Guid.NewGuid(), 1, Guid.NewGuid());
+    using var channel = new UpdateChannel(update.Session, timeoutMilliseconds: 2000);
+    using var pipe = new NamedPipeServerStream(Protocol.Pipe(update.Session), PipeDirection.InOut,
+        1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+    var notify = new Request(Command.Notify, update);
+    var result = channel.Exchange(notify, stop);
+    await pipe.WaitForConnectionAsync(stop);
+    var received = await Protocol.Receive<Request>(pipe, stop);
+    Require(received.Command == Command.Notify && received.Update == update, $"wrong initial notification: {received} {notify}");
+    Require(await pipe.ReadAsync(new byte[1], stop) == 0, "expired stream reused");
+    pipe.Disconnect();
+    await pipe.WaitForConnectionAsync(stop);
+    received = await Protocol.Receive<Request>(pipe, stop);
+    Require(received.Command == Command.Query && received.Update == update, "missing reconciliation");
+    await Protocol.Send(pipe, new Receipt(update, Status.Applied), stop);
+    received = await Protocol.Receive<Request>(pipe, stop);
+    Require(received.Command == Command.Notify && received.Update == update, "pending notification abandoned");
+    var delivered = new Receipt(update, Status.Applied, Notification.Delivered);
+    await Protocol.Send(pipe, delivered, stop);
+    Require(await result == delivered, "incorrect recovered receipt");
+}
+
 Console.WriteLine("watch protocol: receipts, reconnect, notification phases, failure recovery, and stop passed");
 
 static Task CheckState(Target app, CancellationToken stop, params int[] values) =>

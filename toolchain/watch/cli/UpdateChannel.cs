@@ -4,7 +4,7 @@ namespace DotKt.Watch;
 
 // The host serializes operations. A broken stream is never reused, and Apply
 // is never retried. A query on the new connection runs after the old request.
-internal sealed class UpdateChannel(Guid session) : IDisposable
+internal sealed class UpdateChannel(Guid session, int timeoutMilliseconds = 30_000) : IDisposable
 {
     NamedPipeClientStream? pipe;
 
@@ -17,12 +17,31 @@ internal sealed class UpdateChannel(Guid session) : IDisposable
         catch (IOException) when (request.Command != Command.Query && !stop.IsCancellationRequested)
         {
             var status = await Send(new Request(Command.Query, request.Update), stop).ConfigureAwait(false);
-            if (status.Current == request.Update && status.Status == Status.Applied) return status;
+            if (status.Current == request.Update && status.Status == Status.Applied)
+            {
+                // Query runs after the previous exchange. Only an outstanding
+                // notification can be delivered, never another Apply.
+                if (request.Command == Command.Notify && status.Notification == Notification.None)
+                    return await Send(request, stop).ConfigureAwait(false);
+                return status;
+            }
             return status with { Status = Status.Unknown, Diagnostic = "The runtime could not confirm this update." };
         }
     }
 
     async Task<Receipt> Send(Request request, CancellationToken stop)
+    {
+        // A lost receipt must not also consume the deadline of its query.
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        deadline.CancelAfter(timeoutMilliseconds);
+        try { return await SendCore(request, deadline.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+        {
+            throw new IOException("Runtime did not acknowledge the request.");
+        }
+    }
+
+    async Task<Receipt> SendCore(Request request, CancellationToken stop)
     {
         try
         {

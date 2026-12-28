@@ -122,7 +122,14 @@ static class WatchApp
                 await Notice("updates stopped: PlanChanged");
                 await Read("回復", 2);
                 Require(FileState(privatePath) == launchedImage, "A live edit overwrote the launched image.");
-                process.StandardInput.Close();
+                if (OperatingSystem.IsLinux())
+                {
+                    // Terminate only the host; the child still has open stdin.
+                    using var signal = Process.Start("kill", $"-TERM {process.Id}")!;
+                    await signal.WaitForExitAsync(timeout.Token);
+                    Require(signal.ExitCode == 0, "Could not signal the watch host.");
+                }
+                else process.StandardInput.Close();
                 await process.WaitForExitAsync(timeout.Token);
                 Require(process.ExitCode == 0, $"Watch exited with status {process.ExitCode}.");
                 Require(children.All(child => child.HasExited), "Watch left the app or compiler JVM running.");

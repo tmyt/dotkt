@@ -1,5 +1,6 @@
 using DotKt.Build;
 using DotKt.Watch;
+using System.Runtime.InteropServices;
 
 if (args.Length < 2)
 {
@@ -8,6 +9,8 @@ if (args.Length < 2)
 }
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
+using var terminate = OperatingSystem.IsWindows() ? null :
+    PosixSignalRegistration.Create(PosixSignal.SIGTERM, signal => { signal.Cancel = true; shutdown.Cancel(); });
 var plan = Path.GetFullPath(args[0]);
 var hook = Path.GetFullPath(args[1]);
 var launch = Path.Combine(Path.GetDirectoryName(plan)!, "run");
@@ -66,6 +69,7 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
     // Watch contents, not timestamps or editor rename events. Only SDK-selected files
     // participate. One serialized build at a time; a newer save supersedes its output.
     long revision = previous?.Number + 1 ?? 0;
+    long? unavailableSince = null;
     while (true)
     {
         stop.ThrowIfCancellationRequested();
@@ -78,12 +82,16 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
                 if (previous.IsCurrent()) continue;
             }
             snapshot = compiler.Capture(revision++);
+            unavailableSince = null;
             await Task.Delay(80, stop);
             if (!snapshot.IsCurrent()) continue;
         }
-        catch (IOException)
+        catch (IOException ex)
         {
             // An atomic save may temporarily remove or exclusively open a file.
+            unavailableSince ??= Environment.TickCount64;
+            if (Environment.TickCount64 - unavailableSince > 2000)
+                throw new IOException($"Selected source unavailable; prepare a new plan. {ex.Message}", ex);
             await Task.Delay(100, stop);
             continue;
         }
@@ -92,7 +100,7 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
         if (result.Status == CompilationStatus.Superseded) { previous = null; continue; }
         foreach (var d in result.Diagnostics)
             Console.Error.WriteLine($"{d.File}({d.Line},{d.Column}): {d.Severity} {d.Code}: {d.Message}");
-        if (result.Status == CompilationStatus.CompilationError)
+        if (result.Status is CompilationStatus.CompilationError or CompilationStatus.CompilerFailure)
         {
             Console.Error.WriteLine("watch: compilation failed; waiting for a new save");
             continue;

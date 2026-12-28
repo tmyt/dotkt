@@ -31,12 +31,11 @@ internal sealed class UpdateTarget(Assembly target, Guid session)
                 try
                 {
                     var types = changedTypes?.Select(t => target.ManifestModule.ResolveType(t)).Distinct().ToArray();
-                    bool delivered = UpdateHandlers.Notify(types);
-                    current = current with { Notification = delivered ? Notification.Delivered : Notification.NoHandlers };
+                    current = current with { Notification = UpdateHandlers.Notify(types) };
                 }
                 catch (Exception error)
                 {
-                    current = current with { Notification = Notification.Failed, Diagnostic = error.GetBaseException().Message };
+                    current = current with { Notification = Notification.Failed, Diagnostic = error.Message };
                 }
                 return current;
             case Command.Apply:
