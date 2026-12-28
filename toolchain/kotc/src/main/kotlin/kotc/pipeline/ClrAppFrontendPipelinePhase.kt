@@ -121,7 +121,7 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 		// refines, so expect/actual matches ACROSS the boundary. We therefore drive `metadataCompilationMode`
 		// off whether any common source is present: with NO common sources the flag stays `true` and uses the ordinary
 		// single-session app pipeline (the non-MPP `cases/il-*` samples); with
-		// common sources present it flips to `false`, and since `-Xmulti-platform` is always on (Main.kt) and
+		// common sources present it flips to `false`, and since `-Xmulti-platform` is always on (Compilation.kt) and
 		// no `-Xfragments`/HMPP structure is passed, `prepareSessions` takes the legacy-MPP split
 		// (common module + platform-module-depends-on-common). Downstream Fir2Ir actualization + BIR emit
 		// already handle the multi-session output — the stdlib self-build uses the same two tail phases.
@@ -147,12 +147,6 @@ object ClrAppFrontendPipelinePhase : PipelinePhase<ConfigurationPipelineArtifact
 			},
 			createJsContext = { FirJsSessionFactory.Context(configuration) },
 		)
-		// Frontend-only facts must not outlive an invocation of hosted kotc.
-		kotc.frontend.ClrContextFnTypes.reset()
-		kotc.frontend.ClrStaticOwners.reset()
-		kotc.frontend.SelectedCallDeclarations.reset()
-		kotc.frontend.ClrCompanionExtensions.reset()
-		kotc.frontend.ClrProjectedMemberExtensionProperties.reset()
 		val modules = prepareClrSourceModules(classifierIds) {
 			val libraryList = newDependencyList()
 			val stringTables = ClrKlibStringTables(klibs, classifierIds)

@@ -637,7 +637,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 */
 	internal fun invariantBroken(node: IrElement?, invariant: String): kotc.bir.BirUnsupportedExpression {
 		hadError = true
-		messageCollector?.report(CompilerMessageSeverity.ERROR,
+		messageCollector?.report(CompilerMessageSeverity.EXCEPTION,
 			"kotc internal error: broken emitter invariant — $invariant", locationOf(node))
 		return kotc.bir.BirUnsupportedExpression("broken emitter invariant — $invariant")
 	}

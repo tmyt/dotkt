@@ -15,11 +15,14 @@ import java.io.File
 internal class ClrCompilerArguments private constructor(
 	val metadata: K2MetadataCompilerArguments,
 	val metadataCompilation: Boolean,
+	val declarationModule: String?,
+	val stdlibRowsPath: String?,
 	val editOrigins: File?,
 	source: CommonCompilerArguments,
 ) : CommonCompilerArguments() {
-	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean, editOrigins: File? = null) :
-		this(metadata, metadataCompilation, editOrigins, metadata)
+	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean,
+		declarationModule: String? = null, stdlibRowsPath: String? = null, editOrigins: File? = null) :
+		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, metadata)
 
 	init {
 		copyCommonCompilerArguments(source, this)
@@ -39,5 +42,5 @@ internal class ClrCompilerArguments private constructor(
 			metadata.configurator.configureLanguageFeatures(metadata, reporter, languageVersion)
 	}
 
-	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, editOrigins, this)
+	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, this)
 }

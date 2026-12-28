@@ -35,9 +35,12 @@ import org.jetbrains.kotlin.ir.types.defaultType
 import org.jetbrains.kotlin.ir.types.typeWith
 import org.jetbrains.kotlin.ir.visitors.*
 import org.jetbrains.kotlin.name.*
+import org.jetbrains.kotlin.progress.CompilationCanceledException
+import java.util.concurrent.CancellationException
 
 private const val PLUGIN = "dotkt.fixture"
 private val answer = CompilerConfigurationKey<List<String>>("fixture answer parts")
+private val fault = CompilerConfigurationKey<String>("fixture fault")
 private val optionCompilationMode = CompilerConfigurationKey<Boolean>("fixture option compilation mode")
 private val functionName = Name.identifier("generatedAnswer")
 private val owner = ClassId.topLevel(FqName("fixture.Receiver"))
@@ -47,8 +50,15 @@ internal object Key : GeneratedDeclarationKey()
 
 class Options : CommandLineProcessor {
     override val pluginId = PLUGIN
-    override val pluginOptions = listOf(CliOption("answer", "text", "value returned by generated code", required = true, allowMultipleOccurrences = true))
+    override val pluginOptions = listOf(
+        CliOption("answer", "text", "value returned by generated code", required = true, allowMultipleOccurrences = true),
+        CliOption("fault", "cancel|invalid-ir", "abort the worker fixture", required = false),
+    )
     override fun processOption(option: AbstractCliOption, value: String, configuration: CompilerConfiguration) {
+        if (option.optionName == "fault") {
+            configuration.put(fault, value)
+            return
+        }
         configuration.put(optionCompilationMode, configuration.languageVersionSettings.getFlag(AnalysisFlags.metadataCompilation))
         configuration.appendList(answer, value)
     }
@@ -78,11 +88,24 @@ class Registrar : CompilerPluginRegistrar() {
     override fun ExtensionStorage.registerExtensions(configuration: CompilerConfiguration) {
         check(configuration.getNotNull(optionCompilationMode) == configuration.languageVersionSettings.getFlag(AnalysisFlags.metadataCompilation))
         val text = configuration.getNotNull(answer).joinToString("|")
+        val failure = configuration.get(fault)
         FirExtensionRegistrar.registerExtension(object : FirExtensionRegistrar() {
             override fun ExtensionRegistrarContext.configurePlugin() { +::Declarations }
         })
         IrGenerationExtension.registerExtension(object : IrGenerationExtension {
             override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
+                when (failure) {
+                    // FIR2IR propagates platform cancellation exceptions without wrapping them. The CLI
+                    // treats a wrapper with this cause as canceled and returns OK without a final artifact.
+                    "cancel" -> throw CancellationException("fixture").apply { initCause(CompilationCanceledException()) }
+                    "invalid-ir" -> {
+                        // One IR declaration node cannot appear twice in the same tree.
+                        val declarations = moduleFragment.files.first().declarations
+                        declarations += declarations.first()
+                        return
+                    }
+                }
+                println("dotkt fixture IR pass")
                 lowerHiddenArgument(moduleFragment, pluginContext)
                 for (file in moduleFragment.files) for (klass in file.declarations.filterIsInstance<IrClass>())
                     for (fn in klass.declarations.filterIsInstance<IrSimpleFunction>()) {
