@@ -83,14 +83,17 @@ def pending_packages(packages, version, certificates):
     return pending
 
 
-def check_tag(ref, prefix, full_version, commit):
+def check_tag(ref, prefix, full_version, commit, require_annotated=False):
     # Some libraries already tag the full version including upstream build metadata.
     version = full_version.split("+")[0]
     if ref not in {f"refs/tags/{prefix}{v}" for v in (version, full_version)}:
         raise ValueError(f"Expected tag {prefix}{full_version} or {prefix}{version}, got {ref}")
     remote = subprocess.check_output(["git", "ls-remote", "--tags", "origin", ref, ref + "^{}"], text=True)
     refs = {name: sha for sha, name in (line.split() for line in remote.splitlines())}
-    if refs.get(ref + "^{}", refs.get(ref)) != commit:
+    target = refs.get(ref + "^{}")
+    if target is None and not require_annotated:
+        target = refs.get(ref)
+    if target != commit:
         raise ValueError(f"Expected {ref} pointing to {commit}")
 
 
@@ -100,6 +103,7 @@ def main():
     parser.add_argument("--packages", required=True, help="Space-separated package IDs in upload order")
     parser.add_argument("--version", help="Exact nuspec version including build metadata")
     parser.add_argument("--tag-prefix", default="v")
+    parser.add_argument("--require-annotated-tag", action="store_true")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--plan", type=Path, help="Check public versions and tag, then list only missing packages")
     mode.add_argument("--download", type=Path, help="Fresh directory for verified GitHub Release assets")
@@ -109,7 +113,7 @@ def main():
     version = raw.split("+")[0]
     if args.plan:
         pending = pending_packages(packages, version, repository_certificates())
-        check_tag(os.environ["GITHUB_REF"], args.tag_prefix, raw, commit)
+        check_tag(os.environ["GITHUB_REF"], args.tag_prefix, raw, commit, args.require_annotated_tag)
         args.plan.write_text("".join(f"{path}\n" for path in pending))
     if args.download:
         certificates = repository_certificates()

@@ -248,8 +248,10 @@ Before reporting completion, confirm all of the following:
   copies and pushes only missing versions without ignoring conflicts. It downloads
   each public package, verifies its NuGet.org repository signature and compares
   the content hash with the SHA-512 of the corresponding `unsigned-nupkgs`
-  input. This includes skipped duplicates. If publishing fails, rerun the
-  failed job in the original run to reuse the same files. A new build can
+  input. This includes skipped duplicates. If publishing fails, wait until
+  previously accepted versions are available for download (a pending version
+  can still return 404 on download and 409 on push). Rerun only the failed
+  job in the original run to reuse the same files. A new build can
   change their bytes. Stop on conflicting content; never overwrite a version.
 - Create the GitHub Release with each published `.nupkg` as a separate downloadable
   asset, including for prereleases. The Actions artifact alone is not a release

@@ -10,6 +10,9 @@ inputs:
   tag-prefix:
     description: Prefix before the NuGet version in the Git tag
     default: v
+  require-annotated-tag:
+    description: Require a remote annotated tag even on a publish-only retry
+    default: 'false'
 runs:
   using: composite
   steps:
@@ -24,8 +27,11 @@ runs:
       env:
         IDS: ${{ inputs.packages }}
         PREFIX: ${{ inputs.tag-prefix }}
+        ANNOTATED: ${{ inputs.require-annotated-tag }}
       run: |
-        python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" --plan build/pending.txt
+        options=()
+        if [[ "$ANNOTATED" == true ]]; then options+=(--require-annotated-tag); fi
+        python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" "${options[@]}" --plan build/pending.txt
         if test -s build/pending.txt; then echo 'pending=true' >> "$GITHUB_OUTPUT"; fi
 
     - name: Get a temporary NuGet.org API key
@@ -44,7 +50,7 @@ runs:
         set -euo pipefail
         test -n "$KEY"
         while IFS= read -r p; do
-          dotnet nuget push "$p" --source https://api.nuget.org/v3/index.json --api-key "$KEY"
+          dotnet nuget push "$p" --no-symbols --source https://api.nuget.org/v3/index.json --api-key "$KEY"
         done < build/pending.txt
 
     - name: Verify every signed download, including skipped duplicates
