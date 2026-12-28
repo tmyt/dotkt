@@ -6,7 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="DotKtX.AndroidX.Compose.Runtime" Version="[$(DotKtComposeRuntimeVersion)]" />
+    <PackageReference Include="DotKtX.AndroidX.Compose.Runtime" Version="[$(DotKtComposeRuntimeVersion)]"
+                      Condition="'$(DotKtComposeRuntimeVersion)' != ''" />
     <Compile Include="../../../../../toolchain/watch/Protocol.cs" Link="Protocol.cs" />
     <Compile Include="../../../../../toolchain/watch/agent/UpdateHandlers.cs" Link="UpdateHandlers.cs" />
   </ItemGroup>
