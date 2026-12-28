@@ -50,8 +50,10 @@ static partial class NetInteropBinding
         definition = open;
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic
             | (isStatic ? BindingFlags.Static : BindingFlags.Instance);
+        // The projected key already selects the FieldDef. CLR visibility controls
+        // how the authorized use is lowered, not which declaration was selected.
         FieldInfo SelectedOn(Type type) => ClrDeclarationMatching.SafeDef(type).GetFields(flags).SingleOrDefault(field =>
-            (field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly) && refs.MatchesNativeField(field, key));
+            refs.MatchesNativeField(field, key));
 
         // A projected Kotlin static may be stored on the generic owner's
         // declared non-generic carrier. The scoped placement admits that
