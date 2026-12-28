@@ -14,6 +14,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   their own runtime policy (#2805).
 - Reject direct inheritance from external C# `closed` classes, including
   supertypes selected through multiplatform type aliases (#2806).
+- Inherit CLR methods that implicitly implement an interface even when their
+  parameter nullability annotations differ from the interface contract (#2990).
 - Use C# extension indexers from Kotlin with `value[index]` and
   `value[index] = item` via the imported operators (#2807).
 - Use public Kotlin extension operators `get` and `set` as extension
