@@ -1,0 +1,13 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <Optimize>false</Optimize>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DotKtX.AndroidX.Compose.Runtime" Version="[$(DotKtComposeRuntimeVersion)]"
+                      Condition="'$(DotKtComposeRuntimeVersion)' != ''" />
+    <ProjectReference Include="driver/Driver.csproj" />
+  </ItemGroup>
+</Project>

@@ -147,3 +147,50 @@ the host and preparing a fresh plan. A failed compilation or unsupported edit
 leaves the running program and its last confirmed code intact. There is no
 automatic restart, process attach, debugger frame remapping, or guarantee of UI
 refresh. The host reports applied code separately from notification delivery.
+
+### Optional development Compose refresh
+
+The Compose adapter is a separate, opt-in startup hook. It is not part of the
+compiler, generic update agent, published tool package, or ordinary app build.
+Build it against the Compose runtime version used by the application:
+
+```sh
+dotnet build toolchain/watch/compose/compose.csproj -c Release \
+    -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
+```
+
+Launch with the optional hook before the plan argument. Only the watched
+process receives this hook; the CLI does not change the app's runtime
+configuration, replace existing startup hooks or copy development files into
+ordinary build or publish output.
+
+```sh
+dotnet "$watch_dir/cli/DotKt.Watch.dll" \
+    --startup-hook "$watch_dir/compose/DotKt.Watch.Compose.dll" \
+    "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+```
+
+A supporting **host** must opt in once per recomposer, on its dispatcher
+before initial composition. The hook publishes this callback through
+`AppContext`; the host needs only the framework and its own Compose runtime:
+
+```csharp
+var attach = AppContext.GetData("DotKt.Watch.Compose.Attach")
+    as Func<Recomposer, Action<Action>, IDisposable>;
+var registration = attach?.Invoke(recomposer, enqueue);
+// At host shutdown, before disposing the recomposer:
+registration?.Dispose();
+```
+
+The dispatcher callback must queue work (not run it inline), and throw on
+rejection. No callback is present in a normal launch. Merely loading the hook
+cannot connect a host that does not implement this contract. Applications do
+not instrument individual composables, windows or dialogs. The adapter uses
+the single Compose tooling observer slot. Attaching after initial composition
+can miss the restart scopes of skipped children.
+
+`Delivered` acknowledges invocation of metadata handlers. There may be no
+live roots, or work may already be queued. It does not confirm a new dispatch
+or a rendered frame. Queue rejection is a notification failure, not a rollback
+of applied code. Other hosts are still notified. The offscreen probe checks
+nested roots, state and node identity, effect keys, input and disposal.

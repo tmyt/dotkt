@@ -7,7 +7,7 @@
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Remove="watch-probe/**/*.cs" />
+    <Compile Remove="watch-probe/**/*.cs;compose-watch-probe/**/*.cs" />
     <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend/DotKt.Backend.dll" />
     <ProjectReference Include="../../../toolchain/service/service.csproj" />
     <ProjectReference Include="../../../toolchain/edits/edits.csproj" />
