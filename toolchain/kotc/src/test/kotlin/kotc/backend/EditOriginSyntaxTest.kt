@@ -47,6 +47,8 @@ class EditOriginSyntaxTest {
 			    init { val x = 3 }
 			    val member: String get() = "body"
 			    inline fun carry() = 4
+			    inline val tag get() = "inline property"
+			    val item inline get() = "inline getter"
 			    suspend fun suspendHere() = 5
 			    fun test(x: Int = 6) = if (x == 7) "value" else "no"
 			}
@@ -55,6 +57,7 @@ class EditOriginSyntaxTest {
 		assertEquals(listOf("body", "7", "value", "no"), a.document.literals.map { it.value })
 		for ((before, after) in listOf(
 			"fixed" to "changed", "= 1" to "= 11", "= 3" to "= 13", "= 4" to "= 14", "= 5" to "= 15",
+			"inline property" to "changed", "inline getter" to "changed",
 			"= 6" to "= 16", "inline fun" to "public fun", "x == 7" to "x >= 7", "x == 7" to "x == 7 + 1",
 			"\"value\"" to "\"\"", "\"value\"" to "\"value: ${'$'}x\"", "fun test" to "fun renamed",
 		)) assertNotEquals(a.document.syntaxSha256, shape(factory, base.replace(before, after)).document.syntaxSha256, before)

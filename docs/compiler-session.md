@@ -13,9 +13,19 @@ companions together until disposal. They contain local paths, compiler arguments
 and JVM environment settings and must not be logged or distributed.
 
 The target can build project dependencies. It runs the SDK's own reference
-projection, generator, friend, plugin and resource preparation. It does not
-compile the app or write a completion stamp. Raw shell `DotKtKotcOptions` cannot
-be represented as a vector of arguments: use an ordinary build for those projects.
+projection, generator, friend, plugin and resource preparation, including producers
+hooked before `KotlinCompile` and `CoreCompile`. It rechecks the resolved PE inputs
+with the projector even if their timestamps are unchanged. It does not compile
+the app or write a completion stamp. Projects that require
+`TargetsTriggeredByCompilation` must use an ordinary build; a plan cannot
+represent a post-compilation step on the emitted assembly.
+
+Portable `DotKtKotcOptions` are supported, such as `-module-name MyModule` or
+`-Xallow-kotlin-package`. Use ordinary literal words or simple double quotes for
+spaces. A plan cannot export shell expansions, external argument files, or options
+that override SDK-owned sources, references, plugins, or output paths. Use the
+corresponding SDK items and properties when available. The ordinary build still
+supports the legacy shell command-line extension point.
 
 Build `toolchain/service` against the same tools as the SDK. By default the
 project uses the repository's built tools. For an installed package, pass

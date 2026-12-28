@@ -12,7 +12,7 @@ internal sealed class EditLinks
     readonly Dictionary<(string Kind, string Id), KotcEditOrigins.Edge?> declarations = [];
     readonly Dictionary<string, KotcEditOrigins.Edge?> captures = new(StringComparer.Ordinal);
     readonly Dictionary<(string File, long Offset), KotcEditOrigins.Edge?> carriers = [];
-    readonly List<(object Definition, KotcEditOrigins.Edge Source)> splices = [];
+    readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
 
     internal EditLinks(KotcEditOrigins batch)
@@ -54,13 +54,14 @@ internal sealed class EditLinks
         if (fact.InlineRegion is { } region)
         {
             var address = (Path.GetFileName(region.InputName), region.Offset);
-            if (carriers.GetValueOrDefault(address) is { } source) splices.Add((fact.Definition, source));
+            if (carriers.GetValueOrDefault(address) is { } source) bodies.Add((fact.Definition, source));
             return;
         }
         var edge = fact.Kind switch
         {
-            BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod =>
-                declarations.GetValueOrDefault(("declaration", fact.SourceId)),
+            BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod or BirDefinitionOriginKind.ExecutableBody =>
+                declarations.GetValueOrDefault((fact.SourceKind == BirDefinitionOriginKind.LocalFunction ?
+                    "local-function" : "declaration", fact.SourceId)),
             BirDefinitionOriginKind.LocalFunction => declarations.GetValueOrDefault(("local-function", fact.SourceId)),
             BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureConstructor
                 or BirDefinitionOriginKind.ClosureInvoke => Closure(fact.CaptureIds),
@@ -69,6 +70,11 @@ internal sealed class EditLinks
             _ => null,
         };
         if (edge == null) return;
+        if (fact.Kind == BirDefinitionOriginKind.ExecutableBody)
+        {
+            bodies.Add((fact.Definition, edge));
+            return;
+        }
         if (fact.Kind == BirDefinitionOriginKind.GeneratedMethod && fact.GeneratedRole == null) return;
         var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, fact.GeneratedRole);
         if (!physical.TryAdd(fact.Definition, occurrence)) physical[fact.Definition] = null;
@@ -97,10 +103,9 @@ internal sealed class EditLinks
         var owners = new Dictionary<(string Document, string Path), EditOccurrence?>();
         foreach (var (origin, token) in definitions)
             if (MetadataTokens.EntityHandle(token).Kind == HandleKind.MethodDefinition &&
-                origin.Kind is BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.LocalFunction
-                    or BirDefinitionOriginKind.ClosureInvoke)
+                origin.Kind == BirDefinitionOriginKind.ClosureInvoke)
                 Claim((origin.Document, origin.Path), origin);
-        foreach (var (definition, edge) in splices)
+        foreach (var (definition, edge) in bodies)
         {
             var owner = physical.GetValueOrDefault(definition);
             Claim((edge.Document, edge.Path), owner is { } value && definitions.ContainsKey(value) ? value : null);

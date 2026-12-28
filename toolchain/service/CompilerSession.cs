@@ -71,10 +71,17 @@ public sealed class CompilerSession : IAsyncDisposable
             var origins = Path.Combine(owned, "origins.json");
             if (plan.Sources.Count != 0)
             {
+                if (worker is { IsReusable: false }) await RetireWorker(cancellation).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
                 worker ??= new KotcWorker(StartInfo(), log);
                 var reply = await worker.CompileAsync(plan.Backend.AssemblyName,
                     [.. plan.Sources, .. plan.FrontendArguments, "-d", bir, "-Xdotkt-edit-origins=" + origins],
                     cancellation).ConfigureAwait(false);
+                // Retire per-request plugin workers before the final cancellation,
+                // input checks and transfer of artifact ownership.
+                if (!shareWorker || !worker.IsReusable)
+                    await RetireWorker(cancellation).ConfigureAwait(false);
+                cancellation.ThrowIfCancellationRequested();
                 foreach (var d in reply.Diagnostics)
                     diagnostics.Add(new(d.Severity, d.Message, d.Id, d.Location?.Path,
                         d.Location?.Line ?? 0, d.Location?.Column ?? 0, d.Location?.EndLine ?? 0, d.Location?.EndColumn ?? 0));
@@ -109,17 +116,38 @@ public sealed class CompilerSession : IAsyncDisposable
             return Result(CompilationStatus.Success, artifacts);
         }
         catch (OperationCanceledException) { throw; }
+        catch (IlEmitCompilationException ex)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!inputs.IsCurrent(cancellation)) return Expire();
+            if (!revision.IsCurrent()) return Result(CompilationStatus.Superseded);
+            diagnostics.Add(new("ERROR", ex.Message));
+            return Result(CompilationStatus.CompilationError);
+        }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            invalid = true;
+            cancellation.ThrowIfCancellationRequested();
             diagnostics.Add(new("ERROR", ex.Message));
             return Result(CompilationStatus.CompilerFailure);
         }
         finally
         {
-            if (owned != null) Directory.Delete(owned, recursive: true);
-            if (worker != null && (!shareWorker || invalid || !worker.IsReusable || cancellation.IsCancellationRequested))
-                await RetireWorker().ConfigureAwait(false);
+            try
+            {
+                if (worker != null && (!shareWorker || invalid || !worker.IsReusable || cancellation.IsCancellationRequested))
+                    await RetireWorker(cancellation).ConfigureAwait(false);
+            }
+            finally
+            {
+                if (owned != null)
+                {
+                    try { Directory.Delete(owned, recursive: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        log($"Could not clean request directory '{owned}': {ex.Message}");
+                    }
+                }
+            }
         }
 
         CompilationResult Result(CompilationStatus status, CompilationArtifacts? artifacts = null) =>
@@ -151,11 +179,11 @@ public sealed class CompilerSession : IAsyncDisposable
         return start;
     }
 
-    async ValueTask RetireWorker()
+    async ValueTask RetireWorker(CancellationToken cancellation = default)
     {
         var current = worker;
         worker = null;
-        if (current != null) await current.DisposeAsync().ConfigureAwait(false);
+        if (current != null) await current.RetireAsync(cancellation).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()
@@ -164,9 +192,12 @@ public sealed class CompilerSession : IAsyncDisposable
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            backend.Dispose();
-            if (Directory.Exists(references.FullName)) references.Delete(recursive: true);
-            await RetireWorker().ConfigureAwait(false);
+            try { await RetireWorker().ConfigureAwait(false); }
+            finally
+            {
+                try { backend.Dispose(); }
+                finally { if (Directory.Exists(references.FullName)) references.Delete(recursive: true); }
+            }
         }
         finally { gate.Release(); }
     }

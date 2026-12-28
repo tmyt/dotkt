@@ -13,7 +13,7 @@ using var lowering = Bir2Cir.CreateSession(new BirLoweringOptions {
 var baseline = Compile("before", reverse: false);
 var next = Compile("after", reverse: true);
 var changes = baseline.Match(next, out var reason) ?? throw new Exception(reason);
-Require(changes.ChangedCandidateMethods.Count == 3, "Expected a private overload, a closure and a spliced argument.");
+Require(changes.ChangedCandidateMethods.Count == 4, "Expected an overload, a closure, a spliced argument and a moved body.");
 using var pe = new PEReader(File.OpenRead(Path.Combine(root, "before", module + ".dll")));
 var reader = pe.GetMetadataReader();
 Require(changes.PreviousModule == reader.GetGuid(reader.GetModuleDefinition().Mvid), "Not the implementation MVID.");
@@ -45,6 +45,29 @@ Require(baseline.Definitions.Keys.Any(e => e.Kind == BirDefinitionOriginKind.Gen
     e.GeneratedRole == "ExistentialSlot"), "No selected generic projection.");
 
 var document = next.Documents.Single();
+string Owner(string value) => document.Literals.Single(l => l.Value == value).OwnerPath;
+foreach (var text in new[] { "duplicate", "storage copy" })
+    Require(!next.BodyOwners.ContainsKey((document.Path, Owner(text))), $"Only part of {text} would be edited.");
+var moved = next.BodyOwners[(document.Path, Owner("moved body"))];
+Require(moved.GeneratedRole == "ConstraintEntry", "Selected the facade instead of the moved body.");
+Selected("moved body");
+var forwarder = next.Definitions.Single(d => d.Key.GeneratedRole == "ExistentialForwarder" && d.Key.Path == Owner("echo"));
+Require(!changes.ChangedCandidateMethods.Contains(forwarder.Value), "An unchanged generated method was selected.");
+var bridgeToken = changes.CandidateToPrevious[forwarder.Value];
+var open = live.ResolveMethod(bridgeToken)!.DeclaringType!;
+var box = open.MakeGenericType(open.GetGenericArguments().Select(_ => typeof(string)).ToArray());
+var bridge = box.GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic |
+    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly).Single(m => m.MetadataToken == bridgeToken);
+var oldOutput = Console.Out;
+using var output = new StringWriter();
+try
+{
+    Console.SetOut(output);
+    var value = bridge.Invoke(Activator.CreateInstance(box, "instance"), ["argument"]);
+    Require((string)value! == "argument", "Forwarder did not invoke the selected implementation.");
+}
+finally { Console.SetOut(oldOutput); }
+Require(output.ToString().Trim() == "echo", "Lost the external call in the bridge target.");
 var path = document.Literals.Single(l => l.Value == "updated ").OwnerPath;
 var missing = next with { BodyOwners = next.BodyOwners.Remove((document.Path, path)) };
 Require(baseline.Match(missing, out _) == null, "A mixed edit with a missing link must not partially match.");

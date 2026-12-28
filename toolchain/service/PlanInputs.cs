@@ -48,7 +48,14 @@ internal sealed class PlanInputs
             if (copies.TryGetValue(path, out var saved)) return saved;
             var parent = Path.GetDirectoryName(path)!;
             if (!directories.TryGetValue(parent, out var directory))
-                directories[parent] = directory = root.CreateSubdirectory(directories.Count.ToString()).FullName;
+            {
+                // The reference catalog consumes path components as well as
+                // assembly identities (notably the NuGet runtime asset layout).
+                // Preserve the logical path without duplicating its selection rule.
+                var relative = Path.GetRelativePath(Path.GetPathRoot(parent)!, parent);
+                directories[parent] = directory = root.CreateSubdirectory(
+                    Path.Combine(directories.Count.ToString(), relative)).FullName;
+            }
             string copy = Path.Combine(directory, Path.GetFileName(path));
             using (var input = File.OpenRead(path))
             using (var output = File.Create(copy))

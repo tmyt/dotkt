@@ -60,14 +60,33 @@ try
     using var restored = await Success(6);
     EqualToCli(restored);
 
+    var generated = Path.Combine(intermediate, "Generated.kt");
+    var oldGenerated = File.ReadAllText(generated);
+    try
+    {
+        File.WriteAllText(generated, "package second\nfun generated() = \"other\"\nfun main() = println(generated())\n");
+        File.WriteAllText(source, original.Replace("generated()", "second.generated()", StringComparison.Ordinal));
+        var duplicate = await NoArtifacts(session.Capture(7), CompilationStatus.CompilationError);
+        Check(duplicate.Diagnostics.Any(d => d.Message.Contains("multiple entry points", StringComparison.Ordinal)),
+            "Expected a recoverable emitter diagnostic.");
+    }
+    finally
+    {
+        File.WriteAllText(generated, oldGenerated);
+        File.WriteAllText(source, original);
+    }
+    using var recovered = await Success(8);
+    EqualToCli(recovered);
+
     await LiveEdits.Check(session, source, original);
+
     // The declared generator input is fixed for a plan even when its timestamp, path and
     // length are unchanged. The existing Generated.kt snapshot hasn't changed yet.
     var before = File.GetLastWriteTimeUtc(generatorInput);
     var input = File.ReadAllText(generatorInput);
     File.WriteAllText(generatorInput, input.Replace("/generated", "/different", StringComparison.Ordinal));
     File.SetLastWriteTimeUtc(generatorInput, before);
-    await NoArtifacts(session.Capture(7), CompilationStatus.PlanChanged);
+    await NoArtifacts(session.Capture(1000), CompilationStatus.PlanChanged);
 }
 finally { File.WriteAllText(source, original); }
 

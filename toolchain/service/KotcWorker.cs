@@ -134,24 +134,29 @@ internal sealed class KotcWorker : IAsyncDisposable
         return new KotcReply(status, diagnostics);
     }
 
-    public ValueTask DisposeAsync() => new(StopAsync(terminate: false));
+    public ValueTask DisposeAsync() => RetireAsync(default);
 
-    private Task StopAsync(bool terminate, Task? exchange = null)
+    internal ValueTask RetireAsync(CancellationToken cancellation) =>
+        new(StopAsync(terminate: false, cancellation: cancellation));
+
+    private Task StopAsync(bool terminate, Task? exchange = null, CancellationToken cancellation = default)
     {
         _retired = true;
-        return _shutdown ??= StopCoreAsync(terminate, exchange);
+        return _shutdown ??= StopCoreAsync(terminate, exchange, cancellation);
     }
 
-    private async Task StopCoreAsync(bool terminate, Task? exchange)
+    private void Terminate()
+    {
+        try { _process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) when (_process.HasExited) { }
+        catch (System.ComponentModel.Win32Exception) when (_process.HasExited) { }
+    }
+
+    private async Task StopCoreAsync(bool terminate, Task? exchange, CancellationToken cancellation)
     {
         try
         {
-            if (terminate)
-            {
-                try { _process.Kill(entireProcessTree: true); }
-                catch (InvalidOperationException) when (_process.HasExited) { }
-                catch (System.ComponentModel.Win32Exception) when (_process.HasExited) { }
-            }
+            if (terminate) Terminate();
 
             // Only one read of the control stream may be active at a time. Closing stdin
             // following a normal reply is the worker's graceful shutdown signal.
@@ -161,8 +166,18 @@ internal sealed class KotcWorker : IAsyncDisposable
                 catch (Exception) { /* The request path reports the transport error or cancellation. */ }
             }
             _input.Dispose();
-            await Task.WhenAll(_process.WaitForExitAsync(), _output.CopyToAsync(Stream.Null), _stderr)
-                .ConfigureAwait(false);
+            var drained = Task.WhenAll(_process.WaitForExitAsync(), _output.CopyToAsync(Stream.Null), _stderr);
+            if (!terminate)
+            {
+                // A plugin may leave a non-daemon thread alive after EOF. The
+                // grace period applies to retirement, never compilation.
+                try { await drained.WaitAsync(TimeSpan.FromSeconds(5), cancellation).ConfigureAwait(false); }
+                catch (Exception e) when (e is TimeoutException || e is OperationCanceledException && cancellation.IsCancellationRequested)
+                {
+                    Terminate();
+                }
+            }
+            await drained.ConfigureAwait(false);
         }
         finally
         {

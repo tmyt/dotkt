@@ -6,7 +6,13 @@ using DotKt.Cir;
 // identity and ends on the actual projected object, never on a spelling or emission slot.
 sealed class HostedDefinitionOrigins
 {
-    internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId);
+    internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId, bool OwnsBody = true);
+
+    internal static void Forward(BirFunctionDeclaration method)
+    {
+        if (method.HostedSourceOrigin is { } source)
+            method.HostedSourceOrigin = source with { OwnsBody = false };
+    }
     internal sealed class Splice(BirInlineRegion source)
     {
         internal BirInlineRegion Source { get; } = source;
@@ -105,10 +111,11 @@ sealed class HostedDefinitionOrigins
 
     internal void Project(BirGraphValue source, object definition, IReadOnlyCollection<Splice> inlineSplices = null)
     {
-        void Add(BirDefinitionOriginKind kind, string id = null, IReadOnlyList<string> captures = null, string generatedRole = null)
+        void Add(BirDefinitionOriginKind kind, string id = null, IReadOnlyList<string> captures = null, string generatedRole = null,
+            BirDefinitionOriginKind sourceKind = BirDefinitionOriginKind.Declaration)
         {
             if (!projected.TryGetValue(definition, out var origins)) projected.Add(definition, origins = []);
-            origins.Add(new(definition, kind, id, captures ?? Array.Empty<string>(), generatedRole));
+            origins.Add(new(definition, kind, id, captures ?? Array.Empty<string>(), generatedRole, SourceKind: sourceKind));
         }
 
         if (inlineSplices != null) projectedSplices.Add(definition, inlineSplices);
@@ -122,6 +129,10 @@ sealed class HostedDefinitionOrigins
                     Add(BirDefinitionOriginKind.ClosureType, captures: typeCaptures);
                 break;
             case BirFunctionDeclaration method:
+                // Unlike the consumed declaration, the source body follows a
+                // clone or move, even if that new definition has no stable role.
+                if (method.HostedSourceOrigin is { OwnsBody: true } body)
+                    Add(BirDefinitionOriginKind.ExecutableBody, body.SourceId, sourceKind: body.Kind);
                 if (consumedMethods.TryGetValue(method, out var origin))
                     Add(origin.Kind, origin.SourceId);
                 else if (method.DefinitionKey.OrDefault() is { } methodId && methods.Contains(methodId))
@@ -137,10 +148,11 @@ sealed class HostedDefinitionOrigins
                         Add(BirDefinitionOriginKind.ClosureInvoke, captures: methodCaptures);
                     if (methodDefinition.GeneratedFrom is { } generated)
                     {
-                        var selected = callableOrigins.GetValueOrDefault(generated.Source)?.SourceId;
+                        var selected = callableOrigins.GetValueOrDefault(generated.Source);
                         if (selected != null || methods.Contains(generated.Source) || constructors.Contains(generated.Source)
                             || fields.Contains(generated.Source))
-                            Add(BirDefinitionOriginKind.GeneratedMethod, selected ?? generated.Source, generatedRole: generated.Role.ToString());
+                            Add(BirDefinitionOriginKind.GeneratedMethod, selected?.SourceId ?? generated.Source,
+                                generatedRole: generated.Role.ToString(), sourceKind: selected?.Kind ?? BirDefinitionOriginKind.Declaration);
                     }
                 }
                 break;
@@ -161,10 +173,12 @@ sealed class HostedDefinitionOrigins
         }
     }
 
-    internal void ReplaceType(CirTypeDeclaration original, CirTypeDeclaration replacement)
+    internal void ReplaceDefinition<T>(T original, T replacement) where T : class
     {
         if (projected.Remove(original, out var origins))
             projected.Add(replacement, origins.Select(origin => origin with { Definition = replacement }).ToList());
+        if (projectedSplices.Remove(original, out var splices))
+            projectedSplices.Add(replacement, splices);
     }
 
     internal IReadOnlyList<BirDefinitionOrigin> Finish(IReadOnlyList<CirFile> files)

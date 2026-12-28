@@ -58,6 +58,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? CompilerFingerprint { get; set; }
     public string? FriendResponseFile { get; set; }
     public string? PluginResponseFile { get; set; }
+    public string CompilerOptions { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
     public ITaskItem[] CommonSources { get; set; } = [];
     public ITaskItem[] CompilerPlugins { get; set; } = [];
@@ -93,6 +94,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             AddResponse("@", CompilerResponseFile);
             AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
             AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
+            args.AddRange(CompilerOptionWords.ForPlan(CompilerOptions));
 
             var environment = GetCompilerEnvironment();
             inputs.AddRange(JavaRuntimeInputs(environment, directory));
