@@ -277,6 +277,37 @@ static partial class ClrMemberResolution
             Need(ExactDeclaringOwner(superRead.SelectedStorage.Value) == superBody && superRead.Dispatch.Value == "call"
                 && ExactDeclaringOwner(superWrite.MemberRef.Value) == superBody && superWrite.Dispatch.Value == "call",
                 "qualified get/set used a same-name NewSlot or lost the selected override's constructed frame");
+
+            // Preserve the selected MethodDef. A projected accessor's old owner
+            // arguments do not describe the emitted local/reference base path.
+            var rootGetter = typeof(NativeStorageSuperRoot<>).GetProperty("Value").GetMethod;
+            BirFunctionDeclaration Pending(MethodInfo accessor) => new() {
+                Name = "display-only", PendingOverrideOwner = superRoot with { Args = [integer] },
+                PendingOverrideNativeKey = Key(eventPe, accessor), Params = Array.Empty<BirParameter>(),
+            };
+            var get = Pending(rootGetter);
+            var set = Pending(typeof(NativeStorageSuperRoot<>).GetProperty("Value").SetMethod);
+            var middle = new BirClassDefinition {
+                Name = "NativeOverrideMiddle", Kind = "class", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+                Base = superStart with { Args = [integer, new TypeNode.Tv("type", 0)] },
+            };
+            var leaf = new BirClassDefinition {
+                Name = "NativeOverrideLeaf", Kind = "class", Base = Type(middle.Name.Value, text), Methods = new[] { get, set },
+            };
+            var offPath = new BirClassDefinition {
+                Name = "NativeOverrideNoBase", Kind = "class", Methods = new[] { Pending(rootGetter) },
+            };
+            var leafFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { leaf } };
+            var baseFile = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { middle, offPath } };
+            var bases = new SupertypeGraph.PhysicalBaseApplications([leafFile, baseFile], eventRefs);
+            Apply(leafFile, eventRefs, localTypes, physicalBases: bases);
+            Need(ExactDeclaringOwner(get.ClrOverrideRef.Value) == superRoot
+                && get.ClrOverrideRef.Value.ReturnType.Value is TypeNode.Tv { Scope: "type", I: 0 }
+                && ExactDeclaringOwner(set.ClrOverrideRef.Value) == superRoot
+                && set.ClrOverrideRef.Value.ParameterTypes.Value is [TypeNode.Tv { Scope: "type", I: 0 }],
+                "pending accessor changed MethodDef or did not use the constructed physical base");
+            Reject(() => Apply(offPath, eventRefs, localTypes, physicalBases: bases));
+
             var ambiguousOwner = Type(nameof(INativeStorageAmbiguousEvents)) with { Assembly = eventScope };
             var selectedInterface = Type(nameof(INativeStorageEventRight)) with { Assembly = eventScope };
             var selectedEvent = typeof(INativeStorageEventRight).GetEvent("Changed").GetAddMethod();

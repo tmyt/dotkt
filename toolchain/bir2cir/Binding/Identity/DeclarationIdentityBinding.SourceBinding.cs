@@ -7,8 +7,9 @@ static partial class DeclarationIdentityBinding
     enum ReferencedAction { Skip, MarkIntrinsic, MarkFactory, Bind }
     readonly record struct ReferencedPlan(ReferencedAction Action, string Name = null);
 
-    // Owning calls consume the selected declaration without a signature or
-    // overload search at this boundary.
+    // Prepare the selected declaration's physical spelling and owner. The
+    // exact CLR operand binder still needs the selection; no overload search
+    // or declaration consumption belongs at this boundary.
     static ReferencedPlan PlanReferencedBinding(string kind, string id, ReferenceMetadataIndex refs,
         IReadOnlySet<string> localIds, bool coroutineContext, bool factoryMarker, bool deferUnknown)
     {
@@ -34,7 +35,7 @@ static partial class DeclarationIdentityBinding
     }
 
     internal static BirFileDeclaration BindReferenced(BirFileDeclaration root, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localIds, bool deferUnknown = false, bool preserveForScalarResolution = false)
+        IReadOnlySet<string> localIds, bool deferUnknown = false)
     {
         BirGraphValue Walk(BirGraphValue node)
         {
@@ -74,8 +75,7 @@ static partial class DeclarationIdentityBinding
                     ((BirCallStatic)node).DeclarationReferencedFactory = true;
                     return node;
             }
-            var consumeIdentity = !deferUnknown && !preserveForScalarResolution;
-            if (node is (BirCallStatic or BirCallInstance or BirConstrainedCall or BirNewDelegate or BirNewBoundDelegate) && node.ApplicationTypeArguments.OrEmpty().Length != 0)
+            if (node.ApplicationTypeArguments.OrEmpty().Length != 0)
                 node.SelectedGenericCallable = id;
             switch (node)
             {
@@ -83,23 +83,18 @@ static partial class DeclarationIdentityBinding
                     var selectedOwner = refs.SelectedStaticOwner(id, owner);
                     call.Method = plan.Name; call.Target = call.Target.WithOwner(selectedOwner).WithCalleeOwner(selectedOwner);
                     call.Prop = default; call.DeclarationReferencedFactory = default;
-                    if (consumeIdentity) call.Target = call.Target.ConsumeDeclaration();
                     break;
                 case BirCallInstance call:
                     call.Method = plan.Name; call.Prop = default;
-                    if (consumeIdentity) call.Target = call.Target.ConsumeDeclaration();
                     break;
                 case BirConstrainedCall call:
                     call.Method = plan.Name; call.Prop = default;
-                    // Keep the key until the exact reference binder installs the operand.
                     break;
                 case BirNewDelegate call:
                     call.Method = plan.Name; call.CalleeOwner = refs.SelectedStaticOwner(id, owner);
-                    if (consumeIdentity) call.DeclarationId = default;
                     break;
                 case BirNewBoundDelegate call:
                     call.Method = plan.Name;
-                    if (consumeIdentity) call.DeclarationId = default;
                     break;
             }
             return node;

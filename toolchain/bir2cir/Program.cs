@@ -996,8 +996,8 @@ sealed class Pipeline
             // substitution; reference builds retain the pure Kotlin surface.
             if (!referenceBuild)
                 AliasHelperHoist.Apply(source, refs, genericRepresentations, aliasTransitions, RetireDeclaration);
-            // Bind identity first: rebinding a reference-stub spelling after
-            // CLR override allocation would undo that physical slot decision.
+            // Prepare the selected declaration before CLR override allocation;
+            // keep its identity for exact external operand binding later.
             DeclarationIdentityBinding.BindReferenced(source, refs, sourceIndex.DeclarationIds, deferUnknown: true);
             if (!referenceBuild) DeclarationRename.Apply(source, refs, implementsReferenceSurface: substituteStdlibBuild);
             // Preserve Kotlin classifier identity while selecting physical
@@ -1370,8 +1370,7 @@ sealed class Pipeline
             // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
             ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source, refs);
-            DeclarationIdentityBinding.BindReferenced(source, refs,
-                physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
+            DeclarationIdentityBinding.BindReferenced(source, refs, physicalPreparation.Declarations.DeclarationIds);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
                 physicalPreparation.EmittedLocalTypes,
                 physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
@@ -1663,8 +1662,10 @@ sealed class Pipeline
             DeclarationSelectionCustody.Validate(root, DeclarationSelectionCustody.Boundary.Binder, name, boundOwners);
         foreach (var root in physicalDocuments)
             CallableReferenceLowering.BindReferencedTargets(root, refs);
+        var physicalBases = new SupertypeGraph.PhysicalBaseApplications(physicalDocuments, refs);
         foreach (var root in physicalDocuments)
-            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
+            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild,
+                stdlibSingleton: stdlibSingleton, physicalBases: physicalBases);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk

@@ -3075,7 +3075,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    internal bool TrySelectedInheritedNativeDeclaration(TypeNode.Fqn owner, string member, string key,
+    internal bool TrySelectedInheritedNativeDeclaration(TypeNode.Fqn owner, string key,
         out ReferencedMethodDeclaration declaration)
     {
         declaration = null;
@@ -3626,7 +3626,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return declaredReturn != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
 
-    internal MethodInfo SelectProjectedNativeBase(Type open, string member, string key)
+    internal MethodInfo SelectProjectedNativeBase(Type open, string key)
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
