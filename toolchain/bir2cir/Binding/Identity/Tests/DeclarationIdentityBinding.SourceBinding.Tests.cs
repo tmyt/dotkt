@@ -62,14 +62,10 @@ static partial class DeclarationIdentityBinding
         var lateRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
             new BirExpressionStatement { Expr = late } } } } };
         BindReferenced(lateRoot, refs, new HashSet<string>());
-        Require(late.Method.Value == "physicalFactory" && !late.DeclarationReferencedFactory.IsPresent && !late.DeclarationId.IsPresent
+        Require(late.Method.Value == "physicalFactory" && !late.DeclarationReferencedFactory.IsPresent
+            && late.DeclarationId.Value == "factory" && !late.MemberRef.IsPresent
             && late.Owner.Value == new TypeNode.Fqn("PhysicalProducer") { KotlinAssembly = "OtherProducerLibrary" },
-            "declined factory was re-marked or late physical binding kept the consumed identity");
-        var preserve = new BirCallStatic { Method = "read", Target = BirStaticTarget.Kotlin("ordinary") };
-        var preservedRoot = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Body = new IBirStatement[] {
-            new BirExpressionStatement { Expr = preserve } } } } };
-        BindReferenced(preservedRoot, refs, new HashSet<string>(), preserveForScalarResolution: true);
-        Require(preserve.DeclarationId.Value == "ordinary", "scalar-resolution identity was consumed too early");
+            "declined factory was re-marked or lost its selection before exact operand binding");
         Console.WriteLine("[typed selected reference binding] self-test OK (shared plan, exact identity, owning postorder, intrinsic/factory/context and signatures)");
     }
 }

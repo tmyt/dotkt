@@ -40,6 +40,23 @@ public static class HostedBackend
         /// reported as an error diagnostic and does not emit. Cancellation is checked between phases;
         /// output paths should be staged by a caller that needs all-or-nothing publication.</remarks>
         public void Run(BackendModuleRequest request, Action<BackendDiagnostic> report, CancellationToken cancellation)
+            => RunCore(request, null, report, cancellation);
+
+        /// <summary>Opt into edit tracking for a single application build. The sidecar and
+        /// BIR must be the products of the same successful kotc request. Returns null on
+        /// a reported lowering error. Null denotes a source-free module (no kotc
+        /// invocation). A session never retains these links.</summary>
+        public EditImage? RunWithOrigins(BackendModuleRequest request, string? originsPath,
+            Action<BackendDiagnostic> report, CancellationToken cancellation)
+        {
+            if (originsPath == null && request.BirInputs.Count != 0)
+                throw new ArgumentException("Non-empty edit requests require the kotc sidecar.", nameof(originsPath));
+            return RunCore(request, buffers => new EditLinks(originsPath == null
+                ? new KotcEditOrigins(1, [], [], []) : KotcEditOrigins.Bind(originsPath, buffers)), report, cancellation);
+        }
+
+        EditImage? RunCore(BackendModuleRequest request, Func<BirBuffer[], EditLinks>? track, Action<BackendDiagnostic> report,
+            CancellationToken cancellation)
         {
             if (Monitor.IsEntered(gate) || !Monitor.TryEnter(gate))
                 throw new InvalidOperationException("A backend session already has a request in progress.");
@@ -48,16 +65,24 @@ public static class HostedBackend
                 ObjectDisposedException.ThrowIf(closed, this);
                 cancellation.ThrowIfCancellationRequested();
                 var reporterFailed = false;
+                EditLinks? links = null;
                 IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
                 try
                 {
+                    IEnumerable<BirBuffer> inputs = request.BirInputs.Select(ReadInput);
+                    if (track != null)
+                    {
+                        var buffers = inputs.ToArray();
+                        links = track(buffers);
+                        inputs = buffers;
+                    }
                     // With no sources there is no BIR module to lower. Emission must still replace the old image.
-                    cir = request.BirInputs.Count == 0 ? [] : Lower(request.BirInputs, ReportLoweringDiagnostic, cancellation);
+                    cir = request.BirInputs.Count == 0 ? [] : Lower(inputs, links, ReportLoweringDiagnostic, cancellation);
                 }
                 catch (BirLoweringException ex) when (!reporterFailed)
                 {
                     report(new(BackendDiagnosticKind.Error, ex.Message, ex.Code, ex.File, ex.Line, ex.Column));
-                    return;
+                    return null;
                 }
 
                 cancellation.ThrowIfCancellationRequested();
@@ -80,11 +105,19 @@ public static class HostedBackend
                     ReferenceAssemblyPath = request.ReferenceAssemblyPath,
                     PortablePdbPath = request.PortablePdbPath,
                     JitDebugging = plan.JitDebugging,
+                    ImplementationDefinitions = links == null ? null : links.Emitted,
                     Diagnostic = d => report(new(d.Kind == IlEmitDiagnosticKind.Warning
                         ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message)),
                 });
                 cancellation.ThrowIfCancellationRequested();
                 if (request.CirFormat != null) Export(files, request, cancellation);
+                return links?.Image;
+
+                BirBuffer ReadInput(string path)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    return BirBuffer.Read(path);
+                }
 
                 void ReportLoweringDiagnostic(BackendDiagnostic diagnostic)
                 {
@@ -103,7 +136,7 @@ public static class HostedBackend
         }
 
         IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
-            IReadOnlyList<string> inputs, Action<BackendDiagnostic> report, CancellationToken cancellation)
+            IEnumerable<BirBuffer> inputs, EditLinks? links, Action<BackendDiagnostic> report, CancellationToken cancellation)
         {
             // The snapshot can also discover reference diagnostics lazily. Store only their values;
             // replay notices for each module, without ever giving the snapshot a request callback.
@@ -124,11 +157,14 @@ public static class HostedBackend
                 referenceDiagnostics = diagnostics;
                 ReportReferences();
                 cancellation.ThrowIfCancellationRequested();
-                cir = lowering.Lower(inputs.Select(ReadInput), diagnostic =>
+                cir = links == null ? lowering.Lower(inputs, Report)
+                    : lowering.LowerWithOrigins(inputs, links.Lowered, Report);
+
+                void Report(BirLoweringDiagnostic diagnostic)
                 {
                     ReportReferences();
                     report(ConvertDiagnostic(diagnostic));
-                });
+                }
             }
             catch
             {
@@ -142,12 +178,6 @@ public static class HostedBackend
             void ReportReferences()
             {
                 while (reported < diagnostics.Count) report(ConvertDiagnostic(diagnostics[reported++]));
-            }
-
-            BirBuffer ReadInput(string path)
-            {
-                cancellation.ThrowIfCancellationRequested();
-                return BirBuffer.Read(path);
             }
         }
 

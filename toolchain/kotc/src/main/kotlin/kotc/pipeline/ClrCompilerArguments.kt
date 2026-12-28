@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.config.AnalysisFlag
 import org.jetbrains.kotlin.config.AnalysisFlags
 import org.jetbrains.kotlin.config.LanguageFeature
 import org.jetbrains.kotlin.config.LanguageVersion
+import java.io.File
 
 // Keep Kotlin's metadata CLI argument model and configurator. Adapt only the
 // analysis mode at initial setup, before the CLI processes plugin options.
@@ -16,11 +17,12 @@ internal class ClrCompilerArguments private constructor(
 	val metadataCompilation: Boolean,
 	val declarationModule: String?,
 	val stdlibRowsPath: String?,
+	val editOrigins: File?,
 	source: CommonCompilerArguments,
 ) : CommonCompilerArguments() {
 	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean,
-		declarationModule: String? = null, stdlibRowsPath: String? = null) :
-		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, metadata)
+		declarationModule: String? = null, stdlibRowsPath: String? = null, editOrigins: File? = null) :
+		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, metadata)
 
 	init {
 		copyCommonCompilerArguments(source, this)
@@ -40,5 +42,5 @@ internal class ClrCompilerArguments private constructor(
 			metadata.configurator.configureLanguageFeatures(metadata, reporter, languageVersion)
 	}
 
-	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, this)
+	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, this)
 }

@@ -50,6 +50,8 @@ static partial class LocalFunctionLowering
             declaration.Name = name;
             declaration.Generated = true;
             var identity = DeclarationIdentityBinding.PhysicalOnlyId(facade + ":" + id, "local-function");
+            if (local.HostedSourceId is { } sourceId)
+                declaration.HostedSourceOrigin = new(BirDefinitionOriginKind.LocalFunction, sourceId, identity);
             declaration.DeclarationId = identity;
             declaration.DeclarationSourceName = sourceName;
             var ownerFrame = owner == null ? null : NullableRepresentationViews.TypeFacts((BirGraphValue)owner)?.NullableFrame;

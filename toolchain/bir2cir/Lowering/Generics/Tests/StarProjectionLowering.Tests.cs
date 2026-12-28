@@ -173,6 +173,11 @@ static partial class StarProjectionLowering
         Check(local.DeclarationId.Value == closed.DeclarationId.Value && local.Owner.Value == new TypeNode.Fqn(source.Owner)
             && closed.Owner.Value == local.Owner.Value,
             "stdlib helpers must keep their local owner when reading physical frames from the reference twin");
+        var declaration = facade.Methods.Value.Single();
+        facade.Methods = new[] { declaration, declaration with { DeclarationId = "ambiguous-local-helper" } };
+        try { new SourceHelperBinder([facade], refs).Create(source); }
+        catch (InvalidOperationException error) when (error.Message.EndsWith("has 2 local declarations", StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException("An ambiguous local stdlib helper must not fall back to its reference twin");
     }
 
     static void Check(bool condition, string message)

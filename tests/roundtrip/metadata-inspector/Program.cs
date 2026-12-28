@@ -825,6 +825,42 @@ if (args.Length == 6 && args[0] == "--klib-class-function-nullability")
     return;
 }
 
+if (args is ["--klib-interface-nrt", var nrtKlib])
+{
+    using var archive = ZipFile.OpenRead(nrtKlib);
+    var classes = archive.Entries.Where(e => e.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(e => { using var stream = e.Open(); return KlibFixture.Read(stream); })
+        .SelectMany(f => f.Class.Select(c => (Fragment: f, Class: c)))
+        .ToDictionary(row => QualifiedName(row.Fragment, row.Class.FqName), StringComparer.Ordinal);
+    foreach (var (owner, method, index) in new[] {
+        ("ValueReader", "Read", 0), ("KeyedLeaf", "Key", 1), ("TagAttribute", "Tag", 0),
+    })
+    {
+        var (fragment, declaration) = classes["NrtOverrides." + owner];
+        var parameter = declaration.Function.Single(f => String(fragment, f.Name) == method).ValueParameter[index].Type;
+        Require(!parameter.Nullable && parameter.FlexibleUpperBound is null,
+            $"{owner}.{method} must keep its rigid parameter");
+    }
+
+    var (legacyFragment, legacy) = classes["NrtOverrides.LegacyComparer"];
+    var legacyCompare = legacy.Function.Single(f => String(legacyFragment, f.Name) == "Compare" &&
+        QualifiedName(legacyFragment, f.ValueParameter[0].Type.ClassName) == "kotlin.Any");
+    Require(legacyCompare.ValueParameter.All(p => !p.Type.Nullable && p.Type.FlexibleUpperBound is null),
+        "the elided non-generic collection interface must not weaken its CLR implementation");
+
+    var (mixedFragment, mixed) = classes["NrtOverrides.MixedInterfaceWrapper"];
+    var reads = mixed.Function.Where(f => String(mixedFragment, f.Name) == "Read")
+        .Select(f => f.ValueParameter.Single().Type).ToArray();
+    var stringArrays = reads.Where(type => QualifiedName(mixedFragment, type.Argument.Single().Type.ClassName) == "kotlin.String")
+        .ToArray();
+    Require(stringArrays.Length == 2 && stringArrays.Count(type => type.Nullable) == 1 &&
+        stringArrays.All(type => type.FlexibleUpperBound is null), "the explicit and separate String[] slots must not be flexed");
+    Require(reads.Length == 3 && reads.Count(type => type.FlexibleUpperBound is not null) == 1,
+        "only the implicit array slot should be flexed");
+    Console.WriteLine("KLIB reconciles only eligible CLR slots and reference occurrences: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-package-properties")
 {
     VerifyKlibPackageProperties(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -911,6 +947,7 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --klib-class-functions <file.klib> <class> <function[,function...]>\n" +
         "  CompanionMetadataInspector --klib-class-supertypes <file.klib> <class> <supertype[,supertype...]>\n" +
         "  CompanionMetadataInspector --klib-class-function-nullability <file.klib> <class> <function> <return-nullable> <parameter-nullable>\n" +
+        "  CompanionMetadataInspector --klib-interface-nrt <file.klib>\n" +
         "  CompanionMetadataInspector --klib-package-properties <file.klib> <package> <property[,property...]>\n" +
         "  CompanionMetadataInspector --klib-package-nullable-method-bound <file.klib> <package> <function>\n" +
         "  CompanionMetadataInspector --klib-class-declared-override-nullable-method-bound <file.klib> <class> <function>\n" +

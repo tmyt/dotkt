@@ -9,6 +9,7 @@ static partial class KotlinOverrideSlotBridge
     internal sealed class OverrideAdapterOrigin(string declaration)
     {
         internal string SourceDeclaration { get; } = SourceDeclarationId(declaration);
+        internal (string SourceId, string Role)? HostedDefinition { get; init; }
         // The covariant producer proves this body passes the physical method
         // arguments directly to the selected virtual declaration.
         internal MethodDefinitionIdentity DirectCovariantTarget { get; init; }
@@ -120,7 +121,10 @@ static partial class KotlinOverrideSlotBridge
             Name = name, Static = false, Override = false, Virtual = true, Abstract = false,
             Vis = "private", Params = bridgeParameters, Ret = BirGraphValue.CopyType(result), Body = new[] { statement },
             Attrs = Array.Empty<BirAttribute>(), Generated = true, PhysicalSlotBridge = true,
-            OverrideAdapterGroup = new OverrideAdapterOrigin(call.DeclarationId.OrDefault()),
+            OverrideAdapterGroup = new OverrideAdapterOrigin(call.DeclarationId.OrDefault()) {
+                HostedDefinition = HostedDefinitionOrigins.SelectedSource(implementation.Source, target.DeclarationId) is { } origin
+                    ? (origin, "OverrideBridge") : null,
+            },
             ClrInterfaceImpls = Array.Empty<BirMethodImpl>(), ClrBaseImpls = Array.Empty<BirMethodImpl>(),
         };
         // A final physical bridge implements the selected signature. Keep both the
