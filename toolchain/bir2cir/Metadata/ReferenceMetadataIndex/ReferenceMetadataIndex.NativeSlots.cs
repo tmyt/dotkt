@@ -23,10 +23,10 @@ sealed partial class ReferenceMetadataIndex
     MethodSignature<NativeSignatureReader.ScopedType> ScopedMethodSignature(MethodInfo method,
         MetadataInterfaceOwner owner = null)
     {
-        var module = _universe.ModuleMetadata(method.Module);
+        var module = _snapshot.Universe.ModuleMetadata(method.Module);
         return NativeSignatureReader.DeclarationWithIdentity(module, MetadataTokens.EntityHandle(method.MetadataToken),
             owner?.Signature.Arguments.ToArray() ?? [],
-            (scope, name) => LinkedSlotType(ScopedDefinition(method.DeclaringType, module, scope, name)), _universe.CoreType);
+            (scope, name) => LinkedSlotType(ScopedDefinition(method.DeclaringType, module, scope, name)), _snapshot.Universe.CoreType);
     }
 
     internal Type LinkedSlotType(Type definition)
@@ -52,7 +52,7 @@ sealed partial class ReferenceMetadataIndex
 
     bool HasMethodPrefix(MethodInfo method, int genericArity, int parameterCount, SignatureHeader? required = null)
     {
-        var module = _universe.ModuleMetadata(method.Module);
+        var module = _snapshot.Universe.ModuleMetadata(method.Module);
         var row = module.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
         var prefix = module.GetBlobReader(row.Signature);
         var header = prefix.ReadSignatureHeader();
@@ -102,7 +102,7 @@ sealed partial class ReferenceMetadataIndex
             selected = SelectedReferenceMethod(binding);
         else if (IsSeparateShippedImage(definition.Assembly))
         {
-            var referenceModule = _universe.Assemblies.Single(a => a.GetName().Name == CompileStdlibName).ManifestModule;
+            var referenceModule = _snapshot.Universe.Assemblies.Single(a => a.GetName().Name == CompileStdlibName).ManifestModule;
             selected = (MethodInfo)ReadSelectedMember(referenceModule, MemberTypes.Method, PublishedToken(referenceModule, identity));
         }
         else
@@ -126,9 +126,9 @@ sealed partial class ReferenceMetadataIndex
         NativeImplementationDeclaration row)
     {
         var definition = provider.Definition;
-        var module = _universe.ModuleMetadata(definition.Module);
+        var module = _snapshot.Universe.ModuleMetadata(definition.Module);
         var owner = row.ScopedOwner(provider.Signature.Arguments.ToArray(),
-            (scope, name) => ScopedDefinition(definition, module, scope, name), _universe.CoreType);
+            (scope, name) => ScopedDefinition(definition, module, scope, name), _snapshot.Universe.CoreType);
         if (owner.Origins[0].Definition is not { } parent) return null;
         return new(parent, parent == definition && owner.Arguments.Length == 0 ? provider.Signature : owner);
     }
@@ -137,8 +137,8 @@ sealed partial class ReferenceMetadataIndex
         NativeImplementationDeclaration row)
     {
         if (row.DeclarationMethodDef != 0) return null;
-        var module = _universe.ModuleMetadata(provider.Module);
-        return row.ScopedSignature((scope, name) => ScopedDefinition(provider, module, scope, name), _universe.CoreType);
+        var module = _snapshot.Universe.ModuleMetadata(provider.Module);
+        return row.ScopedSignature((scope, name) => ScopedDefinition(provider, module, scope, name), _snapshot.Universe.CoreType);
     }
 
     bool MatchesMethodImplDeclaration(Type provider, NativeImplementationDeclaration row, MethodInfo method,
@@ -170,8 +170,8 @@ sealed partial class ReferenceMetadataIndex
     // selected output ABI. This is the only name-based selection for it.
     internal MetadataMethodSlot? PhysicalValueSlot(string name, string member)
     {
-        var definition = !_metadataBuild && _universe.PhysicalStdlib is { } shipped ? shipped.GetType(name, throwOnError: true)
-            : ResolveRefTypeIn(name, DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(_metadataBuild));
+        var definition = !_snapshot.MetadataBuild && _snapshot.Universe.PhysicalStdlib is { } shipped ? shipped.GetType(name, throwOnError: true)
+            : ResolveRefTypeIn(name, DotKt.Toolchain.ManagedReferenceCatalog.StdlibAssemblyName(_snapshot.MetadataBuild));
         if (definition == null) return null;
         var method = definition.GetMethods(DeclaredInstanceSlots).Single(candidate => candidate.Name == member);
         return new(OpenMetadataOwner(definition), method);
@@ -294,7 +294,7 @@ sealed partial class ReferenceMetadataIndex
         if (!left.Method.IsGenericMethod && !right.Method.IsGenericMethod) return true;
         (GenericParameterAttributes Flags, HashSet<NativeSignatureReader.ScopedType> Constraints)[] Frame(MetadataMethodSlot slot)
         {
-            var reader = _universe.ModuleMetadata(slot.Method.Module);
+            var reader = _snapshot.Universe.ModuleMetadata(slot.Method.Module);
             var method = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(slot.Method.MetadataToken));
             return method.GetGenericParameters().Select(reader.GetGenericParameter).OrderBy(parameter => parameter.Index)
                 .Select(parameter => (parameter.Attributes, parameter.GetConstraints().Select(handle =>

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using DotKt.Cir;
 using MessagePack;
 
@@ -12,7 +13,18 @@ sealed class PhysicalMemberTable
     PhysicalMemberTable(Dictionary<string, MemberRefNode> members) => Members = members;
 
     internal static PhysicalMemberTable Create(IReadOnlyDictionary<string, MemberRefNode> members)
-        => new(members.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+        => new(CopyMembers(members));
+
+    // A host can edit one CIR file without changing another file's fixed operands.
+    // A new dictionary alone still shares the decoder's mutable signature arrays.
+    internal Dictionary<string, MemberRefNode> CopyMembers() => CopyMembers(Members);
+
+    static Dictionary<string, MemberRefNode> CopyMembers(IReadOnlyDictionary<string, MemberRefNode> members) =>
+        members.ToDictionary(pair => pair.Key, pair => pair.Value with {
+            DeclaringType = BirGraphValue.CopyType(pair.Value.DeclaringType),
+            ReturnType = BirGraphValue.CopyType(pair.Value.ReturnType),
+            ParameterTypes = pair.Value.ParameterTypes?.Select(BirGraphValue.CopyType).ToArray(),
+        }, StringComparer.Ordinal);
 
     internal bool StructurallyEquals(PhysicalMemberTable other)
     {

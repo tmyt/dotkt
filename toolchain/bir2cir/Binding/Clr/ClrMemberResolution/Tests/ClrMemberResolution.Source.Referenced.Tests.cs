@@ -306,7 +306,7 @@ sealed partial class ReferenceMetadataIndex
         selectedPropertyId = "selected-reference-property-test";
         var selected = source with { DeclarationId = selectedPropertyId,
             DeclarationSourceName = "element", SourcePropertyName = "element", AccessorKind = "get" };
-        index._declarationById.Add(selectedPropertyId, selected);
+        index._snapshot.DeclarationById.Add(selectedPropertyId, selected);
         index.ReplaceFixtureMember(source, selected);
         return index;
     }

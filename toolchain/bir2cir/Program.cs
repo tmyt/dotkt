@@ -40,11 +40,59 @@ public static class Bir2Cir
         IEnumerable<BirBuffer> inputs, BirLoweringOptions options)
     {
         ArgumentNullException.ThrowIfNull(inputs);
+        return LowerModule(RequireInputs(inputs), ApplicationOptions(options))
+            .CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
+    }
+
+    static LoweringOptions ApplicationOptions(BirLoweringOptions options)
+    {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.CompileReferences);
-        var result = LowerModule(RequireInputs(inputs), new LoweringOptions(options.CompileReferences, BuildStdlibMode.App,
-            options.ReflectionRestricted, options.Release, options.Diagnostic, TargetRuntime: options.TargetRuntime));
-        return result.CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
+        return new(options.CompileReferences, BuildStdlibMode.App,
+            options.ReflectionRestricted, options.Release, options.Diagnostic, TargetRuntime: options.TargetRuntime);
+    }
+
+    /// <summary>Share a reference snapshot across independent application modules.</summary>
+    /// <remarks>Keep the referenced images and their sidecars unchanged until disposal.
+    /// Create a new session when the references, target runtime or compilation policy change.</remarks>
+    public static Session CreateSession(BirLoweringOptions options)
+    {
+        var application = ApplicationOptions(options);
+        lock (Gate()) return new Session(application with { CompileReferences = application.CompileReferences.ToArray() });
+    }
+
+    /// <summary>Owns a fixed reference set. Calls serialize with all other lowering calls.</summary>
+    public sealed class Session : IDisposable
+    {
+        readonly LoweringOptions options;
+        ReferenceMetadataIndex.Snapshot references;
+
+        internal Session(LoweringOptions options)
+        {
+            this.options = options;
+            references = ReferenceMetadataIndex.BuildSnapshot(options.CompileReferences,
+                diagnostic: options.Diagnostic, targetRuntime: options.TargetRuntime);
+        }
+
+        /// <summary>Lower one module. No input declarations carry over from earlier calls.</summary>
+        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs)
+        {
+            ArgumentNullException.ThrowIfNull(inputs);
+            return LowerModule(RequireInputs(inputs), options, this)
+                .CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
+        }
+
+        internal ReferenceMetadataIndex OpenModule() =>
+            (references ?? throw new ObjectDisposedException(nameof(Session))).OpenModule();
+
+        public void Dispose()
+        {
+            lock (Gate())
+            {
+                references?.Dispose();
+                references = null;
+            }
+        }
     }
 
     static IEnumerable<BirBuffer> RequireInputs(IEnumerable<BirBuffer> inputs)
@@ -54,24 +102,35 @@ public static class Bir2Cir
         do { yield return enumerator.Current; } while (enumerator.MoveNext());
     }
 
-    static (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) LowerModule(
-        IEnumerable<BirBuffer> inputs, LoweringOptions options)
+    static object Gate()
     {
         if (Monitor.IsEntered(LoweringLock))
             throw new InvalidOperationException("Recursive BIR lowering is not supported");
-        lock (LoweringLock)
+        return LoweringLock;
+    }
+
+    static ReferenceMetadataIndex BuildReferences(LoweringOptions options) =>
+        ReferenceMetadataIndex.Build(options.CompileReferences,
+            metadataBuild: options.RefBuild, runtimeStdlibBuild: options.SubstituteStdlibBuild,
+            diagnostic: options.Diagnostic, traceSuspends: options.TraceSuspends, targetRuntime: options.TargetRuntime);
+
+    static (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) LowerModule(
+        IEnumerable<BirBuffer> inputs, LoweringOptions options, Session session = null)
+    {
+        lock (Gate())
         {
             try
             {
+                using var refs = session?.OpenModule() ?? BuildReferences(options);
                 return new Pipeline(options).Lower(inputs.Select(input =>
                 {
                     ArgumentException.ThrowIfNullOrWhiteSpace(input.Name, nameof(inputs));
                     return (input.Name, BirFileCodec.Decode(input));
-                }));
+                }), refs);
             }
             finally
             {
-                // Do not retain a module's decisions, source graph or reference index in a long-lived host.
+                // Do not retain a module's decisions or source graph in a long-lived host.
                 ClosureSynthesis.ClearPendingCaptureRefusals();
                 InlineBirStash.Reset();
                 OwnerConstrainedMethodLowering.Reset(null);
@@ -452,11 +511,8 @@ sealed class Pipeline
     public Pipeline(LoweringOptions options) => _options = options;
 
     internal (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) Lower(
-        IEnumerable<(string Path, BirFileDeclaration Source)> inputs)
+        IEnumerable<(string Path, BirFileDeclaration Source)> inputs, ReferenceMetadataIndex refs)
     {
-        using var refs = ReferenceMetadataIndex.Build(_options.CompileReferences,
-            metadataBuild: _options.RefBuild, runtimeStdlibBuild: _options.SubstituteStdlibBuild,
-            diagnostic: _options.Diagnostic, traceSuspends: _options.TraceSuspends, targetRuntime: _options.TargetRuntime);
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize();
         // Report foreign scan failures here. Corrupt trusted metadata fails
@@ -1752,7 +1808,6 @@ sealed class Pipeline
         // then the only surviving carrier, and ilemit must still receive the complete fail-closed role table.
         var fixedMemberSource = physicalRoots.Select(file => file.Root.WellKnownRefs.OrDefault())
             .FirstOrDefault(table => table != null);
-        var fixedMemberTable = fixedMemberSource?.Members;
         var survivingFacades = physicalDocuments.Where(root => !IsEmptyCir(root))
             .Select(root => root.FileClass.OrDefault()).ToHashSet(StringComparer.Ordinal);
         foreach (var (lowered, outputName) in physicalRoots)
@@ -1782,15 +1837,15 @@ sealed class Pipeline
                 throw new InvalidOperationException(
                     $"bir2cir: reserved synthetic CIR name '{CanonicalDelegateSynthesis.OutputName}' collides with an input file");
             var delegateDefinitions = refs.LocalCanonicalDelegates.File;
-            if (fixedMemberTable != null) delegateDefinitions = delegateDefinitions with {
-                WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
+            if (fixedMemberSource != null) delegateDefinitions = delegateDefinitions with {
+                WellKnownRefs = fixedMemberSource.CopyMembers(),
             };
             physicalDefinitions.Insert(0, new CirFile(CanonicalDelegateSynthesis.OutputName, delegateDefinitions));
             if (pendingOutput.Any(f => f.OutputName == BottomCollectionNativeViews.OutputName))
                 throw new InvalidOperationException("bir2cir: reserved collection native-view CIR name collides with an input file");
             var nativeViewFile = nativeViews.File;
-            if (fixedMemberTable != null) nativeViewFile = nativeViewFile with {
-                WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
+            if (fixedMemberSource != null) nativeViewFile = nativeViewFile with {
+                WellKnownRefs = fixedMemberSource.CopyMembers(),
             };
             physicalDefinitions.Add(new CirFile(BottomCollectionNativeViews.OutputName, nativeViewFile));
         }
@@ -1808,8 +1863,8 @@ sealed class Pipeline
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
             var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
-            if (fixedMemberTable != null) attributeDefinitions = attributeDefinitions with {
-                WellKnownRefs = new Dictionary<string, MemberRefNode>(fixedMemberTable, StringComparer.Ordinal),
+            if (fixedMemberSource != null) attributeDefinitions = attributeDefinitions with {
+                WellKnownRefs = fixedMemberSource.CopyMembers(),
             };
             roundtripDefinitions = new CirFile(synthName, attributeDefinitions);
             physicalDefinitions.Insert(0, roundtripDefinitions);

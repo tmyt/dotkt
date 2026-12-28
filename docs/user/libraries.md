@@ -41,25 +41,22 @@ App/
 local-feed/
 ```
 
-Use the sources from [Getting started: Install](getting-started.md#2-install)
-and add a local source for the example package. For a workspace just for this
-example, use this `NuGet.Config`. If you are testing the SDK from a local feed,
-replace the `dotkt` source URL with the directory containing that build's SDK
-packages. Keep the other sources and mappings.
+Use NuGet.org for the released SDK, as in
+[Getting started](getting-started.md#2-install), and a local source for the
+example package. For a workspace just for this example, use this `NuGet.Config`.
+If you are testing a locally built SDK, add its package directory as a separate
+source and map `DotKt.*` to it. Keep NuGet.org enabled for other dependencies;
+map `DotKt.Build.Jre.*` to NuGet.org too if you use the bundled JRE.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
 <configuration>
   <packageSources>
     <clear />
-    <add key="dotkt" value="https://dotkt.utatane.dev/nuget/index.json" />
     <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
     <add key="local" value="./local-feed" />
   </packageSources>
   <packageSourceMapping>
-    <packageSource key="dotkt">
-      <package pattern="DotKt.*" />
-    </packageSource>
     <packageSource key="nuget.org">
       <package pattern="*" />
     </packageSource>

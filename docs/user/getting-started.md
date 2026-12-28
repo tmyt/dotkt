@@ -21,8 +21,7 @@ want to install Java separately, set up the bundled JRE as described below.
 
 ### Build without installing Java (DotKt 0.9.43 and later)
 
-Use the [feed configuration below](#2-install) and install DotKt.Templates
-0.9.43 or later. Then run
+Install the templates as described [below](#2-install). Then run
 `dotnet new dotkt-cli --use-bundled-jre -o hello` or
 `dotnet new dotkt-mpp --use-bundled-jre -o hello`.
 The switch adds this setting to the project. You can also add it to an existing
@@ -76,7 +75,7 @@ in CI. Use the same Java selection settings when creating and using a lock.
 
 ## 2. Install
 
-DotKt ships five packages together. The optional
+DotKt 0.9.44 ships five packages together on NuGet.org. The optional
 [Temurin packages](https://github.com/tmyt/dotkt.build.jre) have their own
 release cycle.
 
@@ -88,44 +87,25 @@ release cycle.
 | `DotKt.Stdlib` | the Kotlin standard library compiled for the CLR |
 | `DotKt.Templates` | `dotnet new` project templates |
 
-For the examples below, create a workspace directory and save this `NuGet.Config` at its root.
-The mapping sends `DotKt.*`, including the optional JRE, to the public DotKt feed and
-uses nuget.org for other packages. The projects created inside the workspace inherit it.
-For an existing solution, add the DotKt source and mapping to its NuGet configuration
-without removing sources it already needs.
-
-```xml
-<?xml version="1.0" encoding="utf-8"?>
-<configuration>
-  <packageSources>
-    <clear />
-    <add key="dotkt" value="https://dotkt.utatane.dev/nuget/index.json" />
-    <add key="nuget.org" value="https://api.nuget.org/v3/index.json" />
-  </packageSources>
-  <packageSourceMapping>
-    <packageSource key="dotkt">
-      <package pattern="DotKt.*" />
-    </packageSource>
-    <packageSource key="nuget.org">
-      <package pattern="*" />
-    </packageSource>
-  </packageSourceMapping>
-</configuration>
-```
-
-From that workspace, install the templates. This quickstart pins a stable release so it
-works the same way across feed updates:
+Create a workspace directory and install the template version used by this
+guide. The default NuGet.org source works without a custom `NuGet.Config`:
 
 ```bash
-dotnet new install DotKt.Templates@0.9.44 --nuget-source https://dotkt.utatane.dev/nuget/index.json
+dotnet new install DotKt.Templates@0.9.44
 ```
 
-The template install's source argument does not configure package restore for generated projects;
-keep the `NuGet.Config` above in place. The generated project pins the matching DotKt SDK.
+The generated project pins the matching DotKt SDK. If your workspace uses a
+custom NuGet configuration, enable the NuGet.org source at
+`https://api.nuget.org/v3/index.json` for both template installation and project
+restore. If you use package source mapping, make NuGet.org eligible for
+`DotKt.*`, including the optional JRE. An existing `DotKt.*` mapping to the
+legacy feed takes precedence over a generic `*` mapping. Keep sources your
+other dependencies need. Older DotKt releases may still require the source
+documented for that version.
 
-Use stable packages by default. Stable releases and published previews share the same feed.
-To opt into a preview, pick its exact published version, including the prerelease suffix,
-when installing the templates. For an existing project, update the `Sdk` version (or the
+Use stable packages by default. To opt into a preview, install the templates
+with the exact published version, including the prerelease suffix. For an
+existing project, update the `Sdk` version (or the
 `msbuild-sdks` pins in `global.json`) to that same version. An unpinned template install
 does not select previews.
 

@@ -10,10 +10,29 @@ Keep declaration changes separate from borrowed facts. A producer that
 introduces or replaces a declaration publishes the change to the physical
 view before subsequent phases consume it.
 
-- `ReferenceMetadataUniverse` owns the metadata context for a fixed set of
-  compile references. Borrowed types, assemblies and cached lookups must not
-  escape that context. `ReferenceExecutablePayloads` supplies independent
-  copies of imported bodies by declaration identity, not mutable templates.
+- `ReferenceMetadataIndex.Snapshot` owns the target, the scanned declaration
+  facts, the decoded reference signatures and the `ReferenceMetadataUniverse`.
+  Ingestion uses a temporary metadata context; the universe owns the lazy
+  query contexts and their fixed-input type lookups, including nullable and
+  root-array lookups. Borrowed reflection handles must not escape that
+  universe. A one-shot index owns its snapshot; a
+  [hosted session](bir-cir-spec.md#hosting-bir2cir) owns it until disposal.
+  Replace the session if references, images, sidecars, the target or options
+  change.
+- Native and link signature reads share decoded templates by path, MVID and
+  token without retaining open PE or reflection handles. When a snapshot
+  is shared, each module's reader copies mutable signature trees on first
+  use. The snapshot also retains successful reads of stdlib definition keys
+  and reference/runtime token maps; a failed read can be retried.
+  `ReferenceExecutablePayloads` supplies independent copies of imported
+  bodies by declaration identity, not mutable templates.
+- Each lowering creates a module-local `ReferenceMetadataIndex` for local
+  declaration precedence, carrier bindings, source-dependent queries,
+  selected members and constructed types. Physical member and await caches
+  end with that call, on success or failure. New state is module-local by
+  default: only fixed-input facts that cannot retain source graphs or expose
+  shared mutable results belong in a snapshot. Hosting does not change
+  the global lowering lock or its non-reentrancy rule.
 - `ReferencedCallSignatures` owns pre-erasure call snapshots for one
   compilation. Cold lowering projects an extended signature for its new
   call; releasing markers from one root must not invalidate a sibling copy.

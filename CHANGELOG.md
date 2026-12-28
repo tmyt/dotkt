@@ -5,6 +5,29 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.44 (2026-12-28)
+
+This stable release includes the changes from RC1 and RC2 below. The five DotKt
+packages are distributed through NuGet.org; new projects no longer need a
+custom DotKt feed. See [Getting started](docs/user/getting-started.md#2-install)
+if your workspace uses package source mapping.
+
+DotKt 0.9.44 uses Kotlin 2.5.0 and targets .NET 8, 9, 10, and 11. Rebuild Kotlin
+libraries and their consumers together with this SDK. The compiler host still
+requires .NET 10.0.12 or later in the 10.0 line.
+
+**Breaking change for editor and MSBuild integrations:** use
+`DotKtResolveFrontendClasspath` and `@(DotKtResolvedFrontendClasspath)`
+instead of `DotKtResolveKlibReferences`, `@(DotKtResolvedKlibReference)`
+and `$(DotKtStdlib)`. See the [editor guide](docs/user/editor-integration.md).
+
+## 0.9.44-rc2 (2026-12-28)
+
+- Use `Bir2Cir.CreateSession` to reuse reference metadata across repeated
+  in-memory compilations. Each `Lower` call still compiles only the module
+  supplied by the host. Recreate the session when references, sidecars,
+  target runtime or options change (#2924).
+
 - A .NET 8 library using inline stdlib functions such as `groupingBy` or
   `Sequence { ... }` can run against the .NET 10 stdlib family without
   losing the generated anonymous class. Rebuild libraries and consumers

@@ -140,7 +140,7 @@ sealed partial class ReferenceMetadataIndex
             var frame = NullableFrameOf(key);
             var arity = frame?.SourceArity ?? TypeArity(key);
             if (arity == 0 || TypeParameterRows(key) is not { } rows
-                || alias.Assembly is { } provider && !_universe.References(provider)) continue;
+                || alias.Assembly is { } provider && !_snapshot.Universe.References(provider)) continue;
             var variances = rows.Select(row => row.Variance.OrDefault()).ToArray();
             var invariant = Enumerable.Range(0, arity).Where(position =>
                 variances[frame?.SourcePosition(position) ?? position] is not ("out" or "in")).ToArray();

@@ -101,7 +101,7 @@ sealed partial class ReferenceMetadataIndex
     IEnumerable<(TypeNode.Fqn Source, TypeNode.Fqn Physical)> SourceInterfaceEdges(
         Type owner, TypeHierarchyMetadata facts, bool linkPhysical)
     {
-        var reader = _universe.ModuleMetadata(owner.Module);
+        var reader = _snapshot.Universe.ModuleMetadata(owner.Module);
         var definition = reader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.Handle(owner.MetadataToken));
         TypeNode.Fqn Nominal(string scope, string name)
         {

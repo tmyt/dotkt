@@ -409,7 +409,7 @@ sealed partial class ReferenceMetadataIndex
     {
         var logical = ClrDefinitionType(typeof(SourceCallsAuthoredReference));
         var carrier = ClrDefinitionType(typeof(MemberCallSubstitution.SourceCallsStaticCarrier));
-        _genericStaticCarrierBySemanticOwner.Add(logical.Assembly, CarrierKey(logical.Name), carrier.Name);
+        _snapshot.GenericStaticCarrierBySemanticOwner.Add(logical.Assembly, CarrierKey(logical.Name), carrier.Name);
         return (logical with { KotlinAssembly = logical.Assembly, Assembly = null }, DefinitionOf(carrier));
     }
 
@@ -422,7 +422,7 @@ sealed partial class ReferenceMetadataIndex
         var text = new TypeNode.Fqn("kotlin.String");
         var real = new TypeNode.Fqn("kotlin.Double");
         var producer = authored.Assembly.GetName().Name;
-        var metadata = index._assembliesByName[producer].DotKt;
+        var metadata = index._snapshot.AssembliesByName[producer].DotKt;
         foreach (var (owner, physical, kind) in new[] {
             ("Probe.String", "System.String", "class"),
             ("Probe.Comparable", "System.IComparable`1", "interface"),
@@ -446,9 +446,9 @@ sealed partial class ReferenceMetadataIndex
         index.AsFixtureCompileStdlib(producer);
         foreach (var binding in collectionMembers)
         {
-            index._declarationById["native-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(nominalCollection) };
-            index._declarationById["unbound-" + binding.Name] = binding with { Intrinsic = null };
-            index._declarationById["foreign-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(typeof(object)) };
+            index._snapshot.DeclarationById["native-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(nominalCollection) };
+            index._snapshot.DeclarationById["unbound-" + binding.Name] = binding with { Intrinsic = null };
+            index._snapshot.DeclarationById["foreign-" + binding.Name] = binding with { DeclaringReference = DeclaringReference.Of(typeof(object)) };
         }
         foreach (var (member, physical, parameters) in new[] {
             ("clear", "Clear", Array.Empty<TypeNode>()), ("contains", "Contains", new TypeNode[] { integer }),
@@ -456,20 +456,20 @@ sealed partial class ReferenceMetadataIndex
         {
             var declaration = authored.GetMethod(physical);
             var signature = index.LinkMethodSignature(declaration, required: true);
-            index._declarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, false, false,
+            index._snapshot.DeclarationById["referenced-" + member] = new("Own", physical, parameters.Length, null, false, false,
                 ParamTypeNodes: signature.Parameters, ReturnTypeNode: signature.Return, IsPublic: true,
                 DeclarationSemanticParams: parameters,
                 DeclarationPhysicalOwner: authored.FullName, MetadataToken: declaration.MetadataToken) {
                 DeclaringReference = DeclaringReference.Of(authored),
             };
         }
-        index._companionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
-        index._semanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
-        index._declarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
+        index._snapshot.CompanionPhysicalOwnerBySemanticType.Add(producer, "Probe.Companion", "Probe.Carrier");
+        index._snapshot.SemanticOwnerByCompanionCarrier.Add(producer, "Probe.Carrier", "Probe.Math");
+        index._snapshot.DeclarationById["selected-parse"] = new MemberBinding("Probe.Functions", "sameName", 2, "System.Int32.TryParse", true, true,
             ByrefPositions: new[] { 1 }, ParamTypeNodes: new TypeNode[] { text, integer }, ReturnTypeNode: new TypeNode.Fqn("kotlin.Boolean"));
-        index._declarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,
+        index._snapshot.DeclarationById["selected-pi"] = new MemberBinding("Probe.Carrier", "pi", 0, null, true, false,
             PropertyAccess: 1, PropertyName: "PI", ParamTypeNodes: Array.Empty<TypeNode>(), ReturnTypeNode: real);
-        index._declarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
+        index._snapshot.DeclarationById["selected-slice"] = new MemberBinding("Probe.String", "slice", 2, "Substring", true, false,
             ByrefPositions: Array.Empty<int>(), ParamTypeNodes: new TypeNode[] { integer, integer }, ReturnTypeNode: text, CountStart: 0, CountEnd: 1);
         return index;
     }

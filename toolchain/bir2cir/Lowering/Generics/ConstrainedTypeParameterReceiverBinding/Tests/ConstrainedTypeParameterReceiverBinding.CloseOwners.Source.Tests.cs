@@ -145,7 +145,7 @@ sealed partial class ReferenceMetadataIndex
         alias = new TypeNode.Fqn("Probe.ConstraintAlias") { KotlinAssembly = producer };
         native = ClrDefinitionType(target);
         var exact = declaration.FullName;
-        var metadata = index._assembliesByName[producer].DotKt;
+        var metadata = index._snapshot.AssembliesByName[producer].DotKt;
         metadata.AddTypeSpelling(alias.Name, exact, semantic: true);
         metadata.PhysicalTypeKinds[exact] = "interface";
         metadata.AliasesByTypeDef[exact] = new(target.FullName);

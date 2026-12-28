@@ -14,55 +14,23 @@ readonly record struct ReferenceTypeKey(string Assembly, string MetadataName)
 
 sealed partial class ReferenceMetadataIndex
 {
-    // Canonical spelling -> every exact TypeDef any reference registered under it. Only the unscoped entry point
-    // reads it, and a spelling never selects one of its rows on its own.
-    readonly Dictionary<string, List<ReferenceTypeKey>> _typeKeysBySpelling = new(StringComparer.Ordinal);
-    // Members by the exact TypeDef of their Kotlin semantic owner (a generic owner's static-carrier rows join that
-    // owner's TypeDef), and by the exact TypeDef that physically declares them.
-    readonly Dictionary<ReferenceTypeKey, List<MemberBinding>> _membersBySemanticType = new();
-    readonly Dictionary<ReferenceTypeKey, List<MemberBinding>> _membersByTypeDef = new();
-
-    void IndexTypeCatalog(ReferenceAssembly reference)
-    {
-        foreach (var (spelling, definitions) in reference.DotKt.TypeSpellings)
-        {
-            if (!_typeKeysBySpelling.TryGetValue(spelling, out var keys)) _typeKeysBySpelling.Add(spelling, keys = new());
-            foreach (var exact in definitions.Keys) keys.Add(new(reference.Name, exact));
-        }
-        foreach (var member in reference.DotKt.MemberBindings)
-        {
-            var physical = member.DeclarationPhysicalOwner
-                ?? throw new InvalidOperationException($"Reference member '{member.Owner}.{member.Name}' has no declaring TypeDef");
-            AddMember(_membersByTypeDef, new(reference.Name, physical), member);
-            AddMember(_membersBySemanticType, new(reference.Name, member.SemanticOwnerTypeDef ?? physical), member);
-        }
-
-        static void AddMember(Dictionary<ReferenceTypeKey, List<MemberBinding>> index, ReferenceTypeKey key, MemberBinding member)
-        {
-            if (!index.TryGetValue(key, out var members)) index.Add(key, members = new());
-            members.Add(member);
-        }
-    }
-
-    ReferenceDotKtMetadata Catalog(ReferenceTypeKey key) => _assembliesByName[key.Assembly].DotKt;
+    ReferenceDotKtMetadata Catalog(ReferenceTypeKey key) => _snapshot.AssembliesByName[key.Assembly].DotKt;
 
     ReferenceTypeKey RequireAvailableType(ReferenceTypeKey key)
     {
-        if (_hasUnavailableTypes && Catalog(key).UnavailableTypes.TryGetValue(key.MetadataName, out var missing))
+        if (_snapshot.HasUnavailableTypes && Catalog(key).UnavailableTypes.TryGetValue(key.MetadataName, out var missing))
             throw new InvalidDataException($"Selected TypeDef '{key}' requires an unavailable compile reference: {missing.Message}", missing);
         return key;
     }
-
-    readonly bool _hasUnavailableTypes;
 
     // The catalog entry of a scope name. The reference reader may hold the compiler stdlib's reference twin while a
     // scope names its runtime twin; both denote the one scanned reference.
     ReferenceAssembly ScopedReference(string assembly)
     {
         if (assembly == null) return null;
-        if (_assembliesByName.TryGetValue(assembly, out var reference)) return reference;
-        return _compileRefs.TryGet(new AssemblyName { Name = assembly }, out var selected)
-            && _assembliesByName.TryGetValue(selected.Identity.Name, out reference) ? reference : null;
+        if (_snapshot.AssembliesByName.TryGetValue(assembly, out var reference)) return reference;
+        return _snapshot.CompileRefs.TryGet(new AssemblyName { Name = assembly }, out var selected)
+            && _snapshot.AssembliesByName.TryGetValue(selected.Identity.Name, out reference) ? reference : null;
     }
 
     // Mechanical decoding of an already selected TypeDef. Null only when its assembly is not a scanned reference.
@@ -179,10 +147,10 @@ sealed partial class ReferenceMetadataIndex
     }
 
     internal List<MemberBinding> SemanticMembersOf(ReferenceTypeKey key) =>
-        _membersBySemanticType.GetValueOrDefault(RequireAvailableType(key));
+        _snapshot.MembersBySemanticType.GetValueOrDefault(RequireAvailableType(key));
 
     internal List<MemberBinding> DeclaredMembersOf(ReferenceTypeKey key) =>
-        _membersByTypeDef.GetValueOrDefault(RequireAvailableType(key));
+        _snapshot.MembersByTypeDef.GetValueOrDefault(RequireAvailableType(key));
 
     VocabularyNames _vocabulary;
 
@@ -223,8 +191,8 @@ sealed partial class ReferenceMetadataIndex
             if (arity is null or 0 && ExactReferenceTypeName.PrimitiveShorthand(spelling) is { } primitive)
                 spelling = primitive;
             if (arity is null or 0 && ExactReferenceTypeName.IsPrimitiveName(spelling))
-                return index.TypeKeyOf(index._universe.CoreType(spelling)) is { } core ? [core] : Array.Empty<ReferenceTypeKey>();
-            if (!index._typeKeysBySpelling.TryGetValue(ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))
+                return index.TypeKeyOf(index._snapshot.Universe.CoreType(spelling)) is { } core ? [core] : Array.Empty<ReferenceTypeKey>();
+            if (!index._snapshot.TypeKeysBySpelling.TryGetValue(ReferenceDotKtMetadata.CanonicalSpelling(spelling), out var keys))
                 return Array.Empty<ReferenceTypeKey>();
             var stdlib = Stdlib;
             IEnumerable<ReferenceTypeKey> rows;
@@ -312,7 +280,7 @@ sealed partial class ReferenceMetadataIndex
             var ambiguous = new Dictionary<string, ReferenceTypeKey[]>(StringComparer.Ordinal);
             // The views read the same references Candidates admits for an unscoped spelling: stdlib and platform.
             var stdlib = Stdlib;
-            foreach (var reference in index._assemblies.Where(reference =>
+            foreach (var reference in index._snapshot.Assemblies.Where(reference =>
                          reference.Name == stdlib || index.IsPlatformAssembly(reference.Name)))
                 foreach (var exact in definitions(reference.DotKt))
                     foreach (var spelling in reference.DotKt.SpellingsOf(exact))

@@ -13,7 +13,7 @@ sealed partial class ReferenceMetadataIndex
         var core = list.Assembly;
         var index = Build([core.Location, System.Reflection.Assembly.Load("System.Runtime").Location]);
         var scope = core.GetName().Name;
-        var metadata = index._assembliesByName[scope].DotKt;
+        var metadata = index._snapshot.AssembliesByName[scope].DotKt;
         const string aliasName = "Probe.AliasedFace";
         var integer = new TypeNode.Fqn("System.Int32");
         metadata.KotlinAbiTypeDefs.Add(list.FullName);
@@ -30,7 +30,7 @@ sealed partial class ReferenceMetadataIndex
         BirInheritedOverrideTarget Target(string id, string member)
         {
             var owner = new TypeNode.Fqn("Probe." + id);
-            index._declarationById[id] = new MemberBinding(owner.Name, "pick", 1, member, true, false,
+            index._snapshot.DeclarationById[id] = new MemberBinding(owner.Name, "pick", 1, member, true, false,
                 ParamTypeNodes: [integer], ReturnTypeNode: integer, IsVirtual: true, IsPublic: true, DeclarationId: id);
             return new BirInheritedOverrideTarget { Owner = owner, DeclarationId = id };
         }
@@ -65,7 +65,7 @@ sealed partial class ReferenceMetadataIndex
         var receiverType = new TypeNode.Fqn(receiver.FullName, receiverArgs) { Assembly = keyed.Assembly.GetName().Name };
         var selectedCount = index.ResolveRefTypeIn(collection.FullName, collection.Assembly.GetName().Name)
             .GetProperty("Count")!.GetGetMethod()!;
-        index._declarationById["collection-count"] = index.BindingOfMethodDef(selectedCount) with { AssociatedPropertyName = "Count", AccessorKind = "get" };
+        index._snapshot.DeclarationById["collection-count"] = index.BindingOfMethodDef(selectedCount) with { AssociatedPropertyName = "Count", AccessorKind = "get" };
         var found = index.TryDeclaredPropertyAccessor(receiverType, receiverArgs, ["collection-count"], "get",
             out var owner, out _, out var accessor);
         if (!found || owner.Assembly != collection.Assembly.GetName().Name
@@ -92,7 +92,7 @@ sealed partial class ReferenceMetadataIndex
         string NativeClass = typeof(NativePropertyClass).FullName, NativeInterface = typeof(NativePropertyInterface).FullName,
             Middle = typeof(NativePropertyMiddle).FullName, GenericMiddle = typeof(NativePropertyMiddle<>).FullName;
         TypeNode.Fqn Scoped(string name) => new(name) { Assembly = scope };
-        var native = index._assembliesByName[scope].DotKt
+        var native = index._snapshot.AssembliesByName[scope].DotKt
             .Declare(NativeClass, shape: new(0, "class", null, new[] { Scoped(NativeInterface) }))
             .Declare(NativeInterface, kind: "interface")
             .Declare(GenericMiddle, arity: 1)
@@ -102,7 +102,7 @@ sealed partial class ReferenceMetadataIndex
         {
             var definition = index.ResolveRefTypeIn(owner, scope);
             var method = definition.GetProperty("P", BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)!.GetGetMethod()!;
-            index._declarationById[id] = new MemberBinding(owner, method.Name, 0, null, method.IsAbstract,
+            index._snapshot.DeclarationById[id] = new MemberBinding(owner, method.Name, 0, null, method.IsAbstract,
                 false, ParamTypeNodes: [], MetadataToken: method.MetadataToken, DeclarationId: id,
                 AccessorKind: "get", AssociatedPropertyName: "P") { DeclaringReference = DeclaringReference.Of(definition) };
             return method;
@@ -143,10 +143,10 @@ sealed partial class ReferenceMetadataIndex
 
         // A Kotlin alias's own MethodSemantics row is its reference TypeDef's, not a CLR Property: only a stated
         // @ClrIntrinsic/@ClrProperty binds, and the nearest statement in the override closure wins.
-        index._declarationById["alias-size"] = binding with { DeclarationId = "alias-size" };
-        index._declarationById["alias-row"] = binding with { Intrinsic = null, AssociatedPropertyName = "size",
+        index._snapshot.DeclarationById["alias-size"] = binding with { DeclarationId = "alias-size" };
+        index._snapshot.DeclarationById["alias-row"] = binding with { Intrinsic = null, AssociatedPropertyName = "size",
             DeclarationId = "alias-row" };
-        index._declarationById["alias-other"] = binding with { Intrinsic = "NotCount", DeclarationId = "alias-other" };
+        index._snapshot.DeclarationById["alias-other"] = binding with { Intrinsic = "NotCount", DeclarationId = "alias-other" };
         if (!index.TryDeclaredPropertyAccessor(aliased, aliased.Args, ["alias-row", "alias-size", "alias-other"], "get",
                 out var aliasOwner, out var aliasProperty, out var aliasAccessor)
             || aliasProperty != "Count" || aliasAccessor != null || aliasOwner.Name != target.FullName)
@@ -162,7 +162,7 @@ sealed partial class ReferenceMetadataIndex
         native.AliasesByTypeDef[baseAlias.Name] = new(NativeClass, scope);
         native.AliasesByTypeDef[middleAlias.Name] = new(Middle, scope);
         const string baseMapping = "mapped-base-p";
-        index._declarationById[baseMapping] = new MemberBinding(baseAlias.Name, "get_size", 0, "P", true, false,
+        index._snapshot.DeclarationById[baseMapping] = new MemberBinding(baseAlias.Name, "get_size", 0, "P", true, false,
             ParamTypeNodes: [], SourcePropertyName: "size", AccessorKind: "get", DeclarationId: baseMapping,
             DeclarationPhysicalOwner: baseAlias.Name) { DeclaringReference = DeclaringReference.Of(aliasBaseDef) };
         index.ReindexFixtureReference(scope);
@@ -177,7 +177,7 @@ sealed partial class ReferenceMetadataIndex
         using var index = Build([nested.Assembly.Location]);
         var definition = index.ResolveRefTypeIn(nested.FullName, nested.Assembly.GetName().Name);
         var shapeScope = nested.Assembly.GetName().Name;
-        index._assembliesByName[shapeScope].DotKt.AddTypeSpelling("ShapeOwner", nested.FullName, semantic: false);
+        index._snapshot.AssembliesByName[shapeScope].DotKt.AddTypeSpelling("ShapeOwner", nested.FullName, semantic: false);
         index.ReindexFixtureReference(shapeScope);
         var shapeKey = index.TypeKeyOf(definition).Value;
         var bound = new TypeNode.Fqn("Bound");
@@ -198,7 +198,7 @@ sealed partial class ReferenceMetadataIndex
             },
         });
         var binding = index.SemanticMembersOf(shapeKey).Single();
-        index._declarationById.Add(binding.DeclarationId, binding);
+        index._snapshot.DeclarationById.Add(binding.DeclarationId, binding);
         index.SemanticMembersOf(shapeKey).Add(binding with {
             Name = "get_namesake", DeclarationId = "shape-namesake",
         });
@@ -243,7 +243,7 @@ sealed partial class ReferenceMetadataIndex
                 selectedPhysicalMember: "get_physical", selectedDeclarationId: "shape-selected"))
             throw new InvalidOperationException("Typed nullable slot selection bypassed selected constraints or changed the referenced declaration frame");
         var carrier = new TypeNode.Nullable(ownerVariable);
-        index._declarationById["shape-selected"] = binding with { NullableGenericRet = carrier, KotlinReturnType = carrier };
+        index._snapshot.DeclarationById["shape-selected"] = binding with { NullableGenericRet = carrier, KotlinReturnType = carrier };
         var names = index.SemanticMembersOf(shapeKey);
         foreach (var candidates in new[] { names, names.AsEnumerable().Reverse().ToList(), new List<MemberBinding> { names[1] } })
         {
@@ -266,8 +266,8 @@ sealed partial class ReferenceMetadataIndex
             ParamTypeNodes = [closedValue, closedValue],
             KotlinParameterTypes = [nullableValue, closedValue],
         };
-        index._declarationById["shape-first"] = firstNullable;
-        index._declarationById["shape-second"] = firstNullable with {
+        index._snapshot.DeclarationById["shape-first"] = firstNullable;
+        index._snapshot.DeclarationById["shape-second"] = firstNullable with {
             DeclarationId = "shape-second", KotlinParameterTypes = [closedValue, nullableValue],
         };
         if (!index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-first", null, false, 2, 1,
@@ -275,7 +275,7 @@ sealed partial class ReferenceMetadataIndex
             || !index.TryNullableSlotsOfSelectedDeclaration(selectedOwner, "shape-second", null, false, 2, 1,
                 out _, out var secondSlots, out _) || secondSlots[0] != closedValue || secondSlots[1] != nullableValue)
             throw new InvalidOperationException("Selected reference parameters lost their independent nullable wrappers");
-        index._declarationById["shape-setter"] = binding with {
+        index._snapshot.DeclarationById["shape-setter"] = binding with {
             Name = "set_physical",
             DeclarationId = "shape-setter",
             AccessorKind = "set",

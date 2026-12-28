@@ -27,12 +27,12 @@ until the task completes, and `count` comes from the Kotlin standard library.
 
 ## Quick start
 
-Install the [.NET SDK and compiler prerequisites](docs/user/targeting.md) and
-[configure the DotKt NuGet feed](docs/user/getting-started.md#2-install).
-The default template builds a .NET 10 application:
+Install the [.NET SDK and compiler prerequisites](docs/user/targeting.md).
+DotKt 0.9.44 uses the default NuGet.org source. The template builds a .NET 10
+application:
 
 ```sh
-dotnet new install DotKt.Templates@0.9.44 --nuget-source https://dotkt.utatane.dev/nuget/index.json
+dotnet new install DotKt.Templates@0.9.44
 dotnet new dotkt-cli --use-bundled-jre -o Hello
 cd Hello
 dotnet run
@@ -40,6 +40,8 @@ dotnet run
 
 This prints `Hello, World, from DotKt — Kotlin on .NET!`. Omit
 `--use-bundled-jre` to use your installed Java 21 or newer.
+See [installation](docs/user/getting-started.md#2-install) for workspaces with
+custom NuGet sources or package source mappings.
 
 ## Run the example
 
@@ -61,6 +63,9 @@ The generated `.csproj` uses the Kotlin SDK (for example,
 | Check language support | [Supported features](docs/user/supported-features.md) · [Differences from Kotlin/JVM](docs/user/kotlin-on-clr-differences.md) |
 
 ## Related projects
+
+These projects release separately. See their repositories for installation
+instructions and compatible DotKt SDK versions.
 
 | Project | What it provides |
 | --- | --- |
