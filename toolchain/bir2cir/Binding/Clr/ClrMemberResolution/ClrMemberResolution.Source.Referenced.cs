@@ -6,8 +6,7 @@ static partial class ClrMemberResolution
 {
     internal static void ResolveReferencedStaticCalls(BirGraphValue root, ReferenceMetadataIndex refs,
         IReadOnlySet<string> localTypes,
-        IReadOnlySet<string> localDeclarationIds, Func<BirCallStatic, TypeNode[]> readSourceSignature,
-        Action<BirGraphValue> releaseSourceSignatures, string file = null)
+        IReadOnlySet<string> localDeclarationIds, string file = null)
     {
         localTypes = localTypes ?? new HashSet<string>();
         localDeclarationIds ??= new HashSet<string>();
@@ -22,12 +21,11 @@ static partial class ClrMemberResolution
                 LocalRuntimeStaticCalls.BindReferenceIfExternal(runtime, refs);
                 return;
             }
-            var input = ReadSourceReferencedCall(node, refs, readSourceSignature, localDeclarationIds);
+            var input = ReadSourceReferencedCall(node, refs, localDeclarationIds);
             if (input != null && PlanReferencedCall(input, context, refs, localTypes) is { } plan)
                 WriteSourceReferencedCall(localTypes, refs, node, plan);
         }
         Walk(root, file ?? "<unknown>");
-        releaseSourceSignatures(root);
     }
 
     static string ReferencedSourceDeclarationContext(BirGraphValue node, string fallback)
@@ -59,7 +57,7 @@ static partial class ClrMemberResolution
             ? refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(call.Overrides.Value)) : null;
 
     static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node, ReferenceMetadataIndex refs,
-        Func<BirCallStatic, TypeNode[]> readSourceSignature, IReadOnlySet<string> localIds)
+        IReadOnlySet<string> localIds)
     {
         // Purely native constrained operations are owned by ResolveConstrainedNativeCallSource.
         if (node is not (BirCallStatic or BirCallInstance or BirConstrainedCall { Target.SelectsKotlin: true }
@@ -101,19 +99,24 @@ static partial class ClrMemberResolution
         if (target == null) return null;
         var arity = node.ApplicationTypeArguments.OrEmpty().Length;
         return node switch {
-            BirCallStatic c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(), arity, target, readSourceSignature(c),
+            BirCallStatic c => new(c.Tag, c.Method.OrDefault(), CompleteParameterCount(c.Sig), arity, target,
                 c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), false),
-            BirCallInstance c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(),
-                arity, target, null, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
-            BirConstrainedCall c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(),
-                arity, target, null, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
-            BirNewDelegate c => new(c.Tag, c.Method.OrDefault(), c.Sig.OrDefault(),
-                arity, target, null, null, null, null, false),
+            BirCallInstance c => new(c.Tag, c.Method.OrDefault(), CompleteParameterCount(c.Sig),
+                arity, target, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
+            BirConstrainedCall c => new(c.Tag, c.Method.OrDefault(), CompleteParameterCount(c.Sig),
+                arity, target, c.PropertyName.OrDefault(), c.PropertyAccessor.OrDefault(), c.Prop.OrDefault(), c.Super.OrDefault()),
+            BirNewDelegate c => new(c.Tag, c.Method.OrDefault(), CompleteParameterCount(c.Sig),
+                arity, target, null, null, null, false),
             BirNewBoundDelegate c => new(c.Tag, c.Method.OrDefault(),
-                c.Sig.OrDefault(), arity, target, null, null, null, null, false),
+                CompleteParameterCount(c.Sig), arity, target, null, null, null, false),
             _ => throw new InvalidOperationException(),
         };
     }
+
+    // The operand binder validates the current descriptor's slot count, not
+    // the types that occupied those slots before representation lowering.
+    static int? CompleteParameterCount(OptionalField<TypeNode[]> signature) =>
+        signature.HasValue && Array.IndexOf(signature.Value, null) < 0 ? signature.Value.Length : null;
 
     // Consume the source selection at the same transition that installs
     // the exact external operand. Generic lowering can retain its origin.

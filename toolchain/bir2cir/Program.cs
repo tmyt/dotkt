@@ -319,7 +319,6 @@ public static class Bir2Cir
                 NullableTvErasureCallRealign.SelfTestSourceUses();
                 ValueSlotNullableWrite.SelfTestSource();
                 NullableGenericErasure.SourceSelfTest();
-                ReferencedCallSignatures.SelfTest();
                 EnumMemberBinding.SelfTestSource();
                 AnySlotRebind.SelfTestSource();
                 RoundtripMetadata.SourceSuspendResultSelfTest();
@@ -623,7 +622,6 @@ sealed class Pipeline
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
         var signatures = new SourceDeclarationSignatures();
-        using var callSignatures = new ReferencedCallSignatures();
         captured = signatures.Capture(captured);
         CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)
@@ -906,9 +904,7 @@ sealed class Pipeline
                 AnySlotRebind.Apply(source, localReferenceTypes, refs);
                 KotlinEqualityLowering.Apply(source);
             }
-            // Preserve the source argument count and logical suspend result before
-            // erasure. The selected declaration, not the value slots, owns its signature.
-            if (appBuild) callSignatures.Capture(source);
+            // Preserve the logical suspend result before erasure.
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
             BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);
             NullableGenericErasure.Apply(source, isValueFqn, nullableHierarchyProjections);
@@ -1159,7 +1155,7 @@ sealed class Pipeline
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, callSignatures.ProjectColdCall, SelectedStdlibDeclaration, _options.Diagnostic);
+            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
@@ -1335,9 +1331,8 @@ sealed class Pipeline
             // owners remain attached. Signatures and opaque metadata survive.
             if (referenceBuild) RefBodySquash.Squash(source, refs, suspendTransitions.RetireDiscardedSubtree);
 
-            // Finish exact referenced selection while Kotlin descriptors still
-            // distinguish declarations with the same physical erasure. Hidden
-            // witnesses complete the already selected declaration signature.
+            // Bind the exact selected declaration with the current call slots,
+            // including any hidden witnesses and the cold continuation.
             // Stdlib mode does not make every helper local: runtime-mode input
             // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
@@ -1345,7 +1340,7 @@ sealed class Pipeline
             DeclarationIdentityBinding.BindReferenced(source, refs, physicalPreparation.Declarations.DeclarationIds);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
                 physicalPreparation.EmittedLocalTypes,
-                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                physicalPreparation.Declarations.DeclarationIds,
                 OutputNameFor(inputsWithSources[sourcePosition].Path));
 
             // Record source identity and NRT before stripping reference-nullable
@@ -1443,7 +1438,7 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
                 physicalPreparation.EmittedLocalTypes,
-                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                physicalPreparation.Declarations.DeclarationIds,
                 OutputNameFor(inputsWithSources[index].Path));
 
         // Complete collection surfaces module-wide before any consumer snapshots
@@ -1495,7 +1490,7 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
                 physicalPreparation.EmittedLocalTypes,
-                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                physicalPreparation.Declarations.DeclarationIds,
                 OutputNameFor(inputsWithSources[index].Path));
         if (!referenceBuild)
             foreach (var source in captured) ExactExternalDeclarationIdentity.Apply(source, refs);

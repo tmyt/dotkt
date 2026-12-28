@@ -1035,8 +1035,7 @@ sealed partial class ReferenceMetadataIndex
             var linked = BirMemberReference.FromPhysical(method);
             var retained = new BirCallStatic {
                 Target = BirStaticTarget.Kotlin(ReadMethodDefinitionId(owner.GetMethod("Read")), nativeMethodKey: index.NativeMethodKeyOf(index.PhysicalTwinOf(owner.GetMethod("Read")))).WithMemberRef(linked) };
-            ClrMemberResolution.ResolveReferencedStaticCalls(retained, index, null, null,
-                _ => throw new InvalidOperationException("Linked call requested a new signature"), _ => { });
+            ClrMemberResolution.ResolveReferencedStaticCalls(retained, index, null, null);
             if (!ReferenceEquals(retained.MemberRef.Value, linked) || retained.DeclarationId.IsPresent || retained.NativeMethodKey.IsPresent)
                 throw new InvalidOperationException("Linked shipped method lost its selected reference or retained competing selectors");
             var coldCall = new BirNativeStatic { Ret = new TypeNode.Fqn("System.Object") };
