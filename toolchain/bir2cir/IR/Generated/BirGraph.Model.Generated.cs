@@ -7040,6 +7040,7 @@ internal sealed record BirOverride : BirGraphValue
     public OptionalField<BirInheritedOverrideTarget[]> InheritedTargets { get; set; }
     public OptionalField<string> NativeMethodKey { get; set; }
     public OptionalField<SourceDeclarationType> ProjectedDeclaringOwner { get; set; }
+    public OptionalField<bool> FinalClassImplementation { get; set; }
     public OptionalField<bool> SelectedPublicDeclaration { get; set; }
     public OptionalField<bool> NativeClassEventOverride { get; set; }
     public OptionalField<BirNativeEventBinding> NativeEvent { get; set; }
@@ -7187,6 +7188,7 @@ internal sealed record BirOverride : BirGraphValue
             && EqualField(InheritedTargets, value.InheritedTargets, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ProjectedDeclaringOwner, value.ProjectedDeclaringOwner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right))
+            && EqualField(FinalClassImplementation, value.FinalClassImplementation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(SelectedPublicDeclaration, value.SelectedPublicDeclaration, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(NativeClassEventOverride, value.NativeClassEventOverride, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(NativeEvent, value.NativeEvent, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
@@ -7206,6 +7208,7 @@ internal sealed record BirOverride : BirGraphValue
         WriteOptional(writer, "inheritedTargets", InheritedTargets, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "projectedDeclaringOwner", ProjectedDeclaringOwner, (writer, value) => { SourceDeclarationType.Write(writer, value); });
+        WriteOptional(writer, "finalClassImplementation", FinalClassImplementation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "selectedPublicDeclaration", SelectedPublicDeclaration, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "nativeClassEventOverride", NativeClassEventOverride, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "nativeEvent", NativeEvent, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
@@ -7227,6 +7230,7 @@ internal sealed record BirOverride : BirGraphValue
         if (InheritedTargets.IsPresent) result["inheritedTargets"] = InheritedTargets.IsNull ? null : new JsonArray(InheritedTargets.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
         if (ProjectedDeclaringOwner.IsPresent) result["projectedDeclaringOwner"] = ProjectedDeclaringOwner.IsNull ? null : SourceDeclarationType.ToDom(ProjectedDeclaringOwner.Value);
+        if (FinalClassImplementation.IsPresent) result["finalClassImplementation"] = FinalClassImplementation.IsNull ? null : JsonValue.Create(FinalClassImplementation.Value);
         if (SelectedPublicDeclaration.IsPresent) result["selectedPublicDeclaration"] = SelectedPublicDeclaration.IsNull ? null : JsonValue.Create(SelectedPublicDeclaration.Value);
         if (NativeClassEventOverride.IsPresent) result["nativeClassEventOverride"] = NativeClassEventOverride.IsNull ? null : JsonValue.Create(NativeClassEventOverride.Value);
         if (NativeEvent.IsPresent) result["nativeEvent"] = NativeEvent.IsNull ? null : ((BirGraphValue)NativeEvent.Value).ToDom(bindings, projected);
@@ -7362,7 +7366,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
     public OptionalField<bool> DeclarationReferencedFactory { get; set; }
     public OptionalField<bool> DotktProjectedCollection { get; set; }
     public OptionalField<BirTypeParameter[]> _resolvedMethodTypeParams { get; set; }
-    public OptionalField<int> DotktKotlinSigId { get; set; }
     public OptionalField<int> ProjectedHelperReceiver { get; set; }
     public OptionalField<int> NullableWitnessCount { get; set; }
     public OptionalField<IBirExpression[]> NullablePendingWitnesses { get; set; }
@@ -7996,7 +7999,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
             && EqualField(DeclarationReferencedFactory, value.DeclarationReferencedFactory, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(DotktProjectedCollection, value.DotktProjectedCollection, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(_resolvedMethodTypeParams, value._resolvedMethodTypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
-            && EqualField(DotktKotlinSigId, value.DotktKotlinSigId, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(ProjectedHelperReceiver, value.ProjectedHelperReceiver, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(NullableWitnessCount, value.NullableWitnessCount, (left, right) => EqualityComparer<int>.Default.Equals(left, right))
             && EqualField(NullablePendingWitnesses, value.NullablePendingWitnesses, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -8047,7 +8049,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         WriteOptional(writer, "declarationReferencedFactory", DeclarationReferencedFactory, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "dotktProjectedCollection", DotktProjectedCollection, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "_resolvedMethodTypeParams", _resolvedMethodTypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
-        WriteOptional(writer, "dotktKotlinSigId", DotktKotlinSigId, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "projectedHelperReceiver", ProjectedHelperReceiver, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "nullableWitnessCount", NullableWitnessCount, (writer, value) => { writer.WriteNumberValue(value); });
         WriteOptional(writer, "nullablePendingWitnesses", NullablePendingWitnesses, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
@@ -8098,7 +8099,6 @@ internal sealed record BirCallStatic : BirGraphNode, IBirExpression, IBirAttribu
         if (DeclarationReferencedFactory.IsPresent) result["declarationReferencedFactory"] = DeclarationReferencedFactory.IsNull ? null : JsonValue.Create(DeclarationReferencedFactory.Value);
         if (DotktProjectedCollection.IsPresent) result["dotktProjectedCollection"] = DotktProjectedCollection.IsNull ? null : JsonValue.Create(DotktProjectedCollection.Value);
         if (_resolvedMethodTypeParams.IsPresent) result["_resolvedMethodTypeParams"] = _resolvedMethodTypeParams.IsNull ? null : new JsonArray(_resolvedMethodTypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
-        if (DotktKotlinSigId.IsPresent) result["dotktKotlinSigId"] = DotktKotlinSigId.IsNull ? null : JsonValue.Create(DotktKotlinSigId.Value);
         if (ProjectedHelperReceiver.IsPresent) result["projectedHelperReceiver"] = ProjectedHelperReceiver.IsNull ? null : JsonValue.Create(ProjectedHelperReceiver.Value);
         if (NullableWitnessCount.IsPresent) result["nullableWitnessCount"] = NullableWitnessCount.IsNull ? null : JsonValue.Create(NullableWitnessCount.Value);
         if (NullablePendingWitnesses.IsPresent) result["nullablePendingWitnesses"] = NullablePendingWitnesses.IsNull ? null : new JsonArray(NullablePendingWitnesses.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());

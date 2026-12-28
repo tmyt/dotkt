@@ -2089,7 +2089,9 @@ failing closed is the same shape Kotlin/JVM emits (`ACONST_NULL; ATHROW` after s
   interface, and overriding the member. Merely declaring a same-named member does not reintroduce the
   interface. If the CLR base also has a final public member with the same source
   signature, that member remains directly callable and is source-open only enough to express the separately owned
-  interface reimplementation; its non-virtual CLR slot is not rewritten into a physical base override.
+  interface reimplementation. A Kotlin override of that final class implementation without
+  reintroducing the selected interface is rejected. With reintroduction the Kotlin method has its
+  own CLR slot, retaining its Kotlin modality; the final class implementation is not overridden.
 
 ## 8b. Dual representation: `import System.Text.StringBuilder` vs `kotlin.text.StringBuilder` — two typed VIEWS of one CLR type
 
@@ -2657,10 +2659,22 @@ Reading the other direction, consuming **any** .NET assembly:
 | **none** (assembly never opted into NRT) | `T!` — a **platform type** |
 
 CLR virtual overrides share one slot even if their nullable-reference annotations differ.
-When conflicting parameter annotations would split that slot in Kotlin, the differing occurrence
-in the override is exposed as a platform type. Matching annotations stay precise, and an override
-can strengthen a nullable return to non-null. Unrelated overloads and new virtual slots do not
-inherit another method's annotations.
+An implicit implementation of a projected CLR-authored interface likewise keeps its selected
+interface slot, including when C# does not mark the method `virtual`. When conflicting
+parameter annotations would split that slot in Kotlin, the differing reference occurrence
+in the implementation or override is exposed as a platform type. Matching annotations and
+return annotations stay precise. Value types and struct-constrained type parameters do not
+become platform types. An unrelated overload does not inherit annotations from a separate
+explicit implementation or from a slot outside the projected Kotlin supertype graph.
+
+When introducing an interface reuses an inherited concrete method or indexed accessor,
+the joining class can carry a hidden view of the selected interface slot if the
+inherited declaration's published parameter types would not satisfy it. Nullability is
+read in each declaration's own generic frame before applying type arguments.
+Direct calls still see the original base declaration and its annotations; interface
+calls still dispatch through the CLR interface slot. No CLR method is added. An abstract
+base slot is still an implementation obligation, and no completion is inferred when
+constructing a generic base makes distinct candidate slots appear identical.
 
 A **value type never takes an annotation from this metadata**, whatever the declaration's `[NullableContext]` says: its
 one nullable form is the structural `System.Nullable<T>`, which the signature already states. The byte array is a

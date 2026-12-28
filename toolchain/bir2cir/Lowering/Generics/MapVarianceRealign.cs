@@ -75,13 +75,6 @@ static partial class MapVarianceRealign
         if (InvariantGenericArgs(bound, refs) is not TypeNode[] boundArgs || boundArgs.Length != declArgs.Length) return declType;
         return RealignArgs((TypeNode.Fqn)declType, declArgs, boundArgs);
     }
-    // Wrappers do not change the invariant collection head selected below.
-    static TypeNode UnwrapNullableOblivious(TypeNode t) => t switch
-    {
-        TypeNode.Nullable n => UnwrapNullableOblivious(n.Of),
-        TypeNode.Oblivious ob => UnwrapNullableOblivious(ob.Of),
-        _ => t,
-    };
     // Replace only over-approximated arguments; retain the original owner when
     // none has a more precise bound argument.
     static TypeNode RealignArgs(TypeNode.Fqn owner, TypeNode[] args, TypeNode[] boundArgs)

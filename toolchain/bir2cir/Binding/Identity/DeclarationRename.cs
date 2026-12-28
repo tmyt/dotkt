@@ -10,11 +10,6 @@ using DotKt.Bir.Lowering;
 // external base operand for MethodImpl wiring. The `overrides` marker is stripped later by BirTypeLowering.
 static partial class DeclarationRename
 {
-    // bir2cir-internal hand-off from semantic declaration identity to physical allocation. Ordinary methods may
-    // adopt an external CLR name in this pass, but later representation passes still have to consume frontend facts
-    // expressed in Kotlin identity. Preserve that identity explicitly until BirTypeLowering strips the carrier;
-    // never recover it from the physical spelling or an override hierarchy.
-    internal const string SourceMemberKey = "kotlinSourceMember";
 
     static bool TryExactPropertySlot(TypeNode[] signature, int methodArity, ReferenceMetadataIndex refs,
         TypeNode.Fqn owner, string overrideKind, string selectedDeclarationId, string nativeMethodKey,

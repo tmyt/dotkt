@@ -740,7 +740,7 @@ internal object BirMessagePack {
 
     private fun writeBirOverride(value: BirOverride, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.inheritedTargets == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.eventDeclarationId == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1) + (if (value.awaitBridge == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
+        packer.packMapHeader(4 + (if (value.declarationId == null) 0 else 1) + (if (value.inheritedTargets == null) 0 else 1) + (if (value.nativeMethodKey == null) 0 else 1) + (if (value.projectedDeclaringOwner == null) 0 else 1) + (if (value.finalClassImplementation == null) 0 else 1) + (if (value.selectedPublicDeclaration == null) 0 else 1) + (if (value.nativeClassEventOverride == null) 0 else 1) + (if (value.nativeEvent == null) 0 else 1) + (if (value.eventDeclarationId == null) 0 else 1) + (if (value.nativeFieldKey == null) 0 else 1) + (if (value.awaitBridge == null) 0 else 1) + (if (value.iteratorProtocol == null) 0 else 1))
         packer.packString("owner")
         writeType(value.owner, packer, bindings, depth + 1)
         packer.packString("member")
@@ -768,6 +768,10 @@ internal object BirMessagePack {
         value.projectedDeclaringOwner?.let { child ->
             packer.packString("projectedDeclaringOwner")
             MessagePackText.write(packer, child)
+        }
+        value.finalClassImplementation?.let { child ->
+            packer.packString("finalClassImplementation")
+            packer.packBoolean(child)
         }
         value.selectedPublicDeclaration?.let { child ->
             packer.packString("selectedPublicDeclaration")

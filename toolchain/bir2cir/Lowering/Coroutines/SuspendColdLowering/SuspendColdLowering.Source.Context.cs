@@ -18,7 +18,6 @@ static partial class SuspendColdLowering
         internal IDictionary<string, int[]> PhysicalParameterIndices { get; }
         internal IDictionary<string, string> PhysicalDeclarationSources { get; }
         internal SourceDeclarationTransitions Transitions { get; }
-        internal Action<BirCallStatic, BirCallStatic, TypeNode> ProjectCallSignature { get; }
         internal Func<string, SourceModuleIndex.Declaration?> SelectedStdlibDeclaration { get; }
         internal Action<BirLoweringDiagnostic> Diagnostic { get; }
         internal IReadOnlyList<SourceNamedEntry> NamedEntries { get; private set; }
@@ -70,7 +69,6 @@ static partial class SuspendColdLowering
             IDictionary<string, int[]> physicalParameterIndices,
             IDictionary<string, string> physicalDeclarationSources,
             SourceDeclarationTransitions transitions,
-            Action<BirCallStatic, BirCallStatic, TypeNode> projectCallSignature,
             Func<string, SourceModuleIndex.Declaration?> selectedStdlibDeclaration = null,
             Action<BirLoweringDiagnostic> diagnostic = null)
         {
@@ -79,7 +77,6 @@ static partial class SuspendColdLowering
             SourceSignatures = sourceSignatures; PhysicalParameterIndices = physicalParameterIndices;
             PhysicalDeclarationSources = physicalDeclarationSources;
             Transitions = transitions ?? throw new ArgumentNullException(nameof(transitions));
-            ProjectCallSignature = projectCallSignature ?? throw new ArgumentNullException(nameof(projectCallSignature));
             SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;
             Diagnostic = diagnostic;
             var entries = new List<SourceNamedEntry>();

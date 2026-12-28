@@ -2,7 +2,6 @@ using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -213,15 +212,6 @@ static partial class RoundtripMetadata
     const string ANullable      = ClrNs + "NullableAttribute";
     const string ANullableCtx   = ClrNs + "NullableContextAttribute";
 
-    // Copy this source resolution fact independently of unrelated declaration attributes.
-    public static void CopySourceOverloadPriority(JsonObject source, JsonObject target)
-    {
-        if (source["attrs"] is not JsonArray attributes) return;
-        foreach (var attribute in attributes.OfType<JsonObject>())
-            if (TypeJson.OwnerName(attribute["attr"]) == SourceLowPriority)
-                Append(target, (JsonObject)attribute.DeepClone());
-    }
-
     // A compile-time-only carrier (round-trip surface / @Clr* binding / NRT) — dropped from the shipping runtime dll.
     // A retained Kotlin annotation is not a compile-time-only CLR binding. The same frontend retention
     // policy applies in app, ref and runtime builds.
@@ -229,52 +219,6 @@ static partial class RoundtripMetadata
         (fqn.StartsWith(Ns, StringComparison.Ordinal) && fqn is not (RuntimeClassifierAttribute or RuntimeCompanionAttribute or RuntimeAliasedCompanionAttribute))
         || fqn.StartsWith("kotlin.clr.", StringComparison.Ordinal)  // @Clr* binding surface (ref-side only)
         || fqn == ANullable || fqn == ANullableCtx;           // NRT [Nullable]/[NullableContext]
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // ATTRIBUTE-INSTANCE builders (a CIR `attrs` entry {attr, args:[…]} routed through ilemit's generic BuildCab).
-    // ---------------------------------------------------------------------------------------------------------------
-
-    static JsonObject Marker(string attr, params JsonObject[] args)
-    {
-        var arr = new JsonArray();
-        var argTypes = new JsonArray();
-        foreach (var a in args)
-        {
-            arr.Add(a);
-            argTypes.Add(a["bytes"] != null
-                ? new JsonObject { ["t"] = "array", ["elem"] = Fqn("System.Byte") }
-                : a["type"]?.DeepClone());
-        }
-        var marker = new JsonObject { ["attr"] = TypeJson.Fqn(attr), ["argTypes"] = argTypes, ["args"] = arr };
-        if (attr is ANullable or ANullableCtx)
-        {
-            marker["attrExternal"] = true;
-            // A compile-reference set can contain private compiler-synthesized Nullable* lookalikes in arbitrary
-            // libraries. Carry the physical declaration owner so ilemit links the target BCL constructor rather than
-            // re-resolving a name that is not globally unique.
-            marker["attrAssembly"] = "System.Runtime";
-        }
-        return marker;   // `attr` is a structured `{t:fqn}` node (#48)
-    }
-
-    static JsonObject StringArg(string s) => new() { ["value"] = s, ["type"] = Fqn("System.String") };
-    // A `bytes` arg-value kind (base64): ilemit's ConstArgValue decodes it to a real byte[] (mutually exclusive with
-    // `value`/`type`). Used for the carrier payloads AND the nested NullableAttribute(byte[]) form.
-    static JsonObject BytesArg(string base64) => new() { ["bytes"] = base64 };
-
-    static JsonObject Fqn(string name) => new() { ["t"] = "fqn", ["name"] = name };
-
-    // ---------------------------------------------------------------------------------------------------------------
-    // attrs-array mutation helpers (create on first use).
-    // ---------------------------------------------------------------------------------------------------------------
-    static void Append(JsonObject decl, JsonObject attr)
-    {
-        if (decl["attrs"] is not JsonArray a) { a = new JsonArray(); decl["attrs"] = a; }
-        a.Add(attr);
-    }
-
-    static bool ModFlag(JsonObject obj, string name) =>
-        obj["mods"] is JsonObject m && (m[name] as JsonValue)?.GetValue<bool>() == true;
 
     // ---------------------------------------------------------------------------------------------------------------
     // The embedded attribute-class defs, emitted ONCE as a dedicated synthetic CIR file. Each is `internal sealed :

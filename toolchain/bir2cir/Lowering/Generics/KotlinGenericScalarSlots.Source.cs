@@ -121,7 +121,7 @@ static partial class KotlinGenericScalarSlots
                     Intrinsic(method.Attrs.OrEmpty()), edges.Select(edge => edge.Owner.OrDefault())),
                 edges.Select(edge => edge.DeclarationId.OrDefault()))) return;
             var frame = method.NullableRepresentationFrame.OrDefault();
-            ProjectParameters(method.Params.OrEmpty(), KotlinCollectionSlotSynthesis.ErasedQueryOverride(edges) != null,
+            ProjectParameters(method.Params.OrEmpty(), KotlinCollectionSlotSynthesis.ErasedQuery(References, edges) != null,
                 owner, frame, out var projected);
             if (ProjectsReturn(method.Ret.OrDefault(), method.Mods.OrDefault()?.Suspend.OrDefault() == true))
             {
@@ -138,7 +138,7 @@ static partial class KotlinGenericScalarSlots
             var edges = method.Overrides.OrEmpty();
             if (!ProjectsMethod(Policy.HasNativeMethodSignature(false, false, edges.Select(edge => edge.Owner.OrDefault())),
                 edges.Select(edge => edge.DeclarationId.OrDefault()))) return;
-            ProjectParameters(method.Params.OrEmpty(), KotlinCollectionSlotSynthesis.ErasedQueryOverride(edges) != null,
+            ProjectParameters(method.Params.OrEmpty(), KotlinCollectionSlotSynthesis.ErasedQuery(References, edges) != null,
                 owner, null, out _);
             if (ProjectsReturn(method.Ret.OrDefault(), method.Mods.OrDefault()?.Suspend.OrDefault() == true))
             {

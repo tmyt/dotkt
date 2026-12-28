@@ -1,0 +1,4 @@
+FinalInheritedClassImplementation.kt
+error DOTKTFINAL001
+'Bare.Lookup' cannot override a final CLR class implementation
+explicitly reintroduce 'FinalInheritedClassImplementation.ILookup'

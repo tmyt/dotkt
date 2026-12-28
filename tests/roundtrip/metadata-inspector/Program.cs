@@ -825,6 +825,152 @@ if (args.Length == 6 && args[0] == "--klib-class-function-nullability")
     return;
 }
 
+if (args is ["--klib-interface-nrt", var nrtKlib])
+{
+    using var archive = ZipFile.OpenRead(nrtKlib);
+    var classes = archive.Entries.Where(e => e.FullName.EndsWith(".knm", StringComparison.Ordinal))
+        .Select(e => { using var stream = e.Open(); return KlibFixture.Read(stream); })
+        .SelectMany(f => f.Class.Select(c => (Fragment: f, Class: c)))
+        .ToDictionary(row => QualifiedName(row.Fragment, row.Class.FqName), StringComparer.Ordinal);
+    foreach (var (owner, method, index) in new[] {
+        ("ValueReader", "Read", 0), ("KeyedLeaf", "Key", 1), ("TagAttribute", "Tag", 0),
+    })
+    {
+        var (fragment, declaration) = classes["NrtOverrides." + owner];
+        var parameter = declaration.Function.Single(f => String(fragment, f.Name) == method).ValueParameter[index].Type;
+        Require(!parameter.Nullable && parameter.FlexibleUpperBound is null,
+            $"{owner}.{method} must keep its rigid parameter");
+    }
+
+    var (legacyFragment, legacy) = classes["NrtOverrides.LegacyComparer"];
+    var legacyCompare = legacy.Function.Single(f => String(legacyFragment, f.Name) == "Compare" &&
+        QualifiedName(legacyFragment, f.ValueParameter[0].Type.ClassName) == "kotlin.Any");
+    Require(legacyCompare.ValueParameter.All(p => !p.Type.Nullable && p.Type.FlexibleUpperBound is null),
+        "the elided non-generic collection interface must not weaken its CLR implementation");
+
+    var (mixedFragment, mixed) = classes["NrtOverrides.MixedInterfaceWrapper"];
+    var reads = mixed.Function.Where(f => String(mixedFragment, f.Name) == "Read")
+        .Select(f => f.ValueParameter.Single().Type).ToArray();
+    var stringArrays = reads.Where(type => QualifiedName(mixedFragment, type.Argument.Single().Type.ClassName) == "kotlin.String")
+        .ToArray();
+    Require(stringArrays.Length == 2 && stringArrays.Count(type => type.Nullable) == 1 &&
+        stringArrays.All(type => type.FlexibleUpperBound is null), "the explicit and separate String[] slots must not be flexed");
+    Require(reads.Length == 3 && reads.Count(type => type.FlexibleUpperBound is not null) == 1,
+        "only the implicit array slot should be flexed");
+    var (bodyFragment, body) = classes["NrtOverrides.UnrelatedDescription"];
+    var bodyParameter = body.Function.Single(f => String(bodyFragment, f.Name) == "Describe").ValueParameter[0].Type;
+    Require(bodyParameter.Nullable && bodyParameter.FlexibleUpperBound is null,
+        "introducing an interface must not weaken the unrelated base declaration");
+    foreach (var (owner, method, iface) in new[] {
+        ("JoinsDescription", "Describe", "IDescription"), ("JoinsLookup", "Lookup", "IInheritedLookup"),
+        ("JoinsGenericLookup", "Search", "IInheritedGenericLookup`1"),
+        ("JoinsConflictingNestedLookup", "Find", "INestedLookup`1"),
+        ("JoinsIndexLookup", "get", "IIndexLookup"), ("JoinsIndexLookup", "set", "IIndexLookup"),
+    })
+    {
+        var (fragment, declaration) = classes["NrtOverrides." + owner];
+        var completion = declaration.Function.Single(f => String(fragment, f.Name) == method);
+        var deprecated = completion.FunctionAnnotation.Single(a => QualifiedName(fragment, a.Id) == "kotlin.Deprecated");
+        var external = completion.FunctionAnnotation.Single(a => QualifiedName(fragment, a.Id) == "kotlin.clr.ClrExternal");
+        var target = TypeNode.Parse(String(fragment, external.Argument.Single(a => String(fragment, a.NameId) == "memberOwner").Value.StringValue));
+        Require(deprecated.Argument.Any(a => String(fragment, a.NameId) == "level" && String(fragment, a.Value.EnumValueId) == "HIDDEN") &&
+            target is TypeNode.Fqn { Assembly: "InteropProducerNrt" } selected && selected.Name == "NrtOverrides." + iface &&
+            (owner != "JoinsGenericLookup" || selected.Args is [TypeNode.Fqn { Name: "System.String" }]),
+            $"{owner} must publish only a hidden completion bound to its selected applied interface");
+        if (owner == "JoinsIndexLookup")
+        {
+            var memberName = external.Argument.Single(a => String(fragment, a.NameId) == "memberName");
+            Require((completion.Flags & (1 << 8)) != 0 &&
+                String(fragment, memberName.Value.StringValue) == method + "_Item",
+                $"{method} must remain an operator bound to the selected CLR accessor");
+        }
+        else if (owner == "JoinsConflictingNestedLookup")
+        {
+            var arguments = completion.ValueParameter.Single().Type.Argument;
+            Require(arguments.Count == 3 && !arguments[0].Type.Nullable &&
+                !arguments[0].Type.Argument.Single().Type.Nullable &&
+                !arguments[1].Type.Nullable && arguments[2].Type.Nullable &&
+                arguments.All(a => a.Type.FlexibleUpperBound is null),
+                "substitution must not consume the declaring parameter's NRT bytes on added generic nodes");
+            Require(target is TypeNode.Fqn
+                { Args: [TypeNode.Fqn { Name: "NrtOverrides.Invariant`1", Args: [TypeNode.Fqn { Name: "System.String" }] }] },
+                "the completion must retain the nested constructed interface owner");
+        }
+    }
+    var (hiddenFragment, hidden) = classes["NrtOverrides.JoinsHiddenDescription"];
+    var hiddenOwners = hidden.Function.Where(f => String(hiddenFragment, f.Name) == "Describe").Select(f =>
+    {
+        Require(f.FunctionAnnotation.Any(a => QualifiedName(hiddenFragment, a.Id) == "kotlin.Deprecated" &&
+            a.Argument.Any(a => String(hiddenFragment, a.NameId) == "level" &&
+                String(hiddenFragment, a.Value.EnumValueId) == "HIDDEN")), "a competing default must not leak onto the class");
+        var binding = f.FunctionAnnotation.Single(a => QualifiedName(hiddenFragment, a.Id) == "kotlin.clr.ClrExternal");
+        return ((TypeNode.Fqn)TypeNode.Parse(String(hiddenFragment,
+            binding.Argument.Single(a => String(hiddenFragment, a.NameId) == "memberOwner").Value.StringValue))).Name;
+    }).Order(StringComparer.Ordinal).ToArray();
+    Require(hiddenOwners is ["NrtOverrides.IAlternateDescription", "NrtOverrides.IDescription"],
+        "matching Kotlin signatures must keep both exact selected interface slots");
+    foreach (var (owner, method) in new[] {
+        ("JoinsCompatibleDescription", "Describe"), ("JoinsReconciledDescription", "Describe"),
+        ("JoinsCompatibleNestedLookup", "Find"), ("JoinsAbstractDescription", "Describe"), ("JoinsAmbiguousLookup", "Search"),
+    })
+    {
+        var (fragment, declaration) = classes["NrtOverrides." + owner];
+        Require(declaration.Function.All(f => String(fragment, f.Name) != method),
+            $"{owner} must not acquire a completion without a unique concrete body and a conflicting projected parameter");
+    }
+    Console.WriteLine("KLIB reconciles only eligible CLR slots and reference occurrences: OK");
+    return;
+}
+
+if (args is ["--native-final-reimplementation", var nrtConsumer])
+{
+    using var pe = new PEReader(File.OpenRead(nrtConsumer));
+    var md = pe.GetMetadataReader();
+    foreach (var (implementationType, interfaceName, final) in new (string, string?, bool?)[]
+    {
+        ("ReimplementJoinedLookup", "IInheritedLookup", false),
+        ("FinalReimplementedLookup", "IInheritedLookup", true),
+        ("NullableReimplementedLookup`2", "ILookupWithContext`1", false),
+        ("OverrideReimplementedLookup", null, null),
+    })
+    {
+        var type = md.GetTypeDefinition(md.TypeDefinitions.Single(h =>
+            md.StringComparer.Equals(md.GetTypeDefinition(h).Name, implementationType)));
+        var bodyHandle = type.GetMethods().Single(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, "Lookup"));
+        var flags = md.GetMethodDefinition(bodyHandle).Attributes;
+        Require(flags.HasFlag(MethodAttributes.Virtual) && flags.HasFlag(MethodAttributes.NewSlot) == (interfaceName != null) &&
+            (final == null || flags.HasFlag(MethodAttributes.Final) == final), $"{implementationType}.Lookup has incorrect slot flags: {flags}");
+        var implementations = type.GetMethodImplementations().Select(md.GetMethodImplementation)
+            .Where(row => row.MethodBody == bodyHandle).ToArray();
+        Require(implementations.Length == (interfaceName == null ? 0 : 1),
+            $"{implementationType}.Lookup must not override a class MethodDef explicitly");
+        if (interfaceName == null) continue;
+        var member = md.GetMemberReference((MemberReferenceHandle)implementations.Single().MethodDeclaration);
+        var owner = member.Parent;
+        if (owner.Kind == HandleKind.TypeSpecification)
+        {
+            var applied = md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)owner).Signature);
+            Require(applied.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance &&
+                applied.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle, "expected the selected constructed interface");
+            owner = applied.ReadTypeHandle();
+            Require(applied.ReadCompressedInteger() == 1 && applied.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeParameter &&
+                applied.ReadCompressedInteger() == 1 && applied.RemainingBytes == 0, "the MethodImpl must use the nullable companion slot");
+        }
+        else Require(implementationType != "NullableReimplementedLookup`2", "the selected nullable interface owner must be constructed");
+        var face = md.GetTypeReference((TypeReferenceHandle)owner);
+        var scope = md.GetAssemblyReference((AssemblyReferenceHandle)face.ResolutionScope);
+        var signature = md.GetBlobReader(member.Signature);
+        Require(md.StringComparer.Equals(scope.Name, "InteropProducerNrt") &&
+            md.StringComparer.Equals(face.Namespace, "NrtOverrides") && md.StringComparer.Equals(face.Name, interfaceName) &&
+            md.StringComparer.Equals(member.Name, "Lookup") && signature.ReadSignatureHeader() is { IsInstance: true, IsGeneric: false } &&
+            signature.ReadCompressedInteger() == 1 && signature.ReadSignatureTypeCode() == SignatureTypeCode.String &&
+            signature.ReadSignatureTypeCode() == SignatureTypeCode.String && signature.RemainingBytes == 0,
+            $"{implementationType}.Lookup must implement the exact selected interface MethodDef");
+    }
+    Console.WriteLine("Native final class reimplementation flags and MethodImpls: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-package-properties")
 {
     VerifyKlibPackageProperties(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -911,6 +1057,8 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --klib-class-functions <file.klib> <class> <function[,function...]>\n" +
         "  CompanionMetadataInspector --klib-class-supertypes <file.klib> <class> <supertype[,supertype...]>\n" +
         "  CompanionMetadataInspector --klib-class-function-nullability <file.klib> <class> <function> <return-nullable> <parameter-nullable>\n" +
+        "  CompanionMetadataInspector --klib-interface-nrt <file.klib>\n" +
+        "  CompanionMetadataInspector --native-final-reimplementation <file.dll>\n" +
         "  CompanionMetadataInspector --klib-package-properties <file.klib> <package> <property[,property...]>\n" +
         "  CompanionMetadataInspector --klib-package-nullable-method-bound <file.klib> <package> <function>\n" +
         "  CompanionMetadataInspector --klib-class-declared-override-nullable-method-bound <file.klib> <class> <function>\n" +

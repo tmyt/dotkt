@@ -903,9 +903,12 @@ sealed partial class Emitter
                 MetadataTokens.EntityHandle(attribute.Constructor.MetadataToken), metadata.GetOrAddBlob(attribute.Blob));
         var managedResources = WriteManagedResources(metadata, linked, rows);
         var applyOrderedSignatures = PrepareOrderedSignatures(metadata);
-        var peHeader = new PEHeaderBuilder(imageCharacteristics: Characteristics.ExecutableImage | Characteristics.Dll);
         var entryPoint = entry != null && _referenceAssemblyPath == null
             ? MetadataTokens.MethodDefinitionHandle(entry.MetadataToken) : default;
+        // Libraries and reference images have no PE startup method.
+        var characteristics = Characteristics.ExecutableImage;
+        if (entryPoint.IsNil) characteristics |= Characteristics.Dll;
+        var peHeader = new PEHeaderBuilder(imageCharacteristics: characteristics);
         var symbolsId = _portablePdbPath == null ? default
             : _deterministic ? DeterministicSymbolsSeed()
             : BlobContentId.GetTimeBasedProvider()(Array.Empty<Blob>());

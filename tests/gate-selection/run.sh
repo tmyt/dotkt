@@ -83,6 +83,7 @@ assert_suites sdk-backend-consumers toolchain/backend/backend.csproj 'msbuild ta
 assert_suites sdk-backend-directory toolchain/backend 'msbuild targetuniverse packagedsdk'
 assert_suites compiler-session toolchain/service/CompilerSession.cs 'packagedsdk'
 assert_suites live-edits toolchain/edits/EditSession.cs 'packagedsdk'
+assert_suites watch-agent toolchain/watch/agent/StartupHook.cs 'packagedsdk'
 plan="$(bash "$ROOT/scripts/gate.sh" --dry-run eng/KotlinClr.targets)"
 grep -qx 'clean stdlib rebuild: no' <<<"$plan" || die "in-repo targets do not bake the stdlib"
 mixed_suites="$(suite_line eng/KotlinClr.targets tests/msbuild/run.sh tests/target-universe/run.sh \

@@ -48,6 +48,8 @@ public annotation class ClrExternal(
     val sourceView: kotlin.reflect.KClass<*> = Any::class,
     // External code may use this classifier but may not derive from it directly.
     val restrictsDirectDerivation: Boolean = false,
+    // A borrowed interface view is currently implemented by a final class MethodDef.
+    val finalClassImplementation: Boolean = false,
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib

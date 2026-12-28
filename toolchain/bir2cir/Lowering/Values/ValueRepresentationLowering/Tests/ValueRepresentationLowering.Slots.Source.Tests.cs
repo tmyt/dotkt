@@ -10,7 +10,7 @@ sealed partial class ValueRepresentationLowering
             Attr = new TypeNode.Fqn(name), Args = args.Select(value => (IBirAttributeValue)new BirConstant {
                 Value = new BirLiteral.TextLiteral(value) }).ToArray() };
         static BirFunctionDeclaration Helper(string name, params TypeNode[] args) => new() {
-            Name = name, DeclarationId = "helper-" + name,
+            Name = name, DeclarationId = "helper-" + name, Static = true,
             Params = args.Select((type, index) => new BirParameter { Name = "p" + index, Type = type }).ToArray(),
             Ret = name == "convert" ? new TypeNode.Fqn("kotlin.Int") : name == "matches"
                 ? new TypeNode.Fqn("kotlin.Boolean") : KotlinRuntimeTypeWitness.PredicateType };
@@ -47,7 +47,7 @@ sealed partial class ValueRepresentationLowering
                     Helper("convert", new TypeNode.Fqn("kotlin.Any")) } };
             var policy = new ValueRepresentationSourcePolicy(new[] { root }, null, reference);
             return (root, alias, child, descendant, abs, placeholder, property,
-                CreateSource(new[] { root }, FixtureFailures(), reference, policy, CaptureSource(new[] { root }), null));
+                CreateFixtureSource(new[] { root }, reference, policy, CaptureSource(new[] { root })));
         }
         void Require(bool condition, string message)
         { if (!condition) throw new InvalidOperationException("Source value slots: " + message); }

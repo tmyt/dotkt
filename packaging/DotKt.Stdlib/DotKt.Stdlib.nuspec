@@ -21,5 +21,6 @@
          (the packaged equivalent of the in-repo copy-local stdlib Reference).
          Each family's DLL is paired with the assets staged in the Toolchain package. -->
     <file src="lib/**/DotKt.Stdlib.dll" target="lib" />
+    <file src="buildTransitive/DotKt.Stdlib.targets" target="buildTransitive/net8.0" />
   </files>
 </package>

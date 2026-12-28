@@ -25,7 +25,6 @@ sealed class SourceTypeFacts
     internal NullableRepresentationFrame NullableFrame { get; }
     internal IReadOnlyDictionary<int, string> Variances { get; }
     internal bool IsBoundsOnly => order.Length == 1 && order[0] == Part.Bounds;
-    internal bool IsEmpty => order.Length == 0;
 
     internal TypeHierarchyMetadata ToHierarchyMetadata()
     {

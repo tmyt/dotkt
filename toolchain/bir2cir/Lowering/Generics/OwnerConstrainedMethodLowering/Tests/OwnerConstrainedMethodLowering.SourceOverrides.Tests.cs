@@ -46,18 +46,12 @@ static partial class OwnerConstrainedMethodLowering
             || decoded.Rows[1].Template != ownerVariable)
             throw new InvalidOperationException("Selected override bounds changed their frozen string leaf at the codec boundary");
 
-        // The actual late DOM consumer uses the same scalar carrier and row
-        // builder, not a second early-declaration algorithm retained as an oracle.
-        var dom = implementation.ToDom();
-        var previousReferences = References;
-        try
-        {
-            References = ReferenceMetadataIndex.Build(Array.Empty<string>());
-            if (!ProjectsBound(dom, 0, value) || !ProjectsBound(dom, 2, ownerVariable)
-                || ProjectsBound(dom, 1, other, _ => false))
-                throw new InvalidOperationException("Selected override-bound plan did not reach its live late constraint consumer");
-        }
-        finally { References = previousReferences; }
+        // The late constraint consumer uses the owning declaration's typed frame and plan.
+        using var references = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        if (!ProjectsBound(0, value, frame, plan, references)
+            || !ProjectsBound(2, ownerVariable, frame, plan, references, _ => false)
+            || ProjectsBound(1, other, frame, plan, references, _ => false))
+            throw new InvalidOperationException("Selected override-bound plan did not reach its live late constraint consumer");
         Console.WriteLine("[source override bounds] self-test OK (permuted frame, companions, scalar carrier, late consumer)");
     }
 }
