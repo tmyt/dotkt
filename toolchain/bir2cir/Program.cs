@@ -623,6 +623,7 @@ sealed class Pipeline
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
         var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured, out var publishExecutableField);
+        origins?.BindCells(captured);
         FBoundStarProjectionErasure.CaptureCanonicalSourceFieldGetters(captured);
         for (var index = 0; index < captured.Length; index++)
         {
@@ -845,7 +846,7 @@ sealed class Pipeline
                 SupertypeGraph.AdmitSyntheticSlotOwner(type, authoredSlotHierarchy, declarationSlotEdges);
             }
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
-                genericRepresentations.RegisterNativeStorageMaterialization);
+                genericRepresentations.RegisterNativeStorageMaterialization, origins);
         }
         inventory.EmittedTypeFqns.UnionWith(sharedCells.Select(cell => cell.Owner));
         SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild, references: refs);
@@ -1908,7 +1909,7 @@ sealed class Pipeline
             // and every Kotlin stamp would then silently vanish (its attr class absent -> BuildCab skips).
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
-            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
+            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode, origins);
             if (module.Preparation.EmbedExtensionMarker)
                 attributeDefinitions = attributeDefinitions with {
                     Types = [.. attributeDefinitions.Types, RoundtripMetadata.ExtensionMarkerDefinition(

@@ -35,7 +35,7 @@ public static class AddedCallbacks
 
         fun installHotReloadButtons(state: IntArray, board: HotReloadButtons) {
             board.add({ state[0]++; state[0] }, { "first" })
-        {{(increment is int step ? "    board.add({ state[0] += " + step + "; state[0] }, { \"next\" })\n" : "")}}}
+        {{(increment is int step ? "    var clicks = 0\n    board.add({ clicks++; state[0] += " + step + "; state[0] + clicks }, { \"next\" })\n" : "")}}}
 
         fun buildHotReloadButtons(state: IntArray): Array<HotReloadButton> {
             val board = HotReloadButtons()
@@ -52,14 +52,19 @@ public static class AddedCallbacks
             install(board)
             return board.snapshot()
         }
+
+        fun hotReloadReferenceTarget(): Int = 71
+        fun retainedHotReloadReference(): () -> Int = ::hotReloadReferenceTarget
+        fun retainedHotReloadBoundReference(button: HotReloadButton): () -> Int = button::click
+        fun invokeHotReloadReference(callback: () -> Int): Int = callback()
         """ + "\n";
 
     public static async Task Check(CompilerSession compiler, string path, string original)
     {
         int revision = 100;
-        async Task<CompilationArtifacts> Compile(int? increment, bool recreateFactory = false)
+        async Task<CompilationArtifacts> Compile(string source)
         {
-            File.WriteAllText(path, Source(original, increment, recreateFactory));
+            File.WriteAllText(path, source);
             var output = await compiler.CompileAsync(compiler.Capture(revision++));
             return output.Artifacts ?? throw new InvalidOperationException(
                 $"Callback fixture compilation failed ({output.Status}): {string.Join('\n', output.Diagnostics)}");
@@ -67,7 +72,8 @@ public static class AddedCallbacks
 
         try
         {
-            using var baseline = await Compile(null);
+            var initial = Source(original, null);
+            using var baseline = await Compile(initial);
             using var edits = new EditSession(baseline.AssemblyPath, baseline.Image);
             // LiveEdits keeps a different App.dll loaded in the default context.
             // Never load the candidate implementation in either context.
@@ -95,7 +101,7 @@ public static class AddedCallbacks
 
             async Task Apply(int? increment, bool added, bool replacesInstall, bool recreateFactory = false)
             {
-                using var output = await Compile(increment, recreateFactory);
+                using var output = await Compile(Source(original, increment, recreateFactory));
                 var preparation = edits.Prepare(output.AssemblyPath, output.Image);
                 if (preparation is not PendingUpdate update)
                     throw new InvalidOperationException($"Callback edit after generation {edits.Generation}: {preparation}.");
@@ -109,32 +115,46 @@ public static class AddedCallbacks
             }
 
             Invoke(first, "first", 8);
+            // Either of two identical callbacks could have been retained.
+            // A semicolon must not turn this into an apparent tail insertion.
+            const string statement = "board.add({ state[0]++; state[0] }, { \"first\" })";
+            using (var ambiguous = await Compile(initial.Replace(statement, statement + "\n    state[0]++; " + statement)))
+                Require(edits.Prepare(ambiguous.AssemblyPath, ambiguous.Image) is RestartRequired && edits.Generation == 0,
+                    "An ambiguous callback edit was accepted.");
+            var plainReference = Entry("retainedHotReloadReference").Invoke(null, null);
+            var boundReference = Entry("retainedHotReloadBoundReference").Invoke(null, [Build(new[] { 60 }).Single()]);
+            var invokeReference = Entry("invokeHotReloadReference");
             await Apply(2, added: true, replacesInstall: true);
+            Require(Equals(invokeReference.Invoke(null, [plainReference]), 71) &&
+                Equals(invokeReference.Invoke(null, [boundReference]), 61),
+                "Earlier callback insertion disturbed an existing callable reference.");
             var afterAddition = Build(existing);
             Require(afterAddition.Length == 2, "Adding a callback did not yield two buttons.");
             var retained = afterAddition[1];
             Invoke(first, "first", 9);
-            Invoke(retained, "next", 11);
+            // The new local is a fresh cell per installation, shared by
+            // calls to that button and retained through an in-place edit.
+            Invoke(retained, "next", 12);
             var independent = new[] { 40 };
-            Invoke(Build(independent)[1], "next", 42);
+            Invoke(Build(independent)[1], "next", 43);
             Require(existing[0] == 11 && independent[0] == 42, "Callbacks did not keep independent state.");
 
             await Apply(3, added: false, replacesInstall: false);
-            Invoke(retained, "next", 14);
-            Invoke(Build(independent)[1], "next", 45);
+            Invoke(retained, "next", 16);
+            Invoke(Build(independent)[1], "next", 46);
             Invoke(first, "first", 15);
 
             await Apply(null, added: false, replacesInstall: true);
             Invoke(Build(existing).Single(), "first", 16);
-            Invoke(retained, "next", 19);
+            Invoke(retained, "next", 22);
 
             await Apply(5, added: true, replacesInstall: true);
             var readded = Build(existing);
             Require(readded.Length == 2, "Re-adding the callback duplicated a button.");
-            Invoke(readded[1], "next", 24);
-            Invoke(retained, "next", 27); // A retained, detached callback still uses its old definition.
+            Invoke(readded[1], "next", 25);
+            Invoke(retained, "next", 31); // A detached callback keeps its old code and cell.
             Invoke(first, "first", 28);
-            Invoke(Build(independent)[1], "next", 50);
+            Invoke(Build(independent)[1], "next", 51);
             Require(existing[0] == 28 && independent[0] == 50, "Final callback state is incorrect.");
 
             // Appending one statement makes the outer installer capture secondary as well as primary.

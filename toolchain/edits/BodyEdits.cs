@@ -15,6 +15,7 @@ internal static class BodyEdits
         var result = new Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>>();
         var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins, match);
         var constructors = match.RecreatedClosures.ToDictionary();
+        var liftedMethods = match.RecreatedLiftedMethods.ToDictionary();
         foreach (var handle in candidate.Reader.MethodDefinitions)
         {
             int token = MetadataTokens.GetToken(handle);
@@ -51,17 +52,18 @@ internal static class BodyEdits
             var (before, oldPositions) = Instructions(oldBody!, previous.Reader);
             void CheckOperands()
             {
-                candidate.References.RequireOperand(newBody.LocalSignature, match);
+                candidate.References.RequireOperand(newBody.LocalSignature);
                 foreach (var region in newBody.ExceptionRegions)
                     if (region.Kind == ExceptionRegionKind.Catch)
-                        candidate.References.RequireOperand(region.CatchType, match);
+                        candidate.References.RequireOperand(region.CatchType);
                 foreach (var op in after)
                 {
                     if (op.IsHandle && op.Operation != OpCodes.Ldstr.Value)
-                        candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value), match);
-                    if (op.Operation == OpCodes.Newobj.Value && constructors.TryGetValue((int)op.Value, out int creator)
-                        && creator == token)
-                        constructors.Remove((int)op.Value);
+                        candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value));
+                    var creation = op.Operation == OpCodes.Newobj.Value ? constructors :
+                        op.Operation == OpCodes.Ldftn.Value ? liftedMethods : null;
+                    if (creation != null && creation.TryGetValue((int)op.Value, out int creator) && creator == token)
+                        creation.Remove((int)op.Value);
                 }
             }
             if (before.Count != after.Count ||
@@ -105,9 +107,10 @@ internal static class BodyEdits
             }
         }
         // Lexical ownership alone cannot establish creation after inlining
-        // or hoisting. A changed environment needs a new object constructed
-        // by the selected, replaced parent, never a field on a live object.
-        if (constructors.Count != 0) throw new UnsupportedEdit("No direct creation site for a changed capture environment.");
+        // or hoisting. The selected parent must bind the fresh implementation
+        // directly; it may never install a field into an already-live closure.
+        if (constructors.Count != 0 || liftedMethods.Count != 0)
+            throw new UnsupportedEdit("No direct creation site for a changed capture environment.");
         edits.Complete();
         return result;
     }

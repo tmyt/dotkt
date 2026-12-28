@@ -85,9 +85,10 @@ one body does not relax the checks on its siblings.
 An unambiguous append or removal of complete statements at the end of
 an existing block can introduce or retire generated definitions. The
 compiler records the links from each expression to its lifted method or
-closure family. If an enclosing closure needs a different environment,
-the retained creator must construct a fresh type directly. Existing
-instances keep their original fields and methods. A generated singleton
+closure family, including shared storage for a new captured variable.
+If the enclosing callback gains or loses captures, its retained creator
+must construct the new closure or bind the new static method directly.
+Existing instances keep their original fields and methods. A generated singleton
 can acquire an initially empty slot with its own read-only property when
 the compiler explicitly links that storage and getter to the new lambda.
 Initializers are not replayed. Removing code does not reclaim metadata:
@@ -96,7 +97,7 @@ with support for adding the relevant definitions.
 
 The writer relocates references and signatures into the live module, including
 new reference rows and catch types. It can update the payload of an unambiguous
-existing method attribute. It does not infer a definition from a generated
+existing method or type attribute on a matched declaration. It does not infer a definition from a generated
 name or token position. Changes to retained layouts, ambiguous captures or
 unsupported edits anywhere in the module require restart. Active frames are
 not remapped. Dispose the session when the module is replaced.

@@ -68,7 +68,7 @@ internal static class DeltaWriter
 
         var log = rows.OrderBy(h => MetadataTokens.GetToken(h))
             .Select(h => (h, EditAndContinueOperation.Default)).ToList();
-        new AddedDefinitions(reader, generation, definitions.Added, references.Translate, references.Signature,
+        new AddedDefinitions(reader, generation, definitions.Added, references.Selected, references.NewSignature,
             committed.Count, baseline, definitions.RememberName, definitions.AddedCaches, definitions.PropertyMap)
             .Append(metadata, il, h => methods[h](metadata), rows, log);
         foreach (var handle in rows.OrderBy(h => MetadataTokens.GetToken(h))) metadata.AddEncMapEntry(handle);

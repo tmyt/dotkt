@@ -560,7 +560,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	}
 	val ret = birType(fn.returnType)
 	val captures = capturedVars(fn)
-	val cname = "dotkt\$${synthScope}\$Sam${closureCounter++}"
+	val cname = "dotkt\$${synthScope}\$Sam${samCounter++}"
 	val capPairs = uniqueCaptureNames(captures)
 	val freeTps = freeTypeParams(listOf(funIface) + capPairs.map { it.first.type } + fn.parameters.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
 	val tArgs = liftedTypeArguments(freeTps)
@@ -598,7 +598,7 @@ private fun BirEmitter.forwardingSam(target: IrSimpleType, owner: IrClass, sam: 
 	val types = orderedLambdaParams(sam).map { birType(close.substitute(it.type)) }
 	val slots = types.indices.map { BirLocalSlot("arg$it") }
 	val ret = birType(close.substitute(sam.returnType))
-	val name = "dotkt\$${synthScope}\$Sam${closureCounter++}"
+	val name = "dotkt\$${synthScope}\$Sam${samCounter++}"
 	val free = freeTypeParams(listOf(target, operandType))
 	val field = BirFieldDeclaration("function", function, sourceFieldId = allocateSourceStorageId())
 	val receiver = BirFieldGet(TypeNode.Fqn(name, liftedTypeArguments(free)), BirThis(), field.name,
@@ -1722,7 +1722,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// A top-level NON-ext property (`::x`) is neither — it stays the plain static-field/get_ path below.
 	val bound = arity0 && capturedRecv != null && (declClass != null || hasExtRecv)
 	val unbound = !arity0 && (declClass != null || hasExtRecv)
-	val cname = "dotkt\$${synthScope}\$PropRef${closureCounter++}"
+	val cname = "dotkt\$${synthScope}\$PropRef${propertyReferenceCounter++}"
 	val captureOwner = TypeNode.Fqn(cname, liftedTypeArguments(freeTps))
 
 	val receiverStorage = capturedRecv?.takeIf { bound }?.let {

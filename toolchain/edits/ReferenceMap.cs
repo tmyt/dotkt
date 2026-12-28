@@ -57,7 +57,7 @@ internal sealed class ReferenceMap
     // Equal table layouts let us compare two unchanged bodies. They do not
     // authorize a replacement to refer to an arbitrary local declaration.
     // Check every path into local definitions, including nested signatures.
-    internal void RequireOperand(EntityHandle handle, EditCorrespondence match)
+    internal void RequireOperand(EntityHandle handle)
     {
         if (handle.IsNil || !verifiedOperands.Add(handle)) return;
         if (handle.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition or HandleKind.TypeDefinition)
@@ -67,12 +67,14 @@ internal sealed class ReferenceMap
                 throw new UnsupportedEdit($"No stable declaration for operand 0x{token:x8}.");
         }
         else if (handles.ContainsKey(handle))
-            Read(handle, dependency =>
-            {
-                RequireOperand(dependency, match);
-                return Translate(dependency);
-            });
+            Read(handle, Selected);
     }
+    internal EntityHandle Selected(EntityHandle handle)
+    {
+        RequireOperand(handle);
+        return Translate(handle);
+    }
+    internal byte[] NewSignature(BlobHandle blob) => new SignatureRelocation(reader.GetBlobReader(blob), Selected).Rewrite(false);
     internal int Token(int token) => MetadataTokens.GetToken(Translate(MetadataTokens.EntityHandle(token)));
     internal byte[] Signature(BlobHandle blob) => new SignatureRelocation(reader.GetBlobReader(blob), Translate).Rewrite(false);
 

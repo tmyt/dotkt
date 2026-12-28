@@ -50,6 +50,7 @@ internal fun editOriginSyntax(
 	var boundaries = 0
 	var nestedDeclarations = 0
 	val statements = mutableListOf<EditStatement>()
+	val blockInteriors = mutableSetOf<Int>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
@@ -63,17 +64,23 @@ internal fun editOriginSyntax(
 			}
 			val callable = role?.let { EditSourceOccurrence(path, occurrencePath, it) }
 			val reference = (psi as? KtCallableReferenceExpression)
-				?.takeIf { editable && !blocked && it.receiverExpression == null }
-			val referenceBody = reference?.let { EditBodyRange(occurrencePath, length) }
+				?.takeIf { editable && !blocked }
+			// A qualified reference supplies a retained occurrence, not an editable
+			// body: changing its receiver can change what existing delegates capture.
+			val frozenReference = reference?.receiverExpression != null
+			val referenceBody = reference?.takeUnless { frozenReference }?.let { EditBodyRange(occurrencePath, length) }
 			if (psi is KtDeclaration || reference != null) boundaries++
 			if (callable != null || reference != null || psi is KtClassOrObject) nestedDeclarations++
 			if (callable != null) occurrenceAt(psi, callable)
+			if (psi is KtClassOrObject)
+				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "classifier"))
 			if (psi is KtProperty && psi.isLocal)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "local"))
 			if (reference != null)
 				occurrenceAt(reference, EditSourceOccurrence(path, occurrencePath, "callable-reference"))
 			part(node.elementType.toString())
-			if (node.firstChildNode == null) {
+			val block = psi is KtBlockExpression
+			if (node.firstChildNode == null && !block) {
 				val kind = if (blocked || owner == null) null else when (node.elementType) {
 					KtTokens.REGULAR_STRING_PART -> "string-part"
 					KtTokens.INTEGER_LITERAL, KtTokens.FLOAT_LITERAL -> (psi.parent as? KtConstantExpression)
@@ -89,11 +96,17 @@ internal fun editOriginSyntax(
 				}
 			} else {
 				append('[')
+				val statementBlock = block && owner != null && editable && !blocked
+				var interiorStart = length
+				var interiorEnd: Int? = null
+				// Only a separator already parsed as a direct block child is trivia.
+				// Otherwise a separator could hide one of two possible statement runs.
 				val children = generateSequence(node.firstChildNode) { it.treeNext }
-					.filterNot { it.elementType in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET }
+					.filterNot { it.elementType in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET ||
+						block && it.elementType == KtTokens.SEMICOLON }
 				children.forEachIndexed { index, child ->
 					val inBody = psi is KtDeclarationWithBody && callable != null && child.psi === psi.bodyExpression
-					val childBlocked = blocked || when (psi) {
+					val childBlocked = blocked || frozenReference || when (psi) {
 						is KtAnnotationEntry -> true
 						is KtNamedFunction -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) || psi.hasModifier(KtTokens.SUSPEND_KEYWORD)
 						is KtFunctionLiteral -> !inBody
@@ -111,8 +124,14 @@ internal fun editOriginSyntax(
 					val nestedBody = if (inBody) EditBodyRange(occurrencePath, start) else null
 					visit(child, "$occurrencePath/$index", if (inBody) callable else owner, childBlocked,
 						childEditable, nestedBody ?: enclosingBody)
-					if (psi is KtBlockExpression && owner != null && childEditable && child.psi is KtExpression)
-						statements += EditStatement("$occurrencePath/$index", owner.path, start, length)
+					if (statementBlock) {
+						when (child.elementType) {
+							KtTokens.LBRACE -> interiorStart = length
+							KtTokens.RBRACE -> interiorEnd = start
+							else -> if (child.psi is KtExpression)
+								statements += EditStatement("$occurrencePath/$index", checkNotNull(owner).path, start, length)
+						}
+					}
 					// A leaf implementation can replace its own locals (including
 					// catch parameters). Keep the lexical scopes enclosing any
 					// nested declaration: a live closure can capture those locals.
@@ -126,6 +145,12 @@ internal fun editOriginSyntax(
 						enclosingBody?.nestedBodies?.add(nestedBody.range)
 						if (childEditable) bodyRanges += nestedBody
 					}
+				}
+				// Preserve the interior cut even if a block has no statements.
+				// A lambda's block can be empty and leave both braces to its parent.
+				if (statementBlock) {
+					blockInteriors += interiorStart
+					blockInteriors += interiorEnd ?: length
 				}
 				append(']')
 			}
@@ -150,9 +175,9 @@ internal fun editOriginSyntax(
 	}
 	val bodies = bodyRanges.map { EditSourceBody(it.owner, sha256(mask(it.start, it.end, it.nestedBodies))) }
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
-	// Partition the syntax once at statement boundaries. A range refers to
+	// Partition the syntax once at block-interior and statement boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
-	val cuts = sortedSetOf(0, shape.length)
+	val cuts = sortedSetOf(0, shape.length).apply { addAll(blockInteriors) }
 	statements.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	val ordinals = cuts.withIndex().associate { it.value to it.index }
 	val chunks = cuts.zipWithNext { a, b -> sha256(shape.substring(a, b)) }
