@@ -125,3 +125,42 @@ the host and preparing a fresh plan. A failed compilation or unsupported edit
 leaves the running program and its last confirmed code intact. There is no
 automatic restart, process attach, debugger frame remapping, or guarantee of UI
 refresh. The host reports applied code separately from notification delivery.
+
+### Optional development Compose refresh
+
+The Compose adapter is a separate, opt-in startup hook. It is not part of the
+compiler, generic update agent, published tool package, or ordinary app build.
+Build it against the Compose runtime version used by the application:
+
+```sh
+dotnet build toolchain/watch/compose/compose.csproj -c Release \
+    -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
+```
+
+Import `toolchain/watch/compose/DotKt.Watch.Compose.targets` by path in the
+development project, and pass
+`-p:DotKtWatchComposeAdapterPath="$watch_dir/compose/DotKt.Watch.Compose.dll"`
+to the `DotKtWatchPrepare` command above. That target stages the adapter in the
+private `run/compose-watch/` directory and appends its path to the private
+runtime configuration's `STARTUP_HOOKS`. The update agent keeps its own startup
+hook on the child process. The optional import does not add dependencies,
+copy the adapter, or enable it in a normal build.
+
+The host must explicitly connect once at the point where it creates a
+`Recomposer`, on its owning dispatcher, **before the first composition**.
+Call `ComposeUpdates.Attach(recomposer, enqueue)`, supply a dispatcher
+callback that queues (never invokes inline) and reports rejection by throwing,
+and dispose the returned registration with the recomposer. Hosts do not
+need to instrument individual composables, windows or dialogs. When enabled,
+the adapter occupies the runtime's single composition tooling observer slot.
+It tracks scopes through composition and disposal and invalidates them on the
+host dispatcher without replacing content. Attaching after first composition
+can observe existing roots, but does not guarantee that it has seen their
+restart scopes.
+
+The generic metadata-update notification reports successful scheduling, not a
+rendered frame. A rejected dispatch is a notification failure; it does not
+undo applied code or prevent dispatch to another host. The offscreen probe
+checks nested roots, state and node identity, unchanged effect keys, updated
+input handling, and disposal. Automatic WinUI host integration and validation
+on a real window are not implemented or verified here.
