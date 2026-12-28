@@ -35,3 +35,59 @@ public class GenericWrapper : Intermediate<string>
     public override int Count(Invariant<string> value) => 1;
 #pragma warning restore CS8610
 }
+
+public interface IDescription
+{
+    string? Describe(string name);
+}
+
+public class InterfaceWrapper : IDescription
+{
+    public virtual string Describe(string? name) => name ?? "missing";
+    public string Describe(int number) => number.ToString();
+}
+
+public class InterfaceOverride : InterfaceWrapper
+{
+    public override string Describe(string? name) => name ?? "overridden";
+}
+
+public class UnrelatedDescription
+{
+    public virtual string Describe(string? name) => "base";
+}
+
+public class JoinsDescription : UnrelatedDescription, IDescription { }
+
+public class JoinedDescriptionOverride : JoinsDescription
+{
+    public override string Describe(string? name) => "joined override";
+}
+
+public interface IGenericDescription<T> where T : class
+{
+    string Render(Invariant<T?> value);
+}
+
+public interface IStringDescription : IGenericDescription<string> { }
+
+public class GenericInterfaceWrapper : IStringDescription
+{
+#pragma warning disable CS8614
+    public virtual string Render(Invariant<string> value) => "generic";
+#pragma warning restore CS8614
+}
+
+public interface IArrayDescription<T> where T : class
+{
+    string Read(T[]? value);
+}
+
+public class MixedInterfaceWrapper : IArrayDescription<string>, IArrayDescription<object>
+{
+    string IArrayDescription<string>.Read(string[]? value) => "explicit";
+    public virtual string Read(string[] value) => "separate";
+#pragma warning disable CS8767
+    public virtual string Read(object[] value) => value is null ? "implicit" : "object";
+#pragma warning restore CS8767
+}

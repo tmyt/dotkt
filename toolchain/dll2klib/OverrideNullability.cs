@@ -110,24 +110,42 @@ internal sealed partial class AssemblyScanner
     }
 
     private void ReconcileOverrideNullability(Function function, MethodDefinitionHandle body, GenericContext context,
-        NameTable names, SignatureDecoder signatures, List<OverrideBase> bases)
+        NameTable names, SignatureDecoder signatures, List<OverrideBase> bases, bool visitClassSlots,
+        ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract>? interfaceContracts)
     {
+        ApplyInterfaceContracts(-1, body);
+        if (!visitClassSlots) return;
         VisitClassOverrides(bases, -1, body, context, (parent, decl) =>
         {
             if (parent.Decoder.Attributes.IsDotKtAssembly) return false;
-            var declaration = parent.Reader.GetMethodDefinition(decl);
-            var ctx = InheritedContext(parent.Reader, decl, declaration);
-            var surface = declaration.DecodeProjectedSignature(parent.Decoder, ctx);
-            var n = 0;
-            foreach (var inherited in InheritedParameters(parent.Reader, decl, declaration, surface.ParameterTypes, names, parent.Decoder))
-            {
-                var parameter = function.ValueParameter[n++];
-                var closed = SubstituteTypeParameters(inherited.Type, parent.Arguments);
-                parameter.Type = Reconcile(parameter.Type, closed, signatures);
-                if (parameter.VarargElementType != null) parameter.VarargElementType = signatures.ArrayElement(parameter.Type);
-            }
+            ReconcileSlotParameters(function, parent.Reader, decl, parent.Decoder, parent.Arguments, names, signatures);
+            ApplyInterfaceContracts(bases.IndexOf(parent), decl);
             return true;
         });
+
+        void ApplyInterfaceContracts(int level, MethodDefinitionHandle method)
+        {
+            if (interfaceContracts is null) return;
+            foreach (var contract in interfaceContracts[(level, method)])
+                ReconcileSlotParameters(function, contract.Reader, contract.Method, contract.Decoder,
+                    contract.Arguments, names, signatures);
+        }
+    }
+
+    private void ReconcileSlotParameters(Function function, MetadataReader reader, MethodDefinitionHandle handle,
+        SignatureDecoder declarationDecoder, ImmutableArray<KType> arguments, NameTable names, SignatureDecoder signatures)
+    {
+        var declaration = reader.GetMethodDefinition(handle);
+        var context = InheritedContext(reader, handle, declaration);
+        var surface = declaration.DecodeProjectedSignature(declarationDecoder, context);
+        var n = 0;
+        foreach (var inherited in InheritedParameters(reader, handle, declaration, surface.ParameterTypes, names, declarationDecoder))
+        {
+            var parameter = function.ValueParameter[n++];
+            var closed = SubstituteTypeParameters(inherited.Type, arguments);
+            parameter.Type = Reconcile(parameter.Type, closed, signatures);
+            if (parameter.VarargElementType != null) parameter.VarargElementType = signatures.ArrayElement(parameter.Type);
+        }
     }
 
     private static bool SameSignature(MethodSignature<string> a, MethodSignature<string> b) =>

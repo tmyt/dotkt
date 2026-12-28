@@ -1642,6 +1642,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var kotlinName = KotlinDefinitionPath(handle).Chain[^1];
         var isClrDelegate = IsSystemType(def.BaseType, "System", "MulticastDelegate");
         List<OverrideBase>? overrideBases = null;
+        ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract>? interfaceContracts = null;
         var isInterface = isClrDelegate || (def.Attributes & TypeAttributes.Interface) != 0;
         var isEnum = IsSystemType(def.BaseType, "System", "Enum");
         var isFlagsEnum = isEnum && IsExactSystemFlagsEnum(handle, def);
@@ -1729,11 +1730,18 @@ internal sealed partial class AssemblyScanner : IDisposable
         void ReconcileOverride(Function function, MethodDefinitionHandle body, GenericContext methodContext)
         {
             var method = _md.GetMethodDefinition(body);
-            if (kotlinAbi || (method.Attributes & MethodAttributes.Virtual) == 0 ||
-                ((method.Attributes & MethodAttributes.NewSlot) != 0 && def.GetMethodImplementations().Count == 0))
+            if (kotlinAbi || (method.Attributes & MethodAttributes.Virtual) == 0)
                 return;
+            var visitsClassSlots = (method.Attributes & MethodAttributes.NewSlot) == 0 ||
+                def.GetMethodImplementations().Count != 0;
+            var visitsInterfaceSlots = !isInterface && IsPublicInstanceVirtual(method.Attributes) &&
+                (visitsClassSlots || def.GetInterfaceImplementations().Count != 0);
+            if (!visitsClassSlots && !visitsInterfaceSlots) return;
+            overrideBases ??= OverrideBases(def, typeContext, names, signatures);
             ReconcileOverrideNullability(function, body, methodContext, names, signatures,
-                overrideBases ??= OverrideBases(def, typeContext, names, signatures));
+                overrideBases, visitsClassSlots, visitsInterfaceSlots
+                    ? interfaceContracts ??= ImplicitInterfaceContracts(overrideBases, typeContext, names, signatures)
+                    : null);
         }
         var attributeNamedArguments = isAnnotation
             ? ProjectAttributeNamedArguments(handle, def, names, signatures, typeContext)
