@@ -1,0 +1,16 @@
+<Project Sdk="DotKt.Sdk.Mpp">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <DotKtCirFormat>json</DotKtCirFormat>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../dependency/Dependency.ktproj" KotlinFriend="true" />
+    <DotKtCompilationPlanInput Include="Generated.kt.in" />
+  </ItemGroup>
+  <Target Name="GenerateFixtureSource" BeforeTargets="BeforeCompile">
+    <Copy SourceFiles="Generated.kt.in" DestinationFiles="$(IntermediateOutputPath)Generated.kt" SkipUnchangedFiles="true" />
+    <ItemGroup><KotlinCompile Include="$(IntermediateOutputPath)Generated.kt" /></ItemGroup>
+  </Target>
+</Project>

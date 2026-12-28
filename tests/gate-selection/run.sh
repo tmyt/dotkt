@@ -80,6 +80,7 @@ assert_suites in-repo-family-consumers eng/DotKt.StdlibFamily.props "$targets_su
 assert_suites msbuild-task-consumers toolchain/msbuild/WriteAssemblyOptions.cs 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-consumers toolchain/backend/backend.csproj 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-directory toolchain/backend 'msbuild targetuniverse packagedsdk'
+assert_suites compiler-session toolchain/service/CompilerSession.cs 'packagedsdk'
 plan="$(bash "$ROOT/scripts/gate.sh" --dry-run eng/KotlinClr.targets)"
 grep -qx 'clean stdlib rebuild: no' <<<"$plan" || die "in-repo targets do not bake the stdlib"
 mixed_suites="$(suite_line eng/KotlinClr.targets tests/msbuild/run.sh tests/target-universe/run.sh \

@@ -1,0 +1,178 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using Microsoft.Build.Framework;
+
+namespace DotKt.Build;
+
+public sealed record PlanFile(string Sha256, string? LinkTarget);
+
+/// <summary>Resolved, file-backed inputs and output policy for one SDK inner build.</summary>
+/// <remarks>Source paths are the complete ordered module; their contents can change between requests.
+/// The backend module contains the SDK's destination template, never an existing BIR inventory.</remarks>
+public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory, string TargetFramework, string Configuration,
+    string CompilerPath, string BirFormat, IReadOnlyList<string> Sources, IReadOnlyList<string> CommonSources,
+    IReadOnlyList<string> CompilerPlugins, IReadOnlyList<string> FrontendArguments,
+    IReadOnlyDictionary<string, string> CompilerEnvironment, string BackendPath, string Bir2CirPath, string IlEmitPath,
+    BackendPlan Backend, BackendModuleRequest Module, IReadOnlyList<string> PlanInputs,
+    IReadOnlyDictionary<string, PlanFile> InputFiles)
+{
+    // Bind the plan at SDK evaluation, not when a later host first opens it.
+    // Directory inputs include their membership (e.g. unpacked KLIBs).
+    internal static IEnumerable<string> Files(IEnumerable<string> paths) =>
+        paths.SelectMany(path => Directory.Exists(path)
+            ? Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories) : [path])
+            .Distinct(StringComparer.Ordinal);
+
+    static PlanFile Identity(string path)
+    {
+        using var input = File.OpenRead(path);
+        return new(Convert.ToHexString(SHA256.HashData(input)), File.ResolveLinkTarget(path, true)?.FullName);
+    }
+
+    internal static Dictionary<string, PlanFile> Snapshot(string[] paths) =>
+        Files(paths).ToDictionary(file => file, Identity, StringComparer.Ordinal);
+
+    public bool InputsMatch(CancellationToken cancellation)
+    {
+        int count = 0;
+        foreach (var file in Files(PlanInputs))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (!InputFiles.TryGetValue(file, out var expected) || !File.Exists(file) || Identity(file) != expected)
+                return false;
+            count++;
+        }
+        return count == InputFiles.Count;
+    }
+}
+
+public sealed class WriteCompilationPlan : BackendInvocationTask
+{
+    [Required] public string PlanPath { get; set; } = "";
+    [Required] public string ProjectPath { get; set; } = "";
+    [Required] public string TargetFramework { get; set; } = "";
+    [Required] public string Configuration { get; set; } = "";
+    [Required] public string CompilerPath { get; set; } = "";
+    [Required] public string CompilerResponseFile { get; set; } = "";
+    [Required] public string BirFormat { get; set; } = "";
+    public string? CompilerFingerprint { get; set; }
+    public string? FriendResponseFile { get; set; }
+    public string? PluginResponseFile { get; set; }
+    public ITaskItem[] Sources { get; set; } = [];
+    public ITaskItem[] CommonSources { get; set; } = [];
+    public ITaskItem[] CompilerPlugins { get; set; } = [];
+    public ITaskItem[] EnvironmentOverrides { get; set; } = [];
+    public ITaskItem[] PlanInputs { get; set; } = [];
+    public ITaskItem[] GraphInputs { get; set; } = [];
+
+    public override bool Execute()
+    {
+        try
+        {
+            var directory = Path.GetDirectoryName(ProjectPath)!;
+            var backend = MakePlan();
+            var sources = Paths(Sources);
+            var plugins = Paths(CompilerPlugins);
+            var common = Paths(CommonSources);
+            var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+            var sourceSet = sources.ToHashSet(comparer);
+            var args = new List<string>();
+            var inputs = new List<string>(Paths(PlanInputs));
+            inputs.AddRange(backend.CompileReferences);
+            inputs.AddRange(backend.RuntimeReferences);
+            inputs.AddRange(plugins);
+            inputs.AddRange([ProjectPath, CompilerPath, BackendPath, Bir2CirPath, IlEmitPath, GetType().Assembly.Location]);
+            AddInput(CompilerFingerprint);
+            AddInput(backend.AssemblyOptionsPath);
+            foreach (var graphInput in Paths(GraphInputs))
+            {
+                // Standard MSBuild graph/up-to-date properties can name unused candidates, and
+                // Kotlin source contents deliberately don't invalidate the fixed compiler plan.
+                if (!sourceSet.Contains(graphInput) && File.Exists(graphInput)) inputs.Add(graphInput);
+            }
+            AddResponse("@", CompilerResponseFile);
+            AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
+            AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
+
+            var environment = GetCompilerEnvironment();
+            inputs.AddRange(JavaRuntimeInputs(environment, directory));
+            var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
+            var plan = new CompilationPlan(ProjectPath, directory, TargetFramework, Configuration, CompilerPath,
+                BirFormat, sources, common, plugins, args, environment, BackendPath, Bir2CirPath, IlEmitPath,
+                backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths));
+
+            var temp = Path.Combine(Path.GetDirectoryName(PlanPath)!, $".dotkt-plan-{Guid.NewGuid():N}.tmp");
+            try
+            {
+                File.WriteAllBytes(temp, JsonSerializer.SerializeToUtf8Bytes(plan));
+                File.Move(temp, PlanPath);
+            }
+            finally { File.Delete(temp); }
+            return true;
+
+            void AddInput(string? path)
+            {
+                if (!string.IsNullOrEmpty(path)) inputs.Add(Path.GetFullPath(path, directory));
+            }
+
+            void AddResponse(string option, string? path)
+            {
+                if (string.IsNullOrEmpty(path)) return;
+                var fullPath = Path.GetFullPath(path, directory);
+                args.Add(option + fullPath);
+                inputs.Add(fullPath);
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.LogErrorFromException(ex, showStackTrace: false);
+            return false;
+        }
+    }
+
+    private Dictionary<string, string> GetCompilerEnvironment()
+    {
+        var environment = new Dictionary<string, string>(OperatingSystem.IsWindows()
+            ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+        foreach (var key in new[] { "PATH", "JAVA_HOME", "JAVA_OPTS", "KOTC_OPTS", "JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS" })
+            environment[key] = Environment.GetEnvironmentVariable(key) ?? "";
+        // These are the same ordered overrides the CLI gives MSBuild Exec, with the last one winning.
+        foreach (var item in EnvironmentOverrides)
+        {
+            var separator = item.ItemSpec.IndexOf('=');
+            if (separator <= 0)
+                throw new InvalidDataException($"Invalid kotc environment assignment: '{item.ItemSpec}'.");
+            environment[item.ItemSpec[..separator]] = item.ItemSpec[(separator + 1)..];
+        }
+        return environment;
+    }
+
+    private static IEnumerable<string> JavaRuntimeInputs(Dictionary<string, string> environment, string directory)
+    {
+        var windows = OperatingSystem.IsWindows();
+        var launcher = windows ? "java.exe" : "java";
+        var javaHome = environment["JAVA_HOME"];
+        string? java;
+        if (javaHome.Length != 0)
+        {
+            var home = Path.GetFullPath(windows ? javaHome.Replace("\"", "") : javaHome, directory);
+            var aix = Path.Combine(home, "jre", "sh", launcher);
+            java = !windows && File.Exists(aix) ? aix : Path.Combine(home, "bin", launcher);
+        }
+        else
+        {
+            java = environment["PATH"].Split(Path.PathSeparator)
+                .Select(path => Path.GetFullPath(Path.Combine(windows ? path.Trim('"') : path, launcher), directory))
+                .FirstOrDefault(File.Exists);
+        }
+        if (java is null || !File.Exists(java)) yield break; // Let the selected launcher report a missing JVM.
+        yield return java;
+        var executable = File.ResolveLinkTarget(java, returnFinalTarget: true)?.FullName ?? java;
+        var runtime = Path.GetDirectoryName(Path.GetDirectoryName(executable))!;
+        foreach (var path in new[] { "release", "lib/modules", "lib/server/libjvm.so", "lib/server/libjvm.dylib", "bin/server/jvm.dll" })
+        {
+            var input = Path.Combine(runtime, path);
+            if (File.Exists(input)) yield return input;
+        }
+    }
+}
