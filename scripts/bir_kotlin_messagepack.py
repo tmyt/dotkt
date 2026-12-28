@@ -10,8 +10,8 @@ def outputs(root, definitions):
              "package kotc.bir", "", "import org.msgpack.core.MessagePacker", "",
              "internal object BirMessagePack {", "    private const val maxDepth = 1024",
              "    private fun checkDepth(depth: Int) { require(depth < maxDepth) { \"BIR nesting exceeds $maxDepth\" } }", "",
-             "    fun write(value: BirValue, packer: MessagePacker, inlineCarrierAddress: ((BirInlineLambda, Long) -> Unit)? = null) =",
-             "        write(value, packer, BirLocalBindingOrdinals(inlineCarrierAddress), 0)",
+             "    fun write(value: BirValue, packer: MessagePacker, editNodeAddress: ((BirValue, Long) -> Unit)? = null) =",
+             "        write(value, packer, BirLocalBindingOrdinals(editNodeAddress), 0)",
              "    private fun write(value: BirValue, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {",
              "        checkDepth(depth)", "        when (value) {",
              "            is TypeNode -> writeType(value, packer, bindings, depth)",
@@ -63,8 +63,8 @@ def outputs(root, definitions):
             size += f" + (if ({missing}) 0 else 1)"
         lines.extend([f"    private fun write{name}(value: {kotlin_type}, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {{",
                       "        checkDepth(depth)"])
-        if name == "BirInlineLambda":
-            lines.append("        bindings.inlineCarrierAddress?.invoke(value, packer.totalWrittenBytes)")
+        if name in {"BirInlineLambda", "BirConstant"}:
+            lines.append("        bindings.editNodeAddress?.invoke(value, packer.totalWrittenBytes)")
         lines.append(f"        packer.packMapHeader({size})")
         if tag:
             lines.extend([f"        packer.packString({json.dumps(tag)})", f"        packer.packString({json.dumps(shape['properties'][tag]['const'])})"])

@@ -114,7 +114,7 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
                           '            "external" => value.LocalMethodDefinitionSlot.IsPresent || !value.MemberRef.HasValue,',
                           "            _ => true,",
                           "        }) throw new InvalidOperationException(\"Constrained call lacks a selected physical method\");"]
-            report_definition = target in {"CirTypeDeclaration", "CirMethod", "CirConstructor", "CirField"}
+            report_definition = target in {"CirTypeDeclaration", "CirMethod", "CirConstructor", "CirField", "CirConstant"}
             if report_definition:
                 lines += [f"        var definition = new {target}", "        {"]
             else:

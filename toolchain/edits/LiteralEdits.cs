@@ -1,15 +1,12 @@
-using System.Globalization;
 using System.Reflection.Emit;
 
 namespace DotKt.Build;
 
-// The first update kind admits only a one-to-one set of literal substitutions
-// inside already-selected bodies. Not every changing compiler constant is a
-// literal. A folded expression, additional generated change or missing body is
-// not a partial success.
+// A load is editable only when it was emitted from the same Kotlin occurrence
+// in both builds. Neither its value nor its position can establish that fact.
 internal sealed class LiteralEdits
 {
-    readonly Dictionary<(int Method, bool Text, string Before, string After), int> remaining = [];
+    readonly HashSet<(int Method, int Before, int After)> remaining = [];
 
     internal static LiteralEdits Collect(EditImage previous, EditImage candidate)
     {
@@ -22,32 +19,22 @@ internal sealed class LiteralEdits
                 if (a.Value == b.Value) continue;
                 var owner = candidate.BodyOwners[(doc.Path, b.OwnerPath)];
                 int method = candidate.Definitions[owner];
-                var key = (method, b.Kind == "string-part", a.Value, b.Value);
-                changes.remaining[key] = changes.remaining.GetValueOrDefault(key) + 1;
+                if (!previous.LiteralLoads.TryGetValue((doc.Path, a.Path), out var before) ||
+                    !candidate.LiteralLoads.TryGetValue((doc.Path, b.Path), out var after) ||
+                    before.Method != previous.Definitions[owner] || after.Method != method ||
+                    !changes.remaining.Add((method, before.Offset, after.Offset)))
+                    throw new UnsupportedEdit("An edited literal has no unique load in the selected implementation.");
             }
         }
         return changes;
     }
 
-    internal bool Accept(int token, short operation, object before, object after)
+    internal bool Consume(int token, short op, int oldOperand, int newOperand)
     {
-        bool text = operation == OpCodes.Ldstr.Value;
-        if (!text && operation != OpCodes.Ldc_I4.Value && operation != OpCodes.Ldc_I8.Value &&
-            operation != OpCodes.Ldc_R4.Value && operation != OpCodes.Ldc_R8.Value) return false;
-        string Format(object value)
-        {
-            if (operation == OpCodes.Ldc_R4.Value)
-                return BitConverter.Int32BitsToSingle((int)value).ToString("R", CultureInfo.InvariantCulture);
-            if (operation == OpCodes.Ldc_R8.Value)
-                return BitConverter.Int64BitsToDouble((long)value).ToString("R", CultureInfo.InvariantCulture);
-            return Convert.ToString(value, CultureInfo.InvariantCulture)!;
-        }
-
-        var key = (token, text, Format(before), Format(after));
-        if (!remaining.TryGetValue(key, out int count)) return false;
-        if (count == 1) remaining.Remove(key);
-        else remaining[key] = count - 1;
-        return true;
+        if (op != OpCodes.Ldstr.Value && op != OpCodes.Ldc_I4.Value && op != OpCodes.Ldc_I8.Value &&
+            op != OpCodes.Ldc_R4.Value && op != OpCodes.Ldc_R8.Value) return false;
+        // All five load families use one-byte opcodes, including short integer loads.
+        return remaining.Remove((token, oldOperand - 1, newOperand - 1));
     }
 
     internal void Complete()

@@ -17,16 +17,16 @@ internal object BirFileCodec {
     private val header = "DOTKT\u0000BIR\u0000MSGPACK\u0000".toByteArray(Charsets.US_ASCII)
     private val fileHeader = "DOTKT\u0000BIR\u0000MSGPACK+DEFLATE\u0000".toByteArray(Charsets.US_ASCII)
 
-    private fun pack(value: BirFileDeclaration, inlineCarrierAddress: ((BirInlineLambda, Long) -> Unit)? = null): ByteArray =
+    private fun pack(value: BirFileDeclaration, editNodeAddress: ((BirValue, Long) -> Unit)? = null): ByteArray =
         MessagePack.newDefaultBufferPacker().use { packer ->
-            BirMessagePack.write(value, packer, inlineCarrierAddress)
+            BirMessagePack.write(value, packer, editNodeAddress)
             packer.toByteArray()
         }
 
     fun encode(value: BirFileDeclaration): ByteArray = header + pack(value)
 
     fun write(path: File, value: BirFileDeclaration, format: BirFileFormat, digest: MessageDigest? = null,
-              inlineCarrierAddress: ((BirInlineLambda, Long) -> Unit)? = null) {
+              editNodeAddress: ((BirValue, Long) -> Unit)? = null) {
         fun output(): OutputStream {
             val stream = path.outputStream()
             // Observe the exact encoded bytes when requested, including the container header and compression.
@@ -38,7 +38,7 @@ internal object BirFileCodec {
                 output().bufferedWriter(Charsets.UTF_8).use { it.write(payload) }
             }
             BirFileFormat.MESSAGE_PACK -> {
-                val payload = pack(value, inlineCarrierAddress)
+                val payload = pack(value, editNodeAddress)
                 DataOutputStream(output().buffered()).use { output ->
                     output.write(fileHeader)
                     output.writeInt(payload.size)

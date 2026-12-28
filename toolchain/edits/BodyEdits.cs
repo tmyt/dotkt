@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Collections.Immutable;
 using System.Reflection.Emit;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
@@ -35,20 +36,22 @@ internal static class BodyEdits
             if (oldRva == 0 || newRva == 0) throw Changed(token);
             var oldBody = previous.PE.GetMethodBody(oldRva);
             var newBody = candidate.PE.GetMethodBody(newRva);
-            if (oldBody.MaxStack != newBody.MaxStack || oldBody.LocalSignature != newBody.LocalSignature ||
-                oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized ||
-                !oldBody.ExceptionRegions.SequenceEqual(newBody.ExceptionRegions)) throw Changed(token);
-            var before = Instructions(oldBody, previous.Reader);
-            var after = Instructions(newBody, candidate.Reader);
-            if (before.Count != after.Count) throw Changed(token);
+            if ((oldBody.MaxStack != newBody.MaxStack || oldBody.LocalSignature != newBody.LocalSignature ||
+                oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized) &&
+                !EquivalentHeaderTransition(previous, oldRva, oldBody, candidate, newRva, newBody)) throw Changed(token);
+            var (before, oldPositions) = Instructions(oldBody, previous.Reader);
+            var (after, newPositions) = Instructions(newBody, candidate.Reader);
+            if (before.Count != after.Count ||
+                !SameExceptionRegions(oldBody.ExceptionRegions, oldPositions, newBody.ExceptionRegions, newPositions)) throw Changed(token);
             bool changed = false;
             for (int i = 0; i < before.Count; i++)
             {
                 var x = before[i];
                 var y = after[i];
-                if (x.Operation == y.Operation && Equals(x.Value, y.Value)) continue;
-                if (!selected || x.Operation != y.Operation || !edits.Accept(token, x.Operation, x.Value, y.Value))
-                    throw Changed(token);
+                if (x.Operation != y.Operation) throw Changed(token);
+                bool literal = selected && edits.Consume(token, x.Operation, x.Offset, y.Offset);
+                if (Equals(x.Value, y.Value)) continue;
+                if (!literal) throw Changed(token);
                 changed = true;
             }
             if (!changed) continue;
@@ -80,12 +83,50 @@ internal static class BodyEdits
 
     static UnsupportedEdit Changed(int token) => new($"Unsupported body change at method 0x{token:x8}.");
 
+    static bool EquivalentHeaderTransition(ModuleSnapshot previous, int oldRva, MethodBodyBlock before,
+        ModuleSnapshot candidate, int newRva, MethodBodyBlock after)
+    {
+        static bool Tiny(PEReader pe, int rva) => (pe.GetSectionData(rva).GetReader().ReadByte() & 3) == 2;
+        bool oldTiny = Tiny(previous.PE, oldRva);
+        bool newTiny = Tiny(candidate.PE, newRva);
+        if (oldTiny == newTiny) return false;
+
+        // A tiny body has an implicit stack capacity of eight and no locals.
+        // InitLocals has no effect for a fat body with no effective local slots.
+        var (fatBody, metadata) = oldTiny ? (after, candidate.Reader) : (before, previous.Reader);
+        if (fatBody.MaxStack > 8) return false;
+        if (fatBody.LocalSignature.IsNil) return true;
+        var signature = metadata.GetBlobReader(metadata.GetStandaloneSignature(fatBody.LocalSignature).Signature);
+        return signature.ReadSignatureHeader().Kind == SignatureKind.LocalVariables &&
+            signature.ReadCompressedInteger() == 0 && signature.RemainingBytes == 0;
+    }
+
+    static bool SameExceptionRegions(ImmutableArray<ExceptionRegion> before, Dictionary<int, int> oldPositions,
+        ImmutableArray<ExceptionRegion> after, Dictionary<int, int> newPositions)
+    {
+        bool SameBoundary(int x, int y) =>
+            oldPositions.TryGetValue(x, out int left) && newPositions.TryGetValue(y, out int right) && left == right;
+        if (before.Length != after.Length) return false;
+        for (int i = 0; i < before.Length; i++)
+        {
+            var x = before[i];
+            var y = after[i];
+            if (x.Kind != y.Kind || (x.Kind == ExceptionRegionKind.Catch && x.CatchType != y.CatchType) ||
+                (x.Kind == ExceptionRegionKind.Filter && !SameBoundary(x.FilterOffset, y.FilterOffset)) ||
+                !SameBoundary(x.TryOffset, y.TryOffset) ||
+                !SameBoundary(checked(x.TryOffset + x.TryLength), checked(y.TryOffset + y.TryLength)) ||
+                !SameBoundary(x.HandlerOffset, y.HandlerOffset) ||
+                !SameBoundary(checked(x.HandlerOffset + x.HandlerLength), checked(y.HandlerOffset + y.HandlerLength))) return false;
+        }
+        return true;
+    }
+
     readonly record struct Instruction(short Operation, int Offset, object Value, bool IsHandle);
 
     static readonly Dictionary<short, OperandType> Encodings = typeof(OpCodes).GetFields()
         .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(op => op.Value, op => op.OperandType);
 
-    static List<Instruction> Instructions(MethodBodyBlock body, MetadataReader metadata)
+    static (List<Instruction> Items, Dictionary<int, int> Positions) Instructions(MethodBodyBlock body, MetadataReader metadata)
     {
         var il = body.GetILReader();
         var result = new List<Instruction>();
@@ -133,6 +174,8 @@ internal static class BodyEdits
         // destinations, not bytes, when an earlier numeric literal changed width.
         foreach (var (index, targets) in branches)
             result[index] = result[index] with { Value = string.Join(',', targets.Select(t => positions[t])) };
-        return result;
+        // Exception ranges may end at the end of the IL, where a branch cannot target an instruction.
+        positions.Add(il.Offset, result.Count);
+        return (result, positions);
     }
 }

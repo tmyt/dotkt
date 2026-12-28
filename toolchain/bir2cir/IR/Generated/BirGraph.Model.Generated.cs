@@ -22768,7 +22768,7 @@ internal sealed record BirInlineCapture : BirGraphValue
 
 internal sealed record BirInlineLambda : BirGraphNode, IBirExpression, IBirAttributeValue
 {
-    internal BirInlineRegion? HostedInputRegion { get; set; }
+    internal BirInputRegion? HostedInputRegion { get; set; }
     public override string Tag => "inlineLambda";
     public OptionalField<BirLambdaParameter[]> Params { get; set; }
     public OptionalField<BirInlineCapture[]> Captures { get; set; }
@@ -25338,6 +25338,7 @@ internal sealed record BirPropertyFunction : BirGraphValue
 
 internal sealed record BirConstant : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal BirInputRegion? HostedInputRegion { get; set; }
     public override string Tag => "const";
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<BirLiteral> Value { get; set; }

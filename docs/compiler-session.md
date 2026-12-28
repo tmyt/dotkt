@@ -63,3 +63,21 @@ for the target framework. These runtimes need not be the same as the host.
   entire session, including its reference index. Re-run the SDK target and
   open a new session; replace the host process if the loaded toolchain changes.
   A plan does not authorize reusing a previous output on a compilation failure.
+
+## Live module edits
+
+An `EditSession` belongs to one running implementation assembly from one
+compilation plan. Initialize it with that assembly and the same compilation's
+`EditImage`. Submit complete, successful builds with `Prepare`. The host
+serializes preparation, transmission and acknowledgement. `NoChange` and
+`RestartRequired` send nothing. A `PendingUpdate` is one atomic proposal,
+not proof that the runtime applied it. Call `Complete(update, true)` only on
+positive acknowledgement, or `Complete(update, false)` for a known discard.
+Reconcile an unknown result with the runtime before submitting more work.
+
+The body-only writer requires a direct source occurrence and a unique physical
+load in both images. It does not infer correspondence from token position,
+constant value or generated spelling. A duplicated inline argument, a change
+to a generated attribute or a new reference can therefore require restart
+even when the source edit looks like a literal change. The writer does not
+remap active frames. Dispose the session when the module is replaced.

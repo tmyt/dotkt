@@ -12,6 +12,8 @@ internal sealed class EditLinks
     readonly Dictionary<(string Kind, string Id), KotcEditOrigins.Edge?> declarations = [];
     readonly Dictionary<string, KotcEditOrigins.Edge?> captures = new(StringComparer.Ordinal);
     readonly Dictionary<(string File, long Offset), KotcEditOrigins.Edge?> carriers = [];
+    readonly Dictionary<object, KotcEditOrigins.Edge?> constants = new(ReferenceEqualityComparer.Instance);
+    readonly List<(object Method, int Offset, KotcEditOrigins.Edge Source)> loads = [];
     readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
 
@@ -21,7 +23,7 @@ internal sealed class EditLinks
         foreach (var edge in source.Origins)
         {
             if (edge.BirId is { } id) BindOnce(declarations, (edge.BirKind, id), edge);
-            if (edge.BirKind == "inline-carrier" && edge.BirFile is { } file && edge.BirOffset is long offset)
+            if (edge.BirKind is "inline-carrier" or "literal" && edge.BirFile is { } file && edge.BirOffset is long offset)
                 BindOnce(carriers, (file, offset), edge);
             if (edge.BirKind == "closure" && edge.Captures is { } slots)
                 foreach (var capture in slots) BindOnce(captures, capture, edge);
@@ -51,10 +53,14 @@ internal sealed class EditLinks
 
     internal void Lowered(BirDefinitionOrigin fact)
     {
-        if (fact.InlineRegion is { } region)
+        if (fact.InputRegion is { } region)
         {
             var address = (Path.GetFileName(region.InputName), region.Offset);
-            if (carriers.GetValueOrDefault(address) is { } source) bodies.Add((fact.Definition, source));
+            if (carriers.GetValueOrDefault(address) is not { } source) return;
+            if (fact.Kind == BirDefinitionOriginKind.Literal && source.BirKind == "literal")
+                BindOnce(constants, fact.Definition, source);
+            else if (fact.Kind == BirDefinitionOriginKind.InlineRegion && source.BirKind == "inline-carrier")
+                bodies.Add((fact.Definition, source));
             return;
         }
         var edge = fact.Kind switch
@@ -81,6 +87,11 @@ internal sealed class EditLinks
     }
 
     internal EditImage? Image { get; private set; }
+
+    internal void Constant(object method, object constant, int offset)
+    {
+        if (constants.GetValueOrDefault(constant) is { } source) loads.Add((method, offset, source));
+    }
 
     internal void Emitted(Guid mvid, IReadOnlyList<(object Declaration, int MetadataToken)> rows)
     {
@@ -110,8 +121,19 @@ internal sealed class EditLinks
             var owner = physical.GetValueOrDefault(definition);
             Claim((edge.Document, edge.Path), owner is { } value && definitions.ContainsKey(value) ? value : null);
         }
+        var sites = ImmutableDictionary.CreateBuilder<(string, string), (int, int)>();
+        foreach (var group in loads.GroupBy(load => (load.Source.Document, load.Source.Path)))
+        {
+            // A second materialization is ambiguous even if one copy belongs
+            // to an implementation which cannot itself be matched.
+            if (group.Count() != 1) continue;
+            var load = group.Single();
+            if (physical.GetValueOrDefault(load.Method) is { } key && definitions.TryGetValue(key, out int token))
+                sites.Add(group.Key, (token, load.Offset));
+        }
         Image = new(mvid, [.. source.Documents], definitions,
-            owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value));
+            owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
+            { LiteralLoads = sites.ToImmutable() };
 
         void Claim((string, string) sourceBody, EditOccurrence? implementation)
         {

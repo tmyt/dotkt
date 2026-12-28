@@ -118,7 +118,7 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 					}
 					val digest = birOutputs?.let { MessageDigest.getInstance("SHA-256") }
 					kotc.bir.BirFileCodec.write(output, birFile.copy(kotlinMetadata = metadata), format, digest,
-						editOrigins?.inlineCarrierAddresses(output.name))
+						editOrigins?.editNodeAddresses(output.name))
 					birOutputs?.add(EditBirOutput(output.name, checkNotNull(digest).digest().toHexString()))
 					metadata = null
 				}

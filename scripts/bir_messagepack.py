@@ -93,7 +93,7 @@ def outputs(root, definitions):
         if node: nodes.append((tag, name))
         lines += [f"    internal {name} Read{name}(ref MessagePackReader reader) => Read{name}(ref reader, new BirLocalBindings.Reader());",
                   f"    {name} Read{name}(ref MessagePackReader reader, BirLocalBindings.Reader bindings)", "    {"]
-        if name == "BirInlineLambda":
+        if name in {"BirInlineLambda", "BirConstant"}:
             lines += ["        var offset = reader.Consumed;"]
         lines += ["        var count = ReadMap(ref reader);", f"        {seen_type} seen = 0;"]
         lines += [f"        OptionalField<{cs(field)}> field{index} = default;" for index, (_, field) in enumerate(fields)]
@@ -118,7 +118,7 @@ def outputs(root, definitions):
                 if required_local_binding(shape, field, value):
                     lines += [f'        if (!field{index}.HasValue) throw new FormatException("Missing {name}.{field}");']
             lines += [f"        return new {name}", "        {"]
-            if name == "BirInlineLambda":
+            if name in {"BirInlineLambda", "BirConstant"}:
                 lines += ["            HostedInputRegion = bindings.HostedInputName is { } input ? new(input, offset) : null,"]
             for index, (key, field) in enumerate(fields):
                 suffix = ".Value" if refkey(field) in CALL_TARGETS.values() else ""

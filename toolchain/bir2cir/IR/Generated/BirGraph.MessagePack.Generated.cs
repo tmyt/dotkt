@@ -22047,6 +22047,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     internal BirConstant ReadBirConstant(ref MessagePackReader reader) => ReadBirConstant(ref reader, new BirLocalBindings.Reader());
     BirConstant ReadBirConstant(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
     {
+        var offset = reader.Consumed;
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<TypeNode> field0 = default;
@@ -22075,6 +22076,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         reader.Depth--;
         return new BirConstant
         {
+            HostedInputRegion = bindings.HostedInputName is { } input ? new(input, offset) : null,
             Type = field0,
             Value = field1,
             SuspendFnTypePre = field2,

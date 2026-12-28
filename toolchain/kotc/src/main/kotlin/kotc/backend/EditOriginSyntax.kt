@@ -27,6 +27,7 @@ internal fun editOriginSyntax(
 	file: KtFile,
 	path: String,
 	numericType: (KtConstantExpression) -> String?,
+	literalAt: (PsiElement, EditSourceLiteral) -> Unit = { _, _ -> },
 	callableAt: (PsiElement, EditSourceOccurrence) -> Unit,
 ): EditSourceDocument {
 	val literals = mutableListOf<EditSourceLiteral>()
@@ -53,7 +54,9 @@ internal fun editOriginSyntax(
 				if (kind == null) { append('T'); part(node.text) }
 				else {
 					append('L'); part(kind)
-					literals += EditSourceLiteral(occurrencePath, kind, node.text, checkNotNull(owner).path)
+					val literal = EditSourceLiteral(occurrencePath, kind, node.text, checkNotNull(owner).path)
+					literals += literal
+					literalAt(psi, literal)
 				}
 			} else {
 				append('[')

@@ -7,8 +7,8 @@ internal object BirMessagePack {
     private const val maxDepth = 1024
     private fun checkDepth(depth: Int) { require(depth < maxDepth) { "BIR nesting exceeds $maxDepth" } }
 
-    fun write(value: BirValue, packer: MessagePacker, inlineCarrierAddress: ((BirInlineLambda, Long) -> Unit)? = null) =
-        write(value, packer, BirLocalBindingOrdinals(inlineCarrierAddress), 0)
+    fun write(value: BirValue, packer: MessagePacker, editNodeAddress: ((BirValue, Long) -> Unit)? = null) =
+        write(value, packer, BirLocalBindingOrdinals(editNodeAddress), 0)
     private fun write(value: BirValue, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
         when (value) {
@@ -3241,7 +3241,7 @@ internal object BirMessagePack {
 
     private fun writeBirInlineLambda(value: BirInlineLambda, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
-        bindings.inlineCarrierAddress?.invoke(value, packer.totalWrittenBytes)
+        bindings.editNodeAddress?.invoke(value, packer.totalWrittenBytes)
         packer.packMapHeader(5)
         packer.packString("k")
         packer.packString("inlineLambda")
@@ -3540,6 +3540,7 @@ internal object BirMessagePack {
 
     private fun writeBirConstant(value: BirConstant, packer: MessagePacker, bindings: BirLocalBindingOrdinals, depth: Int) {
         checkDepth(depth)
+        bindings.editNodeAddress?.invoke(value, packer.totalWrittenBytes)
         packer.packMapHeader(3)
         packer.packString("k")
         packer.packString("const")

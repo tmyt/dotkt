@@ -1,6 +1,8 @@
 package kotc.backend
 
 import kotc.bir.BirInlineLambda
+import kotc.bir.BirConstant
+import kotc.bir.BirValue
 import kotc.bir.TypeNodeJson
 import org.jetbrains.kotlin.KtPsiSourceFile
 import org.jetbrains.kotlin.KtRealPsiSourceElement
@@ -26,6 +28,7 @@ import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -61,7 +64,23 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
 	private val selected = IdentityHashMap<IrSimpleFunction, EditSourceOccurrence>()
-	private val inlineCarriers = IdentityHashMap<BirInlineLambda, EditSourceOccurrence>()
+	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
+	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
+	private data class Span(val document: String, val owner: String, val start: Int, val end: Int)
+	private val literalSources = mutableMapOf<Span, EditSourceOccurrence?>()
+
+	private fun literalAt(path: String, token: PsiElement, literal: EditSourceLiteral) {
+		// Only for the original FIR2IR snapshot. No offset is exported or
+		// compared across revisions or used to resolve a declaration.
+		fun bind(element: PsiElement) {
+			val range = element.textRange
+			val key = Span(path, literal.ownerPath, range.startOffset, range.endOffset)
+			literalSources[key] = if (key in literalSources) null else EditSourceOccurrence(path, literal.path, literal.kind)
+		}
+		bind(token)
+		val template = token.parent?.parent as? KtStringTemplateExpression
+		if (template != null && template.entries.size == 1) bind(template)
+	}
 	private val edges = mutableListOf<Edge>()
 	private val documents: List<EditSourceDocument>
 
@@ -81,7 +100,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		files.forEach { it.accept(visitor, null) }
 		documents = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
-			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() }) { element, occurrence ->
+			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
+				{ token, literal -> literalAt(path, token, literal) }) { element, occurrence ->
 				callableOccurrences[element] = occurrence
 			}
 		}.sortedBy { it.path }
@@ -105,7 +125,12 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val fir = fn.fir() ?: return@visitFunctions
 			val psi = (fir.source as? KtRealPsiSourceElement)?.psi ?: return@visitFunctions
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
-			original[fn] = Original(occurrence, fir, fn.ownConstants())
+			val constants = fn.ownConstants()
+			original[fn] = Original(occurrence, fir, constants)
+			for (constant in constants) {
+				val key = Span(occurrence.document, occurrence.path, constant.startOffset, constant.endOffset)
+				constantSources[constant] = if (constant in constantSources) null else literalSources[key]
+			}
 		}
 	}
 
@@ -148,11 +173,17 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	}
 
 	internal fun recordInlineCarrier(fn: IrSimpleFunction, carrier: BirInlineLambda) {
-		selected[fn]?.let { inlineCarriers[carrier] = it }
+		selected[fn]?.let { nodes[carrier] = it }
 	}
 
-	internal fun inlineCarrierAddresses(file: String): (BirInlineLambda, Long) -> Unit = { carrier, offset ->
-		inlineCarriers[carrier]?.let { edges += Edge(it, "inline-carrier", birFile = file, birOffset = offset) }
+	internal fun recordConstant(constant: IrConst, output: BirConstant) {
+		constantSources[constant.attributeOwnerId]?.let { nodes[output] = it }
+	}
+
+	internal fun editNodeAddresses(file: String): (BirValue, Long) -> Unit = { node, offset ->
+		nodes[node]?.let {
+			edges += Edge(it, if (node is BirConstant) "literal" else "inline-carrier", birFile = file, birOffset = offset)
+		}
 	}
 
 	internal fun write(destination: File, files: List<EditBirOutput>) {

@@ -15,8 +15,10 @@ sealed partial class Emitter
     CirMethod _entryPoint;
 
     public void EmitAssembly(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> inputs, bool library,
-        Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions = null)
+        Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions = null,
+        Action<object, object, int> implementationConstant = null)
     {
+        _implementationConstant = implementationConstant;
         _inputs = inputs;
         var documents = inputs.Select(file => file.Model).ToList();
         var mergedFrom = implementationDefinitions == null ? null

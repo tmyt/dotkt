@@ -106,6 +106,7 @@ public static class HostedBackend
                     PortablePdbPath = request.PortablePdbPath,
                     JitDebugging = plan.JitDebugging,
                     ImplementationDefinitions = links == null ? null : links.Emitted,
+                    ImplementationConstant = links == null ? null : links.Constant,
                     Diagnostic = d => report(new(d.Kind == IlEmitDiagnosticKind.Warning
                         ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message)),
                 });

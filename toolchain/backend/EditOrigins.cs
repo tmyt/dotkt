@@ -16,7 +16,12 @@ public readonly record struct EditOccurrence(string Document, string Path, strin
 /// <summary>Implementation definitions whose source occurrences are unambiguous in a single build.</summary>
 public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<EditDocument> Documents,
     ImmutableDictionary<EditOccurrence, int> Definitions,
-    ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners);
+    ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners)
+{
+    /// <summary>Unambiguous source literal loads, in this implementation image only.</summary>
+    public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> LiteralLoads { get; init; }
+        = ImmutableDictionary<(string, string), (int, int)>.Empty;
+}
 
 // Private interchange with the matching kotc distribution. File digests bind the
 // manifest to the exact buffers passed to lowering, not a later read of their paths.

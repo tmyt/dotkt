@@ -751,11 +751,13 @@ sealed partial class TypedCirProjection
     {
         if (value.SuspendFnTypePre.IsPresent)
             throw new InvalidOperationException("Unconsumed lowering fact on BirConstant");
-        return new CirConstant
+        var definition = new CirConstant
         {
             Type = Require(value.Type),
             Value = ProjectExecutableLiteral(value.Value.IsNull ? new BirLiteral.NullLiteral() : Require(value.Value), Require(value.Type)),
         };
+        origins?.Project(value, definition);
+        return definition;
     }
 
     internal CirLocal ProjectCirLocal(BirLocal value)
