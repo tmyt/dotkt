@@ -28,7 +28,7 @@ static class ClrTypeVariance
                     && analysis.Get(new TypeNode.Fqn(definition.Name), offset + parameters.Length, offset + index) == null
                         ? parameter with { Variance = default } : parameter).ToArray() : definition.TypeParams,
             };
-            origins?.ReplaceType(definition, replacement);
+            origins?.ReplaceDefinition(definition, replacement);
             return replacement;
         }
         return roots.Select(root => root with { Types = root.Types.Select(Project).ToArray() }).ToArray();

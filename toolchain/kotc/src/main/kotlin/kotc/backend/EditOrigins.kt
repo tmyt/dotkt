@@ -19,6 +19,8 @@ import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.psi.KtConstantExpression
@@ -41,7 +43,20 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null)
-	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction)
+	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>)
+
+	// A plugin may leave the declaration in place but move its code elsewhere.
+	// Follow original IR objects (including explicit deep-copy ancestry), never
+	// values or offsets. Nested functions own their source literals separately.
+	private fun IrSimpleFunction.ownConstants() = buildList {
+		body?.acceptChildrenVoid(object : IrVisitorVoid() {
+			override fun visitElement(element: IrElement) {
+				if (element is IrFunction) return
+				if (element is IrConst) add(element.attributeOwnerId)
+				element.acceptChildrenVoid(this)
+			}
+		})
+	}
 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
@@ -90,7 +105,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val fir = fn.fir() ?: return@visitFunctions
 			val psi = (fir.source as? KtRealPsiSourceElement)?.psi ?: return@visitFunctions
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
-			original[fn] = Original(occurrence, fir)
+			original[fn] = Original(occurrence, fir, fn.ownConstants())
 		}
 	}
 
@@ -98,20 +113,23 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		val live = java.util.Collections.newSetFromMap(IdentityHashMap<IrSimpleFunction, Boolean>())
 		val lineage = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
 		val metadata = IdentityHashMap<FirFunction, MutableList<IrSimpleFunction>>()
+		val implementations = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
 		module.visitFunctions { fn ->
 			if (live.add(fn)) {
 				lineage.getOrPut(fn.attributeOwnerId) { mutableListOf() }.add(fn)
 				fn.fir()?.let { metadata.getOrPut(it) { mutableListOf() }.add(fn) }
+				fn.ownConstants().forEach { implementations.getOrPut(it) { mutableListOf() }.add(fn) }
 			}
 		}
 		val claims = IdentityHashMap<IrSimpleFunction, MutableList<EditSourceOccurrence>>()
 		for ((before, source) in original) {
 			val inherited = lineage[before].orEmpty()
 			val surviving = when {
-				before in live -> before
+				before in live -> before.takeIf { inherited.all { copy -> copy === before } }
 				inherited.isNotEmpty() -> inherited.singleOrNull()
 				else -> metadata[source.fir]?.singleOrNull()
 			} ?: continue
+			if (source.constants.any { implementations[it]?.singleOrNull() !== surviving }) continue
 			claims.getOrPut(surviving) { mutableListOf() }.add(source.occurrence)
 		}
 		// A replacement that claims multiple distinct source occurrences is not editable by either occurrence.

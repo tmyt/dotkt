@@ -64,7 +64,9 @@ internal fun editOriginSyntax(
 					val childBlocked = blocked || when (psi) {
 						is KtAnnotationEntry -> true
 						is KtNamedFunction -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) || psi.hasModifier(KtTokens.SUSPEND_KEYWORD)
-						is KtFunctionLiteral, is KtPropertyAccessor -> !inBody
+						is KtFunctionLiteral -> !inBody
+						is KtPropertyAccessor -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) ||
+							psi.property.hasModifier(KtTokens.INLINE_KEYWORD)
 						is KtClassOrObject -> child.psi !== psi.body
 						is KtProperty -> child.psi !is KtPropertyAccessor && !(psi.isLocal && child.psi === psi.initializer)
 						is KtDeclaration -> true
