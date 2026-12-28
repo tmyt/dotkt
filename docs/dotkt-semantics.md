@@ -3289,8 +3289,10 @@ The following limits apply:
 - Ordinary `internal` declarations use CLR assembly visibility. `@PublishedApi internal` declarations may be
   physically public for cross-module inline/default use, but explicit declaration metadata restores Kotlin
   internal visibility for ordinary source access. Kotlin's `-Xfriend-paths` can authorize access to
-  internal top-level properties through the producer's imported KLIB. It does not grant CLR assembly
-  access via `InternalsVisibleTo` or change the visibility of the underlying fields.
+  internal top-level properties and internal classes through the producer's imported KLIB. Even a
+  public constructor or member can require a CLR access bridge when its declaring type or an enclosing
+  type is not visible. The friend path neither grants CLR `InternalsVisibleTo` access nor changes
+  the visibility of the producer's types or members.
 
 ## Quick "this surprised me" index
 
