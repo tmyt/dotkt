@@ -24,6 +24,9 @@ EOF
 cat > "$lib/Api.kt" <<'EOF'
 package refprobe
 
+// A Kotlin main in a library is an ordinary method, not a PE startup method.
+fun main() = Unit
+
 open class Bound(val number: Int)
 class Box<T : Bound>(val value: T) {
     fun echo(other: T = value): T = other
@@ -168,6 +171,14 @@ foreach (var handle in md.MethodDefinitions)
 
 using var implementation = File.OpenRead(args[1]);
 using var implementationPe = new PEReader(implementation);
+using var executable = File.OpenRead(args[2]);
+using var executablePe = new PEReader(executable);
+using var executableReference = File.OpenRead(args[3]);
+using var executableReferencePe = new PEReader(executableReference);
+CheckImageKind(pe, args[0], executable: false);
+CheckImageKind(implementationPe, args[1], executable: false);
+CheckImageKind(executablePe, args[2], executable: true);
+CheckImageKind(executableReferencePe, args[3], executable: false);
 if (SourceMetadata(pe) != SourceMetadata(implementationPe))
     throw new Exception("Kotlin source metadata changed across reference stripping.");
 var refPlacement = Placement(md);
@@ -176,6 +187,15 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     !implPlacement.Any(row => row.Attribute == "KotlinDotKtAbiAttribute") ||
     !refPlacement.SequenceEqual(implPlacement))
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
+
+static void CheckImageKind(PEReader image, string path, bool executable)
+{
+    var characteristics = image.PEHeaders.CoffHeader.Characteristics;
+    var startup = image.PEHeaders.CorHeader!.EntryPointTokenOrRelativeVirtualAddress;
+    if ((characteristics & Characteristics.ExecutableImage) == 0 ||
+        ((characteristics & Characteristics.Dll) == 0) != executable || (startup != 0) != executable)
+        throw new Exception($"Unexpected PE image kind for {path}: {characteristics}, CLR entry point 0x{startup:x8}.");
+}
 
 static string SourceMetadata(PEReader image)
 {
@@ -229,7 +249,8 @@ impl="$lib/bin/Debug/net10.0/Producer.dll"
 ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
-build kotlin "$ws/kotlin/Consumer.ktproj" -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
+build kotlin "$ws/kotlin/Consumer.ktproj" -p:ProduceReferenceAssembly=true \
+    -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
     "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" -p:RecordInvocation=compiler
 cmp "$ref" "$refint"
 if cmp -s "$ref" "$impl"; then
@@ -247,12 +268,14 @@ dotnet msbuild "$ws/kotlin/Consumer.ktproj" -t:RecordFrontendReferences -p:Recor
 cmp "$consumer_obj/frontend-references-compiler.txt" "$consumer_obj/frontend-references-editor.txt"
 grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
 [[ "$(sha256sum "$klib")" == "$before_projection" ]]
-dotnet "$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
+exe="$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
+exe_ref="$consumer_obj/ref/Consumer.dll"
+dotnet "$exe"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.
 build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false
 grep -F '/reference:' "$ws/csharp.log" | grep -F "$ref" >/dev/null
-dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl"
+dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_ref"
 for consumer in kotlin csharp; do cmp "$impl" "$ws/$consumer/bin/Debug/net10.0/Producer.dll"; done
 
 state() { stat -c '%y' "$impl" "$ref" "$refint" "$obj/dotkt-backend.stamp"; }
@@ -266,6 +289,6 @@ mv "$refint" "$ws/replaced-refint.dll"
 cp "$impl" "$refint"
 build replaced-reference "$lib/Producer.ktproj"
 cmp "$ref" "$refint"
-dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl"
+dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_ref"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
 [[ ! -e "$ref" && ! -e "$refint" ]]
