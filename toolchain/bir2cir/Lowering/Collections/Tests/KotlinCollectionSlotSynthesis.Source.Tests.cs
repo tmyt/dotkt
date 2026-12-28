@@ -65,7 +65,10 @@ static partial class KotlinCollectionSlotSynthesis
                 && owner.Methods.Value.Skip(originals.Length).SequenceEqual(appended, ReferenceEqualityComparer.Instance),
                 "append callback did not receive the attached method occurrences");
         });
-        var queryBridge = Bridge(queryOwner, "dotkt$slot$contains$1");
+        var queryBridge = queryOwner.Methods.Value.Single(method => method.ClrInterfaceImpls.OrEmpty()
+            .Any(slot => slot.LocalOverrideTarget == SlotId(CollectionDefaultSlots, "dotktContains")));
+        Require(queryBridge.DeclarationId.HasValue && queryBridge.GeneratedNameCanMove,
+            "slot bridge must participate in final name allocation");
         var query = (BirConditional)((BirReturn)queryBridge.Body.Value[0]).Value.Value;
         var guard = (BirConditional)query.Cond.Value;
         var target = Forward(queryBridge);
@@ -194,7 +197,7 @@ static partial class KotlinCollectionSlotSynthesis
             var slot = Slots.Single(role => role.SlotMember == member);
             return SourceBridge(owner, slot, target, new Dictionary<string, SourceDefinition> {
                 [slot.SlotInterface] = new(carrier) },
-                refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity), slot.Bridge, refs, null);
+                refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity), refs, null);
         }
         BirCallInstance SizeCall(SourceTarget target) => Forward(BuildBridge(inheritedReads, "dotktSourceSize", target,
             Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")));

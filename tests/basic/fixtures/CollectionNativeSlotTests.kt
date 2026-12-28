@@ -37,6 +37,16 @@ private open class QueryBridgeCollision : MutableList<String> by arrayListOf("st
 }
 private class InheritedQueryBridgeCollision : QueryBridgeCollision()
 
+private open class NamedBase {
+    @kotlin.clr.ClrName("dotkt\$slot\$isEmpty\$1")
+    open fun probe() = true
+}
+private class NamedValues : NamedBase(), Collection<String> by listOf("x") {
+    override fun probe() = false
+    @kotlin.clr.ClrName("dotkt\$slot\$isEmpty")
+    fun decoy(x: Int) = x == 0
+}
+
 @Suppress("UNCHECKED_CAST")
 private class NativeOverride : MutableCollection<Int> by arrayListOf(1, 2),
     ICollection<Int> by (arrayListOf(1, 2) as Any as ICollection<Int>) {
@@ -54,6 +64,11 @@ class CollectionNativeSlotTests {
         val native = child as ICollection<String>
         check(native.Contains("selected") && !native.Contains("storage"))
         check(child.contains(42) && child.decoy("decoy"))
+
+        val named = NamedValues()
+        val base: NamedBase = named
+        val values: Collection<*> = named
+        check(!base.probe() && named.decoy(0) && !values.isEmpty())
     }
 
     @TestAttribute

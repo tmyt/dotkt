@@ -50,8 +50,6 @@ static partial class KotlinCollectionSlotSynthesis
             if (!owner.Declaration.Methods.HasValue) return;
             var bridges = new List<BirFunctionDeclaration>();
             var interfaces = new HashSet<TypeNode.Fqn>();
-            var occupied = owner.Methods.SelectMany(method => new[] {
-                method.Name.OrDefault(), method.ExplicitClrName.OrDefault() }).ToHashSet(StringComparer.Ordinal);
             var candidates = inherited.GetValueOrDefault(owner.Name)?.Select(candidate => new SourceTarget(candidate.Target,
                 candidate.Method, true, candidate.Overrides, candidate.DeclarationSignature, candidate.QueryBounds)).ToArray();
             foreach (var slot in Slots)
@@ -71,9 +69,7 @@ static partial class KotlinCollectionSlotSynthesis
                         && ClrMemberResolution.SameSelectedMethodImplDeclaration(selection, implementation, refs, LocalSlot));
                 if (owner.Methods.Concat(bridges).Any(Implements)
                     || own == null && bases.Any(parent => parent.Methods.Any(Implements))) continue;
-                var name = slot.Bridge;
-                for (var suffix = 1; !occupied.Add(name); ++suffix) name = slot.Bridge + "$" + suffix;
-                var bridge = SourceBridge(owner, slot, target, definitions, selected, name, refs, values);
+                var bridge = SourceBridge(owner, slot, target, definitions, selected, refs, values);
                 bridges.Add(bridge);
                 interfaces.Add(contract);
             }
@@ -172,7 +168,7 @@ static partial class KotlinCollectionSlotSynthesis
 
     static BirFunctionDeclaration SourceBridge(SourceDefinition owner, Slot slot, SourceTarget target,
         IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex.RuntimeInstanceSlot selected,
-        string bridgeName, ReferenceMetadataIndex refs, ValueRepresentationLowering values)
+        ReferenceMetadataIndex refs, ValueRepresentationLowering values)
     {
         var parameters = target.Method.Params.OrEmpty();
         var declared = parameters.Select(parameter => parameter.Type.OrDefault()).ToArray();
@@ -252,8 +248,12 @@ static partial class KotlinCollectionSlotSynthesis
                 forwarded = new BirConditional { Type = BirGraphValue.CopyType(slotReturn),
                     Cond = SourceErasedValueCompatible(QueryGuard(index), bridgeParameters[index], refs),
                     Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot, bridgeParameters)) };
-        var bridge = new BirFunctionDeclaration { Name = bridgeName, Static = false, Override = false, Virtual = true,
-            Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
+        // One implementation per owner and protocol slot. Leave its spelling
+        // movable until the allocator knows the inherited CLR names too.
+        var bridge = new BirFunctionDeclaration { Name = slot.Bridge, Static = false, Override = false, Virtual = true,
+            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(owner.Name,
+                $"collection-slot:{slot.SlotInterface}:{slot.SlotMember}:{slot.Arity}"),
+            Abstract = false, Vis = "private", Generated = true, GeneratedNameCanMove = true, Params = bridgeParameters.ToArray(),
             Ret = BirGraphValue.CopyType(slotReturn), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(forwarded) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
             ClrInterfaceImpls = new[] { selected.Bind(new BirMethodImpl { Member = slot.SlotMember,
