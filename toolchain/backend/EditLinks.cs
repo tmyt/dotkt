@@ -70,9 +70,7 @@ internal sealed class EditLinks
                     "local-function" : "declaration", fact.SourceId)),
             BirDefinitionOriginKind.LocalFunction => declarations.GetValueOrDefault(("local-function", fact.SourceId)),
             BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureConstructor
-                or BirDefinitionOriginKind.ClosureInvoke => Closure(fact.CaptureIds),
-            // A selected capture ID identifies storage in this compilation,
-            // not the same variable across edits. Do not pair fields by order.
+                or BirDefinitionOriginKind.ClosureInvoke or BirDefinitionOriginKind.ClosureField => Closure(fact.CaptureIds),
             _ => null,
         };
         if (edge == null) return;
@@ -82,7 +80,18 @@ internal sealed class EditLinks
             return;
         }
         if (fact.Kind == BirDefinitionOriginKind.GeneratedMethod && fact.GeneratedRole == null) return;
-        var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, fact.GeneratedRole);
+        string? role = fact.GeneratedRole;
+        if (fact.Kind == BirDefinitionOriginKind.ClosureField)
+        {
+            // Capture IDs are local to this build. The producer explicitly
+            // associates each one with its pre-plugin variable occurrence.
+            if (edge.Captures is not { } ids || edge.Environment is not { } sources ||
+                sources.Length != ids.Length) return;
+            int index = Array.IndexOf(ids, fact.SourceId);
+            if (index < 0) return;
+            role = sources[index];
+        }
+        var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, role);
         if (!physical.TryAdd(fact.Definition, occurrence)) physical[fact.Definition] = null;
     }
 

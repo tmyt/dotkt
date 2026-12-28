@@ -990,6 +990,7 @@ private fun BirEmitter.functionReferenceInvocation(
 				liftedFunction(lift, freeTps, parameters, liftedFuncType.ret, listOf(body))
 			}
 			liftedMethods.add(declaration)
+			editOrigins?.recordReferenceAdapter(node, lift.declarationId)
 			return liftedDelegate(lift, refFuncType, adapterTypeArgs)
 		}
 		return BirNewDelegate(targetName, refFuncType, sig = overloadSignature(fn), calleeOwner = calleeOwnerType(fn),

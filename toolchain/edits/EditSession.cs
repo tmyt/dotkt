@@ -41,6 +41,7 @@ public sealed class EditSession : IDisposable
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
+            match = BindOwners(committed.Reader, candidate.Reader, match);
             candidate.Relocate(committed);
             var attributes = FixedLayout.RequireSame(committed, candidate, match);
             var methods = BodyEdits.Compare(committed, candidate, match);
@@ -62,6 +63,29 @@ public sealed class EditSession : IDisposable
         {
             if (!pending.HasValue) candidate.Dispose();
         }
+    }
+
+    // In particular, a callable reference can materialize a token for a
+    // compiler-created file class. A selected method explicitly names its
+    // declaring type in both images. No lookup by file name or generated name.
+    static EditCorrespondence BindOwners(MetadataReader previous, MetadataReader candidate, EditCorrespondence match)
+    {
+        var map = match.CandidateToPrevious.ToBuilder();
+        var reverse = match.CandidateToPrevious.ToDictionary(pair => pair.Value, pair => pair.Key);
+        foreach (var (current, prior) in match.CandidateToPrevious)
+        {
+            if (MetadataTokens.EntityHandle(current).Kind != HandleKind.MethodDefinition) continue;
+            int from = Owner(candidate, current);
+            int to = Owner(previous, prior);
+            if ((map.TryGetValue(from, out int x) && x != to) || (reverse.TryGetValue(to, out int y) && y != from))
+                throw new UnsupportedEdit("Corresponding methods changed their declaring type relationship.");
+            map[from] = to;
+            reverse[to] = from;
+        }
+        return match with { CandidateToPrevious = map.ToImmutable() };
+
+        static int Owner(MetadataReader reader, int token) => MetadataTokens.GetToken(
+            reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).GetDeclaringType());
     }
 
     /// <summary>False is only for an update known not to have been applied.</summary>

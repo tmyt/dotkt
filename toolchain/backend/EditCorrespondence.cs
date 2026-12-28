@@ -68,15 +68,25 @@ public sealed partial record EditImage
             if (replacements.Contains(owner))
             {
                 restartReason = $"No stable body and capture contract for {owner.Document} at {owner.Owner}.";
-                if (current.Path != owner.Owner || current.Document != owner.Document) return null;
+                // The owner of an inlined region is its unique consuming
+                // implementation, not a method at the region's syntax path.
+                var implementation = (current.Document, current.Path);
                 if (current.Kind == BirDefinitionOriginKind.ClosureInvoke &&
-                    (!Environments.TryGetValue(owner, out var before) ||
-                     !candidate.Environments.TryGetValue(owner, out var after) ||
+                    (!Environments.TryGetValue(implementation, out var before) ||
+                     !candidate.Environments.TryGetValue(implementation, out var after) ||
                      !before.SequenceEqual(after))) return null;
                 replace.Add(token);
             }
             targets.Add(token);
         }
+        // A wholesale body replacement cannot simultaneously attest a
+        // literal-only edit in another region of that implementation.
+        foreach (var owner in changed)
+            if (!replacements.Contains(owner) && replace.Contains(candidate.Definitions[candidate.BodyOwners[owner]]))
+            {
+                restartReason = "A replaced body also contains a separately edited literal region.";
+                return null;
+            }
         restartReason = null;
         return new(ModuleVersionId, candidate.ModuleVersionId, rows.ToImmutable(), targets.ToImmutable(), replace.ToImmutable());
     }
