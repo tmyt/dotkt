@@ -41,12 +41,15 @@ public sealed class EditSession : IDisposable
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
+            match = BindOwners(committed.Reader, candidate.Reader, match);
+            candidate.Relocate(committed);
+            var attributes = FixedLayout.RequireSame(committed, candidate, match);
             var methods = BodyEdits.Compare(committed, candidate, match);
-            if (methods.Count == 0) return new NoChange();
-            var bytes = DeltaWriter.Write(initial.Reader, state, methods);
+            if (methods.Count == 0 && attributes.Count == 0) return new NoChange();
+            var bytes = DeltaWriter.Write(initial.Reader, state, methods, attributes, candidate.References);
             var update = new PendingUpdate(ModuleId, bytes.Next.Generation, bytes.Next.EncId,
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(handle)).Order()],
-                [.. methods.Keys.Select(handle => MetadataTokens.GetToken(initial.Reader.GetMethodDefinition(handle)
+                [.. methods.Keys.Concat(attributes.Select(a => a.Owner)).Select(handle => MetadataTokens.GetToken(initial.Reader.GetMethodDefinition(handle)
                     .GetDeclaringType())).Distinct().Order()],
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
             pending = (update, candidate, bytes.Next);
@@ -60,6 +63,29 @@ public sealed class EditSession : IDisposable
         {
             if (!pending.HasValue) candidate.Dispose();
         }
+    }
+
+    // In particular, a callable reference can materialize a token for a
+    // compiler-created file class. A selected method explicitly names its
+    // declaring type in both images. No lookup by file name or generated name.
+    static EditCorrespondence BindOwners(MetadataReader previous, MetadataReader candidate, EditCorrespondence match)
+    {
+        var map = match.CandidateToPrevious.ToBuilder();
+        var reverse = match.CandidateToPrevious.ToDictionary(pair => pair.Value, pair => pair.Key);
+        foreach (var (current, prior) in match.CandidateToPrevious)
+        {
+            if (MetadataTokens.EntityHandle(current).Kind != HandleKind.MethodDefinition) continue;
+            int from = Owner(candidate, current);
+            int to = Owner(previous, prior);
+            if ((map.TryGetValue(from, out int x) && x != to) || (reverse.TryGetValue(to, out int y) && y != from))
+                throw new UnsupportedEdit("Corresponding methods changed their declaring type relationship.");
+            map[from] = to;
+            reverse[to] = from;
+        }
+        return match with { CandidateToPrevious = map.ToImmutable() };
+
+        static int Owner(MetadataReader reader, int token) => MetadataTokens.GetToken(
+            reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token)).GetDeclaringType());
     }
 
     /// <summary>False is only for an update known not to have been applied.</summary>
@@ -96,6 +122,9 @@ internal sealed class ModuleSnapshot : IDisposable
     internal readonly PEReader PE;
     internal readonly MetadataReader Reader;
     internal readonly EditImage Origins;
+    ReferenceMap? references;
+    internal ReferenceMap References => references ??= new(Reader, null);
+    internal void Relocate(ModuleSnapshot previous) => references = new(Reader, previous.References);
 
     internal ModuleSnapshot(string path, EditImage origins)
     {

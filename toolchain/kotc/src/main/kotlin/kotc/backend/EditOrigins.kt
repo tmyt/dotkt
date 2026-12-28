@@ -19,15 +19,22 @@ import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
+import org.jetbrains.kotlin.ir.declarations.IrLocalDelegatedProperty
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
+import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.expressions.IrConst
+import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
+import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import java.io.File
 import java.nio.file.Files
@@ -45,8 +52,25 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
 
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
-		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null)
+		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
+		val environment: List<String>? = null)
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>)
+
+	private class OriginalOccurrences {
+		private val byIr = IdentityHashMap<IrElement, EditSourceOccurrence?>()
+		private val bySource = mutableMapOf<EditSourceOccurrence, IrElement?>()
+
+		fun bind(element: IrElement, occurrence: EditSourceOccurrence) {
+			val ir = element.attributeOwnerId
+			byIr[ir] = if (ir in byIr) null else occurrence
+			bySource[occurrence] = if (occurrence in bySource) null else ir
+		}
+
+		operator fun get(element: IrElement): EditSourceOccurrence? {
+			val ir = element.attributeOwnerId
+			return byIr[ir]?.takeIf { bySource[it] === ir }
+		}
+	}
 
 	// A plugin may leave the declaration in place but move its code elsewhere.
 	// Follow original IR objects (including explicit deep-copy ancestry), never
@@ -63,11 +87,18 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
+	private val valueOrigins = OriginalOccurrences()
+	private val referenceOrigins = OriginalOccurrences()
+	private val normalizedReferences = IdentityHashMap<IrFunctionReference, EditSourceOccurrence>()
+	private val referenceAdapters = mutableMapOf<EditSourceOccurrence, MutableList<Edge>>()
 	private val selected = IdentityHashMap<IrSimpleFunction, EditSourceOccurrence>()
 	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
 	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
 	private data class Span(val document: String, val owner: String, val start: Int, val end: Int)
 	private val literalSources = mutableMapOf<Span, EditSourceOccurrence?>()
+	private data class SourceRange(val document: String, val role: String, val start: Int, val end: Int)
+	private val rangeOccurrences = mutableMapOf<SourceRange, EditSourceOccurrence?>()
+	private val localOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 
 	private fun literalAt(path: String, token: PsiElement, literal: EditSourceLiteral) {
 		// Only for the original FIR2IR snapshot. No offset is exported or
@@ -102,7 +133,18 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
 				{ token, literal -> literalAt(path, token, literal) }) { element, occurrence ->
-				callableOccurrences[element] = occurrence
+				when (occurrence.role) {
+					"local", "callable-reference" -> {
+						if (occurrence.role == "local") localOccurrences[element] = occurrence
+						val range = element.textRange
+						// FIR2IR gives variables the val/var start rather than a preceding
+						// annotation or modifier's start.
+						val start = if (element is KtProperty) element.valOrVarKeyword.textRange.startOffset else range.startOffset
+						val key = SourceRange(path, occurrence.role, start, range.endOffset)
+						rangeOccurrences[key] = if (key in rangeOccurrences) null else occurrence
+					}
+					else -> callableOccurrences[element] = occurrence
+				}
 			}
 		}.sortedBy { it.path }
 		require(documents.map { it.path }.distinct().size == documents.size) { "Duplicate Kotlin edit source documents" }
@@ -127,10 +169,42 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
 			val constants = fn.ownConstants()
 			original[fn] = Original(occurrence, fir, constants)
+			// Parameters are explicit slots of this original source function.
+			fn.parameters.forEachIndexed { index, p ->
+				valueOrigins.bind(p, occurrence.copy(path = "${occurrence.path}/parameter/$index", role = "parameter"))
+			}
 			for (constant in constants) {
 				val key = Span(occurrence.document, occurrence.path, constant.startOffset, constant.endOffset)
 				constantSources[constant] = if (constant in constantSources) null else literalSources[key]
 			}
+		}
+		// There is no FIR metadata on IrVariable or callable reference expressions. Use their
+		// original FIR2IR source spans exactly once, in the original file, to
+		// join the IR object to its unique parsed occurrence. After this point
+		// only explicit IR ancestry can carry the link, never offsets or names.
+		for (file in moduleFragment.files) {
+			val document = File(file.fileEntry.name).absoluteFile.normalize().invariantSeparatorsPath
+			fun at(element: IrElement, role: String) =
+				rangeOccurrences[SourceRange(document, role, element.startOffset, element.endOffset)]
+			file.acceptChildrenVoid(object : IrVisitorVoid() {
+				override fun visitElement(element: IrElement) {
+					when (element) {
+						is IrVariable -> if (element.origin == IrDeclarationOrigin.DEFINED)
+							at(element, "local")?.let { valueOrigins.bind(element, it) }
+						is IrLocalDelegatedProperty -> {
+							val property = (element.metadata as? FirMetadataSource.Property)?.fir
+							val psi = (property?.source as? KtRealPsiSourceElement)?.psi
+							val occurrence = localOccurrences[psi] ?: at(element, "local")
+							if (occurrence != null) element.delegate?.let {
+								valueOrigins.bind(it, occurrence.copy(path = "${occurrence.path}/delegate", role = "delegate"))
+							}
+						}
+						is IrFunctionReference, is IrRichFunctionReference ->
+							at(element, "callable-reference")?.let { referenceOrigins.bind(element, it) }
+					}
+					element.acceptChildrenVoid(this)
+				}
+			})
 		}
 	}
 
@@ -165,11 +239,23 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		selected[fn]?.let { edges += Edge(it, kind, birId = id) }
 	}
 
-	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>) {
+	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>) {
 		val occurrence = selected[fn] ?: return
-		val captures = captureIds.filterNotNull().distinct().sorted()
-		if (captures.isNotEmpty() && captures.size == captureIds.size)
-			edges += Edge(occurrence, "closure", captures = captures)
+		val captures = captureIds.filterNotNull()
+		if (captures.isNotEmpty() && captures.size == captureIds.size && captures.toSet().size == captures.size) {
+			val environment = values.mapNotNull { valueOrigins[it]?.path }
+			edges += Edge(occurrence, "closure", captures = captures,
+				environment = environment.takeIf { it.size == captures.size && it.toSet().size == it.size })
+		}
+	}
+
+	internal fun recordReferenceAdapter(reference: IrFunctionReference, id: String) {
+		val occurrence = normalizedReferences[reference] ?: referenceOrigins[reference] ?: return
+		referenceAdapters.getOrPut(occurrence) { mutableListOf() }.add(Edge(occurrence, "declaration", birId = id))
+	}
+
+	internal fun normalizeReference(original: IrRichFunctionReference, normalized: IrFunctionReference) {
+		referenceOrigins[original]?.let { normalizedReferences[normalized] = it }
 	}
 
 	internal fun recordInlineCarrier(fn: IrSimpleFunction, carrier: BirInlineLambda) {
@@ -209,14 +295,18 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 					append('{'); key("path", it.path); append(','); key("kind", it.kind); append(','); key("value", it.value)
 					append(','); key("ownerPath", it.ownerPath); append('}')
 				}
+				append(','); key("surfaceSha256", doc.surfaceSha256); append(",\"bodies\":")
+				array(doc.bodies) { append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256); append('}') }
 				append('}')
 			}
 			append(",\"origins\":")
-			array(edges.sortedWith(edgeOrder)) { edge ->
+			val uniqueEdges = edges + referenceAdapters.values.mapNotNull { it.singleOrNull() }
+			array(uniqueEdges.sortedWith(edgeOrder)) { edge ->
 				append('{'); key("document", edge.occurrence.document); append(','); key("path", edge.occurrence.path)
 				append(','); key("role", edge.occurrence.role); append(','); key("birKind", edge.birKind)
 				edge.birId?.let { append(','); key("birId", it) }
 				edge.captures?.let { append(",\"captures\":"); array(it, ::quoted) }
+				edge.environment?.let { append(",\"environment\":"); array(it, ::quoted) }
 				edge.birFile?.let { append(','); key("birFile", it) }
 				edge.birOffset?.let { append(",\"birOffset\":").append(it) }
 				append('}')

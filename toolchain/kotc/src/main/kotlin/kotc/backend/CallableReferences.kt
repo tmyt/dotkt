@@ -21,7 +21,7 @@ import org.jetbrains.kotlin.ir.visitors.transformChildrenVoid
 /** Give all BIR passes the same reference shape, including capture analysis. FIR 2.5 uses rich
  * references even for direct calls. Only the adapter's call carries the instantiated type arguments;
  * the selected declaration itself comes from the symbol, never a signature lookup. */
-internal fun IrModuleFragment.normalizeCallableReferences() = transformChildrenVoid(object : IrElementTransformerVoid() {
+internal fun IrModuleFragment.normalizeCallableReferences(editOrigins: EditOrigins?) = transformChildrenVoid(object : IrElementTransformerVoid() {
     override fun visitRichFunctionReference(expression: IrRichFunctionReference): IrExpression = with(expression) {
         transformChildrenVoid()
         val adapter = invokeFunction
@@ -30,12 +30,14 @@ internal fun IrModuleFragment.normalizeCallableReferences() = transformChildrenV
         if (target == null || adapter.origin == IrDeclarationOrigin.ADAPTER_FOR_CALLABLE_REFERENCE || call?.symbol != target) {
             val reference = IrFunctionReferenceImpl(startOffset, endOffset, type, adapter.symbol, 0, target, origin).also {
                 boundValues.forEachIndexed { i, value -> it.arguments[i] = value }
+                editOrigins?.normalizeReference(expression, it)
             }
             // Keep the adapter declaration reachable by capture analysis, as for source local functions.
             return IrBlockImpl(startOffset, endOffset, type, origin, listOf(adapter, reference))
         }
         IrFunctionReferenceImpl(startOffset, endOffset, type, target, call.typeArguments.size, target, origin).also {
             it.bindCall(call, adapter, boundValues)
+            editOrigins?.normalizeReference(expression, it)
         }
     }
 

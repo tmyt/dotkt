@@ -14,14 +14,14 @@ internal sealed record DeltaBytes(byte[] Metadata, byte[] IL, DeltaState Next);
 
 internal static class DeltaWriter
 {
-    // Only replace existing method bodies. The caller supplies entire encoded bodies and
-    // has already proved every non-string operand uses the live module's token space.
-    // Callbacks can allocate #US entries in the delta builder, but do not write rows.
+    // Callbacks encode complete bodies in the live token space. The writer
+    // owns all metadata rows and commits the entire generation at once.
     internal static DeltaBytes Write(MetadataReader baseline, DeltaState previous,
-        IReadOnlyDictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> methods)
+        IReadOnlyDictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> methods,
+        IReadOnlyList<AttributeUpdate> attributes, ReferenceMap references)
     {
-        if (methods.Count == 0)
-            throw new ArgumentException("A delta needs at least one method body.", nameof(methods));
+        if (methods.Count == 0 && attributes.Count == 0)
+            throw new ArgumentException("The delta has no changes.");
         if (previous.Generation >= ushort.MaxValue)
             throw new ImageFormatLimitationException("The CLR metadata generation limit has been reached.");
 
@@ -34,6 +34,7 @@ internal static class DeltaWriter
             metadata.GetOrAddGuid(previous.EncId));
 
         var il = new BlobBuilder();
+        var rows = references.Append(metadata).ToList();
         il.WriteInt32(0); // RVA 0 means no method body.
         foreach (var (handle, encodeBody) in methods.OrderBy(entry => MetadataTokens.GetRowNumber(entry.Key)))
         {
@@ -51,9 +52,21 @@ internal static class DeltaWriter
                 metadata.GetOrAddString(baseline.GetString(method.Name)),
                 metadata.GetOrAddBlob(baseline.GetBlobContent(method.Signature)), il.Count,
                 parameterList: default); // The existing parameter list is not part of the delta.
+            rows.Add(handle);
+            il.WriteBytes(body);
+        }
+
+        foreach (var edit in attributes.OrderBy(a => MetadataTokens.GetRowNumber(a.Handle)))
+        {
+            var row = baseline.GetCustomAttribute(edit.Handle);
+            metadata.AddCustomAttribute(row.Parent, row.Constructor, metadata.GetOrAddBlob(edit.Payload));
+            rows.Add(edit.Handle);
+        }
+
+        foreach (var handle in rows.OrderBy(h => MetadataTokens.GetToken(h)))
+        {
             metadata.AddEncMapEntry(handle);
             metadata.AddEncLogEntry(handle, EditAndContinueOperation.Default);
-            il.WriteBytes(body);
         }
 
         var root = new MetadataRootBuilder(metadata);

@@ -65,6 +65,30 @@ class EditOriginSyntaxTest {
 		assertNotEquals(a.document.syntaxSha256, shape(factory, base) { null }.document.syntaxSha256)
 	}
 
+	@Test
+	fun structuralEditKeepsNestedBodiesAndLexicalDeclarationsSeparate() = inEnvironment { factory ->
+		val source = """
+			fun counter(start: Int): () -> Int {
+			    val state = intArrayOf(start)
+			    val callback = { state[0] + 1 }
+			    val sibling = { "before" }
+			    return callback
+			}
+		""".trimIndent()
+		val a = shape(factory, source)
+		val b = shape(factory, source.replace("intArrayOf(start)", "intArrayOf(start + 1)").replace("\"before\"", "\"after\""))
+		assertEquals(a.document.surfaceSha256, b.document.surfaceSha256)
+		assertEquals(a.occurrences, b.occurrences)
+		assertEquals(a.document.bodies.map { it.ownerPath }, b.document.bodies.map { it.ownerPath })
+		val editedBodies = a.document.bodies.zip(b.document.bodies).filter { (old, new) -> old.sha256 != new.sha256 }
+		assertEquals(listOf(a.occurrences.first().path), editedBodies.map { it.first.ownerPath })
+		assertEquals(a.document.literals.single { it.value == "before" }.ownerPath,
+			b.document.literals.single { it.value == "after" }.ownerPath)
+		assertNotEquals(a.document.surfaceSha256, shape(factory, source.replace("val callback", "val moved")).document.surfaceSha256)
+		val newLocal = source.replace("state[0] + 1", "val step = state[0] + 1; step")
+		assertEquals(a.document.surfaceSha256, shape(factory, newLocal).document.surfaceSha256)
+	}
+
 	private data class Snapshot(val document: EditSourceDocument, val occurrences: List<EditSourceOccurrence>)
 
 	private fun shape(factory: KtPsiFactory, source: String, numericType: (KtConstantExpression) -> String? = { "kotlin/Int" }): Snapshot {

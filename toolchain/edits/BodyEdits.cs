@@ -12,9 +12,8 @@ internal static class BodyEdits
     internal static Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> Compare(
         ModuleSnapshot previous, ModuleSnapshot candidate, EditCorrespondence match)
     {
-        FixedLayout.RequireSame(previous, candidate);
         var result = new Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>>();
-        var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins);
+        var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins, match);
         foreach (var handle in candidate.Reader.MethodDefinitions)
         {
             int token = MetadataTokens.GetToken(handle);
@@ -36,21 +35,36 @@ internal static class BodyEdits
             if (oldRva == 0 || newRva == 0) throw Changed(token);
             var oldBody = previous.PE.GetMethodBody(oldRva);
             var newBody = candidate.PE.GetMethodBody(newRva);
-            if ((oldBody.MaxStack != newBody.MaxStack || oldBody.LocalSignature != newBody.LocalSignature ||
+            bool replacement = match.ReplacementMethods.Contains(token);
+            if (!replacement && (oldBody.MaxStack != newBody.MaxStack ||
+                previous.References.Translate(oldBody.LocalSignature) != candidate.References.Translate(newBody.LocalSignature) ||
                 oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized) &&
                 !EquivalentHeaderTransition(previous, oldRva, oldBody, candidate, newRva, newBody)) throw Changed(token);
             var (before, oldPositions) = Instructions(oldBody, previous.Reader);
             var (after, newPositions) = Instructions(newBody, candidate.Reader);
-            if (before.Count != after.Count ||
-                !SameExceptionRegions(oldBody.ExceptionRegions, oldPositions, newBody.ExceptionRegions, newPositions)) throw Changed(token);
-            bool changed = false;
-            for (int i = 0; i < before.Count; i++)
+            if (replacement)
+            {
+                candidate.References.RequireOperand(newBody.LocalSignature, match);
+                foreach (var region in newBody.ExceptionRegions)
+                    if (region.Kind == ExceptionRegionKind.Catch)
+                        candidate.References.RequireOperand(region.CatchType, match);
+                foreach (var op in after)
+                    if (op.IsHandle && op.Operation != OpCodes.Ldstr.Value)
+                        candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value), match);
+            }
+            if (!replacement && (before.Count != after.Count ||
+                !SameExceptionRegions(oldBody.ExceptionRegions, oldPositions, previous.References,
+                    newBody.ExceptionRegions, newPositions, candidate.References))) throw Changed(token);
+            bool changed = replacement;
+            for (int i = 0; !replacement && i < before.Count; i++)
             {
                 var x = before[i];
                 var y = after[i];
                 if (x.Operation != y.Operation) throw Changed(token);
                 bool literal = selected && edits.Consume(token, x.Operation, x.Offset, y.Offset);
-                if (Equals(x.Value, y.Value)) continue;
+                if (x.IsHandle && x.Operation != OpCodes.Ldstr.Value ?
+                    previous.References.Token((int)x.Value) == candidate.References.Token((int)y.Value) :
+                    Equals(x.Value, y.Value)) continue;
                 if (!literal) throw Changed(token);
                 changed = true;
             }
@@ -63,22 +77,43 @@ internal static class BodyEdits
                 // encodings and alignment. Never insert bytes into the loaded IL.
                 var bytes = candidate.PE.GetSectionData(newRva).GetContent(0, newBody.Size).ToArray();
                 int header = (bytes[0] & 3) == 2 ? 1 : (bytes[1] >> 4) * 4;
+                if (!newBody.LocalSignature.IsNil)
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(8), MetadataTokens.GetToken(
+                        candidate.References.Translate(newBody.LocalSignature)));
                 for (int i = 0; i < after.Count; i++)
                 {
                     var operand = after[i];
                     if (!operand.IsHandle) continue;
-                    // The selected operation and reference have not changed. Reuse
-                    // its live operand; #US alone belongs to the new delta heap.
                     int mapped = operand.Operation == OpCodes.Ldstr.Value
                         ? MetadataTokens.GetToken(metadata.GetOrAddUserString((string)operand.Value))
-                        : (int)before[i].Value;
+                        : candidate.References.Token((int)operand.Value);
                     BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(header + operand.Offset), mapped);
                 }
+                RelocateCatches(bytes, header, newBody, candidate.References);
                 return bytes;
             }
         }
         edits.Complete();
         return result;
+    }
+
+    // The last clause word is a type token only for a catch. All other
+    // offsets, filter clauses and lengths already belong to the new body.
+    static void RelocateCatches(byte[] bytes, int header, MethodBodyBlock body, ReferenceMap references)
+    {
+        if (body.ExceptionRegions.IsEmpty) return;
+        int start = (header + body.GetILContent().Length + 3) & ~3;
+        bool fat = (bytes[start] & 0x40) != 0;
+        if ((bytes[start] & 0xbf) != 1)
+            throw new UnsupportedEdit("Expected one exception table.");
+        int width = fat ? 24 : 12;
+        for (int i = 0; i < body.ExceptionRegions.Length; i++)
+        {
+            var region = body.ExceptionRegions[i];
+            if (region.Kind == ExceptionRegionKind.Catch)
+                BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(start + (i + 1) * width),
+                    MetadataTokens.GetToken(references.Translate(region.CatchType)));
+        }
     }
 
     static UnsupportedEdit Changed(int token) => new($"Unsupported body change at method 0x{token:x8}.");
@@ -101,8 +136,8 @@ internal static class BodyEdits
             signature.ReadCompressedInteger() == 0 && signature.RemainingBytes == 0;
     }
 
-    static bool SameExceptionRegions(ImmutableArray<ExceptionRegion> before, Dictionary<int, int> oldPositions,
-        ImmutableArray<ExceptionRegion> after, Dictionary<int, int> newPositions)
+    static bool SameExceptionRegions(ImmutableArray<ExceptionRegion> before, Dictionary<int, int> oldPositions, ReferenceMap oldRefs,
+        ImmutableArray<ExceptionRegion> after, Dictionary<int, int> newPositions, ReferenceMap newRefs)
     {
         bool SameBoundary(int x, int y) =>
             oldPositions.TryGetValue(x, out int left) && newPositions.TryGetValue(y, out int right) && left == right;
@@ -111,7 +146,7 @@ internal static class BodyEdits
         {
             var x = before[i];
             var y = after[i];
-            if (x.Kind != y.Kind || (x.Kind == ExceptionRegionKind.Catch && x.CatchType != y.CatchType) ||
+            if (x.Kind != y.Kind || (x.Kind == ExceptionRegionKind.Catch && oldRefs.Translate(x.CatchType) != newRefs.Translate(y.CatchType)) ||
                 (x.Kind == ExceptionRegionKind.Filter && !SameBoundary(x.FilterOffset, y.FilterOffset)) ||
                 !SameBoundary(x.TryOffset, y.TryOffset) ||
                 !SameBoundary(checked(x.TryOffset + x.TryLength), checked(y.TryOffset + y.TryLength)) ||

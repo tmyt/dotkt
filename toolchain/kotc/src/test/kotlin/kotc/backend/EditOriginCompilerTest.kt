@@ -106,6 +106,79 @@ class EditOriginCompilerTest {
 		}
 	}
 
+	@Test
+	fun recordsLexicalCapturePairsAndTheExistingReferenceAdapter() {
+		val root = Files.createTempDirectory("kotc-edit-capture-origins-").toFile()
+		try {
+			val file = File(root, "Fixture.kt")
+			val source = """
+				fun first(input: Int): Int = input
+				fun second(input: Int): Int = input
+				private fun take(a: Int, b: Int, c: Int, d: Int, e: Int, f: Int): Int = a
+				private fun choose(): (Int) -> Int = ::first
+				private fun counter(flag: Boolean, start: Int, b: Int, c: Int, d: Int, e: Int): () -> Int {
+				    val outer = start
+				    return if (flag) {
+				        val state = start
+				        val callback = { take(state, b, c, d, e, outer) }
+				        callback
+				    } else {
+				        val state = start
+				        val callback = { take(state, b, c, d, e, outer) }
+				        callback
+				    }
+				}
+			""".trimIndent()
+			fun run(which: String, text: String, selected: String): JsonObject {
+				file.writeText(text)
+				val destination = File(root, which)
+				val origins = File(root, "$which.json")
+				compile(listOf(file), destination, origins)
+				val batch = parseJson(origins.readText()) as JsonObject
+				val nodes = objects(parseJson(destination.listFiles()!!.single().readText())).toList()
+				val reference = batch.array("origins").single { it.string("role") == "callable-reference" }
+				assertEquals("declaration", reference.string("birKind"))
+				val adapter = nodes.single {
+					"body" in it.properties && it.maybeString("declarationId") == reference.string("birId")
+				}
+				val target = nodes.single { "body" in it.properties && it.maybeString("name") == selected }
+				assertTrue(objects(adapter).any { it.maybeString("declarationId") == target.string("declarationId") })
+				val closures = batch.array("origins").filter { it.string("birKind") == "closure" }
+				assertEquals(2, closures.size)
+				// The decimal ID boundary makes a sorted sidecar disagree with field order.
+				assertTrue(closures.any { it.strings("captures") != it.strings("captures").sorted() })
+				val locals = closures.map { edge ->
+					val ids = edge.strings("captures")
+					val fields = nodes.map { it.maybeArray("fields").mapNotNull { field -> field.maybeString("sourceFieldId") } }
+						.single { it.toSet() == ids.toSet() }
+					assertEquals(fields, ids)
+					edge.strings("environment").also { assertEquals(ids.size, it.size) }
+				}
+				assertEquals(locals[0].last(), locals[1].last())
+				assertNotEquals(locals[0].first(), locals[1].first())
+				return batch
+			}
+			val a = run("before", source, "first")
+			val b = run("after", source.replace("::first", "::second").replaceFirst(
+				"take(state, b, c, d, e, outer)", "take(state, b, c, d, e, outer); 2"), "second")
+			fun scopes(batch: JsonObject) = batch.array("origins").filter { it.string("birKind") == "closure" }
+				.map { it.strings("environment") }
+			val doc = a.array("documents").single()
+			val updated = b.array("documents").single()
+			assertEquals(doc.string("surfaceSha256"), updated.string("surfaceSha256"))
+			assertEquals(scopes(a), scopes(b))
+			val paths = doc.array("bodies").map { it.string("ownerPath") }
+			assertEquals(paths.toSet().size, paths.size)
+			assertEquals(paths, updated.array("bodies").map { it.string("ownerPath") })
+			val changed = doc.array("bodies").zip(updated.array("bodies"))
+				.filter { (x, y) -> x.string("sha256") != y.string("sha256") }.map { it.first.string("ownerPath") }
+			assertEquals(3, changed.size)
+			assertTrue(a.array("origins").single { it.string("role") == "callable-reference" }.string("path") in changed)
+		} finally {
+			root.deleteRecursively()
+		}
+	}
+
 	private fun compile(sources: List<File>, target: File, origins: File?) {
 		val args = K2MetadataCompilerArguments().apply {
 			destination = target.path

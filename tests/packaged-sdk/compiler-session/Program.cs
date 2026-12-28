@@ -84,6 +84,8 @@ try
     using var recovered = await Success(8);
     EqualToCli(recovered);
 
+    System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(
+        Path.Combine(application, "bin", "Debug", "net10.0", "DotKt.Stdlib.dll"));
     await LiveEdits.Check(session, source, original);
 
     // The declared generator input is fixed for a plan even when its timestamp, path and
