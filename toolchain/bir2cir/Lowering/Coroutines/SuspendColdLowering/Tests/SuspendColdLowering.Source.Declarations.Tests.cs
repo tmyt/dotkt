@@ -11,12 +11,11 @@ static partial class SuspendColdLowering
             if (!condition) throw new InvalidOperationException("Typed suspend declarations: " + message);
         }
         var references = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
-        using var callSignatures = new ReferencedCallSignatures();
         var metadataFile = new BirFileDeclaration { FileClass = "MetadataOnly",
             Methods = Array.Empty<BirFunctionDeclaration>(), Types = Array.Empty<IBirTypeDeclaration>() };
         var metadataContext = new SuspendModuleContext(new[] { metadataFile },
             ReferenceMetadataIndex.Build(Array.Empty<string>()), new HashSet<string>(), false,
-            new Dictionary<string, string>(), _ => false, null, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall);
+            new Dictionary<string, string>(), _ => false, null, null, null, new DeclarationTestTransitions());
         ApplyNamedSource(metadataContext);
         SuspendLambdaLowering.ApplyAll(metadataContext);
         Require(metadataContext.Stage0Complete && metadataContext.NamedEntries.Count == 0
@@ -70,7 +69,7 @@ static partial class SuspendColdLowering
         var identities = new Dictionary<string, string> { ["visit-source"] = "original-source" };
         var context = new SuspendModuleContext(new[] { file }, references, new HashSet<string>(), false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
-            _ => false, null, positions, identities, transitions, callSignatures.ProjectColdCall);
+            _ => false, null, positions, identities, transitions);
         Require(context.NamedEntries.Count == 3 && ReferenceEquals(context.NamedEntries[0].Method, source)
             && ReferenceEquals(context.NamedEntries[1].Method, sibling), "physical signature equality collapsed actual declarations");
         ApplyNamedSource(context);
@@ -137,7 +136,7 @@ static partial class SuspendColdLowering
         localReferences.SetLocalEmittedTypes(runtimeTypes);
         var local = new SuspendModuleContext(new[] { file }, localReferences, runtimeTypes, false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
-            _ => false, null, null, null, transitions, callSignatures.ProjectColdCall);
+            _ => false, null, null, null, transitions);
         var independent = local.AcquireBody(new SourceFunctionInput.Named(file, owner, retained, "", []));
         Require(ReferenceEquals(retained.Body.Value[0], bodyStatement) && !ReferenceEquals(independent[0], bodyStatement)
             && transitions.Cloned.Contains(bodyStatement), "retained source body was mutated or independent birth was not reported");
@@ -171,7 +170,7 @@ static partial class SuspendColdLowering
         var inheritedFile = new BirFileDeclaration { FileClass = "InheritedFile", Types = new IBirTypeDeclaration[] { inheritedOwner } };
         ApplyNamedSource(new SuspendModuleContext(new[] { inheritedFile }, references, new HashSet<string>(), false,
             new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
-            _ => false, null, null, null, new DeclarationTestTransitions(), callSignatures.ProjectColdCall));
+            _ => false, null, null, null, new DeclarationTestTransitions()));
         RoundtripMetadata.PrepareMetadata(inheritedFile, runtimeMode: false,
             (_, _, _, _) => throw new InvalidOperationException("An inherited projection acquired a source declaration ID"));
         Require(inheritedOwner.Methods.OrEmpty().Select(method => method.RoundtripDeclarationIdentity.Value.DeclarationId.Value)

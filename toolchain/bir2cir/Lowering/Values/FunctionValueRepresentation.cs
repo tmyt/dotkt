@@ -11,7 +11,6 @@ using DotKt.Cir;
 // family retains its exact signature.
 static partial class FunctionValueRepresentation
 {
-    internal const string RestorationKey = "functionValueRestoration";
     internal const string RootMarker = "DotKt.Runtime.CompilerServices.KotlinFunctionMarker";
     static readonly TypeNode Object = new TypeNode.Fqn("object");
 
@@ -102,18 +101,6 @@ static partial class FunctionValueRepresentation
         _ => false,
     };
 
-    internal static bool ContainsOrdinaryFunction(JsonNode node)
-    {
-        if (node is JsonObject obj)
-        {
-            if (IsNativeSignature(obj)) return false;
-            if (obj["t"] is JsonValue tag && tag.TryGetValue<string>(out var kind) && kind == "fn"
-                && TypeJson.Read(obj) is TypeNode.Fn { Suspend: false, Clr: null }) return true;
-            return obj.Any(pair => pair.Value != null && ContainsOrdinaryFunction(pair.Value));
-        }
-        return node is JsonArray array && array.Any(ContainsOrdinaryFunction);
-    }
-
     internal static TypeNode.Fn OrdinaryView(TypeNode.Fn function, ValueTypeOracle isByRefLike) =>
         new(false, Carrier(function.Ret, isByRefLike),
             function.Params.Select(parameter => Carrier(parameter, isByRefLike)).ToArray(),
@@ -148,11 +135,6 @@ static partial class FunctionValueRepresentation
         _ => throw new InvalidOperationException("Unaccounted function-value type: " + type.GetType().Name),
     };
 
-    static bool IsNativeSignature(JsonObject type) => type["t"] is JsonValue tag
-        && tag.TryGetValue<string>(out var kind) && kind == "fqn"
-        && type["name"] is JsonValue name && name.TryGetValue<string>(out var fqn)
-        && fqn == FunctionPointerVocabulary.Pointer;
-
     internal static void SelfTestSourceFacts()
     {
         var integer = new TypeNode.Fqn("kotlin.Int");
@@ -180,7 +162,7 @@ static partial class FunctionValueRepresentation
         if (!families.SetEquals(samples.Select(sample => sample.Type.GetType().Name)))
             throw new InvalidOperationException("Audit ordinary function recognition for the current type families");
         foreach (var (type, containsFunction) in samples)
-            if (ContainsOrdinaryFunction(type) != containsFunction || ContainsOrdinaryFunction(TypeJson.Write(type)) != containsFunction)
+            if (ContainsOrdinaryFunction(type) != containsFunction)
                 throw new InvalidOperationException("Typed function recognition changed " + type.GetType().Name);
 
         var baseType = new TypeNode.Fqn("Base", new TypeNode[] { function });

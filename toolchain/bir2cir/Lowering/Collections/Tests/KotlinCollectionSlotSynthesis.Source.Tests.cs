@@ -8,12 +8,13 @@ static partial class KotlinCollectionSlotSynthesis
 {
     internal static void SelfTestSource()
     {
+        var slotInterfaces = Slots.Select(slot => slot.SlotInterface).ToHashSet(StringComparer.Ordinal);
         static void Require(bool value, string message)
         { if (!value) throw new InvalidOperationException("Owning collection slots: " + message); }
         static TypeNode T(string name) => new TypeNode.Fqn(name);
         static BirFunctionDeclaration Method(string owner, string member, string name, string kind, TypeNode result, params BirParameter[] parameters) => new() {
             Name = name, DeclarationId = "declaration:" + name, Ret = result, Params = parameters, Body = Array.Empty<IBirStatement>(),
-            Overrides = new[] { new BirOverride { Owner = T(owner), Member = member, Kind = kind, Arity = parameters.Length } },
+            Overrides = new[] { FixtureProtocolEdge(owner, member, kind, parameters.Length) },
         };
         static BirParameter Parameter(TypeNode type, TypeNode source = null) => new() { Name = "value", Type = type,
             KotlinType = source == null ? default : OptionalField<TypeNode>.Of(source) };
@@ -24,8 +25,6 @@ static partial class KotlinCollectionSlotSynthesis
             bridge.Visit(node => { if (node is BirCallInstance call) result = call; });
             return result ?? throw new InvalidOperationException("Collection bridge has no forwarding call");
         }
-        using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location], runtimeStdlibBuild: true);
-        refs.SetLocalEmittedTypes(SlotInterfaces);
         var any = T("kotlin.Any");
         var boolean = T("kotlin.Boolean");
         var integer = T("System.Int32");
@@ -38,7 +37,10 @@ static partial class KotlinCollectionSlotSynthesis
         var indexed = Method(MutableList, "addAll", "selectedIndexed", "method", boolean, Parameter(integer), Parameter(any, collection));
         var queryOwner = new BirClassDefinition { Name = "Queries", Kind = "class",
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "Outer" } },
-            TypeParams = new[] { new BirTypeParameter { Name = "Element" } }, Methods = new[] { contains, all, indexed } };
+            TypeParams = new[] { new BirTypeParameter { Name = "Element" } }, Methods = new[] { contains, all, indexed,
+                new BirFunctionDeclaration { Name = "dotkt$slot$contains", Ret = boolean,
+                    Params = new[] { Parameter(any) }, Body = Array.Empty<IBirStatement>() } } };
+        contains.Overrides.Value[0].Member = "notTheDeclarationName";
         var originals = queryOwner.Methods.Value;
         var omitted = new BirClassDefinition { Name = "NoMethods", Kind = "class", Methods = OptionalField<BirFunctionDeclaration[]>.Null };
         static string SlotId(string owner, string member) => owner + ":" + member;
@@ -49,10 +51,9 @@ static partial class KotlinCollectionSlotSynthesis
         };
         BirInterfaceDefinition Carrier(string owner, TypeNode result, params string[] members) => new() {
             Name = owner, Kind = "interface", Methods = members.Select(member => SlotMethod(owner, member, result)).ToArray() };
-        refs.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
-            Types = Slots.GroupBy(slot => slot.SlotInterface).Select(group => (IBirTypeDeclaration)
-                Carrier(group.Key, any, group.Select(slot => slot.SlotMember).ToArray())).ToArray(),
-        }]);
+        using var refs = FixtureProtocols(Slots.GroupBy(slot => slot.SlotInterface).Select(group => (IBirTypeDeclaration)
+            Carrier(group.Key, any, group.Select(slot => slot.SlotMember).ToArray())).ToArray());
+        refs.SetLocalEmittedTypes(slotInterfaces);
         var collectionCarrier = Carrier(CollectionDefaultSlots, boolean, "dotktContains", "dotktContainsAll");
         var file = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { queryOwner, omitted, collectionCarrier,
             Carrier(ListSlots, boolean, "dotktAddAllAt") } };
@@ -64,7 +65,10 @@ static partial class KotlinCollectionSlotSynthesis
                 && owner.Methods.Value.Skip(originals.Length).SequenceEqual(appended, ReferenceEqualityComparer.Instance),
                 "append callback did not receive the attached method occurrences");
         });
-        var queryBridge = Bridge(queryOwner, "dotkt$slot$contains");
+        var queryBridge = queryOwner.Methods.Value.Single(method => method.ClrInterfaceImpls.OrEmpty()
+            .Any(slot => slot.LocalOverrideTarget == SlotId(CollectionDefaultSlots, "dotktContains")));
+        Require(queryBridge.DeclarationId.HasValue && queryBridge.GeneratedNameCanMove,
+            "slot bridge must participate in final name allocation");
         var query = (BirConditional)((BirReturn)queryBridge.Body.Value[0]).Value.Value;
         var guard = (BirConditional)query.Cond.Value;
         var target = Forward(queryBridge);
@@ -91,6 +95,7 @@ static partial class KotlinCollectionSlotSynthesis
             && secondInput.Binding.Value == indexedBridge.Params.Value[1].Binding.Value,
             "opaque collection values or the exact leading index acquired an unnecessary cast");
         var methods = queryOwner.Methods.Value;
+        queryBridge.Name = "allocatedQueryBridge";
         ApplyAll(new[] { file }, refs, _ => false, null, (_, _) => publications++);
         Require(publications == 1 && ReferenceEquals(queryOwner.Methods.Value, methods) && ReferenceEquals(file.Types.Value, types)
             && queryOwner.Methods.Value.Take(originals.Length).SequenceEqual(originals, ReferenceEqualityComparer.Instance)
@@ -138,11 +143,19 @@ static partial class KotlinCollectionSlotSynthesis
         sourceSize.Abstract = true; sourceSize.FakeOverride = true;
         sourceSize.Body = default;
         var sourceIterator = Method(List, "iterator", "allocatedIterator", "method", T("kotlin.collections.Iterator"));
+        var iteratorEdge = sourceIterator.Overrides.Value.Single();
+        sourceIterator.Overrides = new[] { new BirOverride { Owner = T("InheritedReadView"),
+            Member = "iterator", Kind = "method", Arity = 0, InheritedTargets = new[] { new BirInheritedOverrideTarget {
+                Owner = iteratorEdge.Owner, DeclarationId = iteratorEdge.DeclarationId, Indirect = true,
+            } } } };
         sourceIterator.Abstract = true; sourceIterator.FakeOverride = true; sourceIterator.Body = default;
         var sourceReads = new BirClassDefinition { Name = "SourceReads", Kind = "class", Methods = new[] { sourceSize, sourceIterator } };
         var sameNames = new BirClassDefinition { Name = "UnrelatedReads", Kind = "class", Methods = new[] {
-            new BirFunctionDeclaration { Name = "size", Ret = integer },
-            new BirFunctionDeclaration { Name = "iterator", Ret = any } } };
+            new BirFunctionDeclaration { Name = "size", Ret = integer, Overrides = new[] {
+                FixtureProtocolEdge(List, "size", "getter", 0) with { DeclarationId = "different-declaration" } } },
+            new BirFunctionDeclaration { Name = "iterator", Ret = any, Overrides = new[] {
+                FixtureProtocolEdge(List, "iterator", "method", 0) with {
+                    Owner = new TypeNode.Fqn(List) { KotlinAssembly = "Foreign" } } } } } };
         ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sourceReads, sameNames,
             new BirInterfaceDefinition { Name = "DotKt.Runtime.CompilerServices.KotlinListReadSlots", Kind = "interface", Methods = new[] {
                 SlotMethod("DotKt.Runtime.CompilerServices.KotlinListReadSlots", "dotktSourceSize", integer),
@@ -155,23 +168,23 @@ static partial class KotlinCollectionSlotSynthesis
             && iteratorCall.DeclarationId.Value == sourceIterator.DeclarationId.Value
             && iteratorCall.LocalMethodDefinition != null && ReferenceEquals(iteratorCall.LocalMethodDefinition, sourceIterator.LocalMethodDefinition)
             && iteratorCall.Method.Value == "allocatedIterator" && iteratorCall.Virtual.Value
-            && OwnsSourceReadOverride(sourceSize.Overrides.Value[0]) && OwnsSourceReadOverride(sourceIterator.Overrides.Value[0])
-            && !OwnsSupplementalOverride(sourceSize.Overrides.Value[0]) && !OwnsSupplementalOverride(sourceIterator.Overrides.Value[0])
+            && refs.CollectionProtocols.Reached(sourceSize.Overrides.Value).Single().Role.SourceRead
+            && refs.CollectionProtocols.Reached(sourceIterator.Overrides.Value).Single().Role.SourceRead
             && sameNames.Methods.Value.Length == 2,
             "source read slots must use selected Kotlin declarations, not native faces or matching member names");
 
         var inheritedReads = new SourceDefinition(sameNames);
         var inheritedIterator = Method(List, "iterator", "inheritedIterator", "method", any);
-        inheritedIterator.Overrides = inheritedIterator.Overrides.Value.Concat(new[] {
-            new BirOverride { Owner = T(MutableIterable), Member = "iterator", Kind = "method", Arity = 0 } }).ToArray();
+        inheritedIterator.Overrides = inheritedIterator.Overrides.Value.Append(
+            FixtureProtocolEdge(MutableIterable, "iterator", "method", 0)).ToArray();
         var selectedReads = new[] { new SourceTarget(
             ForwardingTarget.Local(new TypeNode.Fqn("SelectedBase"), inheritedIterator, inheritedIterator.Name.Value),
             SelectedMethodHeader.FromSource(inheritedIterator), true, inheritedIterator.Overrides.Value) };
         var noDefinitions = new Dictionary<string, SourceDefinition>();
         Require(TryResolveSourceImplementation(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktSourceIterator"),
-                noDefinitions, selectedReads, out _)
+                noDefinitions, selectedReads, refs, out _, null)
             && !TryResolveSourceImplementation(inheritedReads, Slots.Single(slot => slot.SlotMember == "dotktIterator"),
-                noDefinitions, selectedReads, out _),
+                noDefinitions, selectedReads, refs, out _, null),
             "a source-read-only inherited fact must not authorize unrelated mutable iterator dispatch");
 
         var inheritedSizeHeader = SelectedMethodHeader.FromSource(sourceSize);
@@ -179,9 +192,15 @@ static partial class KotlinCollectionSlotSynthesis
         var inheritedSize = new SourceTarget(
             ForwardingTarget.Local(new TypeNode.Fqn("SelectedBase"), sourceSize, inheritedSizeHeader.Name.Value),
             inheritedSizeHeader, true, sourceSize.Overrides.Value, Array.Empty<TypeNode>());
-        BirCallInstance SizeCall(SourceTarget target) => Forward(SourceBridge(inheritedReads,
-            Slots.Single(slot => slot.SlotMember == "dotktSourceSize"), target, new Dictionary<string, SourceDefinition> {
-                ["DotKt.Runtime.CompilerServices.KotlinListReadSlots"] = new(Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")) }, refs, null).Item1);
+        BirFunctionDeclaration BuildBridge(SourceDefinition owner, string member, SourceTarget target, IBirTypeDeclaration carrier)
+        {
+            var slot = Slots.Single(role => role.SlotMember == member);
+            return SourceBridge(owner, slot, target, new Dictionary<string, SourceDefinition> {
+                [slot.SlotInterface] = new(carrier) },
+                refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity), refs, null);
+        }
+        BirCallInstance SizeCall(SourceTarget target) => Forward(BuildBridge(inheritedReads, "dotktSourceSize", target,
+            Carrier("DotKt.Runtime.CompilerServices.KotlinListReadSlots", integer, "dotktSourceSize")));
         var inheritedSizeCall = SizeCall(inheritedSize);
         Require(inheritedSizeCall.OwnerType.Value is TypeNode.Fqn { Name: "SelectedBase" }
             && inheritedSizeCall.PropertyName.Value == "size" && inheritedSizeCall.Prop.Value == "get"
@@ -190,7 +209,7 @@ static partial class KotlinCollectionSlotSynthesis
             "the closed inherited size getter lost its selected declaration, accessor or virtual dispatch");
 
         var count = refs.CoreType("System.Collections.ICollection").GetProperty("Count").GetMethod;
-        var exact = ClrMemberReferences.MemberRefOf(refs, SlotInterfaces, count, MemberRefNode.Kinds.Method, count.DeclaringType, []);
+        var exact = ClrMemberReferences.MemberRefOf(refs, slotInterfaces, count, MemberRefNode.Kinds.Method, count.DeclaringType, []);
         var getterHeader = inheritedSizeHeader.Copy();
         getterHeader.ExplicitClrName = count.Name;
         var getterTarget = SizeCall(inheritedSize with { Forward = new ForwardingTarget.Exact(exact), Method = getterHeader });
@@ -213,9 +232,8 @@ static partial class KotlinCollectionSlotSynthesis
         var row = new SourceTarget(new ForwardingTarget.Kotlin(new TypeNode.Fqn("ReferenceOwner", new[] { text }),
             selected.Name.Value, "reference-exact-id"), SelectedMethodHeader.FromSource(selected), true,
             selected.Overrides.Value, new TypeNode[] { new TypeNode.Tv("type", 0) }, new TypeNode[] { new TypeNode.Nullable(text) });
-        BirFunctionDeclaration ContainsBridge(SourceTarget target) => SourceBridge(new SourceDefinition(queryOwner),
-            Slots.Single(slot => slot.SlotMember == "dotktContains"), target,
-            new Dictionary<string, SourceDefinition> { [CollectionDefaultSlots] = new(collectionCarrier) }, refs, null).Item1;
+        BirFunctionDeclaration ContainsBridge(SourceTarget target) =>
+            BuildBridge(new SourceDefinition(queryOwner), "dotktContains", target, collectionCarrier);
         var closedBridge = ContainsBridge(row);
         var closedCall = Forward(closedBridge);
         var closedGuard = (BirConditional)((BirConditional)((BirReturn)closedBridge.Body.Value[0]).Value.Value).Cond.Value;

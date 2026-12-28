@@ -29,17 +29,6 @@ static partial class FBoundStarProjectionErasure
         _ => default,
     };
 
-    static void SetSourceResultStamp(BirGraphValue node, TypeNode result)
-    {
-        switch (node)
-        {
-            case BirCallInstance value: value.Sty = BirGraphValue.CopyType(result); break;
-            case BirCallStatic value: value.Sty = BirGraphValue.CopyType(result); break;
-            case BirCast value: value.Sty = BirGraphValue.CopyType(result); break;
-            case BirValueBlock value: value.Sty = BirGraphValue.CopyType(result); break;
-        }
-    }
-
     static void SetSourceCallResult(BirGraphValue node, TypeNode result)
     {
         switch (node)

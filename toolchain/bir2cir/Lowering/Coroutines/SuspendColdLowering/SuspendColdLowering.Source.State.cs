@@ -27,11 +27,6 @@ static partial class SuspendColdLowering
         // Task/cold declarations retain their exact signatures. State-machine
         // parameters and storage transport values, not signature modifiers.
         internal TypeNode ValueType => SignatureValueTypes.Of(DeclarationType);
-        internal BirModifiers Modifiers => declaration switch {
-            BirParameter parameter => parameter.Mods.OrDefault(),
-            BirLambdaParameter parameter => parameter.Mods.OrDefault(),
-            _ => throw new InvalidOperationException("Not a suspend parameter"),
-        };
     }
 
     internal sealed partial class SourceFunGen
@@ -98,7 +93,6 @@ static partial class SuspendColdLowering
         ReferenceMetadataIndex _refs => _module.References;
         ValueTypeOracle _isValueFqn => _module.IsValue;
         IReadOnlySet<string> _localTypeFqns => _module.EmittedTypeNames;
-        bool _appBuild => _module.AppBuild;
         IBirStatement[] SourceBody => _isLambda ? _lambda.Body.OrEmpty() : _m.Body.OrEmpty();
 
         internal SourceFunGen(SuspendModuleContext module, SourceFunctionInput input)

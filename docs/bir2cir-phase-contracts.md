@@ -33,10 +33,17 @@ view before subsequent phases consume it.
   default: only fixed-input facts that cannot retain source graphs or expose
   shared mutable results belong in a snapshot. Hosting does not change
   the global lowering lock or its non-reentrancy rule.
-- `ReferencedCallSignatures` owns pre-erasure call snapshots for one
-  compilation. Cold lowering projects an extended signature for its new
-  call; releasing markers from one root must not invalidate a sibling copy.
-  A snapshot is not authority to select a different overload.
+- Referenced operand binding consumes the selected declaration identity (or
+  native key) and requires a complete current call descriptor. Only Kotlin
+  declaration-identity binding checks that its slot count matches the MethodDef.
+  Representation lowering may replace types without changing their count.
+  The first binding pass follows plain descriptor completion and nullable
+  witness finalization. A named cold call completes the witness vector before
+  appending its continuation slot; a delegate carries the target's parameter
+  slots, not its invocation operands. Later binding passes admit calls authored
+  during physical lowering, using the descriptors supplied by their producers.
+  None of these descriptors can choose another overload: linkage and physical
+  argument/result conversion use the selected declaration's signature.
 - `SuspendModuleContext` owns coroutine lowering state through the cold
   and lambda phases. The restricted-suspension decision belongs to the
   suspend literal's receiver declaration and its supertypes, not to a

@@ -21,7 +21,6 @@ static partial class FBoundStarProjectionErasure
     const string CarrierMark = "$star";
     internal const int InnerFactoryBottomTypeArgument = MemberInnerFactory.BottomTypeArgument;
     internal const string ErasedInnerConstraintKey = "erasedInnerConstraints";
-    internal const string SourceMemberKey = "existentialSourceMember";
     internal const string InnerConstructorFactoryKey = "existentialInnerConstructorFactory";
 
     internal sealed partial class Owner
@@ -903,19 +902,6 @@ static partial class FBoundStarProjectionErasure
         TypeNode.Fn fn => ContainsStarOrTypeVariable(fn.Ret) || fn.Params.Any(ContainsStarOrTypeVariable)
             || (fn.Recv != null && ContainsStarOrTypeVariable(fn.Recv))
             || (fn.Ctx?.Any(ContainsStarOrTypeVariable) ?? false),
-        _ => false,
-    };
-
-    static bool ContainsStar(TypeNode t) => t switch
-    {
-        TypeNode.Star => true,
-        TypeNode.Fqn { Args: { } args } => args.Any(ContainsStar),
-        TypeNode.Nullable n => ContainsStar(n.Of),
-        TypeNode.Oblivious o => ContainsStar(o.Of),
-        TypeNode.Array a => ContainsStar(a.Elem),
-        TypeNode.ByRef b => ContainsStar(b.Of),
-        TypeNode.Fn fn => ContainsStar(fn.Ret) || fn.Params.Any(ContainsStar)
-            || (fn.Recv != null && ContainsStar(fn.Recv)),
         _ => false,
     };
 

@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
@@ -220,10 +219,6 @@ static class ReferenceMetadataReader
         return ParamKeyFqn(PrimitiveBirName(type) ?? StripGenericArity(type.FullName ?? type.Name), arity);
     }
 
-    // ParamKey off a structured JSON type slot.
-    public static TypeKey ParamKey(JsonNode typeSlot) =>
-        TypeJson.Read(typeSlot) is { } type ? ParamKey(type) : null;
-
     // Populate the substitution index (Aliases / TypeKinds / HelperTypes / MemberBindings) from the ref.dll using a
     // MetadataLoadContext so the metadata-only assembly reads cleanly. An unreadable type in a DotKt-authored
     // reference cannot silently lose declaration linkage. An absent compile dependency is recorded against the
@@ -412,8 +407,6 @@ static class ReferenceMetadataReader
                         var declarations = gargs.Select(gp => GenericParamSourceDeclaration(gp, scan)).ToArray();
                         RestoreKotlinTypeParameterVariances(sourceFacts, declarations);
                         metadata.TypeParamDeclarationsByTypeDef.Add(exactPhysicalOwner, declarations);
-                        metadata.TypeParamConstraintsByTypeDef.Add(exactPhysicalOwner,
-                            gargs.Select(GenericParamConstraintClass).ToArray());
                     }
                     var classAlias = ClrAliasOf(type.GetCustomAttributesData());
                     if (classAlias != null)
@@ -780,16 +773,12 @@ static class ReferenceMetadataReader
         internal string Member => member;
         internal int DeclarationMethodDef => declaration.Kind == HandleKind.MethodDefinition ? MetadataTokens.GetToken(declaration) : 0;
         internal int BodyMethodDef => body.Kind == HandleKind.MethodDefinition ? MetadataTokens.GetToken(body) : 0;
-        internal (string Scope, string Name) NominalOwner => NominalMetadataOwner(reader, parent);
-        internal TypeNode.Fqn Owner => NativeSignatureReader.Type(reader, parent) as TypeNode.Fqn;
         internal NativeSignatureReader.ScopedType ScopedOwner(NativeSignatureReader.ScopedType[] arguments,
             Func<string, string, Type> nominal, Func<string, Type> core) =>
             NativeSignatureReader.TypeWithIdentity(reader, parent, arguments, nominal, core);
         internal MethodSignature<NativeSignatureReader.ScopedType> ScopedSignature(
             Func<string, string, Type> nominal, Func<string, Type> core) =>
             NativeSignatureReader.DeclarationWithIdentity(reader, declaration, [], nominal, core);
-        MethodSignature<TypeNode>? signature;
-        internal MethodSignature<TypeNode> Signature => signature ??= NativeSignatureReader.Declaration(reader, declaration);
     }
 
     internal static NativeImplementationDeclaration[] NativeImplementations(MetadataReader reader, Type provider)
@@ -1936,13 +1925,6 @@ static class ReferenceMetadataReader
         return declare(type);
     }
 
-    internal static IEnumerable<(string Scope, string Name, TypeNode.Fqn Edge)> DeclaredMetadataInterfaces(
-        MetadataReader reader, Type definition)
-    {
-        foreach (var (scope, name, edge) in DeclaredMetadataInterfaceHandles(reader, definition))
-            yield return (scope, name, (TypeNode.Fqn)NativeSignatureReader.Type(reader, edge));
-    }
-
     internal static IEnumerable<(string Scope, string Name, EntityHandle Edge)> DeclaredMetadataInterfaceHandles(
         MetadataReader reader, Type definition)
     {
@@ -2145,17 +2127,6 @@ static class ReferenceMetadataReader
         if (!type.IsValueType) return false;
         try { if (type.GetCustomAttributesData().Any(c => c.AttributeType?.FullName == ByRefLikeAttrFqn)) return true; } catch { }
         try { return type.IsByRefLike; } catch { return false; }
-    }
-
-    // The constraint class of a generic parameter (a `GetGenericArguments()` element): "struct" when it carries the
-    // value-type constraint (`where T : struct`), "class" when it carries the reference constraint (`where T : class`),
-    // else "unconstrained". Drives the tv struct-ness oracle for the nullability fold.
-    static string GenericParamConstraintClass(Type gp)
-    {
-        var a = gp.GenericParameterAttributes;
-        if ((a & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0) return "struct";
-        if ((a & GenericParameterAttributes.ReferenceTypeConstraint) != 0) return "class";
-        return "unconstrained";
     }
 
     internal static string StripGenericArity(string value)

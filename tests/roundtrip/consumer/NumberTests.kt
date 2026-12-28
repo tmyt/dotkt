@@ -2,6 +2,7 @@
 
 package roundtrip.numbertests
 
+import DotKt.Runtime.CompilerServices.numberToInt as localNumberToInt
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert.AreEqual as assertEquals
 import roundtrip.numbers.*
@@ -18,6 +19,14 @@ class ConsumerCharacter : LibraryNumber(65) {
 }
 
 class NumberRoundtripTests {
+    @TestAttribute
+    fun generatedNumberAdapterUsesStdlibDespiteConsumerNamesake() {
+        val number: Number = numberCast<Number>(17L)
+        assertEquals(-1, localNumberToInt(number))
+        assertEquals(-2, localNumberToInt("17"))
+        assertEquals(17, number.toInt())
+    }
+
     @TestAttribute
     fun sourceSlotsBoundsAndOverridesSurviveDllConsumption() {
         assertEquals(17, numberValue(17))

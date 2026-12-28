@@ -368,7 +368,6 @@ static partial class SuspendColdLowering
             && IsSelectedCoroutineGetter(call, _module.SelectedStdlibDeclaration, IntrinsicsKtFqn, "COROUTINE_SUSPENDED");
         bool IsContextRead(BirGraphValue node) => node is BirCallStatic call
             && IsCoroutineContextRead(call, _module.SelectedStdlibDeclaration);
-        TypeNode FrameType(IBirExpression expression) => FrameType((BirGraphValue)expression);
         TypeNode FrameType(BirGraphValue node)
         {
             if (node is BirLocal local && SlotType(local.Binding.OrDefault()) is { } type) return type;
