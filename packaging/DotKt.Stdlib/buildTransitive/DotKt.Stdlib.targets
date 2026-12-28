@@ -1,0 +1,10 @@
+<Project>
+  <!-- ILLink consumes and normally removes DynamicDependency annotations.
+       When the linked assemblies feed NativeAOT, ILC needs those same annotations. -->
+  <Target Name="_DotKtKeepLinkerDependencyAttributes" AfterTargets="PrepareForILLink"
+          Condition="'$(PublishAot)' == 'true' and '$(PublishTrimmed)' == 'true' and '$(RunILLink)' != 'false'">
+    <PropertyGroup>
+      <_ExtraTrimmerArgs Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(_ExtraTrimmerArgs)', '(^|\s)--keep-dep-attributes(\s|$)'))">$(_ExtraTrimmerArgs) --keep-dep-attributes true</_ExtraTrimmerArgs>
+    </PropertyGroup>
+  </Target>
+</Project>
