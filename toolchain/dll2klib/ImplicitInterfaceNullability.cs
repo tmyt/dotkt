@@ -19,7 +19,8 @@ internal sealed partial class AssemblyScanner
         IReadOnlySet<AppliedInterfaceSlot> ClassSlots,
         IReadOnlyList<InheritedInterfaceView> InheritedCompletions);
 
-    private sealed record InheritedInterfaceView(InheritedDefaultImplementation Slot, bool IsOperator);
+    private sealed record InheritedInterfaceView(InheritedDefaultImplementation Slot, bool IsOperator,
+        bool FinalClassImplementation);
 
     private sealed record InheritedInterfaceApplication(TypeNode.Fqn NativeOwner, ImmutableArray<KType> Arguments);
 
@@ -120,8 +121,12 @@ internal sealed partial class AssemblyScanner
                                 (bases[body.Level].Reader.GetMethodDefinition(body.Method).Attributes & MethodAttributes.Abstract) == 0)
                             {
                                 introducedClassSlots.Add(slot);
-                                if (InheritedInterfaceCompletion(application, handle, bases[body.Level],
-                                    context, names, () => EffectiveParameters(body.Level, body.Method)) is { } completion)
+                                var parent = bases[body.Level];
+                                bool finalClassImplementation =
+                                    (parent.Reader.GetMethodDefinition(body.Method).Attributes & MethodAttributes.Final) != 0;
+                                if (InheritedInterfaceCompletion(application, handle, parent,
+                                    context, names, () => EffectiveParameters(body.Level, body.Method), finalClassImplementation)
+                                    is { } completion)
                                     inheritedCompletions.Add(completion);
                             }
                         }
@@ -235,7 +240,7 @@ internal sealed partial class AssemblyScanner
 
     private InheritedInterfaceView? InheritedInterfaceCompletion(InterfaceApplication application,
         MethodDefinitionHandle declarationHandle, OverrideBase parent,
-        GenericContext context, NameTable names, Func<ValueParameter[]> effectiveParameters)
+        GenericContext context, NameTable names, Func<ValueParameter[]> effectiveParameters, bool finalClassImplementation)
     {
         var interfaceReader = application.Definition.Reader;
         var declaration = interfaceReader.GetMethodDefinition(declarationHandle);
@@ -271,7 +276,7 @@ internal sealed partial class AssemblyScanner
             selected.Arguments, application.Decoder, PropertyName: null, AccessorKind: 0, AssociationKey: null,
             AssemblySimpleName(interfaceReader) + ":" + MetadataTokens.GetRowNumber(declarationHandle)
                 + ":" + TypeNode.ToJson(nativeOwner),
-            IsAbstract: false, Depth: 0, IsExplicit: true, NativeOwner: nativeOwner), isOperator);
+            IsAbstract: false, Depth: 0, IsExplicit: true, NativeOwner: nativeOwner), isOperator, finalClassImplementation);
     }
 
     private Dictionary<AppliedInterfaceSlot, AppliedInterfaceSlot> ExplicitSlots(MetadataReader reader,

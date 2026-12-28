@@ -1,0 +1,2 @@
+'Bare.Lookup' cannot override a final CLR class implementation
+explicitly reintroduce 'FinalInheritedClassImplementation.ILookup'

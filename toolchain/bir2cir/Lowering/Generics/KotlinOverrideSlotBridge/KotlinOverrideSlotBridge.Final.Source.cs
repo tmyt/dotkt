@@ -212,6 +212,25 @@ static partial class KotlinOverrideSlotBridge
             && (baseFaces ??= Interfaces(new Def { Base = definition.Base })).Contains(FaceKey(face));
         bool ReintroducesBaseFace(TypeNode.Fqn face) => BaseHas(face)
             && (authoredFaces ??= Interfaces(Authored())).Contains(FaceKey(face));
+        foreach (var method in declaration.Methods.OrEmpty())
+        {
+            if (!method.Override.OrDefault() || method.FakeOverride.OrDefault()) continue;
+            var borrowed = method.Overrides.OrEmpty().Where(edge => edge.FinalClassImplementation.OrDefault()).ToArray();
+            if (borrowed.Length == 0) continue;
+            foreach (var edge in borrowed)
+            {
+                if (!edge.NativeMethodKey.HasValue || edge.Owner.OrDefault() is not TypeNode.Fqn face
+                    || refs.DefinitionOf(face) is not { IsInterface: true })
+                    throw new InvalidOperationException("A final class implementation view has no selected CLR interface slot");
+                if (!ReintroducesBaseFace(face))
+                    throw new InvalidOperationException($"'{definition.Name}.{method.Name.OrDefault()}' cannot override a final CLR class implementation; "
+                        + $"explicitly reintroduce '{face.Name}' to implement its interface slot");
+            }
+            // SelectSlots will still bind the exact interface MethodDefs. Make
+            // this body a new virtual instead of overriding a final class slot.
+            method.Override = false;
+            method.Virtual = true;
+        }
         var ordinal = 0;
         var enumeration = context.ReferenceBuild ? null : ReverseEnumeratorBridgeSynthesis.ReserveSlots(
             definition, defs, refs, context.Index.Declarations, context.IterationSlots);

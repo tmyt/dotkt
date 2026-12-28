@@ -1849,7 +1849,8 @@ private fun BirEmitter.methodOverrideSource(declaration: IrSimpleFunction) =
 
 private fun BirEmitter.emitOverrideClosure(receiver: IrType?, edges: List<OverrideSourceEdge>,
 	selected: List<kotc.frontend.FirOverrideConstructions.Entry> = emptyList(),
-	root: Pair<IrSimpleFunction, TypeNode>? = null): List<BirOverride> {
+	root: Pair<IrSimpleFunction, TypeNode>? = null,
+	finalClassViews: Set<IrSimpleFunction> = emptySet()): List<BirOverride> {
 	val reached = mutableMapOf<IrSimpleFunction, LinkedHashSet<IrType>>()
 	fun record(declaration: IrSimpleFunction, application: IrType) {
 		reached.getOrPut(declaration) { linkedSetOf() }.add(application)
@@ -1866,7 +1867,9 @@ private fun BirEmitter.emitOverrideClosure(receiver: IrType?, edges: List<Overri
 		val owner = root?.takeIf { it.first === edge.declaration }?.second
 			?: application?.let(::birType) ?: classifierHead(edge.declaration.parent as IrClass)
 		return overrideEdge(edge.declaration, owner, edge.member, edge.kind, edge.arity, application,
-			if (needsLineage) ::record else null)
+			if (needsLineage) ::record else null).let {
+				if (edge.declaration in finalClassViews) it.copy(finalClassImplementation = true) else it
+			}
 	}
 	// Compute unambiguous views first. A flattened edge can name an open
 	// MethodDef reached in several forms; its selected occurrences are in
@@ -1952,7 +1955,19 @@ internal fun BirEmitter.overrideDeclarations(fn: IrSimpleFunction, ordinaryPrope
 		fun walk(f: IrSimpleFunction) { for (ov in f.overriddenSymbols) { val o = ov.owner; if (ordered.add(o)) walk(o) } }
 		walk(fn)
 		val direct = ordered.filter { it.parent is IrClass && !(selected.isNotEmpty() && replaced(it)) }
-		emitOverrideClosure(fn.overrideReceiver(), (direct + originals).map(::methodOverrideSource), selected)
+		// Follow the selected class override path through fake overrides only. A
+		// closer declared member (including a Kotlin interface reimplementation)
+		// owns a new override relation; the flattened ancestor list alone does not.
+		val finalClassViews = mutableSetOf<IrSimpleFunction>()
+		val seen = mutableSetOf<IrSimpleFunction>()
+		fun classTarget(target: IrSimpleFunction) {
+			if (!seen.add(target) || (target.parent as? IrClass)?.kind != ClassKind.CLASS) return
+			if (isInheritedSynthetic(target)) target.overriddenSymbols.forEach { classTarget(it.owner) }
+			else if (hasFinalClassImplementation(target)) finalClassViews += target
+		}
+		fn.overriddenSymbols.forEach { classTarget(it.owner) }
+		emitOverrideClosure(fn.overrideReceiver(), (direct + originals).map(::methodOverrideSource), selected,
+			finalClassViews = finalClassViews)
 	}
 	return items.takeIf { it.isNotEmpty() }
 }

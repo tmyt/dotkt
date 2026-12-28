@@ -793,6 +793,7 @@ data class BirOverride(
     val inheritedTargets: List<BirInheritedOverrideTarget>? = null,
     val nativeMethodKey: String? = null,
     val projectedDeclaringOwner: String? = null,
+    val finalClassImplementation: Boolean? = null,
     val selectedPublicDeclaration: Boolean? = null,
     val nativeClassEventOverride: Boolean? = null,
     val nativeEvent: BirNativeEventBinding? = null,
@@ -833,6 +834,10 @@ data class BirOverride(
         projectedDeclaringOwner?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"projectedDeclaringOwner\":")
             TypeNodeJson.writeString(value, output)
+        }
+        finalClassImplementation?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"finalClassImplementation\":")
+            output.append(value)
         }
         selectedPublicDeclaration?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"selectedPublicDeclaration\":")
