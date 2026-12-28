@@ -1102,6 +1102,7 @@ internal static class BirGraphDom
                 case "inheritedTargets": break;
                 case "nativeMethodKey": break;
                 case "projectedDeclaringOwner": break;
+                case "finalClassImplementation": break;
                 case "selectedPublicDeclaration": break;
                 case "nativeClassEventOverride": break;
                 case "nativeEvent": break;
@@ -1122,6 +1123,7 @@ internal static class BirGraphDom
             InheritedTargets = Field<BirInheritedOverrideTarget[]>(fields, "inheritedTargets", value => ((JsonArray)value!).Select(item0 => ReadBirInheritedOverrideTarget(item0!, bindings)).ToArray()),
             NativeMethodKey = Field<string>(fields, "nativeMethodKey", value => value!.GetValue<string>()),
             ProjectedDeclaringOwner = Field<SourceDeclarationType>(fields, "projectedDeclaringOwner", value => SourceDeclarationType.ReadFrozenText(value!.GetValue<string>())),
+            FinalClassImplementation = Field<bool>(fields, "finalClassImplementation", value => value!.GetValue<bool>()),
             SelectedPublicDeclaration = Field<bool>(fields, "selectedPublicDeclaration", value => value!.GetValue<bool>()),
             NativeClassEventOverride = Field<bool>(fields, "nativeClassEventOverride", value => value!.GetValue<bool>()),
             NativeEvent = Field<BirNativeEventBinding>(fields, "nativeEvent", value => ReadBirNativeEventBinding(value!, bindings)),

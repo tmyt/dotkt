@@ -10,7 +10,10 @@ import NrtOverrides.UnrelatedDescription
 import NrtOverrides.JoinsDescription
 import NrtOverrides.JoinedDescriptionOverride
 import NrtOverrides.IInheritedLookup
+import NrtOverrides.LookupBase
 import NrtOverrides.JoinsLookup
+import NrtOverrides.ILookupWithContext
+import NrtOverrides.JoinsLookupWithContext
 import NrtOverrides.IInheritedGenericLookup
 import NrtOverrides.JoinsGenericLookup
 import NrtOverrides.OpenLookup
@@ -40,6 +43,18 @@ private class OverrideJoinedDescription : JoinsDescription() {
     override fun Describe(name: String?): String = "kotlin override"
 }
 private class InheritJoinedLookup : JoinsLookup()
+private open class ReimplementJoinedLookup : JoinsLookup(), IInheritedLookup {
+    override fun Lookup(key: String): String = "kotlin"
+}
+private class OverrideReimplementedLookup : ReimplementJoinedLookup() {
+    override fun Lookup(key: String): String = "kotlin override"
+}
+private open class FinalReimplementedLookup : JoinsLookup(), IInheritedLookup {
+    final override fun Lookup(key: String): String = "kotlin final"
+}
+private class NullableReimplementedLookup<T> : JoinsLookupWithContext<T?>(), ILookupWithContext<T?> {
+    override fun Lookup(key: String): String = "kotlin nullable interface"
+}
 private class InheritGenericLookup : JoinsGenericLookup()
 private class InheritOpenLookup : OpenLookup<String>()
 private class InheritCompatibleNestedLookup : JoinsCompatibleNestedLookup()
@@ -52,6 +67,28 @@ private class InheritGenericInterface : GenericInterfaceWrapper()
 private class InheritMixedInterface : MixedInterfaceWrapper()
 
 class NrtOverrideTests {
+    @TestAttribute
+    fun reintroducedInterfaceDoesNotReuseItsFinalClassImplementation() {
+        val implementation = ReimplementJoinedLookup()
+        check(implementation.Lookup("direct") == "kotlin")
+        check((implementation as IInheritedLookup).Lookup("interface") == "kotlin")
+        check((implementation as LookupBase).Lookup(null) == "base lookup")
+
+        val overridden = OverrideReimplementedLookup()
+        check((overridden as ReimplementJoinedLookup).Lookup("direct") == "kotlin override")
+        check((overridden as IInheritedLookup).Lookup("interface") == "kotlin override")
+        check((overridden as LookupBase).Lookup(null) == "base lookup")
+
+        val final = FinalReimplementedLookup()
+        check((final as IInheritedLookup).Lookup("interface") == "kotlin final")
+        check((final as LookupBase).Lookup(null) == "base lookup")
+
+        val nullable = NullableReimplementedLookup<Int>()
+        val nullableFace: ILookupWithContext<Int?> = nullable
+        check(nullableFace.Lookup("interface") == "kotlin nullable interface")
+        check((nullable as LookupBase).Lookup(null) == "base lookup")
+    }
+
     @TestAttribute
     fun interfaceIntroducedByAClassReusesTheInheritedMethodWithoutChangingItsSurface() {
         check(UnrelatedDescription().Describe(null) == "base")

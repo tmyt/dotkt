@@ -82,7 +82,7 @@ declare -A EXPECTED_DISCOVERED=(
 	["tests/roundtrip/consumer"]=881
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=5
 	["tests/roundtrip/bidirectional/consumer"]=80
-	["tests/interop/consumer"]=605
+	["tests/interop/consumer"]=606
 )
 
 # Validate the baseline map before doing any expensive work. A new/renamed suite without a reviewed count is a
@@ -1023,9 +1023,11 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		interop_dll="$dir/bin/$CONFIGURATION/net10.0/InteropConsumer.Tests.dll"
 		interop_klib="$dir/obj/$CONFIGURATION/net10.0/klib/InteropProducer.klib"
-		if ! dotnet "$METADATA_INSPECTOR_DLL" --klib-interface-nrt \
-			"$dir/obj/$CONFIGURATION/net10.0/klib/InteropProducerNrt.klib" \
-			>"$ROOT/build/nunit-$name.interface-nrt.log" 2>&1; then
+		if ! {
+			dotnet "$METADATA_INSPECTOR_DLL" --klib-interface-nrt \
+				"$dir/obj/$CONFIGURATION/net10.0/klib/InteropProducerNrt.klib" &&
+			dotnet "$METADATA_INSPECTOR_DLL" --native-final-reimplementation "$interop_dll"
+		} >"$ROOT/build/nunit-$name.interface-nrt.log" 2>&1; then
 			echo "  INTERFACE NULLABILITY FAIL"
 			tail -25 "$ROOT/build/nunit-$name.interface-nrt.log"; rc=1
 		fi

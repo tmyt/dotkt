@@ -922,6 +922,55 @@ if (args is ["--klib-interface-nrt", var nrtKlib])
     return;
 }
 
+if (args is ["--native-final-reimplementation", var nrtConsumer])
+{
+    using var pe = new PEReader(File.OpenRead(nrtConsumer));
+    var md = pe.GetMetadataReader();
+    foreach (var (implementationType, interfaceName, final) in new (string, string?, bool?)[]
+    {
+        ("ReimplementJoinedLookup", "IInheritedLookup", false),
+        ("FinalReimplementedLookup", "IInheritedLookup", true),
+        ("NullableReimplementedLookup`2", "ILookupWithContext`1", false),
+        ("OverrideReimplementedLookup", null, null),
+    })
+    {
+        var type = md.GetTypeDefinition(md.TypeDefinitions.Single(h =>
+            md.StringComparer.Equals(md.GetTypeDefinition(h).Name, implementationType)));
+        var bodyHandle = type.GetMethods().Single(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, "Lookup"));
+        var flags = md.GetMethodDefinition(bodyHandle).Attributes;
+        Require(flags.HasFlag(MethodAttributes.Virtual) && flags.HasFlag(MethodAttributes.NewSlot) == (interfaceName != null) &&
+            (final == null || flags.HasFlag(MethodAttributes.Final) == final), $"{implementationType}.Lookup has incorrect slot flags: {flags}");
+        var implementations = type.GetMethodImplementations().Select(md.GetMethodImplementation)
+            .Where(row => row.MethodBody == bodyHandle).ToArray();
+        Require(implementations.Length == (interfaceName == null ? 0 : 1),
+            $"{implementationType}.Lookup must not override a class MethodDef explicitly");
+        if (interfaceName == null) continue;
+        var member = md.GetMemberReference((MemberReferenceHandle)implementations.Single().MethodDeclaration);
+        var owner = member.Parent;
+        if (owner.Kind == HandleKind.TypeSpecification)
+        {
+            var applied = md.GetBlobReader(md.GetTypeSpecification((TypeSpecificationHandle)owner).Signature);
+            Require(applied.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeInstance &&
+                applied.ReadSignatureTypeCode() == SignatureTypeCode.TypeHandle, "expected the selected constructed interface");
+            owner = applied.ReadTypeHandle();
+            Require(applied.ReadCompressedInteger() == 1 && applied.ReadSignatureTypeCode() == SignatureTypeCode.GenericTypeParameter &&
+                applied.ReadCompressedInteger() == 1 && applied.RemainingBytes == 0, "the MethodImpl must use the nullable companion slot");
+        }
+        else Require(implementationType != "NullableReimplementedLookup`2", "the selected nullable interface owner must be constructed");
+        var face = md.GetTypeReference((TypeReferenceHandle)owner);
+        var scope = md.GetAssemblyReference((AssemblyReferenceHandle)face.ResolutionScope);
+        var signature = md.GetBlobReader(member.Signature);
+        Require(md.StringComparer.Equals(scope.Name, "InteropProducerNrt") &&
+            md.StringComparer.Equals(face.Namespace, "NrtOverrides") && md.StringComparer.Equals(face.Name, interfaceName) &&
+            md.StringComparer.Equals(member.Name, "Lookup") && signature.ReadSignatureHeader() is { IsInstance: true, IsGeneric: false } &&
+            signature.ReadCompressedInteger() == 1 && signature.ReadSignatureTypeCode() == SignatureTypeCode.String &&
+            signature.ReadSignatureTypeCode() == SignatureTypeCode.String && signature.RemainingBytes == 0,
+            $"{implementationType}.Lookup must implement the exact selected interface MethodDef");
+    }
+    Console.WriteLine("Native final class reimplementation flags and MethodImpls: OK");
+    return;
+}
+
 if (args.Length == 4 && args[0] == "--klib-package-properties")
 {
     VerifyKlibPackageProperties(args[1], args[2], args[3].Split(',', StringSplitOptions.RemoveEmptyEntries));
@@ -1009,6 +1058,7 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --klib-class-supertypes <file.klib> <class> <supertype[,supertype...]>\n" +
         "  CompanionMetadataInspector --klib-class-function-nullability <file.klib> <class> <function> <return-nullable> <parameter-nullable>\n" +
         "  CompanionMetadataInspector --klib-interface-nrt <file.klib>\n" +
+        "  CompanionMetadataInspector --native-final-reimplementation <file.dll>\n" +
         "  CompanionMetadataInspector --klib-package-properties <file.klib> <package> <property[,property...]>\n" +
         "  CompanionMetadataInspector --klib-package-nullable-method-bound <file.klib> <package> <function>\n" +
         "  CompanionMetadataInspector --klib-class-declared-override-nullable-method-bound <file.klib> <class> <function>\n" +

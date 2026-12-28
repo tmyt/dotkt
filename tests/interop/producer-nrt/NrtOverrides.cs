@@ -78,6 +78,9 @@ public class LookupBase
 
 public class JoinsLookup : LookupBase, IInheritedLookup { }
 
+public interface ILookupWithContext<T> { string Lookup(string key); }
+public class JoinsLookupWithContext<T> : LookupBase, ILookupWithContext<T> { }
+
 public interface IInheritedGenericLookup<T> where T : class
 {
     string Search(T key);
