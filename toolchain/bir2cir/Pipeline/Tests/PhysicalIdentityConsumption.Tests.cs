@@ -43,7 +43,7 @@ static class PhysicalIdentityConsumptionTests
             var sourceIndex = ValueRepresentationLowering.CaptureSource(roots);
             Need(sourceIndex.Methods.Count == 2, "the source occurrence census was not captured");
             var values = ValueRepresentationLowering.CreateSource(roots, null, false,
-                new ValueRepresentationSourcePolicy(roots, null, false), sourceIndex, null);
+                new ValueRepresentationSourcePolicy(roots, null, false), sourceIndex, null, new(roots, null));
             var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
             var original = pending.SourceDeclarations.ByIdentity["shared-selection"];
             UncheckedGenericCastReturnErasure.Apply(file, pending);
