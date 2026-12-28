@@ -170,9 +170,11 @@ internal sealed partial class AssemblyScanner
                         var parent = sourceView?.Value;
                         var projected = ProjectInheritedType(sourceReader, row, edgeType, source.Handle, sourceDecoder,
                             preserveDecodedNullable: true);
+                        // The first edge is already in the declaring type's frame.
+                        // Only an inherited edge has a parent application to substitute.
+                        var application = parent is null ? projected : SubstituteTypeParameters(projected, parent.Arguments);
                         return new(SelectedMetadataTypeApplication(sourceReader, edge, target, parent?.NativeOwner.Args),
-                            targetDecoder.DeclarationArguments(target.Handle,
-                                SubstituteTypeParameters(projected, parent?.Arguments ?? default)));
+                            targetDecoder.DeclarationArguments(target.Handle, application));
                     }) : null;
                     applications.Add(key, new(target, targetDecoder, key, InterfaceIdentity(target, applied), open,
                         targetArguments, view));

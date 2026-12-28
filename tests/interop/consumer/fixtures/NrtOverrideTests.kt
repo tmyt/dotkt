@@ -14,6 +14,7 @@ import NrtOverrides.LookupBase
 import NrtOverrides.JoinsLookup
 import NrtOverrides.IInheritedGenericLookup
 import NrtOverrides.JoinsGenericLookup
+import NrtOverrides.OpenLookup
 import NrtOverrides.INestedLookup
 import NrtOverrides.JoinsCompatibleNestedLookup
 import NrtOverrides.JoinsConflictingNestedLookup
@@ -47,6 +48,7 @@ private class OverrideReimplementedLookup : ReimplementJoinedLookup() {
     override fun Lookup(key: String): String = "kotlin override"
 }
 private class InheritGenericLookup : JoinsGenericLookup()
+private class InheritOpenLookup : OpenLookup<String>()
 private class InheritCompatibleNestedLookup : JoinsCompatibleNestedLookup()
 private class InheritConflictingNestedLookup : JoinsConflictingNestedLookup()
 private class InheritReconciledDescription : JoinsReconciledDescription()
@@ -87,6 +89,9 @@ class NrtOverrideTests {
         val generic = InheritGenericLookup()
         check(generic.Search(originalKey = null) == "base generic search")
         check((generic as IInheritedGenericLookup<String>).Search(key = "generic") == "generic")
+        val openLookup = InheritOpenLookup()
+        check(openLookup.Search(originalKey = null) == "base generic search")
+        check((openLookup as IInheritedGenericLookup<String>).Search(key = "open") == "open")
         check((InheritCompatible() as ICompatibleDescription).Describe(null) == "base")
 
         val key = Triple<Invariant<String>, String, String?>()

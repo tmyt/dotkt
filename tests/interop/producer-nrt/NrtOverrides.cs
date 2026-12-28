@@ -89,6 +89,7 @@ public class GenericLookupBase<T> where T : class
 }
 
 public class JoinsGenericLookup : GenericLookupBase<string>, IInheritedGenericLookup<string> { }
+public class OpenLookup<T> : GenericLookupBase<T>, IInheritedGenericLookup<T> where T : class { }
 
 public class Triple<T, U, V> { }
 
