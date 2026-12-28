@@ -16,10 +16,15 @@ public sealed class SourceRevision
     {
         Owner = owner;
         Number = number;
-        sources = paths.ToDictionary(Path.GetFullPath, Digest, StringComparer.Ordinal);
+        sources = paths.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal)
+            .ToDictionary(path => path, Digest, StringComparer.Ordinal);
     }
 
-    public bool IsCurrent() => sources.All(file => File.Exists(file.Key) && Digest(file.Key) == file.Value);
+    public bool IsCurrent()
+    {
+        try { return sources.All(file => Digest(file.Key) == file.Value); }
+        catch (IOException) { return false; } // replace-on-save or an exclusive editor lock
+    }
 
     // PSI reads normalized logical text. Checking the actual snapshot as well as
     // the files detects even a save and revert while the JVM was reading them.

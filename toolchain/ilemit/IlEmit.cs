@@ -36,6 +36,9 @@ public sealed record IlEmitOptions
     public Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>>? ImplementationDefinitions { get; init; }
 }
 
+/// <summary>A source-dependent emission diagnostic. A corrected module may be submitted again.</summary>
+public sealed class IlEmitCompilationException(string message) : InvalidOperationException(message);
+
 public enum IlEmitDiagnosticKind { Progress, Information, Warning, Trace }
 
 public readonly record struct IlEmitDiagnostic(IlEmitDiagnosticKind Kind, string Message);

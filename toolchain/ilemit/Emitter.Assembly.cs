@@ -27,7 +27,7 @@ sealed partial class Emitter
         if (!library)
             foreach (var method in files.SelectMany(file => file.Methods).Where(method => method.EntryPoint.OrDefault()))
             {
-                if (_entryPoint != null) throw new InvalidOperationException("multiple entry points for one executable");
+                if (_entryPoint != null) throw new IlEmitCompilationException("multiple entry points for one executable");
                 _entryPoint = method;
             }
         // An empty source set has no body/signature operation that can consume a fixed member. Keep empty-library
