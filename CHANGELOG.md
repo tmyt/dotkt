@@ -18,6 +18,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   supertypes selected through multiplatform type aliases (#2806).
 - Inherit CLR methods that implicitly implement an interface even when their
   parameter nullability annotations differ from the interface contract (#2990).
+- Subclass CLR types whose newly introduced interfaces use inherited methods or
+  indexers with different reference nullability, without changing direct calls
+  or CLR dispatch (#2992).
 - Use C# extension indexers from Kotlin with `value[index]` and
   `value[index] = item` via the imported operators (#2807).
 - Use public Kotlin extension operators `get` and `set` as extension

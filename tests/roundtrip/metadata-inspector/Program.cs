@@ -857,6 +857,67 @@ if (args is ["--klib-interface-nrt", var nrtKlib])
         stringArrays.All(type => type.FlexibleUpperBound is null), "the explicit and separate String[] slots must not be flexed");
     Require(reads.Length == 3 && reads.Count(type => type.FlexibleUpperBound is not null) == 1,
         "only the implicit array slot should be flexed");
+    var (bodyFragment, body) = classes["NrtOverrides.UnrelatedDescription"];
+    var bodyParameter = body.Function.Single(f => String(bodyFragment, f.Name) == "Describe").ValueParameter[0].Type;
+    Require(bodyParameter.Nullable && bodyParameter.FlexibleUpperBound is null,
+        "introducing an interface must not weaken the unrelated base declaration");
+    foreach (var (owner, method, iface) in new[] {
+        ("JoinsDescription", "Describe", "IDescription"), ("JoinsLookup", "Lookup", "IInheritedLookup"),
+        ("JoinsGenericLookup", "Search", "IInheritedGenericLookup`1"),
+        ("JoinsConflictingNestedLookup", "Find", "INestedLookup`1"),
+        ("JoinsIndexLookup", "get", "IIndexLookup"), ("JoinsIndexLookup", "set", "IIndexLookup"),
+    })
+    {
+        var (fragment, declaration) = classes["NrtOverrides." + owner];
+        var completion = declaration.Function.Single(f => String(fragment, f.Name) == method);
+        var deprecated = completion.FunctionAnnotation.Single(a => QualifiedName(fragment, a.Id) == "kotlin.Deprecated");
+        var external = completion.FunctionAnnotation.Single(a => QualifiedName(fragment, a.Id) == "kotlin.clr.ClrExternal");
+        var target = TypeNode.Parse(String(fragment, external.Argument.Single(a => String(fragment, a.NameId) == "memberOwner").Value.StringValue));
+        Require(deprecated.Argument.Any(a => String(fragment, a.NameId) == "level" && String(fragment, a.Value.EnumValueId) == "HIDDEN") &&
+            target is TypeNode.Fqn { Assembly: "InteropProducerNrt" } selected && selected.Name == "NrtOverrides." + iface &&
+            (owner != "JoinsGenericLookup" || selected.Args is [TypeNode.Fqn { Name: "System.String" }]),
+            $"{owner} must publish only a hidden completion bound to its selected applied interface");
+        if (owner == "JoinsIndexLookup")
+        {
+            var memberName = external.Argument.Single(a => String(fragment, a.NameId) == "memberName");
+            Require((completion.Flags & (1 << 8)) != 0 &&
+                String(fragment, memberName.Value.StringValue) == method + "_Item",
+                $"{method} must remain an operator bound to the selected CLR accessor");
+        }
+        else if (owner == "JoinsConflictingNestedLookup")
+        {
+            var arguments = completion.ValueParameter.Single().Type.Argument;
+            Require(arguments.Count == 3 && !arguments[0].Type.Nullable &&
+                !arguments[0].Type.Argument.Single().Type.Nullable &&
+                !arguments[1].Type.Nullable && arguments[2].Type.Nullable &&
+                arguments.All(a => a.Type.FlexibleUpperBound is null),
+                "substitution must not consume the declaring parameter's NRT bytes on added generic nodes");
+            Require(target is TypeNode.Fqn
+                { Args: [TypeNode.Fqn { Name: "NrtOverrides.Invariant`1", Args: [TypeNode.Fqn { Name: "System.String" }] }] },
+                "the completion must retain the nested constructed interface owner");
+        }
+    }
+    var (hiddenFragment, hidden) = classes["NrtOverrides.JoinsHiddenDescription"];
+    var hiddenOwners = hidden.Function.Where(f => String(hiddenFragment, f.Name) == "Describe").Select(f =>
+    {
+        Require(f.FunctionAnnotation.Any(a => QualifiedName(hiddenFragment, a.Id) == "kotlin.Deprecated" &&
+            a.Argument.Any(a => String(hiddenFragment, a.NameId) == "level" &&
+                String(hiddenFragment, a.Value.EnumValueId) == "HIDDEN")), "a competing default must not leak onto the class");
+        var binding = f.FunctionAnnotation.Single(a => QualifiedName(hiddenFragment, a.Id) == "kotlin.clr.ClrExternal");
+        return ((TypeNode.Fqn)TypeNode.Parse(String(hiddenFragment,
+            binding.Argument.Single(a => String(hiddenFragment, a.NameId) == "memberOwner").Value.StringValue))).Name;
+    }).Order(StringComparer.Ordinal).ToArray();
+    Require(hiddenOwners is ["NrtOverrides.IAlternateDescription", "NrtOverrides.IDescription"],
+        "matching Kotlin signatures must keep both exact selected interface slots");
+    foreach (var (owner, method) in new[] {
+        ("JoinsCompatibleDescription", "Describe"), ("JoinsReconciledDescription", "Describe"),
+        ("JoinsCompatibleNestedLookup", "Find"), ("JoinsAbstractDescription", "Describe"), ("JoinsAmbiguousLookup", "Search"),
+    })
+    {
+        var (fragment, declaration) = classes["NrtOverrides." + owner];
+        Require(declaration.Function.All(f => String(fragment, f.Name) != method),
+            $"{owner} must not acquire a completion without a unique concrete body and a conflicting projected parameter");
+    }
     Console.WriteLine("KLIB reconciles only eligible CLR slots and reference occurrences: OK");
     return;
 }
