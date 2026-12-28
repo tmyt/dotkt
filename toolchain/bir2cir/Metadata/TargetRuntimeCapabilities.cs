@@ -11,6 +11,7 @@ sealed partial class TargetRuntimeCapabilities(ReferenceMetadataIndex references
     internal const string AttributeName = "System.Runtime.CompilerServices.UnsafeAccessorAttribute";
     internal const string KindName = "System.Runtime.CompilerServices.UnsafeAccessorKind";
     internal const string NameProperty = "Name";
+    internal const string ExtensionMarkerName = "System.Runtime.CompilerServices.ExtensionMarkerAttribute";
     const BindingFlags DeclaredInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly;
 
     internal enum AccessorKind { Constructor = 0, Method = 1, StaticMethod = 2, Field = 3, StaticField = 4 }
@@ -22,6 +23,17 @@ sealed partial class TargetRuntimeCapabilities(ReferenceMetadataIndex references
     bool? orderedDictionary;
 
     internal bool SupportsOrderedDictionary() => orderedDictionary ??= BindOrderedDictionary();
+
+    internal MemberRefNode ExtensionMarkerConstructor()
+    {
+        var marker = references.ResolveRefTypeIn(ExtensionMarkerName, RuntimeScope);
+        if (marker is not { IsPublic: true, IsAbstract: false }
+            || marker.BaseType != references.CoreType("System.Attribute")
+            || references.CoreType("System.String") is not { } text
+            || marker.GetConstructors(DeclaredInstance).SingleOrDefault(c => HasInstanceSignature(c, text)) is not { } ctor)
+            return null;
+        return ClrMemberReferences.MetadataDeclaration(references, ctor, references.ScopedTypeNode(marker));
+    }
 
     bool BindOrderedDictionary()
     {

@@ -20,6 +20,7 @@ static partial class CompanionExtensionBinding
     public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
     {
         var bindings = new Dictionary<string, Binding>(StringComparer.Ordinal);
+        ExtensionMarker marker = null;
         var localTypes = roots.SelectMany(root => root.Types.OrEmpty()).Where(type => type.Name.HasValue)
             .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
         foreach (var root in roots)
@@ -54,10 +55,14 @@ static partial class CompanionExtensionBinding
                 else
                     Group(receiver).Fields.Add(field);
             }
-            foreach (var (receiver, group) in groups) MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs);
+            foreach (var (receiver, group) in groups)
+            {
+                marker ??= new ExtensionMarker(refs.RuntimeCapabilities.ExtensionMarkerConstructor());
+                MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker);
+            }
         }
         foreach (var root in roots) RewriteUses(root, bindings, refs);
-        return new LocalIndex(bindings);
+        return new LocalIndex(bindings, marker is { Constructor: null });
     }
 
     static void BindDeclaration(string owner, BirFunctionDeclaration declaration, Dictionary<string, Binding> bindings)
@@ -78,7 +83,7 @@ static partial class CompanionExtensionBinding
 
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
         ExtensionGroup declarations, Dictionary<string, Binding> bindings,
-        IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs)
+        IReadOnlyDictionary<string, IBirTypeDeclaration> localTypes, ReferenceMetadataIndex refs, ExtensionMarker markerAttribute)
     {
         var movedProperties = new Dictionary<string, BirPropertyDeclaration>(StringComparer.Ordinal);
         if (declarations.Accessors.Count != 0)
@@ -133,7 +138,7 @@ static partial class CompanionExtensionBinding
             var coreName = arity == 0 ? name : CoreName("function", name);
             if (declaration.DeclarationId.OrDefault() is { } functionId)
                 AddBinding(bindings, DeclarationKey(functionId), new Binding(coreName, new TypeNode.Fqn(containerName)), semanticOwner, name);
-            var signature = Signature(refs, declaration, name, markerSimple, specialName: false);
+            var signature = Signature(refs, declaration, name, markerAttribute.Apply(markerSimple), specialName: false);
             signatures.Add(signature);
             declaration.Name = coreName;
             RemoveCompanionFacts(declaration);
@@ -185,9 +190,9 @@ static partial class CompanionExtensionBinding
                     parts.Setter.DeclarationId.OrDefault()), semanticOwner);
                 PrepareImplementationAccessor(parts.Setter, setCore, implementations);
                 if (arity != 0) implementations.Add(WrapperImplementation(parts.Setter, setterName, setCore, containerName, parameters, frame));
-                setterSignature = Signature(refs, parts.Setter, setterName, markerSimple, specialName: true);
+                setterSignature = Signature(refs, parts.Setter, setterName, markerAttribute.Apply(markerSimple), specialName: true);
             }
-            var getterSignature = Signature(refs, parts.Getter, getterName, markerSimple, specialName: true);
+            var getterSignature = Signature(refs, parts.Getter, getterName, markerAttribute.Apply(markerSimple), specialName: true);
             // The marker group's PropertyDef must follow the allocated signature
             // MethodDefs, not the tentative C# extension spellings above.
             getterSignature.PropertyAssociation = association;
@@ -201,7 +206,7 @@ static partial class CompanionExtensionBinding
                 Name = parts.SourceName, PropertyAssociation = association,
                 KotlinAccessors = setterSignature == null ? new[] { "get" } : new[] { "get", "set" },
                 Type = BirGraphValue.CopyType(parts.Getter.Ret.Value),
-                Attrs = sourceAttributes.Append(ExtensionMarker(markerSimple)).ToArray(),
+                Attrs = sourceAttributes.Append(markerAttribute.Apply(markerSimple)).ToArray(),
             };
             properties.Add(property);
         }

@@ -2195,6 +2195,7 @@
     },
     "cirTypeDeclaration": {
       "type": "object", "x-dotkt-model": { "name": "CirTypeDeclaration", "domain": "cirDeclarations", "interfaces": ["ICirContainer"] },
+      "description": "Local operands select name. An explicit typeDefName gives the exact CLR definition name when a synthesized type needs a separate CIR owner key.",
       "properties": {
         "name": { "type": "string" }, "kind": { "$ref": "#/$defs/cirTypeKind" }, "vis": { "type": "string" },
         "generated": { "type": "boolean" }, "abstract": { "type": "boolean" }, "final": { "type": "boolean" },
@@ -2213,6 +2214,7 @@
         "underlying": { "$ref": "#/$defs/type" },
         "entries": { "type": "array", "items": { "$ref": "#/$defs/cirEnumEntry" } },
         "implementationOnly": { "type": "boolean", "x-dotkt-cir-only": true },
+        "typeDefName": { "type": "string", "x-dotkt-cir-only": true },
         "definitionKey": { "type": "string", "description": "Opaque build-time key for reporting the emitted metadata row." }
       }, "required": ["name", "kind"], "additionalProperties": false
     },

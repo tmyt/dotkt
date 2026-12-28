@@ -183,13 +183,13 @@ static partial class CompanionExtensionBinding
         implementations.Add(accessor);
     }
 
-    static BirFunctionDeclaration Signature(ReferenceMetadataIndex refs, BirFunctionDeclaration source, string name, string markerName, bool specialName)
+    static BirFunctionDeclaration Signature(ReferenceMetadataIndex refs, BirFunctionDeclaration source, string name, BirAttribute marker, bool specialName)
     {
         var signature = (BirFunctionDeclaration)source.DeepClone();
         signature.Name = name; SetPhysicalOnlyIdentity(signature, source, "signature");
         signature.Static = true; signature.Override = false; signature.Virtual = false; signature.Abstract = false;
         signature.SpecialName = specialName; signature.BodyTerminates = true; signature.Mods = new BirModifiers();
-        signature.Attrs = new[] { ExtensionMarker(markerName) }; signature.Body = ThrowStubBody(refs);
+        signature.Attrs = new[] { marker }; signature.Body = ThrowStubBody(refs);
         signature.RoundtripCallableVisibility = default;
         signature.RoundtripMemberOrigin = default;
         signature.LateinitQuery = default;
@@ -219,9 +219,29 @@ static partial class CompanionExtensionBinding
             ArgTypes = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>() }),
     } };
     static BirAttribute ExtensionAttribute() => Attribute("System.Runtime.CompilerServices.ExtensionAttribute");
-    static BirAttribute ExtensionMarker(string name) => Attribute("System.Runtime.CompilerServices.ExtensionMarkerAttribute", new BirAttributeLiteral {
-        Value = new BirLiteral.TextLiteral(name), Type = new TypeNode.Fqn("System.String"),
-    });
+    // Local CIR names do not carry generic arity. The CLR marker must coexist
+    // with an unrelated generic classifier that has the same unadorned name.
+    internal const string LocalExtensionMarker = "<>dotkt$ExtensionMarker";
+    sealed record ExtensionMarker(MemberRefNode Constructor)
+    {
+        internal BirAttribute Apply(string name)
+        {
+            var text = new TypeNode.Fqn("System.String");
+            var attribute = new BirAttribute {
+                Attr = new TypeNode.Fqn(Constructor == null ? LocalExtensionMarker : TargetRuntimeCapabilities.ExtensionMarkerName),
+                ArgTypes = new TypeNode[] { text },
+                Args = new IBirAttributeValue[] { new BirAttributeLiteral { Value = new BirLiteral.TextLiteral(name), Type = text } },
+            };
+            if (Constructor == null) attribute.LocalCtorIndex = 0;
+            else
+            {
+                attribute.AttrExternal = true;
+                attribute.AttrAssembly = Constructor.Assembly;
+                attribute.MemberRef = BirMemberReference.FromPhysical(Constructor);
+            }
+            return attribute;
+        }
+    }
     static BirAttribute Attribute(string name, params BirAttributeLiteral[] arguments) => new() {
         Attr = new TypeNode.Fqn(name), ArgTypes = arguments.Select(argument => BirGraphValue.CopyType(argument.Type.Value)).ToArray(),
         Args = arguments.Cast<IBirAttributeValue>().ToArray(), AttrExternal = true, AttrAssembly = "System.Runtime",
