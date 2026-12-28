@@ -1,0 +1,46 @@
+using System.Collections.Immutable;
+using System.Security.Cryptography;
+using System.Text.Json;
+
+namespace DotKt.Build;
+
+/// <summary>One document in a particular compiler request. The structural digest is a
+/// compiler decision, not a textual similarity test performed by the host.</summary>
+public sealed record EditDocument(string Path, string Sha256, string SyntaxSha256, ImmutableArray<EditLiteral> Literals);
+public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
+
+/// <summary>The source occurrence and generated role; does not include a compiler-local id or PE row.</summary>
+public readonly record struct EditOccurrence(string Document, string Path, string Role,
+    BirDefinitionOriginKind Kind, string? GeneratedRole = null);
+
+/// <summary>Implementation definitions whose source occurrences are unambiguous in a single build.</summary>
+public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<EditDocument> Documents,
+    ImmutableDictionary<EditOccurrence, int> Definitions,
+    ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners);
+
+// Private interchange with the matching kotc distribution. File digests bind the
+// manifest to the exact buffers passed to lowering, not a later read of their paths.
+internal sealed record KotcEditOrigins(int Version, KotcEditOrigins.Input[] BirFiles, EditDocument[] Documents,
+    KotcEditOrigins.Edge[] Origins)
+{
+    internal sealed record Input(string Name, string Sha256);
+    internal sealed record Edge(string Document, string Path, string Role, string BirKind, string? BirId,
+        string[]? Captures, string? BirFile, long? BirOffset);
+
+    internal static KotcEditOrigins Bind(string manifest, IReadOnlyList<BirBuffer> inputs)
+    {
+        using var stream = File.OpenRead(manifest);
+        var batch = JsonSerializer.Deserialize<KotcEditOrigins>(stream, JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("Missing Kotlin edit origins.");
+        if (batch.Version != 1) throw new InvalidDataException("Unexpected edit origin format.");
+        var remaining = batch.BirFiles.ToDictionary(file => file.Name, file => file.Sha256, StringComparer.Ordinal);
+        foreach (var input in inputs)
+        {
+            if (!remaining.Remove(Path.GetFileName(input.Name), out var digest)
+                || digest != Convert.ToHexStringLower(SHA256.HashData(input.Content.Span)))
+                throw new InvalidDataException("Kotlin edit origins do not describe the supplied module.");
+        }
+        if (remaining.Count != 0) throw new InvalidDataException("Incomplete BIR module for edit origins.");
+        return batch;
+    }
+}

@@ -418,9 +418,11 @@ internal fun BirEmitter.emitInlineLambdaCarrier(lambda: IrFunctionExpression): B
 				sharedCellStorageId = if (shared) refStorageId(d) else null)
 	}
 	val sourceScope = fn.body?.let { sourceLocalScopes.scope(it) }
-	if (sourceScope == null) BirInlineLambda(parameters, captures, body.toList(), result)
+	val carrier = if (sourceScope == null) BirInlineLambda(parameters, captures, body.toList(), result)
 		else BirInlineLambda(parameters, captures, emptyList(),
 			sourceValueBlock(stmts = body.toList(), result = result).copy(sourceScope = sourceScope))
+	editOrigins?.recordInlineCarrier(fn, carrier)
+	carrier
 }
 
 // A lambda may declare the class inferred as an inline type argument. Render

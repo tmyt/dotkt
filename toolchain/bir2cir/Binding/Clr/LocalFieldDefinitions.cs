@@ -8,6 +8,7 @@ internal sealed class FieldDefinitionIdentity
     internal MethodDefinitionIdentity CanonicalGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedGetter { get; set; }
     internal MethodDefinitionIdentity ProjectedSetter { get; set; }
+    internal (string Id, IReadOnlyList<string> All)? HostedClosureCapture { get; set; }
     internal sealed record ValueStorageSelection(string Property, string FieldId, string GetterId);
     internal ValueStorageSelection ValueStorage { get; set; }
 }
@@ -268,7 +269,7 @@ static class LocalFieldDefinitions
             foreach (var field in owner.Fields.OrEmpty())
                 if (field.LocalFieldDefinition is { } original)
                 {
-                    var target = new FieldDefinitionIdentity();
+                    var target = new FieldDefinitionIdentity { HostedClosureCapture = original.HostedClosureCapture };
                     rebased.Add(original, (owner.Name.Value, target));
                     field.LocalFieldDefinition = target;
                     field.LocalFieldDefinitionSlot = default;
@@ -294,7 +295,7 @@ static class LocalFieldDefinitions
         });
     }
 
-    internal static void BindSlots(IEnumerable<BirFileDeclaration> roots, int firstSlot)
+    internal static void BindSlots(IEnumerable<BirFileDeclaration> roots, int firstSlot, HostedDefinitionOrigins origins = null)
     {
         var definitions = new Dictionary<FieldDefinitionIdentity, (string Owner, BirFieldDeclaration Field)>();
         var operands = new List<(BirGraphValue Use, FieldDefinitionIdentity Identity)>();
@@ -306,6 +307,7 @@ static class LocalFieldDefinitions
                 if (node is IBirTypeDeclaration type) owner = type.Name.OrDefault();
                 if (node is BirFieldDeclaration field)
                 {
+                    origins?.ConsumeFieldIdentity(field);
                     field.ObjectSingleton = default;
                     field.SourceFieldId = default;
                     field.ExecutableFieldId = default;

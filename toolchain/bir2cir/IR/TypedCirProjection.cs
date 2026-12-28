@@ -8,7 +8,7 @@ using A = DotKt.Cir.AttributeArgument;
 // The physical projection consumes an owning lowering graph. No JSON objects or
 // text participate here; exact binding facts and opaque carrier bytes pass through.
 sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLowering.PhysicalTypeContext physicalTypes,
-    bool release = false)
+    bool release = false, HostedDefinitionOrigins origins = null)
 {
     CallableFrame callableFrame;
 
@@ -16,6 +16,7 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
     {
         internal readonly Dictionary<BirLocalBinding, (CirStorageOperand Operand, bool Declared)> Slots =
             new(ReferenceEqualityComparer.Instance);
+        internal HashSet<HostedDefinitionOrigins.Splice> InlineSplices;
         int nextLocal;
 
         internal (CirStorageOperand Operand, bool Declared) Reserve(BirLocalBinding binding)
@@ -29,7 +30,7 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
         public void Dispose() => projection.callableFrame = enclosing;
     }
 
-    IDisposable EnterCallable(IReadOnlyList<BirParameter> parameters)
+    CallableFrame EnterCallable(IReadOnlyList<BirParameter> parameters)
     {
         var scope = new CallableFrame(this, callableFrame);
         for (var index = 0; index < parameters.Count; index++)
@@ -37,6 +38,12 @@ sealed partial class TypedCirProjection(IReadOnlySet<string> emitted, BirTypeLow
                 (new CirStorageOperand { Kind = CirStorageKind.Argument, Index = index }, true));
         callableFrame = scope;
         return scope;
+    }
+
+    void ProjectInlineSplices(BirValueBlock value)
+    {
+        if (origins != null && value.HostedInlineSplices is { } splices && callableFrame is { } frame)
+            (frame.InlineSplices ??= []).UnionWith(splices);
     }
 
     CallableFrame CurrentFrame => callableFrame

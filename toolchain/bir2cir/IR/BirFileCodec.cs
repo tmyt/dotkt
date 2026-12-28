@@ -43,7 +43,7 @@ static partial class BirFileCodec
         throw new FormatException();
     }
 
-    internal static BirFileDeclaration Decode(BirBuffer input)
+    internal static BirFileDeclaration Decode(BirBuffer input, bool inlineOrigins = false)
     {
         var content = input.Content;
         switch (input.Format)
@@ -59,10 +59,10 @@ static partial class BirFileCodec
                     return BirGraphJson.ReadFile(json.GetBuffer().AsSpan(0, (int)json.Length));
                 }
             case BirFormat.MessagePack:
-                return Decode(content);
+                return Decode(content, inlineOrigins ? input.Name : null);
             case BirFormat.MessagePackDeflate:
                 using (var source = OpenBuffer(content))
-                    return DecodePayload(IrMessagePack.ReadFile(source, DeflateHeader));
+                    return DecodePayload(IrMessagePack.ReadFile(source, DeflateHeader), inlineOrigins ? input.Name : null);
             default:
                 throw new ArgumentOutOfRangeException(nameof(input.Format));
         }
@@ -85,16 +85,16 @@ static partial class BirFileCodec
     }
 
     // Counterpart of Encode for an uncompressed in-memory frame.
-    internal static BirFileDeclaration Decode(ReadOnlyMemory<byte> content)
+    internal static BirFileDeclaration Decode(ReadOnlyMemory<byte> content, string hostedInputName = null)
     {
         if (!content.Span.StartsWith(Header)) throw new FormatException();
-        return DecodePayload(content[Header.Length..]);
+        return DecodePayload(content[Header.Length..], hostedInputName);
     }
 
-    static BirFileDeclaration DecodePayload(ReadOnlyMemory<byte> payload)
+    static BirFileDeclaration DecodePayload(ReadOnlyMemory<byte> payload, string hostedInputName)
     {
         var reader = new MessagePackReader(payload);
-        var file = FileBirMessagePack.Plain.Read(ref reader);
+        var file = FileBirMessagePack.Plain.Read(ref reader, hostedInputName);
         if (!reader.End) throw new FormatException();
         return file;
     }

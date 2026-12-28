@@ -166,20 +166,28 @@ sealed partial class InlineExpansion
         work = (BirValueBlock)RewriteLocalRefs(work, substitutions);
         statements.AddRange(work.Stmts.OrEmpty());
         var result = work.Result.OrDefault();
-        FlattenCarrierResult(statements, ref result);
-        return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result ?? UnitConst()) };
+        // Mark the replacement emitted by the splice, not its enclosing lexical
+        // declaration. A carrier which was only forwarded or materialized never
+        // claims a splice, and a later move keeps the mark on the moving block.
+        var splices = FlattenCarrierResult(statements, ref result,
+            lambda.HostedInputRegion is { } input && Pass.Origins is { } origins ? new[] { origins.BeginSplice(input) } : null);
+        return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result ?? UnitConst()),
+            HostedInlineSplices = splices };
     }
 
     // This temporary is detached and exists only to apply joint operations to a
     // statement vector, never to wrap or replace a continuing declaration body.
     static BirValueBlock BodyGraph(OptionalField<IBirStatement[]> body) => body.HasValue ? new BirValueBlock { Stmts = body } : null;
 
-    static void FlattenCarrierResult(List<IBirStatement> statements, ref IBirExpression result)
+    static IReadOnlyList<HostedDefinitionOrigins.Splice> FlattenCarrierResult(List<IBirStatement> statements, ref IBirExpression result,
+        IReadOnlyList<HostedDefinitionOrigins.Splice> splices = null)
     {
         while (result is BirValueBlock block && !block.SourceScope.HasValue)
         {
             statements.AddRange(block.Stmts.OrEmpty());
+            splices = HostedDefinitionOrigins.CombineSplices(splices, block.HostedInlineSplices);
             result = block.Result.OrDefault();
         }
+        return splices;
     }
 }
