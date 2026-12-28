@@ -220,11 +220,16 @@ waiting, within the bounded concurrency described in section 1.
 
 ## Requested releases
 
-Before tagging the first release with `--use-bundled-jre`, confirm that the
-[independent JRE release](https://github.com/tmyt/dotkt.build.jre) has a
-stable Temurin 21 package for each supported host on the DotKt feed.
-Include both templates with `--use-bundled-jre` in the public-feed smoke
-below, with system Java removed from the test environment.
+Stable and preview tags publish only to NuGet.org. Configure
+[Trusted Publishing](https://learn.microsoft.com/en-us/nuget/nuget-org/trusted-publishing)
+for repository `tmyt/dotkt`, workflow file `release.yml`, environment `release`.
+Allow pushing new packages and versions for just `DotKt.Sdk`, `DotKt.Sdk.Mpp`,
+`DotKt.Stdlib`, `DotKt.Toolchain`, and `DotKt.Templates`. Set the environment
+variable `NUGET_USER` in GitHub Actions to the NuGet.org profile name that
+created the policy. Do not configure a permanent API key or feed override.
+The [independent JRE release](https://github.com/tmyt/dotkt.build.jre) uses
+its own policy. Before tagging, confirm NuGet.org has a stable Temurin 21
+package for every supported build host.
 
 Release only when requested, using the existing
 [release workflow](../.github/workflows/release.yml), not a parallel publishing
@@ -238,25 +243,32 @@ Before reporting completion, confirm all of the following:
   do not tag an untested integration result.
 - An annotated matching `vVERSION` tag points to that release commit and has
   been pushed. A version bump or local package build is not publication.
-- The tag's release workflow succeeded and every expected package (currently
-  five) is available at the public feed with the intended version and source
-  provenance. Partial upload is not completion.
+- The tag's release workflow succeeded. The publish job checks all five
+  packages against the tag commit and version, verifies already published
+  copies and pushes only missing versions without ignoring conflicts. It downloads
+  each public package, verifies its NuGet.org repository signature and compares
+  the content hash with the SHA-512 of the corresponding `unsigned-nupkgs`
+  input. This includes skipped duplicates. If publishing fails, wait until
+  previously accepted versions are available for download (a pending version
+  can still return 404 on download and 409 on push). Rerun only the failed
+  job in the original run to reuse the same files. A new build can
+  change their bytes. Stop on conflicting content; never overwrite a version.
 - Create the GitHub Release with each published `.nupkg` as a separate downloadable
   asset, including for prereleases. The Actions artifact alone is not a release
   asset. Download `nupkgs` from the successful tag run into a fresh directory
   (`gh run download RUN_ID -n nupkgs -D DIR`). Verify the exact package set,
-  version, source commit and byte equality with the public feed. If publication
-  was retried and skipped duplicates, use the verified public bytes for any
-  already-published packages. Do not rebuild or attach an artifact ZIP.
+  version, source commit and byte equality with NuGet.org. The `nupkgs` artifact
+  contains the verified signed downloads. Do not attach the unsigned inputs,
+  rebuild, or attach an artifact ZIP.
   Pass the verified files to `gh release create vVERSION DIR/*.nupkg --verify-tag`
   with the release notes and, for a preview, `--prerelease`. Confirm the asset
   names and SHA-256 digests on the published release (download to compare if
   digests are unavailable). For an existing release, upload only missing assets;
   stop on conflicting bytes rather than replacing a published file.
-- Fresh CLI and MPP template projects restore, build, and run using only the
-  public packages in isolated package caches, with no local feed/cache masking
-  missing or stale publication. Preserve the public-source configuration and
-  logs as evidence.
+- Fresh CLI and MPP template projects with `--use-bundled-jre` restore, build,
+  and run with no system Java, isolated caches and only
+  `https://api.nuget.org/v3/index.json` enabled. Check the resolved JRE and
+  SDK versions. Preserve the source configuration and results as evidence.
 
 Do not rebuild downstream atomicfu, coroutines, or UI repositories solely as a
 release ritual unless the user requests that work. If publication or public
