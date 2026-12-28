@@ -4,8 +4,9 @@ using DotKt.Cir;
 
 static partial class KotlinPropertyAccessors
 {
-    internal static bool IsPhysicalSlotBridge(BirFunctionDeclaration declaration) =>
-        IsPhysicalSlotBridge(declaration.PhysicalSlotBridge.OrDefault());
+    // A physical bridge can carry the same source identity for MethodSemantics and round-trip metadata,
+    // but source selection must exclude it. A real source declaration may also carry a MethodImpl descriptor.
+    internal static bool IsPhysicalSlotBridge(BirFunctionDeclaration declaration) => declaration.PhysicalSlotBridge.OrDefault();
 
     // The readers describe existing declaration facts. Both owning representations
     // use this one association/signature/carrier decision, including late bridges.

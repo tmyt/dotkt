@@ -13,8 +13,6 @@ using DotKt.Toolchain;
 // applications use their declared frame; readonly aliases retain the same face in ordinary and nested slots.
 sealed partial class GenericRepresentationPolicy
 {
-    internal const string NativeLocationKey = "_nativeLocation";
-    internal const string FieldAddressKey = "_nativeFieldAddress";
     internal const string PhysicalDeclarationSignatureKey = "_physicalDeclarationSignature";
     // The reference alias spellings, read key by key, under this module's own overrides (null: the module emits the
     // owner, so it has no alias).

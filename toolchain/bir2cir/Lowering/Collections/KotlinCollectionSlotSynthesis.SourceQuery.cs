@@ -21,11 +21,7 @@ static partial class KotlinCollectionSlotSynthesis
                 owner.TypeParameters.Select(parameter => parameter.Constraints.OrEmpty()).ToArray(), owner.Facts?.Bounds);
             foreach (var method in owner.Methods)
             {
-                var marker = ErasedQueryOverride(method.Overrides.OrEmpty());
-                if (marker == null || !method.Params.HasValue) continue;
-                var slot = Slots.First(slot => slot.Parameters.Contains(ParameterCarrier.ErasedValue)
-                    && MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-                        marker.Arity.HasValue ? marker.Arity.Value : null, slot));
+                if (ErasedQuery(refs, method.Overrides.OrEmpty()) is not { Role: var slot } || !method.Params.HasValue) continue;
                 var methodBounds = new ErasedElementValues.BoundDeclaration(method.NullableRepresentationFrame.OrDefault(),
                     method.TypeParams.OrEmpty().Select(parameter => parameter.Constraints.OrEmpty()).ToArray(),
                     method.MethodTypeParameterBoundsPre.OrDefault()?.Bounds);
@@ -41,9 +37,7 @@ static partial class KotlinCollectionSlotSynthesis
         }
     }
 
-    internal static bool IsErasedQueryParameter(IEnumerable<BirOverride> overrides, int index) =>
-        ErasedQueryOverride(overrides) is { } marker && Slots.Any(slot =>
-            MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-                marker.Arity.HasValue ? marker.Arity.Value : null, slot)
-            && index < slot.Parameters.Length && slot.Parameters[index] == ParameterCarrier.ErasedValue);
+    internal static bool IsErasedQueryParameter(ReferenceMetadataIndex refs, IEnumerable<BirOverride> overrides, int index) =>
+        ErasedQuery(refs, overrides) is { Role: var slot }
+        && index < slot.Parameters.Length && slot.Parameters[index] == ParameterCarrier.ErasedValue;
 }

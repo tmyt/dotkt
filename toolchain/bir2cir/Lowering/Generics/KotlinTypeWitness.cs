@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -8,13 +7,9 @@ using DotKt.Cir;
 // codes are consumed by the trusted stdlib kotlinCollectionMatches helper, not by ilemit.
 static class KotlinTypeWitness
 {
-    internal const string OperandKey = "kotlinTypeWitness";
     // A Kotlin unchecked cast to an ordinary T does not inspect T's Kotlin classifier.
     // kotc retains the checked reified operand fact through lifting/inlining; a method's
     // reified parameter annotation alone does not select this ABI.
-    internal static bool NeedsWitness(JsonObject operation) =>
-        NeedsWitness(operation["k"]?.GetValue<string>(), operation["reifiedTypeOperand"] is JsonValue value
-            && value.TryGetValue<bool>(out var reified) && reified);
 
     internal static bool NeedsWitness(string kind, bool reifiedTypeOperand) =>
         kind == "isInst" || kind is "cast" or "isInstRef" && reifiedTypeOperand;
@@ -44,13 +39,6 @@ static class KotlinTypeWitness
         _ => 0,
     };
 
-    internal static JsonObject Constant(int flags) => new() {
-        ["k"] = "const", ["type"] = TypeJson.Fqn("kotlin.Int"), ["value"] = flags,
-    };
-
-    internal static JsonObject Binary(string op, JsonNode left, JsonNode right) => new() {
-        ["k"] = "binOp", ["op"] = op, ["lhs"] = left, ["rhs"] = right,
-    };
 
     internal static BirConstant ConstantValue(int flags) => new() {
         Type = new TypeNode.Fqn("kotlin.Int"), Value = new BirLiteral.IntegerLiteral(flags),

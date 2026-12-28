@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
@@ -34,7 +33,6 @@ static partial class UncheckedGenericCastReturnErasure
         public bool TopLevel;
         public bool Static;
         public TypeNode.Tv Return;
-        public JsonObject Method;
         internal BirFunctionDeclaration SourceMethod;
     }
 
@@ -114,10 +112,5 @@ static partial class UncheckedGenericCastReturnErasure
         return value;
     }
 
-    static string Str(JsonNode node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
-
-    static bool Bool(JsonNode node) =>
-        node is JsonValue value && value.TryGetValue<bool>(out var result) && result;
 
 }

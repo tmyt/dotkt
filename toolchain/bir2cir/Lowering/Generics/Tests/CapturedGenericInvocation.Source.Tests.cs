@@ -4,6 +4,8 @@ using DotKt.Cir;
 
 static partial class CapturedGenericInvocation
 {
+    static readonly TypeNode String = new TypeNode.Fqn("string");
+
     static void LiveResultDisplayNamesSelfTest(ReferenceMetadataIndex refs)
     {
         var sourceParameter = new BirParameter { Name = "incoming", Type = Int };

@@ -127,18 +127,6 @@ static partial class NullableGenericErasure
     static bool ErasedArgument(TypeNode t, ValueTypeOracle isValue)
         => IsNullableMaybeValue(t, isValue) || HasRestorableNullableTv(t, isValue);
 
-    // The Tv of a Nullable(Tv) somewhere in a type (a nullable-generic collection element `…<T?>`), else null.
-    static TypeNode.Tv ExtractNullableTv(TypeNode t) => t switch
-    {
-        TypeNode.Fqn { Name: BirTypeLowering.PointerIntrinsicFqn or FunctionPointerVocabulary.Pointer } => null,
-        TypeNode.Nullable { Of: TypeNode.Tv tv } => tv,
-        TypeNode.Nullable n => ExtractNullableTv(n.Of),
-        TypeNode.Fqn { Args: { } args } => args.Select(ExtractNullableTv).FirstOrDefault(x => x != null),
-        TypeNode.Array a => ExtractNullableTv(a.Elem),
-        TypeNode.ByRef b => ExtractNullableTv(b.Of),
-        _ => null,
-    };
-
     // A CLR argTypes vector describes an external declaration; a Kotlin construction's
     // vector is its own substituted view and follows the ordinary slot rule.
     static Pos PositionForField(string field, string kind, Pos inherited) => field switch {
@@ -177,10 +165,6 @@ static partial class NullableGenericErasure
     // `Array<Int?>` and `Array<Boolean?>` are all `object[]`. Anything else erases normally: `List<String?>` stays
     // `IReadOnlyList<string>` and `Array<String?>` stays `string[]` (the `?` rides the NRT byte).
     internal static TypeNode EraseArgument(TypeNode t, ValueTypeOracle isValue) => Erase(t, Pos.Argument, isValue);
-
-    // A declaration bound elsewhere. Only the open `Nullable(Tv)` — which no CLR slot can hold for an unconstrained
-    // type variable — is rewritten; a concrete `Nullable<V>` the target really declares stands.
-    internal static TypeNode EraseBound(TypeNode t, ValueTypeOracle isValue) => Erase(t, Pos.Bound, isValue);
 
     // THE ONE RULE. `Nullable(Tv)` is `object` wherever it sits, because no CLR slot expresses it; a concrete
     // possibly-value `V?` is `object` in an ARGUMENT position and `Nullable<V>` in a slot. Everything else recurses,
@@ -235,12 +219,6 @@ static partial class NullableGenericErasure
     // `Int?` is, and it crosses without any adaptation at all. That includes a `Nullable<!!0>` on a `T : struct` .NET
     // generic, which a Kotlin `T?` inhabits at every instantiation.
     internal static bool ErasureWouldMove(TypeNode lowered) => AtSlot(lowered);
-
-    // The same question asked of an ARGUMENT rather than a slot, for a reader that has descended INTO a declaration
-    // and has to keep saying which position it is standing in. The rule is positional, so a walk that carries the
-    // position needs both arms of it; asking `ErasureWouldMove` of an argument would answer about the wrong one — a
-    // concrete `V?` moves here and not there.
-    internal static bool ErasureWouldMoveArgument(TypeNode lowered) => AtArgument(lowered);
 
     // THE IMAGE THAT `ErasureWouldMove` ANSWERS ABOUT: what a Kotlin declaration filling this LOWERED foreign slot
     // physically states. `List<Nullable<int32>>` -> `List<object>`, and a slot the erasure does not move is returned

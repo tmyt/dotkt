@@ -27,12 +27,20 @@ static partial class ClrMemberResolution
                 if (signature.Count != arguments.Length)
                     throw new InvalidOperationException($"bir2cir: constructor delegation to '{baseFqn.Name}' carries "
                         + $"{arguments.Length} arguments but {signature.Count} signature slots");
-                var candidates = open.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
-                    .Where(candidate => candidate.GetParameters().Length == signature.Count).ToList();
-                var winner = ctor.DelegationDeclarationId.HasValue
-                    ? refs.SelectConstructorDeclaration(candidates, ctor.DelegationDeclarationId.Value)
-                    : ctor.DelegationNativeKey.HasValue ? refs.SelectedNativeConstructor(open, ctor.DelegationNativeKey.Value)
-                    : throw new InvalidOperationException($"bir2cir: constructor delegation of '{type.Name.OrDefault()}' to "
+                ConstructorInfo winner;
+                if (ctor.DelegationDeclarationId.HasValue)
+                {
+                    const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+                    winner = refs.SelectConstructorDeclaration(open.GetConstructors(flags), ctor.DelegationDeclarationId.Value);
+                    // Validate the selected declaration, not the set of potential targets.
+                    if (winner.GetParameters().Length != signature.Count)
+                        throw new InvalidOperationException($"bir2cir: selected constructor of '{baseFqn.Name}' has an incompatible arity "
+                            + $"for the delegation's {signature.Count} signature slots");
+                }
+                else if (ctor.DelegationNativeKey.HasValue)
+                    winner = refs.SelectedNativeConstructor(open, ctor.DelegationNativeKey.Value);
+                else
+                    throw new InvalidOperationException($"bir2cir: constructor delegation of '{type.Name.OrDefault()}' to "
                         + $"'{baseFqn.Name}' ({DescArgs(signature)}) carries no selected constructor");
                 var reference = metadataBuild ? ClrMemberReferences.MetadataDeclaration(refs, winner,
                     new TypeNode.Fqn(winner.DeclaringType.FullName, baseFqn.Args))
