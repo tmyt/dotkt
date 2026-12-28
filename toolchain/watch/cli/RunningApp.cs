@@ -13,13 +13,16 @@ internal sealed class RunningApp : IDisposable
     internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args)
     {
         var image = Path.Combine(directory, Path.GetFileName(initial.AssemblyPath));
+        var application = Path.Combine(directory, Path.GetFileNameWithoutExtension(initial.AssemblyPath));
+        if (!File.Exists(application + ".deps.json") || !File.Exists(application + ".runtimeconfig.json"))
+            throw new InvalidOperationException("The private launch is missing SDK runtime manifests. Prepare it with DotKtWatchPrepare.");
         File.Copy(initial.AssemblyPath, image);
         if (initial.PdbPath is { } pdb) File.Copy(pdb, Path.Combine(directory, Path.GetFileName(pdb)));
         edits = new(image, initial.Image);
         session = Guid.NewGuid();
         channel = new(session);
 
-        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false };
+        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = directory };
         start.ArgumentList.Add(image);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         start.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
@@ -57,7 +60,8 @@ internal sealed class RunningApp : IDisposable
         }
     }
 
-    internal async Task Update(CompilationArtifacts candidate, SourceRevision revision, CancellationToken stop)
+    internal async Task Update(CompilationArtifacts candidate, SourceRevision revision,
+        Func<CancellationToken, bool> isPlanCurrent, CancellationToken stop)
     {
         var result = edits.Prepare(candidate.AssemblyPath, candidate.Image);
         if (result is not PendingUpdate change)
@@ -69,6 +73,11 @@ internal sealed class RunningApp : IDisposable
         var next = new Generation(session, change.ModuleId, change.Generation, change.EncId);
         var request = new Request(Command.Apply, next, change.Metadata.ToArray(), change.IL.ToArray(),
             change.ChangedTypes.ToArray());
+        if (!isPlanCurrent(stop))
+        {
+            edits.Complete(change, applied: false);
+            throw new InvalidOperationException("PlanChanged");
+        }
         if (!revision.IsCurrent())
         {
             edits.Complete(change, false);

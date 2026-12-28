@@ -5,12 +5,14 @@
     <AssemblyName>DotKt.Watch</AssemblyName>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
-    <ServiceBin Condition="'$(ServiceBin)' == ''">$(MSBuildThisFileDirectory)../../../build/service-bin</ServiceBin>
-    <EditsBin Condition="'$(EditsBin)' == ''">$(MSBuildThisFileDirectory)../../../build/edits-bin</EditsBin>
+    <IsPackable>false</IsPackable>
+    <_BinSuffix Condition="'$(DotKtToolchainTools)' == ''">-bin</_BinSuffix>
+    <DotKtToolchainTools Condition="'$(DotKtToolchainTools)' == ''">$(MSBuildThisFileDirectory)../../../build</DotKtToolchainTools>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Protocol.cs" />
-    <Reference Include="$(ServiceBin)/*.dll" />
-    <Reference Include="DotKt.Edits" HintPath="$(EditsBin)/DotKt.Edits.dll" />
+    <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend$(_BinSuffix)/DotKt.Backend.dll" />
+    <ProjectReference Include="../../service/service.csproj" />
+    <ProjectReference Include="../../edits/edits.csproj" />
   </ItemGroup>
 </Project>

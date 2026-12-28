@@ -3,7 +3,7 @@ using DotKt.Watch;
 
 if (args.Length < 2)
 {
-    Console.Error.WriteLine("Usage: DotKt.Watch <prepared plan> <update agent> [application arguments...]");
+    Console.Error.WriteLine("Usage: DotKt.Watch <DotKtWatchPrepare plan> <update agent> [application arguments...]");
     return 2;
 }
 using var shutdown = new CancellationTokenSource();
@@ -24,6 +24,8 @@ catch (Exception error)
 
 async Task<int> Run(CancellationToken stop)
 {
+    if (!Directory.Exists(launch) || !File.Exists(hook))
+        throw new InvalidOperationException("Prepare a private launch with DotKtWatchPrepare and supply the built update agent.");
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
     await using var compiler = new CompilerSession(plan, log: Console.Error.WriteLine);
     using var first = await NextBuild(compiler, null, stop);
@@ -55,7 +57,7 @@ static async Task Watch(CompilerSession compiler, RunningApp app, SourceRevision
     {
         using var built = await NextBuild(compiler, previous, stop);
         previous = built.Revision;
-        await app.Update(built.Artifacts, previous, stop);
+        await app.Update(built.Artifacts, previous, compiler.IsPlanCurrent, stop);
     }
 }
 
@@ -63,6 +65,7 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
 {
     // Watch contents, not timestamps or editor rename events. Only SDK-selected files
     // participate. One serialized build at a time; a newer save supersedes its output.
+    long revision = previous?.Number + 1 ?? 0;
     while (true)
     {
         stop.ThrowIfCancellationRequested();
@@ -74,7 +77,7 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
                 await Task.Delay(100, stop);
                 if (previous.IsCurrent()) continue;
             }
-            snapshot = compiler.Capture(previous?.Number + 1 ?? 0);
+            snapshot = compiler.Capture(revision++);
             await Task.Delay(80, stop);
             if (!snapshot.IsCurrent()) continue;
         }

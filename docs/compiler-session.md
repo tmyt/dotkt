@@ -81,3 +81,47 @@ constant value or generated spelling. A duplicated inline argument, a change
 to a generated attribute or a new reference can therefore require restart
 even when the source edit looks like a literal change. The writer does not
 remap active frames. Dispose the session when the module is replaced.
+
+## Development-only watch and run
+
+The checkout contains an experimental watch host and a .NET startup hook. They
+are not installed as an SDK command or included in a published tool package.
+Run the following from the repository root, using a restored SDK app and one
+framework-dependent, unoptimized Debug .NET 10 target, as required by the agent.
+This restriction does not apply to ordinary SDK builds. Give each launch a fresh private
+directory; do not use the project's ordinary `bin` or `obj` output directory.
+
+```sh
+app=/absolute/path/to/App.ktproj
+tfm=net10.0
+watch_dir=$(mktemp -d)
+dotnet restore "$app"
+tools=$(dotnet msbuild "$app" -p:TargetFramework="$tfm" -getProperty:DotKtToolchainDir -nologo)
+dotnet build toolchain/watch/cli/watch.csproj -c Release -o "$watch_dir/cli" -p:DotKtToolchainTools="$tools"
+dotnet build toolchain/watch/agent/agent.csproj -c Release -o "$watch_dir/agent"
+dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
+    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
+dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+```
+
+`DotKtWatchPrepare` runs the same SDK preparation as `DotKtWriteCompilationPlan`
+and stages the runtime configuration, dependencies and copy-to-output files in
+`run/` next to the plan. It does not compile or overwrite the normal application.
+Invoke the target on the application project, not a solution, and omit global
+output-path overrides. The watch host builds the initial implementation from
+that plan and starts one child with `run/` as its working directory. Additional
+arguments are forwarded to the child. Only the child gets the development
+environment and startup hook. After it exits (or after Ctrl-C stops the watch
+host), the private directory can be removed.
+On Unix, use a short temporary directory such as `TMPDIR=/tmp` if the
+runtime reports that its local update socket path is too long.
+
+The host observes saved contents of the exact SDK-selected Kotlin files and
+coalesces quick saves. It never discovers newly added files or reruns MSBuild
+in the background. Fixed plan inputs are rechecked on builds and before an
+update can be sent; changing the project graph, generator inputs, references,
+runtime assets, or inputs not listed in the plan requires explicitly stopping
+the host and preparing a fresh plan. A failed compilation or unsupported edit
+leaves the running program and its last confirmed code intact. There is no
+automatic restart, process attach, debugger frame remapping, or guarantee of UI
+refresh. The host reports applied code separately from notification delivery.
