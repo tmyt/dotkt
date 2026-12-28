@@ -124,19 +124,6 @@ static partial class ClrMemberResolution
             BindCoreObjectOverride(bindingReferences, method, claimed, context);
     }
 
-    // A compiler-authored CLR method selects its fixed slot at creation. It
-    // does not fabricate a Kotlin declaration edge to get that slot later.
-    internal static BirFunctionDeclaration AuthoredClrObjectOverride(ReferenceMetadataIndex refs,
-        BirFunctionDeclaration method, string slot)
-    {
-        var context = $"authored CLR override '{method.Name.OrDefault()}'";
-        var role = ObjectSlotRoles.Values.Single(role => role.Slot == slot);
-        if (method.Params.OrEmpty().Length != role.Arity)
-            throw new InvalidOperationException($"bir2cir: {context} does not match System.Object.{slot} arity");
-        BindCoreObjectOverride(refs, method, role, context);
-        return method;
-    }
-
     static void BindCoreObjectOverride(ReferenceMetadataIndex bindingReferences, BirFunctionDeclaration method,
         ObjectSlotRole role, string context)
     {

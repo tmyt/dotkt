@@ -306,7 +306,6 @@ static partial class ClrMemberResolution
 
     sealed class InterfaceSlotTypeComparer(ReferenceMetadataIndex refs = null) : IEqualityComparer<TypeNode>
     {
-        public static readonly InterfaceSlotTypeComparer Instance = new();
         TypeNode Key(TypeNode type) => refs == null ? CanonicalInterfaceSlotType(type) : MethodImplComparisonType(type, refs);
         public bool Equals(TypeNode left, TypeNode right) => left != null && right != null && Key(left).Equals(Key(right));
         public int GetHashCode(TypeNode type) => Key(type).GetHashCode();

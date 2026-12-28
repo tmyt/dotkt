@@ -85,9 +85,6 @@ static class FunctionSignatureIdentity
         _ => type,
     };
 
-    internal static JsonArray Signature(JsonArray parameters) =>
-        new(parameters.OfType<JsonObject>().Select(SignatureType).ToArray());
-
     internal static void SelfTest()
     {
         var unit = new TypeNode.Fqn("kotlin.Unit");

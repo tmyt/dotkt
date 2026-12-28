@@ -22,24 +22,6 @@ static class ClrDeclarationMatching
         return scored.Count == 1 ? scored[0].c : null;
     }
 
-    internal static ConstructorInfo PickDeclaredConstructor(ReferenceMetadataIndex references, IEnumerable<ConstructorInfo> constructors,
-        IReadOnlyList<TypeNode> declaration, string context, IEqualityComparer<TypeNode> metadataSlots = null)
-    {
-        // Both `new` and base delegation carry the selected declaration's open shape.
-        // Compare that shape, not argument applicability or a nominal-head approximation.
-        var exact = constructors.Where(constructor =>
-        {
-            if (metadataSlots != null)
-                return references.MetadataMethodSignature(constructor).Parameters.SequenceEqual(declaration, metadataSlots);
-            var parameters = constructor.GetParameters();
-            return parameters.Length == declaration.Count && parameters.Select((parameter, index) =>
-                DeclaredSlotMatches(references, declaration[index],
-                    references.FunctionSignatureDiscriminator(parameter) ?? parameter.ParameterType)).All(match => match);
-        }).ToList();
-        return exact.Count == 1 ? exact[0] : throw new InvalidOperationException(
-            $"bir2cir: {context} resolves to {exact.Count} constructor declarations, expected exactly one");
-    }
-
     internal static bool DeclaredSlotMatches(ReferenceMetadataIndex references, TypeNode selected, Type parameter)
     {
         selected = BirTypeLowering.CanonicalPhysicalSlotType(selected);
@@ -140,28 +122,6 @@ static class ClrDeclarationMatching
         if (exact.Count > 1) return null;
         var applicable = MostDerived(scored.Select(x => x.c).ToList());
         return applicable.Count == 1 ? applicable[0] : null;
-    }
-
-    // Pick the UNIQUE member whose declared params match `argNodes`: Tier 1 all-exact; Tier 2 all-applicable (def-level
-    // assignability, shallow — mirrors ilemit PickOpenCtor.ParamAccepts); Tier 3 fewest-`object` strict-min-unique.
-    // 0 = hard ABI error, >1 = malformed. NEVER a first-pick.
-    internal static T PickUnique<T>(ReferenceMetadataIndex references, List<T> cands, Func<T, ParameterInfo[]> paramsOf, List<TypeNode> argNodes,
-                           TypeNode[] ownerArgs, string desc) where T : MethodBase
-    {
-        var scored = cands.Select(c => (c, m: Match(references, paramsOf(c), argNodes, ownerArgs))).Where(x => x.m != MatchKind.No).ToList();
-        var exact = MostDerived(scored.Where(x => x.m == MatchKind.Exact).Select(x => x.c).ToList());
-        if (exact.Count == 1) return exact[0];
-        if (exact.Count > 1) throw Malformed(desc, exact);
-        var appl = MostDerived(scored.Select(x => x.c).ToList());
-        if (appl.Count == 1) return appl[0];
-        if (appl.Count == 0) throw NoMatch(desc, cands);
-        // Tier 3 — most-specific: fewest `object` params, strict-min-unique (parity with C#'s "better function member"
-        // falling out of specificity: a non-`object` param beats `object`). A tie is a HARD malformed error, never a pick.
-        var ranked = appl.Select(c => (c, obj: paramsOf(c).Count(p => IsObjectMlc(references, p.ParameterType)))).ToList();
-        var min = ranked.Min(x => x.obj);
-        var best = ranked.Where(x => x.obj == min).Select(x => x.c).ToList();
-        if (best.Count == 1) return best[0];
-        throw Malformed(desc, best);
     }
 
     // C#'s "most-derived declaring type wins" (§12.8.10.2): discard a candidate whose declaring type is a STRICT BASE of
@@ -643,8 +603,6 @@ static class ClrDeclarationMatching
 
     internal static string Dotted(string s) => s.Replace('+', '.');
     internal static string StripArity(string s) { var i = s.IndexOf('`'); return i >= 0 ? s[..i] : s; }
-    internal static InvalidOperationException NoMatch<T>(string desc, List<T> cands) where T : MethodBase =>
-        new($"bir2cir: no .NET member matches the resolved descriptor {desc} (ABI mismatch; {cands.Count} same-name/arity candidate(s): {string.Join("; ", cands.Select(c => c.ToString()))})");
     internal static InvalidOperationException Malformed<T>(string desc, List<T> hits) where T : MethodBase =>
         new($"bir2cir: resolved descriptor {desc} is AMBIGUOUS — {hits.Count} members match (malformed): {string.Join("; ", hits.Select(c => c.ToString()))}");
 

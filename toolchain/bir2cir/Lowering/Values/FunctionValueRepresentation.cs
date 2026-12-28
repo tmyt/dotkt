@@ -11,7 +11,6 @@ using DotKt.Cir;
 // family retains its exact signature.
 static partial class FunctionValueRepresentation
 {
-    internal const string RestorationKey = "functionValueRestoration";
     internal const string RootMarker = "DotKt.Runtime.CompilerServices.KotlinFunctionMarker";
     static readonly TypeNode Object = new TypeNode.Fqn("object");
 

@@ -22,12 +22,10 @@ static partial class MemberCallSubstitution
         internal OptionalField<TypeNode[]> ShapeTypes { get => Static != null ? Static.ShapeTypes : Instance.ShapeTypes; set { if (Static != null) Static.ShapeTypes = value; else Instance.ShapeTypes = value; } }
         internal OptionalField<TypeNode[]> ArgTypes { get => Static != null ? Static.ArgTypes : Instance.ArgTypes; set { if (Static != null) Static.ArgTypes = value; else Instance.ArgTypes = value; } }
         internal OptionalField<TypeNode> Ret { get => Static != null ? Static.Ret : Instance.Ret; set { if (Static != null) Static.Ret = value; else Instance.Ret = value; } }
-        internal OptionalField<TypeNode> DynRet { get => Static != null ? Static.DynRet : Instance.DynRet; set { if (Static != null) Static.DynRet = value; else Instance.DynRet = value; } }
         internal OptionalField<TypeNode> Sty { get => Static != null ? Static.Sty : Instance.Sty; set { if (Static != null) Static.Sty = value; else Instance.Sty = value; } }
         internal OptionalField<string> DeclarationId { get => Static != null ? Static.DeclarationId : Instance.DeclarationId; set { if (Static != null) Static.Target = Static.Target.WithDeclarationId(value); else Instance.Target = Instance.Target.WithDeclarationId(value); } }
         internal OptionalField<string> PropertyName { get => Static != null ? Static.PropertyName : Instance.PropertyName; set { if (Static != null) Static.PropertyName = value; else Instance.PropertyName = value; } }
         internal OptionalField<string> PropertyAccessor { get => Static != null ? Static.PropertyAccessor : Instance.PropertyAccessor; set { if (Static != null) Static.PropertyAccessor = value; else Instance.PropertyAccessor = value; } }
-        internal OptionalField<bool> Virtual { get => Static != null ? Static.Virtual : Instance.Virtual; set { if (Static != null) Static.Virtual = value; else Instance.Virtual = value; } }
         internal OptionalField<TypeNode> Owner { get => Static != null ? Static.Owner : Instance.OwnerType; set { if (Static != null) Static.Target = Static.Target.WithOwner(value); else Instance.Target = Instance.Target.WithOwnerType(value); } }
         internal OptionalField<IBirExpression> Receiver { get => Instance?.Recv ?? default; set { if (Instance != null) Instance.Recv = value; } }
         internal OptionalField<IBirExpression[]> Args => Static != null ? Static.Args : Instance.Args;
@@ -467,9 +465,6 @@ static partial class MemberCallSubstitution
     static OptionalField<IBirExpression> CopyCallExpression(IBirExpression value) => value == null ? default
         : OptionalField<IBirExpression>.Of(CloneCallExpression(value));
     static IBirExpression[] CloneCallExpressions(IEnumerable<IBirExpression> expressions) => expressions.Select(CloneCallExpression).ToArray();
-    static bool IsSourceProperty(SourceCall call, string name, string kind) =>
-        call.PropertyName.OrDefault() == name && call.PropertyAccessor.OrDefault() == kind
-        || call.Method.OrDefault() == name && call.Prop.OrDefault() == kind;
 
     // These are the original own-slot priorities, not expression inference or Sty fallback.
     internal static TypeNode InferArgType(IBirExpression expression)

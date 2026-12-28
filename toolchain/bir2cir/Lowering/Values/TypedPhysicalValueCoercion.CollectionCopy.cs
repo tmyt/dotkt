@@ -5,7 +5,6 @@ using DotKt.Cir;
 static partial class TypedPhysicalValueCoercion
 {
     static readonly TypeNode.Fqn RawEnumerable = new("System.Collections.IEnumerable");
-    static readonly TypeNode.Fqn RawEnumerator = new("System.Collections.IEnumerator");
     const string CollectionCopyRuntime = "DotKt.Runtime.CompilerServices.KotlinCollectionCopyKt";
 
     sealed partial class Index
