@@ -33,11 +33,11 @@ cat > global.json <<EOF
 {"sdk":{"version":"10.0.100","rollForward":"latestFeature"},"msbuild-sdks":{"DotKt.Sdk":"$version"}}
 EOF
 mkdir lib linked ordinary direct
-cp "$fixture"/{Lib.csproj,Lib.kt} lib/
+cp "$fixture"/lib/{Lib.ktproj,Lib.kt} lib/
 for host in linked ordinary; do
-  cp "$fixture"/{Host.csproj,Program.cs} "$host/"
+  cp "$fixture"/host/{Host.csproj,Program.cs} "$host/"
 done
-cp "$fixture/Host.csproj" direct/
+cp "$fixture/host/Host.csproj" direct/
 
 logged() {
   local log="$1"; shift
