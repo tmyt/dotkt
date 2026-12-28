@@ -35,7 +35,8 @@ public static class Bir2Cir
     }
 
     /// <summary>Lower named BIR inputs with explicit application build policy and diagnostics.</summary>
-    /// <remarks>The input sequence is enumerated once during the synchronous, serialized call.</remarks>
+    /// <remarks>The input sequence is enumerated once on the calling thread. Buffers must remain
+    /// stable until the synchronous call returns.</remarks>
     public static IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
         IEnumerable<BirBuffer> inputs, BirLoweringOptions options)
     {
@@ -48,8 +49,11 @@ public static class Bir2Cir
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.CompileReferences);
+        if (options.MaxDegreeOfParallelism is int degree)
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(degree, nameof(BirLoweringOptions.MaxDegreeOfParallelism));
         return new(options.CompileReferences, BuildStdlibMode.App,
-            options.ReflectionRestricted, options.Release, options.Diagnostic, TargetRuntime: options.TargetRuntime);
+            options.ReflectionRestricted, options.Release, options.Diagnostic, TargetRuntime: options.TargetRuntime,
+            MaxDegreeOfParallelism: options.MaxDegreeOfParallelism);
     }
 
     /// <summary>Share a reference snapshot across independent application modules.</summary>
@@ -122,11 +126,7 @@ public static class Bir2Cir
             try
             {
                 using var refs = session?.OpenModule() ?? BuildReferences(options);
-                return new Pipeline(options).Lower(inputs.Select(input =>
-                {
-                    ArgumentException.ThrowIfNullOrWhiteSpace(input.Name, nameof(inputs));
-                    return (input.Name, BirFileCodec.Decode(input));
-                }), refs);
+                return new Pipeline(options).Lower(inputs, refs);
             }
             finally
             {
@@ -280,6 +280,7 @@ public static class Bir2Cir
                 CovariantInterfaceReturnBridge.SourceSelfTest();
                 BirFileCodec.SelfTest();
                 BirFileCodec.InMemoryLoweringTest();
+                BirInputDecodingTests.SelfTest();
                 BirGraphMutationTests.SelfTest();
                 ClrTypeVariance.SelfTest();
                 PhysicalValueCoercion.SelfTest();
@@ -511,7 +512,7 @@ sealed class Pipeline
     public Pipeline(LoweringOptions options) => _options = options;
 
     internal (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) Lower(
-        IEnumerable<(string Path, BirFileDeclaration Source)> inputs, ReferenceMetadataIndex refs)
+        IEnumerable<BirBuffer> inputs, ReferenceMetadataIndex refs)
     {
         if (_options.StdlibMode != BuildStdlibMode.App)
             refs.LocalCanonicalDelegates = CanonicalDelegateSynthesis.Synthesize();
@@ -521,7 +522,8 @@ sealed class Pipeline
         var diagnostics = refs.Diagnostics.ToList();
         foreach (var d in diagnostics)
             _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Information, $"bir2cir: WARNING ref-scan diagnostic: {d}"));
-        var module = LoadBirFiles(inputs, _options.RefBuild, _options.SubstituteStdlibBuild,
+        var module = LoadBirFiles(BirInputDecoding.Decode(inputs, _options.MaxDegreeOfParallelism),
+            _options.RefBuild, _options.SubstituteStdlibBuild,
             _options.StdlibMode == BuildStdlibMode.App, refs);
         var cirFiles = TransformFiles(module, refs);
         if (_options.ReflectionRestricted
@@ -1534,7 +1536,7 @@ sealed class Pipeline
         return new LoadedBirModule(files, sourceIndex,
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
-                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells));
+                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, companionExtensionBindings.EmbedExtensionMarker));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1855,7 +1857,8 @@ sealed class Pipeline
         // Alias declarations also survive in a stdlib runtime assembly; projection still excludes that assembly
         // by its explicit stdlib marker. Runtime twins also keep representation-type associations and rich-enum API maps.
         CirFile roundtripDefinitions = null;
-        if (!_options.SubstituteStdlibBuild || runtimeRepresentationTypes || localRichEnums.Count != 0 || hasAssemblyAttributes)
+        if (!_options.SubstituteStdlibBuild || runtimeRepresentationTypes || localRichEnums.Count != 0 || hasAssemblyAttributes
+            || module.Preparation.EmbedExtensionMarker)
         {
             const string synthName = "000-dotkt-roundtrip-attrs.cir.json";
             // A real source file must never map to the reserved synthetic name — the two CirFiles would clobber on disk
@@ -1863,6 +1866,11 @@ sealed class Pipeline
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
             var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
+            if (module.Preparation.EmbedExtensionMarker)
+                attributeDefinitions = attributeDefinitions with {
+                    Types = [.. attributeDefinitions.Types, RoundtripMetadata.ExtensionMarkerDefinition(
+                        refs, nextLocalFieldSlot++, nextLocalMethodSlot++)],
+                };
             if (fixedMemberSource != null) attributeDefinitions = attributeDefinitions with {
                 WellKnownRefs = fixedMemberSource.CopyMembers(),
             };
@@ -1967,7 +1975,7 @@ enum BuildStdlibMode { App, Metadata, Runtime }
 
 sealed record LoweringOptions(IReadOnlyList<string> CompileReferences, BuildStdlibMode StdlibMode,
     bool ReflectionRestricted, bool Release, Action<BirLoweringDiagnostic> Diagnostic = null, bool TraceSuspends = false,
-    BirTargetRuntime TargetRuntime = null)
+    BirTargetRuntime TargetRuntime = null, int? MaxDegreeOfParallelism = null)
 {
     // The pure-Kotlin REFERENCE stdlib surface (`--build-stdlib=metadata` -> DotKt.Private.Stdlib.dll) keeps kotlin.*
     // type tokens verbatim and retires ordinary executable bodies. ilemit stubs the complete reference image;
@@ -2066,7 +2074,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     FBoundStarProjectionErasure.CarrierRealizationContinuation Carriers,
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
-    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells);
+    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, bool EmbedExtensionMarker);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
