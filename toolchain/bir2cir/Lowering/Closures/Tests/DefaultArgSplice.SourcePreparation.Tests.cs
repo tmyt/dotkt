@@ -17,9 +17,10 @@ static partial class DefaultArgSplice
             Stmts = new IBirStatement[] { payloadSlot },
             Result = new BirLocal { Binding = payloadSlot.Binding, Sty = callerSlot.Sty },
         };
+        var instances = new Instances();
         BirLocalBinding SplicedSlot()
         {
-            var copy = (BirValueBlock)SpliceOne(payload, null, null, null, new[] { callerSlot }, new(), "Caller",
+            var copy = (BirValueBlock)SpliceOne(instances, payload, null, null, null, new[] { callerSlot }, new(), "Caller",
                 "Caller", null, null, "bump", 1);
             var local = (BirVariable)copy.Stmts.Value.Single();
             if (((BirLocal)local.Init.Value).Binding.Value != callerSlot.Binding.Value || local.Name.Value != slot
@@ -39,7 +40,7 @@ static partial class DefaultArgSplice
             Name = owned.Name, SemanticOwner = "Producer",
             Fields = captures.Select((type, index) => new BirCaptureDescriptor { Name = "capture" + index, Type = type }).ToArray(),
         } };
-        var detached = (BirNewClosure)SpliceOne(scopedClosure, null, null, null, [], new(), "Caller",
+        var detached = (BirNewClosure)SpliceOne(instances, scopedClosure, null, null, null, [], new(), "Caller",
             "Caller", null, null, "scoped", 0);
         if (detached.ClosureType.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: null } fresh
             || fresh.Name == owned.Name || fresh.Name != detached.SynthClass.Value.Name.Value

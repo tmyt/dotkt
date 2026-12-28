@@ -8,62 +8,200 @@ public static class HostedBackend
     public static void Run(BackendRequest request, Action<BackendDiagnostic> report, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
-        try
+        using var session = OpenSession(request.Plan);
+        session.Run(request.Module, report, cancellation);
+    }
+
+    /// <summary>Open the application backend for one fixed compilation plan.</summary>
+    /// <remarks>The ordered reference lists are copied. Supply absolute paths and keep their contents,
+    /// including sidecars, and all other plan inputs unchanged until disposal. Reopen when the plan
+    /// changes. The lowering snapshot is initialized by the first nonempty request.</remarks>
+    public static Session OpenSession(BackendPlan plan) => new(plan);
+
+    public sealed class Session : IDisposable
+    {
+        readonly BackendPlan plan;
+        readonly object gate = new();
+        Bir2Cir.Session? lowering;
+        List<BirLoweringDiagnostic>? referenceDiagnostics;
+        volatile bool closed;
+
+        internal Session(BackendPlan plan)
         {
-            // With no sources there is no BIR module to lower. Emission must still replace the old image.
-            cir = request.BirInputs.Length == 0 ? [] : Bir2Cir.Lower(request.BirInputs.Select(ReadInput),
-                new BirLoweringOptions
+            this.plan = plan with
+            {
+                CompileReferences = plan.CompileReferences.ToArray(),
+                RuntimeReferences = plan.RuntimeReferences.ToArray(),
+            };
+        }
+
+        /// <summary>Lower and emit a single module, reporting diagnostics synchronously to this caller.</summary>
+        /// <remarks>Concurrent and reentrant calls on this session are rejected. A lowering error is
+        /// reported as an error diagnostic and does not emit. Cancellation is checked between phases;
+        /// output paths should be staged by a caller that needs all-or-nothing publication.</remarks>
+        public void Run(BackendModuleRequest request, Action<BackendDiagnostic> report, CancellationToken cancellation)
+            => RunCore(request, null, report, cancellation);
+
+        /// <summary>Opt into edit tracking for a single application build. The sidecar and
+        /// BIR must be the products of the same successful kotc request. Returns null on
+        /// a reported lowering error. Null denotes a source-free module (no kotc
+        /// invocation). A session never retains these links.</summary>
+        public EditImage? RunWithOrigins(BackendModuleRequest request, string? originsPath,
+            Action<BackendDiagnostic> report, CancellationToken cancellation)
+        {
+            if (originsPath == null && request.BirInputs.Count != 0)
+                throw new ArgumentException("Non-empty edit requests require the kotc sidecar.", nameof(originsPath));
+            return RunCore(request, buffers => new EditLinks(originsPath == null
+                ? new KotcEditOrigins(1, [], [], []) : KotcEditOrigins.Bind(originsPath, buffers)), report, cancellation);
+        }
+
+        EditImage? RunCore(BackendModuleRequest request, Func<BirBuffer[], EditLinks>? track, Action<BackendDiagnostic> report,
+            CancellationToken cancellation)
+        {
+            if (Monitor.IsEntered(gate) || !Monitor.TryEnter(gate))
+                throw new InvalidOperationException("A backend session already has a request in progress.");
+            try
+            {
+                ObjectDisposedException.ThrowIf(closed, this);
+                cancellation.ThrowIfCancellationRequested();
+                var reporterFailed = false;
+                EditLinks? links = null;
+                IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
+                try
                 {
-                    CompileReferences = request.CompileReferences,
-                    AssemblyName = request.AssemblyName,
-                    TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(request.TargetFrameworkMoniker),
-                    Release = request.Release,
-                    ReflectionRestricted = request.ReflectionRestricted,
-                    Diagnostic = d => report(new(d.Kind == BirLoweringDiagnosticKind.Warning
-                        ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message, d.Code)),
+                    IEnumerable<BirBuffer> inputs = request.BirInputs.Select(ReadInput);
+                    if (track != null)
+                    {
+                        var buffers = inputs.ToArray();
+                        links = track(buffers);
+                        inputs = buffers;
+                    }
+                    // With no sources there is no BIR module to lower. Emission must still replace the old image.
+                    cir = request.BirInputs.Count == 0 ? [] : Lower(inputs, links, ReportLoweringDiagnostic, cancellation);
+                }
+                catch (BirLoweringException ex) when (!reporterFailed)
+                {
+                    report(new(BackendDiagnosticKind.Error, ex.Message, ex.Code, ex.File, ex.Line, ex.Column));
+                    return null;
+                }
+
+                cancellation.ThrowIfCancellationRequested();
+                // Match the previous SDK's case-insensitive glob of default MessagePack files.
+                // Use that suffix even for JSON inspection: export must not change emitted bytes.
+                var files = cir.OrderBy(file => Path.ChangeExtension(file.OutputName, ".msgpack"),
+                    StringComparer.OrdinalIgnoreCase).ToArray();
+                IlEmit.Emit(files, new IlEmitOptions
+                {
+                    OutputDirectory = request.OutputDirectory,
+                    AssemblyName = plan.AssemblyName,
+                    CompileReferences = plan.CompileReferences,
+                    RuntimeReferences = plan.RuntimeReferences,
+                    TargetFrameworkMoniker = plan.TargetFrameworkMoniker,
+                    TargetPlatform = plan.TargetPlatform,
+                    SupportedOsPlatform = plan.SupportedOsPlatform,
+                    TargetRid = plan.TargetRid,
+                    RidGraphPath = plan.RidGraphPath,
+                    AssemblyOptionsPath = plan.AssemblyOptionsPath,
+                    ReferenceAssemblyPath = request.ReferenceAssemblyPath,
+                    PortablePdbPath = request.PortablePdbPath,
+                    JitDebugging = plan.JitDebugging,
+                    ImplementationDefinitions = links == null ? null : links.Emitted,
+                    ImplementationConstant = links == null ? null : links.Constant,
+                    Diagnostic = d => report(new(d.Kind == IlEmitDiagnosticKind.Warning
+                        ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message)),
                 });
-        }
-        catch (BirLoweringException ex)
-        {
-            report(new(BackendDiagnosticKind.Error, ex.Message, ex.Code, ex.File, ex.Line, ex.Column));
-            return;
+                cancellation.ThrowIfCancellationRequested();
+                if (request.CirFormat != null) Export(files, request, cancellation);
+                return links?.Image;
+
+                BirBuffer ReadInput(string path)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    return BirBuffer.Read(path);
+                }
+
+                void ReportLoweringDiagnostic(BackendDiagnostic diagnostic)
+                {
+                    // Lower drains reference notices on unwind. Never re-enter a failed callback
+                    // or interpret that callback's exception as a lowering error.
+                    if (reporterFailed) return;
+                    try { report(diagnostic); }
+                    catch
+                    {
+                        reporterFailed = true;
+                        throw;
+                    }
+                }
+            }
+            finally { Monitor.Exit(gate); }
         }
 
-        cancellation.ThrowIfCancellationRequested();
-        // Match the previous SDK's case-insensitive glob of default MessagePack files.
-        // Use that suffix even for JSON inspection: export must not change emitted bytes.
-        var files = cir.OrderBy(file => Path.ChangeExtension(file.OutputName, ".msgpack"),
-            StringComparer.OrdinalIgnoreCase).ToArray();
-        IlEmit.Emit(files, new IlEmitOptions
+        IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
+            IEnumerable<BirBuffer> inputs, EditLinks? links, Action<BackendDiagnostic> report, CancellationToken cancellation)
         {
-            OutputDirectory = request.OutputDirectory,
-            AssemblyName = request.AssemblyName,
-            CompileReferences = request.CompileReferences,
-            RuntimeReferences = request.RuntimeReferences,
-            TargetFrameworkMoniker = request.TargetFrameworkMoniker,
-            TargetPlatform = request.TargetPlatform,
-            SupportedOsPlatform = request.SupportedOsPlatform,
-            TargetRid = request.TargetRid,
-            RidGraphPath = request.RidGraphPath,
-            AssemblyOptionsPath = request.AssemblyOptionsPath,
-            ReferenceAssemblyPath = request.ReferenceAssemblyPath,
-            PortablePdbPath = request.PortablePdbPath,
-            JitDebugging = request.JitDebugging,
-            Diagnostic = d => report(new(d.Kind == IlEmitDiagnosticKind.Warning
-                ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message)),
-        });
-        cancellation.ThrowIfCancellationRequested();
-        if (request.CirFormat != null) Export(files, request, cancellation);
+            // The snapshot can also discover reference diagnostics lazily. Store only their values;
+            // replay notices for each module, without ever giving the snapshot a request callback.
+            var diagnostics = referenceDiagnostics ?? new List<BirLoweringDiagnostic>();
+            var reported = 0;
+            IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
+            try
+            {
+                lowering ??= Bir2Cir.CreateSession(new BirLoweringOptions
+                {
+                    CompileReferences = plan.CompileReferences,
+                    AssemblyName = plan.AssemblyName,
+                    TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(plan.TargetFrameworkMoniker),
+                    Release = plan.Release,
+                    ReflectionRestricted = plan.ReflectionRestricted,
+                    Diagnostic = diagnostics.Add,
+                });
+                referenceDiagnostics = diagnostics;
+                ReportReferences();
+                cancellation.ThrowIfCancellationRequested();
+                cir = links == null ? lowering.Lower(inputs, Report)
+                    : lowering.LowerWithOrigins(inputs, links.Lowered, Report);
 
-        BirBuffer ReadInput(string path)
+                void Report(BirLoweringDiagnostic diagnostic)
+                {
+                    ReportReferences();
+                    report(ConvertDiagnostic(diagnostic));
+                }
+            }
+            catch
+            {
+                try { ReportReferences(); }
+                catch { /* Do not replace the exception already unwinding this request. */ }
+                throw;
+            }
+            ReportReferences();
+            return cir;
+
+            void ReportReferences()
+            {
+                while (reported < diagnostics.Count) report(ConvertDiagnostic(diagnostics[reported++]));
+            }
+        }
+
+        static BackendDiagnostic ConvertDiagnostic(BirLoweringDiagnostic d) =>
+            new(d.Kind == BirLoweringDiagnosticKind.Warning
+                ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message, d.Code);
+
+        /// <summary>Stop accepting requests, wait for any active request, then release the reference snapshot.</summary>
+        public void Dispose()
         {
-            cancellation.ThrowIfCancellationRequested();
-            return BirBuffer.Read(path);
+            if (Monitor.IsEntered(gate))
+                throw new InvalidOperationException("Cannot dispose a backend session from its own request.");
+            closed = true;
+            lock (gate)
+            {
+                lowering?.Dispose();
+                lowering = null;
+                referenceDiagnostics = null;
+            }
         }
     }
 
-    static void Export((string OutputName, CirFileDeclaration Model)[] files, BackendRequest request,
+    static void Export((string OutputName, CirFileDeclaration Model)[] files, BackendModuleRequest request,
         CancellationToken cancellation)
     {
         var format = request.CirFormat switch

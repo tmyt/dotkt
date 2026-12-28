@@ -1,0 +1,235 @@
+package kotc.backend
+
+import kotc.bir.BirInlineLambda
+import kotc.bir.BirConstant
+import kotc.bir.BirValue
+import kotc.bir.TypeNodeJson
+import org.jetbrains.kotlin.KtPsiSourceFile
+import org.jetbrains.kotlin.KtRealPsiSourceElement
+import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
+import org.jetbrains.kotlin.backend.common.extensions.IrPluginContext
+import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifact
+import org.jetbrains.kotlin.com.intellij.psi.PsiElement
+import org.jetbrains.kotlin.config.CompilerConfigurationKey
+import org.jetbrains.kotlin.fir.FirElement
+import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.fir.declarations.FirFunction
+import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.resolvedType
+import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
+import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.expressions.IrConst
+import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
+import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
+import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtStringTemplateExpression
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.IdentityHashMap
+
+internal val editOriginsOutputKey = CompilerConfigurationKey<File>("DotKt development edit origins output")
+internal data class EditBirOutput(val name: String, val sha256: String)
+
+internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
+	destination == path.absoluteFile.normalize() || destination.exists() && path.exists() &&
+		Files.isSameFile(destination.toPath(), path.toPath())
+
+/** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
+internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
+
+	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
+		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null)
+	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>)
+
+	// A plugin may leave the declaration in place but move its code elsewhere.
+	// Follow original IR objects (including explicit deep-copy ancestry), never
+	// values or offsets. Nested functions own their source literals separately.
+	private fun IrSimpleFunction.ownConstants() = buildList {
+		body?.acceptChildrenVoid(object : IrVisitorVoid() {
+			override fun visitElement(element: IrElement) {
+				if (element is IrFunction) return
+				if (element is IrConst) add(element.attributeOwnerId)
+				element.acceptChildrenVoid(this)
+			}
+		})
+	}
+
+	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
+	private val original = IdentityHashMap<IrSimpleFunction, Original>()
+	private val selected = IdentityHashMap<IrSimpleFunction, EditSourceOccurrence>()
+	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
+	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
+	private data class Span(val document: String, val owner: String, val start: Int, val end: Int)
+	private val literalSources = mutableMapOf<Span, EditSourceOccurrence?>()
+
+	private fun literalAt(path: String, token: PsiElement, literal: EditSourceLiteral) {
+		// Only for the original FIR2IR snapshot. No offset is exported or
+		// compared across revisions or used to resolve a declaration.
+		fun bind(element: PsiElement) {
+			val range = element.textRange
+			val key = Span(path, literal.ownerPath, range.startOffset, range.endOffset)
+			literalSources[key] = if (key in literalSources) null else EditSourceOccurrence(path, literal.path, literal.kind)
+		}
+		bind(token)
+		val template = token.parent?.parent as? KtStringTemplateExpression
+		if (template != null && template.entries.size == 1) bind(template)
+	}
+	private val edges = mutableListOf<Edge>()
+	private val documents: List<EditSourceDocument>
+
+	init {
+		val files = frontend.frontendOutput.outputs.flatMap { it.fir }
+		val numericKinds = IdentityHashMap<KtConstantExpression, MutableSet<String>>()
+		val visitor = object : FirVisitorVoid() {
+			override fun visitElement(element: FirElement) {
+				if (element is FirLiteralExpression) {
+					val source = (element.source as? KtRealPsiSourceElement)?.psi as? KtConstantExpression
+					val type = (element.resolvedType as? ConeClassLikeType)?.lookupTag?.classId?.asString()
+					if (source != null && type != null) numericKinds.getOrPut(source) { mutableSetOf() }.add(type)
+				}
+				element.acceptChildren(this, null)
+			}
+		}
+		files.forEach { it.accept(visitor, null) }
+		documents = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
+			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
+			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
+				{ token, literal -> literalAt(path, token, literal) }) { element, occurrence ->
+				callableOccurrences[element] = occurrence
+			}
+		}.sortedBy { it.path }
+		require(documents.map { it.path }.distinct().size == documents.size) { "Duplicate Kotlin edit source documents" }
+	}
+
+	private fun IrSimpleFunction.fir() = (metadata as? FirMetadataSource.Function)?.fir
+
+	private fun IrModuleFragment.visitFunctions(action: (IrSimpleFunction) -> Unit) {
+		acceptChildrenVoid(object : IrVisitorVoid() {
+			override fun visitElement(element: IrElement) {
+				if (element is IrSimpleFunction && !element.isFakeOverride && element.body != null) action(element)
+				element.acceptChildrenVoid(this)
+			}
+		})
+	}
+
+	// Before any plugin runs, preserve real FIR->PSI and IR object links, including private and local declarations.
+	override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
+		moduleFragment.visitFunctions { fn ->
+			val fir = fn.fir() ?: return@visitFunctions
+			val psi = (fir.source as? KtRealPsiSourceElement)?.psi ?: return@visitFunctions
+			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
+			val constants = fn.ownConstants()
+			original[fn] = Original(occurrence, fir, constants)
+			for (constant in constants) {
+				val key = Span(occurrence.document, occurrence.path, constant.startOffset, constant.endOffset)
+				constantSources[constant] = if (constant in constantSources) null else literalSources[key]
+			}
+		}
+	}
+
+	internal fun selectSurvivors(module: IrModuleFragment) {
+		val live = java.util.Collections.newSetFromMap(IdentityHashMap<IrSimpleFunction, Boolean>())
+		val lineage = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
+		val metadata = IdentityHashMap<FirFunction, MutableList<IrSimpleFunction>>()
+		val implementations = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
+		module.visitFunctions { fn ->
+			if (live.add(fn)) {
+				lineage.getOrPut(fn.attributeOwnerId) { mutableListOf() }.add(fn)
+				fn.fir()?.let { metadata.getOrPut(it) { mutableListOf() }.add(fn) }
+				fn.ownConstants().forEach { implementations.getOrPut(it) { mutableListOf() }.add(fn) }
+			}
+		}
+		val claims = IdentityHashMap<IrSimpleFunction, MutableList<EditSourceOccurrence>>()
+		for ((before, source) in original) {
+			val inherited = lineage[before].orEmpty()
+			val surviving = when {
+				before in live -> before.takeIf { inherited.all { copy -> copy === before } }
+				inherited.isNotEmpty() -> inherited.singleOrNull()
+				else -> metadata[source.fir]?.singleOrNull()
+			} ?: continue
+			if (source.constants.any { implementations[it]?.singleOrNull() !== surviving }) continue
+			claims.getOrPut(surviving) { mutableListOf() }.add(source.occurrence)
+		}
+		// A replacement that claims multiple distinct source occurrences is not editable by either occurrence.
+		for ((fn, candidates) in claims) candidates.distinct().singleOrNull()?.let { selected[fn] = it }
+	}
+
+	internal fun record(fn: IrSimpleFunction, kind: String, id: String) {
+		selected[fn]?.let { edges += Edge(it, kind, birId = id) }
+	}
+
+	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>) {
+		val occurrence = selected[fn] ?: return
+		val captures = captureIds.filterNotNull().distinct().sorted()
+		if (captures.isNotEmpty() && captures.size == captureIds.size)
+			edges += Edge(occurrence, "closure", captures = captures)
+	}
+
+	internal fun recordInlineCarrier(fn: IrSimpleFunction, carrier: BirInlineLambda) {
+		selected[fn]?.let { nodes[carrier] = it }
+	}
+
+	internal fun recordConstant(constant: IrConst, output: BirConstant) {
+		constantSources[constant.attributeOwnerId]?.let { nodes[output] = it }
+	}
+
+	internal fun editNodeAddresses(file: String): (BirValue, Long) -> Unit = { node, offset ->
+		nodes[node]?.let {
+			edges += Edge(it, if (node is BirConstant) "literal" else "inline-carrier", birFile = file, birOffset = offset)
+		}
+	}
+
+	internal fun write(destination: File, files: List<EditBirOutput>) {
+		require(documents.none { editOriginPathsOverlap(destination, File(it.path)) }) { "edit origins destination overlaps a source file" }
+		val bir = files.sortedBy { it.name }
+		val edgeOrder = compareBy<Edge>({ it.occurrence.document }, { it.occurrence.path }, { it.occurrence.role },
+			{ it.birKind }, { it.birId }, { it.captures?.joinToString("/") }, { it.birFile }, { it.birOffset })
+		val json = buildString {
+			fun quoted(value: String) = TypeNodeJson.writeString(value, this)
+			fun key(name: String, value: String) { quoted(name); append(':'); quoted(value) }
+			fun <T> array(values: List<T>, item: (T) -> Unit) {
+				append('[')
+				values.forEachIndexed { index, value -> if (index > 0) append(','); item(value) }
+				append(']')
+			}
+			append("{\"version\":1,\"birFiles\":")
+			array(bir) { file -> append('{'); key("name", file.name); append(','); key("sha256", file.sha256); append('}') }
+			append(",\"documents\":")
+			array(documents) { doc ->
+				append('{'); key("path", doc.path); append(','); key("sha256", doc.sha256)
+				append(','); key("syntaxSha256", doc.syntaxSha256); append(",\"literals\":")
+				array(doc.literals) {
+					append('{'); key("path", it.path); append(','); key("kind", it.kind); append(','); key("value", it.value)
+					append(','); key("ownerPath", it.ownerPath); append('}')
+				}
+				append('}')
+			}
+			append(",\"origins\":")
+			array(edges.sortedWith(edgeOrder)) { edge ->
+				append('{'); key("document", edge.occurrence.document); append(','); key("path", edge.occurrence.path)
+				append(','); key("role", edge.occurrence.role); append(','); key("birKind", edge.birKind)
+				edge.birId?.let { append(','); key("birId", it) }
+				edge.captures?.let { append(",\"captures\":"); array(it, ::quoted) }
+				edge.birFile?.let { append(','); key("birFile", it) }
+				edge.birOffset?.let { append(",\"birOffset\":").append(it) }
+				append('}')
+			}
+			append("}\n")
+		}
+		val parent = Files.createDirectories(destination.toPath().parent)
+		val pending = Files.createTempFile(parent, ".dotkt-edit-origins-", ".json")
+		try {
+			Files.writeString(pending, json)
+			Files.move(pending, destination.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+		} finally {
+			Files.deleteIfExists(pending)
+		}
+	}
+}

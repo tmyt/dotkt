@@ -1,0 +1,114 @@
+using System.Collections.Immutable;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+
+namespace DotKt.Build;
+
+public abstract record EditResult;
+public sealed record NoChange : EditResult;
+public sealed record RestartRequired(string Reason) : EditResult;
+
+public sealed record PendingUpdate(Guid ModuleId, int Generation, Guid EncId,
+    ImmutableArray<int> Methods, ImmutableArray<int> ChangedTypes, ImmutableArray<byte> Metadata,
+    ImmutableArray<byte> IL) : EditResult;
+
+/// <summary>One launched implementation module. Serialized by the owner. Never apply an
+/// unacknowledged edit twice; lost receipts must be reconciled with the runtime first.</summary>
+public sealed class EditSession : IDisposable
+{
+    readonly ModuleSnapshot initial;
+    ModuleSnapshot committed;
+    DeltaState state;
+    (PendingUpdate Update, ModuleSnapshot Source, DeltaState State)? pending;
+    bool disposed;
+
+    public Guid ModuleId => initial.Origins.ModuleVersionId;
+    public int Generation => state.Generation;
+
+    public EditSession(string path, EditImage origins)
+    {
+        committed = initial = new ModuleSnapshot(path, origins);
+        state = DeltaState.Initial(initial.Reader);
+    }
+
+    public EditResult Prepare(string path, EditImage origins)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
+        var match = committed.Origins.Match(origins, out var reason);
+        if (match == null) return new RestartRequired(reason!);
+        var candidate = new ModuleSnapshot(path, origins);
+        try
+        {
+            var methods = BodyEdits.Compare(committed, candidate, match);
+            if (methods.Count == 0) return new NoChange();
+            var bytes = DeltaWriter.Write(initial.Reader, state, methods);
+            var update = new PendingUpdate(ModuleId, bytes.Next.Generation, bytes.Next.EncId,
+                [.. methods.Keys.Select(handle => MetadataTokens.GetToken(handle)).Order()],
+                [.. methods.Keys.Select(handle => MetadataTokens.GetToken(initial.Reader.GetMethodDefinition(handle)
+                    .GetDeclaringType())).Distinct().Order()],
+                ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
+            pending = (update, candidate, bytes.Next);
+            return update;
+        }
+        catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException)
+        {
+            return new RestartRequired(e.Message);
+        }
+        finally
+        {
+            if (!pending.HasValue) candidate.Dispose();
+        }
+    }
+
+    /// <summary>False is only for an update known not to have been applied.</summary>
+    public void Complete(PendingUpdate update, bool applied)
+    {
+        ObjectDisposedException.ThrowIf(disposed, this);
+        if (pending is not { } item || !ReferenceEquals(update, item.Update))
+            throw new InvalidOperationException("This is not the pending edit.");
+        pending = null;
+        if (!applied)
+        {
+            item.Source.Dispose();
+            return;
+        }
+        if (initial != committed) committed.Dispose();
+        committed = item.Source;
+        state = item.State;
+    }
+
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        pending?.Source.Dispose();
+        if (initial != committed) committed.Dispose();
+        initial.Dispose();
+    }
+}
+
+internal sealed class UnsupportedEdit(string message) : Exception(message);
+
+internal sealed class ModuleSnapshot : IDisposable
+{
+    internal readonly PEReader PE;
+    internal readonly MetadataReader Reader;
+    internal readonly EditImage Origins;
+
+    internal ModuleSnapshot(string path, EditImage origins)
+    {
+        PE = new PEReader(ImmutableArray.Create(File.ReadAllBytes(path)));
+        try
+        {
+            Reader = PE.GetMetadataReader();
+            if (Reader.GetGuid(Reader.GetModuleDefinition().Mvid) != origins.ModuleVersionId)
+                throw new InvalidDataException("Edit origins do not belong to this implementation module.");
+            Origins = origins;
+        }
+        catch { PE.Dispose(); throw; }
+    }
+
+    public void Dispose() => PE.Dispose();
+}

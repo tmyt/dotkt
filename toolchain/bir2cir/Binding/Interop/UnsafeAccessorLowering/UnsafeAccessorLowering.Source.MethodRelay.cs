@@ -23,10 +23,10 @@ static partial class UnsafeAccessorLowering
             Attrs = p.Attrs.HasValue ? p.Attrs.Value.Where(attribute => !DefaultBirCarrier.IsDefault(attribute)).ToArray() : p.Attrs,
         })).ToArray();
 
-    static BirFunctionDeclaration SourceRelayDeclaration(SourceHost host, string memberName, bool isStatic,
+    static BirFunctionDeclaration SourceRelayDeclaration(SourceHost host, SourceAccessContext context, string memberName, bool isStatic,
         BirParameter[] parameters, TypeNode result, IBirExpression body, OptionalField<bool> unitValue = default)
     {
-        var name = AccessorName(memberName) + "$relay";
+        var name = context.Names.Accessor(memberName) + "$relay";
         return new() {
             Name = name, Generated = true, GeneratedNameCanMove = true, Static = isStatic, Vis = "internal",
             Override = false, Virtual = false, Abstract = false,
@@ -68,7 +68,7 @@ static partial class UnsafeAccessorLowering
                 .Select(i => (TypeNode)new TypeNode.Tv("method", i)).ToArray();
             call.SelectedGenericCallable = target.LocalBodyEntry?.Id ?? target.DeclarationId.OrDefault();
         }
-        var relay = SourceRelayDeclaration(host, target.Name.OrDefault(), target.Static.OrDefault(), parameters,
+        var relay = SourceRelayDeclaration(host, context, target.Name.OrDefault(), target.Static.OrDefault(), parameters,
             result, (IBirExpression)call, target.DotktValueReturn);
         relay.UnsafeSignatureTargetDeclarationId = target.DeclarationId;
         if (methodFrame != null) relay.TypeParams = methodFrame;

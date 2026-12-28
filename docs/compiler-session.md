@@ -1,0 +1,176 @@
+# SDK compilation sessions
+
+This is an internal build-host API. The normal SDK build does not start a worker.
+The reusable session compiles the entire Kotlin module on each request. There is
+no incremental FIR cache or machine-wide daemon. See [the worker protocol](kotc-worker.md).
+
+## Preparing a session
+
+Restore the project, select one SDK or MPP inner build, then run
+`dotnet msbuild App.ktproj -t:DotKtWriteCompilationPlan -p:TargetFramework=net10.0 -p:DotKtCompilationPlanPath=/absolute/private/directory/app.json`.
+Use a fresh, host-owned private directory per plan. Keep the JSON and its
+companions together until disposal. They contain local paths, compiler arguments
+and JVM environment settings and must not be logged or distributed.
+
+The target can build project dependencies. It runs the SDK's own reference
+projection, generator, friend, plugin and resource preparation, including producers
+hooked before `KotlinCompile` and `CoreCompile`. It rechecks the resolved PE inputs
+with the projector even if their timestamps are unchanged. It does not compile
+the app or write a completion stamp. Projects that require
+`TargetsTriggeredByCompilation` must use an ordinary build; a plan cannot
+represent a post-compilation step on the emitted assembly.
+
+Portable `DotKtKotcOptions` are supported, such as `-module-name MyModule` or
+`-Xallow-kotlin-package`. Use ordinary literal words or simple double quotes for
+spaces. A plan cannot export shell expansions, external argument files, or options
+that override SDK-owned sources, references, plugins, or output paths. Use the
+corresponding SDK items and properties when available. The ordinary build still
+supports the legacy shell command-line extension point.
+
+Build `toolchain/service` against the same tools as the SDK. By default the
+project uses the repository's built tools. For an installed package, pass
+`-p:DotKtToolchainTools=...` with the evaluated `DotKtToolchainDir`.
+The service reads the plan without loading MSBuild task instances. It uses
+the SDK-selected JVM to run Kotlin and the SDK-selected references to build
+for the target framework. These runtimes need not be the same as the host.
+
+## Ownership and invalidation
+
+- Open a `DotKt.Build.CompilerSession` for a stable plan. It owns private
+  snapshots of CLR references, so building another copy of a referenced
+  project does not overwrite or lock the active compiler's inputs. Dispose
+  the session asynchronously to release these snapshots and the JVM.
+- Each save gets a host-supplied revision number. Call `Capture(number)`
+  on the saved source set, then `CompileAsync(revision, cancellation)`.
+  The session serializes requests. Only `Success` has artifacts. Dispose these
+  independently after consuming the DLL, PDB, reference assembly, optional
+  CIR and edit origins. Their output paths never belong to the ordinary build.
+- The host owns save ordering, source-set discovery and project evaluation.
+  Discard superseded results, including any result overtaken after return.
+  A source error is recoverable. Cancellation throws and can retire the JVM;
+  the next request starts a fresh worker. A compiler failure is not retried
+  transparently. With plugins, each request starts its own JVM unless the host
+  has established plugin isolation and explicitly opts into reuse.
+- Re-evaluate on project/configuration, glob membership, added or deleted
+  source files, generator inputs, references, plugin, environment or tool
+  changes. Add inputs known only to a custom target via
+  `DotKtCompilationPlanInput`. One-shot builds remain the option for extensions
+  whose dependencies cannot be enumerated. The host must coordinate graph
+  changes with evaluation: a list of existing files cannot predict future
+  imports or new glob matches.
+- In addition, the SDK fingerprints resolved dependencies by content. An
+  obsolete plan cannot be reopened. A `PlanChanged` result invalidates the
+  entire session, including its reference index. Re-run the SDK target and
+  open a new session; replace the host process if the loaded toolchain changes.
+  A plan does not authorize reusing a previous output on a compilation failure.
+
+## Live module edits
+
+An `EditSession` belongs to one running implementation assembly from one
+compilation plan. Initialize it with that assembly and the same compilation's
+`EditImage`. Submit complete, successful builds with `Prepare`. The host
+serializes preparation, transmission and acknowledgement. `NoChange` and
+`RestartRequired` send nothing. A `PendingUpdate` is one atomic proposal,
+not proof that the runtime applied it. Call `Complete(update, true)` only on
+positive acknowledgement, or `Complete(update, false)` for a known discard.
+Reconcile an unknown result with the runtime before submitting more work.
+
+The body-only writer requires a direct source occurrence and a unique physical
+load in both images. It does not infer correspondence from token position,
+constant value or generated spelling. A duplicated inline argument, a change
+to a generated attribute or a new reference can therefore require restart
+even when the source edit looks like a literal change. The writer does not
+remap active frames. Dispose the session when the module is replaced.
+
+## Development-only watch and run
+
+The checkout contains an experimental watch host and a .NET startup hook. They
+are not installed as an SDK command or included in a published tool package.
+Run the following from the repository root, using a restored SDK app and one
+framework-dependent, unoptimized Debug .NET 10 target, as required by the agent.
+This restriction does not apply to ordinary SDK builds. Give each launch a fresh private
+directory; do not use the project's ordinary `bin` or `obj` output directory.
+
+```sh
+app=/absolute/path/to/App.ktproj
+tfm=net10.0
+watch_dir=$(mktemp -d)
+dotnet restore "$app"
+tools=$(dotnet msbuild "$app" -p:TargetFramework="$tfm" -getProperty:DotKtToolchainDir -nologo)
+dotnet build toolchain/watch/cli/watch.csproj -c Release -o "$watch_dir/cli" -p:DotKtToolchainTools="$tools"
+dotnet build toolchain/watch/agent/agent.csproj -c Release -o "$watch_dir/agent"
+dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
+    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
+dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+```
+
+`DotKtWatchPrepare` runs the same SDK preparation as `DotKtWriteCompilationPlan`
+and stages the runtime configuration, dependencies and copy-to-output files in
+`run/` next to the plan. Preparation may build project references and refresh
+the normal generated sources and reference caches under `obj`. It does not
+compile or overwrite the normal application DLL, PDB or launch files.
+Invoke the target on the application project, not a solution, and omit global
+output-path overrides. The watch host builds the initial implementation from
+that plan and starts one child with `run/` as its working directory. Additional
+arguments are forwarded to the child. Only the child gets the development
+environment and startup hook. After it exits (or after Ctrl-C stops the watch
+host), the private directory can be removed.
+On Unix, use a short temporary directory such as `TMPDIR=/tmp` if the
+runtime reports that its local update socket path is too long.
+
+The host observes saved contents of the exact SDK-selected Kotlin files and
+coalesces quick saves. It never discovers newly added files or reruns MSBuild
+in the background. Fixed plan inputs are rechecked on builds and before an
+update can be sent; changing the project graph, generator inputs, references,
+runtime assets, or inputs not listed in the plan requires explicitly stopping
+the host and preparing a fresh plan. A failed compilation or unsupported edit
+leaves the running program and its last confirmed code intact. There is no
+automatic restart, process attach, debugger frame remapping, or guarantee of UI
+refresh. The host reports applied code separately from notification delivery.
+
+### Optional development Compose refresh
+
+The Compose adapter is a separate, opt-in startup hook. It is not part of the
+compiler, generic update agent, published tool package, or ordinary app build.
+Build it against the Compose runtime version used by the application:
+
+```sh
+dotnet build toolchain/watch/compose/compose.csproj -c Release \
+    -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
+```
+
+Launch with the optional hook before the plan argument. Only the watched
+process receives this hook; the CLI does not change the app's runtime
+configuration, replace existing startup hooks or copy development files into
+ordinary build or publish output.
+
+```sh
+dotnet "$watch_dir/cli/DotKt.Watch.dll" \
+    --startup-hook "$watch_dir/compose/DotKt.Watch.Compose.dll" \
+    "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+```
+
+A supporting **host** must opt in once per recomposer, on its dispatcher
+before initial composition. The hook publishes this callback through
+`AppContext`; the host needs only the framework and its own Compose runtime:
+
+```csharp
+var attach = AppContext.GetData("DotKt.Watch.Compose.Attach")
+    as Func<Recomposer, Action<Action>, IDisposable>;
+var registration = attach?.Invoke(recomposer, enqueue);
+// At host shutdown, before disposing the recomposer:
+registration?.Dispose();
+```
+
+The dispatcher callback must queue work (not run it inline), and throw on
+rejection. No callback is present in a normal launch. Merely loading the hook
+cannot connect a host that does not implement this contract. Applications do
+not instrument individual composables, windows or dialogs. The adapter uses
+the single Compose tooling observer slot. Attaching after initial composition
+can miss the restart scopes of skipped children.
+
+`Delivered` acknowledges invocation of metadata handlers. There may be no
+live roots, or work may already be queued. It does not confirm a new dispatch
+or a rendered frame. Queue rejection is a notification failure, not a rollback
+of applied code. Other hosts are still notified. The offscreen probe checks
+nested roots, state and node identity, effect keys, input and disposal.

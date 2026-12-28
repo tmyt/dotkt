@@ -1,0 +1,30 @@
+<Project Sdk="DotKt.Sdk.Mpp">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+    <DotKtCirFormat>json</DotKtCirFormat>
+    <DotKtKotcOptions>-module-name CompilerSessionSdkModule</DotKtKotcOptions>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(DotKtTestReplacementReference)' != ''">
+    <!-- Start this app's replacement test with a fresh projection, without sharing it with the dependency. -->
+    <DotKtReferenceKlibPath>$(MSBuildProjectDirectory)/obj/plan-replacement/klib</DotKtReferenceKlibPath>
+    <DotKtReferenceKlibResponseFile>$(MSBuildProjectDirectory)/obj/plan-replacement/references.rsp</DotKtReferenceKlibResponseFile>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../dependency/Dependency.ktproj" KotlinFriend="true" />
+    <DotKtCompilationPlanInput Include="Generated.kt.in" />
+    <Content Include="WatchContent.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="WatchContent.txt" TargetPath="../escaped.txt" Condition="'$(DotKtTestEscapedWatchContent)' == 'true'" />
+    <Reference Include="PlanReplacementReference" Condition="'$(DotKtTestReplacementReference)' != ''">
+      <HintPath>$(DotKtTestReplacementReference)</HintPath>
+    </Reference>
+  </ItemGroup>
+  <Target Name="GenerateFixtureSource" BeforeTargets="KotlinCompile">
+    <Copy SourceFiles="Generated.kt.in" DestinationFiles="$(IntermediateOutputPath)Generated.kt" SkipUnchangedFiles="true" />
+    <ItemGroup><KotlinCompile Include="$(IntermediateOutputPath)Generated.kt" /></ItemGroup>
+  </Target>
+  <Target Name="AddLateResource" BeforeTargets="CoreCompile">
+    <ItemGroup><EmbeddedResource Include="LateResource.txt" ManifestResourceName="Late.Name" /></ItemGroup>
+  </Target>
+</Project>

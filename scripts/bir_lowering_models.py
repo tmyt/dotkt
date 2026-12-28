@@ -553,6 +553,19 @@ def outputs(root, definitions):
         }.get(name)
         if slot_proof:
             model += [f"    internal {slot_proof[0]}? {slot_proof[1]} {{ get; set; }}"]
+        # The opted-in hosted relation follows the actual source record's copies;
+        # the application ABI and saved executable carriers do not carry it.
+        if name == "BirLocalFunction":
+            model += ["    internal string? HostedSourceId { get; set; }"]
+        if name == "BirFunctionDeclaration":
+            model += ["    internal HostedDefinitionOrigins.Callable? HostedSourceOrigin { get; set; }",
+                      "    internal (string SourceId, string Role)? HostedGeneratedOrigin { get; set; }"]
+        if name == "BirClosureDefinition":
+            model += ["    internal IReadOnlyList<string>? HostedCaptureIds { get; set; }"]
+        if name in {"BirInlineLambda", "BirConstant"}:
+            model += ["    internal BirInputRegion? HostedInputRegion { get; set; }"]
+        if name == "BirValueBlock":
+            model += ["    internal IReadOnlyList<HostedDefinitionOrigins.Splice>? HostedInlineSplices { get; set; }"]
         if key in {"birClassDefinition", "birInterfaceDefinition", "birEnumDefinition"}:
             model += ["    public TypeMetadata? RoundtripTypeFacts { get; set; }"]
         # Live binding facts consumed after physical placement. They are not wire-format BIR fields.
@@ -577,7 +590,8 @@ def outputs(root, definitions):
         if name == "BirConstructor":
             model += ["    internal System.Reflection.ConstructorInfo? SelectedBaseConstructor { get; set; }",
                       "    internal string? ProjectedFrom { get; set; }",
-                      "    internal MemberInvocationPlan.Factory? ProjectedFrame { get; set; }"]
+                      "    internal MemberInvocationPlan.Factory? ProjectedFrame { get; set; }",
+                      "    internal IReadOnlyList<string>? HostedClosureCaptures { get; set; }"]
         if name == "BirMethodImpl":
             model += ["    internal string? LocalOverrideTarget { get; set; }",
                       "    internal System.Reflection.MethodInfo? SelectedReferenceMethod { get; set; }"]

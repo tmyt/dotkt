@@ -11,8 +11,9 @@ sealed partial class NullableWitnessDemand
         ReflectedDeclarationParameters declarationsOfParameters = null, DefaultArgSplice.LocalDefaults defaults = null)
     {
         var declarations = new TypedInlineBirIndex(sources);
+        var instances = new DefaultArgSplice.Instances();
         var roots = references == null ? sources.ToArray()
-            : sources.Select(source => DefaultArgSplice.CreateDemandView(source, references, declarations, defaults)).ToArray();
+            : sources.Select(source => DefaultArgSplice.CreateDemandView(source, references, declarations, instances, defaults)).ToArray();
         var methods = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(TypedOwners))
             foreach (var method in TypedMethods(owner))

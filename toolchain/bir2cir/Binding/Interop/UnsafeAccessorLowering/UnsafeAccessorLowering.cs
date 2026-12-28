@@ -10,20 +10,18 @@ using DotKt.Bir;
 // required by .NET 9+'s strict UnsafeAccessor signature matcher. Invalid/old BIR is outside the toolchain contract.
 static partial class UnsafeAccessorLowering
 {
-    static int _counter;
-
     static TypeNode SubstituteOwnerSlots(TypeNode type, TypeNode[] args) => SupertypeGraph.SubstOwnerTvs(type, args);
 
-    static string AccessorName(string target)
+    // Both access passes run on the module's ordered declaration/operand walk,
+    // after parallel input decoding has restored input order.
+    internal sealed class ModuleNames
     {
-        var safe = new string((target ?? "member").Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
-        return $"dotkt$unsafe${System.Threading.Interlocked.Increment(ref _counter)}${safe}";
+        int next;
+        string Ordinal() => (++next).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        static string Safe(string target) =>
+            new((target ?? "member").Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
+        internal string Accessor(string target) => $"dotkt$unsafe${Ordinal()}${Safe(target)}";
+        internal string SuperForwarder(string target) => $"dotkt$super${Ordinal()}${Safe(target)}";
+        internal string Holder() => "dotkt$unsafe$holder$" + Ordinal();
     }
-
-    static string SuperForwarderName(string target)
-    {
-        var safe = new string((target ?? "member").Select(ch => char.IsLetterOrDigit(ch) ? ch : '_').ToArray());
-        return $"dotkt$super${System.Threading.Interlocked.Increment(ref _counter)}${safe}";
-    }
-
 }

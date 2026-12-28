@@ -1,0 +1,144 @@
+using System.Collections.Immutable;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+
+namespace DotKt.Build;
+
+// Join exact same-compilation edges only. The resulting image has no references
+// to the compiler graphs and no IDs from another compilation's numbering space.
+internal sealed class EditLinks
+{
+    readonly KotcEditOrigins source;
+    readonly Dictionary<(string Kind, string Id), KotcEditOrigins.Edge?> declarations = [];
+    readonly Dictionary<string, KotcEditOrigins.Edge?> captures = new(StringComparer.Ordinal);
+    readonly Dictionary<(string File, long Offset), KotcEditOrigins.Edge?> carriers = [];
+    readonly Dictionary<object, KotcEditOrigins.Edge?> constants = new(ReferenceEqualityComparer.Instance);
+    readonly List<(object Method, int Offset, KotcEditOrigins.Edge Source)> loads = [];
+    readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
+    readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
+
+    internal EditLinks(KotcEditOrigins batch)
+    {
+        source = batch;
+        foreach (var edge in source.Origins)
+        {
+            if (edge.BirId is { } id) BindOnce(declarations, (edge.BirKind, id), edge);
+            if (edge.BirKind is "inline-carrier" or "literal" && edge.BirFile is { } file && edge.BirOffset is long offset)
+                BindOnce(carriers, (file, offset), edge);
+            if (edge.BirKind == "closure" && edge.Captures is { } slots)
+                foreach (var capture in slots) BindOnce(captures, capture, edge);
+        }
+    }
+
+    static void BindOnce<TKey, TValue>(Dictionary<TKey, TValue?> map, TKey key, TValue value)
+        where TKey : notnull where TValue : class
+    {
+        if (!map.TryAdd(key, value)) map[key] = null;
+    }
+
+    // A closure has no callable ID in input BIR. The producer explicitly
+    // selects its capture descriptors. Require the complete set of links.
+    KotcEditOrigins.Edge? Closure(IReadOnlyList<string> slots)
+    {
+        KotcEditOrigins.Edge? match = null;
+        foreach (var id in slots)
+        {
+            if (!captures.TryGetValue(id, out var edge) || edge == null ||
+                (match != null && !ReferenceEquals(match, edge))) return null;
+            match = edge;
+        }
+        return match?.Captures is { } keys && keys.Length == slots.Count
+            && new HashSet<string>(keys, StringComparer.Ordinal).SetEquals(slots) ? match : null;
+    }
+
+    internal void Lowered(BirDefinitionOrigin fact)
+    {
+        if (fact.InputRegion is { } region)
+        {
+            var address = (Path.GetFileName(region.InputName), region.Offset);
+            if (carriers.GetValueOrDefault(address) is not { } source) return;
+            if (fact.Kind == BirDefinitionOriginKind.Literal && source.BirKind == "literal")
+                BindOnce(constants, fact.Definition, source);
+            else if (fact.Kind == BirDefinitionOriginKind.InlineRegion && source.BirKind == "inline-carrier")
+                bodies.Add((fact.Definition, source));
+            return;
+        }
+        var edge = fact.Kind switch
+        {
+            BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod or BirDefinitionOriginKind.ExecutableBody =>
+                declarations.GetValueOrDefault((fact.SourceKind == BirDefinitionOriginKind.LocalFunction ?
+                    "local-function" : "declaration", fact.SourceId)),
+            BirDefinitionOriginKind.LocalFunction => declarations.GetValueOrDefault(("local-function", fact.SourceId)),
+            BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureConstructor
+                or BirDefinitionOriginKind.ClosureInvoke => Closure(fact.CaptureIds),
+            // A selected capture ID identifies storage in this compilation,
+            // not the same variable across edits. Do not pair fields by order.
+            _ => null,
+        };
+        if (edge == null) return;
+        if (fact.Kind == BirDefinitionOriginKind.ExecutableBody)
+        {
+            bodies.Add((fact.Definition, edge));
+            return;
+        }
+        if (fact.Kind == BirDefinitionOriginKind.GeneratedMethod && fact.GeneratedRole == null) return;
+        var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, fact.GeneratedRole);
+        if (!physical.TryAdd(fact.Definition, occurrence)) physical[fact.Definition] = null;
+    }
+
+    internal EditImage? Image { get; private set; }
+
+    internal void Constant(object method, object constant, int offset)
+    {
+        if (constants.GetValueOrDefault(constant) is { } source) loads.Add((method, offset, source));
+    }
+
+    internal void Emitted(Guid mvid, IReadOnlyList<(object Declaration, int MetadataToken)> rows)
+    {
+        var candidates = new Dictionary<EditOccurrence, int?>();
+        var unique = new HashSet<int>();
+        var shared = new HashSet<int>();
+        foreach (var (declaration, token) in rows)
+        {
+            if (!unique.Add(token)) shared.Add(token);
+            if (physical.GetValueOrDefault(declaration) is not { } occurrence) continue;
+            if (!candidates.TryAdd(occurrence, token)) candidates[occurrence] = null;
+        }
+        var definitions = candidates
+            .Where(pair => pair.Value is int row && !shared.Contains(row))
+            .ToImmutableDictionary(pair => pair.Key, pair => pair.Value!.Value);
+
+        // In-place arguments are regions of the method that actually consumed
+        // them. They do not acquire a second MethodDef. Coalesce multiple
+        // expansions only inside that same implementation.
+        var owners = new Dictionary<(string Document, string Path), EditOccurrence?>();
+        foreach (var (origin, token) in definitions)
+            if (MetadataTokens.EntityHandle(token).Kind == HandleKind.MethodDefinition &&
+                origin.Kind == BirDefinitionOriginKind.ClosureInvoke)
+                Claim((origin.Document, origin.Path), origin);
+        foreach (var (definition, edge) in bodies)
+        {
+            var owner = physical.GetValueOrDefault(definition);
+            Claim((edge.Document, edge.Path), owner is { } value && definitions.ContainsKey(value) ? value : null);
+        }
+        var sites = ImmutableDictionary.CreateBuilder<(string, string), (int, int)>();
+        foreach (var group in loads.GroupBy(load => (load.Source.Document, load.Source.Path)))
+        {
+            // A second materialization is ambiguous even if one copy belongs
+            // to an implementation which cannot itself be matched.
+            if (group.Count() != 1) continue;
+            var load = group.Single();
+            if (physical.GetValueOrDefault(load.Method) is { } key && definitions.TryGetValue(key, out int token))
+                sites.Add(group.Key, (token, load.Offset));
+        }
+        Image = new(mvid, [.. source.Documents], definitions,
+            owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
+            { LiteralLoads = sites.ToImmutable() };
+
+        void Claim((string, string) sourceBody, EditOccurrence? implementation)
+        {
+            if (owners.TryGetValue(sourceBody, out var claimed) && claimed != implementation) implementation = null;
+            owners[sourceBody] = implementation;
+        }
+    }
+}

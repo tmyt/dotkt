@@ -8,7 +8,8 @@ namespace DotKt.Bir.Lowering;
 
 internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirLeafLayout
 {
-    internal BirFileDeclaration Read(ref MessagePackReader reader) => ReadBirFileDeclaration(ref reader);
+    internal BirFileDeclaration Read(ref MessagePackReader reader, string? hostedInputName = null) =>
+        ReadBirFileDeclaration(ref reader, new BirLocalBindings.Reader(hostedInputName));
     internal void Write(ref MessagePackWriter writer, BirFileDeclaration value) => WriteBirFileDeclaration(ref writer, value, 0);
 
     internal EventPropertySourceFacts ReadEventPropertySourceFacts(ref MessagePackReader reader) => ReadEventPropertySourceFacts(ref reader, new BirLocalBindings.Reader());
@@ -20375,6 +20376,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     internal BirInlineLambda ReadBirInlineLambda(ref MessagePackReader reader) => ReadBirInlineLambda(ref reader, new BirLocalBindings.Reader());
     BirInlineLambda ReadBirInlineLambda(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
     {
+        var offset = reader.Consumed;
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<BirLambdaParameter[]> field0 = default;
@@ -20408,6 +20410,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         reader.Depth--;
         return new BirInlineLambda
         {
+            HostedInputRegion = bindings.HostedInputName is { } input ? new(input, offset) : null,
             Params = field0,
             Captures = field1,
             Body = field2,
@@ -22044,6 +22047,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
     internal BirConstant ReadBirConstant(ref MessagePackReader reader) => ReadBirConstant(ref reader, new BirLocalBindings.Reader());
     BirConstant ReadBirConstant(ref MessagePackReader reader, BirLocalBindings.Reader bindings)
     {
+        var offset = reader.Consumed;
         var count = ReadMap(ref reader);
         ulong seen = 0;
         OptionalField<TypeNode> field0 = default;
@@ -22072,6 +22076,7 @@ internal sealed partial class BirGraphMessagePack<TLayout> where TLayout : IBirL
         reader.Depth--;
         return new BirConstant
         {
+            HostedInputRegion = bindings.HostedInputName is { } input ? new(input, offset) : null,
             Type = field0,
             Value = field1,
             SuspendFnTypePre = field2,

@@ -88,7 +88,11 @@ static partial class LexicalDeclarationIds
                 {
                     case BirFunctionDeclaration { Params.HasValue: true, Body.HasValue: true, DeclarationId.HasValue: true } value
                         when value.Generated.OrDefault():
-                        value.DeclarationId = Rename(value.DeclarationId.Value, value.Static.OrDefault()); break;
+                        var renamed = Rename(value.DeclarationId.Value, value.Static.OrDefault());
+                        if (value.HostedSourceOrigin is { } origin && origin.CurrentId == value.DeclarationId.Value)
+                            value.HostedSourceOrigin = origin with { CurrentId = renamed };
+                        value.DeclarationId = renamed;
+                        break;
                     case BirCallStatic value when lift != null: value.Target = value.Target.WithDeclarationId(Rename(lift, isStatic: true)); break;
                     case BirNewDelegate value when lift != null: value.DeclarationId = Rename(lift, isStatic: true); break;
                     case BirNewBoundDelegate value when value.DeclarationId.HasValue && !value.MemberRef.HasValue

@@ -1,0 +1,99 @@
+<Project>
+  <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+  <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
+  <!-- Repository development entry point; do not invoke for a solution or outer build. -->
+  <Target Name="_DotKtWatchValidate" DependsOnTargets="DotKtValidateCompilationPlan">
+    <DotKt.Build.ValidateWatchInvocation />
+    <Error Condition="'$(OutputType)' != 'Exe' and '$(OutputType)' != 'WinExe'" Text="DotKt watch requires an executable application." />
+    <Error Condition="'$(TargetFrameworkIdentifier)' != '.NETCoreApp' or '$(TargetFrameworkVersion)' != 'v10.0'"
+           Text="The DotKt watch agent requires a .NET 10 app target. Other targets can use the ordinary SDK build." />
+    <Error Condition="'$(Configuration)' != 'Debug' or '$(Optimize)' == 'true' or '$(SelfContained)' == 'true' or '$(UseCommonOutputDirectory)' == 'true'"
+           Text="DotKt watch requires an unoptimized, framework-dependent Debug build." />
+    <PropertyGroup>
+      <_DotKtWatchDirectory>$([MSBuild]::NormalizeDirectory($([System.IO.Path]::GetDirectoryName('$(DotKtCompilationPlanPath)')), 'run'))</_DotKtWatchDirectory>
+    </PropertyGroup>
+    <Error Condition="Exists('$(_DotKtWatchDirectory)')" Text="DotKt watch requires a fresh run directory. Prepare the plan in a new private directory." />
+  </Target>
+
+  <!-- Resolve project references and generate inputs with the project's real output
+       paths. Redirect only the runtime files of this already prepared app. -->
+  <Target Name="_DotKtWatchOutput" DependsOnTargets="_DotKtWatchValidate;DotKtWriteCompilationPlan">
+    <PropertyGroup>
+      <_DotKtWatchDepsFile>$(_DotKtWatchDirectory)$(TargetName).deps.json</_DotKtWatchDepsFile>
+      <_DotKtWatchRuntimeConfig>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.json</_DotKtWatchRuntimeConfig>
+      <_DotKtWatchRuntimeConfigDev>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.dev.json</_DotKtWatchRuntimeConfigDev>
+      <_DotKtWatchRuntimeConfigCache>$(DotKtCompilationPlanPath).runtimeconfig.cache</_DotKtWatchRuntimeConfigCache>
+      <_DotKtWatchNormalOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)'))</_DotKtWatchNormalOutDir>
+      <_DotKtWatchNormalIntermediate>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))</_DotKtWatchNormalIntermediate>
+      <_DotKtWatchNormalTargetDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(TargetDir)'))</_DotKtWatchNormalTargetDir>
+    </PropertyGroup>
+    <Error Condition="'$(_DotKtJitDebugging)' != 'true' or '$(GenerateDependencyFile)' != 'true' or '$(GenerateRuntimeConfigurationFiles)' != 'true'"
+           Text="DotKt watch requires debug code, a dependency manifest, and a framework-dependent runtime configuration." />
+    <Error Condition="'$(_DotKtWatchDirectory)' == '$(_DotKtWatchNormalOutDir)' or
+                      '$(_DotKtWatchDirectory)' == '$(_DotKtWatchNormalIntermediate)' or
+                      '$(_DotKtWatchDirectory)' == '$(_DotKtWatchNormalTargetDir)'"
+           Text="DotKt watch must not use an ordinary output or intermediate directory for launch files." />
+    <ItemGroup>
+      <_DotKtWatchNormalFile Include="$(TargetPath);$(ProjectDepsFilePath);$(ProjectRuntimeConfigFilePath);
+                                    $(ProjectRuntimeConfigDevFilePath);$(_GenerateRuntimeConfigurationPropertyInputsCache)" />
+    </ItemGroup>
+    <Error Condition="'%(_DotKtWatchNormalFile.Identity)' != '' and
+                      ('%(_DotKtWatchNormalFile.FullPath)' == '$(_DotKtWatchDirectory)$(TargetName).dll' or
+                       '%(_DotKtWatchNormalFile.FullPath)' == '$(_DotKtWatchDepsFile)' or
+                       '%(_DotKtWatchNormalFile.FullPath)' == '$(_DotKtWatchRuntimeConfig)' or
+                       '%(_DotKtWatchNormalFile.FullPath)' == '$(_DotKtWatchRuntimeConfigDev)' or
+                       '%(_DotKtWatchNormalFile.FullPath)' == '$(_DotKtWatchRuntimeConfigCache)')"
+           Text="DotKt watch must not use the ordinary output file '%(_DotKtWatchNormalFile.FullPath)'." />
+    <PropertyGroup>
+      <OutDir>$(_DotKtWatchDirectory)</OutDir>
+      <ProjectDepsFilePath>$(_DotKtWatchDepsFile)</ProjectDepsFilePath>
+      <ProjectRuntimeConfigFilePath>$(_DotKtWatchRuntimeConfig)</ProjectRuntimeConfigFilePath>
+      <ProjectRuntimeConfigDevFilePath>$(_DotKtWatchRuntimeConfigDev)</ProjectRuntimeConfigDevFilePath>
+      <_GenerateRuntimeConfigurationPropertyInputsCache>$(_DotKtWatchRuntimeConfigCache)</_GenerateRuntimeConfigurationPropertyInputsCache>
+      <CreateHardLinksForCopyLocalIfPossible>false</CreateHardLinksForCopyLocalIfPossible>
+      <CreateSymbolicLinksForCopyLocalIfPossible>false</CreateSymbolicLinksForCopyLocalIfPossible>
+      <CreateHardLinksForAdditionalFilesIfPossible>false</CreateHardLinksForAdditionalFilesIfPossible>
+      <CreateSymbolicLinksForAdditionalFilesIfPossible>false</CreateSymbolicLinksForAdditionalFilesIfPossible>
+    </PropertyGroup>
+    <!-- Global properties (including a solution-level OutDir) cannot be redirected. -->
+    <Error Condition="'$(OutDir)' != '$(_DotKtWatchDirectory)' or '$(ProjectDepsFilePath)' != '$(_DotKtWatchDepsFile)' or
+                      '$(ProjectRuntimeConfigFilePath)' != '$(_DotKtWatchRuntimeConfig)' or
+                      '$(ProjectRuntimeConfigDevFilePath)' != '$(_DotKtWatchRuntimeConfigDev)' or
+                      '$(_GenerateRuntimeConfigurationPropertyInputsCache)' != '$(_DotKtWatchRuntimeConfigCache)' or
+                      '$(CreateHardLinksForCopyLocalIfPossible)' != 'false' or
+                      '$(CreateSymbolicLinksForCopyLocalIfPossible)' != 'false' or '$(CreateHardLinksForAdditionalFilesIfPossible)' != 'false' or
+                      '$(CreateSymbolicLinksForAdditionalFilesIfPossible)' != 'false'"
+           Text="DotKt watch cannot isolate the runtime files with the current global output properties. Prepare the app project directly without these overrides." />
+    <MakeDir Directories="$(_DotKtWatchDirectory)" />
+    <ItemGroup>
+      <!-- Watch copy-local must not invalidate the ordinary build's up-to-date marker. -->
+      <CopyUpToDateMarker Remove="@(CopyUpToDateMarker)" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_DotKtWatchValidateCopies" DependsOnTargets="GetCopyToOutputDirectoryItems">
+    <ItemGroup>
+      <!-- The private DLL is started by dotnet. Keep UseAppHost available to SDK
+           preparation hooks, but do not copy the SDK's ordinary apphost. -->
+      <_SourceItemsToCopyToOutputDirectory Remove="$(AppHostIntermediatePath)" Condition="'$(AppHostIntermediatePath)' != ''" />
+      <_DotKtWatchCopy Include="@(ReferenceCopyLocalPaths->'$(_DotKtWatchDirectory)%(DestinationSubDirectory)%(Filename)%(Extension)');
+                               @(AppConfigWithTargetPath->'$(_DotKtWatchDirectory)%(TargetPath)');
+                               @(_SourceItemsToCopyToOutputDirectory->'$(_DotKtWatchDirectory)%(TargetPath)');
+                               @(_SourceItemsToCopyToOutputDirectoryAlways->'$(_DotKtWatchDirectory)%(TargetPath)');
+                               @(_SourceItemsToCopyToOutputDirectoryIfDifferent->'$(_DotKtWatchDirectory)%(TargetPath)')" />
+    </ItemGroup>
+    <Error Condition="'%(_DotKtWatchCopy.Identity)' != '' and
+                      (!$([System.String]::Copy('%(_DotKtWatchCopy.FullPath)').StartsWith('$(_DotKtWatchDirectory)')) or
+                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchDirectory)$(TargetName).dll' or
+                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchDirectory)$(TargetName).pdb' or
+                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchDepsFile)' or
+                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchRuntimeConfig)' or
+                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchRuntimeConfigDev)')"
+           Text="DotKt watch cannot copy to '%(_DotKtWatchCopy.FullPath)': it is outside the launch directory or reserved for the app." />
+  </Target>
+
+  <Target Name="DotKtWatchPrepare"
+          DependsOnTargets="_DotKtWatchOutput;GenerateBuildDependencyFile;GenerateBuildRuntimeConfigurationFiles;_DotKtWatchValidateCopies;_CopyFilesMarkedCopyLocal;_CopySourceItemsToOutputDirectory;_CopyAppConfigFile" />
+</Project>

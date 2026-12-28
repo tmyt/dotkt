@@ -49,6 +49,7 @@ assert_suites source-owned-array-test tests/stdlib-source-array/SourceArrayProbe
 assert_suites ilverify-harness tests/ilverify/test_harness.py compiler_tests
 assert_suites trimmed-flow-driver tests/ilverify/trimmed-control-flow/Program.cs targetuniverse
 assert_suites shared-backend-host tests/ir/backend-host/BackendHost.csproj 'targetuniverse packagedsdk'
+assert_suites hosted-backend-session tests/ir/backend-session/Program.cs targetuniverse
 for path in tests/msbuild/incremental-emission.sh tests/msbuild/carrier-compression.sh \
 	tests/msbuild/carrier-inspector tests/msbuild/carrier-inspector/Program.cs; do
 	assert_suites shared-msbuild-scenario "$path" 'msbuild packagedsdk'
@@ -80,6 +81,9 @@ assert_suites in-repo-family-consumers eng/DotKt.StdlibFamily.props "$targets_su
 assert_suites msbuild-task-consumers toolchain/msbuild/WriteAssemblyOptions.cs 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-consumers toolchain/backend/backend.csproj 'msbuild targetuniverse packagedsdk'
 assert_suites sdk-backend-directory toolchain/backend 'msbuild targetuniverse packagedsdk'
+assert_suites compiler-session toolchain/service/CompilerSession.cs 'packagedsdk'
+assert_suites live-edits toolchain/edits/EditSession.cs 'packagedsdk'
+assert_suites watch-agent toolchain/watch/agent/StartupHook.cs 'packagedsdk'
 plan="$(bash "$ROOT/scripts/gate.sh" --dry-run eng/KotlinClr.targets)"
 grep -qx 'clean stdlib rebuild: no' <<<"$plan" || die "in-repo targets do not bake the stdlib"
 mixed_suites="$(suite_line eng/KotlinClr.targets tests/msbuild/run.sh tests/target-universe/run.sh \

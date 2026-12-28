@@ -98,6 +98,8 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
             if conditions:
                 lines += ["        if (" + " || ".join(conditions) + ")",
                           f'            throw new InvalidOperationException("Unconsumed lowering fact on {source_name}");']
+            if target == "CirValueBlock":
+                lines += ["        ProjectInlineSplices(value);"]
             if "sty" in info.get("sourceConsumed", []):
                 for result in ("ret", "dynRet"):
                     if result in source["properties"]:
@@ -112,7 +114,11 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
                           '            "external" => value.LocalMethodDefinitionSlot.IsPresent || !value.MemberRef.HasValue,',
                           "            _ => true,",
                           "        }) throw new InvalidOperationException(\"Constrained call lacks a selected physical method\");"]
-            lines += [f"        return new {target}", "        {"]
+            report_definition = target in {"CirTypeDeclaration", "CirMethod", "CirConstructor", "CirField", "CirConstant"}
+            if report_definition:
+                lines += [f"        var definition = new {target}", "        {"]
+            else:
+                lines += [f"        return new {target}", "        {"]
             for name, field in shape["properties"].items():
                 if name == "k" and info.get("domain") == "cirExecutable": continue
                 if field.get("x-dotkt-local-delegate-link"):
@@ -152,5 +158,9 @@ def outputs(root, definitions, model_type, non_null_field, allows_null):
                     null = "true" if allows_null(field, definitions) else "false"
                     expression = f"ProjectOptional({source_field}, item => {expression}, allowNull: {null})"
                 lines += [f"            {member} = {expression},"]
-            lines += ["        };", "    }", ""]
+            lines += ["        };"]
+            if report_definition:
+                scope = ", frame.InlineSplices" if target in {"CirMethod", "CirConstructor"} else ""
+                lines += [f"        origins?.Project(value, definition{scope});", "        return definition;"]
+            lines += ["    }", ""]
     return {root / "toolchain/bir2cir/IR/Generated/TypedCirProjection.Generated.cs": "\n".join([*lines, "}", ""])}

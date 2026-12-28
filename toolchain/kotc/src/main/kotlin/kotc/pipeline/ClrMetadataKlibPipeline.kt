@@ -5,6 +5,7 @@ package kotc.pipeline
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.builtins.DefaultBuiltIns
 import org.jetbrains.kotlin.compiler.plugin.getCompilerExtensions
+import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.diagnosticsCollector
 import org.jetbrains.kotlin.cli.common.metadataDestinationDirectory
 import org.jetbrains.kotlin.cli.pipeline.CheckCompilationErrors
@@ -12,7 +13,6 @@ import org.jetbrains.kotlin.cli.pipeline.PerformanceNotifications
 import org.jetbrains.kotlin.cli.pipeline.PipelineArtifact
 import org.jetbrains.kotlin.cli.pipeline.PipelinePhase
 import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataFrontendPipelineArtifact
-import org.jetbrains.kotlin.cli.pipeline.metadata.MetadataSerializationArtifact
 import org.jetbrains.kotlin.config.CommonConfigurationKeys
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
@@ -40,6 +40,7 @@ import kotc.backend.TypeAliasDeclarations
 import kotc.backend.declarationModuleKey
 
 internal val compilerStdlibKlibKey = CompilerConfigurationKey.create<Boolean>("Compiler stdlib KLIB")
+internal val stdlibRowsPathKey = CompilerConfigurationKey.create<String>("Compiler stdlib declaration rows path")
 
 /**
  * The klib-build-only tail of the pipeline: run Fir2Ir on the fragment-actualized FIR (SAME
@@ -93,18 +94,18 @@ object ClrMetadataKlibFir2IrPhase : PipelinePhase<MetadataFrontendPipelineArtifa
 	}
 }
 
-object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtifact, MetadataSerializationArtifact>(
+internal object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtifact, ClrOutputArtifact>(
 	name = "ClrMetadataKlibSerializerPhase",
 	preActions = setOf(PerformanceNotifications.KlibWritingStarted),
 	postActions = setOf(PerformanceNotifications.KlibWritingFinished, CheckCompilationErrors.CheckDiagnosticCollector),
 ) {
-	override fun executePhase(input: ClrMetadataKlibFir2IrArtifact): MetadataSerializationArtifact {
+	override fun executePhase(input: ClrMetadataKlibFir2IrArtifact): ClrOutputArtifact {
 		val frontend = input.frontend
 		val configuration = frontend.configuration
 		val destDir = configuration.metadataDestinationDirectory!!
 		val metadataVersion = configuration.metadataVersion()
 		if (configuration.get(compilerStdlibKlibKey) == true)
-			kotc.backend.bindStdlibRows(frontend, input.fir2IrResult, java.io.File(checkNotNull(System.getenv("DOTKT_STDLIB_ROWS"))))
+			kotc.backend.bindStdlibRows(frontend, input.fir2IrResult, java.io.File(configuration.getNotNull(stdlibRowsPathKey)))
 
 		// Upstream's actualization-aware serializer core: serializes each FirFile against the Fir2Ir-
 		// actualized session (input.fir2IrResult) and drops actualized `expect` declarations, so the klib
@@ -163,6 +164,6 @@ object ClrMetadataKlibSerializerPhase : PipelinePhase<ClrMetadataKlibFir2IrArtif
 			includeMetadata(serializedMetadata)
 		}.writeTo(destDir.absolutePath)
 
-		return MetadataSerializationArtifact(outputInfo = null, configuration, destDir.canonicalPath)
+		return ClrOutputArtifact(ExitCode.OK, configuration)
 	}
 }

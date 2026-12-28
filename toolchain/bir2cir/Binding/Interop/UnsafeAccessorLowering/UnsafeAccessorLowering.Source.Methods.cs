@@ -319,7 +319,7 @@ static partial class UnsafeAccessorLowering
                 ArgTypes = CopySourceTypes(parameters.Select(FunctionSignatureIdentity.SignatureType)),
                 ConstructorDeclarationId = constructor.DeclarationId, LocalCtorIndex = ordinal,
             };
-            relay = SourceRelayDeclaration(host, null, isStatic: true, parameters, constructed, allocation);
+            relay = SourceRelayDeclaration(host, context, null, isStatic: true, parameters, constructed, allocation);
             relay.UnsafeSignatureTargetDeclarationId = constructor.DeclarationId;
             StampSourceNullableOwnership(relay, nullableReturn: null, known: true);
             host.Append(relay, context.Transitions);

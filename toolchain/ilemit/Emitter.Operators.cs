@@ -9,8 +9,12 @@ using DotKt.Cir;
 // Operator/constant/array/concat expression emission (arithmetic, conversions, literals).
 sealed partial class Emitter
 {
+    Action<object, object, int> _implementationConstant;
+
     Type EmitConst(CirConstant e)
     {
+        if (_implementationConstant != null && _il.CanEmit)
+            _implementationConstant(_ctxDefinition, e, _il.ILOffset);
         switch (e.Value)
         {
             case AttributeArgument.NullValue:

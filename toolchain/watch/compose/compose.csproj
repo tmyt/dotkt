@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DotKt.Watch.Compose</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="DotKtX.AndroidX.Compose.Runtime" Version="[$(DotKtComposeRuntimeVersion)]"
+                      Condition="'$(DotKtComposeRuntimeVersion)' != ''" />
+  </ItemGroup>
+  <Target Name="_RequireDotKtComposeRuntimeVersion" BeforeTargets="CollectPackageReferences;PrepareForBuild"
+          Condition="'$(DotKtComposeRuntimeVersion)' == ''">
+    <Error Text="Set DotKtComposeRuntimeVersion to the watch application's Compose runtime version." />
+  </Target>
+</Project>
