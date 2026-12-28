@@ -311,11 +311,10 @@ sealed partial class Emitter
 
     FieldInfo MatchField(Type owner, MemberRefNode reference)
     {
-        // As for methods above, private/assembly-only fields cannot be linked from another assembly. A producer
-        // naming one is not a valid way to bypass CLR accessibility (cross-module Kotlin access must lower earlier).
+        // As for methods, CLR friends can directly reference assembly-visible fields.
         // member-lookup-residual: exact memberRef decoding — name plus complete carried field type is one identity.
         var candidates = owner.GetFields(DeclaredMembers)
-            .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly).ToArray();
+            .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly || field.IsAssembly).ToArray();
         var ordered = OrderedSlot(reference.ReturnType);
         var signature = ordered ? DefinitionSigCanon(reference.ReturnType, ExternalSignatureTypeDefinition) : null;
         // member-lookup-residual: decode the exact MemberRef by name and full CLR signature on the selected TypeDef.

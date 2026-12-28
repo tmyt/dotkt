@@ -9,6 +9,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   reads and writes through property references (#2943).
 - Respect the declaring type's visibility when a Kotlin friend constructs an
   internal class or accesses its members across assemblies (#2945).
+- Honor SDK `InternalsVisibleTo` grants for Kotlin friends and report
+  `DOTKTFRIEND001` when generic access also requires a CLR grant (#2947).
 
 ## 0.9.44 (2026-12-28)
 

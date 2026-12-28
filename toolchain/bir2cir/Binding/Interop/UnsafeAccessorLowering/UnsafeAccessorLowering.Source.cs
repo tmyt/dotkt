@@ -34,7 +34,7 @@ static partial class UnsafeAccessorLowering
     sealed record SourceAccessor(string EntryName, string HolderName, TypeNode[] Signature,
         int OwnerTypeParamCount, int MethodTypeParamCount, string Identity = null);
 
-    sealed class SourceAccessContext
+    sealed partial class SourceAccessContext
     {
         internal readonly Dictionary<string, SourceHost> Hosts;
         internal readonly ReferenceMetadataIndex References;
@@ -77,7 +77,8 @@ static partial class UnsafeAccessorLowering
 
         internal bool NeedsReferencedTypeAccess(SourceHost caller, Type declaration) =>
             !_family.AllowsReferencedType(caller, declaration)
-            && References.DescribeTypeDef(declaration) is { KotlinAbi: true, ClrAlias: null };
+            && References.DescribeTypeDef(declaration) is { KotlinAbi: true, ClrAlias: null }
+            && !(References.GrantsInternals(declaration.Assembly) && _family.AllowsReferencedType(caller, declaration, friend: true));
     }
 
     // Returns the holder types this module synthesized. They are local declarations: a reference built by this

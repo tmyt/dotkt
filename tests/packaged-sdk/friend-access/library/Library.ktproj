@@ -1,0 +1,11 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <AssemblyName>FriendLibrary</AssemblyName>
+    <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="FriendClient" Condition="'$(WrongFriendGrant)' != 'true'" />
+    <InternalsVisibleTo Include="Client" Condition="'$(WrongFriendGrant)' == 'true'" />
+  </ItemGroup>
+</Project>

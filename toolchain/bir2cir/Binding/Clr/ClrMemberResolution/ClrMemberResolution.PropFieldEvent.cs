@@ -182,14 +182,14 @@ static partial class ClrMemberResolution
     // UnsafeAccessor binds a field on its declaring TypeDef, unlike ordinary inherited
     // field lookup. Reuse the exact MemberRef projection, including constructed bases.
     internal static MemberRefNode ResolveFieldForUnsafeAccessor(ReferenceMetadataIndex refs,
-        TypeNode.Fqn owner, string publishedId, bool isStatic, out BirTypeParameter[] ownerParameters, out bool isPublic)
+        TypeNode.Fqn owner, string publishedId, bool isStatic, out BirTypeParameter[] ownerParameters, out bool memberAccessible)
     {
         var open = refs.ResolveSelectedType(owner);
         var field = refs.ReadPublishedField(open, publishedId, isStatic);
         var declaration = ClrMemberReferences.OpenFieldDeclarationOf(field);
         ownerParameters = declaration.DeclaringType.GetGenericArguments()
             .Select(parameter => ReferenceMetadataReader.GenericParamSourceDeclaration(parameter, refs)).ToArray();
-        isPublic = declaration.IsPublic;
+        memberAccessible = declaration.IsPublic || declaration.IsAssembly && refs.GrantsInternals(declaration.Module.Assembly);
         return ClrMemberReferences.FieldRefOf(refs, null, field, open, owner.Args);
     }
 

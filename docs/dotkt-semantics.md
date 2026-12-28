@@ -3293,6 +3293,12 @@ The following limits apply:
   public constructor or member can require a CLR access bridge when its declaring type or an enclosing
   type is not visible. The friend path neither grants CLR `InternalsVisibleTo` access nor changes
   the visibility of the producer's types or members.
+  A generic construction with an assembly-internal type argument needs CLR access to that type,
+  even when the generic definition is public. Access to internal generic declarations also needs
+  a CLR grant when the target cannot express a generic `UnsafeAccessor` (notably .NET 8).
+  `DOTKTFRIEND001` identifies the library and the consumer's output name. The SDK emits the
+  library's evaluated `InternalsVisibleTo` attributes on both the reference and implementation
+  assemblies; a CLR grant does not authorize Kotlin source access.
 
 ## Quick "this surprised me" index
 

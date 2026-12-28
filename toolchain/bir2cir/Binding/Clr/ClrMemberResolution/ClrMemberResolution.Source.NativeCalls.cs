@@ -105,8 +105,9 @@ static partial class ClrMemberResolution
         TypeNode Slot(TypeNode type) => metadataBuild ? type : BirTypeLowering.CanonicalPhysicalSlotType(type);
         var signature = NativeArgumentTypes(argumentTypes).Select(Slot).ToList();
         var ownerArguments = owner.Args?.Select(Slot).ToArray();
-        List<ConstructorInfo> Candidates() => open.GetConstructors(BindingFlags.Public | BindingFlags.Instance)
-            .Where(constructor => constructor.GetParameters().Length == signature.Count).ToList();
+        List<ConstructorInfo> Candidates() => open.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+            .Where(constructor => constructor.GetParameters().Length == signature.Count &&
+                bindingReferences.ConstructorAccessible(constructor)).ToList();
         // Only the real BirNew producer carries the selected constructor ID; every
         // other construction carries the native key its producer selected.
         var selected = identity != null ? bindingReferences.SelectConstructorDeclaration(Candidates(), identity)

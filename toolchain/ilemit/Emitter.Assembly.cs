@@ -52,6 +52,14 @@ sealed partial class Emitter
                 ab.SetCustomAttribute(ctor, attribute.Blob);
             }
         }
+        if (_friendAssemblies is { Count: > 0 })
+        {
+            var parameters = new[] { Bcl("System.String") };
+            // member-lookup-residual: evaluated SDK assembly attributes, not Kotlin visibility or a program call.
+            var ctor = Bcl(SdkAssemblyOptions.InternalsVisibleToAttributeName).GetConstructor(parameters);
+            foreach (var identity in _friendAssemblies)
+                SetAttribute(ab.SetCustomAttribute, ctor, parameters, identity);
+        }
         // The driver supplies physical JIT policy, independently of symbols or project configuration names.
         // This constructor sets only Default/DisableOptimizations, never Edit and Continue or PDB suppression.
         if (_jitDebugging is bool jitDebugging)

@@ -7,6 +7,9 @@ using System.Text.Json.Serialization;
 // These are physical build-driver facts, independent of Kotlin declarations and the CIR vocabulary.
 sealed class SdkAssemblyOptions
 {
+    const string InternalsVisibleToName = "System.Runtime.CompilerServices.InternalsVisibleTo";
+    internal const string InternalsVisibleToAttributeName = InternalsVisibleToName + "Attribute";
+
     public string OutputFileName { get; set; }
     public string OutputType { get; set; }
     public bool Deterministic { get; set; }
@@ -30,8 +33,18 @@ sealed class SdkAssemblyOptions
     {
         var matches = Attributes.Where(a => IsAttribute(a.Type, name)).ToArray();
         if (matches.Length > 1) throw new InvalidDataException($"Duplicate assembly attribute: {name}");
-        if (matches.Length == 0) return null;
-        var value = matches[0];
+        return matches.Length == 0 ? null : StringAttributeValue(matches[0], name);
+    }
+
+    // GetAssemblyAttributes already chose the rows and composed their values
+    // (including public key qualifiers). This attribute allows multiple rows.
+    public string[] InternalsVisibleToAssemblies() => Attributes
+        .Where(attribute => attribute.Type is InternalsVisibleToName or InternalsVisibleToAttributeName
+            or "global::" + InternalsVisibleToName or "global::" + InternalsVisibleToAttributeName)
+        .Select(attribute => StringAttributeValue(attribute, InternalsVisibleToAttributeName)).ToArray();
+
+    static string StringAttributeValue(AttributeValue value, string name)
+    {
         if (string.Equals(value.IsLiteral, "true", StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException($"{name}: language source fragments (_Parameter1_IsLiteral) are not supported in SDK assembly values; provide the evaluated string value");
         if (value.TypeName is not (null or "" or "System.String"))

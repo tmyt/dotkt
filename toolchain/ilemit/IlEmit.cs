@@ -76,6 +76,7 @@ public static partial class IlEmit
 
         var assemblyOptions = options.AssemblyOptionsPath == null ? null : SdkAssemblyOptions.Read(options.AssemblyOptionsPath);
         var versions = assemblyOptions?.Versions();
+        var friendAssemblies = assemblyOptions?.InternalsVisibleToAssemblies();
         var library = assemblyOptions == null ? options.Library
             : string.Equals(assemblyOptions.OutputType, "Library", StringComparison.OrdinalIgnoreCase);
         var deterministic = assemblyOptions?.Deterministic ?? options.Deterministic;
@@ -89,7 +90,8 @@ public static partial class IlEmit
         new Emitter(outDir, options.AssemblyName, target, mode, options.TargetFrameworkMoniker, options.TargetPlatform,
             options.SupportedOsPlatform, nativeResources, versions, options.JitDebugging, portablePdbPath: portablePdbPath,
             deterministic: deterministic, managedResources: assemblyOptions?.ManagedResources,
-            assemblyMetadata: assemblyOptions?.AssemblyMetadata, diagnostic: options.Diagnostic, trace: options.Trace)
+            assemblyMetadata: assemblyOptions?.AssemblyMetadata, diagnostic: options.Diagnostic, trace: options.Trace,
+            friendAssemblies: friendAssemblies)
             .EmitAssembly(files, library);
 
         // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
@@ -97,7 +99,7 @@ public static partial class IlEmit
             new Emitter(outDir, options.AssemblyName, target, mode, options.TargetFrameworkMoniker, options.TargetPlatform,
                 options.SupportedOsPlatform, versions: versions, referenceAssemblyPath: referenceAssemblyPath,
                 deterministic: deterministic, assemblyMetadata: assemblyOptions?.AssemblyMetadata,
-                diagnostic: options.Diagnostic, trace: options.Trace)
+                diagnostic: options.Diagnostic, trace: options.Trace, friendAssemblies: friendAssemblies)
                 .EmitAssembly(files.Select(file => (file.OutputName, DeclarationEmission.ReferenceView(file.Model))).ToArray(), library);
 
         static string? FullPath(string? path) => path == null ? null : Path.GetFullPath(path);

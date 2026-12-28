@@ -194,6 +194,7 @@ sealed partial class Emitter
     readonly IReadOnlyList<SdkAssemblyOptions.ManagedResource> _managedResources;
     readonly IReadOnlyDictionary<string, string> _assemblyMetadata;
     readonly AssemblyVersions _versions;
+    readonly IReadOnlyList<string> _friendAssemblies;
     readonly bool? _jitDebugging;
     readonly string _referenceAssemblyPath;
     readonly bool _stubBodies;
@@ -301,7 +302,7 @@ sealed partial class Emitter
         string portablePdbPath = null, bool deterministic = false,
         IReadOnlyList<SdkAssemblyOptions.ManagedResource> managedResources = null,
         IReadOnlyDictionary<string, string> assemblyMetadata = null, Action<IlEmitDiagnostic> diagnostic = null,
-        bool trace = false)
+        bool trace = false, IReadOnlyList<string> friendAssemblies = null)
     {
         _outDir = outDir; _asmName = asmName; _target = target;
         NativeSignatures = new(nominal: NativeSignatureLeaf);
@@ -312,6 +313,7 @@ sealed partial class Emitter
         _managedResources = managedResources;
         _assemblyMetadata = assemblyMetadata;
         _versions = versions;
+        _friendAssemblies = friendAssemblies;
         _jitDebugging = jitDebugging;
         _referenceAssemblyPath = referenceAssemblyPath;
         _stubBodies = referenceAssemblyPath != null || mode == BuildStdlibMode.Metadata;
