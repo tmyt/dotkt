@@ -665,8 +665,8 @@ sealed class Pipeline
             captured, refs, sourceIsValue, carryForReference: referenceBuild);
         if (!referenceBuild)
             foreach (var source in captured) aliasConstructorDelegations.Apply(source);
-        // Snapshot source collection-selection facts before helper producers
-        // change expressions; consume them before their source lifetime ends.
+        // Snapshot source helper signatures and collection-selection facts
+        // before producers rewrite expressions or lower declaration shapes.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
         for (var index = 0; index < captured.Length; index++)
         {
@@ -796,7 +796,7 @@ sealed class Pipeline
         }
         ownership.ReleaseSourceDeclarations();
         var valueRepresentations = ValueRepresentationLowering.CreateSource(captured, refs, referenceBuild,
-            valuePolicy, valueSources, genericRepresentations);
+            valuePolicy, valueSources, genericRepresentations, collectionInputs.Helpers);
         var retiredDeclarations = new HashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
         var aliasTransitions = new AliasDeclarationTransitions();
         var sourceUseViews = new NullableTvErasureCallRealign.DeclIndex[captured.Length];

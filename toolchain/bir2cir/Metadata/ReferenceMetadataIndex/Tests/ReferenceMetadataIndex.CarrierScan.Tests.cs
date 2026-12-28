@@ -724,7 +724,7 @@ sealed partial class ReferenceMetadataIndex
                 declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
                 var captures = ValueRepresentationLowering.CreateSource([], refs, false,
                     new([], refs, false), ValueRepresentationLowering.CaptureSource([]),
-                    new(refs.Vocabulary.Aliases, refs));
+                    new(refs.Vocabulary.Aliases, refs), new([], refs));
                 var expected = left with { KotlinAssembly = null, Assembly = "CarrierLeft" };
                 refs.SetLocalEmittedTypes(new HashSet<string> { marker, name });
                 if (captures.CaptureConstruction(left) != expected || captures.CaptureConstruction(right) != null

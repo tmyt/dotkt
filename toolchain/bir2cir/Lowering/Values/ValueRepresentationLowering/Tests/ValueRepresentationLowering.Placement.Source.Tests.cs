@@ -59,7 +59,7 @@ sealed partial class ValueRepresentationLowering
             var roots = new[] { file };
             var generic = GenericRepresentationPolicy.CreateSource(roots, new Dictionary<string, string>(), references);
             var values = CreateSource(roots, references, false, new ValueRepresentationSourcePolicy(roots, references, false),
-                CaptureSource(roots), generic);
+                CaptureSource(roots), generic, new(roots, references));
             var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
             Require(pending.SourceDeclarations.ByIdentity.Count == 2, "fixture did not capture actual unchecked method facts");
             UncheckedGenericCastReturnErasure.Apply(file, pending);

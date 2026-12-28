@@ -78,10 +78,10 @@ sealed partial class ValueRepresentationLowering
 
     internal static ValueRepresentationLowering CreateSource(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, bool referenceBuild, ValueRepresentationSourcePolicy policy, SourceIndex source,
-        GenericRepresentationPolicy representations)
+        GenericRepresentationPolicy representations, SourceHelperBinder helpers)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var result = new ValueRepresentationLowering(refs, referenceBuild, policy);
+        var result = new ValueRepresentationLowering(refs, referenceBuild, policy, helpers);
         result.representations = representations;
         foreach (var shape in source.Parameters)
             // An absent/null later declaration did not replace an earlier
@@ -205,20 +205,9 @@ sealed partial class ValueRepresentationLowering
             : reference.SourcePropertyName ?? reference.DeclarationSourceName ?? reference.Name;
         internal string Id => source != null ? source.DeclarationId.OrDefault() : reference.DeclarationId;
         internal bool Abstract => source != null ? source.Abstract.OrDefault() : reference.IsAbstract;
-        internal bool HasParameters => source != null ? source.Params.HasValue : true;
         internal TypeNode[] Parameters => source != null ? source.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray()
             : metadataSignature?.Parameters ?? reference.DeclarationSemanticParams ?? reference.ParamTypeNodes;
         internal TypeNode Return => source != null ? source.Ret.OrDefault()
             : metadataSignature?.Return ?? reference.DeclarationSemanticReturn ?? reference.ReturnTypeNode;
-    }
-
-    string HelperIdentity(string owner, string name, IReadOnlyList<TypeNode> parameters)
-    {
-        var local = locals.Where(entry => entry.Value.Owner == owner && entry.Value.Method.Name == name)
-            .Where(entry => entry.Value.Method.HasParameters && entry.Value.Method.Parameters.Length == parameters.Count
-                && entry.Value.Method.Parameters.Select((type, index) =>
-                    ReferenceMetadataIndex.SourceDeclarationDescribesCall(type, parameters[index])).All(match => match))
-            .Select(entry => entry.Key).ToArray();
-        return local.Length == 1 ? local[0] : refs.AuthoredKotlinHelper(owner, name, 0, parameters.ToArray()).DeclarationId;
     }
 }

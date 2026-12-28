@@ -109,7 +109,7 @@ sealed partial class ValueRepresentationLowering
         sourceParameter.Variance = "in";
         owner.TypeParams = new[] { sourceParameter, new BirTypeParameter { Name = "$storage0" } };
         method.Attrs = Array.Empty<BirAttribute>();
-        var indexed = CreateSource(new[] { root }, FixtureFailures(), false, policy, index, null);
+        var indexed = CreateFixtureSource(new[] { root }, false, policy, index);
         method.Ret = new TypeNode.Fqn("kotlin.Long");
         if (!indexed.locals["source-value-method"].Method.HasSource
             || indexed.locals["source-value-method"].Method.Return != new TypeNode.Fqn("kotlin.Long"))
@@ -146,7 +146,7 @@ sealed partial class ValueRepresentationLowering
         var liveOwner = new BirClassDefinition { Kind = "class", Name = "LiveOwner", Methods = new[] { live } };
         var root = new BirFileDeclaration { FileClass = "Retirement", Types = new IBirTypeDeclaration[] { retiredOwner, liveOwner } };
         var sourcePolicy = new ValueRepresentationSourcePolicy(new[] { root }, null, false);
-        var values = CreateSource(new[] { root }, FixtureFailures(), false, sourcePolicy, CaptureSource(new[] { root }), null);
+        var values = CreateFixtureSource(new[] { root }, false, sourcePolicy, CaptureSource(new[] { root }));
         var retiredView = values.sourceMethods[0].Method;
         var liveView = values.sourceMethods[1].Method;
         var declarations = FixtureProjection(root);
@@ -173,8 +173,8 @@ sealed partial class ValueRepresentationLowering
         var missingRoot = new BirFileDeclaration { FileClass = "Missing", Types = new IBirTypeDeclaration[] {
             missingOwner, new BirClassDefinition { Kind = "class", Name = "OtherOwner", Methods = new[] { Method("second") } },
         } };
-        var missing = CreateSource(new[] { missingRoot }, FixtureFailures(), false,
-            new ValueRepresentationSourcePolicy(new[] { missingRoot }, null, false), CaptureSource(new[] { missingRoot }), null);
+        var missing = CreateFixtureSource(new[] { missingRoot }, false,
+            new ValueRepresentationSourcePolicy(new[] { missingRoot }, null, false), CaptureSource(new[] { missingRoot }));
         var missingDeclarations = FixtureProjection(missingRoot);
         missingOwner.Methods = Array.Empty<BirFunctionDeclaration>();
         var refused = false;
