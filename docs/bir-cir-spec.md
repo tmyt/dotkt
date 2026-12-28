@@ -149,8 +149,9 @@ IlEmit.Emit(cir, new IlEmitOptions
 The implementation path is `<OutputDirectory>/<AssemblyName>.dll`. The
 reference DLL and PDB are optional, must have distinct output paths, and
 use the same reference declarations and symbol generation as the CLI.
-The host process must run .NET 10.0.12 or later, regardless of the emitted
-assembly's target framework. This is the same runtime requirement as the CLI.
+The emitter host must run .NET 10.0.12 or later in the .NET 10.0 line, or .NET 11,
+regardless of the emitted assembly's target framework. This is the same runtime
+requirement as the packaged CLI.
 The CLI's target framework/platform, runtime reference set, RID and RID
 graph, and JIT metadata options have direct equivalents on `IlEmitOptions`.
 An optional `AssemblyOptionsPath` takes the SDK's existing manifest (including

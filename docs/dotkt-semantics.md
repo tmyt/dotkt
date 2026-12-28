@@ -3276,10 +3276,10 @@ The following limits apply:
   plain Unit native return means CLR void. Native pointers cannot occupy CLR
   generic arguments, but arrays of pointers remain array types. Generic/vararg/
   instance function pointers, bounded native arrays and unrepresentable modifier
-  orders produce diagnostics. The compiler's emitter requires the .NET runtime
-  10.0.12 or later for persisted function-pointer emission; because this is its
-  process-wide runtime requirement, it applies to all DotKt builds, including
-  those that do not use function pointers;
+  orders produce diagnostics. When hosted on .NET 10, the compiler's emitter
+  requires runtime patch 10.0.12 or later for persisted function-pointer
+  emission, even if the build does not use function pointers. The compiler
+  can also be hosted on .NET 11;
 - native callable signatures retain the nominal CLR `Nullable<T>` constructor
   separately from NRT annotations on generic variables. A nullable Kotlin type
   variable alone is not an exact native signature description;

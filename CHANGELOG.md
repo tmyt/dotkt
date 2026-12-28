@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Build `net11.0` Kotlin projects with the .NET 11 SDK on machines that have
+  only the .NET 11 runtime. The packaged compiler tools still support .NET
+  10.0.12 and later patches in .NET 10, and generated applications retain
+  their own runtime policy (#2805).
+
 ## 0.9.44 (2026-12-28)
 
 This stable release includes the changes from RC1 and RC2 below.
