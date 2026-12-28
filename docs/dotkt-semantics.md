@@ -3292,18 +3292,22 @@ The following limits apply:
 - SOURCE-retained annotations and compile-time-only facts such as contracts are not present in CLR metadata; and
 - Ordinary `internal` declarations use CLR assembly visibility. `@PublishedApi internal` declarations may be
   physically public for cross-module inline/default use, but explicit declaration metadata restores Kotlin
-  internal visibility for ordinary source access. Kotlin's `-Xfriend-paths` can authorize access to
-  internal top-level properties, classes, and constructors through the producer's imported KLIB.
+  internal visibility for ordinary source access. Kotlin friendship can authorize access to internal
+  top-level properties, classes, and constructors through the producer's imported KLIB. In the SDK,
+  set `KotlinFriend="true"` on a direct `ProjectReference` (not `PackageReference`). The SDK selects
+  the corresponding projected KLIB automatically; friendship does not extend to transitive
+  references. Direct `kotc` invocations still use `-Xfriend-paths`.
   A constructor reference identifies the selected constructor, not its invocation adapter. Even a
   public constructor or member can require a CLR access bridge when its declaring type or an enclosing
-  type is not visible. The friend path neither grants CLR `InternalsVisibleTo` access nor changes
+  type is not visible. Kotlin friendship neither grants CLR `InternalsVisibleTo` access nor changes
   the visibility of the producer's types or members.
 
   Across assemblies, delegating to an internal base constructor (`class Derived : Base()`) or
   taking an unbound internal method reference (`MethodOwner::internalMethod`) requires both an
-  `InternalsVisibleTo` grant from the library and `-Xfriend-paths` on the consumer. In contrast,
+  `InternalsVisibleTo` grant from the library and Kotlin friendship on the consumer. In contrast,
   a friend can reference an internal constructor of a public, non-generic class
-  (`::PublicRestricted`) without a CLR grant.
+  (`::PublicRestricted`) without a CLR grant. See [Kotlin friend access across assemblies](user/kotlin-on-clr-differences.md#kotlin-friend-access-across-assemblies)
+  for the two project settings.
 
   A generic construction with an assembly-internal type argument needs CLR access to that type,
   even when the generic definition is public. Access to internal generic declarations also needs

@@ -6,6 +6,7 @@
     <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../transitive/FriendTransitive.ktproj" Condition="'$(TestTransitiveFriend)' == 'true'" />
     <InternalsVisibleTo Include="FriendClient" Condition="'$(WrongFriendGrant)' != 'true' and '$(NoFriendGrant)' != 'true'" />
     <InternalsVisibleTo Include="Client" Condition="'$(WrongFriendGrant)' == 'true'" />
   </ItemGroup>

@@ -49,6 +49,7 @@
           Condition="'$(DotKtReferenceKlibResponseFile)' == ''">$(IntermediateOutputPath)dotkt-reference-klibs.rsp</DotKtReferenceKlibResponseFile>
       <DotKtCompilerResponseFile
           Condition="'$(DotKtCompilerResponseFile)' == ''">$(IntermediateOutputPath)dotkt-kotc.rsp</DotKtCompilerResponseFile>
+      <_DotKtFriendPathsResponseFile>$(IntermediateOutputPath)dotkt-friends.rsp</_DotKtFriendPathsResponseFile>
       <DotKtCompileOptionsManifest
           Condition="'$(DotKtCompileOptionsManifest)' == ''">$(IntermediateOutputPath)dotkt-compile-options.txt</DotKtCompileOptionsManifest>
       <DotKtEmitOptionsManifest
@@ -61,7 +62,7 @@
       <_DotKtNativeResources>$(IntermediateOutputPath)dotkt-native.res</_DotKtNativeResources>
     </PropertyGroup>
     <ItemGroup>
-      <FileWrites Include="$(_DotKtBackendStamp);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest);$(_DotKtCirOutputsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources)" />
+      <FileWrites Include="$(_DotKtBackendStamp);$(_DotKtBirOutputsManifest);$(_DotKtBackendInputsManifest);$(_DotKtCirOutputsManifest);$(DotKtEmitOptionsManifest);$(_DotKtResolvedEmitOptions);$(_DotKtNativeResources);$(_DotKtFriendPathsResponseFile)" />
     </ItemGroup>
   </Target>
 
@@ -82,6 +83,17 @@
         PreferredPackages="$(PackageConflictPreferredPackages)">
       <Output TaskParameter="ReferenceCopyLocalPathsWithoutConflicts" ItemName="_DotKtEmitCopyWinners" />
     </ResolvePackageFileConflicts>
+  </Target>
+
+  <!-- Capture the opt-in before the SDK adds transitive ProjectReference rows, which can inherit
+       the same public KotlinFriend default. Only the captured metadata follows a direct item. -->
+  <Target Name="_DotKtCaptureKotlinFriendProjectReferences"
+          BeforeTargets="IncludeTransitiveProjectReferences;AssignProjectConfiguration">
+    <ItemGroup>
+      <ProjectReference Condition="'%(ProjectReference.KotlinFriend)' == 'true'">
+        <_DotKtKotlinFriend>true</_DotKtKotlinFriend>
+      </ProjectReference>
+    </ItemGroup>
   </Target>
 
   <!-- MSBuild/RAR owns selection and conflict resolution; the DotKt tools consume these
@@ -175,6 +187,7 @@
         <SourceAssembly>%(_DotKtKlibReference.FullPath)</SourceAssembly>
         <TargetFramework>$(TargetFramework)</TargetFramework>
         <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
+        <KotlinFriend Condition="'%(_DotKtKlibReference.ReferenceSourceTarget)' == 'ProjectReference' and '%(_DotKtKlibReference._DotKtKotlinFriend)' == 'true'">true</KotlinFriend>
       </_DotKtFrontendClasspathRelative>
     </ItemGroup>
     <!-- Public identities must not depend on the invoking process's working directory. This task preserves the
@@ -238,7 +251,7 @@
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
+                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(DotKtResolvedFrontendClasspath->WithMetadataValue('KotlinFriend', 'true')->'friend=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
   </Target>
 
   <Target Name="DotKtReadBirOutputs" DependsOnTargets="DotKtInitializeIntermediatePaths">
@@ -288,6 +301,7 @@
       <_DotKtKotcResponseArgument Remove="@(_DotKtKotcResponseArgument)" />
       <_DotKtEscapedKotlinCompile Remove="@(_DotKtEscapedKotlinCompile)" />
       <_DotKtEscapedKotlinCompile Include="@(KotlinCompile->'%(FullPath)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
+      <_DotKtEscapedFriendKlib Include="@(_DotKtFrontendArgument->WithMetadataValue('KotlinFriend', 'true')->'%(Path)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
       <_DotKtKotcResponseArgument Include="_classpath_option"><Value>-classpath</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_classpath_value"><Value>&quot;$(_DotKtEscapedFrontendClasspath)&quot;</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_output_option"><Value>-d</Value></_DotKtKotcResponseArgument>
@@ -304,12 +318,21 @@
     <WriteLinesToFile File="$(DotKtCompilerResponseFile)"
                       Lines="@(_DotKtEscapedKotlinCompile->'&quot;%(Identity)&quot;');@(_DotKtKotcResponseArgument->'%(Value)')"
                       Overwrite="true" />
+    <!-- MSBuild already selected individual friends. Transport those paths as quoted tokens,
+         not as -Xfriend-paths values, where a comma would split a path into other entries. -->
+    <WriteLinesToFile File="$(_DotKtFriendPathsResponseFile)"
+                      Lines="@(_DotKtEscapedFriendKlib->'&quot;%(Identity)&quot;')"
+                      Condition="'@(_DotKtEscapedFriendKlib)' != ''"
+                      Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <PropertyGroup Condition="'@(_DotKtEscapedFriendKlib)' != ''">
+      <_DotKtFriendPathsArgument>&quot;-Xdotkt-friend-paths=$(_DotKtFriendPathsResponseFile)&quot;</_DotKtFriendPathsArgument>
+    </PropertyGroup>
     <ItemGroup>
       <_DotKtKotcEnvironment Include="JAVA_HOME=$([MSBuild]::Escape($(DotKtJavaHome)))" Condition="'$(DotKtJavaHome)' != ''" />
       <_DotKtKotcEnvironment Include="DOTKT_DECLARATION_MODULE=$([MSBuild]::Escape($(TargetName)))" />
     </ItemGroup>
     <Exec Condition="'@(KotlinCompile)' != ''" EnvironmentVariables="@(_DotKtKotcEnvironment)"
-          Command="&quot;$(DotKtCompiler)&quot; @&quot;$(DotKtCompilerResponseFile)&quot; $(_DotKtPluginArguments) $(DotKtKotcOptions)" />
+          Command="&quot;$(DotKtCompiler)&quot; @&quot;$(DotKtCompilerResponseFile)&quot; $(_DotKtPluginArguments) $(_DotKtFriendPathsArgument) $(DotKtKotcOptions)" />
     <ItemGroup>
       <_DotKtProducedBir Include="$(DotKtIntermediateBirPath)/*.bir.$(_DotKtBirFormat)" />
     </ItemGroup>

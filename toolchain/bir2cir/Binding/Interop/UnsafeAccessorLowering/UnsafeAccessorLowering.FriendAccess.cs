@@ -82,7 +82,8 @@ static partial class UnsafeAccessorLowering
             return new BirLoweringException("DOTKTFRIEND001", null, 0, 0,
                 $"Generic access to '{declaration.FullName}' requires CLR friendship. Add " +
                 $"<InternalsVisibleTo Include=\"{consumer}\" /> to the '{declaration.Assembly.GetName().Name}' project " +
-                "and rebuild it. Keep -Xfriend-paths on the Kotlin consumer.");
+                "and rebuild it. On the Kotlin consumer, keep KotlinFriend=\"true\" on the ProjectReference " +
+                "(or -Xfriend-paths when invoking the compiler directly).");
         }
     }
 }
