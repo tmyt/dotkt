@@ -48,7 +48,7 @@ logged() {
 }
 publish() {
   local host="$1"; shift
-  logged "$host.publish.log" dotnet publish "$host/Host.csproj" -c Release -r linux-x64 --nologo "$@"
+  logged "$host.publish.log" dotnet publish "$host/Host.csproj" -c Release -r linux-x64 --nologo "-p:TestDotKtVersion=$version" "$@"
   logged "$host.run.log" "$host/bin/Release/net10.0/linux-x64/publish/Host"
   diff -u <(printf '2\n9\n') "$host.run.log"
 }
