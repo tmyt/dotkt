@@ -32,3 +32,4 @@ fi
 grep -F 'DOTKTSDK001' unsupported.log
 bash "$scenario/closed-hierarchy.sh" "$PWD/obj/closed-hierarchy"
 bash "$scenario/extension-indexers.sh" "$PWD/obj/extension-indexers"
+bash "$scenario/export-extension-indexers.sh" "$PWD/obj/export-extension-indexers"

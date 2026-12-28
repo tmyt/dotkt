@@ -725,7 +725,7 @@ sealed class Pipeline
         GenericStaticOwnerBinding.ApplyEventOwnersAll(captured, refs);
         var companionRepresentations = CompanionRepresentationLowering.Apply(captured, refs,
             publishRuntimeAliases: substituteStdlibBuild, classifiers: localClassifiers);
-        var companionExtensionBindings = CompanionExtensionBinding.Apply(captured, refs);
+        var companionExtensionBindings = CompanionExtensionBinding.Apply(captured, refs, signatures, nullableWitnessDemand);
         LateinitInitializationLowering.ApplyAll(captured, refs);
         KotlinPropertyAccessors.AllocateDeclarationsAndProperties(captured);
         var localPropertyDeclarations = MemberCallSubstitution.CollectLocalPropertyAccessors(captured);
