@@ -47,6 +47,9 @@ example package. For a workspace just for this example, use this `NuGet.Config`.
 If you are testing a locally built SDK, add its package directory as a separate
 source and map `DotKt.*` to it. Keep NuGet.org enabled for other dependencies;
 map `DotKt.Build.Jre.*` to NuGet.org too if you use the bundled JRE.
+For a local SDK build, set `NUGET_PACKAGES` to a fresh directory before the
+first restore and keep it set for every command in this example. Otherwise
+a cached package of the same version can hide the build you want to test.
 
 ```xml
 <?xml version="1.0" encoding="utf-8"?>
@@ -57,6 +60,7 @@ map `DotKt.Build.Jre.*` to NuGet.org too if you use the bundled JRE.
     <add key="local" value="./local-feed" />
   </packageSources>
   <packageSourceMapping>
+    <clear />
     <packageSource key="nuget.org">
       <package pattern="*" />
     </packageSource>
