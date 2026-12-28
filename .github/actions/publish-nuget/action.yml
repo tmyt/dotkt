@@ -1,0 +1,67 @@
+name: Publish verified NuGet packages
+description: Publish the current run's unsigned-nupkgs to NuGet.org and return the verified signed nupkgs.
+inputs:
+  nuget-user:
+    description: NuGet.org profile name for Trusted Publishing
+    required: true
+  packages:
+    description: Space-separated package IDs in publication order, all at the tagged version
+    required: true
+  tag-prefix:
+    description: Prefix before the NuGet version in the Git tag
+    default: v
+  require-annotated-tag:
+    description: Require a remote annotated tag even on a publish-only retry
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: actions/download-artifact@v4
+      with:
+        name: unsigned-nupkgs
+        path: build/nuget-feed
+
+    - name: Check the package set, existing versions, source commit and current tag
+      id: plan
+      shell: bash
+      env:
+        IDS: ${{ inputs.packages }}
+        PREFIX: ${{ inputs.tag-prefix }}
+        ANNOTATED: ${{ inputs.require-annotated-tag }}
+      run: |
+        options=()
+        if [[ "$ANNOTATED" == true ]]; then options+=(--require-annotated-tag); fi
+        python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" "${options[@]}" --plan build/pending.txt
+        if test -s build/pending.txt; then echo 'pending=true' >> "$GITHUB_OUTPUT"; fi
+
+    - name: Get a temporary NuGet.org API key
+      if: steps.plan.outputs.pending == 'true'
+      id: login
+      uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+      with:
+        user: ${{ inputs.nuget-user }}
+
+    - name: Push to NuGet.org
+      shell: bash
+      if: steps.plan.outputs.pending == 'true'
+      env:
+        KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+      run: |
+        set -euo pipefail
+        test -n "$KEY"
+        while IFS= read -r p; do
+          dotnet nuget push "$p" --no-symbols --source https://api.nuget.org/v3/index.json --api-key "$KEY"
+        done < build/pending.txt
+
+    - name: Verify every signed download, including skipped duplicates
+      shell: bash
+      env:
+        IDS: ${{ inputs.packages }}
+      run: python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --download build/published
+
+    - uses: actions/upload-artifact@v4
+      with:
+        name: nupkgs
+        path: build/published/*.nupkg
+        compression-level: 0
+        if-no-files-found: error
