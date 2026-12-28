@@ -29,7 +29,7 @@ public sealed class HostDispatcher
 
     public static void NotifyOnWorker()
     {
-        if (!Task.Run(() => UpdateHandlers.Notify(null)).GetAwaiter().GetResult())
+        if (Task.Run(() => UpdateHandlers.Notify(null)).GetAwaiter().GetResult() != Notification.Delivered)
             throw new InvalidOperationException("No metadata update handler was found.");
     }
 
