@@ -20,7 +20,7 @@ public static class Bir2Cir
     /// </summary>
     /// <remarks>
     /// Calls are serialized. Each call builds a fresh reference index and decodes a new
-    /// graph. Synthetic local names are internal and can differ between invocations.
+    /// graph. Internal local identifiers are not stable declaration identities across compilations.
     /// Output names use only the input basename, not its directory. Supply distinct
     /// basenames if the host uses these names as keys.
     /// </remarks>
@@ -79,10 +79,16 @@ public static class Bir2Cir
         }
 
         /// <summary>Lower one module. No input declarations carry over from earlier calls.</summary>
-        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs)
+        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs) =>
+            Lower(inputs, options.Diagnostic);
+
+        /// <summary>Lower one module with its own diagnostic callback. The session option callback still
+        /// receives diagnostics from the fixed reference snapshot, including lazily loaded reference data.</summary>
+        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs,
+            Action<BirLoweringDiagnostic> diagnostic)
         {
             ArgumentNullException.ThrowIfNull(inputs);
-            return LowerModule(RequireInputs(inputs), options, this)
+            return LowerModule(RequireInputs(inputs), options with { Diagnostic = diagnostic }, this)
                 .CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
         }
 
@@ -635,7 +641,8 @@ sealed class Pipeline
         // Alias edges are source declarations. Once nullable representation has expanded
         // generic applications, their arguments are no longer in the source owner's frame.
         if (appBuild) CollectionIdentityRecord.RecordAliasedInterfaces(captured, refs);
-        UnsafeAccessorLowering.PrepareInlineSuper(captured, refs, bindLocalDefaultFields);
+        var accessNames = new UnsafeAccessorLowering.ModuleNames();
+        UnsafeAccessorLowering.PrepareInlineSuper(captured, refs, accessNames, bindLocalDefaultFields);
         var declarationParameters = new ReflectedDeclarationParameters(captured, refs);
         captured = ComparableRepresentationLowering.Apply(captured, referenceBuild, refs);
         // Keep the selected declaration's Kotlin spelling and signature before
@@ -782,11 +789,13 @@ sealed class Pipeline
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         var inlineOwners = DeclarationSelectionCustody.LocalOwners.OfModule(captured);
+        int spliceOrdinal = 0;
+        int NextSpliceIdentity() => ++spliceOrdinal;
         foreach (var source in captured)
         {
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds,
-                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners, origins);
+                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners, NextSpliceIdentity, origins);
             if (!referenceBuild) aliasConstructorDelegations.ApplySpliced(source);
         }
         var isValueFqn = sourceIsValue;
@@ -1302,7 +1311,7 @@ sealed class Pipeline
         if (referenceBuild) UnsafeAccessorLowering.DropFacts(captured);
         else
         {
-            var holders = UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions);
+            var holders = UnsafeAccessorLowering.ApplyAll(captured, refs, suspendTransitions, accessNames);
             if (holders.Count > 0)
             {
                 inventory.EmittedTypeFqns.UnionWith(holders);

@@ -29,12 +29,12 @@ static partial class DefaultArgSplice
     }
 
     internal static BirFileDeclaration CreateDemandView(BirFileDeclaration source, ReferenceMetadataIndex refs, TypedInlineBirIndex declarations,
-        LocalDefaults defaults = null)
+        Instances instances, LocalDefaults defaults = null)
     {
         var root = (BirFileDeclaration)source.DeepClone();
         var hoist = new List<BirFunctionDeclaration>();
         var owner = root.FileClass.OrDefault();
-        var expansion = new TypedDefaultExpansion(refs, hoist, owner, "nullable-witness demand", defaults);
+        var expansion = new TypedDefaultExpansion(instances, refs, hoist, owner, "nullable-witness demand", defaults);
         void Walk(BirGraphValue node)
         {
             if (node == null || node is IBirExecutablePayload) return;
@@ -57,7 +57,7 @@ static partial class DefaultArgSplice
                 {
                     var parameter = payload.Params.Value[parameterIndex];
                     var expression = parameter.Default.HasValue ? Clone(parameter.Default.Value)
-                        : ParameterDefault(parameter) is { } carrier ? MaterializeDefault(carrier, hoist, owner)
+                        : ParameterDefault(parameter) is { } carrier ? MaterializeDefault(instances, carrier, hoist, owner)
                         : throw new InvalidOperationException("bir2cir: omitted inline argument has no default carrier");
                     expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                     expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),

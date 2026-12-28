@@ -6,9 +6,9 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-if (args is ["--lower", var directory, var references])
+if (args is ["--lower", var directory, var references, var targetFramework])
 {
-    BirBufferTests.Run(directory, references);
+    BirBufferTests.Run(directory, references, targetFramework);
     return;
 }
 
