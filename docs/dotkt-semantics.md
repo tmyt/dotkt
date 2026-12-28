@@ -2066,6 +2066,9 @@ failing closed is the same shape Kotlin/JVM emits (`ACONST_NULL; ATHROW` after s
   `<ProjectReference>` without a repair stage.
 - Forward (`Kotlin → .NET`): `dll2klib` projects every resolved reference assembly to a metadata-only KLIB, so
   `import System.X` and C# `<ProjectReference>` declarations resolve through the ordinary frontend classpath.
+- An external C# `closed` class cannot be a direct Kotlin superclass. Kotlin code may still use it as a
+  type and inherit through an unrestricted descendant. A C# closed hierarchy does not make a Kotlin
+  `when` exhaustive.
 - `kotlin.ClassCastException` aliases `System.InvalidCastException` at runtime. Failed native casts and
   compiler/runtime classifier checks are caught with either exception vocabulary; Kotlin constructors and
   subclasses use that same native base. The two frontend views remain distinct as described in §8b.

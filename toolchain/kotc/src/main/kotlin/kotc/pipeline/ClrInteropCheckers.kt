@@ -7,13 +7,18 @@ import org.jetbrains.kotlin.diagnostics.reportOn
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
+import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckers
+import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirDeclarationChecker
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirExpressionChecker
 import org.jetbrains.kotlin.fir.analysis.checkers.isLhsOfAssignment
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirErrors
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
+import org.jetbrains.kotlin.fir.declarations.FirClass
 import org.jetbrains.kotlin.fir.declarations.findArgumentByName
+import org.jetbrains.kotlin.fir.declarations.fullyExpandedClass
 import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
+import org.jetbrains.kotlin.fir.declarations.getBooleanArgument
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
 import org.jetbrains.kotlin.fir.expressions.FirAnnotationCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
@@ -22,8 +27,11 @@ import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
 import org.jetbrains.kotlin.fir.extensions.FirExtensionRegistrar
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+import org.jetbrains.kotlin.fir.resolve.toSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirConstructorSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
+import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.coneTypeOrNull
 import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
@@ -40,6 +48,27 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
         override val qualifiedAccessExpressionCheckers = setOf(AnnotationOnlyConstructorChecker, WriteOnlyPropertyChecker)
     }
 
+    override val declarationCheckers = object : DeclarationCheckers() {
+        override val classCheckers = setOf(ClosedBaseChecker)
+    }
+
+    private object ClosedBaseChecker : FirDeclarationChecker<FirClass>(MppCheckerKind.Common) {
+        private val restrictsDirectDerivation = Name.identifier("restrictsDirectDerivation")
+
+        context(context: CheckerContext, reporter: DiagnosticReporter)
+        override fun check(declaration: FirClass) {
+            for (supertype in declaration.superTypeRefs) {
+                val type = supertype.coneTypeOrNull as? ConeClassLikeType ?: continue
+                val base = type.lookupTag.toSymbol(context.session)?.fullyExpandedClass(context.session) ?: continue
+                val binding = base.fir.getAnnotationByClassId(external, context.session)
+                if (binding?.getBooleanArgument(restrictsDirectDerivation) == true) {
+                    reporter.reportOn(supertype.source, FirErrors.UNSUPPORTED,
+                        "Cannot directly inherit from closed CLR class '${base.name}' outside its defining assembly")
+                }
+            }
+        }
+    }
+
     private object WriteOnlyPropertyChecker : FirExpressionChecker<FirQualifiedAccessExpression>(MppCheckerKind.Common) {
         context(context: CheckerContext, reporter: DiagnosticReporter)
         override fun check(expression: FirQualifiedAccessExpression) {
@@ -54,7 +83,6 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
     }
 
     private object AnnotationOnlyConstructorChecker : FirExpressionChecker<FirQualifiedAccessExpression>(MppCheckerKind.Common) {
-        private val external = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
         private val annotationOnly = Name.identifier("annotationOnly")
 
         context(context: CheckerContext, reporter: DiagnosticReporter)
@@ -87,5 +115,9 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
                 }
             }
         }
+    }
+
+    private companion object {
+        val external = ClassId.topLevel(FqName("kotlin.clr.ClrExternal"))
     }
 }
