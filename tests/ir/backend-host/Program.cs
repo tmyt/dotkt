@@ -154,7 +154,7 @@ if (checkAccessHelperRepeat)
                 Require(MatchesBaseline(relative), $"Repeated access helper output differs in {Path.GetFileName(repeatDir)}: {relative}");
         }
     }
-    Console.WriteLine("Hosted access helpers: standalone and A/B/A DLL/ref/PDB agree with reused and fresh sessions and serial/parallel decoding.");
+    Console.WriteLine("Hosted access helpers: standalone and A/B/A DLL/ref/PDB agree with reused and fresh sessions (decoder limits 4 and 1).");
 }
 
 (int Code, string Output, string Error) RunCli(IlEmitOptions emit, IEnumerable<string> inputs)
