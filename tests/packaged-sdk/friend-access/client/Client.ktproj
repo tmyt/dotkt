@@ -1,0 +1,10 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework Condition="'$(FriendTargetFramework)' != ''">$(FriendTargetFramework)</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>FriendClient</AssemblyName>
+    <DotKtKotcOptions Condition="'$(DisableKotlinFriend)' != 'true'">-Xfriend-paths="$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/klib/FriendLibrary.klib"</DotKtKotcOptions>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../library/Library.ktproj" /></ItemGroup>
+</Project>

@@ -3299,6 +3299,19 @@ The following limits apply:
   type is not visible. The friend path neither grants CLR `InternalsVisibleTo` access nor changes
   the visibility of the producer's types or members.
 
+  Across assemblies, delegating to an internal base constructor (`class Derived : Base()`) or
+  taking an unbound internal method reference (`MethodOwner::internalMethod`) requires both an
+  `InternalsVisibleTo` grant from the library and `-Xfriend-paths` on the consumer. In contrast,
+  a friend can reference an internal constructor of a public, non-generic class
+  (`::PublicRestricted`) without a CLR grant.
+
+  A generic construction with an assembly-internal type argument needs CLR access to that type,
+  even when the generic definition is public. Access to internal generic declarations also needs
+  a CLR grant when the target cannot express a generic `UnsafeAccessor` (notably .NET 8).
+  `DOTKTFRIEND001` identifies the library and the consumer's output name. The SDK emits the
+  library's evaluated `InternalsVisibleTo` attributes on both the reference and implementation
+  assemblies; a CLR grant does not authorize Kotlin source access.
+
 ## Quick "this surprised me" index
 
 - `inline` written but no lambda passed → ordinary call; nullable-sensitive generic operations still receive their witness. §2, §3.

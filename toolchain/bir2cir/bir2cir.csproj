@@ -12,6 +12,7 @@
     <ProjectReference Include="../ir/DotKt.Ir.csproj" GlobalPropertiesToRemove="OutputPath" />
     <Compile Include="../ref-common/ManagedReferenceCatalog.cs" Link="ManagedReferenceCatalog.cs" />
     <Compile Include="../ref-common/ExactReferenceTypeName.cs" Link="ExactReferenceTypeName.cs" />
+    <Compile Include="../ref-common/ClrFriendAccess.cs" Link="ClrFriendAccess.cs" />
     <Compile Include="../ref-common/ResponseFileArguments.cs" Link="ResponseFileArguments.cs" />
     <Compile Include="../bir-common/BirLiteral.cs" Link="BirLiteral.cs" />
     <Compile Include="../bir-common/BirLiteral.Json.cs" Link="BirLiteral.Json.cs" />

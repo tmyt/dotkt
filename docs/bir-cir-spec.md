@@ -113,6 +113,10 @@ and `.cir.json` is appended as a logical label, not a request to serialize CIR.
 can export them explicitly. SDK JSON exports are uncompressed; see
 [CIR files](#cir-files) below for export options.
 
+For CLR friend grants, set `BirLoweringOptions.AssemblyName` to the same simple
+name used for emission (CLI: `--assembly-name`). The SDK passes it automatically.
+Without an output name the lowerer cannot establish a CLR grant.
+
 For repeated application compilations with a fixed reference set, a host can
 own a disposable reference snapshot:
 
@@ -123,7 +127,8 @@ var next = session.Lower(nextModule);
 ```
 
 Keep the reference files and their sidecars stable for the session lifetime.
-Recreate the session when references, target runtime or options change. Each
+Recreate the session when references, target runtime or options (including
+the output assembly name for CLR friend grants) change. Each
 call lowers exactly the supplied module, including after a failed call. No
 previous inputs are merged. Each call has its own source declarations, binding
 state and mutable result. Editing a returned CIR model cannot change later

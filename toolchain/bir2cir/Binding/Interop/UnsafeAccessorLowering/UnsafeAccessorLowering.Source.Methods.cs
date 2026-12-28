@@ -68,6 +68,7 @@ static partial class UnsafeAccessorLowering
             else if (node is BirCallStatic statik) statik.Target = statik.Target.WithOwnerType(CopySourceType(selectedOwner));
             if (node is not BirConstrainedCall) edge = edge with { Owner = selectedOwner };
         }
+        context.CheckConstruction(caller, selectedOwner ?? edge.Owner, edge.TypeArgs.OrDefault());
         if (edge.Super)
         {
             // A lexical this keeps its normal base dispatch. A relocated
@@ -120,9 +121,10 @@ static partial class UnsafeAccessorLowering
             keyedReference = native = BirMemberReference.FromPhysical(physical);
             owner = ClrMemberResolution.ExactDeclaringOwner(physical);
             referenced = new(method.Name, physical.ParameterTypes, physical.ReturnType,
-                ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs).OrDefault(), null, method.IsPublic);
+                ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs).OrDefault(), null,
+                method.IsPublic || method.IsAssembly && refs.GrantsInternals(method.Module.Assembly));
         }
-        if (referenced?.IsPublic == true && !needsTypeAccess) return node;
+        if (referenced?.MemberAccessible == true && !needsTypeAccess) return node;
         if (target == null && referenced == null && native == null)
             throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{edge.Method}' has no selected referenced MethodDef");
         if (native != null) targetName = native.Name.Value;
@@ -180,6 +182,7 @@ static partial class UnsafeAccessorLowering
         if ((ClrMemberResolution.ExactDeclaringOwner(native) ?? access.OwnerType.OrDefault()) is not TypeNode.Fqn owner || !access.Method.HasValue)
             return access;
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
+        context.CheckConstruction(caller, owner, access.TypeArgs.OrDefault());
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return access;
         var id = access.DeclarationId.OrDefault();
         var name = native?.Name.OrDefault() ?? access.Method.Value;
@@ -199,7 +202,7 @@ static partial class UnsafeAccessorLowering
         else if (!needsTypeAccess && visibility is not ("private" or "protected" or "internal")) return access;
         if (target != null) id = target.DeclarationId.OrDefault();
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, name, arity, false, context.References);
-        if (referenced?.IsPublic == true && !needsTypeAccess) return access;
+        if (referenced?.MemberAccessible == true && !needsTypeAccess) return access;
         if (target == null && referenced == null && native == null)
             throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected referenced MethodDef");
         if (referenced != null) { name = referenced.PhysicalMember; signature = referenced.Parameters; }
@@ -251,6 +254,7 @@ static partial class UnsafeAccessorLowering
         // Constructor selected signatures remain live for the later constructor binder.
         access.MemberVisibility = default; access.MemberOwnerTypeParams = default; access.MemberMethodTypeParams = default;
         if ((ClrMemberResolution.ExactDeclaringOwner(native) ?? access.Type.OrDefault()) is not TypeNode.Fqn owner) return access;
+        context.CheckConstruction(caller, owner);
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return access;
         var id = access.ConstructorDeclarationId.OrDefault();
@@ -282,7 +286,7 @@ static partial class UnsafeAccessorLowering
                 : access.ConstructorNativeKey.HasValue
                     ? references.SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, references), access.ConstructorNativeKey.Value)
                     : throw new InvalidOperationException($"UnsafeAccessor constructor on '{owner.Name}' has no selected referenced MethodDef");
-            if (referenced.IsPublic && !needsTypeAccess) return access;
+            if (!needsTypeAccess && references.ConstructorAccessible(referenced)) return access;
             signature = referenced.GetParameters().Select(context.References.DeclarationSignatureSlot).ToArray();
         }
         var frame = SourceOwnerParameters(host, ownerParameters, owner, context.References);

@@ -16,6 +16,7 @@ public static class HostedBackend
                 new BirLoweringOptions
                 {
                     CompileReferences = request.CompileReferences,
+                    AssemblyName = request.AssemblyName,
                     TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(request.TargetFrameworkMoniker),
                     Release = request.Release,
                     ReflectionRestricted = request.ReflectionRestricted,

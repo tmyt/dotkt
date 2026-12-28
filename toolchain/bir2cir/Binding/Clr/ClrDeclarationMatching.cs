@@ -96,7 +96,9 @@ static class ClrDeclarationMatching
         var flags = BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.NonPublic |
             (instance ? BindingFlags.Instance : BindingFlags.Static);
         MethodInfo Find(Type scope) => (applicationArity.HasValue ? scope : SafeDef(scope)).GetMethods(flags).SingleOrDefault(m =>
-            m.Name == name && ClrMemberResolution.IsPublicOrProtected(m)
+            // Decoding a selected declaration is not permission to call it.
+            // Access lowering needs the exact assembly-visible MethodDef too.
+            m.Name == name && (ClrMemberResolution.IsPublicOrProtected(m) || declaredOnly && m.IsAssembly)
             && (applicationArity is not int arity || m.GetGenericArguments().Length == arity) &&
             refs.MatchesNativeMethod(m, key));
         if (declaredOnly)

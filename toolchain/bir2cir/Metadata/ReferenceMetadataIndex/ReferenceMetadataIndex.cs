@@ -569,7 +569,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             binding.SignatureReturn,
             CloneReferencedTypeParameters(binding.MethodTypeParams),
             binding.NullableGenericRet,
-            binding.IsPublic);
+            binding.IsPublic || binding.PhysicalVisibility == "internal" && GrantsInternals(SelectedReferenceMethod(binding).Module.Assembly));
         return true;
     }
 
@@ -5000,7 +5000,7 @@ sealed record ReferencedMethodDeclaration(string PhysicalMember, TypeNode[] Para
 }
 
 sealed record ReferencedUnsafeAccessorMethod(string PhysicalMember, TypeNode[] Parameters, TypeNode Return,
-    BirTypeParameter[] TypeParams, TypeNode NullableGenericReturn, bool IsPublic);
+    BirTypeParameter[] TypeParams, TypeNode NullableGenericReturn, bool MemberAccessible);
 
 record ReferencedDeclarationSlot(string Owner, string Name, int Arity, TypeNode[] Parameters,
     TypeNode Return, bool IsInterface, bool SignatureAllocated, MethodInfo Reference)

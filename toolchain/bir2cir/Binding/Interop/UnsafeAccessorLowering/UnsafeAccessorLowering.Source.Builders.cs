@@ -61,6 +61,8 @@ static partial class UnsafeAccessorLowering
         var cacheKey = (key, targetDefinition);
         if (context.Accessors.TryGetValue(cacheKey, out var existing)) return existing;
         var ownerCount = ownerParameters?.Length ?? 0;
+        if (!localTarget && (ownerCount != 0 || methodParameters is { Length: > 0 }))
+            context.CheckAccessor(caller, owner, kind, targetName != null);
         if (ownerCount != (owner.Args?.Length ?? 0))
             throw new InvalidOperationException($"UnsafeAccessor owner generic frame does not match its construction: {owner.Name} has " +
                 $"{ownerCount} declaration parameters and {owner.Args?.Length ?? 0} constructed arguments ({key})");

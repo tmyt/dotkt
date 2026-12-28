@@ -54,6 +54,7 @@ static partial class UnsafeAccessorLowering
             && (context.References?.SameNominalTypeDefinition(owner, constructed)
                 ?? (owner.Name == constructed.Name && owner.DeclarationAssembly == constructed.DeclarationAssembly)))
             owner = owner with { Args = constructed.Args };
+        context.CheckConstruction(caller, owner);
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         var publishedId = selected == null ? LocalFieldDefinitions.PublishedFieldId(node, owner) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return node;
@@ -71,13 +72,13 @@ static partial class UnsafeAccessorLowering
         var isStatic = target?.Static.OrDefault() ?? edge.Static;
         var frontendType = edge.MemberType;
         var ownerParameters = edge.OwnerParameters;
-        var isPublic = false;
+        var memberAccessible = false;
         if (selected == null && target == null)
         {
             if (publishedId == null || context.References == null)
                 throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{edge.Name}' has no selected external FieldDef");
             var reference = ClrMemberResolution.ResolveFieldForUnsafeAccessor(context.References, owner, publishedId, isStatic,
-                out ownerParameters, out isPublic);
+                out ownerParameters, out memberAccessible);
             selected = BirMemberReference.FromPhysical(reference);
             LocalFieldDefinitions.ConsumePublishedFieldId(node);
         }
@@ -91,7 +92,7 @@ static partial class UnsafeAccessorLowering
         }
         var fieldType = target?.Type.OrDefault() ?? frontendType ?? edge.Return ?? edge.Stamp;
         if (fieldType == null) return node;
-        if ((isPublic && !context.NeedsReferencedTypeAccess(caller, owner))
+        if ((memberAccessible && !context.NeedsReferencedTypeAccess(caller, owner))
             || context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             isStatic, scope, new[] { fieldType }))
         {

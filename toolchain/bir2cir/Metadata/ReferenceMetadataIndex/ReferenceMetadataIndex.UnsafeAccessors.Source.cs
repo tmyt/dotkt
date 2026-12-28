@@ -4,7 +4,7 @@ using DotKt.Bir.Lowering;
 sealed partial class ReferenceMetadataIndex
 {
     internal sealed record SourceUnsafeAccessorMethod(string PhysicalMember, TypeNode[] Parameters, TypeNode Return,
-        BirTypeParameter[] TypeParams, TypeNode NullableGenericReturn, bool IsPublic);
+        BirTypeParameter[] TypeParams, TypeNode NullableGenericReturn, bool MemberAccessible);
 
     // These are the selected metadata row's canonical declaration parameters,
     // not a projection of a compiler graph or a replacement reflection search.
@@ -14,7 +14,7 @@ sealed partial class ReferenceMetadataIndex
         declaration = null;
         if (!TryUnsafeAccessorMethod(id, owner, arity, isStatic, out var selected)) return false;
         declaration = new(selected.PhysicalMember, selected.Parameters, selected.Return,
-            selected.TypeParams, selected.NullableGenericReturn, selected.IsPublic);
+            selected.TypeParams, selected.NullableGenericReturn, selected.MemberAccessible);
         return true;
     }
 
