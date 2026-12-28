@@ -155,7 +155,8 @@ for format in json MsgPack; do
     [[ "$(dotnet "$probe_dir/TargetUniverseProbe.dll")" == target-universe ]] || die "SDK BIR $format runtime differs"
     cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "BIR codecs changed deterministic CIL/metadata"
     if [[ "${format,,}" == json ]]; then
-        cp "$OUT/obj/Release/net10.0/bir/PrimitiveNames.bir.json" "$OUT/"
+        mkdir "$OUT/host-bir"
+        cp "$obj/bir/"*.bir.json "$OUT/host-bir/"
     fi
     if [[ "${format,,}" == msgpack ]]; then
         stable_bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
@@ -177,7 +178,7 @@ dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
 grep -Fxq 'Unrelated file' "$obj/cir/External.cir.json" || die "Disabling export removed unrelated CIR"
 cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "Disabling CIR export changed the deterministic DLL"
 
-# Use fresh processes for byte comparisons: generated local names can differ across calls.
+# Cross-check transport outputs in fresh processes; hosted repetition is tested below.
 mixed="$OUT/mixed"
 mkdir -p "$mixed"
 python3 - "$OUT" <<'PY'
@@ -190,10 +191,10 @@ prefix = b"DOTKT\0BIR\0MSGPACK+DEFLATE\0"
 payload = zlib.decompress(frame[len(prefix)+4:], -zlib.MAX_WBITS)
 (out / "mixed/LocalFaces.bir.msgpack").write_bytes(b"DOTKT\0BIR\0MSGPACK\0" + payload)
 encoder = zlib.compressobj(wbits=-zlib.MAX_WBITS)
-json = (out / "PrimitiveNames.bir.json").read_bytes()
+json = (out / "host-bir/PrimitiveNames.bir.json").read_bytes()
 (out / "mixed/PrimitiveNames.bir.json.deflate").write_bytes(encoder.compress(json) + encoder.flush())
 PY
-cp "$OUT/obj/Release/net10.0/bir/TargetUniverseProbe.bir.msgpack" "$mixed/"
+cp "$obj/bir/AccessHelperSuper.bir.msgpack" "$obj/bir/TargetUniverseProbe.bir.msgpack" "$mixed/"
 refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
 dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release --compile-refs "$refs" "$mixed"/*.bir.*
 diff -qr "$OUT/json-cir" "$OUT/mixed-cir"
@@ -204,8 +205,8 @@ printf '%s\n' "$STDLIB_RT_DLL" > "$OUT/backend-host-runtime-refs.txt"
 dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \
     --artifacts-path "$OUT/backend-host-build" \
     -p:DotKtBir2CirPath="$BIR2CIR_DLL" -p:DotKtIlEmitPath="$ILEMIT_DLL" \
-    -- "$OUT/obj/Release/net10.0/bir" "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" \
-        "$OUT/backend-host" "$ILEMIT_DLL" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
+    -- "$OUT/host-bir" "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" \
+        "$OUT/backend-host" "$ILEMIT_DLL" "$DOTKT_TARGET_FRAMEWORK_MONIKER" --check-access-helper-repeat
 hosted="$OUT/backend-host/host"
 cp "$STDLIB_RT_DLL" "$hosted/"
 write_runtimeconfig "$hosted" HostedProbe

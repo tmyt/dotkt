@@ -38,6 +38,7 @@ static partial class UnsafeAccessorLowering
     {
         internal readonly Dictionary<string, SourceHost> Hosts;
         internal readonly ReferenceMetadataIndex References;
+        internal readonly ModuleNames Names;
         internal readonly InnerApplicationOrder SourceOrder;
         internal readonly SuspendColdLowering.SourceDeclarationTransitions Transitions;
         internal readonly Dictionary<(string Shape, MethodDefinitionIdentity LocalTarget), SourceAccessor> Accessors = new();
@@ -51,9 +52,10 @@ static partial class UnsafeAccessorLowering
         readonly Func<BirGraphValue, IReadOnlyDictionary<BirLocalBinding, TypeNode>, TypeNode> _physicalType;
 
         internal SourceAccessContext(IReadOnlyList<BirFileDeclaration> roots, Dictionary<string, SourceHost> hosts,
-            ReferenceMetadataIndex refs, SuspendColdLowering.SourceDeclarationTransitions transitions, bool sourceFrames = false)
+            ReferenceMetadataIndex refs, SuspendColdLowering.SourceDeclarationTransitions transitions, ModuleNames names,
+            bool sourceFrames = false)
         {
-            Hosts = hosts; References = refs; Transitions = transitions;
+            Hosts = hosts; References = refs; Transitions = transitions; Names = names;
             if (sourceFrames) SourceOrder = new(roots, refs);
             _physicalType = TypedPhysicalValueCoercion.ResultTypeOracle(roots);
             _family = new(hosts, SupertypeGraph.CollectSource(roots), refs, h => h.Name, h => h.NestedIn,
@@ -84,12 +86,12 @@ static partial class UnsafeAccessorLowering
     // Returns the holder types this module synthesized. They are local declarations: a reference built by this
     // compiler may declare a holder of the same name, which the unscoped spelling must not select.
     internal static IReadOnlyList<string> ApplyAll(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
-        SuspendColdLowering.SourceDeclarationTransitions transitions)
+        SuspendColdLowering.SourceDeclarationTransitions transitions, ModuleNames names)
     {
         ArgumentNullException.ThrowIfNull(transitions);
         var callers = CollectSourceHosts(roots, out var hosts);
         if (hosts.Count == 0) return [];
-        var context = new SourceAccessContext(roots, hosts, refs, transitions);
+        var context = new SourceAccessContext(roots, hosts, refs, transitions, names);
         RewriteSourceHosts(callers, context);
         return context.Holders;
     }

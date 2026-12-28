@@ -12,6 +12,7 @@ static class BirBufferTests
             return buffer.AsMemory(1, bytes.Length);
         }
         BirBuffer[] inputs = [
+            new("AccessHelperSuper", Read("AccessHelperSuper.bir.msgpack"), BirFormat.MessagePackDeflate),
             new("LocalFaces", Read("LocalFaces.bir.msgpack"), BirFormat.MessagePack),
             new("PrimitiveNames", Read("PrimitiveNames.bir.json.deflate"), BirFormat.JsonDeflate),
             new("TargetUniverseProbe", Read("TargetUniverseProbe.bir.msgpack"), BirFormat.MessagePackDeflate),
@@ -28,7 +29,7 @@ static class BirBufferTests
         // Even a valid file frame cannot override the requested host format.
         try
         {
-            Bir2Cir.Lower([inputs[2] with { Format = BirFormat.MessagePack }], refs);
+            Bir2Cir.Lower([inputs[^1] with { Format = BirFormat.MessagePack }], refs);
             throw new Exception("The host ignored the requested MessagePack format");
         }
         catch (FormatException) { }
