@@ -50,7 +50,7 @@ static partial class CompanionExtensionBinding
         var refs = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
         try
         {
-            var index = Apply(new[] { root }, refs);
+            var index = Apply(new[] { root }, refs, new SourceDeclarationSignatures(), NullableWitnessDemand.Collect([root], refs));
             var binding = index.Bindings[DeclarationKey("echo-id")];
             var container = (BirClassDefinition)root.Types.Value.Single(type => type.Name.OrDefault() == binding.PhysicalOwner.Name);
             var core = container.Methods.Value.Single(method => method.DeclarationId.OrDefault() == "echo-id");

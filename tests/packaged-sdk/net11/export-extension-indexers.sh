@@ -24,14 +24,23 @@ open class Payload
 class Item : Payload()
 class Box<T : Payload>(var value: T)
 
+operator fun <T : Payload> T.get(index: Int): Int = index
 operator fun <T : Payload> Box<T>.get(index: Int): T {
     check(index == 0)
     return value
 }
+operator fun <T : Payload> Box<T>.get(index: String): T? = if (index == "value") value else null
+operator fun Bag.get(index: Double): Box<*> = Box(Item())
 operator fun <T : Payload> Box<T>.set(index: Int, item: T) {
     check(index == 0)
     value = item
 }
+
+class Token<T>
+inline operator fun <reified T> Token<T>.get(x: Any?): Boolean = x is T
+
+class VarargBag
+operator fun VarargBag.get(vararg indices: Int): Int = indices.size
 EOF
 cat > lib/Writes.kt <<'EOF'
 package exportindexers
@@ -69,24 +78,34 @@ var box = new Box<Item, Item>(initial);
 Item first = box[0];
 var replacement = new Item();
 box[0] = replacement;
-if (!ReferenceEquals(first, initial) || !ReferenceEquals(box[0], replacement))
+Item nullable = box["value"];
+if (!ReferenceEquals(first, initial) || !ReferenceEquals(box[0], replacement)
+    || !ReferenceEquals(nullable, replacement) || box["missing"] is not null)
     throw new Exception("Wrong generic indexer result");
+if (new Item()[9] != 9 || new VarargBag()[1, 2, 3] != 3)
+    throw new Exception("Wrong constrained receiver or vararg indexer result");
 EOF
 dotnet build csharp/Use.csproj --nologo
 dotnet csharp/bin/Debug/net11.0/Use.dll
 
 cat > csharp/obj/Negative.cs <<'EOF'
 using exportindexers;
-static class Negative { public static int Read(Bag bag) => bag[true]; }
+static class Negative
+{
+    public static int ReadOrdinary(Bag bag) => bag[true];
+    public static object ReadProjected(Bag bag) => bag[1.5];
+}
 EOF
 if dotnet build csharp/Use.csproj --no-restore --nologo -p:CheckNegative=true >negative.log 2>&1; then
-    echo 'Unexpectedly exported an ordinary Kotlin get as a C# extension indexer' >&2
+    echo 'Unexpectedly exported ordinary and projected Kotlin getters as C# extension indexers' >&2
     exit 1
 fi
-if ! grep -m1 -E 'Negative\.cs\(2,[0-9]+\): error (CS0021|CS1503):' negative.log; then
-    cat negative.log >&2
-    exit 1
-fi
+for line in 4 5; do
+    if ! grep -m1 -E "Negative\.cs\($line,[0-9]+\): error (CS0021|CS1503):" negative.log; then
+        cat negative.log >&2
+        exit 1
+    fi
+done
 
 # Consume the implementation as a DLL so Kotlin must recover the original declarations.
 cat > kotlin/Use.ktproj <<'EOF'
@@ -110,6 +129,8 @@ fun main() {
     val replacement = Item()
     box[0] = replacement
     check(box[0] === replacement)
+    val projected: Box<*> = bag[1.5]
+    check(projected.value is Item)
 }
 EOF
 dotnet build kotlin/Use.ktproj --nologo

@@ -164,8 +164,11 @@ The operators remain callable as static methods. Only public extension
 operators contribute accessors. A getter may stand alone, as may a setter.
 To read and write through one indexer, use matching receiver, index and value
 types and generic constraints. C# must be able to infer all generic arguments
-from the receiver. Suspend functions and functions requiring context
-parameters do not expose an indexer.
+from the receiver. For example, `operator fun Bag.get(i: Int): Box<*>`
+does not expose an indexer: a `Box<String>` is not a `Box<object>` on
+the CLR. Use the original static method when a slot requires a projection.
+Suspend functions and functions requiring context parameters or hidden
+runtime type information also have no C# indexer.
 
 ## Pack the library and consume it through NuGet
 

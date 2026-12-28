@@ -2275,7 +2275,13 @@ Only public operators with a representable property value and no suspension
 or context parameters contribute. In one namespace, matching receiver and
 index types define a property. A read/write pair must also agree on value
 type and generic constraints. An incompatible or ambiguous set has no combined
-C# view. Kotlin consumers continue to use the original FIR links.
+C# view. The extension block binds only parameters present in the receiver.
+An extra unconstrained storage slot can use the same exact CLR argument as
+its source variable. A nullable scalar `T?` can use `T` when its class bound
+proves that it is a reference type. The compiler skips the additional view
+when it would discard a constraint, require a hidden type witness, or
+fix a projected or variant Kotlin slot to one CLR construction. Kotlin
+consumers continue to use the original FIR links.
 
 ### A companion EXTENSION is a receiverless static associated with a type
 

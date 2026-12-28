@@ -17,7 +17,8 @@ static partial class CompanionExtensionBinding
         internal BirFieldDeclaration Field;
     }
 
-    public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    public static LocalIndex Apply(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        SourceDeclarationSignatures signatures, NullableWitnessDemand witnesses)
     {
         var bindings = new Dictionary<string, Binding>(StringComparer.Ordinal);
         ExtensionMarker marker = null;
@@ -61,7 +62,7 @@ static partial class CompanionExtensionBinding
                 MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker);
             }
         }
-        MaterializeExtensionIndexers(roots, refs, ref marker);
+        MaterializeExtensionIndexers(roots, localTypes, refs, signatures, witnesses, ref marker);
         foreach (var root in roots) RewriteUses(root, bindings, refs);
         return new LocalIndex(bindings, marker is { Constructor: null });
     }
