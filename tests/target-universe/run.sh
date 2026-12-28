@@ -196,10 +196,11 @@ json = (out / "host-bir/PrimitiveNames.bir.json").read_bytes()
 PY
 cp "$obj/bir/AccessHelperSuper.bir.msgpack" "$obj/bir/TargetUniverseProbe.bir.msgpack" "$mixed/"
 refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
-dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release --compile-refs "$refs" "$mixed"/*.bir.*
+dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release \
+    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --compile-refs "$refs" "$mixed"/*.bir.*
 diff -qr "$OUT/json-cir" "$OUT/mixed-cir"
 dotnet run --project "$ROOT/tests/ir/bir-graph/Probe.csproj" --no-launch-profile \
-    -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs"
+    -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
 tr ';' '\n' <<< "$refs" > "$OUT/backend-host-refs.txt"
 printf '%s\n' "$STDLIB_RT_DLL" > "$OUT/backend-host-runtime-refs.txt"
 dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \

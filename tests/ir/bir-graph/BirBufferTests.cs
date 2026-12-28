@@ -2,7 +2,7 @@ using DotKt.Cir;
 
 static class BirBufferTests
 {
-    internal static void Run(string directory, string references)
+    internal static void Run(string directory, string references, string framework)
     {
         ReadOnlyMemory<byte> Read(string name)
         {
@@ -18,7 +18,9 @@ static class BirBufferTests
             new("TargetUniverseProbe", Read("TargetUniverseProbe.bir.msgpack"), BirFormat.MessagePackDeflate),
         ];
         var refs = references.Split(';');
-        var result = Bir2Cir.Lower(inputs, refs, release: true).ToDictionary(file => file.OutputName);
+        var result = Bir2Cir.Lower(inputs, new BirLoweringOptions {
+            CompileReferences = refs, Release = true, TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(framework),
+        }).ToDictionary(file => file.OutputName);
         var expected = Directory.GetFiles(Path.Combine(directory, "json-cir"), "*.cir.json");
         if (result.Count != expected.Length || !result.ContainsKey("000-dotkt-roundtrip-attrs.cir.json"))
             throw new Exception("Hosted BIR changed the output set");
