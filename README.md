@@ -28,8 +28,8 @@ until the task completes, and `count` comes from the Kotlin standard library.
 ## Quick start
 
 Install the [.NET SDK and compiler prerequisites](docs/user/targeting.md).
-DotKt is available on NuGet.org. With the default NuGet configuration, you
-don't need to add a package source. The template builds a .NET 10 application:
+Then use the DotKt templates from NuGet.org to create and run a Kotlin
+console app on .NET 10:
 
 ```sh
 dotnet new install DotKt.Templates@0.9.44
