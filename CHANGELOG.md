@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Reject direct inheritance from external C# `closed` classes, including
+  supertypes selected through multiplatform type aliases (#2806).
 - Fix access to internal top-level properties in Kotlin friend modules, including
   reads and writes through property references (#2943).
 
