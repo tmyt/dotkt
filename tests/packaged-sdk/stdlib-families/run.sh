@@ -34,6 +34,9 @@ EOF
 cat > "$producer/References.kt" <<'EOF'
 package familyrefs
 
+class FamilyHost
+companion val FamilyHost.answer: Int get() = 42
+
 fun intText(): (Int) -> String = Int::toString
 fun anyText(): (Any) -> String = Any::toString
 fun trimText(): (String) -> String = String::trim
@@ -103,7 +106,11 @@ cat > "$project/App.ktproj" <<EOF
 </Project>
 EOF
 cat > "$project/App.kt" <<'EOF'
+class LocalHost
+private companion fun LocalHost.answer() = 42
+
 fun main() {
+    check(LocalHost.answer() == 42)
     val runtime = System.Environment.Version.Major
     check(System.AppContext.TargetFrameworkName == ".NETCoreApp,Version=v${runtime}.0")
     val deque = ArrayDeque<Int>()
@@ -135,6 +142,7 @@ cat > "$project/CrossFamily.kt" <<'EOF'
 import familyrefs.*
 
 fun crossFamily() {
+    check(FamilyHost.answer == 42)
     // Both apps call these non-inline functions in the same net8.0 producer DLL.
     check(countByLength(listOf("a", "bb", "cc")) == mapOf(1 to 1, 2 to 2)) { "producer groupingBy" }
     check(wrapSequence(listOf(3, 1, 4)).toList() == listOf(3, 1, 4)) { "producer Sequence factory" }
