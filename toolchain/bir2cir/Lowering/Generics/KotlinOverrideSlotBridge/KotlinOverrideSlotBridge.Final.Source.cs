@@ -212,24 +212,18 @@ static partial class KotlinOverrideSlotBridge
             && (baseFaces ??= Interfaces(new Def { Base = definition.Base })).Contains(FaceKey(face));
         bool ReintroducesBaseFace(TypeNode.Fqn face) => BaseHas(face)
             && (authoredFaces ??= Interfaces(Authored())).Contains(FaceKey(face));
+        Dictionary<BirFunctionDeclaration, HashSet<BirOverride>> finalClassOverrides = null;
         foreach (var method in declaration.Methods.OrEmpty())
         {
             if (!method.Override.OrDefault() || method.FakeOverride.OrDefault()) continue;
             var borrowed = method.Overrides.OrEmpty().Where(edge => edge.FinalClassImplementation.OrDefault()).ToArray();
             if (borrowed.Length == 0) continue;
             foreach (var edge in borrowed)
-            {
                 if (!edge.NativeMethodKey.HasValue || edge.Owner.OrDefault() is not TypeNode.Fqn face
                     || refs.DefinitionOf(face) is not { IsInterface: true })
                     throw new InvalidOperationException("A final class implementation view has no selected CLR interface slot");
-                if (!ReintroducesBaseFace(face))
-                    throw new InvalidOperationException($"'{definition.Name}.{method.Name.OrDefault()}' cannot override a final CLR class implementation; "
-                        + $"explicitly reintroduce '{face.Name}' to implement its interface slot");
-            }
-            // SelectSlots will still bind the exact interface MethodDefs. Make
-            // this body a new virtual instead of overriding a final class slot.
-            method.Override = false;
-            method.Virtual = true;
+            (finalClassOverrides ??= new(ReferenceEqualityComparer.Instance))
+                .Add(method, new HashSet<BirOverride>(borrowed, ReferenceEqualityComparer.Instance));
         }
         var ordinal = 0;
         var enumeration = context.ReferenceBuild ? null : ReverseEnumeratorBridgeSynthesis.ReserveSlots(
@@ -285,6 +279,26 @@ static partial class KotlinOverrideSlotBridge
             selectedInterfaceApplication: selectedInterfaceApplication,
             selectedLocalViewApplication: localViewProjection,
             sourceApplicationOrder: context.SourceApplicationOrder);
+        if (finalClassOverrides != null)
+            foreach (var (method, unresolved) in finalClassOverrides)
+            {
+                if (unresolved.FirstOrDefault() is { } edge)
+                {
+                    var face = (TypeNode.Fqn)edge.Owner.Value;
+                    var position = method.Pos.OrDefault();
+                    throw new BirLoweringException("DOTKTFINAL001", position?.F.OrDefault(), position?.L.OrDefault() ?? 0,
+                        position?.C.OrDefault() ?? 0,
+                        $"'{definition.Name}.{method.Name.OrDefault()}' cannot override a final CLR class implementation; "
+                        + $"explicitly reintroduce '{face.Name}' to implement its interface slot");
+                }
+                // The selected interface slot is reintroduced. The Kotlin
+                // declaration gets a new virtual, never a final class override.
+                method.Override = false;
+                method.Virtual = true;
+                if (method.Mods.OrDefault() is { } mods && mods.Override.OrDefault()
+                    && !mods.Open.OrDefault() && !method.Abstract.OrDefault())
+                    method.ClrFinal = true;
+            }
 
         // A fake override may name a descendant as the slot owner although its selected MethodDef
         // belongs to the constructed provider. That path is not another abstract sibling obligation.
@@ -339,6 +353,15 @@ static partial class KotlinOverrideSlotBridge
                 && (rejectNullQuery && selectedBody == null || ReachesFromDeclaredInterface(faces, slot.SemanticSpec, defs, refs)
                     || slot.Referenced && ReachesFromDeclaredPhysicalInterface(faces, slot.DescriptorSpec,
                         defs, refs, isValue, context.LocalNames));
+            var reintroducesBaseFace = slot.Referenced && reimplements && ReintroducesBaseFace(slot.DescriptorSpec);
+            // Use the exact selected edge and the descriptor in its physical
+            // frame. The source application can contain nullable owner arguments
+            // whose slots differ from those in the emitted base and interface edges.
+            if (reintroducesBaseFace && slot.NativeInterfaceMethod != null
+                && slot.SelectedReferenceOverride?.Row is { } selectedEdge
+                && implementation.Source is { } overrideBody
+                && finalClassOverrides?.TryGetValue(overrideBody, out var unresolved) == true)
+                unresolved.Remove(selectedEdge);
             var inheritedDefault = slot.IsInterface && definition.Kind == "class" && !reimplements
                 && slot.HasDefault && (selectedBody?.IsDefault != false || slot.Referenced
                     && refs.IntroducesBodyOutsideInterfaceMap(selectedBody.Owner, selectedBody.MethodDefinition, slot.DescriptorSpec));
@@ -425,7 +448,7 @@ static partial class KotlinOverrideSlotBridge
                 // Implicit name matching need not replace an existing explicit base map,
                 // even when the new interface inherits the exact selected slot.
                 || definition.Kind == "class" && reimplements && (slot.DescriptorMember != implementation.Name
-                    || slot.Referenced && ReintroducesBaseFace(slot.DescriptorSpec))
+                    || reintroducesBaseFace)
                 || definition.Kind == "class" && inheritedDefault);
             var needsBase = !slot.IsInterface && slot.DescriptorMember != implementation.Name
                 && (!slot.Referenced || slot.PropertyAccessor != null && slot.NativeBaseMethod != null);

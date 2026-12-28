@@ -503,7 +503,9 @@ public static class Bir2Cir
         }
         catch (BirLoweringException ex)
         {
-            Console.Error.WriteLine($"bir2cir: {ex.Code}: {ex.Message}");
+            Console.Error.WriteLine(ex.File is { Length: > 0 } path
+                ? $"{path}({ex.Line},{ex.Column}): error {ex.Code}: {ex.Message}"
+                : $"bir2cir: {ex.Code}: {ex.Message}");
             return 1;
         }
         catch (Exception ex)
