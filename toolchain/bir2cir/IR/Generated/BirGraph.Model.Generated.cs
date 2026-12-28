@@ -7040,6 +7040,7 @@ internal sealed record BirOverride : BirGraphValue
     public OptionalField<BirInheritedOverrideTarget[]> InheritedTargets { get; set; }
     public OptionalField<string> NativeMethodKey { get; set; }
     public OptionalField<SourceDeclarationType> ProjectedDeclaringOwner { get; set; }
+    public OptionalField<bool> FinalClassImplementation { get; set; }
     public OptionalField<bool> SelectedPublicDeclaration { get; set; }
     public OptionalField<bool> NativeClassEventOverride { get; set; }
     public OptionalField<BirNativeEventBinding> NativeEvent { get; set; }
@@ -7187,6 +7188,7 @@ internal sealed record BirOverride : BirGraphValue
             && EqualField(InheritedTargets, value.InheritedTargets, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(NativeMethodKey, value.NativeMethodKey, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(ProjectedDeclaringOwner, value.ProjectedDeclaringOwner, (left, right) => EqualityComparer<SourceDeclarationType>.Default.Equals(left, right))
+            && EqualField(FinalClassImplementation, value.FinalClassImplementation, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(SelectedPublicDeclaration, value.SelectedPublicDeclaration, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(NativeClassEventOverride, value.NativeClassEventOverride, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(NativeEvent, value.NativeEvent, (left, right) => ((BirGraphValue)left).StructurallyEquals((BirGraphValue)right))
@@ -7206,6 +7208,7 @@ internal sealed record BirOverride : BirGraphValue
         WriteOptional(writer, "inheritedTargets", InheritedTargets, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "nativeMethodKey", NativeMethodKey, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "projectedDeclaringOwner", ProjectedDeclaringOwner, (writer, value) => { SourceDeclarationType.Write(writer, value); });
+        WriteOptional(writer, "finalClassImplementation", FinalClassImplementation, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "selectedPublicDeclaration", SelectedPublicDeclaration, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "nativeClassEventOverride", NativeClassEventOverride, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "nativeEvent", NativeEvent, (writer, value) => { ((BirGraphValue)value).WriteJson(writer, bindings); });
@@ -7227,6 +7230,7 @@ internal sealed record BirOverride : BirGraphValue
         if (InheritedTargets.IsPresent) result["inheritedTargets"] = InheritedTargets.IsNull ? null : new JsonArray(InheritedTargets.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (NativeMethodKey.IsPresent) result["nativeMethodKey"] = NativeMethodKey.IsNull ? null : JsonValue.Create(NativeMethodKey.Value);
         if (ProjectedDeclaringOwner.IsPresent) result["projectedDeclaringOwner"] = ProjectedDeclaringOwner.IsNull ? null : SourceDeclarationType.ToDom(ProjectedDeclaringOwner.Value);
+        if (FinalClassImplementation.IsPresent) result["finalClassImplementation"] = FinalClassImplementation.IsNull ? null : JsonValue.Create(FinalClassImplementation.Value);
         if (SelectedPublicDeclaration.IsPresent) result["selectedPublicDeclaration"] = SelectedPublicDeclaration.IsNull ? null : JsonValue.Create(SelectedPublicDeclaration.Value);
         if (NativeClassEventOverride.IsPresent) result["nativeClassEventOverride"] = NativeClassEventOverride.IsNull ? null : JsonValue.Create(NativeClassEventOverride.Value);
         if (NativeEvent.IsPresent) result["nativeEvent"] = NativeEvent.IsNull ? null : ((BirGraphValue)NativeEvent.Value).ToDom(bindings, projected);

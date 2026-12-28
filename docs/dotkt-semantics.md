@@ -2089,7 +2089,9 @@ failing closed is the same shape Kotlin/JVM emits (`ACONST_NULL; ATHROW` after s
   interface, and overriding the member. Merely declaring a same-named member does not reintroduce the
   interface. If the CLR base also has a final public member with the same source
   signature, that member remains directly callable and is source-open only enough to express the separately owned
-  interface reimplementation; its non-virtual CLR slot is not rewritten into a physical base override.
+  interface reimplementation. A Kotlin override of that final class implementation without
+  reintroducing the selected interface is rejected. With reintroduction the Kotlin method has its
+  own CLR slot, retaining its Kotlin modality; the final class implementation is not overridden.
 
 ## 8b. Dual representation: `import System.Text.StringBuilder` vs `kotlin.text.StringBuilder` — two typed VIEWS of one CLR type
 

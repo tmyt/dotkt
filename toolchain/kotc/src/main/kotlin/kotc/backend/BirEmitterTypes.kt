@@ -682,6 +682,12 @@ internal fun BirEmitter.nativeDeclarationKey(declaration: org.jetbrains.kotlin.i
 
 internal fun BirEmitter.nativeConstructorKey(ctor: IrFunction) = nativeDeclarationKey(ctor, "constructorKey")
 
+internal fun BirEmitter.hasFinalClassImplementation(declaration: IrSimpleFunction): Boolean {
+	val annotation = clrExternalAnnotation(declaration) ?: return false
+	val index = annotation.symbol.owner.parameters.indexOfFirst { isValueParameter(it) && it.name.asString() == "finalClassImplementation" }
+	return (annotation.arguments.getOrNull(index) as? IrConst)?.value == true
+}
+
 internal fun BirEmitter.selectedClrEvent(property: IrProperty): Pair<IrProperty, kotc.bir.BirNativeEventBinding>? {
 	fun binding(declaration: IrProperty): kotc.bir.BirNativeEventBinding? {
 		val annotation = declaration.annotations.firstOrNull {
