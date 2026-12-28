@@ -24,7 +24,7 @@ multi-target builds and [library distribution](https://github.com/tmyt/dotkt/blo
 for a cross-target NuGet example.
 Add `--use-bundled-jre` to either project template to restore a private Temurin 21
 JRE through NuGet. By default the compiler uses your installed Java.
-Use the default NuGet.org source. If your workspace customizes package sources
+Install the templates from NuGet.org. If your workspace customizes package sources
 or mappings, see the [Getting started guide](https://github.com/tmyt/dotkt/blob/main/docs/user/getting-started.md#2-install).
 Replace `<version>` with this package's version; an unpinned install skips pre-releases.
 

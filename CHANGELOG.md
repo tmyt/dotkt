@@ -7,10 +7,13 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## 0.9.44 (2026-12-28)
 
-This stable release includes the changes from RC1 and RC2 below. The five DotKt
-packages are distributed through NuGet.org; new projects no longer need a
-custom DotKt feed. See [Getting started](docs/user/getting-started.md#2-install)
-if your workspace uses package source mapping.
+This stable release includes the changes from RC1 and RC2 below.
+
+**NuGet feed migration:** Starting with 0.9.44, DotKt is available on
+NuGet.org. Remove the old DotKt feed from `NuGet.Config` unless you still
+need it for older versions or other packages. If you use
+[package source mapping](docs/user/getting-started.md#2-install), map
+`DotKt.*` to NuGet.org.
 
 DotKt 0.9.44 uses Kotlin 2.5.0 and targets .NET 8, 9, 10, and 11. Rebuild Kotlin
 libraries and their consumers together with this SDK. The compiler host still

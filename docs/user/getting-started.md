@@ -87,21 +87,18 @@ release cycle.
 | `DotKt.Stdlib` | the Kotlin standard library compiled for the CLR |
 | `DotKt.Templates` | `dotnet new` project templates |
 
-Create a workspace directory and install the template version used by this
-guide. The default NuGet.org source works without a custom `NuGet.Config`:
+Create a workspace directory and install the DotKt project templates from NuGet.org:
 
 ```bash
 dotnet new install DotKt.Templates@0.9.44
 ```
 
-The generated project pins the matching DotKt SDK. If your workspace uses a
-custom NuGet configuration, enable the NuGet.org source at
-`https://api.nuget.org/v3/index.json` for both template installation and project
-restore. If you use package source mapping, make NuGet.org eligible for
-`DotKt.*`, including the optional JRE. An existing `DotKt.*` mapping to the
-legacy feed takes precedence over a generic `*` mapping. Keep sources your
-other dependencies need. Older DotKt releases may still require the source
-documented for that version.
+The generated project pins the matching DotKt SDK.
+
+If your workspace restricts package sources, enable NuGet.org
+(`https://api.nuget.org/v3/index.json`) for both template installation and
+project restore. If you use package source mapping, map `DotKt.*` to NuGet.org.
+This covers the optional JRE too. A `DotKt.*` mapping takes precedence over `*`.
 
 Use stable packages by default. To opt into a preview, install the templates
 with the exact published version, including the prerelease suffix. For an
