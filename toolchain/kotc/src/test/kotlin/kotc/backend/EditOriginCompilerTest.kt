@@ -1,19 +1,18 @@
 package kotc.backend
 
-import kotc.pipeline.ClrCliPipeline
-import kotc.pipeline.ClrCompilerArguments
+import kotc.executeCompilation
+import kotc.parseCompilationArguments
 import org.jetbrains.kotlin.cli.common.ExitCode
-import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
+import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
 import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
 import org.jetbrains.kotlin.cli.common.messages.PrintingMessageCollector
-import org.jetbrains.kotlin.config.Services
 import org.jetbrains.kotlin.js.parser.sourcemaps.JsonArray
 import org.jetbrains.kotlin.js.parser.sourcemaps.JsonNode
 import org.jetbrains.kotlin.js.parser.sourcemaps.JsonObject
 import org.jetbrains.kotlin.js.parser.sourcemaps.JsonString
 import org.jetbrains.kotlin.js.parser.sourcemaps.parseJson
-import org.jetbrains.kotlin.platform.CommonPlatforms
-import org.jetbrains.kotlin.util.PerformanceManagerImpl
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.PrintStream
@@ -24,6 +23,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EditOriginCompilerTest {
@@ -224,17 +225,84 @@ class EditOriginCompilerTest {
 		}
 	}
 
-	private fun compile(sources: List<File>, target: File, origins: File?) {
-		val args = K2MetadataCompilerArguments().apply {
-			destination = target.path
-			freeArgs = sources.map { it.path }
-			pluginOptions = arrayOf("plugin:dotkt:bir-format=json")
-			multiPlatform = true
+	@Test
+	fun valueContractsFollowTheSelectedFirCallableAndItsFormalArgument() {
+		val root = Files.createTempDirectory("kotc-edit-calls-").toFile()
+		try {
+			val fixture = File(root, "Fixture.kt")
+			val declarations = File(root, "Late.kt").apply {
+				writeText("""
+					fun install(marker: Int, first: (() -> Int)?, second: (() -> Int)?) {}
+					fun install(marker: Boolean, first: (() -> Int)?, second: (() -> Int)?) {}
+					fun <T> retain(value: T): T = value
+					class Board { fun add(action: (() -> Int)?) {} }
+					class Generic<T> { fun add(action: (() -> Int)?) {} }
+				""".trimIndent())
+			}
+			val source = """
+				private fun sample(reuse: () -> Int, board: Board, generic: Generic<Int>, enabled: Boolean) {
+				    val state = retain(0)
+				    var mutable = retain(1)
+				    val constructed = Board()
+				    install(second = { 2 }, first = reuse, marker = 0)
+				    install(first = { 3 }, second = reuse, marker = true)
+				    if (enabled) { install(first = reuse, second = { 4 }, marker = 0) }
+				    retain(reuse)
+				    generic.add(action = reuse)
+				    board.add(action = reuse)
+				}
+			""".trimIndent()
+			fun run(tag: String, text: String): JsonObject {
+				fixture.writeText(text)
+				val manifest = File(root, "$tag.json")
+				compile(listOf(fixture, declarations), File(root, tag), manifest)
+				return (parseJson(manifest.readText()) as JsonObject).array("documents")
+					.single { it.string("path") == fixture.path }
+			}
+			val before = run("before", source)
+			val after = run("after", source.replace("first = reuse, marker", "first = { 9 }, marker"))
+			val statements = before.array("statements")
+			val calls = statements.filter { it.maybeString("call") != null }
+			assertEquals(2, calls.size)
+			val first = calls[0].string("call")
+			val second = calls[1].string("call")
+			assertNotEquals(first, second)
+			val initializer = statements.single { it.maybeString("initializer") != null }.string("initializer")
+			assertTrue(initializer !in listOf(first, second)) // Generic val initializers only prove the distinct callee.
+			fun operands(doc: JsonObject) = (doc.properties.getValue("valueOperands") as JsonObject).array("operands")
+			val a = operands(before)
+			val b = operands(after)
+			assertEquals(a.map { it.maybeString("contract") }, b.map { it.maybeString("contract") })
+			assertEquals(listOf("$first:2", "$first:1", "$second:1", "$second:2", "$first:1", "$first:2"),
+				a.take(6).map { it.string("contract") })
+			assertEquals(listOf(calls[0].string("path"), calls[1].string("path")),
+				a.take(4).map { it.string("callPath") }.distinct())
+			assertNull(a[1].maybeString("lambdaPath"))
+			assertNotNull(b[1].maybeString("lambdaPath"))
+			assertTrue(a.slice(4..5).all { it.maybeString("callPath") == null })
+			assertEquals(listOf(null, null), a.slice(6..7).map { it.maybeString("contract") })
+			assertNotNull(a[8].maybeString("contract"))
+		} finally {
+			root.deleteRecursively()
 		}
-		val pipeline = ClrCliPipeline(PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "edit origins test"))
+	}
+
+	private fun compile(sources: List<File>, target: File, origins: File?) {
+		val args = buildList {
+			addAll(sources.map { it.path })
+			addAll(listOf("-d", target.path, "-P", "plugin:dotkt:bir-format=json"))
+			origins?.let { add("-Xdotkt-edit-origins=${it.path}") }
+		}
 		val diagnostic = ByteArrayOutputStream()
-		val collector = PrintingMessageCollector(PrintStream(diagnostic), MessageRenderer.PLAIN_RELATIVE_PATHS, false)
-		val status = pipeline.execute(ClrCompilerArguments(args, metadataCompilation = false, editOrigins = origins), Services.EMPTY, collector)
+		val printing = PrintingMessageCollector(PrintStream(diagnostic), MessageRenderer.PLAIN_RELATIVE_PATHS, false)
+		val collector = object : MessageCollectorWithDiagnosticId {
+			override fun clear() = printing.clear()
+			override fun hasErrors() = printing.hasErrors()
+			override fun report(severity: CompilerMessageSeverity, message: String,
+				location: CompilerMessageSourceLocation?, diagnosticId: String?) = printing.report(severity, message, location)
+		}
+		val request = parseCompilationArguments(args, metadataCompilation = false, declarationModule = null, stdlibRowsPath = null)
+		val status = executeCompilation(request, collector)
 		assertEquals(ExitCode.OK, status, diagnostic.toString(Charsets.UTF_8))
 	}
 

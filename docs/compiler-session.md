@@ -115,7 +115,9 @@ In a separate save you can replace a direct argument such as
 `onClick = existing` with `onClick = { count += 3 }` and undo it. The read
 must refer to a value parameter or a non-delegated local, and the new
 lambda must have a unique implementation with its original parameter
-count. Keep the surrounding call and other arguments unchanged. Existing
+count. Both forms must select the same declaration and function-typed
+parameter, without a generic substitution. Keep the surrounding call
+and other arguments unchanged. Existing
 delegates aren't rewritten into new objects: the updated call constructs
 the new handler when it runs again.
 
@@ -198,13 +200,21 @@ dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/
 ```
 
 The adapter prepares a private plugin response for the baseline and every save.
-It disables `OptimizeNonSkippingGroups` so that adding an automatically cached
-lambda cannot reuse a sibling's slot, and disables trace markers so that line
-shifts don't change trace strings in unrelated methods. Other plugin options
-are preserved. Do not attach the hook separately to an ordinary build. The plan
+It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
+separate groups. A new group can still displace a later sibling. The adapter
+therefore permits a direct callback replacement only on a terminal call with
+the same resolved argument contract. A final call can also gain an immutable
+local and a handler together, for example a new `val extra = remember { … }`
+just before a button that now uses it. Treat that tail as a replacement:
+do not rely on state inside the edited subtree surviving the change.
+Trace markers are disabled so that line shifts don't change trace strings in
+unrelated methods. Other plugin options are preserved.
+Do not attach the hook separately to an ordinary build. The plan
 pins the hook and its settings; only the watched app receives it. Editing a
 handler can recreate its native control and move focus even when the enclosing
-state survives. Undoing a subtree removal creates fresh local state.
+state survives. Undoing a subtree removal creates fresh local state. With
+compiler plugins, structural edits require an adapter that establishes these
+state boundaries. A generic watch plan cannot opt in merely by loading a hook.
 
 A supporting **host** must opt in once per recomposer, on its dispatcher
 before initial composition. The hook publishes this callback through

@@ -26,3 +26,31 @@ recomposer has a distinct queue, drained on the offscreen owner thread.
 - Starting without the optional hook must not observe or refresh Compose.
   The host neither references nor ships the adapter. The probe exercises
   this path before building the separate hook.
+
+## Live offscreen acceptance
+
+`run-live.sh` is a separate, opt-in Linux test of actual Kotlin saves through
+`DotKtWatchPrepare`, the real watch CLI and update agent, and the Compose
+adapter. It requires local Unix socket IPC, an offline NuGet configuration for
+dependencies, and the SDK and toolchain freshly built from the same checkout,
+installed in a local seed cache. From this directory:
+
+```sh
+bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output
+```
+
+The last path must not exist or be inside the seed cache. The test copies
+only the DotKt packages for the checkout's SDK pin, not the entire global
+NuGet cache. It uses Compose Runtime 0.1.9-rc2 by default and keeps its sources,
+build outputs, and `watch.log` in that path. No window is opened and the
+lower-level `run.sh` probe is unchanged.
+
+The app reports the rendered values and real state identities of two
+offscreen buttons and lets the test invoke their current handlers. The CLI
+must apply a terminal variable-to-lambda click replacement, then replace
+that same final button with one that uses a new local remembered counter.
+There must still be two buttons: the new one responds to its own click,
+and undo brings back the original right state and value. The CLI must
+refuse the click replacement before a later sibling and recover when the
+next save appends an independent button. The untouched first node must
+survive throughout.

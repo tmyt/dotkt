@@ -5,6 +5,7 @@
           Condition="'$(_DotKtWatchDirectory)' != ''">
     <PropertyGroup>
       <_DotKtWatchStartupHook>$(MSBuildThisFileDirectory)DotKt.Watch.Compose.dll</_DotKtWatchStartupHook>
+      <_DotKtWatchGroupedEdits>true</_DotKtWatchGroupedEdits>
       <_DotKtPluginArgumentsFile>$(DotKtCompilationPlanPath).compose.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
     <Error Condition="!Exists('$(_DotKtWatchStartupHook)')" Text="Build the Compose watch adapter before preparing the application." />
@@ -16,7 +17,7 @@
                      !('%(DotKtCompilerPluginOption.Identity)' == 'androidx.compose.compiler.plugins.kotlin:featureFlag' and
                        $([System.Text.RegularExpressions.Regex]::IsMatch('%(DotKtCompilerPluginOption.Value)', '(?i)^[+-]?\s*OptimizeNonSkippingGroups\s*$')))" />
       <!-- Keep plugin-generated lambda caches in their own replace groups.
-           Otherwise a new cache can consume an existing sibling's state slot. -->
+           The edit policy must still rule out displacing later siblings. -->
       <_DotKtComposeWatchOption Include="androidx.compose.compiler.plugins.kotlin:featureFlag" Value="-OptimizeNonSkippingGroups" />
       <_DotKtComposeWatchOption Include="androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled" Value="false" />
     </ItemGroup>

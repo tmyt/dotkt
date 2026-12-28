@@ -40,6 +40,11 @@ public static class AddedCallbacks
 
         private fun rowValue(value: Int): Int = value
 
+        private fun <T> keepValue(value: T): T = value
+        fun callKeep(seed: Int) {
+            keepValue(seed)
+        }
+
         fun buttonWithAction(state: IntArray): HotReloadButton {
             val reuse: () -> Int = { state[0]++; state[0] }
             val board = HotReloadButtons()
@@ -136,6 +141,20 @@ public static class AddedCallbacks
             object CurrentButton() => buttonWithAction.Invoke(null, [count])!;
             var originalButton = CurrentButton();
             var direct = initial.Replace("action = reuse", "action = { state[0] += 3; state[0] }");
+            using (var replacement = await Compile(direct))
+            {
+                // The call is followed by another statement. The plain compiler may
+                // replace its handler, but a plugin can retain positional state.
+                foreach (var policy in new[] { StructuralEditPolicy.Unsupported, StructuralEditPolicy.Grouped })
+                {
+                    using var session = new EditSession(baseline.AssemblyPath, baseline.Image with { StructuralEdits = policy });
+                    Require(session.Prepare(replacement.AssemblyPath, replacement.Image with { StructuralEdits = policy })
+                        is RestartRequired, $"A non-terminal handler was accepted under {policy}.");
+                }
+            }
+            using (var changedType = await Compile(initial.Replace("keepValue(seed)", "keepValue({ seed })")))
+                Require(edits.Prepare(changedType.AssemblyPath, changedType.Image) is RestartRequired,
+                    "Changing the type of a generic argument was treated as a handler replacement.");
             using (var mixed = await Compile(direct.Replace("\"click\"", "\"changed\"")))
                 Require(edits.Prepare(mixed.AssemblyPath, mixed.Image) is RestartRequired && edits.Generation == 0,
                     "A handler replacement masked a change to the other argument.");

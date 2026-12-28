@@ -12,8 +12,10 @@ public sealed record EditDocument(string Path, string Sha256, string SyntaxSha25
 public sealed record EditChunk(string Exact, EditCallHeader? Header);
 public sealed record EditCallHeader(string Shape, string OwnerPath, string ContentPath);
 public sealed record EditValueOperands(string Surrounding, ImmutableArray<EditValueOperand> Operands);
-public sealed record EditValueOperand(string Path, string OwnerPath, string Exact, string? LambdaPath, bool DirectLambda);
-public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End);
+public sealed record EditValueOperand(string Path, string OwnerPath, string Exact, string? LambdaPath, bool DirectLambda,
+    string? Contract, string? CallPath);
+public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
+    string? Call, string? Initializer);
 public sealed record EditBody(string OwnerPath, string Sha256);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
@@ -21,11 +23,16 @@ public sealed record EditLiteral(string Path, string Kind, string Value, string 
 public readonly record struct EditOccurrence(string Document, string Path, string Role,
     BirDefinitionOriginKind Kind, string? GeneratedRole = null);
 
+/// <summary>Contract established by the host for edits that can change storage.</summary>
+public enum StructuralEditPolicy { Unsupported, NoPlugins, Grouped }
+
 /// <summary>Implementation definitions whose source occurrences are unambiguous in a single build.</summary>
 public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<EditDocument> Documents,
     ImmutableDictionary<EditOccurrence, int> Definitions,
     ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners)
 {
+    public StructuralEditPolicy StructuralEdits { get; init; }
+
     /// <summary>Unambiguous source literal loads, in this implementation image only.</summary>
     public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> LiteralLoads { get; init; }
         = ImmutableDictionary<(string, string), (int, int)>.Empty;

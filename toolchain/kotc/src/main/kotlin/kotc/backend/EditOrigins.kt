@@ -17,6 +17,9 @@ import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.fir.declarations.FirConstructor
 import org.jetbrains.kotlin.fir.declarations.FirFunction
+import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
+import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+import org.jetbrains.kotlin.fir.declarations.utils.compilerPluginMetadata
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
@@ -24,9 +27,13 @@ import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
+import org.jetbrains.kotlin.fir.resolve.fullyExpandedType
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
 import org.jetbrains.kotlin.fir.types.ConeClassLikeType
+import org.jetbrains.kotlin.fir.types.ConeKotlinType
+import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
+import org.jetbrains.kotlin.fir.types.isNonReflectFunctionType
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.ir.IrElement
@@ -55,6 +62,7 @@ import org.jetbrains.kotlin.psi.KtStringTemplateExpression
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import java.util.Base64
 import java.util.IdentityHashMap
 
 internal val editOriginsOutputKey = CompilerConfigurationKey<File>("DotKt development edit origins output")
@@ -72,6 +80,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		val environment: List<String>? = null, val creatorPath: String? = null)
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>,
 		val parameterCount: Int)
+	private data class SelectedCall(val declaration: FirNamedFunction, val structural: Boolean)
+	private data class SelectedOperand(val site: PsiElement, val ordinal: Int)
 	private val transformed = mutableMapOf<String, MutableSet<String>>()
 	private val untransformedLambdas = mutableSetOf<Pair<String, String>>()
 
@@ -153,21 +163,65 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			else -> false
 		}
 
+	@OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+	private fun selectedCall(call: FirFunctionCall): SelectedCall? {
+		val declaration = (call.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol?.fir as? FirNamedFunction ?: return null
+		if (declaration.origin.fromSupertypes || declaration.origin.generated) return null
+		val session = declaration.moduleData.session
+		fun closedReceiver(type: ConeKotlinType?) = type == null ||
+			(type.fullyExpandedType(session) as? ConeClassLikeType)?.typeArguments?.isEmpty() == true
+		val structural = declaration.typeParameters.isEmpty() && call.typeArguments.isEmpty() &&
+			declaration.contextParameters.isEmpty() && call.contextArguments.isEmpty() &&
+			closedReceiver(declaration.dispatchReceiverType) && closedReceiver(call.dispatchReceiver?.resolvedType) &&
+			closedReceiver((declaration.receiverParameter?.typeRef as? FirResolvedTypeRef)?.coneType) &&
+			closedReceiver(call.extensionReceiver?.resolvedType)
+		return SelectedCall(declaration, structural)
+	}
+
+	private fun selectedDeclarationKey(declaration: FirNamedFunction): String? {
+		val psi = (declaration.source as? KtRealPsiSourceElement)?.psi
+		val source = callableOccurrences[psi]?.takeIf { it.role == "body" }
+		if (source != null) return "source:${source.document.length}:${source.document}:${source.path}"
+		if (declaration.origin.fromSource) return null
+		val binding = declaration.compilerPluginMetadata?.get("dotkt.method") ?: return null
+		return "external:${Base64.getEncoder().encodeToString(binding)}"
+	}
+
 	init {
 		val files = frontend.frontendOutput.outputs.flatMap { it.fir }
 		val reads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
 		val argumentReads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
 		val numericKinds = IdentityHashMap<KtConstantExpression, MutableSet<String>>()
+		val selectedCalls = IdentityHashMap<PsiElement, SelectedCall?>()
+		val selectedOperands = IdentityHashMap<PsiElement, SelectedOperand?>()
+		val ordinals = IdentityHashMap<FirNamedFunction, IdentityHashMap<FirValueParameter, Int>>()
+		fun <T> IdentityHashMap<PsiElement, T?>.bindOnce(psi: PsiElement, proof: T?) {
+			this[psi] = if (containsKey(psi)) null else proof
+		}
 		val visitor = object : FirVisitorVoid() {
 			override fun visitElement(element: FirElement) {
 				if (directRead(element)) (element.source as? KtRealPsiSourceElement)?.psi?.let { reads.add(it) }
 				if (element is FirFunctionCall) {
 					// Look at the actual resolved argument root, not a read nested
 					// under a coercion or invocation supplied as an argument.
+					val site = (element.source as? KtRealPsiSourceElement)?.psi
+					val call = site?.let { selectedCall(element) }
+					if (site != null) selectedCalls.bindOnce(site, call)
 					val arguments = element.argumentList as? FirResolvedArgumentList
-					for (argument in arguments?.mapping?.keys.orEmpty()) {
+					for ((argument, formal) in arguments?.mapping.orEmpty()) {
 						val value = (argument as? FirNamedArgumentExpression)?.expression ?: argument
-						if (localValueRead(value)) (value.source as? KtRealPsiSourceElement)?.psi?.let { argumentReads.add(it) }
+						val psi = (value.source as? KtRealPsiSourceElement)?.psi ?: continue
+						if (localValueRead(value)) argumentReads.add(psi)
+						val declaration = call?.takeIf { it.structural }?.declaration
+						val type = (formal.returnTypeRef as? FirResolvedTypeRef)?.coneType
+						val ordinal = if (declaration != null && !formal.isVararg &&
+							type?.isNonReflectFunctionType(declaration.moduleData.session) == true)
+							ordinals.getOrPut(declaration) {
+								IdentityHashMap<FirValueParameter, Int>().apply {
+									declaration.valueParameters.forEachIndexed { index, parameter -> put(parameter, index) }
+								}
+							}[formal] else null
+						selectedOperands.bindOnce(psi, if (ordinal != null && site != null) SelectedOperand(site, ordinal) else null)
 					}
 				}
 				if (element is FirLiteralExpression) {
@@ -179,10 +233,20 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			}
 		}
 		files.forEach { it.accept(visitor, null) }
-		documents = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
+		// Bind uses only after every file's declaration occurrences are known,
+		// including forward and cross-file references.
+		val operandUses = mutableMapOf<Pair<String, String>, SelectedOperand>()
+		val statementUses = mutableMapOf<Pair<String, String>, SelectedCall>()
+		val initializerUses = mutableMapOf<Pair<String, String>, SelectedCall>()
+		val syntax = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
-				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::contains) { element, occurrence ->
+				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::contains,
+				operandAt = { use, expression -> selectedOperands[expression]?.let { operandUses[path to use] = it } },
+				statementCallsAt = { use, call, initializer ->
+					selectedCalls[call]?.takeIf { it.structural }?.let { statementUses[path to use] = it }
+					selectedCalls[initializer]?.let { initializerUses[path to use] = it }
+				}) { element, occurrence ->
 				when (occurrence.role) {
 					"local", "callable-reference" -> {
 						if (occurrence.role == "local") localOccurrences[element] = occurrence
@@ -197,6 +261,34 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				}
 			}
 		}.sortedBy { it.path }
+		val keys = IdentityHashMap<FirNamedFunction, String?>()
+		val owners = mutableMapOf<String, FirNamedFunction?>()
+		for (call in selectedCalls.values.filterNotNull()) {
+			val declaration = call.declaration
+			if (keys.containsKey(declaration)) continue
+			val key = selectedDeclarationKey(declaration)
+			keys[declaration] = key
+			if (key != null) owners[key] = if (key in owners) null else declaration
+		}
+		fun key(call: SelectedCall?): String? {
+			val declaration = call?.declaration ?: return null
+			return keys[declaration]?.takeIf { owners[it] === declaration }
+		}
+		documents = syntax.map { document ->
+			val statements = document.statements.map { statement ->
+				val use = document.path to statement.path
+				statement.copy(call = key(statementUses[use]), initializer = key(initializerUses[use]))
+			}
+			val operands = document.valueOperands?.let { proof ->
+				proof.copy(operands = proof.operands.map { operand ->
+					val contract = operandUses[document.path to operand.path]?.let { selected ->
+						key(selectedCalls[selected.site])?.let { "$it:${selected.ordinal}" }
+					}
+					operand.copy(contract = contract)
+				})
+			}
+			document.copy(statements = statements, valueOperands = operands)
+		}
 		require(documents.map { it.path }.distinct().size == documents.size) { "Duplicate Kotlin edit source documents" }
 	}
 
@@ -462,13 +554,19 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				append(",\"statements\":")
 				array(doc.statements) {
 					append('{'); key("path", it.path); append(','); key("ownerPath", it.ownerPath)
-					append(",\"begin\":").append(it.begin).append(",\"end\":").append(it.end).append('}')
+					append(",\"begin\":").append(it.begin).append(",\"end\":").append(it.end)
+					it.call?.let { call -> append(','); key("call", call) }
+					it.initializer?.let { initializer -> append(','); key("initializer", initializer) }
+					append('}')
 				}
 				doc.valueOperands?.let { proof ->
 					append(",\"valueOperands\":{"); key("surrounding", proof.surrounding)
 					append(",\"operands\":"); array(proof.operands) { operand ->
 						append('{'); key("path", operand.path); append(','); key("ownerPath", operand.ownerPath)
 						append(','); key("exact", operand.exact)
+						append(",\"contract\":")
+						if (operand.contract == null) append("null") else quoted(operand.contract)
+						operand.callPath?.let { callPath -> append(','); key("callPath", callPath) }
 						operand.lambdaPath?.let { lambda ->
 							append(','); key("lambdaPath", lambda)
 							if ((doc.path to lambda) in untransformedLambdas) append(",\"directLambda\":true")

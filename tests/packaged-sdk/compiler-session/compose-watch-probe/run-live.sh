@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# < 3 || $# > 4 )); then
+    echo "Usage: bash run-live.sh <offline NuGet.Config> <seed package cache> <new output directory> [Compose runtime version]" >&2
+    exit 2
+fi
+here="$(cd "$(dirname "$0")" && pwd)"
+root="$(cd "$here/../../../.." && pwd)"
+config="$(realpath -e "$1")"
+seed="$(realpath -e "$2")"
+out="$(realpath -m "$3")"
+runtime="${4:-0.1.9-rc2}"
+version="$(jq -er '."msbuild-sdks"."DotKt.Sdk.Mpp"' "$root/global.json")"
+case "$out/" in
+    "$here/"*|"$seed/"*) echo 'Use an output directory outside the probe source and seed cache.' >&2; exit 2;;
+esac
+test -d "$seed/dotkt.toolchain/$version/tools"
+mkdir -- "$out"
+mkdir -- "$out/app" "$out/app/host" "$out/packages" "$out/inputs" "$out/plan"
+for id in dotkt.sdk dotkt.sdk.mpp dotkt.toolchain dotkt.stdlib; do
+    mkdir -- "$out/packages/$id"
+    cp -a --reflink=auto "$seed/$id/$version" "$out/packages/$id/"
+done
+cp -- "$root/global.json" "$out/"
+for input in App.ktproj Main.kt Panel.kt host/Host.csproj; do
+    cp -- "$here/live/$input.in" "$out/app/$input"
+done
+cp -- "$here/driver/HostDispatcher.cs" "$root/toolchain/watch/Protocol.cs" \
+    "$root/toolchain/watch/agent/UpdateHandlers.cs" "$out/app/host/"
+
+export NUGET_PACKAGES="$out/packages" DOTNET_CLI_HOME="$out/dotnet"
+export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
+export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1 MSBUILDDISABLENODEREUSE=1
+export RestoreConfigFile="$config" NuGetAudit=false
+cd "$out"
+app="$out/app/App.ktproj"
+tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
+opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
+for project in cli agent compose; do
+    name=$project
+    if [[ "$project" == cli ]]; then name=watch; fi
+    dotnet build "$root/toolchain/watch/$project/$name.csproj" \
+        -c Release --configfile "$config" "${opts[@]}" "-p:DotKtToolchainTools=$tools" \
+        --artifacts-path "$out/artifacts" --disable-build-servers -m:1 -o "$out/$project"
+done
+dotnet restore "$app" --configfile "$config" "${opts[@]}" --disable-build-servers -m:1
+plan="$out/plan/watch.json"
+dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug "${opts[@]}" \
+    "-p:DotKtCompilationPlanPath=$plan" "-p:DotKtWatchAdapterTargets=$out/compose/DotKt.Watch.Compose.targets" -m:1 -nr:false
+test ! -e "$out/plan/run/App.dll"
+
+sed 's/onClick = rightClick/onClick = { right.intValue += 3 }/' app/Panel.kt > inputs/terminal.kt
+sed '/^    Button(right, /c\    val extra = remember { mutableIntStateOf(7) }\n    Button(extra, onClick = { extra.intValue++ })' \
+    inputs/terminal.kt > inputs/local.kt
+sed 's/onClick = leftClick/onClick = { left.intValue += 9 }/' inputs/terminal.kt > inputs/sibling.kt
+sed '/^}$/i\    val added = remember { mutableIntStateOf(7) }\n    Button(added, onClick = { added.intValue++ })' \
+    inputs/terminal.kt > inputs/append.kt
+
+# The real watch process inherits the probe's stdin. Keep the PID and
+# descriptors of just this invocation; its app exits on the "stop" command.
+coproc WATCH {
+    exec timeout --kill-after=5s 240s env -u DOTNET_STARTUP_HOOKS -u DOTNET_MODIFIABLE_ASSEMBLIES TMPDIR=/tmp \
+        dotnet "$out/cli/DotKt.Watch.dll" "$plan" "$out/agent/DotKt.UpdateAgent.dll" 2>&1
+}
+pid=$WATCH_PID
+exec {reader}<&"${WATCH[0]}" {writer}>&"${WATCH[1]}"
+trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
+die() { echo "$*; see $out/watch.log" >&2; exit 1; }
+
+receive() {
+    local expected=$1 deadline=$((SECONDS + 90))
+    while (( SECONDS < deadline )) && IFS= read -r -t "$((deadline - SECONDS))" -u "$reader" line; do
+        printf '%s\n' "$line" >> watch.log
+        if [[ "$line" =~ $expected ]]; then return; fi
+        case "$line" in 'watch: '*|'OBS '*) die "Expected $expected, got $line";; esac
+    done
+    die "Timed out or watch exited waiting for $expected"
+}
+
+generation=0
+save() {
+    printf 'save %s\n' "$1" >> watch.log
+    cp -- "inputs/$1.kt" app/Panel.saving
+    mv -f -- app/Panel.saving app/Panel.kt
+    if [[ "$1" == sibling ]]; then
+        receive '^watch: restart required: .+'
+    else
+        generation=$((generation + 1))
+        receive "^watch: applied generation=$generation$"
+        receive '^watch: notification=Delivered[[:space:]]*$'
+    fi
+}
+
+declare -a original_states=() observed_states=()
+first_node=
+local_replacement=false
+observe() {
+    local action=$1 i=0 value node state
+    local -a snapshot
+    shift
+    printf '%s\n' "$action" >&"$writer"
+    receive '^OBS '
+    read -r -a snapshot <<< "${line#OBS }"
+    (( ${#snapshot[@]} == $# )) || die "$action rendered the wrong number of buttons: $line"
+    observed_states=()
+    for value; do
+        [[ "${snapshot[i]}" =~ ^([0-9]+):([0-9]+):([0-9]+)$ ]] || die "Malformed observation: $line"
+        node=${BASH_REMATCH[1]} state=${BASH_REMATCH[2]}
+        [[ "${BASH_REMATCH[3]}" == "$value" ]] || die "$action expected $* but got $line"
+        observed_states[i]=$state
+        if (( i < 2 )); then
+            original_states[i]=${original_states[i]:-$state}
+            if [[ "$i" == 1 && "$local_replacement" == true ]]; then
+                [[ "$state" != "${original_states[i]}" ]] || die "The replacement reused the old right state"
+            else
+                [[ "$state" == "${original_states[i]}" ]] || die "Remembered state $i was replaced"
+            fi
+        fi
+        if (( i == 0 )); then
+            first_node=${first_node:-$node}
+            [[ "$node" == "$first_node" ]] || die "Unedited sibling node was replaced"
+        fi
+        i=$((i + 1))
+    done
+}
+
+receive '^watch: ready pid=[0-9]+$'
+observe show 0 10
+observe click1 0 11
+save terminal
+observe show 0 11
+observe click1 0 14
+save local
+local_replacement=true
+observe show 0 7
+replacement_state=${observed_states[1]}
+observe click1 0 8
+[[ "${observed_states[1]}" == "$replacement_state" ]] || die "The local state was recreated on click"
+save terminal
+local_replacement=false
+observe show 0 14
+save sibling
+observe show 0 14
+observe click0 1 14
+save append
+observe show 1 14 7
+observe click2 1 14 8
+
+printf 'stop\n' >&"$writer"
+wait "$pid"
+trap - EXIT
+echo "Live Compose watch: terminal handler and remembered-state replacement/undo, unsafe sibling refusal, and recovery passed ($out/watch.log)"

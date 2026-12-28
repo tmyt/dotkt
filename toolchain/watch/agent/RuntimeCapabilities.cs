@@ -8,7 +8,9 @@ internal static class RuntimeCapabilities
 {
     static readonly IReadOnlySet<string> Available = Read();
 
-    internal static string? Rejection(MetadataReader delta)
+    internal static string? Rejection(MetadataReader delta) => Rejection(delta, Available);
+
+    internal static string? Rejection(MetadataReader delta, IReadOnlySet<string> available)
     {
         var missing = new SortedSet<string>(StringComparer.Ordinal);
         Require("Baseline");
@@ -39,7 +41,7 @@ internal static class RuntimeCapabilities
 
         void Require(string capability)
         {
-            if (!Available.Contains(capability)) missing.Add(capability);
+            if (!available.Contains(capability)) missing.Add(capability);
         }
     }
 

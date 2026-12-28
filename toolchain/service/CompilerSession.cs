@@ -124,7 +124,11 @@ public sealed class CompilerSession : IAsyncDisposable
             if (!revision.IsCurrent()) return Result(CompilationStatus.Superseded);
             if (image == null) return Result(CompilationStatus.CompilationError);
             if (!revision.Matches(image.Documents)) return Result(CompilationStatus.Superseded);
-            var artifacts = new CompilationArtifacts(owned, plan.Backend.AssemblyName, module, image);
+            var artifacts = new CompilationArtifacts(owned, plan.Backend.AssemblyName, module, image with
+            {
+                StructuralEdits = plan.GroupedEdits ? StructuralEditPolicy.Grouped :
+                    plan.CompilerPlugins.Count == 0 ? StructuralEditPolicy.NoPlugins : StructuralEditPolicy.Unsupported
+            });
             owned = null;
             return Result(CompilationStatus.Success, artifacts);
         }

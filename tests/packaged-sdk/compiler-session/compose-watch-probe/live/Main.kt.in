@@ -1,0 +1,88 @@
+import ComposeWatchProbe.HostDispatcher
+import androidx.compose.runtime.AbstractApplier
+import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ComposeNode
+import androidx.compose.runtime.ControlledComposition
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.Recomposer
+import androidx.compose.runtime.snapshots.Snapshot
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
+
+private class Node {
+    val children = ArrayList<Node>()
+    var state: MutableIntState? = null
+    var rendered = 0
+    var click: (() -> Unit)? = null
+}
+
+private class Applier(root: Node) : AbstractApplier<Node>(root) {
+    override fun insertTopDown(index: Int, instance: Node) {}
+    override fun insertBottomUp(index: Int, instance: Node) { current.children.add(index, instance) }
+    override fun remove(index: Int, count: Int) { repeat(count) { current.children.removeAt(index) } }
+    override fun move(from: Int, to: Int, count: Int) {
+        val nodes = List(count) { current.children.removeAt(from) }
+        current.children.addAll(if (to > from) to - count else to, nodes)
+    }
+    override fun onClear() { root.children.clear() }
+}
+
+@Composable
+internal fun Button(count: MutableIntState, onClick: () -> Unit) {
+    val rendered = count.intValue
+    ComposeNode<Node, Applier>(factory = { Node() }, update = {
+        set(count) { state = it }
+        set(rendered) { this.rendered = it }
+        set(onClick) { click = it }
+    })
+}
+
+fun main() = runBlocking {
+    val root = Node()
+    val identities = ArrayList<Any>()
+    fun id(instance: Any): Int {
+        val seen = identities.indexOfFirst { it === instance }
+        if (seen >= 0) return seen + 1
+        identities.add(instance)
+        return identities.size
+    }
+    val clock = BroadcastFrameClock()
+    val recomposer = Recomposer(coroutineContext + clock)
+    val dispatcher = HostDispatcher()
+    val registration = dispatcher.Attach(recomposer)
+    val runner = launch(clock, start = CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
+    val composition = ControlledComposition(Applier(root), recomposer)
+    var frame = 0L
+    try {
+        composition.setContent { Panel() }
+        while (true) {
+            val action = when (readlnOrNull()) {
+                null, "stop" -> break
+                "show" -> null
+                "click0" -> 0
+                "click1" -> 1
+                "click2" -> 2
+                else -> error("Unknown probe action")
+            }
+            if (action != null) checkNotNull(root.children[action].click).invoke()
+            dispatcher.Drain()
+            repeat(12) {
+                Snapshot.sendApplyNotifications()
+                yield()
+                frame += 16_666_667L
+                clock.sendFrame(frame)
+            }
+            println(root.children.joinToString(" ", prefix = "OBS ") {
+                "${id(it)}:${id(checkNotNull(it.state))}:${it.rendered}"
+            })
+        }
+    } finally {
+        composition.dispose()
+        registration.Dispose()
+        recomposer.cancel()
+        runner.join()
+    }
+}

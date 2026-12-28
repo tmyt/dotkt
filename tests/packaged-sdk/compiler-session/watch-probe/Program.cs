@@ -18,6 +18,19 @@ var stop = deadline.Token;
 var source = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "ProbeApp.cs"));
 
 // Compile genuine EnC deltas, rather than fabricating runtime update payloads.
+using (var closures = new Updates(Path.Combine(work, "closure"), source, OptimizationLevel.Debug))
+{
+    var change = closures.Edit(Guid.NewGuid(), "{ int x = 7; Func<int> read = () => x; return read(); }");
+    using var metadata = MetadataReaderProvider.FromMetadataImage([.. change.Metadata!]);
+    var reader = metadata.GetMetadataReader();
+    var available = new HashSet<string> { "Baseline", "AddMethodToExistingType", "ChangeCustomAttributes" };
+    var reason = RuntimeCapabilities.Rejection(reader, available);
+    Require(reason?.Contains("NewTypeDefinition") == true && reason.Contains("AddInstanceFieldToExistingType"),
+        "a new capture must require both a closure class and a field");
+    available.UnionWith(["NewTypeDefinition", "AddInstanceFieldToExistingType"]);
+    Require(RuntimeCapabilities.Rejection(reader, available) == null, "supported capture was rejected");
+}
+
 using (var debug = new Updates(Path.Combine(work, "debug"), source, OptimizationLevel.Debug))
 using (var app = new Target(debug.Image, agent))
 {
@@ -159,7 +172,7 @@ sealed class Updates : IDisposable
         this.optimization = optimization;
         Directory.CreateDirectory(directory);
         Image = Path.Combine(directory, "ProbeApp.dll");
-        previous = Compile(100001);
+        previous = Compile("=> 100001;");
         using var pe = new MemoryStream();
         using var pdb = new MemoryStream();
         Check(previous.Emit(pe, pdbStream: pdb, options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb)));
@@ -181,14 +194,16 @@ sealed class Updates : IDisposable
         .Where(path => Path.GetDirectoryName(path) == Path.GetDirectoryName(typeof(object).Assembly.Location))
         .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToImmutableArray();
 
-    CSharpCompilation Compile(int value) => CSharpCompilation.Create("ProbeApp",
-        [CSharpSyntaxTree.ParseText(source.Replace("100001", value.ToString(System.Globalization.CultureInfo.InvariantCulture)),
+    CSharpCompilation Compile(string body) => CSharpCompilation.Create("ProbeApp",
+        [CSharpSyntaxTree.ParseText(source.Replace("=> 100001;", body),
             encoding: Encoding.UTF8)],
         References, new CSharpCompilationOptions(OutputKind.ConsoleApplication, optimizationLevel: optimization));
 
-    internal Request Edit(Guid session, int value)
+    internal Request Edit(Guid session, int value) => Edit(session, FormattableString.Invariant($"=> {value};"));
+
+    internal Request Edit(Guid session, string body)
     {
-        var next = Compile(value);
+        var next = Compile(body);
         static ISymbol Method(CSharpCompilation compilation) => compilation.GetTypeByMetadataName("Subject")!.GetMembers("Value").Single();
         var edit = new SemanticEdit(SemanticEditKind.Update, Method(previous), Method(next), syntaxMap: null,
             runtimeRudeEdit: null, instrumentation: default);
