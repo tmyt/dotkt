@@ -1638,8 +1638,10 @@ sealed class Pipeline
             DeclarationSelectionCustody.Validate(root, DeclarationSelectionCustody.Boundary.Binder, name, boundOwners);
         foreach (var root in physicalDocuments)
             CallableReferenceLowering.BindReferencedTargets(root, refs);
+        var physicalBases = new SupertypeGraph.PhysicalBaseApplications(physicalDocuments, refs);
         foreach (var root in physicalDocuments)
-            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
+            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild,
+                stdlibSingleton: stdlibSingleton, physicalBases: physicalBases);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk

@@ -102,6 +102,12 @@ private class BoundVisitor : GenericValueInterop.NativeBoundVisitor<StreamChunk<
     override var Current: StreamChunk<*> = StreamChunk(0)
     override var Count: Int = 0
 }
+private class LocalStreamChunk<T>(val data: T) : MemoryStream()
+private class LocalBoundVisitor : GenericValueInterop.NativeBoundVisitor<LocalStreamChunk<*>>() {
+    override fun Visit(item: LocalStreamChunk<*>): Any? = item.data
+    override var Current: LocalStreamChunk<*> = LocalStreamChunk(0)
+    override var Count: Int = 0
+}
 private fun <T> erase(value: T): Any? = value
 private fun <V : System.IO.Stream> eraseFrom(make: () -> V): Any? = erase<V>(make())
 private class UnconstrainedForwarder<A : System.IO.Stream>(val make: () -> A) {
@@ -818,6 +824,15 @@ class ConstrainedNullableBoundTests {
         check(bounded.ReadCount() == 42)
         check(bounded.Dispatch(text) == "payload" && bounded.Dispatch(number) == 42L)
         check(bounded.DispatchStream(text) == "other")
+
+        val local = LocalStreamChunk("selected")
+        val localChild = LocalBoundVisitor()
+        val localBase: GenericValueInterop.NativeBoundVisitor<LocalStreamChunk<*>> = localChild
+        localBase.Store(local)
+        check(localChild.Current === local && localBase.Load() === local)
+        localChild.Count = 23
+        check(localBase.ReadCount() == 23)
+        check(localBase.Dispatch(local) == "selected" && localBase.DispatchStream(local) == "other")
     }
 
     @TestAttribute
