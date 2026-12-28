@@ -364,6 +364,44 @@ internal sealed partial class MetadataAttributes
     public IReadOnlyList<EntityHandle> AttributeTypes(EntityHandle owner, string name)
         => Applications(owner, name).Select(application => application.Type).ToArray();
 
+    public bool IsClosedType(TypeDefinitionHandle owner)
+    {
+        // The C# metadata contract is a well-known attribute descriptor, not a fixed core library identity:
+        // an older target may polyfill the marker. Match the constructor on the selected TypeDef's own row.
+        const string attributeNamespace = "System.Runtime.CompilerServices";
+        foreach (var (type, constructor, _) in Applications(owner, attributeNamespace + ".IsClosedTypeAttribute"))
+        {
+            // Applications matches the combined name. Also require a top-level type and the exact namespace.
+            if (type.Kind == HandleKind.TypeDefinition)
+            {
+                var definition = _md.GetTypeDefinition((TypeDefinitionHandle)type);
+                if (!definition.GetDeclaringType().IsNil ||
+                    !_md.StringComparer.Equals(definition.Namespace, attributeNamespace)) continue;
+            }
+            else
+            {
+                var reference = _md.GetTypeReference((TypeReferenceHandle)type);
+                if (reference.ResolutionScope.Kind == HandleKind.TypeReference ||
+                    !_md.StringComparer.Equals(reference.Namespace, attributeNamespace)) continue;
+            }
+            if (constructor.Kind == HandleKind.MethodDefinition)
+            {
+                var method = _md.GetMethodDefinition((MethodDefinitionHandle)constructor);
+                if (MatchesConstructor(method.Name, method.Signature)) return true;
+            }
+            else
+            {
+                var member = _md.GetMemberReference((MemberReferenceHandle)constructor);
+                if (MatchesConstructor(member.Name, member.Signature)) return true;
+            }
+        }
+        return false;
+
+        // Instance .ctor() returning void; the optional DerivedTypes payload is not used here.
+        bool MatchesConstructor(StringHandle name, BlobHandle signature) =>
+            _md.StringComparer.Equals(name, ".ctor") && _md.GetBlobContent(signature).AsSpan() is [0x20, 0, 1];
+    }
+
     public IEnumerable<(EntityHandle Type, EntityHandle Constructor, BlobHandle Value)> Applications(EntityHandle owner, string name)
     {
         if (owner.IsNil) yield break;

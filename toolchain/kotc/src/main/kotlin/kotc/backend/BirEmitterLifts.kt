@@ -1868,7 +1868,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 
 	fun readMethod(method: String): BirFunctionDeclaration {
 		val receiver = if (unbound) BirLocalSlot("receiver") else null
-		val readBody = BirReturn(when {
+		val read = when {
 			companionExtension -> companionExtensionAccess(false, null)
 			hasExtRecv -> extAccessorCall(false, receiver, null)
 			staticProperty -> staticPropertyAccess(false, null)
@@ -1882,7 +1882,9 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 					sig = overloadSignature(getterFn), args = emptyList())
 			}
 			else -> accessorCall(false, receiver, null)
-		})
+		}
+		// The lift acts on behalf of the already-resolved source access, including friend and lexical visibility.
+		val readBody = BirReturn(memberVisibilityStamped(getterFn, read))
 		return BirFunctionDeclaration(name = method, isStatic = false, isOverride = true, isVirtual = true,
 			params = listOfNotNull(receiver?.parameter(recvTypeNode ?: OBJ)), ret = vType,
 			body = listOf(readBody), overrides = propertySlotOverrides(method))
@@ -1894,23 +1896,24 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	val invokeMethod = readMethod("invoke")
 
 	val mutableReference = ifaceSpec.name == "kotlin.reflect.KMutableProperty0" || ifaceSpec.name == "kotlin.reflect.KMutableProperty1"
-	val setMethod = setterFn?.takeIf { mutableReference }?.let {
+	val setMethod = setterFn?.takeIf { mutableReference }?.let { setter ->
 		val receiver = if (unbound) BirLocalSlot("receiver") else null
 		val value = BirLocalSlot("value")
-		val setBody = when {
-			companionExtension -> BirExpressionStatement(companionExtensionAccess(true, value.read()))
-			hasExtRecv -> BirExpressionStatement(extAccessorCall(true, receiver, value.read()))
-			staticProperty -> BirExpressionStatement(staticPropertyAccess(true, value.read()))
-			declClass != null && fieldBacked -> BirExpressionStatement(fieldAccess(true, receiver, value.read()))
+		val write = when {
+			companionExtension -> companionExtensionAccess(true, value.read())
+			hasExtRecv -> extAccessorCall(true, receiver, value.read())
+			staticProperty -> staticPropertyAccess(true, value.read())
+			declClass != null && fieldBacked -> fieldAccess(true, receiver, value.read())
 			declClass == null -> {
 				val owner = clrExternalOwnerType(prop) ?: TypeNode.Fqn(fileClassOf(prop))
 				if (writesAsStaticField(prop))
-					BirExpressionStatement(BirStaticFieldSet(owner, name, value.read(), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey))
-				else BirExpressionStatement(staticCall(setterFn!!, owner = BirField.Value(owner), method = name, prop = "set",
-					sig = overloadSignature(setterFn!!), args = listOf(value.read())))
+					BirStaticFieldSet(owner, name, value.read(), sourceFieldId = propertyStorageId, nativeFieldKey = nativeFieldKey)
+				else staticCall(setter, owner = BirField.Value(owner), method = name, prop = "set",
+					sig = overloadSignature(setter), args = listOf(value.read()))
 			}
-			else -> BirExpressionStatement(accessorCall(true, receiver, value.read()))
+			else -> accessorCall(true, receiver, value.read())
 		}
+		val setBody = BirExpressionStatement(memberVisibilityStamped(setter, write))
 		val setParams = listOfNotNull(receiver?.parameter(recvTypeNode ?: OBJ), value.parameter(vType))
 		BirFunctionDeclaration(name = "set", isStatic = false, isOverride = true, isVirtual = true,
 			params = setParams, ret = TypeNode.Fqn("kotlin.Unit"), body = listOf(setBody), overrides = propertySlotOverrides("set"))

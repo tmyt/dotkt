@@ -2,6 +2,7 @@
 # Build a packaged consumer with an SDK installation that cannot see the .NET 10 runtime.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../../.." && pwd)"
+scenario="$(cd "$(dirname "$0")" && pwd)"
 config=$1 version=$2 work=$3
 mkdir -p "$work"
 cp "$config" "$work/nuget.config"
@@ -134,3 +135,4 @@ app="bin/Debug/net11.0/App.dll"
 )
 # ILVerify itself is a separate .NET 10 tool; verify against the application's .NET 11 runtime assemblies.
 DOTKT_ILVERIFY_RUNTIME_VERSION=11.0 bash "$repo/tests/run-ilverify.sh" --strict "$app"
+bash "$scenario/closed-hierarchy.sh" "$PWD/obj/closed-hierarchy"

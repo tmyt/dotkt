@@ -9,6 +9,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   only the .NET 11 runtime. The packaged compiler tools still support .NET
   10.0.12 and later patches in .NET 10, and generated applications retain
   their own runtime policy (#2805).
+- Reject direct inheritance from external C# `closed` classes, including
+  supertypes selected through multiplatform type aliases (#2806).
+- Fix access to internal top-level properties in Kotlin friend modules, including
+  reads and writes through property references (#2943).
 
 ## 0.9.44 (2026-12-28)
 
