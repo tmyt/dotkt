@@ -4614,6 +4614,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             var method = _md.GetMethodDefinition(x.Handle);
             return (
                 Name: _md.GetString(method.Name),
+                // An indexer operator and an ordinary extension can share a physical accessor name.
+                KotlinName: x.Declaration.Name,
                 Static: (method.Attributes & MethodAttributes.Static) != 0,
                 GenericArity: method.GetGenericParameters().Count,
                 Companion: CompanionSurfaceKey(x.Declaration));

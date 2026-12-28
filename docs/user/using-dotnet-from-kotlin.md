@@ -300,7 +300,9 @@ packaging and runtime lookup follow ordinary .NET platform rules and remain the 
 - C# 15 **extension indexers** surface as Kotlin `get` and `set` operators.
   Import the extension's CLR namespace (for example, `import MyLibrary.*`),
   then use `value[index]` or `value[index] = newValue` as permitted by its
-  accessors. Reference and implementation assemblies expose the same syntax.
+  accessors. A CLR `ref` or `in` receiver projects as `ClrRef<T>`, not as an
+  extension on the ordinary value type `T`. Reference and implementation
+  assemblies expose the same syntax.
 
 ### CLR conversion operators
 
