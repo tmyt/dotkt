@@ -1542,7 +1542,7 @@ sealed class Pipeline
         return new LoadedBirModule(files, sourceIndex,
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
-                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells));
+                carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, companionExtensionBindings.EmbedExtensionMarker));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1863,7 +1863,8 @@ sealed class Pipeline
         // Alias declarations also survive in a stdlib runtime assembly; projection still excludes that assembly
         // by its explicit stdlib marker. Runtime twins also keep representation-type associations and rich-enum API maps.
         CirFile roundtripDefinitions = null;
-        if (!_options.SubstituteStdlibBuild || runtimeRepresentationTypes || localRichEnums.Count != 0 || hasAssemblyAttributes)
+        if (!_options.SubstituteStdlibBuild || runtimeRepresentationTypes || localRichEnums.Count != 0 || hasAssemblyAttributes
+            || module.Preparation.EmbedExtensionMarker)
         {
             const string synthName = "000-dotkt-roundtrip-attrs.cir.json";
             // A real source file must never map to the reserved synthetic name — the two CirFiles would clobber on disk
@@ -1871,6 +1872,11 @@ sealed class Pipeline
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
             var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
+            if (module.Preparation.EmbedExtensionMarker)
+                attributeDefinitions = attributeDefinitions with {
+                    Types = [.. attributeDefinitions.Types, RoundtripMetadata.ExtensionMarkerDefinition(
+                        refs, nextLocalFieldSlot++, nextLocalMethodSlot++)],
+                };
             if (fixedMemberSource != null) attributeDefinitions = attributeDefinitions with {
                 WellKnownRefs = fixedMemberSource.CopyMembers(),
             };
@@ -2081,7 +2087,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     FBoundStarProjectionErasure.CarrierRealizationContinuation Carriers,
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
-    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells);
+    IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, bool EmbedExtensionMarker);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
