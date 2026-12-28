@@ -214,6 +214,8 @@ write_runtimeconfig "$hosted" HostedProbe
 [[ "$(dotnet "$hosted/HostedProbe.dll")" == target-universe ]] || die "hosted executable differed from CLI"
 bash "$ROOT/tests/run-ilverify.sh" "$hosted/HostedProbe.dll"
 
+bash "$ROOT/tests/ir/backend-session/run.sh" "$OUT/backend-session" "$KOTC" "$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"
+
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release -- \
     "$raw" "$ILEMIT_DLL"
 

@@ -38,12 +38,13 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
         {
             var token = cancellation.Token;
             token.ThrowIfCancellationRequested();
-            var request = new BackendRequest(Paths(BirInputs), Paths(CompileReferences), Paths(RuntimeReferences),
-                OutputDirectory, AssemblyName, Release, ReflectionRestricted, Optional(TargetFrameworkMoniker),
-                Optional(TargetPlatform), Optional(SupportedOsPlatform), Optional(TargetRid), Optional(RidGraphPath),
-                Optional(AssemblyOptionsPath), Optional(ReferenceAssemblyPath), Optional(PortablePdbPath),
-                Optional(JitDebugging) is { } jit ? bool.Parse(jit) : null,
-                Optional(CirExportDirectory), Optional(CirFormat), Optional(CirOutputsManifest));
+            var plan = new BackendPlan(Paths(CompileReferences), Paths(RuntimeReferences), AssemblyName, Release,
+                ReflectionRestricted, Optional(TargetFrameworkMoniker), Optional(TargetPlatform),
+                Optional(SupportedOsPlatform), Optional(TargetRid), Optional(RidGraphPath),
+                Optional(AssemblyOptionsPath), Optional(JitDebugging) is { } jit ? bool.Parse(jit) : null);
+            var module = new BackendModuleRequest(Paths(BirInputs), OutputDirectory, Optional(ReferenceAssemblyPath),
+                Optional(PortablePdbPath), Optional(CirExportDirectory), Optional(CirFormat), Optional(CirOutputsManifest));
+            var request = new BackendRequest(plan, module);
             var context = BackendLoadContext.Create(Bir2CirPath, IlEmitPath);
             try
             {
@@ -90,11 +91,18 @@ public sealed class RunBackend : Microsoft.Build.Utilities.Task, ICancelableTask
 }
 
 // Only driver values, diagnostics and cancellation cross the load boundary; no IR or reflection objects.
-public sealed record BackendRequest(string[] BirInputs, string[] CompileReferences, string[] RuntimeReferences,
-    string OutputDirectory, string AssemblyName, bool Release, bool ReflectionRestricted,
+public sealed record BackendRequest(BackendPlan Plan, BackendModuleRequest Module);
+
+/// <summary>The fixed references, assembly identity and build policy of an application backend session.</summary>
+public sealed record BackendPlan(IReadOnlyList<string> CompileReferences, IReadOnlyList<string> RuntimeReferences,
+    string AssemblyName, bool Release, bool ReflectionRestricted,
     string? TargetFrameworkMoniker, string? TargetPlatform, string? SupportedOsPlatform, string? TargetRid,
-    string? RidGraphPath, string? AssemblyOptionsPath, string? ReferenceAssemblyPath, string? PortablePdbPath,
-    bool? JitDebugging, string? CirExportDirectory, string? CirFormat, string? CirOutputsManifest);
+    string? RidGraphPath, string? AssemblyOptionsPath, bool? JitDebugging);
+
+/// <summary>The exact BIR inputs and artifact destinations for a single module.</summary>
+public sealed record BackendModuleRequest(IReadOnlyList<string> BirInputs, string OutputDirectory,
+    string? ReferenceAssemblyPath, string? PortablePdbPath, string? CirExportDirectory, string? CirFormat,
+    string? CirOutputsManifest);
 
 public enum BackendDiagnosticKind { Information, Warning, Error }
 public readonly record struct BackendDiagnostic(BackendDiagnosticKind Kind, string Message, string? Code = null,

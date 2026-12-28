@@ -147,6 +147,8 @@ classify() { # <path>
 		tests/ir/backend-host|tests/ir/backend-host/*)
 			want targetuniverse; want packagedsdk
 			reason "$p -> shared backend host consumers: target-universe + packaged SDK" ;;
+		tests/ir/backend-session|tests/ir/backend-session/*)
+			want targetuniverse; reason "$p -> hosted backend session test" ;;
 		tests/msbuild/incremental-emission.sh|tests/msbuild/carrier-compression.sh|tests/msbuild/carrier-inspector|tests/msbuild/carrier-inspector/*)
 			want msbuild; want packagedsdk; reason "$p -> stateful MSBuild matrix and packaged smoke" ;;
 		tests/msbuild/*) want msbuild; reason "$p -> stateful MSBuild tests" ;;

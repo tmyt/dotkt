@@ -1,4 +1,3 @@
-using System.Threading;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -8,16 +7,14 @@ using DotKt.Cir;
 // labels, hoisted methods and capture requests belong to each file's context.
 static class InlineSplice
 {
-    static int counter;
-
     internal static void Apply(BirFileDeclaration file, ReferenceMetadataIndex references,
         IReadOnlyCollection<string> moduleMethodIds,
         CompanionExtensionBinding.LocalIndex companions, bool requireCompleteDefaults,
-        DeclarationSelectionCustody.LocalOwners sourceOwners)
+        DeclarationSelectionCustody.LocalOwners sourceOwners, Func<int> nextSpliceIdentity)
         => new InlineExpansion(new InlinePassContext {
             File = file, References = references, Bodies = InlineBirStash.Current,
             CompanionExtensions = companions,
-            NextSpliceIdentity = () => Interlocked.Increment(ref counter),
+            NextSpliceIdentity = nextSpliceIdentity,
             AppLocalMethodIds = new HashSet<string>(moduleMethodIds, StringComparer.Ordinal),
             NextLabelId = ExecutableLabelBindings.MaxId(file) + 1,
             RequireCompleteDefaults = requireCompleteDefaults,
