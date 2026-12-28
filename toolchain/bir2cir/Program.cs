@@ -79,10 +79,16 @@ public static class Bir2Cir
         }
 
         /// <summary>Lower one module. No input declarations carry over from earlier calls.</summary>
-        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs)
+        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs) =>
+            Lower(inputs, options.Diagnostic);
+
+        /// <summary>Lower one module with its own diagnostic callback. The session option callback still
+        /// receives diagnostics from the fixed reference snapshot, including lazily loaded reference data.</summary>
+        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(IEnumerable<BirBuffer> inputs,
+            Action<BirLoweringDiagnostic> diagnostic)
         {
             ArgumentNullException.ThrowIfNull(inputs);
-            return LowerModule(RequireInputs(inputs), options, this)
+            return LowerModule(RequireInputs(inputs), options with { Diagnostic = diagnostic }, this)
                 .CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
         }
 
