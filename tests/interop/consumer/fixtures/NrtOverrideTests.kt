@@ -6,7 +6,15 @@ import NrtOverrides.Invariant
 import NrtOverrides.IDescription
 import NrtOverrides.InterfaceWrapper
 import NrtOverrides.InterfaceOverride
+import NrtOverrides.UnrelatedDescription
+import NrtOverrides.JoinsDescription
 import NrtOverrides.JoinedDescriptionOverride
+import NrtOverrides.IInheritedLookup
+import NrtOverrides.JoinsLookup
+import NrtOverrides.IInheritedGenericLookup
+import NrtOverrides.JoinsGenericLookup
+import NrtOverrides.ICompatibleDescription
+import NrtOverrides.JoinsCompatibleDescription
 import NrtOverrides.GenericInterfaceWrapper
 import NrtOverrides.IArrayDescription
 import NrtOverrides.MixedInterfaceWrapper
@@ -17,10 +25,37 @@ private class InheritGeneric : GenericWrapper()
 private class InheritImplicitInterface : InterfaceWrapper()
 private class InheritImplicitOverride : InterfaceOverride()
 private class InheritJoinedOverride : JoinedDescriptionOverride()
+private class InheritJoinedDescription : JoinsDescription()
+private class OverrideJoinedDescription : JoinsDescription() {
+    override fun Describe(name: String?): String = "kotlin override"
+}
+private class InheritJoinedLookup : JoinsLookup()
+private class InheritGenericLookup : JoinsGenericLookup()
+private class InheritCompatible : JoinsCompatibleDescription()
 private class InheritGenericInterface : GenericInterfaceWrapper()
 private class InheritMixedInterface : MixedInterfaceWrapper()
 
 class NrtOverrideTests {
+    @TestAttribute
+    fun interfaceIntroducedByAClassReusesTheInheritedMethodWithoutChangingItsSurface() {
+        check(UnrelatedDescription().Describe(null) == "base")
+        val joined = InheritJoinedDescription()
+        check(joined.Describe(null) == "base")
+        check((joined as IDescription).Describe("interface") == "base")
+        val overridden = OverrideJoinedDescription()
+        check((overridden as UnrelatedDescription).Describe(null) == "kotlin override")
+        check((overridden as IDescription).Describe("interface") == "kotlin override")
+        check((InheritJoinedOverride() as IDescription).Describe("interface") == "joined override")
+
+        val lookup = InheritJoinedLookup()
+        check(lookup.Lookup(originalKey = null) == "base lookup")
+        check((lookup as IInheritedLookup).Lookup(key = "interface") == "interface")
+        val generic = InheritGenericLookup()
+        check(generic.Search(originalKey = null) == "base generic search")
+        check((generic as IInheritedGenericLookup<String>).Search(key = "generic") == "generic")
+        check((InheritCompatible() as ICompatibleDescription).Describe(null) == "base")
+    }
+
     @TestAttribute
     fun inheritedSlotDoesNotBecomeAbstractWhenAnOverrideWidensNullability() {
         val wrapper = InheritDescription()

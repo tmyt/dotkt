@@ -64,6 +64,39 @@ public class JoinedDescriptionOverride : JoinsDescription
     public override string Describe(string? name) => "joined override";
 }
 
+public interface IInheritedLookup
+{
+    string Lookup(string key);
+}
+
+public class LookupBase
+{
+    // The source method is non-virtual. C# supplies the CLI slot in this
+    // assembly without emitting an implementing MethodDef on JoinsLookup.
+    public string Lookup(string? originalKey) => originalKey ?? "base lookup";
+}
+
+public class JoinsLookup : LookupBase, IInheritedLookup { }
+
+public interface IInheritedGenericLookup<T> where T : class
+{
+    string Search(T key);
+}
+
+public class GenericLookupBase<T> where T : class
+{
+    public virtual string Search(T? originalKey) => originalKey?.ToString() ?? "base generic search";
+}
+
+public class JoinsGenericLookup : GenericLookupBase<string>, IInheritedGenericLookup<string> { }
+
+public interface ICompatibleDescription
+{
+    string? Describe(string? name);
+}
+
+public class JoinsCompatibleDescription : UnrelatedDescription, ICompatibleDescription { }
+
 public interface IGenericDescription<T> where T : class
 {
     string Render(Invariant<T?> value);

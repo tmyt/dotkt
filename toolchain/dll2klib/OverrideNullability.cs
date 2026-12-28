@@ -163,16 +163,33 @@ internal sealed partial class AssemblyScanner
     // reference occurrences. A declaration's NRT bytes are interpreted before substituting its owner arguments.
     private static KType Reconcile(KType actual, KType inherited, SignatureDecoder decoder, IReadOnlySet<int>? valueOwnerParameters)
     {
-        if (actual.ClassName != inherited.ClassName || actual.HasClassName != inherited.HasClassName ||
-            actual.TypeParameter != inherited.TypeParameter || actual.HasTypeParameter != inherited.HasTypeParameter ||
-            actual.Argument.Count != inherited.Argument.Count) return actual;
+        if (!SameParameterHead(actual, inherited)) return actual;
         for (int i = 0; i < actual.Argument.Count; ++i)
             if (actual.Argument[i].Type is { } arg && inherited.Argument[i].Type is { } parent)
                 actual.Argument[i].Type = Reconcile(arg, parent, decoder, valueOwnerParameters);
-        if (actual.HasTypeParameter && valueOwnerParameters?.Contains(actual.TypeParameter) == true)
-            return actual;
+        if (IsValueOwnerParameter(actual, valueOwnerParameters)) return actual;
         if (actual.FlexibleUpperBound != null) return decoder.AsPlatform(actual);
-        return inherited.FlexibleUpperBound == null && !decoder.IsValueType(actual) && actual.Nullable != inherited.Nullable
+        return RigidReferenceNullabilityDiffers(actual, inherited, decoder, valueOwnerParameters)
             ? decoder.AsPlatform(actual) : actual;
     }
+
+    // The scoped completion uses the same distinction as a local override,
+    // but does not weaken any occurrence in the borrowed declaration itself.
+    private static bool ConflictingReferenceParameters(KType actual, KType inherited, SignatureDecoder decoder,
+        IReadOnlySet<int>? valueOwnerParameters) => SameParameterHead(actual, inherited) &&
+        (RigidReferenceNullabilityDiffers(actual, inherited, decoder, valueOwnerParameters) ||
+            actual.Argument.Zip(inherited.Argument).Any(pair => pair.First.Type is { } a && pair.Second.Type is { } b &&
+                ConflictingReferenceParameters(a, b, decoder, valueOwnerParameters)));
+
+    private static bool SameParameterHead(KType actual, KType inherited) =>
+        actual.ClassName == inherited.ClassName && actual.HasClassName == inherited.HasClassName &&
+        actual.TypeParameter == inherited.TypeParameter && actual.HasTypeParameter == inherited.HasTypeParameter &&
+        actual.Argument.Count == inherited.Argument.Count;
+
+    private static bool IsValueOwnerParameter(KType type, IReadOnlySet<int>? valueOwnerParameters) =>
+        type.HasTypeParameter && valueOwnerParameters?.Contains(type.TypeParameter) == true;
+
+    private static bool RigidReferenceNullabilityDiffers(KType actual, KType inherited, SignatureDecoder decoder,
+        IReadOnlySet<int>? valueOwnerParameters) => actual.FlexibleUpperBound == null && inherited.FlexibleUpperBound == null &&
+        !IsValueOwnerParameter(actual, valueOwnerParameters) && !decoder.IsValueType(actual) && actual.Nullable != inherited.Nullable;
 }

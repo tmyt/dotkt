@@ -1728,6 +1728,9 @@ internal sealed partial class AssemblyScanner : IDisposable
         }
 
         var typeContext = new GenericContext(handle, default, typeParameterIds);
+        var projectsNativeInterfaceSlots = !kotlinAbi && !isInterface && !isAnnotation && (!isEnum || isKotlinRichEnum);
+        ImplicitInterfaceProjection InterfaceContracts() => implicitInterfaces ??= ImplicitInterfaceContracts(
+            overrideBases ??= OverrideBases(def, typeContext, names, signatures), typeContext, names, signatures);
         void ReconcileOverride(Function function, MethodDefinitionHandle body, GenericContext methodContext)
         {
             var method = _md.GetMethodDefinition(body);
@@ -1735,15 +1738,13 @@ internal sealed partial class AssemblyScanner : IDisposable
                 return;
             var visitsClassSlots = (method.Attributes & MethodAttributes.NewSlot) == 0 ||
                 def.GetMethodImplementations().Count != 0;
-            var visitsInterfaceSlots = !isInterface && !isAnnotation && (!isEnum || isKotlinRichEnum) &&
+            var visitsInterfaceSlots = projectsNativeInterfaceSlots &&
                 IsPublicInstanceVirtual(method.Attributes) &&
                 (visitsClassSlots || def.GetInterfaceImplementations().Count != 0);
             if (!visitsClassSlots && !visitsInterfaceSlots) return;
             overrideBases ??= OverrideBases(def, typeContext, names, signatures);
             ReconcileOverrideNullability(function, body, methodContext, names, signatures,
-                overrideBases, visitsClassSlots, visitsInterfaceSlots
-                    ? (implicitInterfaces ??= ImplicitInterfaceContracts(overrideBases, typeContext, names, signatures)).Contracts
-                    : null);
+                overrideBases, visitsClassSlots, visitsInterfaceSlots ? InterfaceContracts().Contracts : null);
         }
         var attributeNamedArguments = isAnnotation
             ? ProjectAttributeNamedArguments(handle, def, names, signatures, typeContext)
@@ -2174,8 +2175,12 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         if (richEntries is not null) result.EnumEntry.AddRange(richEntries);
 
+        // A class can introduce an interface with no local MethodDef to trigger reconciliation.
+        if (projectsNativeInterfaceSlots && def.GetInterfaceImplementations().Count != 0)
+            InterfaceContracts();
         var (rawEnumerable, declaredEvents, explicitEventShapes) = ProjectInterfaceSlots(
-            handle, def, result, names, signatures, typeContext, propertyNames, fieldNames, implicitInterfaces?.LocalSlots);
+            handle, def, result, names, signatures, typeContext, propertyNames, fieldNames, implicitInterfaces?.LocalSlots,
+            inheritedCompletions: implicitInterfaces?.InheritedCompletions);
 
         if (basicEnum is { } sourceEnum)
             foreach (var entry in sourceEnum.Entries)
@@ -2281,7 +2286,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         TypeDefinitionHandle handle, TypeDefinition def, Class result, NameTable names,
         SignatureDecoder signatures, GenericContext typeContext, HashSet<string> propertyNames,
         HashSet<string> fieldNames, IReadOnlySet<AppliedInterfaceSlot>? localImplicitSlots = null,
-        bool carrierViewsOnly = false)
+        bool carrierViewsOnly = false, IReadOnlyList<InheritedDefaultImplementation>? inheritedCompletions = null)
     {
         // ECMA MethodImpl rows are the physical form of explicit interface
         // implementations. Kotlin still needs the public interface member on
@@ -2750,6 +2755,16 @@ internal sealed partial class AssemblyScanner : IDisposable
             }
             else if (functionKeys.Add(FunctionKey(function, names)))
                 result.Function.Add(function);
+        }
+        foreach (var completion in inheritedCompletions ?? [])
+        {
+            if (surfacedImplementations.Any(item => item.SlotKey == completion.SlotKey)) continue;
+            // This view only discharges the Kotlin obligation. The inherited
+            // class member (including a namesake on this owner) stays as published.
+            var function = InheritedFunction(completion, completion.Name, isOperator: false, names,
+                valueOwnerParameters: ValueOwnerParameters(typeContext));
+            AttachInheritedMethodKey(function, names, handle, completion);
+            result.Function.Add(function);
         }
 
         return (rawEnumerable, declaredEvents, explicitEventShapes);

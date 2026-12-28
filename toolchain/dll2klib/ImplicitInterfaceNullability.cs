@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Reflection;
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using DotKt.Bir;
 using KType = DotKt.Klib.Metadata.Type;
 
 internal sealed partial class AssemblyScanner
@@ -13,11 +15,12 @@ internal sealed partial class AssemblyScanner
 
     private sealed record ImplicitInterfaceProjection(
         ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract> Contracts,
-        IReadOnlySet<AppliedInterfaceSlot> LocalSlots);
+        IReadOnlySet<AppliedInterfaceSlot> LocalSlots,
+        IReadOnlyList<InheritedDefaultImplementation> InheritedCompletions);
 
     private sealed record InterfaceApplication(ResolvedTypeDefinition Definition, SignatureDecoder Decoder,
         AppliedInterface Open, AppliedInterface Applied, ImmutableArray<string> OpenArguments,
-        ImmutableArray<KType> Arguments);
+        ImmutableArray<KType> Arguments, Lazy<TypeNode.Fqn>? NativeOwner);
 
     private static AppliedInterface InterfaceIdentity(ResolvedTypeDefinition definition, ImmutableArray<string> arguments) =>
         new(RawSignatureTypeProvider.DefinitionReference(definition.Reader, definition.Handle), string.Join(",", arguments));
@@ -56,6 +59,7 @@ internal sealed partial class AssemblyScanner
 
         var bindings = new Dictionary<AppliedInterfaceSlot,
             ((int Level, MethodDefinitionHandle Method) Body, InterfaceParameterContract Contract)>();
+        var inheritedCompletions = new List<InheritedDefaultImplementation>();
         var inheritedInterfaces = new HashSet<AppliedInterface>();
         var methods = new ILookup<string, MethodDefinitionHandle>?[classApplications.Count];
         for (int i = classApplications.Count - 1; i >= 0; --i)
@@ -69,7 +73,7 @@ internal sealed partial class AssemblyScanner
             var declared = new HashSet<AppliedInterface>();
             var applications = new Dictionary<AppliedInterface, InterfaceApplication>();
             var classRaw = SlotIdentity(selected.DefinitionPath, exactAssemblyIdentity: true);
-            VisitEdges(selected, decoder, frame, arguments, [], physical, direct: true);
+            VisitEdges(selected, decoder, frame, arguments, [], physical, null, direct: true);
             var explicitSlots = ExplicitSlots(reader, definition, frame, selected.DefinitionPath, classRaw,
                 SlotIdentity(selected.DefinitionPath, physical, exactAssemblyIdentity: true));
             var placed = new HashSet<AppliedInterfaceSlot>();
@@ -100,7 +104,15 @@ internal sealed partial class AssemblyScanner
                         placed.Add(slot))
                     {
                         if (exposed.Contains(application.Applied) && !application.Decoder.Attributes.IsDotKtAssembly)
-                            bindings[slot] = (body, new(interfaceReader, handle, application.Decoder, application.Arguments));
+                        {
+                            bindings[slot] = ((body.Level, body.Method), new(interfaceReader, handle, application.Decoder, application.Arguments));
+                            // Only the class that introduces this applied interface may publish a source view.
+                            // A descendant inherits it; the MethodDef owner does not gain an interface edge.
+                            if (i == 0 && body.Level >= 0 && body.Unique &&
+                                InheritedInterfaceCompletion(application, handle, bases[body.Level], body.Method,
+                                    context, names) is { } completion)
+                                inheritedCompletions.Add(completion);
+                        }
                         else
                             bindings.Remove(slot);
                     }
@@ -114,7 +126,7 @@ internal sealed partial class AssemblyScanner
 
             void VisitEdges(ResolvedTypeDefinition source, SignatureDecoder sourceDecoder, GenericContext sourceContext,
                 ImmutableArray<KType> sourceArguments, ImmutableArray<string> openArguments,
-                ImmutableArray<string> appliedArguments, bool direct = false)
+                ImmutableArray<string> appliedArguments, Lazy<TypeNode.Fqn>? nativeOwner, bool direct = false)
             {
                 var sourceReader = source.Reader;
                 var openRaw = SlotIdentity(source.DefinitionPath, openArguments, exactAssemblyIdentity: true);
@@ -134,15 +146,18 @@ internal sealed partial class AssemblyScanner
                     var type = SubstituteTypeParameters(sourceDecoder.DecodeEntity(edge, sourceContext, platform: false),
                         sourceArguments);
                     var targetArguments = type.Argument.Select(argument => argument.Type).ToImmutableArray();
+                    // Only a projected completion needs the constructed native owner.
+                    var native = i == 0 ? new Lazy<TypeNode.Fqn>(() =>
+                        SelectedMetadataTypeApplication(sourceReader, edge, target, nativeOwner?.Value.Args)) : null;
                     applications.Add(key, new(target, targetDecoder, key, InterfaceIdentity(target, applied), open,
-                        targetArguments));
+                        targetArguments, native));
                     VisitEdges(target, targetDecoder, new GenericContext(target.Handle, default, frame.TypeParameterIds),
-                        targetArguments, open, applied);
+                        targetArguments, open, applied, native);
                 }
             }
         }
         return new(bindings.Values.ToLookup(binding => binding.Body, binding => binding.Contract),
-            bindings.Where(pair => pair.Value.Body.Level == -1).Select(pair => pair.Key).ToHashSet());
+            bindings.Where(pair => pair.Value.Body.Level == -1).Select(pair => pair.Key).ToHashSet(), inheritedCompletions);
 
         void VisitProjected(ProjectedInterfaceEdge application, SignatureDecoder decoder)
         {
@@ -158,11 +173,10 @@ internal sealed partial class AssemblyScanner
             }
         }
 
-        (int Level, MethodDefinitionHandle Method)? FindBody(int start, MethodSignature<string> expected, string name,
+        (int Level, MethodDefinitionHandle Method, bool Unique)? FindBody(int start, MethodSignature<string> expected, string name,
             bool searchBases)
         {
             // A newly introduced interface can bind an existing virtual on a base class without adding a MethodDef.
-            // Record that binding for real overrides, but never publish a second declaration for the inherited method.
             ImmutableArray<string> arguments = [];
             for (int index = start; index < (searchBases ? classApplications.Count : start + 1); ++index)
             {
@@ -173,16 +187,61 @@ internal sealed partial class AssemblyScanner
                 var indexByName = methods[index] ??= owner.GetMethods()
                     .Where(method => IsPublicInstanceVirtual(reader.GetMethodDefinition(method).Attributes))
                     .ToLookup(method => reader.GetString(reader.GetMethodDefinition(method).Name), StringComparer.Ordinal);
+                MethodDefinitionHandle match = default;
                 foreach (var candidate in indexByName[name])
                 {
                     var method = reader.GetMethodDefinition(candidate);
-                    if (SameSignature(expected, method.DecodeSignature(provider, InheritedContext(reader, candidate, method))))
-                        return (index - 1, candidate);
+                    if (!SameSignature(expected, method.DecodeSignature(provider, InheritedContext(reader, candidate, method))))
+                        continue;
+                    // Keep existing local/override reconciliation. A new inherited
+                    // view cannot claim either of two coincident slots on a closed base.
+                    if (!match.IsNil) return (index - 1, match, false);
+                    if (start != 0 || index == 0) return (index - 1, candidate, true);
+                    match = candidate;
                 }
+                if (!match.IsNil) return (index - 1, match, true);
                 arguments = provider.BaseArguments(reader, owner.BaseType, context);
             }
             return null;
         }
+    }
+
+    private InheritedDefaultImplementation? InheritedInterfaceCompletion(InterfaceApplication application,
+        MethodDefinitionHandle declarationHandle, OverrideBase parent, MethodDefinitionHandle bodyHandle,
+        GenericContext context, NameTable names)
+    {
+        var interfaceReader = application.Definition.Reader;
+        var declaration = interfaceReader.GetMethodDefinition(declarationHandle);
+        var body = parent.Reader.GetMethodDefinition(bodyHandle);
+        if ((body.Attributes & MethodAttributes.Abstract) != 0 || (declaration.Attributes & MethodAttributes.Abstract) == 0 ||
+            (declaration.Attributes & MethodAttributes.SpecialName) != 0 ||
+            InheritedAccessor(interfaceReader, declarationHandle) is not null)
+            return null;
+
+        var valueOwnerParameters = ValueOwnerParameters(context);
+        var declarationSig = declaration.DecodeProjectedSignature(application.Decoder,
+            InheritedContext(interfaceReader, declarationHandle, declaration));
+        var declarationTypes = declarationSig.ParameterTypes.Select(type => SubstituteTypeParameters(type, application.Arguments))
+            .ToImmutableArray();
+        var contract = InheritedParameters(interfaceReader, declarationHandle, declaration, declarationTypes, names,
+            application.Decoder, valueOwnerParameters: valueOwnerParameters, ownerArguments: application.Arguments);
+        var bodyContext = InheritedContext(parent.Reader, bodyHandle, body);
+        var bodySig = body.DecodeProjectedSignature(parent.Decoder, bodyContext);
+        var valueBodyParameters = bodyContext.TypeParameterIds.Where(pair => (parent.Reader.GetGenericParameter(pair.Key).Attributes
+            & GenericParameterAttributes.NotNullableValueTypeConstraint) != 0).Select(pair => pair.Value).ToHashSet();
+        var implementation = InheritedParameters(parent.Reader, bodyHandle, body, bodySig.ParameterTypes, names,
+            parent.Decoder, valueOwnerParameters: valueBodyParameters);
+        if (!implementation.Zip(contract, (actual, expected) =>
+                ConflictingReferenceParameters(SubstituteTypeParameters(actual.Type, parent.Arguments), expected.Type,
+                    parent.Decoder, valueOwnerParameters)).Any(conflicts => conflicts))
+            return null;
+
+        var nativeOwner = application.NativeOwner!.Value;
+        return new(application.Definition, declarationHandle, interfaceReader.GetString(declaration.Name),
+            application.Arguments, application.Decoder, PropertyName: null, AccessorKind: 0, AssociationKey: null,
+            AssemblySimpleName(interfaceReader) + ":" + MetadataTokens.GetRowNumber(declarationHandle)
+                + ":" + TypeNode.ToJson(nativeOwner),
+            IsAbstract: false, Depth: 0, IsExplicit: true, NativeOwner: nativeOwner);
     }
 
     private Dictionary<AppliedInterfaceSlot, AppliedInterfaceSlot> ExplicitSlots(MetadataReader reader,
