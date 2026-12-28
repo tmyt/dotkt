@@ -16,6 +16,7 @@ internal sealed class EditLinks
     readonly List<(object Method, int Offset, KotcEditOrigins.Edge Source)> loads = [];
     readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<object> singletonFields = new(ReferenceEqualityComparer.Instance);
 
     internal EditLinks(KotcEditOrigins batch)
     {
@@ -53,6 +54,18 @@ internal sealed class EditLinks
 
     internal void Lowered(BirDefinitionOrigin fact)
     {
+        if (fact.Kind == BirDefinitionOriginKind.ObjectSingleton)
+        {
+            singletonFields.Add(fact.Definition);
+            return;
+        }
+        if (fact.Kind is BirDefinitionOriginKind.DelegateAdapter or BirDefinitionOriginKind.CompilerCarrierConstructor)
+        {
+            var templateRole = fact.Kind == BirDefinitionOriginKind.DelegateAdapter ? "adapter" : "carrier-constructor";
+            var template = new EditOccurrence("", fact.SourceId, templateRole, fact.Kind, fact.GeneratedRole);
+            if (!physical.TryAdd(fact.Definition, template)) physical[fact.Definition] = null;
+            return;
+        }
         if (fact.InputRegion is { } region)
         {
             var address = (Path.GetFileName(region.InputName), region.Offset);
@@ -65,24 +78,34 @@ internal sealed class EditLinks
         }
         var edge = fact.Kind switch
         {
+            BirDefinitionOriginKind.SharedCell => declarations.GetValueOrDefault(("cell", fact.SourceId)),
             BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod or BirDefinitionOriginKind.ExecutableBody =>
                 declarations.GetValueOrDefault((fact.SourceKind == BirDefinitionOriginKind.LocalFunction ?
                     "local-function" : "declaration", fact.SourceId)),
             BirDefinitionOriginKind.LocalFunction => declarations.GetValueOrDefault(("local-function", fact.SourceId)),
             BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureConstructor
-                or BirDefinitionOriginKind.ClosureInvoke => Closure(fact.CaptureIds),
-            // A selected capture ID identifies storage in this compilation,
-            // not the same variable across edits. Do not pair fields by order.
+                or BirDefinitionOriginKind.ClosureInvoke or BirDefinitionOriginKind.ClosureField => Closure(fact.CaptureIds),
             _ => null,
         };
         if (edge == null) return;
         if (fact.Kind == BirDefinitionOriginKind.ExecutableBody)
         {
-            bodies.Add((fact.Definition, edge));
+            if (edge.Role != "cache-getter") bodies.Add((fact.Definition, edge));
             return;
         }
         if (fact.Kind == BirDefinitionOriginKind.GeneratedMethod && fact.GeneratedRole == null) return;
-        var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, fact.GeneratedRole);
+        string? role = fact.GeneratedRole;
+        if (fact.Kind == BirDefinitionOriginKind.ClosureField)
+        {
+            // Capture IDs are local to this build. The producer explicitly
+            // associates each one with its pre-plugin variable occurrence.
+            if (edge.Captures is not { } ids || edge.Environment is not { } sources ||
+                sources.Length != ids.Length) return;
+            int index = Array.IndexOf(ids, fact.SourceId);
+            if (index < 0) return;
+            role = sources[index];
+        }
+        var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, role);
         if (!physical.TryAdd(fact.Definition, occurrence)) physical[fact.Definition] = null;
     }
 
@@ -114,7 +137,7 @@ internal sealed class EditLinks
         var owners = new Dictionary<(string Document, string Path), EditOccurrence?>();
         foreach (var (origin, token) in definitions)
             if (MetadataTokens.EntityHandle(token).Kind == HandleKind.MethodDefinition &&
-                origin.Kind == BirDefinitionOriginKind.ClosureInvoke)
+                origin.Kind == BirDefinitionOriginKind.ClosureInvoke && origin.Role != "generated")
                 Claim((origin.Document, origin.Path), origin);
         foreach (var (definition, edge) in bodies)
         {
@@ -131,9 +154,20 @@ internal sealed class EditLinks
             if (physical.GetValueOrDefault(load.Method) is { } key && definitions.TryGetValue(key, out int token))
                 sites.Add(group.Key, (token, load.Offset));
         }
+        var closureEdges = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated" ||
+                e.BirKind == "declaration" && e.Role == "lifted")
+            .GroupBy(e => (e.Document, e.Path)).Where(g => g.Count() == 1).Select(g => g.Single()).ToArray();
         Image = new(mvid, [.. source.Documents], definitions,
             owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
-            { LiteralLoads = sites.ToImmutable() };
+        {
+            LiteralLoads = sites.ToImmutable(),
+            SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
+                .Select(r => r.MetadataToken).ToImmutableHashSet(),
+            Creators = closureEdges.Where(e => e.CreatorPath != null)
+                .ToImmutableDictionary(e => (e.Document, e.Path), e => e.CreatorPath!),
+            Environments = closureEdges.Where(e => e.Environment != null)
+                .ToImmutableDictionary(e => (e.Document, e.Path), e => ImmutableArray.CreateRange(e.Environment!))
+        };
 
         void Claim((string, string) sourceBody, EditOccurrence? implementation)
         {

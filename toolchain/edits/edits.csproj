@@ -9,6 +9,7 @@
     <DotKtToolchainTools Condition="'$(DotKtToolchainTools)' == ''">$(MSBuildThisFileDirectory)../../build</DotKtToolchainTools>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../bir-common/CompilerResources.cs" Link="CompilerResources.cs" />
     <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend$(_BinSuffix)/DotKt.Backend.dll" />
     <Reference Include="bir2cir" HintPath="$(DotKtToolchainTools)/bir2cir$(_BinSuffix)/bir2cir.dll" />
   </ItemGroup>

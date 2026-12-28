@@ -14,14 +14,14 @@ internal sealed record DeltaBytes(byte[] Metadata, byte[] IL, DeltaState Next);
 
 internal static class DeltaWriter
 {
-    // Only replace existing method bodies. The caller supplies entire encoded bodies and
-    // has already proved every non-string operand uses the live module's token space.
-    // Callbacks can allocate #US entries in the delta builder, but do not write rows.
-    internal static DeltaBytes Write(MetadataReader baseline, DeltaState previous,
-        IReadOnlyDictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> methods)
+    // Callbacks encode complete bodies in the live token space. The writer
+    // owns all metadata rows and commits the entire generation at once.
+    internal static DeltaBytes Write(MetadataReader baseline, DefinitionLedger committed, DeltaState previous,
+        IReadOnlyDictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> methods,
+        IReadOnlyList<AttributeUpdate> attributes, ModuleSnapshot candidate)
     {
-        if (methods.Count == 0)
-            throw new ArgumentException("A delta needs at least one method body.", nameof(methods));
+        if (methods.Count == 0 && attributes.Count == 0)
+            throw new ArgumentException("The delta has no changes.");
         if (previous.Generation >= ushort.MaxValue)
             throw new ImageFormatLimitationException("The CLR metadata generation limit has been reached.");
 
@@ -34,12 +34,15 @@ internal static class DeltaWriter
             metadata.GetOrAddGuid(previous.EncId));
 
         var il = new BlobBuilder();
+        var references = candidate.References;
+        var reader = candidate.Reader;
+        var definitions = candidate.Definitions;
+        var rows = references.Append(metadata).ToList();
         il.WriteInt32(0); // RVA 0 means no method body.
-        foreach (var (handle, encodeBody) in methods.OrderBy(entry => MetadataTokens.GetRowNumber(entry.Key)))
+        foreach (var (handle, encodeBody) in methods.Where(p => !definitions.IsNew(p.Key))
+                     .OrderBy(p => MetadataTokens.GetRowNumber(references.Translate(p.Key))))
         {
-            if (handle.IsNil || MetadataTokens.GetRowNumber(handle) > baseline.MethodDefinitions.Count)
-                throw new ArgumentException("The delta must target a baseline method.", nameof(methods));
-            var method = baseline.GetMethodDefinition(handle);
+            var method = reader.GetMethodDefinition(handle);
             if (method.RelativeVirtualAddress == 0)
                 throw new ArgumentException("The delta must target a method with a baseline body.", nameof(methods));
 
@@ -48,13 +51,28 @@ internal static class DeltaWriter
                 throw new ArgumentException("An updated method body cannot be empty.", nameof(methods));
             il.Align(4);
             metadata.AddMethodDefinition(method.Attributes, method.ImplAttributes,
-                metadata.GetOrAddString(baseline.GetString(method.Name)),
-                metadata.GetOrAddBlob(baseline.GetBlobContent(method.Signature)), il.Count,
+                metadata.GetOrAddString(definitions.MethodName(reader, handle)),
+                metadata.GetOrAddBlob(references.Signature(method.Signature)), il.Count,
                 parameterList: default); // The existing parameter list is not part of the delta.
-            metadata.AddEncMapEntry(handle);
-            metadata.AddEncLogEntry(handle, EditAndContinueOperation.Default);
+            rows.Add(references.Translate(handle));
             il.WriteBytes(body);
         }
+
+        foreach (var edit in attributes.OrderBy(a => MetadataTokens.GetRowNumber(references.Translate(a.Handle))))
+        {
+            var row = reader.GetCustomAttribute(edit.Handle);
+            metadata.AddCustomAttribute(references.Translate(row.Parent), references.Translate(row.Constructor),
+                metadata.GetOrAddBlob(edit.Payload));
+            rows.Add(references.Translate(edit.Handle));
+        }
+
+        var log = rows.OrderBy(h => MetadataTokens.GetToken(h))
+            .Select(h => (h, EditAndContinueOperation.Default)).ToList();
+        new AddedDefinitions(reader, generation, definitions.Added, references.Selected, references.NewSignature,
+            committed.Count, baseline, definitions.RememberName, definitions.AddedCaches, definitions.PropertyMap)
+            .Append(metadata, il, h => methods[h](metadata), rows, log);
+        foreach (var handle in rows.OrderBy(h => MetadataTokens.GetToken(h))) metadata.AddEncMapEntry(handle);
+        foreach (var (handle, operation) in log) metadata.AddEncLogEntry(handle, operation);
 
         var root = new MetadataRootBuilder(metadata);
         var sizes = root.Sizes;

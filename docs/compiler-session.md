@@ -75,12 +75,42 @@ not proof that the runtime applied it. Call `Complete(update, true)` only on
 positive acknowledgement, or `Complete(update, false)` for a known discard.
 Reconcile an unknown result with the runtime before submitting more work.
 
-The body-only writer requires a direct source occurrence and a unique physical
-load in both images. It does not infer correspondence from token position,
-constant value or generated spelling. A duplicated inline argument, a change
-to a generated attribute or a new reference can therefore require restart
-even when the source edit looks like a literal change. The writer does not
-remap active frames. Dispose the session when the module is replaced.
+An edit must identify the same source and physical implementation in both
+images. Literal substitutions require unique loads, including inside inline
+expansions. A leaf body can also change its expressions, branches, calls and
+locals if its surrounding declarations are unchanged. An existing callback
+must still capture the same original variables in the same order. Editing
+one body does not relax the checks on its siblings.
+
+An unambiguous append or removal of complete statements at the end of
+an existing block can introduce or retire generated definitions. The
+compiler records the links from each expression to its lifted method or
+closure family, including shared storage for a new captured variable.
+If the enclosing callback gains or loses captures, its retained creator
+must construct the new closure or bind the new static method directly.
+Existing instances keep their original fields and methods. A generated singleton
+can acquire an initially empty slot with its own read-only property when
+the compiler explicitly links that storage and getter to the new lambda.
+Initializers are not replayed. Removing code does not reclaim metadata:
+re-adding it allocates new runtime rows. This requires an editable runtime
+with support for adding the relevant definitions.
+
+The enclosing call can change a declaration-free argument in the same save,
+for example extending a row list while appending a button in its content
+block. Both bodies must have explicit origins. The retained statements,
+their literals and their nested declarations must still correspond; identical
+siblings that admit more than one insertion point require a restart.
+The compiler does not transfer UI state. The host recomposes the retained
+content, creates the appended subtree normally and disposes it on removal.
+Adding it back creates fresh state. Inserting an unkeyed remembered value
+before an existing slot is not supported, even if both have the same type.
+
+The writer relocates references and signatures into the live module, including
+new reference rows and catch types. It can update the payload of an unambiguous
+existing method or type attribute on a matched declaration. It does not infer a definition from a generated
+name or token position. Changes to retained layouts, ambiguous captures or
+unsupported edits anywhere in the module require restart. Active frames are
+not remapped. Dispose the session when the module is replaced.
 
 ## Development-only watch and run
 
