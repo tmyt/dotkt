@@ -45,7 +45,7 @@ private class MsBuildMessageCollector(private val verbose: Boolean) : MessageCol
 				if (location.column > 0) append(',').append(location.column)
 				append(')')
 			}
-			append(": ").append(severity.presentableName)
+			append(": ").append(if (severity.isError) "error" else severity.presentableName)
 			if (!diagnosticId.isNullOrEmpty()) append(' ').append(diagnosticId)
 			append(": ")
 			text.removePrefix("${severity.presentableName}: ").lineSequence().joinTo(this, " ")

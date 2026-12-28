@@ -51,7 +51,7 @@ object ClrContextFnTypes {
 	private enum class SlotKind { Parameter, Return, Property }
 
 	/** "<slot kind>|<file path>|<offset>" -> the slot recorded at that offset. Entries live for ONE pipeline execution;
-	 *  [reset] clears them before a module's sessions are walked. */
+	 *  [reset] clears them when that compilation ends. */
 	private val byKey = java.util.concurrent.ConcurrentHashMap<String, Slot>()
 
 	/** Keys two DIFFERENT slots wrote with different contents. Poisoning is MONOTONIC — a poisoned key never holds a
@@ -89,11 +89,7 @@ object ClrContextFnTypes {
 
 	fun recordReturn(file: String, start: Int, end: Int, contextCount: Int) = put(file, end, SlotKind.Return, Slot(end, contextCount))
 
-	/** Clear every recorded fact. `ClrContextFnTypes` is an object, so its map would otherwise live as long as the
-	 *  JVM: a HOSTED kotc (a Gradle-daemon-style long-lived process) could read an entry a PREVIOUS compilation left
-	 *  behind whenever a file's offsets stay stable while its context-function-type arity changes. That is a latent
-	 *  hazard rather than a reproducing bug — today's launcher execs a fresh JVM per invocation and each pipeline runs
-	 *  once — and this closes it by construction for whenever something does host the compiler in-process. */
+	/** Release this module's slots on success or failure so a later worker request cannot see old arities. */
 	fun reset() {
 		byKey.clear()
 		poisoned.clear()

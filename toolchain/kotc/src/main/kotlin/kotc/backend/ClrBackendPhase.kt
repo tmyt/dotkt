@@ -1,12 +1,11 @@
 package kotc.backend
 
+import kotc.pipeline.ClrOutputArtifact
 import org.jetbrains.kotlin.backend.common.lower.VersionOverloadsLowering
 import org.jetbrains.kotlin.builtins.StandardNames
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
 import org.jetbrains.kotlin.cli.pipeline.CheckCompilationErrors
-import org.jetbrains.kotlin.cli.pipeline.PipelineArtifact
-import org.jetbrains.kotlin.cli.pipeline.PipelineArtifactWithExitCode
 import org.jetbrains.kotlin.cli.pipeline.PipelinePhase
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
@@ -26,16 +25,6 @@ import java.util.TreeMap
 // its frontend KLIB, reference DLL and runtime DLL are one source module.
 internal val declarationModuleKey = CompilerConfigurationKey<String>("DotKt source declaration module")
 
-/** Final artifact of the CLR pipeline. Carries the process exit code. */
-class ClrBackendArtifact(
-	override val exitCode: ExitCode,
-	override val configuration: CompilerConfiguration,
-) : PipelineArtifactWithExitCode() {
-	@OptIn(PipelineArtifact.CliPipelineInternals::class)
-	override fun withCompilerConfiguration(newConfiguration: CompilerConfiguration): ClrBackendArtifact =
-		ClrBackendArtifact(exitCode, newConfiguration)
-}
-
 /**
  * The one phase we own. Everything before it (Configuration / Frontend / Fir2Ir) is the stock
  * JVM pipeline, so by the time we get here [input] already holds fully-resolved Kotlin IR.
@@ -43,18 +32,18 @@ class ClrBackendArtifact(
  * It walks each file to emit BIR — the portable backend IR
  * consumed by bir2cir before ilemit emits CIL. See docs/architecture.md.
  */
-object ClrBackendPhase : PipelinePhase<kotc.pipeline.ClrFir2IrPipelineArtifact, ClrBackendArtifact>(
+internal object ClrBackendPhase : PipelinePhase<kotc.pipeline.ClrFir2IrPipelineArtifact, ClrOutputArtifact>(
 	name = "ClrBackendPhase",
 	postActions = setOf(CheckCompilationErrors.CheckDiagnosticCollector),
 ) {
-	override fun executePhase(input: kotc.pipeline.ClrFir2IrPipelineArtifact): ClrBackendArtifact {
+	override fun executePhase(input: kotc.pipeline.ClrFir2IrPipelineArtifact): ClrOutputArtifact {
 		return emit(input.result, input.configuration, input.pluginSources)
 	}
 }
 
 @OptIn(org.jetbrains.kotlin.config.MessageCollectorAccess::class)
 private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfiguration,
-    pluginSources: PluginCallableSources?): ClrBackendArtifact {
+    pluginSources: PluginCallableSources?): ClrOutputArtifact {
 		val moduleFragment = result.irModuleFragment
 		val outputDir = configuration?.get(JVMConfigurationKeys.OUTPUT_DIRECTORY)
 			?: configuration?.get(CLIConfigurationKeys.METADATA_DESTINATION_DIRECTORY)
@@ -133,5 +122,5 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 
 		// An unsupported construct was reported (with source location), or a file crashed -> fail the compile here, so the
 		// build stops with a clear diagnostic instead of producing BIR that crashes ilemit downstream.
-		return ClrBackendArtifact(if (bir.hadError || crashed) ExitCode.COMPILATION_ERROR else ExitCode.OK, configuration)
+		return ClrOutputArtifact(if (bir.hadError || crashed) ExitCode.COMPILATION_ERROR else ExitCode.OK, configuration)
 }

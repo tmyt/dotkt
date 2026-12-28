@@ -46,5 +46,6 @@ per request and consumes artifacts only on success; a failure can leave partial
 files. Close stdin between requests for normal shutdown. For cancellation or
 invalidation during compilation, the host discards the result and terminates
 the owned process; there is no concurrent or in-band cancel request. An
-internal failure, invalid frame, or missing response requires retiring the
-process. The worker never retries a request.
+internal failure, cancellation reported by the compiler, invalid frame, or
+missing response requires retiring the process. The worker never retries a
+request.

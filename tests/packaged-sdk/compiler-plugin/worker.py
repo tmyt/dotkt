@@ -2,6 +2,7 @@
 """Exercise the shipped worker independently of the SDK's future host."""
 from contextlib import contextmanager
 from io import BytesIO
+import json
 import os
 from pathlib import Path
 import struct
@@ -73,6 +74,15 @@ def bir_files(path):
     return {file.name: file.read_bytes() for file in path.glob("*.bir.json")}
 
 
+def terminal_request(kotc, cwd, env, mode, module, args, log):
+    with start_worker(kotc, cwd, env, log) as worker:
+        status, diagnostics = compile_request(worker, 47, mode, module, args)
+        assert status == 2, diagnostics
+        worker.wait(timeout=20)
+        assert worker.stdout.read() == b""
+        return diagnostics
+
+
 def main():
     kotc, stdlib, plugin, cwd = map(lambda arg: Path(arg).resolve(), sys.argv[1:])
     cwd.mkdir()
@@ -102,13 +112,21 @@ inline fun identity(text: String): String = text
                     "-Xdotkt-plugin-arguments=plugin arguments.rsp", "-Xrender-internal-diagnostic-names",
                     "-no-stdlib", "-classpath", os.pathsep.join((str(stdlib), friend)),
                     "-module-name", "KotlinWorker", "-P", "plugin:dotkt:bir-format=json"]
-    source_a = 'fun result() = identity(Receiver().generatedAnswer() + dependency.shared())'
-    source_b = 'fun result() = identity(dependency.shared() + Receiver().generatedAnswer() + "new")'
-    variants = [(source_a, 0), ('fun result( =', 1), ('fun result(): Int = identity("bad")', 1),
-                (source_b, 0), (source_a, 0)]
+    def capture(type_, body):
+        # End offsets are identical, so a stale fact from another request would affect this slot.
+        type_ = type_.rjust(len("context(String, Int) () -> String"))
+        return f"fun capture(f: {type_}): String = {body}"
+
+    source_a = capture("context(String) () -> String", 'with("a") { f() }') + '\n' + (
+        'fun result() = identity(Receiver().generatedAnswer() + dependency.shared() + listOf("a").get(0))')
+    source_b = capture("(String) -> String", 'f("b")') + '\n' + (
+        'fun result() = identity(dependency.shared() + Receiver().generatedAnswer() + listOf("b").get(0))')
+    invalid = capture("context(String, Int) () -> String", '42')
+    variants = [(source_a, 0, 1), ('fun result( =', 1, None), (invalid, 1, None),
+                (source_b, 0, None), (source_a, 0, 1)]
     successful = []
     with start_worker(kotc, cwd, env, "worker.log") as worker:
-        for id_, (source, expected) in enumerate(variants, start=1):
+        for id_, (source, expected, context_count) in enumerate(variants, start=1):
             (cwd / "CallSite.kt").write_text(f"package fixture\n{source}\n")
             worker_out, cli_out = f"worker-{id_}", f"cli-{id_}"
             status, diagnostics = compile_request(worker, id_, 0, "Worker:Assembly", compile_args + ["-d", worker_out])
@@ -120,6 +138,9 @@ inline fun identity(text: String): String = text
                 assert artifacts.keys() == {"Definitions.bir.json", "CallSite.bir.json"}, artifacts.keys()
                 assert artifacts == bir_files(cwd / cli_out)
                 assert "worker 雪".encode() in artifacts["Definitions.bir.json"]
+                capture_method, = [method for method in json.loads(artifacts["CallSite.bir.json"])["methods"]
+                                   if method["name"] == "capture"]
+                assert capture_method["params"][0].get("ctxFnType") == context_count, capture_method
                 successful.append(artifacts)
             else:
                 errors = [d for d in diagnostics if d[0] == "ERROR"]
@@ -137,12 +158,31 @@ inline fun identity(text: String): String = text
 
     # A backend I/O failure is not a source error: there is a terminal response and no reuse.
     (cwd / "blocked-output").touch()
-    with start_worker(kotc, cwd, env, "failed-worker.log") as worker:
-        status, diagnostics = compile_request(worker, 47, 0, "Worker:Assembly", compile_args + ["-d", "blocked-output"])
-        assert status == 2 and any(severity == "EXCEPTION" for severity, *_ in diagnostics), diagnostics
-        worker.wait(timeout=20)
-        assert worker.stdout.read() == b""
-    print("serial worker, CLI parity, source error recovery, plugin stdout and terminal error: PASS")
+    blocked = compile_args + ["-d", "blocked-output"]
+    diagnostics = terminal_request(kotc, cwd, env, 0, "Worker:Assembly", blocked, "failed-worker.log")
+    assert any(severity == "EXCEPTION" for severity, *_ in diagnostics), diagnostics
+    cli = cli_compile(kotc, cwd, env, blocked, "Worker:Assembly")
+    assert cli.returncode == 1 and "kotc: error: BIR emit crashed for " in cli.stderr, cli.stderr
+
+    cancel = ["-P", "plugin:dotkt.fixture:fault=cancel"]
+    metadata_plugin = ["-Xdotkt-plugin-arguments=plugin arguments.rsp"]
+    for mode, args, dest in ((0, compile_args, "cancel-bir"), (1, metadata_args + metadata_plugin, "cancel.klib")):
+        canceled_args = args + cancel + ["-d", dest]
+        diagnostics = terminal_request(kotc, cwd, env, mode, "Canceled", canceled_args, f"cancel-{mode}.log")
+        assert any(message == "Compilation was canceled" for _, message, *_ in diagnostics), diagnostics
+        assert not (cwd / dest).exists()
+        cli = cli_compile(kotc, cwd, env, canceled_args, "Canceled", metadata=mode == 1)
+        assert cli.returncode == 2 and "kotc: info: compilation was canceled" in cli.stderr, cli.stderr
+        assert "kotc: error: kotc did not complete its output phase" in cli.stderr and not (cwd / dest).exists(), cli.stderr
+
+    invalid_ir = metadata_args + metadata_plugin + ["-Xverify-ir=error", "-P", "plugin:dotkt.fixture:fault=invalid-ir",
+                                                     "-d", "invalid.klib"]
+    diagnostics = terminal_request(kotc, cwd, env, 1, "Friend", invalid_ir, "invalid-ir.log")
+    assert any(severity == "ERROR" and code == "IR_VALIDATION_ERROR" for severity, _, code, _ in diagnostics), diagnostics
+    assert not (cwd / "invalid.klib").exists()
+    cli = cli_compile(kotc, cwd, env, invalid_ir, "Friend", metadata=True)
+    assert cli.returncode == 1 and "error IR_VALIDATION_ERROR:" in cli.stderr, cli.stderr
+    print("serial worker, CLI parity, source error recovery, plugin stdout and terminal failures: PASS")
 
 
 if __name__ == "__main__":

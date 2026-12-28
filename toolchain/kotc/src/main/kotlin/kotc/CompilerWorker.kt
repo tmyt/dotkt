@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSourceLocation
 import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
+import org.jetbrains.kotlin.ir.validation.IrValidationSeverity
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
@@ -50,10 +51,8 @@ private fun compileFrame(frame: DataInputStream, output: DataOutputStream): Bool
 		val request = parseCompilationArguments(args, metadataCompilation, declarationModule, stdlibRowsPath)
 		diagnostics.verbose = request.metadata.verbose
 		val exitCode = executeCompilation(request, diagnostics)
-		// The Kotlin pipeline can aggregate an exception diagnostic as a compilation error. That
-		// request is not evidence that it is safe to keep using this process.
-		if (exitCode == ExitCode.COMPILATION_ERROR && diagnostics.entries.any { it.severity == CompilerMessageSeverity.EXCEPTION })
-			ExitCode.INTERNAL_ERROR else exitCode
+		// Kotlin can aggregate a compiler exception or an IR validation failure as a compilation error.
+		if (exitCode == ExitCode.COMPILATION_ERROR && diagnostics.hasInternalError()) ExitCode.INTERNAL_ERROR else exitCode
 	} catch (e: Exception) {
 		e.printStackTrace(System.err)
 		diagnostics.report(CompilerMessageSeverity.EXCEPTION, e.toString(), null, null)
@@ -107,6 +106,9 @@ private class WorkerDiagnostics : MessageCollectorWithDiagnosticId {
 	val entries = mutableListOf<WorkerDiagnostic>()
 	override fun clear() { entries.clear() }
 	override fun hasErrors() = entries.any { it.severity.isError }
+	fun hasInternalError() = entries.any {
+		it.severity == CompilerMessageSeverity.EXCEPTION || it.id == IrValidationSeverity.ERROR.factory.name
+	}
 
 	override fun report(severity: CompilerMessageSeverity, message: String,
 		location: CompilerMessageSourceLocation?, diagnosticId: String?) {

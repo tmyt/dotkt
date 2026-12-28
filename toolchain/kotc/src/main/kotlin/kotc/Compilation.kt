@@ -8,12 +8,14 @@ import kotc.frontend.PluginCallSites
 import kotc.frontend.SelectedCallDeclarations
 import kotc.pipeline.ClrCliPipeline
 import kotc.pipeline.ClrCompilerArguments
+import kotc.pipeline.ClrOutputArtifact
 import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.arguments.ArgumentParseErrors
 import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
 import org.jetbrains.kotlin.cli.common.arguments.parseCommandLineArguments
 import org.jetbrains.kotlin.cli.common.arguments.preprocessCommandLineArguments
 import org.jetbrains.kotlin.cli.common.disposeRootInWriteAction
+import org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity
 import org.jetbrains.kotlin.cli.common.messages.MessageCollectorWithDiagnosticId
 import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.config.LanguageFeature
@@ -71,7 +73,14 @@ internal fun executeCompilation(request: ClrCompilerArguments, diagnostics: Mess
 	val root = Disposer.newDisposable("kotc compilation")
 	try {
 		val performance = PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "Kotlin/CLR compiler")
-		return ClrCliPipeline(performance).executeAndReturnPipeLineArtifact(request, Services.EMPTY, diagnostics, root).exitCode
+		val artifact = ClrCliPipeline(performance).executeAndReturnPipeLineArtifact(request, Services.EMPTY, diagnostics, root)
+		// Kotlin can return OK without running the last phase, including when a plugin cancels the pipeline.
+		// Neither launcher may publish a successful compilation without a completed CLR output phase.
+		if (artifact.exitCode == ExitCode.OK && artifact !is ClrOutputArtifact) {
+			diagnostics.report(CompilerMessageSeverity.EXCEPTION, "kotc did not complete its output phase", null, null)
+			return ExitCode.INTERNAL_ERROR
+		}
+		return artifact.exitCode
 	} finally {
 		// FIR/IR selection tables bridge phases, not invocations. Release them before the worker waits
 		// for another request, including when the pipeline never reaches the frontend or BIR emission.
