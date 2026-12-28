@@ -745,8 +745,10 @@ Kotlin property accessors follow the same phase ownership (#397). In BIR, each a
 source `propertyName`, an explicit `propertyAccessor` role (`get` or `set`), and a file-local `propertyAssociation`;
 the Property declaration carries the same association plus its `kotlinAccessors` role list. The association is needed
 because properties may be overloaded by context or extension receiver while sharing a source name and accessor role;
-it is limited to linking one Property record to its own accessors and is not a general declaration identity. kotc does
-not author CLR MethodDef names or Property getter/setter links.
+companion-extension fields carry the same association. A `field` supplies the value for synthesized accessors,
+while `storage` is private backing or delegate storage for existing accessors. Storage operands still select
+the field by `sourceFieldId`. The association is not a general declaration identity. kotc does not author
+CLR MethodDef names or Property getter/setter links.
 Property calls continue to use the bare Kotlin property name plus the existing `prop:get|set` role. bir2cir is the
 only layer that projects those facts to physical MethodDef/MethodRef names. CIR Property rows link to exact local
 MethodDef slots (`getSlot` / `setSlot`). ilemit attaches those MethodDefs without a name or signature search, and

@@ -193,6 +193,9 @@ companion lateinit var Tag.later: String
 companion const val Tag.code: Int = 23
 companion var Tag.restricted: Int = 11
     private set
+companion var Tag.delegated: Int by kotlin.properties.Delegates.observable(Tag.restricted) { _, _, next ->
+    Tag.restricted = next
+}
 fun updateRestrictedTag(value: Int) {
     Tag.restricted = value
 }

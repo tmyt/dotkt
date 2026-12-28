@@ -41,6 +41,7 @@ import roundtrip.companionstatics.later
 import roundtrip.companionstatics.code
 import roundtrip.companionstatics.computed
 import roundtrip.companionstatics.restricted
+import roundtrip.companionstatics.delegated
 import roundtrip.companionstatics.updateRestrictedTag
 import roundtrip.companionstatics.withValue
 import roundtrip.companionstatics.companionExtensionInlineDefault
@@ -254,6 +255,11 @@ class CompanionStaticRoundtripTests {
         assertEquals(23, Tag.code)
         assertEquals(23, importedCompanionExtensionCode)
         assertEquals(11, Tag.restricted)
+        val delegated = Tag::delegated
+        assertEquals(11, delegated.get())
+        delegated.set(13)
+        assertEquals(13, Tag.delegated)
+        assertEquals(13, Tag.restricted)
         updateRestrictedTag(12)
         assertEquals(12, Tag.restricted)
         Tag.counter = 4

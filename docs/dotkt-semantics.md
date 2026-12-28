@@ -1623,7 +1623,8 @@ casting or unboxing to the declared type, so `lateinit var value: T` works for b
 reference types. Kotlin and C# assignments and callable-reference writes use the same typed accessors. C# cannot
 take the property or its private backing slot by `ref`/`out`; no native `T` field is exposed for this property.
 This representation is specific to lateinit, not a change to ordinary generic backing fields or native CLR fields.
-`@ClrField` cannot be combined with `lateinit` and produces a compile error.
+`@ClrField` cannot be combined with `lateinit` or a delegated property: both require accessors.
+These combinations are compile errors.
 
 `this::value.isInitialized` checks that selected declaration's storage without invoking its throwing getter. Kotlin's
 frontend restricts this query to a property literal with lexical backing-field access; arbitrary saved references

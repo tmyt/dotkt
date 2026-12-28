@@ -307,8 +307,9 @@ public class BidirectionalTests
         BidirectionalStaticBeta.adjusted = 20;
         Assert.That(BidirectionalStaticBeta.adjusted, Is.EqualTo(21));
         Assert.That(LibraryKt.bidirectionalStaticPropertyCalls(), Is.EqualTo("alpha:m:17:6:ready:21:beta"));
-        Assert.That(LibraryKt.bidirectionalCompanionExtensionInitializationOrder(), Is.EqualTo("A:B:AB"));
-        Assert.That(LibraryKt.bidirectionalCompanionExtensionInitializationOrder(), Is.EqualTo("A:B:AB"),
+        Assert.That(BidirectionalStaticInitAlpha.middle, Is.EqualTo("D"));
+        Assert.That(LibraryKt.bidirectionalCompanionExtensionInitializationOrder(), Is.EqualTo("A:B:ADB"));
+        Assert.That(LibraryKt.bidirectionalCompanionExtensionInitializationOrder(), Is.EqualTo("A:B:ADB"),
             "field-backed companion extensions must initialize exactly once");
 
         var container = typeof(BidirectionalStaticAlpha).Assembly.GetTypes()
@@ -329,7 +330,7 @@ public class BidirectionalTests
         var storage = typeof(LibraryKt).GetFields(BindingFlags.NonPublic | BindingFlags.Static)
             .Where(field => field.Name.EndsWith("$storage", StringComparison.Ordinal))
             .ToArray();
-        Assert.That(storage, Has.Length.EqualTo(10));
+        Assert.That(storage, Has.Length.EqualTo(11));
         Assert.That(storage.All(field => field.IsPrivate), Is.True,
             "companion extension storage must remain private on its single initialization owner");
         Assert.That(container.GetMethod("set_computed", BindingFlags.NonPublic | BindingFlags.Static)!.IsPrivate, Is.True,

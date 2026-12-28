@@ -13,15 +13,16 @@ import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.ir.visitors.acceptVoid
 
-/** ClrField opts out of the accessors required by a lateinit property's source contract. */
-internal fun BirEmitter.validateLateinitAnnotations(file: IrFile) {
+/** Direct field access cannot implement a lateinit check or invoke a delegate. */
+internal fun BirEmitter.validateClrFieldAnnotations(file: IrFile) {
 	file.acceptVoid(object : IrVisitorVoid() {
 		override fun visitElement(element: IrElement) { element.acceptChildrenVoid(this) }
 		override fun visitProperty(declaration: IrProperty) {
-			if (!declaration.isFakeOverride && declaration.isLateinit && isClrField(declaration)) {
+			if (!declaration.isFakeOverride && (declaration.isLateinit || declaration.isDelegated) && isClrField(declaration)) {
 				hadError = true
 				messageCollector?.report(CompilerMessageSeverity.ERROR,
-					"@ClrField cannot be applied to a lateinit property; lateinit requires property accessors",
+					if (declaration.isLateinit) "@ClrField cannot be applied to a lateinit property; lateinit requires property accessors"
+					else "@ClrField cannot be applied to a delegated property; delegation requires property accessors",
 					locationOf(declaration))
 			}
 			declaration.acceptChildrenVoid(this)

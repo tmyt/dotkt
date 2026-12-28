@@ -156,6 +156,9 @@ companion var BidirectionalStaticBeta.counter: Int by kotlin.properties.Delegate
 companion var BidirectionalStaticBeta.adjusted: Int = 10
     get() = field + 1
 companion val BidirectionalStaticInitAlpha.initialized: String = recordBidirectionalExtensionInit("A")
+companion var BidirectionalStaticInitAlpha.middle: String by kotlin.properties.Delegates.observable(
+    recordBidirectionalExtensionInit("D")) { _, _, _ -> }
+    private set
 companion val BidirectionalStaticInitBeta.initialized: String = recordBidirectionalExtensionInit("B")
 
 class BidirectionalGenericStatic<T>

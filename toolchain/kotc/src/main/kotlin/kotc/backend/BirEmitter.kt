@@ -1276,7 +1276,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// build (AliasHelperHoist is skipped there), so the ref assembly keeps the pure-Kotlin @ClrTypeAlias shapes verbatim.
 	fun emitFile(file: IrFile, includeMetadata: Boolean = false): kotc.bir.BirFileDeclaration? {
 		fileEntry = file.fileEntry
-		validateLateinitAnnotations(file)
+		validateClrFieldAnnotations(file)
 		validateClrClassDeclarations(file)
 		// Per-FILE lifted state. One BirEmitter instance processes every file in turn, so these MUST be reset here —
 		// otherwise each file's BIR accumulates the previous files' lifted lambdas/types, duplicating them into every
