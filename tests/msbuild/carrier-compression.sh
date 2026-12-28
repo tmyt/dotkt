@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
-# The identical Release producer -> Debug consumer contract runs through both
-# the in-repo import and the packaged SDK, inspecting actual emitted attributes.
-set -euo pipefail
+# The dev import owns the codec/replay matrix; the packaged SDK still runs
+# a Debug consumer against a compressed DLL built by the restored Release SDK.
+set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 work="${1:?scratch directory required}"
 sdk="${2:-Microsoft.NET.Sdk}"
 nuget_config="${3:-}"
 mkdir -p "$work/producer" "$work/consumer"
 trap 'echo "FAIL carrier-compression at line $LINENO; logs: $work" >&2' ERR
-if [[ -n "$nuget_config" ]]; then cp "$nuget_config" "$work/nuget.config"; fi
+if [[ "$sdk" != Microsoft.NET.Sdk || -n "$nuget_config" ]]; then
+	cp "${nuget_config:?packaged SDK smoke requires an isolated NuGet config}" "$work/nuget.config"
+fi
 for project in producer consumer; do
 	cat > "$work/$project/$project.ktproj" <<EOF
 <Project Sdk="$sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <OutputType Condition="'$project' == 'consumer'">Exe</OutputType>
-    <DotKtCirFormat>json</DotKtCirFormat>
+    <DotKtCirFormat Condition="'$sdk' == 'Microsoft.NET.Sdk'">json</DotKtCirFormat>
     <ProduceReferenceAssembly Condition="'$project' == 'producer'">true</ProduceReferenceAssembly>
   </PropertyGroup>
 EOF
@@ -29,7 +31,7 @@ EOF
   </ItemGroup>
 EOF
 	fi
-	if [[ "$project" == producer ]]; then
+	if [[ "$project" == producer && "$sdk" == Microsoft.NET.Sdk ]]; then
 		printf '  <Import Project="%s/tests/msbuild/backend-replay-inputs.targets" />\n' "$ROOT" >> "$work/$project/$project.ktproj"
 	fi
 	printf '</Project>\n' >> "$work/$project/$project.ktproj"
@@ -142,11 +144,36 @@ fun main() {
 EOF
 
 producer="$work/producer/producer.ktproj"
-dotnet build "$ROOT/tests/msbuild/carrier-inspector/Inspector.csproj" --artifacts-path "$work/inspector-build" \
-	-o "$work/inspector" -p:NuGetAudit=false \
-	-v q --nologo > "$work/inspector-build.log" 2>&1
+release_dll="$work/producer/bin/Release/net10.0/producer.dll"
+build() {
+	local log="$1"; shift
+	dotnet build "$@" -v:n --nologo > "$work/$log.log" 2>&1 \
+		|| { tail -40 "$work/$log.log"; return 1; }
+}
+consume() {
+	local image="$1" log="$2" out="$work/consumer/bin/Debug/net10.0"
+	build "$log" "$work/consumer/consumer.ktproj" -c Debug -t:Rebuild \
+		-p:ProducerImage="../producer/$image/producer.dll"
+	cp "$release_dll" "$out/producer.dll"
+	dotnet "$out/consumer.dll" | grep -Fx 'PASS compressed Release dependency consumed by Debug'
+}
+build inspector-build "$ROOT/tests/msbuild/carrier-inspector/Inspector.csproj" \
+	--artifacts-path "$work/inspector-build" -o "$work/inspector" -p:NuGetAudit=false
+if [[ "$sdk" != Microsoft.NET.Sdk ]]; then
+	build producer-Release "$producer" -c Release
+	dotnet "$work/inspector/Inspector.dll" "$release_dll" > "$work/carriers-Release.json"
+	jq -e '.encoding == "deflate" and
+		any(.carriers[]; .name == "KotlinBodyAttribute" and .index == -1 and .codec == "bir-msgpack+deflate/1") and
+		any(.carriers[]; .name == "KotlinBodyAttribute" and .index == 0 and .codec == "bir-msgpack+deflate/1")' \
+		"$work/carriers-Release.json" >/dev/null
+	grep -Fxq 'release=true' "$work/producer/obj/Release/net10.0/dotkt-backend-inputs.txt"
+	consume bin/Release/net10.0 consumer-release-implementation
+	grep -Fxq 'release=false' "$work/consumer/obj/Debug/net10.0/dotkt-backend-inputs.txt"
+	exit 0
+fi
+
 for configuration in Debug Release; do
-	dotnet build "$producer" -c "$configuration" -v q --nologo > "$work/producer-$configuration.log" 2>&1
+	build "producer-$configuration" "$producer" -c "$configuration"
 	dotnet "$work/inspector/Inspector.dll" "$work/producer/bin/$configuration/net10.0/producer.dll" > "$work/carriers-$configuration.json"
 	dotnet "$work/inspector/Inspector.dll" "$work/producer/obj/$configuration/net10.0/ref/producer.dll" > "$work/carriers-$configuration-ref.json"
 done
@@ -213,9 +240,10 @@ print('PASS actual DLL codecs, raw DEFLATE, small fallback, identical logical BI
 PY
 # Each configuration owns its explicit exports. Switching back to Release
 # must retain Release carrier encoding even after an intervening Debug build.
+switch=0
 for configuration in Release Debug Release; do
-	dotnet build "$producer" -c "$configuration" -p:DotKtIntermediateCirPath="$work/export/$configuration" \
-		-v q --nologo > "$work/shared-$configuration.log" 2>&1
+	build "switch-$((++switch))-$configuration" "$producer" -c "$configuration" \
+		-p:DotKtIntermediateCirPath="$work/export/$configuration"
 	dotnet "$work/inspector/Inspector.dll" "$work/producer/bin/$configuration/net10.0/producer.dll" > "$work/shared.json"
 	python3 - "$work/shared.json" "$configuration" <<'PY'
 import json,sys
@@ -229,6 +257,7 @@ done
 # Make the two TypeDef tables differ even when this fixture needs no body-only carrier.
 # Re-emit the Release CIR, prepending one implementation-only type before the linked declarations.
 ilemit="$(dotnet msbuild "$producer" -getProperty:DotKtIlEmit -nologo)"
+echo "REPLAY shifted Release TypeDef rows with standalone ilemit"
 python3 - "$work" "$ilemit" <<'PY'
 import base64,json,pathlib,struct,subprocess,sys,zlib
 p=pathlib.Path(sys.argv[1]).resolve()
@@ -254,10 +283,5 @@ for offset in resource['tokenOffsets']:
     if token>>24==2: struct.pack_into('<I',expected,offset,token+1)
 assert ref!=expected and read('producer.dll')==expected, 'resource did not use each image’s TypeDef rows'
 PY
-for image in bin/Release/net10.0 obj/Debug/net10.0/ref; do
-    dotnet build "$work/consumer/consumer.ktproj" -c Debug -t:Rebuild -v q --nologo \
-        -p:ProducerImage="../producer/$image/producer.dll" > "$work/consumer.log" 2>&1
-    out="$work/consumer/bin/Debug/net10.0"
-    cp "$work/producer/bin/Release/net10.0/producer.dll" "$out/producer.dll"
-    dotnet "$out/consumer.dll" | grep -Fx 'PASS compressed Release dependency consumed by Debug'
-done
+consume bin/Release/net10.0 consumer-release-implementation
+consume obj/Debug/net10.0/ref consumer-debug-reference

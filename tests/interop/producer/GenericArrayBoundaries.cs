@@ -21,6 +21,11 @@ public interface JaggedTransform
     T[][] Apply<T>(T[][] values);
 }
 
+public sealed class ArrayElements
+{
+    public ref T Element<T>(T[] values, int index) => ref Api.Element(values, index);
+}
+
 public static class Api
 {
     public static T ReadScalar<T>(ScalarValue<T> value) => value.Value;
@@ -33,6 +38,7 @@ public static class Api
     public static void Replace<T>(ref T[] value, T[] replacement) => value = replacement;
     public static ref T[] Live<T>(Cell<T> cell) => ref cell.Value;
     public static ref T Element<T>(T[] values, int index) => ref values[index];
+    public static void ReplaceElement(ref int value, int replacement) => value = replacement;
     public static T[] Invoke<T>(Transform transform, T[] values) => transform.Apply(values);
     public static T[] Nested<T>(System.Collections.Generic.List<T[]> values) => values[0];
     public static T[][] NestedJagged<T>(System.Collections.Generic.List<T[][]> values) => values[0];

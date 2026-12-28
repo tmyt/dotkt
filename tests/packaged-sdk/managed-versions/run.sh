@@ -45,8 +45,13 @@ EOF
 done
 printf '%s\n' 'class Versioned { fun value(): String = "versioned" }' 'fun main() { println(Versioned().value()) }' > "$kt/Program.kt"
 printf '%s\n' 'public class Versioned { public string value() => "versioned"; public static void Main() => System.Console.WriteLine("versioned"); }' > "$cs/Program.cs"
-dotnet build "$REPO/tests/packaged-sdk/application-manifest/ManifestInspector.csproj" -o "$ws/inspector" -v:q --nologo > "$ws/inspector.log" 2>&1
-inspect() { dotnet "$ws/inspector/ManifestInspector.dll" "$@"; }
+inspector="${4:-}"
+if [[ -z "$inspector" ]]; then
+  dotnet build "$REPO/tests/packaged-sdk/application-manifest/ManifestInspector.csproj" -o "$ws/inspector" -v:q --nologo > "$ws/inspector.log" 2>&1
+  inspector="$ws/inspector/ManifestInspector.dll"
+fi
+inspect() { dotnet "$inspector" "$@"; }
+cp "$REPO/tests/packaged-sdk/probe-emit-options.targets" "$kt/Directory.Build.targets"
 build() {
   local project="$1" stage="$2"; shift 2
   local no_csc=()
@@ -55,6 +60,16 @@ build() {
 }
 out="bin/Debug/net10.0"; obj="obj/Debug/net10.0"
 defaults=(-p:IncludeSourceRevisionInInformationalVersion=false)
+resolve() {
+  local stage="$1"; shift
+  dotnet msbuild "$kt/App.ktproj" -t:ProbeEmitOptions -nologo -v:q \
+    -p:DotKtEmitOptionsManifest="$obj/probe.txt" -p:NoWin32Manifest=true "${defaults[@]}" "$@" > "$ws/$stage.log" 2>&1
+}
+options() {
+  local stage="$1" identity="$2" file="$3" info="$4"; shift 4
+  resolve "$stage" "$@"
+  inspect --version-options "$identity" "$file" "$info" "$kt/$obj/probe.json"
+}
 pair() {
   local stage="$1"; shift
   build "$kt/App.ktproj" "$stage" "${defaults[@]}" "$@"
@@ -78,42 +93,28 @@ build "$kt/App.ktproj" no-op "${defaults[@]}" "${explicit[@]}"
 [[ "$before" == "$(state)" ]] || { echo 'version no-op changed outputs' >&2; exit 1; }
 pair changed -p:AssemblyVersion=3.4.5.6 -p:FileVersion=6.5.4.3 -p:InformationalVersion=8.9.0-test
 check 3.4.5.6 6.5.4.3 8.9.0-test
-pair version -p:Version=4.5.6-preview
-check 4.5.6.0 4.5.6.0 4.5.6-preview
-pair prefix-suffix -p:VersionPrefix=5.6.7 -p:VersionSuffix=beta
-check 5.6.7.0 5.6.7.0 5.6.7-beta
-pair dotted-prerelease -p:VersionPrefix=5.6.7 -p:VersionSuffix=preview.1.2
-check 5.6.7.0 5.6.7.0 5.6.7-preview.1.2
-pair revision -p:ProbeInfo=1.2.3 -p:SourceRevisionId=deadbeef -p:IncludeSourceRevisionInInformationalVersion=true
-check 1.0.0.0 1.0.0.0 1.2.3+deadbeef
-pair revision-plus -p:ProbeInfo=1.2.3+meta -p:SourceRevisionId=deadbeef -p:IncludeSourceRevisionInInformationalVersion=true
-check 1.0.0.0 1.0.0.0 1.2.3+meta.deadbeef
-pair revision-disabled -p:ProbeInfo=1.2.3 -p:SourceRevisionId=deadbeef
-check 1.0.0.0 1.0.0.0 1.2.3
+options version 4.5.6.0 4.5.6.0 4.5.6-preview -p:Version=4.5.6-preview
+options prefix-suffix 5.6.7.0 5.6.7.0 5.6.7-beta -p:VersionPrefix=5.6.7 -p:VersionSuffix=beta
+options dotted-prerelease 5.6.7.0 5.6.7.0 5.6.7-preview.1.2 -p:VersionPrefix=5.6.7 -p:VersionSuffix=preview.1.2
+options revision 1.0.0.0 1.0.0.0 1.2.3+deadbeef -p:ProbeInfo=1.2.3 -p:SourceRevisionId=deadbeef -p:IncludeSourceRevisionInInformationalVersion=true
+options revision-plus 1.0.0.0 1.0.0.0 1.2.3+meta.deadbeef -p:ProbeInfo=1.2.3+meta -p:SourceRevisionId=deadbeef -p:IncludeSourceRevisionInInformationalVersion=true
+options revision-disabled 1.0.0.0 1.0.0.0 1.2.3 -p:ProbeInfo=1.2.3 -p:SourceRevisionId=deadbeef
 pair special -p:SpecialVersion=true
-pair custom-attributes -p:CustomVersionAttributes=true -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
-check 1.0.0.0 6.7.8.9 custom
-pair evaluated-attributes -p:EvaluatedVersionAttributes=true -p:GenerateAssemblyInformationalVersionAttribute=false
-check 1.0.0.0 1.0.0.0 custom-evaluated
-pair short-attributes -p:ShortVersionAttributes=true -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
-check 1.0.0.0 6.7.8.9 custom-short
-pair unqualified-attributes -p:UnqualifiedVersionAttributes=true -p:GenerateAssemblyVersionAttribute=false -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
-check 1.2.3.4 6.7.8.9 custom-unqualified
-for project in "$kt/App.ktproj" "$cs/Control.csproj"; do
-  duplicate_stage="duplicate-unqualified-${project##*.}"
-  if build "$project" "$duplicate_stage" -p:UnqualifiedVersionAttributes=true; then
-    echo 'Duplicate qualified/unqualified version attributes unexpectedly accepted' >&2; exit 1
-  fi
-  grep -q 'Duplicate' "$ws/$duplicate_stage.log"
-done
+options custom-attributes 1.0.0.0 6.7.8.9 custom -p:CustomVersionAttributes=true -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
+options evaluated-attributes 1.0.0.0 1.0.0.0 custom-evaluated -p:EvaluatedVersionAttributes=true -p:GenerateAssemblyInformationalVersionAttribute=false
+options short-attributes 1.0.0.0 6.7.8.9 custom-short -p:ShortVersionAttributes=true -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
+options unqualified-attributes 1.2.3.4 6.7.8.9 custom-unqualified -p:UnqualifiedVersionAttributes=true -p:GenerateAssemblyVersionAttribute=false -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
+if resolve duplicate-kt -p:UnqualifiedVersionAttributes=true ||
+   build "$cs/Control.csproj" duplicate-cs -p:UnqualifiedVersionAttributes=true; then
+  echo 'Duplicate qualified/unqualified version attributes unexpectedly accepted' >&2; exit 1
+fi
+grep -q 'Duplicate' "$ws/duplicate-kt.log"
+grep -q 'Duplicate' "$ws/duplicate-cs.log"
 pair empty-attributes -p:EmptyVersionAttributes=true -p:GenerateAssemblyFileVersionAttribute=false -p:GenerateAssemblyInformationalVersionAttribute=false
 check 1.0.0.0 '' ''
-pair no-file-version -p:GenerateAssemblyFileVersionAttribute=false
-check 1.0.0.0 '<absent>' 1.0.0
-pair no-informational-version -p:GenerateAssemblyInformationalVersionAttribute=false
-check 1.0.0.0 1.0.0.0 '<absent>'
-pair no-assembly-version -p:GenerateAssemblyVersionAttribute=false
-check 0.0.0.0 1.0.0.0 1.0.0
+options no-file-version 1.0.0.0 '<absent>' 1.0.0 -p:GenerateAssemblyFileVersionAttribute=false
+options no-informational-version 1.0.0.0 1.0.0.0 '<absent>' -p:GenerateAssemblyInformationalVersionAttribute=false
+options no-assembly-version 0.0.0.0 1.0.0.0 1.0.0 -p:GenerateAssemblyVersionAttribute=false
 pair no-assembly-info -p:GenerateAssemblyInfo=false -p:CustomVersionAttributes=true "${explicit[@]}"
 check 0.0.0.0 '<absent>' '<absent>'
 pair reenabled "${explicit[@]}"

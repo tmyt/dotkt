@@ -644,15 +644,8 @@ sealed partial class Emitter
             case CirEventAdd e: return EmitClrEvent(e.Type, e.Static, e.Accessor, e.MemberRef.OrDefault(), e.Dispatch, e.Recv, e.HandlerExact, e.Handler, add: true);
             case CirEventRemove e: return EmitClrEvent(e.Type, e.Static, e.Accessor, e.MemberRef.OrDefault(), e.Dispatch, e.Recv, e.HandlerExact, e.Handler, add: false);
             case CirByRefOf e:
-            {
-                // The live managed pointer behind `byref(...)` in a `var x by` delegate: keep a ref return's pointer
-                // (deref:false), or take the address of a local/field lvalue.
-                var inner = e.Inner;
-                if (inner is CirNativeInstance instance) return EmitClrCall(instance, deref: false);
-                if (inner is CirNativeStatic statik) return EmitClrCall(statik, deref: false);
-                EmitAddr(inner);
+                EmitAddr(e.Inner);
                 return null;
-            }
             case CirStackAllocate e:
             {
                 // `localloc` a zero-initialized stack buffer of `count * sizeof(elem)` bytes, leaving its pointer.

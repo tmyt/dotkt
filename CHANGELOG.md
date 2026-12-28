@@ -5,6 +5,21 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- A .NET 8 library using inline stdlib functions such as `groupingBy` or
+  `Sequence { ... }` can run against the .NET 10 stdlib family without
+  losing the generated anonymous class. Rebuild libraries and consumers
+  with the same SDK.
+
+- Ordinary Kotlin reads of CLR `ref` returns now copy the value at the call site,
+  including generic methods. Use `var x by byref(m())` to keep a live reference.
+
+## 0.9.44-rc1 (2026-12-27)
+
+This release candidate uses Kotlin 2.5.0. Rebuild Kotlin libraries and their
+consumers together with the same SDK, including when targeting different .NET
+versions. The stdlib link map and references embedded in Kotlin libraries have
+changed. The compiler host still needs .NET 10.0.12 or later in the 10.0 line.
+
 - Target .NET 8 and .NET 9 with the SDK (#2550). Both use the .NET 8 Kotlin stdlib
   family while compiling against their own framework references. .NET 10 and
   .NET 11 use the .NET 10 stdlib family; the compiler host remains .NET 10.
@@ -14,6 +29,12 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   returned classpath contains the stdlib first, then projected references for
   each target. This replaces `DotKtResolveKlibReferences`,
   `@(DotKtResolvedKlibReference)`, and `$(DotKtStdlib)`.
+
+- Restore the upstream Result-based coroutine resume loop while keeping the
+  CLR continuation protocol at the boundary (#1204).
+
+- Preserve callable reference equality for primitive overrides (#2903) and
+  pass lambda values through generic inline parameters (#2885).
 
 - Emit a valid private stdlib reference assembly with its declaration metadata
   intact, and verify it alongside the runtime stdlib without exclusions (#2896).
@@ -48,7 +69,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 - Let compiler hosts specify a target runtime contract via
   `BirLoweringOptions.TargetRuntime` or `bir2cir --target-framework-moniker`.
-  This does not change which targets the SDK supports (#2550).
+  Target capabilities come from the selected references and runtime contract,
+  not the runtime hosting the compiler (#2550).
 
 - Restore the upstream unsigned array collection contracts. Kotlin object and
   generic slots now preserve the unsigned view, while native array arguments

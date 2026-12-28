@@ -362,12 +362,11 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 	if (block.origin?.toString() == "OBJECT_LITERAL") {
 		val anon = block.statements.filterIsInstance<IrClass>().firstOrNull()
 		if (anon != null) {
-			// A member call can ask for the anonymous receiver's owner before it renders the receiver expression.
-			// typeName therefore owns the one-time allocation; reuse it here instead of minting a second identity.
+			// Owner references and construction both use the indexed identity of this declaration.
 			val cname = typeName(anon)
 			val captured = localClassCaptures[anon] ?: capturedVarsForObject(anon)
 			// Writing an outer local through the object goes through its heap ref-cell: the module-wide scan
-			// (BirEmitter.initRefCells) already promoted every captured-and-mutated `var`, so `isRefCell(it)` holds
+			// (BirEmitter.indexModule) already promoted every captured-and-mutated `var`, so `isRefCell(it)` holds
 			// here — the shape is SUPPORTED. Reaching the branch below means an assigned capture was not a mutable local,
 			// which valid frontend IR cannot produce: a Kotlin parameter cannot be assigned.
 			if (captured.any { it in mutatedIn(anon) && !isRefCell(it) })
@@ -379,7 +378,7 @@ internal fun BirEmitter.blockExpr(block: IrBlock): BirExpression {
 				emitLiftedClass(anon, captured)
 			// Instantiate the flattened generic anon with the captured params rendered in THIS (enclosing) scope
 			// (including default arguments and inline substitutions) — shared with the
-			// var-slot birType / member-access ownerSpec so all three name the SAME `dotkt$objN<T>`.
+			// var-slot birType / member-access ownerSpec so all three name the same lifted generic type.
 			val liftedCaps = liftedCaptureArgs(anon)
 			// Capture values are evaluated in the OUTER context (this frame's captureSubst restored above).
 			val capArgs = captured.map { capValueExpr(it) }
