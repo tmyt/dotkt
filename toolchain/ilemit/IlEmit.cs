@@ -23,6 +23,17 @@ public sealed record IlEmitOptions
     public string? PortablePdbPath { get; init; }
     public bool Trace { get; init; }
     public Action<IlEmitDiagnostic>? Diagnostic { get; init; }
+    /// <summary>Optional synchronous report of the implementation module MVID and its CIR declaration-to-token relations.</summary>
+    /// <remarks>
+    /// Invoked once after the implementation PE is written, even if later reference emission fails.
+    /// The relations use the original input objects: materialized <see cref="CirFileDeclaration"/> facades,
+    /// <see cref="CirTypeDeclaration"/>, <see cref="CirMethod"/>, <see cref="CirConstructor"/>,
+    /// <see cref="CirField"/>, and <see cref="CirEnumEntry"/>. Compare declarations by reference identity.
+    /// Several input files can share a facade token, and an object reused in multiple declarations may have
+    /// several tokens. No order is guaranteed. Emitter-only rows and property/event rows are not reported.
+    /// The host may keep the reported relations; emission does not retain them after this call.
+    /// </remarks>
+    public Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>>? ImplementationDefinitions { get; init; }
 }
 
 public enum IlEmitDiagnosticKind { Progress, Information, Warning, Trace }
@@ -92,7 +103,7 @@ public static partial class IlEmit
             deterministic: deterministic, managedResources: assemblyOptions?.ManagedResources,
             assemblyMetadata: assemblyOptions?.AssemblyMetadata, diagnostic: options.Diagnostic, trace: options.Trace,
             friendAssemblies: friendAssemblies)
-            .EmitAssembly(files, library);
+            .EmitAssembly(files, library, options.ImplementationDefinitions);
 
         // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
         if (referenceAssemblyPath != null)

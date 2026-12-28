@@ -642,6 +642,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		// An inherited interface view may carry its ancestor's ID for calls and override
 		// edges. The view itself must not publish that ID as another declaration.
 		val identity = if (inheritedSynthetic) null else declarationIdForPhysicalAllocation(fn)
+		recordEditDeclaration(fn, identity)
 		val explicitName = explicitClrNameValue(fn)
 		val association = prop?.let { propertyAssociation(it) }
 		val visibility = sourceVisOf(fn)
@@ -1998,6 +1999,7 @@ internal fun BirEmitter.sourceTopLevelAccessor(acc: IrSimpleFunction, propName: 
 	val property = acc.correspondingPropertySymbol?.owner
 		?: error("top-level accessor '$propName' has no corresponding property")
 	val identity = declarationIdForPhysicalAllocation(acc)
+	recordEditDeclaration(acc, identity)
 	val explicitName = explicitClrNameValue(acc)
 	val association = propertyAssociation(property)
 	val parameters = typeParameterDeclarations(acc.typeParameters, includeAnnotations = true).takeIf { it.isNotEmpty() }
@@ -2085,7 +2087,9 @@ internal fun BirEmitter.sourceAccessor(acc: IrSimpleFunction, propName: String, 
 		isAbstract -> kotc.bir.BirInheritedEventGetter("abstract")
 		else -> error("Inherited event getter '${property.name}' has no selected event")
 	}
-	BirFunctionDeclaration(name = propName, declarationId = declarationIdForPhysicalAllocation(acc), explicitClrName = explicitClrNameValue(acc),
+	val identity = declarationIdForPhysicalAllocation(acc)
+	recordEditDeclaration(acc, identity)
+	BirFunctionDeclaration(name = propName, declarationId = identity, explicitClrName = explicitClrNameValue(acc),
 		propertyName = property.name.asString(), propertyAccessor = kind, propertyAssociation = propertyAssociation(property),
 		isStatic = isStatic, kotlinStatic = kotlinStatic, isOverride = isOverrideClass, isVirtual = virtual, isAbstract = isAbstract,
 		objectOverride = false, vis = vis,
@@ -2810,6 +2814,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	// birType) — the decl-level `retNullable` flag is RETIRED. bir2cir/ilemit derive .NET NRT from the type node.
 	val kotlinStatic = true.takeIf { static && isKotlinStaticFunction(fn) }
 	val identity = declarationIdForPhysicalAllocation(fn)
+	recordEditDeclaration(fn, identity)
 	val explicitName = explicitClrNameValue(fn)
 	val parameters = typeParameterDeclarations(fn.typeParameters, includeAnnotations = !isInheritedSynthetic(fn)).takeIf { it.isNotEmpty() }
 	val suspendRet = if (fn.isSuspend) birType(fn.returnType) else null

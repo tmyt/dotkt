@@ -7,11 +7,12 @@ static partial class ClrMemberResolution
     // Selection stays in the existing scalar policies; this walk owns only
     // child-before-parent traversal and the actual records receiving the facts.
     internal static void Apply(BirGraphValue root, ReferenceMetadataIndex refs,
-        IReadOnlySet<string> localTypes, bool metadataBuild = false, Func<string, BirStaticFieldGet> stdlibSingleton = null)
+        IReadOnlySet<string> localTypes, bool metadataBuild = false, Func<string, BirStaticFieldGet> stdlibSingleton = null,
+        SupertypeGraph.PhysicalBaseApplications physicalBases = null)
     {
         localTypes = localTypes ?? new HashSet<string>();
         var declarations = new List<string>();
-        var classes = new List<string>();
+        var classes = new List<BirClassDefinition>();
         Walk(root);
 
         void Walk(BirGraphValue node)
@@ -20,7 +21,7 @@ static partial class ClrMemberResolution
             var named = node is BirFunctionDeclaration { Name.HasValue: true, Params.HasValue: true } method
                 ? method.Name.Value : null;
             if (named != null) declarations.Add(named);
-            var definedClass = (node as BirClassDefinition)?.Name.OrDefault();
+            var definedClass = node as BirClassDefinition;
             if (definedClass != null) classes.Add(definedClass);
             try
             {
@@ -31,8 +32,9 @@ static partial class ClrMemberResolution
                 {
                     if (node is BirFunctionDeclaration declaration)
                     {
-                        ResolveObjectOverrideSource(refs, declaration, classes.LastOrDefault());
-                        ResolveNativeOverrideSource(localTypes, refs, declaration);
+                        var enclosingClass = classes.LastOrDefault();
+                        ResolveObjectOverrideSource(refs, declaration, enclosingClass?.Name.OrDefault());
+                        ResolveNativeOverrideSource(localTypes, refs, declaration, enclosingClass, physicalBases);
                     }
                     ResolveNativeCallsSource(localTypes, refs, node, metadataBuild);
                     ResolveNativeStorageSource(localTypes, refs, node, stdlibSingleton, metadataBuild);

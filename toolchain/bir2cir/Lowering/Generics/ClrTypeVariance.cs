@@ -8,7 +8,8 @@ using DotKt.Cir;
 // variant conversion that the emitted interface's inherited invariant faces prohibit.
 static class ClrTypeVariance
 {
-    internal static CirFileDeclaration[] ApplyAll(IReadOnlyList<CirFileDeclaration> roots, ReferenceMetadataIndex refs)
+    internal static CirFileDeclaration[] ApplyAll(IReadOnlyList<CirFileDeclaration> roots, ReferenceMetadataIndex refs,
+        HostedDefinitionOrigins origins = null)
     {
         var definitions = new Dictionary<string, ClrVarianceFacts.Declaration>(StringComparer.Ordinal);
         foreach (var definition in roots.SelectMany(root => root.Types))
@@ -18,7 +19,7 @@ static class ClrTypeVariance
         {
             var offset = definition.CapturedTypeParams.OrEmpty().Length;
             var parameters = definition.TypeParams.OrEmpty();
-            return definition with {
+            var replacement = definition with {
                 CapturedTypeParams = definition.CapturedTypeParams.HasValue
                     ? definition.CapturedTypeParams.Value.Select(parameter => parameter with { Variance = default }).ToArray()
                     : definition.CapturedTypeParams,
@@ -27,6 +28,8 @@ static class ClrTypeVariance
                     && analysis.Get(new TypeNode.Fqn(definition.Name), offset + parameters.Length, offset + index) == null
                         ? parameter with { Variance = default } : parameter).ToArray() : definition.TypeParams,
             };
+            origins?.ReplaceDefinition(definition, replacement);
+            return replacement;
         }
         return roots.Select(root => root with { Types = root.Types.Select(Project).ToArray() }).ToArray();
     }

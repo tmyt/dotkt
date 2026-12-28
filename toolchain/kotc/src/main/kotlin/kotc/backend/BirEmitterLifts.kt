@@ -453,6 +453,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 				birType(fn.returnType), body, semanticOwner)
 		} }
 		liftedMethods.add(declaration)
+		recordEditDeclaration(fn, declaration.declarationId)
 		return liftedDelegate(lift, ftype, typeArgs, semanticUseSiteOwnerSpec())
 	}
 	return capturingClosure(fn, ftype, captures, fn.parameters)
@@ -499,6 +500,7 @@ private fun BirEmitter.capturingClosure(
 	// contract (closureType + capture VALUE exprs + funcType + typeArgs) that ilemit consumes one-to-one.
 	val synthClass = BirClosureDefinition(cname, fields, invokeParams, ret, body,
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
+	editOrigins?.recordClosure(fn, fields.map { it.sourceFieldId })
 	// Capture values are evaluated in the enclosing context (the outer `this`, or an outer local).
 	val capExprs = captures.map { decl -> bound[decl]?.let { expr(it) } ?: capValueExpr(decl) }
 	return BirNewClosure(TypeNode.Fqn(cname), capExprs, "invoke", ftype, synthClass, typeArgs = typeArgs)
@@ -2413,6 +2415,7 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 	val decl = BirFunctionDeclaration(sourceName = fn.name.asString(), isStatic = true, isOverride = false, isVirtual = false,
 		typeParams = typeParams, syntheticTypeArgs = synthTvs, mods = functionModifiers(fn), suspendRet = ret.takeIf { fn.isSuspend },
 		params = capParams + ownParams, ret = ret, body = body)
+	editOrigins?.record(fn, "local-function", localId)
 	BirLocalFunction(localId, decl)
 }
 

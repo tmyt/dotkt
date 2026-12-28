@@ -9,6 +9,8 @@ static partial class FBoundStarProjectionErasure
     {
         var slot = new BirFunctionDeclaration {
             ExistentialCallable = ExistentialCallableRole.Slot,
+            HostedGeneratedOrigin = HostedDefinitionOrigins.SelectedSource(method, method.DeclarationId.OrDefault()) is { } sourceId
+                ? (sourceId, "ExistentialSlot") : null,
             MaterialFrameOrigin = method.OwnerDependentSourceSlots is { Count: > 0 } ? method.DeclarationId.OrDefault() : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
             Name = replacement ?? method.Name.OrDefault(), Static = false, Override = false,
@@ -114,6 +116,8 @@ static partial class FBoundStarProjectionErasure
         var result = BirGraphValue.CopyType(EraseOwnerTv(originalRet, context.Owners, context.References));
         var bridge = new BirFunctionDeclaration {
             ExistentialCallable = ExistentialCallableRole.Forwarder,
+            HostedGeneratedOrigin = HostedDefinitionOrigins.SelectedSource(method, method.DeclarationId.OrDefault()) is { } sourceId
+                ? (sourceId, "ExistentialForwarder") : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
             Name = bridgeName ?? StarMethodNameSource(context.Definition(owner), method),
             Static = false, Override = false, Virtual = true, Abstract = false,

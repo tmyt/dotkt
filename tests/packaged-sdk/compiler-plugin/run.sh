@@ -25,6 +25,12 @@ jars=("$lib"/*.jar); cp_arg=$(IFS=:; echo "${jars[*]}")
 java -cp "$lib/*" org.jetbrains.kotlin.cli.jvm.K2JVMCompiler -no-stdlib -no-reflect \
     -classpath "$cp_arg" "$src/Plugin.kt" "$src/HiddenArgument.kt" -d classes
 jar cf fixture/probe.jar -C classes . -C "$src" META-INF
+# The plugin retains the marked function but replaces its entire body. The
+# old literal must not acquire an edit edge to the surviving wrapper.
+bash tools/kotc/bin/kotc -classpath tools/stdlib/net10.0/kotlin-stdlib-clr-frontend.klib \
+    -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=edit probe' "$src/Edits.kt" -d edits -Xdotkt-edit-origins=edits.json
+jq -e 'def linked($value): (.documents[0].literals[] | select(.value == $value) | .ownerPath) as $path |
+    any(.origins[]; .path == $path); linked("882") and (linked("881") | not)' edits.json >/dev/null
 bash tools/kotc/bin/kotc -classpath tools/stdlib/net10.0/kotlin-stdlib-clr-frontend.klib \
     -Xplugin=fixture/probe.jar -P 'plugin:dotkt.fixture:answer=from direct kotc' app/App.kt -d direct -P plugin:dotkt:bir-format=json
 grep -Fq 'from direct kotc' direct/App.bir.json

@@ -143,16 +143,17 @@ public static partial class IlEmit
     // Emitting them as separate files made the 2nd `DefineType` collide, silently dropping one file's methods (the
     // platform's inline primitive overloads `maxOf(int,int)` etc.). Merge same-file-class inputs into ONE so every
     // overload lands in the single emitted type. (Inline funcs are normal callable methods on CLR; metadata is stripped.)
-    internal static List<DotKt.Cir.CirFileDeclaration> MergeByFileClass(List<DotKt.Cir.CirFileDeclaration> files)
+    internal static List<CirFileDeclaration> MergeByFileClass(List<CirFileDeclaration> files,
+        Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom)
     {
         var indices = new Dictionary<string, int>(StringComparer.Ordinal);
-        var result = new List<DotKt.Cir.CirFileDeclaration>();
+        var result = new List<CirFileDeclaration>();
         foreach (var file in files)
         {
             if (file.FileClass.Length > 0 && indices.TryGetValue(file.FileClass, out var index))
             {
                 var first = result[index];
-                result[index] = first with {
+                var merged = first with {
                     DefinitionKey = first.DefinitionKey.HasValue ? first.DefinitionKey : file.DefinitionKey,
                     Methods = [.. first.Methods, .. file.Methods], Fields = [.. first.Fields, .. file.Fields],
                     Properties = Append(first.Properties, file.Properties), Types = [.. first.Types, .. file.Types],
@@ -160,6 +161,14 @@ public static partial class IlEmit
                     LinkedResources = Append(first.LinkedResources, file.LinkedResources),
                     Attrs = Append(first.Attrs, file.Attrs),
                 };
+                // Members keep their object identity; only the facade container is replaced.
+                if (mergedFrom != null)
+                {
+                    if (!mergedFrom.Remove(first, out var originals)) originals = [first];
+                    originals.Add(file);
+                    mergedFrom.Add(merged, originals);
+                }
+                result[index] = merged;
             }
             else
             {
