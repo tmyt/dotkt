@@ -1,14 +1,16 @@
 namespace DotKt.Build;
 
-// Only a unique run of complete statements at the end of an existing
-// block. Nothing outside it may shift to a different declaration path.
-internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion, string[] Callers)
+// Only a unique run of complete tail statements or one direct value argument.
+// Nothing outside the selected roots may shift to a different declaration path.
+internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion, string[] Callers,
+    string? ArgumentLambda = null)
 {
     internal bool Contains(string document, string path) => document == Document &&
         Roots.Any(root => root == path || path.StartsWith(root + "/", StringComparison.Ordinal));
 
     internal static StatementEdit? Match(EditDocument before, EditDocument after)
     {
+        if (MatchOperand(before, after) is { } operand) return operand;
         bool insertion = before.Chunks.Length < after.Chunks.Length;
         var longer = insertion ? after : before;
         var shorter = insertion ? before : after;
@@ -57,6 +59,24 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
         bool Keep(EditLiteral l) => !selected.Callers.Contains(l.OwnerPath);
         var retained = longer.Literals.Where(l => Keep(l) && !selected.Contains(longer.Path, l.Path));
         if (!shorter.Literals.Where(Keep).SequenceEqual(retained)) return null;
+        return selected;
+    }
+
+    static StatementEdit? MatchOperand(EditDocument before, EditDocument after)
+    {
+        if (before.ValueOperands is not { } old || after.ValueOperands is not { } next ||
+            old.Surrounding != next.Surrounding || old.Operands.Length != next.Operands.Length) return null;
+
+        StatementEdit? selected = null;
+        foreach (var (a, b) in old.Operands.Zip(next.Operands))
+        {
+            if (a == b) continue;
+            if (selected != null || a.Path != b.Path || a.OwnerPath != b.OwnerPath || a.Exact == b.Exact) return null;
+            bool insertion = a.LambdaPath == null;
+            var (read, lambda) = insertion ? (a, b) : (b, a);
+            if (read.LambdaPath != null || !lambda.DirectLambda || lambda.LambdaPath is not { } implementation) return null;
+            selected = new(after.Path, lambda.OwnerPath, [lambda.Path], insertion, [], implementation);
+        }
         return selected;
     }
 }

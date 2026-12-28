@@ -15,8 +15,11 @@ import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
 import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
+import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
 import org.jetbrains.kotlin.fir.references.FirResolvedNamedReference
 import org.jetbrains.kotlin.fir.symbols.impl.FirPropertySymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirValueParameterSymbol
@@ -66,6 +69,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>,
 		val parameterCount: Int)
 	private val transformed = mutableMapOf<String, MutableSet<String>>()
+	private val untransformedLambdas = mutableSetOf<Pair<String, String>>()
 
 	private class OriginalOccurrences {
 		private val byIr = IdentityHashMap<IrElement, EditSourceOccurrence?>()
@@ -133,22 +137,34 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	private fun directRead(element: FirElement): Boolean = when (element) {
 		is FirResolvedQualifier -> (element.qualifierSymbol as? org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol)
 			?.fir?.classKind == ClassKind.OBJECT
-		is FirPropertyAccessExpression -> when (val symbol =
-			(element.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol) {
+		else -> localValueRead(element)
+	}
+
+	@OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
+	private fun localValueRead(element: FirElement): Boolean =
+		when (val symbol = ((element as? FirPropertyAccessExpression)?.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol) {
 			is FirValueParameterSymbol -> true
 			is FirPropertySymbol -> symbol.isLocal && symbol.fir.delegate == null
 			else -> false
 		}
-		else -> false
-	}
 
 	init {
 		val files = frontend.frontendOutput.outputs.flatMap { it.fir }
 		val reads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
+		val argumentReads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
 		val numericKinds = IdentityHashMap<KtConstantExpression, MutableSet<String>>()
 		val visitor = object : FirVisitorVoid() {
 			override fun visitElement(element: FirElement) {
 				if (directRead(element)) (element.source as? KtRealPsiSourceElement)?.psi?.let { reads.add(it) }
+				if (element is FirFunctionCall) {
+					// Look at the actual resolved argument root, not a read nested
+					// under a coercion or invocation supplied as an argument.
+					val arguments = element.argumentList as? FirResolvedArgumentList
+					for (argument in arguments?.mapping?.keys.orEmpty()) {
+						val value = (argument as? FirNamedArgumentExpression)?.expression ?: argument
+						if (localValueRead(value)) (value.source as? KtRealPsiSourceElement)?.psi?.let { argumentReads.add(it) }
+					}
+				}
 				if (element is FirLiteralExpression) {
 					val source = (element.source as? KtRealPsiSourceElement)?.psi as? KtConstantExpression
 					val type = (element.resolvedType as? ConeClassLikeType)?.lookupTag?.classId?.asString()
@@ -161,7 +177,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		documents = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
-				{ token, literal -> literalAt(path, token, literal) }, reads::contains) { element, occurrence ->
+				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::contains) { element, occurrence ->
 				when (occurrence.role) {
 					"local", "callable-reference" -> {
 						if (occurrence.role == "local") localOccurrences[element] = occurrence
@@ -266,7 +282,13 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			claims.getOrPut(surviving) { mutableListOf() }.add(source.occurrence)
 		}
 		// A replacement that claims multiple distinct source occurrences is not editable by either occurrence.
-		for ((fn, candidates) in claims) candidates.distinct().singleOrNull()?.let { selected[fn] = it }
+		for ((fn, candidates) in claims) candidates.distinct().singleOrNull()?.let { occurrence ->
+			selected[fn] = occurrence
+			// A fresh ordinary argument may move into a plugin's inline wrapper.
+			// Its own explicit parameter layout must still be the original one.
+			if (occurrence.path !in transformed[occurrence.document].orEmpty())
+				untransformedLambdas.add(occurrence.document to occurrence.path)
+		}
 		// A plugin may move an original lambda into a new singleton's getter.
 		// Follow only direct IR owners and the linked property. The default
 		// storage can be added without rerunning a constructor or initializer.
@@ -417,6 +439,19 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				array(doc.statements) {
 					append('{'); key("path", it.path); append(','); key("ownerPath", it.ownerPath)
 					append(",\"begin\":").append(it.begin).append(",\"end\":").append(it.end).append('}')
+				}
+				doc.valueOperands?.let { proof ->
+					append(",\"valueOperands\":{"); key("surrounding", proof.surrounding)
+					append(",\"operands\":"); array(proof.operands) { operand ->
+						append('{'); key("path", operand.path); append(','); key("ownerPath", operand.ownerPath)
+						append(','); key("exact", operand.exact)
+						operand.lambdaPath?.let { lambda ->
+							append(','); key("lambdaPath", lambda)
+							if ((doc.path to lambda) in untransformedLambdas) append(",\"directLambda\":true")
+						}
+						append('}')
+					}
+					append('}')
 				}
 				append('}')
 			}

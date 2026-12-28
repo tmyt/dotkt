@@ -8,9 +8,11 @@ namespace DotKt.Build;
 /// compiler decision, not a textual similarity test performed by the host.</summary>
 public sealed record EditDocument(string Path, string Sha256, string SyntaxSha256, ImmutableArray<EditLiteral> Literals,
     string SurfaceSha256, ImmutableArray<EditBody> Bodies,
-    ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements);
+    ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements, EditValueOperands? ValueOperands = null);
 public sealed record EditChunk(string Exact, EditCallHeader? Header);
 public sealed record EditCallHeader(string Shape, string OwnerPath, string ContentPath);
+public sealed record EditValueOperands(string Surrounding, ImmutableArray<EditValueOperand> Operands);
+public sealed record EditValueOperand(string Path, string OwnerPath, string Exact, string? LambdaPath, bool DirectLambda);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End);
 public sealed record EditBody(string OwnerPath, string Sha256);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);

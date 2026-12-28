@@ -75,6 +75,11 @@ public sealed partial record EditImage
         foreach (var edit in regions)
         {
             var image = edit.Insertion ? candidate : this;
+            if (edit.ArgumentLambda is { } lambda &&
+                (!image.BodyOwners.TryGetValue((edit.Document, lambda), out var implementation) ||
+                 implementation.Document != edit.Document || implementation.Path != lambda ||
+                 implementation is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
+                     { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }))) return null;
             foreach (var (origin, token) in image.Definitions)
             {
                 if (!edit.Contains(origin.Document, origin.Path)) continue;

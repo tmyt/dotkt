@@ -111,6 +111,14 @@ content, creates the appended subtree normally and disposes it on removal.
 Adding it back creates fresh state. Inserting an unkeyed remembered value
 before an existing slot is not supported, even if both have the same type.
 
+In a separate save you can replace a direct argument such as
+`onClick = existing` with `onClick = { count += 3 }` and undo it. The read
+must refer to a value parameter or a non-delegated local, and the new
+lambda must have a unique implementation with its original parameter
+count. Keep the surrounding call and other arguments unchanged. Existing
+delegates aren't rewritten into new objects: the updated call constructs
+the new handler when it runs again.
+
 The writer relocates references and signatures into the live module, including
 new reference rows and catch types. It can update the payload of an unambiguous
 existing method or type attribute on a matched declaration. It does not infer a definition from a generated
@@ -173,6 +181,20 @@ worker reuse, not incremental compilation. It does not affect normal builds.
 
 The Compose adapter is a separate, opt-in startup hook. It is not part of the
 compiler, generic update agent, published tool package, or ordinary app build.
+It needs a host that implements the attachment contract below. An existing
+app using such a host does not need a source change.
+
+For layout edits, disable Compose trace markers in the watched configuration
+**before** creating the plan. Otherwise inserting a line can change compiler
+trace strings in unrelated methods, making the entire save ineligible:
+
+```xml
+<ItemGroup Condition="'$(Configuration)' == 'Debug'">
+  <DotKtCompilerPluginOption Include="androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled"
+                             Value="false" />
+</ItemGroup>
+```
+
 Build it against the Compose runtime version used by the application:
 
 ```sh
@@ -215,3 +237,17 @@ live roots, or work may already be queued. It does not confirm a new dispatch
 or a rendered frame. Queue rejection is a notification failure, not a rollback
 of applied code. Other hosts are still notified. The offscreen probe checks
 nested roots, state and node identity, effect keys, input and disposal.
+
+For example, in an existing Grid, extend the list of row sizes and append
+a button at the end of its content block. The new button can capture the
+existing counter or use its own new `remember`. Removing that tail and
+adding it back creates **fresh** state for the new button, not a snapshot
+of its previous count. This is not general slot migration: inserting a
+remember ahead of an existing one, moving siblings or changing an existing
+class layout can require a restart. Revert an unsupported save or correct
+a source error to continue from the last applied version.
+
+The target checks the capabilities reported by its running CoreCLR before
+applying the delta. An explicit pre-apply refusal with the exact last
+generation leaves the session usable. If the agent cannot confirm what was
+applied, watch stops; start a new session instead of replaying the update.

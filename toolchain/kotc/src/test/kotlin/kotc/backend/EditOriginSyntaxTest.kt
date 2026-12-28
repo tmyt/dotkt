@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.com.intellij.openapi.util.Disposer
 import org.jetbrains.kotlin.compiler.plugin.CompilerPluginRegistrar
 import org.jetbrains.kotlin.config.CompilerConfiguration
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtPsiFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -148,13 +149,37 @@ class EditOriginSyntaxTest {
 		assertEquals(null, header("if (enabled(1)) { existing(); add() }"))
 	}
 
+	@Test
+	fun directArgumentProofKeepsCallShapeAndExactSurroundingLiterals() = inEnvironment { factory ->
+		fun proof(expression: String) = shape(factory, "fun view() { $expression }", valueArgumentRead = { it.text == "reuse" })
+			.document.valueOperands
+		val source = "board.add(action = reuse, cell = 7) { show(4) }"
+		val changed = source.replace("reuse", "{ state[0] += 3 }")
+		val baseline = checkNotNull(proof(source))
+		val updated = checkNotNull(proof(changed))
+		assertEquals(baseline.surrounding, updated.surrounding)
+		assertEquals(baseline.operands.single().path, updated.operands.single().path)
+		assertEquals(baseline.operands.single().ownerPath, updated.operands.single().ownerPath)
+		assertEquals(null, baseline.operands.single().lambdaPath)
+		checkNotNull(updated.operands.single().lambdaPath)
+		assertNotEquals(baseline.operands.single().exact, updated.operands.single().exact)
+		for ((from, to) in listOf("cell = 7" to "cell = 8", "show(4)" to "show(5)",
+			"board.add" to "board.put", "action =" to "other =")) {
+			assertNotEquals(baseline.surrounding, proof(changed.replace(from, to))?.surrounding)
+		}
+		assertEquals(null, proof(source.replace("reuse", "reuse()")))
+		assertEquals(null, proof(source.replace("reuse", "other.reuse")))
+	}
+
 	private fun List<EditChunk>.removing(begin: Int, end: Int) = take(begin) + drop(end)
 
 	private data class Snapshot(val document: EditSourceDocument, val occurrences: List<EditSourceOccurrence>)
 
-	private fun shape(factory: KtPsiFactory, source: String, numericType: (KtConstantExpression) -> String? = { "kotlin/Int" }): Snapshot {
+	private fun shape(factory: KtPsiFactory, source: String, valueArgumentRead: (KtExpression) -> Boolean = { false },
+		numericType: (KtConstantExpression) -> String? = { "kotlin/Int" }): Snapshot {
 		val occurrences = mutableListOf<EditSourceOccurrence>()
-		val document = editOriginSyntax(factory.createFile("Fixture.kt", source), "Fixture.kt", numericType) { _, occurrence ->
+		val document = editOriginSyntax(factory.createFile("Fixture.kt", source), "Fixture.kt", numericType,
+			valueArgumentRead = valueArgumentRead) { _, occurrence ->
 			occurrences.add(occurrence)
 		}
 		return Snapshot(document, occurrences)
