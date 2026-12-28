@@ -2554,7 +2554,7 @@ internal fun BirEmitter.fieldRoutedProperty(prop: IrProperty): Boolean =
 // a CLR Property, and the frontend fact that the declaration is mutable could not survive round-trip metadata.
 internal fun BirEmitter.accessorRoutedTopLevelProperty(prop: IrProperty): Boolean =
 	fieldRoutedProperty(prop) &&
-		((isLateinitProperty(prop) && companionReceiverType(prop) == null) ||
+		(prop.isDelegated || (isLateinitProperty(prop) && companionReceiverType(prop) == null) ||
 			// A transformed getter with call arguments cannot be implemented by a direct field read,
 			// even if the plugin retained its original DEFAULT_PROPERTY_ACCESSOR origin.
 			prop.getter?.parameters?.any { it.kind == IrParameterKind.Regular } == true ||

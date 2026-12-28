@@ -124,6 +124,7 @@ class BidirectionalStaticInitAlpha
 class BidirectionalStaticInitBeta
 
 private var bidirectionalComputedStorage: Int = 10
+private var bidirectionalDelegatedWrite: Int = 0
 private var bidirectionalExtensionInitLog: String = ""
 private fun recordBidirectionalExtensionInit(label: String): String {
     bidirectionalExtensionInitLog += label
@@ -149,7 +150,15 @@ companion var BidirectionalStaticAlpha.computed: Int
 companion var BidirectionalStaticAlpha.restricted: Int = 1
     private set
 companion val BidirectionalStaticBeta.label: String get() = "beta"
+companion var BidirectionalStaticBeta.counter: Int by kotlin.properties.Delegates.observable(5) { _, _, next ->
+    bidirectionalDelegatedWrite = next
+}
+companion var BidirectionalStaticBeta.adjusted: Int = 10
+    get() = field + 1
 companion val BidirectionalStaticInitAlpha.initialized: String = recordBidirectionalExtensionInit("A")
+companion var BidirectionalStaticInitAlpha.middle: String by kotlin.properties.Delegates.observable(
+    recordBidirectionalExtensionInit("D")) { _, _, _ -> }
+    private set
 companion val BidirectionalStaticInitBeta.initialized: String = recordBidirectionalExtensionInit("B")
 
 class BidirectionalGenericStatic<T>
@@ -164,6 +173,8 @@ companion fun List.listAliasAnswer(): Int = 144
 companion fun KClass.classAliasAnswer(): Int = 233
 
 fun bidirectionalClassAliasAnswer(): Int = KClass.classAliasAnswer()
+
+fun lastBidirectionalDelegatedWrite(): Int = bidirectionalDelegatedWrite
 
 fun updateRestrictedCompanionProperty() {
     BidirectionalStaticAlpha.restricted = 2

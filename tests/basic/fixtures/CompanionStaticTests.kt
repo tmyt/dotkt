@@ -209,6 +209,9 @@ companion val CompanionOtherTag.blank: CompanionOtherTag get() = CompanionOtherT
 companion val CompanionOtherTag.marker: String = "other-m"
 companion var CompanionOtherTag.counter: Int = 10
 
+private class CompanionDelegatedTag
+private companion var CompanionDelegatedTag.counter: Int by kotlin.properties.Delegates.notNull<Int>()
+
 private fun companionExtensionInlineReturn(): Int {
     CompanionTag.withValue { return 29 }
     return 0
@@ -415,6 +418,9 @@ class CompanionStaticTests {
         CompanionTag.counter = 0
         CompanionTag.counter += 2
         CompanionTag.counter++
+        assertEquals(3, CompanionTag.counter)
+        CompanionDelegatedTag.counter = 9
+        assertEquals(9, CompanionDelegatedTag.counter)
         assertEquals(3, CompanionTag.counter)
         CompanionTag.counter = 0
         val counterRef = CompanionTag::counter
