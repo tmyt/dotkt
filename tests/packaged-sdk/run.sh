@@ -1693,7 +1693,7 @@ case_exe
 if bash "$ROOT/tests/packaged-sdk/net11/run.sh" "$NUGET_CONFIG" "$VER" "$WS/net11" >"$WS/net11.log" 2>&1; then
 	pass net11
 else
-	fail net11 "packaged compiler or application failed on an isolated .NET 11 host" "$(tail -30 "$WS/net11.log")"
+	fail net11 "could not build against .NET 11 references and run on .NET 11" "$(tail -30 "$WS/net11.log")"
 fi
 if bash "$ROOT/tests/packaged-sdk/stdlib-families/run.sh" "$NUGET_CONFIG" "$VER" "$WS/stdlib-families" >"$WS/stdlib-families.log" 2>&1; then
 	pass stdlib-families
