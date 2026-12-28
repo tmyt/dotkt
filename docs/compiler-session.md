@@ -184,34 +184,27 @@ compiler, generic update agent, published tool package, or ordinary app build.
 It needs a host that implements the attachment contract below. An existing
 app using such a host does not need a source change.
 
-For layout edits, disable Compose trace markers in the watched configuration
-**before** creating the plan. Otherwise inserting a line can change compiler
-trace strings in unrelated methods, making the entire save ineligible:
-
-```xml
-<ItemGroup Condition="'$(Configuration)' == 'Debug'">
-  <DotKtCompilerPluginOption Include="androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled"
-                             Value="false" />
-</ItemGroup>
-```
-
-Build it against the Compose runtime version used by the application:
+Use the commands above through the agent build. Then build the adapter against
+the application's Compose runtime version and select its targets **when
+preparing** the plan. Use a new private directory for each plan.
 
 ```sh
 dotnet build toolchain/watch/compose/compose.csproj -c Release \
     -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
+dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
+    -p:DotKtWatchAdapterTargets="$watch_dir/compose/DotKt.Watch.Compose.targets" \
+    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
+dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
 ```
 
-Launch with the optional hook before the plan argument. Only the watched
-process receives this hook; the CLI does not change the app's runtime
-configuration, replace existing startup hooks or copy development files into
-ordinary build or publish output.
-
-```sh
-dotnet "$watch_dir/cli/DotKt.Watch.dll" \
-    --startup-hook "$watch_dir/compose/DotKt.Watch.Compose.dll" \
-    "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
-```
+The adapter prepares a private plugin response for the baseline and every save.
+It disables `OptimizeNonSkippingGroups` so that adding an automatically cached
+lambda cannot reuse a sibling's slot, and disables trace markers so that line
+shifts don't change trace strings in unrelated methods. Other plugin options
+are preserved. Do not attach the hook separately to an ordinary build. The plan
+pins the hook and its settings; only the watched app receives it. Editing a
+handler can recreate its native control and move focus even when the enclosing
+state survives. Undoing a subtree removal creates fresh local state.
 
 A supporting **host** must opt in once per recomposer, on its dispatcher
 before initial composition. The hook publishes this callback through

@@ -1,0 +1,27 @@
+<Project>
+  <!-- Imported only for an explicitly selected development adapter. Prepare
+       a separate plugin response; do not alter the regular project's options. -->
+  <Target Name="_DotKtComposeWatchProfile" BeforeTargets="DotKtWriteCompilationPlan"
+          Condition="'$(_DotKtWatchDirectory)' != ''">
+    <PropertyGroup>
+      <_DotKtWatchStartupHook>$(MSBuildThisFileDirectory)DotKt.Watch.Compose.dll</_DotKtWatchStartupHook>
+      <_DotKtPluginArgumentsFile>$(DotKtCompilationPlanPath).compose.rsp</_DotKtPluginArgumentsFile>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_DotKtWatchStartupHook)')" Text="Build the Compose watch adapter before preparing the application." />
+    <ItemGroup>
+      <DotKtCompilationPlanInput Include="$(MSBuildThisFileFullPath)" />
+      <_DotKtComposeWatchOption Include="@(DotKtCompilerPluginOption)"
+          Condition="'%(DotKtCompilerPluginOption.Identity)' != 'androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled' and
+                     '%(DotKtCompilerPluginOption.Identity)' != 'androidx.compose.compiler.plugins.kotlin:nonSkippingGroupOptimization' and
+                     !('%(DotKtCompilerPluginOption.Identity)' == 'androidx.compose.compiler.plugins.kotlin:featureFlag' and
+                       $([System.Text.RegularExpressions.Regex]::IsMatch('%(DotKtCompilerPluginOption.Value)', '(?i)^[+-]?\s*OptimizeNonSkippingGroups\s*$')))" />
+      <!-- Keep plugin-generated lambda caches in their own replace groups.
+           Otherwise a new cache can consume an existing sibling's state slot. -->
+      <_DotKtComposeWatchOption Include="androidx.compose.compiler.plugins.kotlin:featureFlag" Value="-OptimizeNonSkippingGroups" />
+      <_DotKtComposeWatchOption Include="androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled" Value="false" />
+    </ItemGroup>
+    <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DotKtCompilationPlanPath)'))" />
+    <WriteCompilerPluginArguments OutputFile="$(_DotKtPluginArgumentsFile)"
+                                  Plugins="@(DotKtCompilerPlugin)" Options="@(_DotKtComposeWatchOption)" />
+  </Target>
+</Project>

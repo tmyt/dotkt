@@ -40,6 +40,9 @@ public sealed class CompilerSession : IAsyncDisposable
         this.log = log ?? (_ => { });
     }
 
+    /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
+    public string? DevelopmentStartupHook => plan.DevelopmentStartupHook;
+
     public SourceRevision Capture(long revision) => new(this, revision, plan.Sources);
 
     /// <summary>Recheck fixed SDK inputs before consuming a prepared result.
