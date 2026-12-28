@@ -4,6 +4,7 @@
      (eng/KotlinClr.targets) imports it explicitly. The packaged SDK companion under buildMultiTargeting handles
      cross-targeting outer builds. Tool paths come from DotKt.Toolchain.props ($(DotKt*)). -->
 <Project>
+  <Import Project="$(MSBuildThisFileDirectory)DotKt.Watch.targets" />
   <UsingTask TaskName="DotKt.Build.WriteCompilerPluginArguments" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.WriteCompilerPluginArguments" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"

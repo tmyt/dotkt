@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DotKt.Watch</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ServiceBin Condition="'$(ServiceBin)' == ''">$(MSBuildThisFileDirectory)../../../build/service-bin</ServiceBin>
+    <EditsBin Condition="'$(EditsBin)' == ''">$(MSBuildThisFileDirectory)../../../build/edits-bin</EditsBin>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Protocol.cs" />
+    <Reference Include="$(ServiceBin)/*.dll" />
+    <Reference Include="DotKt.Edits" HintPath="$(EditsBin)/DotKt.Edits.dll" />
+  </ItemGroup>
+</Project>
