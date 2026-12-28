@@ -2,18 +2,22 @@ using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.Loader;
+using System.Text;
 using DotKt.Bir;
 using DotKt.Cir;
 
 var (birDirectory, compileList, runtimeList, output, emitter, framework) =
     (args[0], args[1], args[2], Path.GetFullPath(args[3]), args[4], args[5]);
-var inputs = Directory.GetFiles(birDirectory, "*.bir.msgpack").Order(StringComparer.Ordinal)
+var checkAccessHelperRepeat = args is [_, _, _, _, _, _, "--check-access-helper-repeat"];
+var inputs = Directory.GetFiles(birDirectory, checkAccessHelperRepeat ? "*.bir.json" : "*.bir.msgpack").Order(StringComparer.Ordinal)
     .Select(BirBuffer.Read).ToArray();
 var compileRefs = File.ReadAllLines(compileList);
 var runtimeRefs = File.ReadAllLines(runtimeList);
-var lowered = Bir2Cir.Lower(inputs, new BirLoweringOptions {
+var loweringOptions = new BirLoweringOptions {
     CompileReferences = compileRefs, TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(framework),
-});
+    MaxDegreeOfParallelism = checkAccessHelperRepeat ? 1 : null,
+};
+var lowered = Bir2Cir.Lower(inputs, loweringOptions);
 var integer = new TypeNode.Fqn("System.Int32");
 
 CirConstant Literal(int value) => new() { Type = integer, Value = new AttributeArgument.Int32Value(value) };
@@ -43,9 +47,11 @@ var options = new IlEmitOptions {
     PortablePdbPath = Path.Combine(host, name + ".pdb"), Diagnostic = diagnostics.Add,
 };
 
-(string OutputName, CirFileDeclaration Model)[] files = [.. lowered,
+(string OutputName, CirFileDeclaration Model)[] synthetic = [
     ("synthetic", Synthetic("HostedPublic", Literal(17))),
     ("synthetic", Synthetic("HostedImplementation", Literal(25), implementationOnly: true))];
+(string OutputName, CirFileDeclaration Model)[] files = [.. lowered, .. synthetic];
+string[] artifacts = [name + ".dll", Path.Combine("ref", name + ".dll"), name + ".pdb"];
 
 // Fail writing the PDB after processing valid input and opening the reference universe.
 var blocker = Path.Combine(output, "not-a-directory");
@@ -80,7 +86,7 @@ Require(Normalized(success.Output, cli) == string.Join('\n', diagnostics.Where(d
     .Select(d => Normalized(d.Message, host))), "CLI and host progress diagnostics differ.");
 Require(Normalized(success.Error, cli) == string.Join('\n', diagnostics.Where(d => d.Kind != IlEmitDiagnosticKind.Progress)
     .Select(d => Normalized(d.Message, host))), "CLI and host reference diagnostics differ.");
-foreach (var relative in new[] { name + ".dll", Path.Combine("ref", name + ".dll"), name + ".pdb" })
+foreach (var relative in artifacts)
     Require(File.ReadAllBytes(Path.Combine(host, relative)).SequenceEqual(File.ReadAllBytes(Path.Combine(cli, relative))),
         $"Deterministic CLI and host outputs differ: {relative}");
 
@@ -109,6 +115,47 @@ Require(pe.ReadCodeViewDebugDirectoryData(codeView).Guid == id.Guid && codeView.
     pdb.MethodDebugInformation.Any(handle => pdb.GetMethodDebugInformation(handle).GetSequencePoints().Any(point => !point.IsHidden)),
     "The hosted DLL and Portable PDB do not share an identity or lack Kotlin source points.");
 Console.WriteLine("Hosted emission: deterministic DLL/ref/PDB and CLI diagnostics match; failure recovery and synthetic declarations passed.");
+
+if (checkAccessHelperRepeat)
+{
+    var implementation = pe.GetMetadataReader();
+    var methodNames = implementation.MethodDefinitions.Select(handle => implementation.GetString(implementation.GetMethodDefinition(handle).Name)).ToArray();
+    Require(methodNames.Any(method => method.StartsWith("dotkt$unsafe$", StringComparison.Ordinal)) &&
+        methodNames.Count(method => method.StartsWith("dotkt$super$", StringComparison.Ordinal)) >= 2 &&
+        implementation.TypeDefinitions.Any(handle => implementation.GetString(implementation.GetTypeDefinition(handle).Name)
+            .StartsWith("dotkt$unsafe$holder$", StringComparison.Ordinal)), "The hosted probe did not exercise all access helper forms.");
+    // B changes a label only. Keep every logical input path and the reference
+    // universe fixed, so A must compare byte-for-byte without normalizing names.
+    var alternate = inputs.ToArray();
+    var edited = Array.FindIndex(alternate, input => Path.GetFileName(input.Name) == "TargetUniverseProbe.bir.json");
+    Require(edited >= 0, "The hosted probe could not locate the input to edit.");
+    var original = Encoding.UTF8.GetString(alternate[edited].Content.Span);
+    var replacement = original.Replace("\"target-universe\"", "\"target-universe-B\"", StringComparison.Ordinal);
+    Require(replacement != original, "The alternate module did not change the output label.");
+    alternate[edited] = alternate[edited] with { Content = Encoding.UTF8.GetBytes(replacement) };
+    foreach (var reuse in new[] { true, false })
+    {
+        var sessionOptions = loweringOptions with { MaxDegreeOfParallelism = reuse ? 4 : 1 };
+        using var shared = reuse ? Bir2Cir.CreateSession(sessionOptions) : null;
+        for (var index = 0; index < 3; index++)
+        {
+            using var fresh = reuse ? null : Bir2Cir.CreateSession(sessionOptions);
+            var repeatDir = Path.Combine(output, $"repeat-{(reuse ? "shared" : "fresh")}-{index}");
+            var isAlternate = index == 1;
+            var module = (shared ?? fresh)!.Lower(isAlternate ? alternate : inputs);
+            IlEmit.Emit([.. module, .. synthetic], options with {
+                OutputDirectory = repeatDir, ReferenceAssemblyPath = Path.Combine(repeatDir, artifacts[1]),
+                PortablePdbPath = Path.Combine(repeatDir, artifacts[2]), Diagnostic = null,
+            });
+            bool MatchesBaseline(string relative) => File.ReadAllBytes(Path.Combine(host, relative)).SequenceEqual(
+                File.ReadAllBytes(Path.Combine(repeatDir, relative)));
+            if (isAlternate) Require(!MatchesBaseline(artifacts[0]), "The alternate module emitted the baseline PE.");
+            else foreach (var relative in artifacts)
+                Require(MatchesBaseline(relative), $"Repeated access helper output differs in {Path.GetFileName(repeatDir)}: {relative}");
+        }
+    }
+    Console.WriteLine("Hosted access helpers: standalone and A/B/A DLL/ref/PDB agree with reused and fresh sessions (decoder limits 4 and 1).");
+}
 
 (int Code, string Output, string Error) RunCli(IlEmitOptions emit, IEnumerable<string> inputs)
 {

@@ -96,7 +96,7 @@ static partial class UnsafeAccessorLowering
                 },
             };
             var duplicate = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { namesake } };
-            ApplyAll(floor == 8 ? [duplicate, root] : [root], references, transitions);
+            ApplyAll(floor == 8 ? [duplicate, root] : [root], references, transitions, new());
             RequireSourceAccess(ReferenceEquals(ctor.Body.Value.Single(), initialized), "init-only initialization moved out of the constructor");
             if (floor == 9)
             {
