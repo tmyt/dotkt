@@ -10,6 +10,10 @@ public sealed record BirLoweringOptions
     public bool Release { get; init; }
     public bool ReflectionRestricted { get; init; }
     public Action<BirLoweringDiagnostic>? Diagnostic { get; init; }
+
+    /// <summary>Maximum parallel input decoders, capped by the available processor count.
+    /// Null uses at most four; one decodes serially. Explicit values must be positive.</summary>
+    public int? MaxDegreeOfParallelism { get; init; }
 }
 
 public enum BirLoweringDiagnosticKind { Information, Warning, Trace }
