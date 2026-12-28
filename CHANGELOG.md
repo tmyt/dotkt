@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Fix access to internal top-level properties in Kotlin friend modules, including
+  reads and writes through property references (#2943).
+
 ## 0.9.44 (2026-12-28)
 
 This stable release includes the changes from RC1 and RC2 below.
