@@ -42,6 +42,16 @@ internal static class BodyEdits
                 !EquivalentHeaderTransition(previous, oldRva, oldBody, candidate, newRva, newBody)) throw Changed(token);
             var (before, oldPositions) = Instructions(oldBody, previous.Reader);
             var (after, newPositions) = Instructions(newBody, candidate.Reader);
+            if (replacement)
+            {
+                candidate.References.RequireOperand(newBody.LocalSignature, match);
+                foreach (var region in newBody.ExceptionRegions)
+                    if (region.Kind == ExceptionRegionKind.Catch)
+                        candidate.References.RequireOperand(region.CatchType, match);
+                foreach (var op in after)
+                    if (op.IsHandle && op.Operation != OpCodes.Ldstr.Value)
+                        candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value), match);
+            }
             if (!replacement && (before.Count != after.Count ||
                 !SameExceptionRegions(oldBody.ExceptionRegions, oldPositions, previous.References,
                     newBody.ExceptionRegions, newPositions, candidate.References))) throw Changed(token);

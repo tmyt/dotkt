@@ -162,7 +162,7 @@ internal static class FixedLayout
                     return true;
                 }
                 default:
-                    return false;
+                    throw new UnsupportedEdit($"Live editing does not support metadata table {table}.");
             }
         }
     }

@@ -13,11 +13,17 @@ The sidecar separates three kinds of information:
   snapshots seen by the compiler. `syntaxSha256` also preserves the parsed
   node kinds, child boundaries, and immutable tokens, but excludes trivia and
   the values of admitted literals. `literals` gives their structural position,
-  owner occurrence, kind, and text separately.
+  owner occurrence, kind, and text separately. `surfaceSha256` omits editable
+  expressions but retains declarations and their enclosing syntax.
+  `bodies` gives at most one digest per owner occurrence. A callable's digest
+  does not include a nested callable's executable body.
 - `origins` joins a source occurrence and role to a declaration or carrier
   within this exact BIR batch. `birId` is a `declarationId` or the exact lexical
-  local-function ID. `captures` is the complete set of BIR source storage IDs
-  explicitly emitted for a capturing closure, not a stable field order. The
+  local-function ID. A lifted callable-reference adapter links its existing
+  BIR declaration to the unique reference expression that produced it.
+  `captures` contains BIR source storage IDs in emission order, paired with
+  the original lexical declaration occurrences in `environment`. If a capture
+  has no unique source occurrence, no environment is reported. The
   MessagePack writer identifies inline carriers by `(birFile, birOffset)`, the
   address of the carrier map in the uncompressed payload. JSON BIR does not
   supply this kind of edge. The backend, not kotc, records where an actual
@@ -30,17 +36,18 @@ wrapper. bir2cir tracks body placement separately when lowering creates a
 forwarder, moves the code or duplicates it. A changed body must have one
 unambiguous implementation in both images to be eligible for this first slice.
 
-Structural positions are meaningful across snapshots only with the same
-document paths and syntax digests. A source occurrence can be absent or have
+Structural positions are meaningful across snapshots only after establishing
+the same document paths and corresponding syntax. A source occurrence can be absent or have
 multiple materializations. In particular, the carrier record alone does not
 identify a physical method, an unlinked plugin helper, or a stable state field.
 Never use a BIR ID, byte address, generated name, or source offset as a
 cross-edit match.
 
-This first syntax policy permits changes to existing plain string-template
-parts and resolved numeric literals inside ordinary executable bodies. String
-escapes and interpolation structure remain fixed. Declarations, default
-arguments, field initializers, constructor bodies, and `inline` and `suspend`
-function bodies remain fixed. A matching syntax digest is only a source-side
+The syntax policy permits edits to ordinary executable expressions, including
+local initializers, without moving declarations. Literal-only edits identify
+existing plain string-template parts and resolved numeric literals, retaining
+the interpolation structure. Declarations, default arguments, field
+initializers, constructor bodies, and `inline` and `suspend` function bodies
+remain fixed. Corresponding syntax is only a source-side
 precondition; it does not approve a change in binding, generated code,
 captures, declaration layout, or a method without a proven origin.

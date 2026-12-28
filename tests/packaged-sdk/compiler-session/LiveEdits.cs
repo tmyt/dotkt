@@ -14,6 +14,12 @@ static class LiveEdits
 
             fun marker() = "{{label}}"
             fun caption(i: Int) = "count=" + i
+            fun addOne(i: Int) = i + 1
+            fun addTwo(i: Int) = i + 2
+            fun choose(): (Int) -> Int = ::addOne
+            fun selected(i: Int) = choose()(i)
+            inline fun applyValue(block: () -> Int) = block()
+            fun guarded(i: Int) = applyValue { i }
             fun counter(start: Int): () -> Int {
                 val a = intArrayOf(start)
                 val b = intArrayOf(start)
@@ -122,11 +128,13 @@ static class LiveEdits
         var click = (Delegate)Call("counter", 41)!;
         var originalCode = Code("first", 1);
         var changedCode = originalCode.Replace("a[0]++", "val step = if (a[0] >= 42) System.Math.Max(2, 1) else 1; a[0] += step")
-            .Replace("\"count=\" + i", "\"total=\" + i");
+            .Replace("\"count=\" + i", "\"total=\" + i").Replace("::addOne", "::addTwo")
+            .Replace("applyValue { i }", "applyValue { try { throw System.FormatException() } catch (_: System.FormatException) { i + 5 } }");
         if (!Equals(click.DynamicInvoke(), 42) || !Equals(Call("caption", 42), "count=42"))
             throw new Exception("Unexpected callback baseline.");
         using (var swapped = await Build(changedCode.Replace("a[0]", "b[0]")))
-            if (edits.Prepare(swapped.AssemblyPath, swapped.Image) is not RestartRequired || edits.Generation != expected)
+            if (edits.Prepare(swapped.AssemblyPath, swapped.Image) is not RestartRequired refusal ||
+                !refusal.Reason.Contains("capture contract", StringComparison.Ordinal) || edits.Generation != expected)
                 throw new Exception("Accepted a different capture with the same physical type.");
         if ((await Compile("fun broken(")).Status != CompilationStatus.CompilationError)
             throw new Exception("Expected a failed edit before repairing the callback.");
@@ -135,9 +143,18 @@ static class LiveEdits
             using var output = await Build(source);
             var preparation = edits.Prepare(output.AssemblyPath, output.Image);
             if (preparation is not PendingUpdate delta) throw new Exception($"Expected a callback update: {preparation}");
+            using var provider = MetadataReaderProvider.FromMetadataImage(delta.Metadata);
+            var rows = provider.GetMetadataReader().GetEditAndContinueMapEntries().ToArray();
+            // The first edit introduces a new external call, locals and a catch
+            // type. Undo and redo must reuse the committed references.
+            foreach (var kind in new[] { HandleKind.MemberReference, HandleKind.StandaloneSignature, HandleKind.TypeReference })
+                if (rows.Any(h => h.Kind == kind) != (expected == generations))
+                    throw new Exception($"Unexpected {kind} allocation at generation {delta.Generation}.");
             MetadataUpdater.ApplyUpdate(live, delta.Metadata.AsSpan(), delta.IL.AsSpan(), []);
             edits.Complete(delta, applied: true);
             if (edits.Generation != ++expected || !Equals(click.DynamicInvoke(), value) ||
+                !Equals(Call("selected", 1), source == originalCode ? 2 : 3) ||
+                !Equals(Call("guarded", 1), source == originalCode ? 1 : 6) ||
                 !Equals(Call("caption", value), prefix + value))
                 throw new Exception("Wrong target, callback state or helper after a body edit.");
         }
@@ -165,7 +182,7 @@ static class LiveEdits
             strings = baseline.GetHeapSize(HeapIndex.String);
             blobs = baseline.GetHeapSize(HeapIndex.Blob);
             userStrings = baseline.GetHeapSize(HeapIndex.UserString);
-            Tokens = new[] { "marker", "amount", "counter", "caption" }.ToDictionary(name => name, name =>
+            Tokens = new[] { "marker", "amount", "counter", "caption", "selected", "guarded" }.ToDictionary(name => name, name =>
                 MetadataTokens.GetToken(baseline.MethodDefinitions.Single(handle => baseline.GetString(baseline.GetMethodDefinition(handle).Name) == name)));
         }
 

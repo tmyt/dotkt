@@ -4,10 +4,12 @@ import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
+import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
+import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtNamedFunction
@@ -21,6 +23,12 @@ internal data class EditSourceBody(val ownerPath: String, val sha256: String)
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
 	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>)
 
+private class EditBodyRange(val owner: String, val start: Int) {
+	var end = start
+	val nestedBodies = mutableListOf<IntRange>()
+	val range: IntRange get() = start until end
+}
+
 private val numberTypes = setOf("Byte", "Short", "Int", "Long", "Float", "Double", "UByte", "UShort", "UInt", "ULong")
 	.mapTo(mutableSetOf()) { "kotlin/$it" }
 
@@ -30,17 +38,19 @@ internal fun editOriginSyntax(
 	path: String,
 	numericType: (KtConstantExpression) -> String?,
 	literalAt: (PsiElement, EditSourceLiteral) -> Unit = { _, _ -> },
-	callableAt: (PsiElement, EditSourceOccurrence) -> Unit,
+	occurrenceAt: (PsiElement, EditSourceOccurrence) -> Unit,
 ): EditSourceDocument {
 	val literals = mutableListOf<EditSourceLiteral>()
 	fun sha256(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
-	val bodies = mutableListOf<EditSourceBody>()
-	val ranges = mutableListOf<IntRange>()
+	val bodyRanges = mutableListOf<EditBodyRange>()
+	val editableRanges = mutableListOf<IntRange>()
 	var boundaries = 0
+	var nestedDeclarations = 0
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
-		fun visit(node: ASTNode, occurrencePath: String, owner: EditSourceOccurrence?, blocked: Boolean) {
+		fun visit(node: ASTNode, occurrencePath: String, owner: EditSourceOccurrence?, blocked: Boolean,
+			editable: Boolean, enclosingBody: EditBodyRange?) {
 			val psi = node.psi
 			val role = when (psi) {
 				is KtNamedFunction, is KtFunctionLiteral -> "body"
@@ -48,8 +58,16 @@ internal fun editOriginSyntax(
 				else -> null
 			}
 			val callable = role?.let { EditSourceOccurrence(path, occurrencePath, it) }
-			if (callable != null || psi is KtClassOrObject) boundaries++
-			if (callable != null) callableAt(psi, callable)
+			val reference = (psi as? KtCallableReferenceExpression)
+				?.takeIf { editable && !blocked && it.receiverExpression == null }
+			val referenceBody = reference?.let { EditBodyRange(occurrencePath, length) }
+			if (psi is KtDeclaration || reference != null) boundaries++
+			if (callable != null || reference != null || psi is KtClassOrObject) nestedDeclarations++
+			if (callable != null) occurrenceAt(psi, callable)
+			if (psi is KtProperty && psi.isLocal)
+				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "local"))
+			if (reference != null)
+				occurrenceAt(reference, EditSourceOccurrence(path, occurrencePath, "callable-reference"))
 			part(node.elementType.toString())
 			if (node.firstChildNode == null) {
 				val kind = if (blocked || owner == null) null else when (node.elementType) {
@@ -84,31 +102,48 @@ internal fun editOriginSyntax(
 					}
 					val start = length
 					val prior = boundaries
-					visit(child, "$occurrencePath/$index", if (inBody) callable else owner, childBlocked)
-					// Only omit leaf bodies. The complete lexical surroundings of each
-					// retained callable, its signature and its siblings must still match.
-					// Lifted local functions can have hidden parameters, without
-					// the capture links available on closure invocations.
-					if (inBody && !childBlocked && prior == boundaries && !(psi is KtNamedFunction && psi.isLocal)) {
-						ranges += start until length
-						// A structural edit in a sibling must not promote a
-						// literal-only change here to a whole-body replacement.
-						bodies += EditSourceBody(occurrencePath, sha256(substring(start)))
+					val declarations = nestedDeclarations
+					val childEditable = !childBlocked && if (inBody) !(psi is KtNamedFunction && psi.isLocal) else editable
+					val nestedBody = if (inBody) EditBodyRange(occurrencePath, start) else null
+					visit(child, "$occurrencePath/$index", if (inBody) callable else owner, childBlocked,
+						childEditable, nestedBody ?: enclosingBody)
+					// A leaf implementation can replace its own locals (including
+					// catch parameters). Keep the lexical scopes enclosing any
+					// nested declaration: a live closure can capture those locals.
+					val leafBody = inBody && declarations == nestedDeclarations
+					if (childEditable && child.psi is KtExpression && (leafBody || prior == boundaries) &&
+						(reference == null || child.psi === reference.callableReference)) {
+						editableRanges += start until length
+					}
+					if (nestedBody != null) {
+						nestedBody.end = length
+						enclosingBody?.nestedBodies?.add(nestedBody.range)
+						if (childEditable) bodyRanges += nestedBody
 					}
 				}
 				append(']')
 			}
+			// The adapter has its own declaration and may need replacing together with
+			// the caller. Unlike a nested callable body, its expression belongs to both.
+			if (referenceBody != null) {
+				referenceBody.end = length
+				bodyRanges += referenceBody
+			}
 		}
-		visit(file.node, "0", null, false)
+		visit(file.node, "0", null, false, false, null)
 	}
-	val surface = buildString {
-		var previous = 0
-		for (range in ranges) {
+	fun mask(begin: Int, end: Int, ranges: List<IntRange>) = buildString {
+		var previous = begin
+		for (range in ranges.sortedWith(compareBy<IntRange>({ it.first }, { -it.last }))) {
+			if (range.first < previous) continue // nested inside an already masked expression
 			append(shape, previous, range.first)
-			append("<body>")
+			append("<expression>")
 			previous = range.last + 1
 		}
-		append(shape, previous, shape.length)
+		append(shape, previous, end)
 	}
-	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals, sha256(surface), bodies)
+	val bodies = bodyRanges.map { EditSourceBody(it.owner, sha256(mask(it.start, it.end, it.nestedBodies))) }
+	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
+	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
+		sha256(mask(0, shape.length, editableRanges)), bodies)
 }

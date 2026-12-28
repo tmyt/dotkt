@@ -18,6 +18,7 @@ internal sealed class ReferenceMap
 
     readonly MetadataReader reader;
     readonly Dictionary<EntityHandle, EntityHandle> handles = [];
+    readonly HashSet<EntityHandle> verifiedOperands = [];
     readonly ImmutableDictionary<Row, EntityHandle>.Builder catalog;
     readonly Dictionary<TableIndex, int> counts;
     readonly List<(EntityHandle Target, Row Value)> added = [];
@@ -50,6 +51,26 @@ internal sealed class ReferenceMap
     }
 
     internal EntityHandle Translate(EntityHandle handle) => handles.GetValueOrDefault(handle, handle);
+
+    // Equal table layouts let us compare two unchanged bodies. They do not
+    // authorize a replacement to refer to an arbitrary local declaration.
+    // Check every path into local definitions, including nested signatures.
+    internal void RequireOperand(EntityHandle handle, EditCorrespondence match)
+    {
+        if (handle.IsNil || !verifiedOperands.Add(handle)) return;
+        if (handle.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition or HandleKind.TypeDefinition)
+        {
+            int token = MetadataTokens.GetToken(handle);
+            if (!match.CandidateToPrevious.TryGetValue(token, out int live) || token != live)
+                throw new UnsupportedEdit($"No stable declaration for operand 0x{token:x8}.");
+        }
+        else if (handles.ContainsKey(handle))
+            Read(handle, dependency =>
+            {
+                RequireOperand(dependency, match);
+                return Translate(dependency);
+            });
+    }
     internal int Token(int token) => MetadataTokens.GetToken(Translate(MetadataTokens.EntityHandle(token)));
     internal byte[] Signature(BlobHandle blob) => new SignatureRelocation(reader.GetBlobReader(blob), Translate).Rewrite(false);
 

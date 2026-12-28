@@ -212,7 +212,7 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 			with(fir2IrResult.components.typeConverter) { type.toIrType() }
 		}
 		// Attach FIR selections to the same forwarding calls that capture analysis and BIR emission visit.
-		fir2IrResult.irModuleFragment.normalizeCallableReferences()
+		fir2IrResult.irModuleFragment.normalizeCallableReferences(editOrigins)
 		kotc.frontend.SelectedCallDeclarations.convertDeclarations(fir2IrResult)
 		editOrigins?.selectSurvivors(fir2IrResult.irModuleFragment)
 		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration, sourceCapture, editOrigins)
