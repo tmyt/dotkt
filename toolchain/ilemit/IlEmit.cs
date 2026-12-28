@@ -34,6 +34,9 @@ public sealed record IlEmitOptions
     /// The host may keep the reported relations; emission does not retain them after this call.
     /// </remarks>
     public Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>>? ImplementationDefinitions { get; init; }
+
+    /// <summary>Reports the implemented method, CIR constant and instruction offset for actual loads.</summary>
+    public Action<object, object, int>? ImplementationConstant { get; init; }
 }
 
 /// <summary>A source-dependent emission diagnostic. A corrected module may be submitted again.</summary>
@@ -106,7 +109,7 @@ public static partial class IlEmit
             deterministic: deterministic, managedResources: assemblyOptions?.ManagedResources,
             assemblyMetadata: assemblyOptions?.AssemblyMetadata, diagnostic: options.Diagnostic, trace: options.Trace,
             friendAssemblies: friendAssemblies)
-            .EmitAssembly(files, library, options.ImplementationDefinitions);
+            .EmitAssembly(files, library, options.ImplementationDefinitions, options.ImplementationConstant);
 
         // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
         if (referenceAssemblyPath != null)

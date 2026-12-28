@@ -8,7 +8,7 @@ class BirLocalBinding
 /** One context per standalone output. Nested executable bodies share it. */
 class BirLocalBindingOrdinals internal constructor(
     // Address in this MessagePack payload only, never cross-build source identity.
-    internal val inlineCarrierAddress: ((BirInlineLambda, Long) -> Unit)? = null,
+    internal val editNodeAddress: ((BirValue, Long) -> Unit)? = null,
 ) {
     private var ordinals: IdentityHashMap<BirLocalBinding, Int>? = null
 

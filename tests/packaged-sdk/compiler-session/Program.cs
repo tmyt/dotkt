@@ -78,13 +78,15 @@ try
     using var recovered = await Success(8);
     EqualToCli(recovered);
 
+    await LiveEdits.Check(session, source, original);
+
     // The declared generator input is fixed for a plan even when its timestamp, path and
     // length are unchanged. The existing Generated.kt snapshot hasn't changed yet.
     var before = File.GetLastWriteTimeUtc(generatorInput);
     var input = File.ReadAllText(generatorInput);
     File.WriteAllText(generatorInput, input.Replace("/generated", "/different", StringComparison.Ordinal));
     File.SetLastWriteTimeUtc(generatorInput, before);
-    await NoArtifacts(session.Capture(9), CompilationStatus.PlanChanged);
+    await NoArtifacts(session.Capture(1000), CompilationStatus.PlanChanged);
 }
 finally { File.WriteAllText(source, original); }
 

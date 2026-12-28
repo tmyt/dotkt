@@ -13,9 +13,9 @@ sealed class HostedDefinitionOrigins
         if (method.HostedSourceOrigin is { } source)
             method.HostedSourceOrigin = source with { OwnsBody = false };
     }
-    internal sealed class Splice(BirInlineRegion source)
+    internal sealed class Splice(BirInputRegion source)
     {
-        internal BirInlineRegion Source { get; } = source;
+        internal BirInputRegion Source { get; } = source;
     }
 
     readonly HashSet<string> methods = new(StringComparer.Ordinal);
@@ -27,8 +27,9 @@ sealed class HostedDefinitionOrigins
     readonly Dictionary<BirFunctionDeclaration, Callable> consumedMethods = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Callable> callableOrigins = new(StringComparer.Ordinal);
     readonly Dictionary<object, List<BirDefinitionOrigin>> projected = new(ReferenceEqualityComparer.Instance);
+    readonly List<BirDefinitionOrigin> literals = [];
     readonly List<Splice> attemptedSplices = [];
-    readonly HashSet<BirInlineRegion> unavailableInlineRegions = [];
+    readonly HashSet<BirInputRegion> unavailableInlineRegions = [];
     readonly Dictionary<object, IReadOnlyCollection<Splice>> projectedSplices = new(ReferenceEqualityComparer.Instance);
 
     internal void ReadInput(BirFileDeclaration root)
@@ -83,14 +84,14 @@ sealed class HostedDefinitionOrigins
         => method?.HostedSourceOrigin is { Kind: BirDefinitionOriginKind.Declaration } origin
             && origin.CurrentId == selectedId ? origin.SourceId : null;
 
-    internal Splice BeginSplice(BirInlineRegion source)
+    internal Splice BeginSplice(BirInputRegion source)
     {
         var splice = new Splice(source);
         attemptedSplices.Add(splice);
         return splice;
     }
 
-    internal void MaterializeInlineRegion(BirInlineRegion region) => unavailableInlineRegions.Add(region);
+    internal void MaterializeInlineRegion(BirInputRegion region) => unavailableInlineRegions.Add(region);
 
     internal static IReadOnlyList<Splice> CombineSplices(IReadOnlyList<Splice> first,
         IReadOnlyList<Splice> second) => first == null ? second : second == null ? first
@@ -122,6 +123,9 @@ sealed class HostedDefinitionOrigins
 
         switch (source)
         {
+            case BirConstant { HostedInputRegion: { } literal }:
+                literals.Add(new(definition, BirDefinitionOriginKind.Literal, null, Array.Empty<string>(), InputRegion: literal));
+                break;
             case IBirTypeDeclaration type:
                 if (type.DefinitionKey.OrDefault() is { } typeId && types.Contains(typeId))
                     Add(BirDefinitionOriginKind.Declaration, typeId);
@@ -183,7 +187,7 @@ sealed class HostedDefinitionOrigins
 
     internal IReadOnlyList<BirDefinitionOrigin> Finish(IReadOnlyList<CirFile> files)
     {
-        var result = new List<BirDefinitionOrigin>();
+        var result = new List<BirDefinitionOrigin>(literals);
         var emittedSplices = new HashSet<Splice>();
         var inline = new List<(object Definition, IReadOnlyCollection<Splice> Splices)>();
         void Add(object definition)
@@ -215,7 +219,7 @@ sealed class HostedDefinitionOrigins
         foreach (var (definition, splices) in inline)
             foreach (var source in splices.Select(splice => splice.Source).Distinct())
                 if (!unavailableInlineRegions.Contains(source))
-                    result.Add(new(definition, BirDefinitionOriginKind.InlineRegion, null, Array.Empty<string>(), InlineRegion: source));
+                    result.Add(new(definition, BirDefinitionOriginKind.InlineRegion, null, Array.Empty<string>(), InputRegion: source));
         return result;
     }
 }

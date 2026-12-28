@@ -28,7 +28,7 @@ class BirOutputFingerprintTest {
             writer.toByteArray()
         }
         val observed = MessagePack.newDefaultBufferPacker().use { writer ->
-            BirMessagePack.write(payload, writer) { node, offset -> sites += node to offset }
+            BirMessagePack.write(payload, writer) { node, offset -> if (node is BirInlineLambda) sites += node to offset }
             writer.toByteArray()
         }
         assertContentEquals(plain, observed)
