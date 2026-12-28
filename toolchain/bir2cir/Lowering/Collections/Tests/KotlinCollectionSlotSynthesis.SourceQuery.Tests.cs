@@ -12,7 +12,7 @@ static partial class KotlinCollectionSlotSynthesis
         BirFunctionDeclaration Query(string member, string owner, params TypeNode[] parameters) => new() {
             Name = member,
             Params = parameters.Select((type, index) => new BirParameter { Name = "p" + index, Type = type }).ToArray(),
-            Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn(owner), Member = member, Kind = "method", Arity = parameters.Length } },
+            Overrides = new[] { FixtureProtocolEdge(owner, member, "method", parameters.Length) },
         };
         var variable = new TypeNode.Tv("type", 0);
         var valueVariable = new TypeNode.Tv("type", 1);
@@ -54,7 +54,8 @@ static partial class KotlinCollectionSlotSynthesis
                 }, KotlinSupertypesPre = SourceTypeFacts.ReadFrozenText("""{"bounds":{"0":[{"t":"fqn","name":"Bound"}]},"nullableFrame":{"sourceArity":1,"nullable":[],"storage":[0],"nullableStorage":[],"order":[1,0]}}"""),
                 Methods = new[] { framed } },
         } };
-        EraseGenericQueryParameters(new[] { root }, null, new Dictionary<string, string> { ["Native"] = "System.Native" });
+        using var refs = FixtureProtocols();
+        EraseGenericQueryParameters(new[] { root }, refs, new Dictionary<string, string> { ["Native"] = "System.Native" });
         bool Erased(BirFunctionDeclaration method, int index, TypeNode source) =>
             method.Params.Value[index].Type.Value is TypeNode.Nullable { Of: TypeNode.Fqn { Name: "kotlin.Any" } }
             && method.Params.Value[index].KotlinType.Value == source;
@@ -68,8 +69,8 @@ static partial class KotlinCollectionSlotSynthesis
             || !Erased(mapRemove, 0, variable) || !Erased(mapRemove, 1, valueVariable)
             || !Erased(mapReplace, 0, variable) || !Erased(mapReplace, 1, valueVariable)
             || mapReplace.Params.Value[2].Type.Value != valueVariable
-            || !IsErasedQueryParameter(mapReplace.Overrides.Value, 0) || !IsErasedQueryParameter(mapReplace.Overrides.Value, 1)
-            || IsErasedQueryParameter(mapReplace.Overrides.Value, 2) || IsErasedQueryParameter(mapDefault.Overrides.Value, 1))
+            || !IsErasedQueryParameter(refs, mapReplace.Overrides.Value, 0) || !IsErasedQueryParameter(refs, mapReplace.Overrides.Value, 1)
+            || IsErasedQueryParameter(refs, mapReplace.Overrides.Value, 2) || IsErasedQueryParameter(refs, mapDefault.Overrides.Value, 1))
             throw new InvalidOperationException("Map query erasure changed an input role or lost its source variable");
         if (captured.Params.Value[0].Type.Value is not TypeNode.Fqn { Name: "Bound" }
             || methodBound.Params.Value[0].Type.Value is not TypeNode.Fqn { Name: "Bound" }

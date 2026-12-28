@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -25,10 +24,8 @@ using SelectedParameterHeader = KotlinOverrideSlotBridge.SelectedParameterHeader
 // It forwards VIRTUALLY, so a further-derived override still wins and
 // a subclass needs no bridge of its own.
 //
-// THE MEMBER IS IDENTIFIED BY THE FRONTEND'S OVERRIDE FACTS, NEVER BY NAME AND ARITY. A declaration qualifies only
-// when its `overrides` chain names `kotlin.collections.MutableCollection` / `MutableList` with the slot member and
-// arity. The frontend flattens that chain, so an INDIRECT implementer (`class C : I<E>` for a user
-// `interface I<E> : MutableCollection<E>`) carries the same entry and needs no interface-closure walk of our own.
+// Bind the protocol recipes on the authoritative stdlib source surface. A declaration qualifies only when its
+// frontend override facts reach one of those selected declarations, including through an inherited view.
 // Name+arity keying would have been wrong four ways: an unrelated same-name overload (`fun addAll(other: Bag<E>)`)
 // produced a second bridge with a colliding physical signature, a wrong-shaped same-name member
 // (`fun removeAll(n: Int)`) got an InterfaceImpl row with no matching MethodImpl (TypeLoadException), a member
@@ -64,7 +61,7 @@ static partial class KotlinCollectionSlotSynthesis
     internal const string MapSlots = "DotKt.Runtime.CompilerServices.KotlinMapDefaultSlots";
     internal const string MutableMapSlots = "DotKt.Runtime.CompilerServices.KotlinMutableMapSlots";
 
-    enum ParameterCarrier
+    internal enum ParameterCarrier
     {
         Exact,
         ErasedValue,
@@ -74,9 +71,10 @@ static partial class KotlinCollectionSlotSynthesis
     }
 
     /// <summary>One Kotlin member with no BCL slot, and the compiler-owned interface slot that carries it.</summary>
-    sealed class Slot
+    internal sealed class Slot
     {
-        public string DeclaringInterface;   // the Kotlin interface that declares the member (override identity)
+        public string DeclaringInterface;   // compiler recipe's Kotlin declaration owner
+        public int DeclaringArity = 1;       // open Kotlin interface arity
         public string Member;               // its Kotlin name
         public int Arity;                   // its parameter count
         public string Kind = "method";
@@ -147,20 +145,17 @@ static partial class KotlinCollectionSlotSynthesis
                 Parameters = new[] { ParameterCarrier.Exact }, EraseReturn = true, NullableReturn = true },
     }.Concat(MapSlotDefinitions()).ToArray();
 
-    static readonly HashSet<string> SlotInterfaces = Slots.Select(slot => slot.SlotInterface)
-        .ToHashSet(StringComparer.Ordinal);
-
     static IEnumerable<Slot> MapSlotDefinitions()
     {
         Slot Read(string member, string target, bool erased = false, bool nullable = false,
             string kind = "method", params ParameterCarrier[] parameters) => new() {
-                DeclaringInterface = Map, Member = member, Arity = parameters.Length, Kind = kind,
+                DeclaringInterface = Map, DeclaringArity = 2, Member = member, Arity = parameters.Length, Kind = kind,
                 SlotInterface = MapSlots, SlotMember = target, Bridge = "dotkt$slot$" + target,
                 EraseReturn = erased, NullableReturn = nullable, Parameters = parameters,
             };
         Slot Write(string member, string target, bool erased = false, bool nullable = false,
             string kind = "method", params ParameterCarrier[] parameters) => new() {
-                DeclaringInterface = MutableMap, Member = member, Arity = parameters.Length, Kind = kind,
+                DeclaringInterface = MutableMap, DeclaringArity = 2, Member = member, Arity = parameters.Length, Kind = kind,
                 SlotInterface = MutableMapSlots, SlotMember = target, Bridge = "dotkt$slot$" + target,
                 EraseReturn = erased, NullableReturn = nullable, Parameters = parameters,
             };
@@ -190,64 +185,11 @@ static partial class KotlinCollectionSlotSynthesis
             parameters: new[] { input, input, ParameterCarrier.MapRemapping });
     }
 
-    internal static bool OwnsMapOverride(TypeNode type, string member, string kind, int? arity) =>
-        type is TypeNode.Fqn owner && IsMapContractOwner(owner.Name)
-        && Slots.Any(slot => IsMapContractOwner(slot.DeclaringInterface)
-            && (owner.Name == slot.DeclaringInterface || owner.Name == MutableMap && slot.DeclaringInterface == Map)
-            && member == slot.Member && kind == slot.Kind && arity == slot.Arity);
-
-    internal static bool IsMapContractOwner(string owner) => owner is Map or MutableMap;
-
-    internal static JsonObject ErasedQueryOverride(JsonObject operation) =>
-        (operation["overrides"] as JsonArray)?.OfType<JsonObject>().FirstOrDefault(marker =>
-            Slots.Any(slot => slot.Parameters.Contains(ParameterCarrier.ErasedValue) && MatchesOverride(marker, slot)));
-
-    internal static BirOverride ErasedQueryOverride(BirCallInstance operation) =>
-        ErasedQueryOverride(operation.Overrides.OrEmpty());
-
-    internal static BirOverride ErasedQueryOverride(IEnumerable<BirOverride> overrides) =>
-        overrides.FirstOrDefault(marker => Slots.Any(slot => slot.Parameters.Contains(ParameterCarrier.ErasedValue)
-            && MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-                marker.Arity.HasValue ? marker.Arity.Value : null, slot)));
-
     internal static bool UsesErasedQueryCarrier(TypeNode type) => type switch {
         TypeNode.Nullable nullable => UsesErasedQueryCarrier(nullable.Of),
         TypeNode.Oblivious oblivious => UsesErasedQueryCarrier(oblivious.Of),
         _ => SignatureValueTypes.Of(type) is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any", Args: null },
     };
-
-    internal static bool OwnsSupplementalOverride(BirOverride marker) =>
-        OwnsMapOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-            marker.Arity.HasValue ? marker.Arity.Value : null)
-        || Slots.Any(slot => MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-            marker.Arity.HasValue ? marker.Arity.Value : null, slot)
-            && (slot.DeclaringInterface == MutableList && slot.EraseReturn
-                || slot.DeclaringInterface == MutableCollection && slot.Member == "add"));
-
-    internal static bool OwnsSourceReadOverride(BirOverride marker) => Slots.Any(slot => slot.SourceRead
-        && MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-            marker.Arity.HasValue ? marker.Arity.Value : null, slot));
-
-    /// <summary>The exact slot members a LOCAL base class already provides, plus inherited carrier interfaces.</summary>
-    ///
-    /// A carrier groups several independent Kotlin members, so inheriting one bridge cannot suppress synthesis of
-    /// its siblings. An EXTERNAL base needs no query: current-toolchain external interfaces carry their own DIM bridge,
-    /// while a class declaring a new override receives its own exact bridge below.
-    sealed class InheritedSlotState
-    {
-        public readonly HashSet<string> Interfaces = new(StringComparer.Ordinal);
-        public readonly HashSet<string> Members = new(StringComparer.Ordinal);
-    }
-
-    static string SlotKey(Slot slot) => slot.SlotInterface + "\0" + slot.SlotMember;
-
-    static bool MatchesOverride(JsonObject marker, Slot slot) =>
-        MatchesOverride(TypeJson.Read(marker["owner"]), Str(marker["member"]), Str(marker["kind"]),
-            marker["arity"] is JsonValue value && value.TryGetValue<int>(out var arity) ? arity : null, slot);
-
-    static bool MatchesOverride(TypeNode type, string member, string kind, int? arity, Slot slot) =>
-        type is TypeNode.Fqn owner && owner.Name == slot.DeclaringInterface
-        && member == slot.Member && kind == slot.Kind && arity == slot.Arity;
 
     internal static TypeNode GenericQueryBound(TypeNode source, ErasedElementValues.BoundDeclaration method,
         ErasedElementValues.BoundDeclaration owner, Func<TypeNode, bool> isInterface,
@@ -316,5 +258,4 @@ static partial class KotlinCollectionSlotSynthesis
 
     static TypeNode Subst(TypeNode type, TypeNode[] args) => SupertypeGraph.SubstOwnerTvs(type, args);
 
-    static string Str(JsonNode n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 }

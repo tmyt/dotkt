@@ -10,6 +10,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   working (#2969).
 - Preserve property override dispatch when a CLR generic base uses a
   star-projected Kotlin type declared in the same module (#2997).
+- Preserve explicit `@ClrName` declarations when their names collide with
+  generated Kotlin collection bridges (#2966).
 - Build `net11.0` Kotlin projects with the .NET 11 SDK on machines that have
   only the .NET 11 runtime. The packaged compiler tools still support .NET
   10.0.12 and later patches in .NET 10, and generated applications retain

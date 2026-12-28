@@ -48,7 +48,8 @@ static partial class KotlinGenericScalarSlots
             var methodFrame = NullableRepresentationTypes.DeclarationMethodFrame(method);
             var slots = method["params"] as JsonArray ?? new JsonArray();
             var projected = ParameterIndices(slots.Select(parameter => TypeJson.Read(parameter["type"])).ToArray(),
-                KotlinCollectionSlotSynthesis.ErasedQueryOverride(method) != null);
+                KotlinCollectionSlotSynthesis.ErasedQuery(References,
+                    (method["overrides"] as JsonArray ?? new JsonArray()).Select(BirGraphDom.ReadBirOverride)) != null);
             foreach (var index in projected)
             {
                 var parameter = slots[index].AsObject();

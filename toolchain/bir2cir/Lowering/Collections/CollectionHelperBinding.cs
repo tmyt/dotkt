@@ -131,7 +131,7 @@ static partial class CollectionHelperBinding
 
     static void CollectionSelectionSelfTest()
     {
-        using var framework = ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location });
+        using var framework = KotlinCollectionSlotSynthesis.FixtureProtocols();
         const string helperOwner = "kotlin.collections.ClrCollectionDefaultsKt";
         var variable = new TypeNode.Tv("method", 0);
         var boolType = new TypeNode.Fqn("kotlin.Boolean");
@@ -143,9 +143,7 @@ static partial class CollectionHelperBinding
                 .Select((type, index) => (JsonNode)new JsonObject { ["name"] = "p" + index, ["binding"] = nextFormal++, ["type"] = TypeJson.Write(type) }).ToArray()),
             ["ret"] = TypeJson.Write(boolType), ["body"] = new JsonArray(),
         };
-        var slots = new Dictionary<string, SourceModuleIndex.Declaration?> {
-            ["collection-contains"] = new("kotlin.collections.Collection", "contains", 1, false),
-        };
+        var slots = new Dictionary<string, SourceModuleIndex.Declaration?>();
         JsonObject Target(string owner, TypeNode element, string member, int count)
         {
             var target = new JsonObject { ["ownerType"] = TypeJson.Write(new TypeNode.Fqn(owner, [element])) };
@@ -190,7 +188,8 @@ static partial class CollectionHelperBinding
             ["owner"] = TypeJson.Write(new TypeNode.Fqn("kotlin.collections.Collection",
                 new TypeNode[] { new TypeNode.Tv("type", 0) })),
             ["member"] = "contains", ["kind"] = "method", ["arity"] = 1,
-            [DeclarationIdentityBinding.Key] = "collection-contains",
+            [DeclarationIdentityBinding.Key] = KotlinCollectionSlotSynthesis.FixtureProtocolEdge(
+                "kotlin.collections.Collection", "contains", "method", 1).DeclarationId.Value,
         });
         var inheritedIndex = body.Count;
         body.Add(inheritedQuery);
