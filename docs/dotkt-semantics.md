@@ -3294,6 +3294,13 @@ The following limits apply:
   public constructor or member can require a CLR access bridge when its declaring type or an enclosing
   type is not visible. The friend path neither grants CLR `InternalsVisibleTo` access nor changes
   the visibility of the producer's types or members.
+
+  Across assemblies, delegating to an internal base constructor (`class Derived : Base()`) or
+  taking an unbound internal method reference (`MethodOwner::internalMethod`) requires both an
+  `InternalsVisibleTo` grant from the library and `-Xfriend-paths` on the consumer. In contrast,
+  a friend can reference an internal constructor of a public, non-generic class
+  (`::PublicRestricted`) without a CLR grant.
+
   A generic construction with an assembly-internal type argument needs CLR access to that type,
   even when the generic definition is public. Access to internal generic declarations also needs
   a CLR grant when the target cannot express a generic `UnsafeAccessor` (notably .NET 8).
