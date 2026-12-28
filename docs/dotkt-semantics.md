@@ -2657,10 +2657,13 @@ Reading the other direction, consuming **any** .NET assembly:
 | **none** (assembly never opted into NRT) | `T!` — a **platform type** |
 
 CLR virtual overrides share one slot even if their nullable-reference annotations differ.
-When conflicting parameter annotations would split that slot in Kotlin, the differing occurrence
-in the override is exposed as a platform type. Matching annotations stay precise, and an override
-can strengthen a nullable return to non-null. Unrelated overloads and new virtual slots do not
-inherit another method's annotations.
+An implicit implementation of a projected CLR-authored interface likewise keeps its selected
+interface slot, including when C# does not mark the method `virtual`. When conflicting
+parameter annotations would split that slot in Kotlin, the differing reference occurrence
+in the implementation or override is exposed as a platform type. Matching annotations and
+return annotations stay precise. Value types and struct-constrained type parameters do not
+become platform types. An unrelated overload does not inherit annotations from a separate
+explicit implementation or from a slot outside the projected Kotlin supertype graph.
 
 A **value type never takes an annotation from this metadata**, whatever the declaration's `[NullableContext]` says: its
 one nullable form is the structural `System.Nullable<T>`, which the signature already states. The byte array is a
