@@ -42,7 +42,8 @@ static partial class ClrMemberResolution
             File.Copy(coreSource, core);
             var inputs = new[] { core, path };
             using var first = ReferenceMetadataIndex.Build(inputs);
-            using var second = ReferenceMetadataIndex.Build(inputs);
+            using var snapshot = ReferenceMetadataIndex.BuildSnapshot(inputs);
+            using var second = snapshot.OpenModule();
             var method = first.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
             var secondMethod = second.ResolveRefTypeIn("NativeSignatureSubject", AssemblyName.GetAssemblyName(path).Name).GetMethod("Pointer");
             var signature = first.NativeMethodSignature(method);
@@ -64,7 +65,14 @@ static partial class ClrMemberResolution
             first.Dispose();
             if (!ReferenceEquals(independent, second.NativeMethodSignature(secondMethod)))
                 throw new InvalidOperationException("Disposing one reference index changed another compilation's decoder");
-            Console.WriteLine("[reference native signatures] self-test OK (shared scan/binding decoder and independent compilations)");
+
+            var localPointer = (TypeNode.FnPtr)independent.Return;
+            localPointer.Params[0] = new TypeNode.Fqn("probe.Mutated");
+            using var freshModule = snapshot.OpenModule();
+            if (freshModule.NativeMethodSignature(secondMethod)?.Return is not TypeNode.FnPtr fresh
+                || fresh != signature.Return || ReferenceEquals(fresh.Params, localPointer.Params))
+                throw new InvalidOperationException("A nested native signature mutation escaped its module index");
+            Console.WriteLine("[reference native signatures] self-test OK (shared scan/binding decoder and module isolation)");
         }
         finally { folder.Delete(recursive: true); }
     }

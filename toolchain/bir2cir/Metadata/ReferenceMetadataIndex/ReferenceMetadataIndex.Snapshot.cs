@@ -254,6 +254,12 @@ sealed partial class ReferenceMetadataIndex
             };
         }
 
+        StdlibLinkMap _stdlibLinks;
+
+        internal StdlibLinkMap StdlibLinks(Module reference, Module runtime) =>
+            _stdlibLinks ??= StdlibLinkMap.Load(StdlibLinkMap.PathFor(reference.FullyQualifiedName),
+                Universe.ModuleMetadata(reference), Universe.ModuleMetadata(runtime));
+
         internal ReferenceMetadataIndex OpenModule() => new(this, ownsSnapshot: false);
 
         public void Dispose() => Universe.Dispose();

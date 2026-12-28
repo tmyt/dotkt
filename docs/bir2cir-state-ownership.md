@@ -96,6 +96,7 @@ The resolution path's state and its current ownership:
 | Nullable-definition / root-array queries | Native matching asks the current reference index | Borrowed handles from its universe; no process-wide outer Type cache | Fixed-input lookup is shared only within the owning reference snapshot |
 | `PhysicalDelegateDeclarations.nextAdapter`, `nextValue` | Adapter declaration construction and value-temporary allocation | One compilation, shared by construction and final value-flow consumers | Pipeline supplies the declaration builder; consumers retain separate per-file caches and publication rights |
 | Native and link signatures | Readers decode once per path/MVID/token in a fixed snapshot | Module readers copy the mutable type trees on first use when the snapshot is shared | Returned CIR cannot modify the templates used by another lowering |
+| Stdlib definition keys and reference/runtime token tables | The selected stdlib images and their `.links` file fix both maps | The snapshot retains successful reads; a failed read can be retried | Member selection and constructed types remain module-local |
 
 `CollectionTemplates`, well-known-member tables and `ResolvedOnlyKinds` are
 fixed vocabulary, not invocation state. Keep them shared. Matchers that only

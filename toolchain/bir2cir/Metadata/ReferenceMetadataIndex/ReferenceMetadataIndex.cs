@@ -2108,14 +2108,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return physical;
     }
 
-    StdlibLinkMap _stdlibLinks;
-
-    StdlibLinkMap StdlibLinks(Module reference, Module runtime) =>
-        _stdlibLinks ??= StdlibLinkMap.Load(StdlibLinkMap.PathFor(reference.FullyQualifiedName),
-            _snapshot.Universe.ModuleMetadata(reference), _snapshot.Universe.ModuleMetadata(runtime));
-
     int ShippedToken(MemberInfo member, Module runtime) =>
-        StdlibLinks(member.Module, runtime).Lookup(member.MetadataToken);
+        _snapshot.StdlibLinks(member.Module, runtime).Lookup(member.MetadataToken);
 
     internal MemberInfo ReadSelectedMember(Module module, MemberTypes memberType, int token)
     {
@@ -2706,7 +2700,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     {
         if (!IsSeparateShippedImage(selected.Module.Assembly)) return selected;
         var reference = _snapshot.Universe.Assemblies.Single(assembly => assembly.GetName().Name == CompileStdlibName).ManifestModule;
-        var token = StdlibLinks(reference, selected.Module).ReferenceMember(selected.MetadataToken);
+        var token = _snapshot.StdlibLinks(reference, selected.Module).ReferenceMember(selected.MetadataToken);
         return token == 0 ? null : (T)ReadSelectedMember(reference, selected.MemberType, token);
     }
 
@@ -3994,7 +3988,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 (TypeDefinitionHandle)MetadataTokens.EntityHandle(provider.MetadataToken),
                 provider.Assembly.GetName().Name, module.ModuleVersionId);
             var selected = selection.MethodDefinition;
-            var links = StdlibLinks(selected.Module, module);
+            var links = _snapshot.StdlibLinks(selected.Module, module);
             return ReferencedMethodImplRows(shipped, rows.Where(row => links.BridgeSource(row.Body.Token) == selected.MetadataToken));
         }
         RequireAvailableMethodImpls(source, method => method.Facts?.Origin?.SourceDeclaration == id);

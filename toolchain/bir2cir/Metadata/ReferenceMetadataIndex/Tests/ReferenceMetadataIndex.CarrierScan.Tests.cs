@@ -1234,10 +1234,18 @@ sealed partial class ReferenceMetadataIndex
         var ordinary = Path.Combine(directory.FullName, "OrdinaryTarget.dll");
         File.WriteAllBytes(ordinary, CarrierScanImage("OrdinaryTarget", BirCarrier.DotKtAbiV1, [],
             marked: true, generated: true, subjectName: "OrdinarySubject", fields: []));
-        using var consumer = Build([typeof(object).Assembly.Location, alternative, runtime, ordinary]);
+        using var snapshot = BuildSnapshot([typeof(object).Assembly.Location, alternative, runtime, ordinary]);
+        using var consumer = snapshot.OpenModule();
         var selected = consumer.ResolveRefTypeIn("CarrierScanSubject", "DotKt.Private.Stdlib").GetMethod("Read");
         var before = ReadMethodDefinitionId(original);
         var after = ReadMethodDefinitionId(selected);
+        // A transient read failure must not poison the next module's first portable operand.
+        using (var interrupted = snapshot.OpenModule())
+        using (File.Open(StdlibLinkMap.PathFor(alternative), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            try { interrupted.TrySelectedStdlibDefinitionKey(after, out _); }
+            catch (IOException) { }
+        }
         if (original.MetadataToken == selected.MetadataToken ||
             !producer.TrySelectedStdlibDefinitionKey(before, out var key) ||
             !consumer.TrySelectedStdlibDefinitionKey(after, out var selectedKey) || key != selectedKey)
