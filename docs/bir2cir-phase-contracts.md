@@ -34,7 +34,8 @@ view before subsequent phases consume it.
   shared mutable results belong in a snapshot. Hosting does not change
   the global lowering lock or its non-reentrancy rule.
 - Referenced operand binding consumes the selected declaration identity (or
-  native key) and uses the current call descriptor to validate the slots.
+  native key) and requires a complete current call descriptor. Only Kotlin
+  declaration-identity binding checks that its slot count matches the MethodDef.
   Representation lowering may replace types without changing their count.
   The first binding pass follows plain descriptor completion and nullable
   witness finalization. A named cold call completes the witness vector before

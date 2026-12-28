@@ -507,6 +507,10 @@ sealed partial class ReferenceMetadataIndex
                     owner.DefineMethod("Callback", MethodAttributes.Public | MethodAttributes.Static, CallingConventions.Standard,
                         typeof(void), null, null, [typeof(Func<object, object>)], null, [[discriminator]])
                         .GetILGenerator().Emit(OpCodes.Ret);
+                var witnessed = owner.DefineMethod("WithWitness", MethodAttributes.Public | MethodAttributes.Static,
+                    typeof(void), [typeof(string), typeof(ValueTuple<int, Type, Func<object, object>, object>)]);
+                witnessed.DefineGenericParameters("T");
+                witnessed.GetILGenerator().Emit(OpCodes.Ret);
                 owner.CreateType();
             }
             var path = Path.Combine(directory.FullName, name + ".dll");
@@ -556,6 +560,18 @@ sealed partial class ReferenceMetadataIndex
             if (callbacksKey != ValueKey(new TypeNode.Array(SignatureValueTypes.Of(exact)))
                 || callbacksKey == ValueKey(TypeNode.Array.General(value, 2)))
                 throw new InvalidOperationException("Nullable callback arrays must retain their physical element type and rank");
+
+            var witnessed = owner.GetMethod("WithWitness")!;
+            const string witnessedId = "selected-nullable-witness";
+            index._snapshot.DeclarationById.Add(witnessedId, binding with {
+                Name = witnessed.Name, DeclarationSourceName = witnessed.Name, DeclarationId = witnessedId,
+                MethodArity = 1, ParamCount = 2, MetadataToken = witnessed.MetadataToken,
+                NullableWitnessTypeParameterIndices = [0], DeclarationSemanticParams = [new TypeNode.Fqn("kotlin.String")],
+            });
+            if (!index.TryDeclarationIdentityMethod(witnessedId, 1, true, 2, owner, out var complete, out _)
+                || complete.MetadataToken != witnessed.MetadataToken
+                || index.TryDeclarationIdentityMethod(witnessedId, 1, true, 1, owner, out _, out _))
+                throw new InvalidOperationException("The selected MethodDef must receive its finalized nullable witness slot");
         }
         finally { directory.Delete(recursive: true); }
     }
