@@ -1,5 +1,11 @@
 using DotKt.Build;
 
+if (args is ["--watch-app", var watch, var agent, var project, var scratch])
+{
+    await WatchApp.Check(watch, agent, project, scratch);
+    return;
+}
+
 var (planPath, application) = (args[0], args[1]);
 var intermediate = Path.Combine(application, "obj", "Debug", "net10.0");
 var source = Path.Combine(application, "App.kt");

@@ -16,8 +16,7 @@ public sealed class CompilerSession : IAsyncDisposable
     readonly Action<string> log;
     readonly SemaphoreSlim gate = new(1, 1);
     KotcWorker? worker;
-    volatile bool closing;
-    bool invalid;
+    volatile bool closing, invalid;
 
     /// <param name="planPath">Output of the DotKtWriteCompilationPlan SDK target.</param>
     /// <param name="reuseCompilerPlugins">The caller has established that all selected
@@ -42,6 +41,17 @@ public sealed class CompilerSession : IAsyncDisposable
     }
 
     public SourceRevision Capture(long revision) => new(this, revision, plan.Sources);
+
+    /// <summary>Recheck fixed SDK inputs before consuming a prepared result.
+    /// A false result requires a newly evaluated plan and session.</summary>
+    public bool IsPlanCurrent(CancellationToken cancellation = default)
+    {
+        ObjectDisposedException.ThrowIf(closing, this);
+        if (invalid) return false;
+        if (inputs.IsCurrent(cancellation)) return true;
+        invalid = true;
+        return false;
+    }
 
     public async Task<CompilationResult> CompileAsync(SourceRevision revision, CancellationToken cancellation = default)
     {

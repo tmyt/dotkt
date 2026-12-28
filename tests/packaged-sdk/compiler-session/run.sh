@@ -49,6 +49,13 @@ if [[ "$actual" != 'friend/generated/first' ]]; then echo "Unexpected CLI output
 tools="$(dotnet msbuild app/App.ktproj -getProperty:DotKtToolchainDir -nologo)"
 dotnet build "$fixture/Probe.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/host" \
     "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
+watch_source="$fixture/../../../toolchain/watch"
+dotnet build "$watch_source/cli/watch.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/watch-cli" \
+    "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
+dotnet build "$watch_source/agent/agent.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/watch-agent" \
+    "-p:RestoreConfigFile=$work/nuget.config" -v q --nologo
+dotnet host/Probe.dll --watch-app "$work/watch-cli/DotKt.Watch.dll" "$work/watch-agent/DotKt.UpdateAgent.dll" \
+    "$work/app/App.ktproj" "$work/watch"
 DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet host/Probe.dll "$work/plan/plan.json" "$work/app"
 
 # A normal build can trust timestamp-based incrementality; an exported replacement plan
@@ -92,3 +99,5 @@ if cmp -s "$klib" "$work/reference/previous.klib"; then
     echo 'A replacement SDK plan retained the old KLIB for the changed PE.' >&2
     exit 1
 fi
+
+bash "$fixture/watch-probe/run.sh" "$work/watch-agent/DotKt.UpdateAgent.dll"
