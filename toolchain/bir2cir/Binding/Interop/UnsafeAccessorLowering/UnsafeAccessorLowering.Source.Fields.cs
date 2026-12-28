@@ -61,7 +61,8 @@ static partial class UnsafeAccessorLowering
                 throw new InvalidOperationException($"UnsafeAccessor field '{owner.Name}.{edge.Name}' has no selected local FieldDef");
             if (target.Vis.OrDefault() is not ("private" or "protected")) return node;
         }
-        else if (publishedId == null && edge.Visibility is not ("private" or "protected" or "internal")) return node;
+        else if (publishedId == null && edge.Visibility is not ("private" or "protected" or "internal")
+            && (selected == null || !context.NeedsReferencedTypeAccess(caller, owner))) return node;
         var isStatic = target?.Static.OrDefault() ?? edge.Static;
         var frontendType = edge.MemberType;
         var ownerParameters = edge.OwnerParameters;
@@ -85,7 +86,8 @@ static partial class UnsafeAccessorLowering
         }
         var fieldType = target?.Type.OrDefault() ?? frontendType ?? edge.Return ?? edge.Stamp;
         if (fieldType == null) return node;
-        if (isPublic || context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
+        if ((isPublic && !context.NeedsReferencedTypeAccess(caller, owner))
+            || context.Allows(caller, edge.Receiver, owner, target?.Vis.OrDefault() ?? edge.Visibility,
             isStatic, scope, new[] { fieldType }))
         {
             // Retain the exact inherited FieldDef even when access is already

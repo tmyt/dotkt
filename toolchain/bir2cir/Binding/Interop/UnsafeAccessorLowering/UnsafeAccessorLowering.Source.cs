@@ -68,6 +68,13 @@ static partial class UnsafeAccessorLowering
                 : SignatureValueTypes.Receiver(_physicalType((BirGraphValue)receiver, scope)),
                 owner, visibility, isStatic, true, signature);
         }
+
+        // A selected Kotlin declaration can be accessible to the source caller even when its CLR TypeDef is not.
+        // Native projection has its own accessibility contract; do not grant it Kotlin friend access here.
+        internal bool NeedsReferencedTypeAccess(SourceHost caller, TypeNode.Fqn owner) =>
+            owner.DeclarationAssembly != null && References?.FindSelectedType(owner) is { } declaration
+            && !_family.AllowsReferencedType(caller, declaration)
+            && References.DescribeTypeDef(declaration) is { KotlinAbi: true, ClrAlias: null };
     }
 
     // Returns the holder types this module synthesized. They are local declarations: a reference built by this

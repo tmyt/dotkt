@@ -77,7 +77,7 @@ static partial class UnsafeAccessorLowering
                     {
                         // Unresolved/nonpublic external types do not grant a new direct-access proof. Keep the
                         // existing accessor path; exact referenced metadata, not a source name, establishes visibility.
-                        return VisibleReferenced(caller, _refs?.PhysicalOwnerDefinition(
+                        return AllowsReferencedType(caller, _refs?.PhysicalOwnerDefinition(
                             (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(owner)));
                     }
                     if (_nested(host) == null) return true; // Every local top-level type is assembly-accessible.
@@ -93,11 +93,13 @@ static partial class UnsafeAccessorLowering
             }
         }
 
-        bool VisibleReferenced(THost caller, Type declaration)
+        // Check the TypeDef and its enclosing TypeDefs, not the construction's type arguments.
+        internal bool AllowsReferencedType(THost caller, Type declaration)
         {
             if (declaration == null) return false;
+            if (declaration.IsConstructedGenericType) declaration = declaration.GetGenericTypeDefinition();
             if (declaration.IsVisible) return true;
-            if (!declaration.IsNested || !VisibleReferenced(caller, declaration.DeclaringType)) return false;
+            if (!declaration.IsNested || !AllowsReferencedType(caller, declaration.DeclaringType)) return false;
             if (declaration.IsNestedPublic) return true;
             if (!declaration.IsNestedFamily && !declaration.IsNestedFamORAssem) return false;
             // This is the exact referenced TypeDef identity in its own assembly, including its declared generic

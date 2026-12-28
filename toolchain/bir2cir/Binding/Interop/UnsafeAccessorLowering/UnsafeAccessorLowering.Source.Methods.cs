@@ -81,6 +81,7 @@ static partial class UnsafeAccessorLowering
         var signature = edge.Signature;
         var arity = edge.TypeArgs.OrEmpty().Length;
         var id = edge.Identity;
+        var needsTypeAccess = (id != null || native != null) && context.NeedsReferencedTypeAccess(caller, owner);
         BirFunctionDeclaration target = null;
         if (targetHost != null)
         {
@@ -96,7 +97,7 @@ static partial class UnsafeAccessorLowering
                 throw new InvalidOperationException($"UnsafeAccessor target declaration identity '{id}' disagrees with its call shape");
             if (target.Vis.OrDefault() is not ("private" or "protected")) return node;
         }
-        else if (edge.Visibility is not ("private" or "protected" or "internal")) return node;
+        else if (!needsTypeAccess && edge.Visibility is not ("private" or "protected" or "internal")) return node;
         var targetName = target == null ? edge.Method : target.Name.OrDefault()
             ?? throw new InvalidOperationException("private Kotlin accessor has no physical method name");
         if (target != null) id = target.DeclarationId.OrDefault();
@@ -115,7 +116,7 @@ static partial class UnsafeAccessorLowering
             referenced = new(method.Name, physical.ParameterTypes, physical.ReturnType,
                 ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs).OrDefault(), null, method.IsPublic);
         }
-        if (referenced?.IsPublic == true) return node;
+        if (referenced?.IsPublic == true && !needsTypeAccess) return node;
         if (target == null && referenced == null && native == null)
             throw new InvalidOperationException($"UnsafeAccessor target '{owner.Name}.{edge.Method}' has no selected referenced MethodDef");
         if (native != null) targetName = native.Name.Value;
@@ -178,6 +179,7 @@ static partial class UnsafeAccessorLowering
         var name = native?.Name.OrDefault() ?? access.Method.Value;
         var signature = native?.ParameterTypes.OrDefault() ?? access.Sig.OrDefault() ?? access.ArgTypes.OrEmpty();
         var arity = access.TypeArgs.OrEmpty().Length;
+        var needsTypeAccess = (id != null || native != null) && context.NeedsReferencedTypeAccess(caller, owner);
         BirFunctionDeclaration target = null;
         if (host != null)
         {
@@ -188,10 +190,10 @@ static partial class UnsafeAccessorLowering
             if (target.Static.OrDefault() || target.Params.OrEmpty().Length != signature.Length || target.TypeParams.OrEmpty().Length != arity)
                 throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' disagrees with its selected MethodDef");
         }
-        else if (visibility is not ("private" or "protected" or "internal")) return access;
+        else if (!needsTypeAccess && visibility is not ("private" or "protected" or "internal")) return access;
         if (target != null) id = target.DeclarationId.OrDefault();
         var referenced = native != null ? null : SourceReferencedMethod(target, id, owner, name, arity, false, context.References);
-        if (referenced?.IsPublic == true) return access;
+        if (referenced?.IsPublic == true && !needsTypeAccess) return access;
         if (target == null && referenced == null && native == null)
             throw new InvalidOperationException($"UnsafeAccessor delegate '{owner.Name}.{name}' has no selected referenced MethodDef");
         if (referenced != null) { name = referenced.PhysicalMember; signature = referenced.Parameters; }
@@ -246,6 +248,7 @@ static partial class UnsafeAccessorLowering
         var host = owner.DeclarationAssembly == null ? context.Hosts.GetValueOrDefault(owner.Name) : null;
         if (host != null && SourcePrivateAccess(caller.Name, host.Name, context.Hosts)) return access;
         var id = access.ConstructorDeclarationId.OrDefault();
+        var needsTypeAccess = (id != null || native != null) && context.NeedsReferencedTypeAccess(caller, owner);
         if (host != null)
         {
             var relayNeeded = NeedsGenericRelay(host, context, AccessorKind.Constructor, named: false);
@@ -264,7 +267,7 @@ static partial class UnsafeAccessorLowering
             id = target.DeclarationId.OrDefault();
             signature = target.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType).ToArray();
         }
-        else if (visibility is not ("private" or "protected" or "internal")) return access;
+        else if (!needsTypeAccess && visibility is not ("private" or "protected" or "internal")) return access;
         else if (native != null) signature = native.ParameterTypes.Value;
         else
         {
@@ -273,7 +276,7 @@ static partial class UnsafeAccessorLowering
                 : access.ConstructorNativeKey.HasValue
                     ? references.SelectedNativeConstructor(ClrMemberResolution.ResolveOwnerType(owner, references), access.ConstructorNativeKey.Value)
                     : throw new InvalidOperationException($"UnsafeAccessor constructor on '{owner.Name}' has no selected referenced MethodDef");
-            if (referenced.IsPublic) return access;
+            if (referenced.IsPublic && !needsTypeAccess) return access;
             signature = referenced.GetParameters().Select(context.References.DeclarationSignatureSlot).ToArray();
         }
         var frame = SourceOwnerParameters(host, ownerParameters, owner, context.References);
