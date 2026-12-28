@@ -338,25 +338,28 @@ static class ComparableRepresentationLowering
                 || target.LocalOverrideTarget != (slot.Reference == null ? slot.Identity : null))
                 throw new InvalidOperationException("Rich enum MethodImpl lost its selected declaration");
         }
-        enumRoot = ApplyFixtures(new JsonNode[] { enumRoot }, referenceBuild: false)[0].ToDom();
-        var enumBridge = enumRoot["types"][0]["methods"][0];
+        var enumOwner = ApplyFixtures(new JsonNode[] { enumRoot }, referenceBuild: false)[0].Types.Value.Single();
+        var enumMethods = enumOwner.Methods.Value;
+        var enumBridge = enumMethods[0];
+        var enumCtors = enumOwner.Ctors.Value;
         if (BirTypeLowering.PhysicalHead("kotlin.Enum", "System.Object", new[] { Parameter })
                 is not TypeNode.Fqn { Name: "System.Object", Args: null }
             || !BirTypeLowering.AliasHeadRequiresSourceIdentity("kotlin.Enum", "System.Object")
             || BirTypeLowering.ProjectedAliasHasReifiedGenericHead("kotlin.Enum", "System.Object",
                 new TypeNode[] { new TypeNode.Star() }, new BirTypeLowering.PhysicalTypeContext(null))
-            || Text(enumBridge["body"][0]["value"]["lhs"]["name"]) != "selectedOrdinalField"
-            || Text(enumRoot["types"][0]["methods"][1]["body"][0]["value"]["name"]) != "selectedNameField"
-            || Text(enumRoot["types"][0]["methods"][2]["body"][0]["value"]["name"]) != "selectedOrdinalField"
-            || TypeJson.OwnerName(enumRoot["types"][0]["base"]) != "DotKt.Runtime.CompilerServices.KotlinEnumComparable"
-            || enumRoot["types"][0]["ctors"][0]["baseArgs"] is not JsonArray { Count: 0 }
-            || enumRoot["types"][0]["ctors"][0]["delegationSig"] is not JsonArray { Count: 0 }
-            || enumRoot["types"][0]["ctors"][0].AsObject().ContainsKey("delegationDeclarationId")
-            || enumRoot["types"][0]["ctors"][1]["baseArgs"] != null
-            || enumRoot["types"][0]["ctors"][1]["thisArgs"] is not JsonArray { Count: 0 }
-            || Text(enumRoot["types"][0]["ctors"][1]["delegationDeclarationId"]) != "retain-this-target"
-            || !KotlinPropertyAccessors.IsPhysicalSlotBridge(enumBridge.AsObject())
-            || Text(enumBridge["clrInterfaceImpls"][0]["member"]) != "compareEnumTo")
+            || enumBridge.Body.Value[0] is not BirReturn { Value.Value: BirBinaryOperation {
+                Lhs.Value: BirFieldGet { Name.Value: "selectedOrdinalField" } } }
+            || enumMethods[1].Body.Value[0] is not BirReturn { Value.Value: BirFieldGet { Name.Value: "selectedNameField" } }
+            || enumMethods[2].Body.Value[0] is not BirReturn { Value.Value: BirFieldGet { Name.Value: "selectedOrdinalField" } }
+            || enumOwner.Base.OrDefault() is not TypeNode.Fqn { Name: "DotKt.Runtime.CompilerServices.KotlinEnumComparable" }
+            || enumCtors[0].BaseArgs.OrDefault() is not { Length: 0 }
+            || enumCtors[0].DelegationSig.OrDefault() is not { Length: 0 }
+            || enumCtors[0].DelegationDeclarationId.IsPresent
+            || enumCtors[1].BaseArgs.OrDefault() != null
+            || enumCtors[1].ThisArgs.OrDefault() is not { Length: 0 }
+            || enumCtors[1].DelegationDeclarationId.OrDefault() != "retain-this-target"
+            || !KotlinPropertyAccessors.IsPhysicalSlotBridge(enumBridge)
+            || enumBridge.ClrInterfaceImpls.Value[0].Member.OrDefault() != "compareEnumTo")
             throw new InvalidOperationException("Enum comparison lost the shared value view or the producer's ordinal map");
         Console.WriteLine("[comparable representation] self-test OK (shared runtime contract, evaluation, source bounds, inherited owner frame)");
     }

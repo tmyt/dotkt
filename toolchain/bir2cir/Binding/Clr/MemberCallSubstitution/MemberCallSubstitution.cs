@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -12,15 +11,6 @@ static partial class MemberCallSubstitution
     // them is recognized before an external ancestor PropertyInfo is considered (notably a Kotlin newslot overriding a
     // non-virtual CLR property); its physical name is consumed only after the declaration rename passes have run.
     static IReadOnlyDictionary<string, string> _localPropertyAccessors = new Dictionary<string, string>();
-    // A star-projection/erased type-arg token: `object`/`kotlin.Any`, possibly nullable/oblivious-wrapped (a star K/V
-    // projects to `Any?`, i.e. `{t:nullable,of:kotlin.Any}` post-#48). Used by the Map<*,*> extension guard (#74a).
-    static bool IsErasedAny(TypeNode t) => t switch
-    {
-        TypeNode.Nullable n => IsErasedAny(n.Of),
-        TypeNode.Oblivious o => IsErasedAny(o.Of),
-        TypeNode.Fqn { Args: null, Name: "object" or "kotlin.Any" } => true,
-        _ => false,
-    };
 
     // The struct-ness oracle, for the `Array<X?>` element canonicalization (#86 D2) the array factories below apply.
     static ValueTypeOracle _isValue = _ => false;
@@ -572,15 +562,5 @@ static partial class MemberCallSubstitution
         _ => t,
     };
 
-    // The actual late value-representation call retains the same dynRet-before-ret choice.
-    static JsonNode RetToken(JsonObject node)
-    {
-        foreach (var key in new[] { "dynRet", "ret" })
-            if (node[key] is JsonNode n && TypeJson.Read(n) is TypeNode) return n.DeepClone();
-        return null;
-    }
-
-    static string Str(JsonNode node) =>
-        node is JsonValue value && value.TryGetValue<string>(out var result) ? result : null;
 
 }

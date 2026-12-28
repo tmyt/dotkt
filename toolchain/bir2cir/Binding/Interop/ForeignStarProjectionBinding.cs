@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
@@ -14,7 +13,6 @@ using DotKt.Bir.Lowering;
 static partial class ForeignStarProjectionBinding
 {
     const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
-    const string DeclarationSignatureKey = "_foreignDeclarationSignature";
 
     internal static void DropDeclarationSignatures(BirFileDeclaration root)
     {
@@ -344,6 +342,4 @@ static partial class ForeignStarProjectionBinding
         TypeNode.Fqn { Args: null, Name: "kotlin.Any" or "object" or "System.Object" } => true,
         _ => false,
     };
-
-    static string Str(JsonNode node) => node is JsonValue value && value.TryGetValue<string>(out var text) ? text : null;
 }

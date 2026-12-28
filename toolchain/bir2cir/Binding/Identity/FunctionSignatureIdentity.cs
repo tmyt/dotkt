@@ -1,7 +1,5 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -49,9 +47,6 @@ static class FunctionSignatureIdentity
         else if (root is IBirTypeDeclaration owner) Owner(owner);
     }
 
-    internal static JsonNode SignatureType(JsonObject parameter) => TypeJson.Write(SignatureType(
-        TypeJson.Read(parameter["type"]), TypeJson.Read(parameter[Key])));
-
     internal static TypeNode SignatureType(BirParameter parameter) => SignatureType(
         parameter.Type.OrDefault(), parameter.FunctionSignatureType.OrDefault());
 
@@ -85,9 +80,6 @@ static class FunctionSignatureIdentity
         _ => type,
     };
 
-    internal static JsonArray Signature(JsonArray parameters) =>
-        new(parameters.OfType<JsonObject>().Select(SignatureType).ToArray());
-
     internal static void SelfTest()
     {
         var unit = new TypeNode.Fqn("kotlin.Unit");
@@ -105,41 +97,22 @@ static class FunctionSignatureIdentity
         if (DeclarationType(nested) is not TypeNode.Mod {
                 Of: TypeNode.Array { Elem: TypeNode.Fqn { Args: [TypeNode.Fn { Clr: "System.Func" }] } } })
             throw new InvalidOperationException("Nested function signature allocation lost its declaration frame");
-        var parameter = new BirParameter { Name = "callback", Type = new TypeNode.Fqn("System.Object"),
+        var carrier = new TypeNode.Fqn("System.Object");
+        var parameter = new BirParameter { Name = "callback", Type = carrier,
             FunctionSignatureType = open };
         var call = new BirCallStatic { Method = "invoke", FunctionCallSignature = new TypeNode[] { open } };
         var typed = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration {
             Name = "probe", Params = new[] { parameter }, Body = new IBirStatement[] { new BirExpressionStatement { Expr = call } },
         } } };
-        var dom = typed.ToDom();
-        Complete(dom);
         Complete(typed);
-        if (!JsonNode.DeepEquals(dom, typed.ToDom()) || parameter.FunctionSignatureType.IsPresent
-            || call.FunctionCallSignature.IsPresent || parameter.Type.Value is not TypeNode.Mod)
+        var signature = parameter.Type.Value;
+        Complete(typed);
+        if (parameter.FunctionSignatureType.IsPresent || call.FunctionCallSignature.IsPresent
+            || signature is not TypeNode.Mod { Req: false, M: TypeNode.Fn { Clr: "System.Func" } discriminator } modifier
+            || modifier.Of != carrier || discriminator.Ret != variable || discriminator.Params.Single() != variable
+            || !ReferenceEquals(parameter.Type.Value, signature))
             throw new InvalidOperationException("Owning function signature completion lost its declaration discriminator");
         Console.WriteLine("[function signature identity] self-test OK (open Func, concrete Action, nested and idempotent)");
-    }
-
-    public static void Complete(JsonNode root)
-    {
-        void RemoveCallFacts(JsonNode node)
-        {
-            if (node is JsonObject obj)
-            {
-                obj.Remove(CallKey);
-                foreach (var child in obj.Select(pair => pair.Value).ToList()) RemoveCallFacts(child);
-            }
-            else if (node is JsonArray array)
-                foreach (var child in array) RemoveCallFacts(child);
-        }
-        RemoveCallFacts(root);
-        foreach (var parameters in DeclarationParameters(root))
-            foreach (var parameter in parameters.OfType<JsonObject>())
-                if (parameter[Key] != null)
-                {
-                    parameter["type"] = SignatureType(parameter);
-                    parameter.Remove(Key);
-                }
     }
 
     internal static void Complete(BirGraphValue root)
@@ -159,15 +132,4 @@ static class FunctionSignatureIdentity
         });
     }
 
-    static IEnumerable<JsonArray> DeclarationParameters(JsonNode node)
-    {
-        if (node is not JsonObject owner) yield break;
-        foreach (var key in new[] { "methods", "ctors" })
-            if (owner[key] is JsonArray declarations)
-                foreach (var declaration in declarations.OfType<JsonObject>())
-                    if (declaration["params"] is JsonArray parameters) yield return parameters;
-        if (owner["types"] is JsonArray types)
-            foreach (var type in types)
-                foreach (var parameters in DeclarationParameters(type)) yield return parameters;
-    }
 }

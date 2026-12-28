@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -22,11 +21,6 @@ static partial class OwnerConstrainedMethodLowering
         if (rows.Rows.Count > 0)
             implementation._ownerConstraintOverrideBounds = OptionalField<OwnerConstraintOverrideBounds>.Of(rows);
     }
-
-    static TypeNode[][] ConstraintVectors(JsonArray parameters) => parameters?.Select(parameter =>
-        parameter is JsonObject declaration && declaration["constraints"] is JsonArray constraints
-            ? constraints.Select(TypeJson.Read).Where(bound => bound != null).ToArray() : Array.Empty<TypeNode>()).ToArray()
-        ?? Array.Empty<TypeNode[]>();
 
     static TypeNode[][] ConstraintVectors(IReadOnlyList<BirTypeParameter> parameters) => parameters?.Select(parameter =>
         parameter.Constraints.OrEmpty()).ToArray() ?? Array.Empty<TypeNode[]>();

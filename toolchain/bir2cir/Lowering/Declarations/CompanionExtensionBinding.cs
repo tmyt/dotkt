@@ -68,10 +68,6 @@ static partial class CompanionExtensionBinding
     static string ReceiverIdentity(TypeNode.Fqn receiver) => receiver.DeclarationAssembly is { } assembly
         ? assembly + "\u001f" + receiver.Name : receiver.Name;
 
-    // A classifier imported from an ordinary C# assembly is commonly a platform type (`oblivious(fqn)`). The
-    // companion association is the bare classifier and is independent of NRT flexibility/nullability.
-    internal static string ReceiverClassifier(TypeNode type) => ReceiverHead(type)?.Name;
-
     static TypeNode.Fqn ReceiverHead(TypeNode type)
     {
         while (type is TypeNode.Oblivious oblivious) type = oblivious.Of;

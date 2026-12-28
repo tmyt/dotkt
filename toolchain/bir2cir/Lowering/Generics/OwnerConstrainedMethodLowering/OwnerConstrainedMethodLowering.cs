@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -11,8 +10,6 @@ using DotKt.Cir;
 // Calls through the existential slot then use ordinary typed forwarding, without reflective generic binding.
 static partial class OwnerConstrainedMethodLowering
 {
-    internal const string DispatchBoundsKey = "_ownerConstraintDispatchBounds";
-    internal const string OverrideBoundsKey = "_ownerConstraintOverrideBounds";
     static readonly List<MethodRegistration> Methods = new();
     static ReferenceMetadataIndex References;
     internal static void Reset(ReferenceMetadataIndex references)
@@ -22,14 +19,6 @@ static partial class OwnerConstrainedMethodLowering
         PreparedMethods = false;
         References = references;
     }
-
-    internal static NullableRepresentationFrame ReadMethodFrame(JsonObject method) =>
-        method[NullableRepresentationTypes.MethodFrameKey] is JsonValue encoded
-            ? NullableRepresentationFrame.Read(JsonNode.Parse(encoded.GetValue<string>())) : null;
-
-    internal static bool ProjectsBound(JsonObject method, int index, TypeNode bound,
-        Func<TypeNode, bool> dependsOnOwner = null) =>
-        ProjectsBound(index, bound, ReadMethodFrame(method), ReadOverrideBounds(method), References, dependsOnOwner);
 
     internal static bool ProjectsBound(int index, TypeNode bound, NullableRepresentationFrame frame,
         OwnerConstraintOverrideBounds overrides, ReferenceMetadataIndex references,
@@ -135,35 +124,6 @@ static partial class OwnerConstrainedMethodLowering
         MapVariables(bound, tv => tv.Scope == "method" && !SameSourceParameter(tv.I, self, frame)
             ? new TypeNode.Star() : tv);
 
-    // Called only after the Kotlin override resolver has selected the exact source slot. In particular,
-    // substituting Base<T> with Base<Animal> must not hide that its method bound originally depended on T.
-    internal static void RecordOverride(JsonObject implementation, JsonArray slotParameters, TypeNode[] ownerArgs,
-        JsonArray ownerParameters, JsonArray implementationOwnerParameters = null,
-        GenericRepresentationPolicy representations = null, bool sourceParameters = false)
-    {
-        if (slotParameters == null) return;
-        var rows = (ReadOverrideBounds(implementation) ?? new OwnerConstraintOverrideBounds(Array.Empty<OwnerConstraintOverrideBounds.Row>()))
-            .Append(BuildOverrideRows(ReadMethodFrame(implementation),
-                ConstraintVectors(implementation["typeParams"] as JsonArray), ConstraintVectors(slotParameters), ownerArgs,
-                ConstraintVectors(ownerParameters), ConstraintVectors(implementationOwnerParameters), representations, sourceParameters));
-        if (rows.Rows.Count > 0) implementation[OverrideBoundsKey] = OwnerConstraintOverrideBounds.ToDom(rows);
-    }
-
-    static OwnerConstraintOverrideBounds ReadOverrideBounds(JsonObject method) => method[OverrideBoundsKey] is JsonValue encoded
-        ? OwnerConstraintOverrideBounds.ReadFrozenText(encoded.GetValue<string>()) : null;
-
-    internal static void PreserveDispatchBounds(JsonObject declaration, JsonArray parameters)
-    {
-        var bounds = new JsonObject();
-        for (var index = 0; index < parameters.Count; index++)
-            if (parameters[index] is JsonObject parameter
-                && parameter[FBoundStarProjectionErasure.ErasedInnerConstraintKey] is JsonArray removed)
-                bounds[index.ToString()] = removed.DeepClone();
-        // These are dispatch plans, not value/storage types. Preserve their projection masks across ordinary
-        // type lowering until the constrained-receiver pass consumes the exact planned bound.
-        declaration[DispatchBoundsKey] = bounds.ToJsonString();
-    }
-
     internal static void PreserveDispatchBounds(BirFunctionDeclaration declaration, BirTypeParameter[] parameters)
         => declaration._ownerConstraintDispatchBounds = DispatchBoundsFromParameters(parameters);
 
@@ -186,11 +146,6 @@ static partial class OwnerConstrainedMethodLowering
                 bounds.Add(index, parameters[index].ErasedInnerConstraints.Value);
         return new OwnerConstraintDispatchBounds(bounds);
     }
-
-    internal static IEnumerable<TypeNode> IndependentBounds(TypeNode bound, JsonArray ownerParameters) =>
-        IndependentBounds(bound, ownerParameters?.Count ?? 0, index =>
-            ownerParameters[index] is JsonObject parameter && parameter["constraints"] is JsonArray constraints
-                ? constraints.Select(TypeJson.Read) : Enumerable.Empty<TypeNode>());
 
     internal static IEnumerable<TypeNode> IndependentBounds(TypeNode bound, IReadOnlyList<BirTypeParameter> ownerParameters,
         Func<TypeNode, TypeNode> physicalClassifier) =>

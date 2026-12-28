@@ -27,13 +27,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     internal ConstructorInfo BoundAttributeConstructor(BirAttribute application) =>
         _boundAttributeConstructors.TryGetValue(application, out var constructor) ? constructor : null;
 
-    readonly Dictionary<Type, NativeAnnotationValues.EnumDefinition> _annotationEnums = new();
-    internal NativeAnnotationValues.EnumDefinition AnnotationEnum(Type type, Func<Type, NativeAnnotationValues.EnumDefinition> read)
-    {
-        if (!_annotationEnums.TryGetValue(type, out var definition)) _annotationEnums[type] = definition = read(type);
-        return definition;
-    }
-
     readonly System.Collections.Concurrent.ConcurrentDictionary<MemberRefNode, int[]> _outputOnlyArguments = new();
     // Use the already-selected MethodDef, not another overload lookup at the
     // call site. Direction belongs to the open declaration, not its type args.
@@ -220,7 +213,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
 
     // Borrowed read-only declaration facts, as in the shared decoder's contract.
     internal NativeSignatureReader.Signature NativeMethodSignature(MethodBase method) => _nativeSignatures.Method(method);
-    internal NativeSignatureReader.Signature MetadataMethodSignature(MethodBase method) => _nativeSignatures.ExactMethod(method);
     internal NativeSignatureReader.Signature LinkMethodSignature(MethodBase method, bool required) =>
         required ? _linkMethodSignatures.ExactMethod(method) : _linkMethodSignatures.Method(method);
     internal NativeSignatureReader.Signature TryExactLinkMethodSignature(MethodBase method) =>
@@ -376,8 +368,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         public override bool Equals(object other) => other is MetadataInterfaceOwner owner && Equals(owner);
         public override int GetHashCode() => HashCode.Combine(Definition, Signature);
     }
-    internal TypeNode NativeFieldSignature(FieldInfo field) => _nativeSignatures.Field(field);
-    internal TypeNode MetadataFieldSignature(FieldInfo field) => _nativeSignatures.ExactField(field);
     internal TypeNode LinkFieldSignature(FieldInfo field, bool required) =>
         required ? _linkSignatures.ExactField(field) : _linkSignatures.Field(field);
 
@@ -579,32 +569,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             ?? throw new InvalidOperationException($"Constructor owner '{owner.Name}' has no referenced TypeDef");
         return SelectConstructorDeclaration(definition.GetConstructors(
             BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance), identity);
-    }
-
-    internal (TypeNode.Fqn Owner, TypeNode[] Slots)? ReferencedKotlinConstructorSlots(TypeNode.Fqn owner, string identity)
-    {
-        if (identity == null) return null;
-        Type definition;
-        if (owner.DeclarationAssembly != null)
-        {
-            definition = FindSelectedType(owner);
-            if (definition == null || !DescribeTypeDef(definition).KotlinAbi) return null;
-        }
-        else
-        {
-            if (IsLocalEmittedType(owner.Name)) return null;
-            RequireAvailableSourceMethod(identity);
-            if (!_snapshot.ConstructorOwnerById.TryGetValue(identity, out var declaration)) return null;
-            if (_snapshot.ConflictingConstructorOwners.Contains(identity))
-                throw new InvalidOperationException($"Conflicting owners for selected referenced constructor '{identity}'");
-            definition = ResolveRefTypeIn(declaration.MetadataName, declaration.AssemblyName);
-            if (definition == null || definition.Module.ModuleVersionId != declaration.ModuleVersionId)
-                throw new InvalidOperationException($"The selected constructor '{identity}' does not resolve in '{declaration.AssemblyName}'");
-            owner = owner with { Name = declaration.MetadataName, KotlinAssembly = declaration.AssemblyName };
-        }
-        var slots = SelectConstructorDeclaration(MetadataDeclaredMembers.Constructors(definition), identity).GetParameters()
-            .Select(p => ClrDeclarationMatching.MemberSigOf(this, p.ParameterType)).ToArray();
-        return (owner, slots);
     }
 
     internal TypeNode[] ReferencedKotlinConstructorSourceSlots(TypeNode.Fqn owner, string identity)
@@ -1087,8 +1051,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     bool ObjectValueSlotsOf(ReferenceTypeKey key) =>
         ClrAliasOf(key) is { Name: "System.Object", Assembly: null }
         && Catalog(key).ValueRepresentations.Values.Any(binding => binding.SourceTypeDef == key.MetadataName);
-
-    internal bool UsesObjectValueSlots(string owner) => Vocabulary.Fact(owner, null, ObjectValueSlotsOf);
 
     internal bool UsesObjectValueSlots(TypeNode.Fqn owner) => TypeFact(owner, StatedArity(owner), ObjectValueSlotsOf);
 
@@ -1992,12 +1954,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return ResolveRefTypeIn(owner.Name, assembly);
     }
 
-    internal Type ResolveAnnotationTypeToken(TypeNode.Fqn type)
-    {
-        if (type.DeclarationAssembly is { } assembly) return ResolveRefTypeIn(type.Name, assembly);
-        return DefinitionOf(type);
-    }
-
     internal bool ResolvesToCoreType(string name, string scope)
     {
         if (_snapshot.Universe.CoreType(name) is not { } core) return false;
@@ -2622,7 +2578,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // The struct-ness ORACLE (#37/#48 nullability fold). True iff a CONCRETE Kotlin/CLR type FQN is a VALUE type
     // (a foundational primitive, or a ref.dll struct/enum). A value `T?` is `System.Nullable<T>` (keeps its wrapper);
     // a reference `T?` is a bare type + an NRT byte. Consulted by BirTypeLowering (the Nullable strip) and the decl
-    // NRT-byte walk. Not for type VARIABLES — use TvConstraint for those. Foundational value primitives resolve from
+    // NRT-byte walk. Not for type variables. Foundational value primitives resolve from
     // the hardcoded seed even with no ref.dll; a ref.dll struct/enum resolves from its TypeDef's catalog kind.
     public bool IsValueType(TypeNode.Fqn type)
     {
@@ -2650,17 +2606,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         if (BirTypeLowering.ClrGenericIntrinsicMetadataName(type) is { } intrinsic)
             return PlatformTypeOrNull(intrinsic) is { } platform && ReferenceMetadataReader.IsByRefLikeType(platform);
         return Vocabulary.Fact(type.Name, StatedArity(type), IsByRefLike);
-    }
-
-    // The CLR generic-parameter constraint class of a type variable declared on `ownerFqn` at flattened index `i`:
-    // "struct" (a value-type constraint -> a `T?` is `Nullable<T>`), "class" (a reference constraint -> bare + NRT),
-    // or "unconstrained"/null (unknown -> treated as reference by the caller's sound fallback). Recorded from the
-    // ref.dll's GenericParameterAttributes during the scan; empty when the owner is a local type / not on the ref.dll.
-    public string TvConstraint(string ownerFqn, int i)
-    {
-        return Vocabulary.Fact(ownerFqn, null, key =>
-            Catalog(key).TypeParamConstraintsByTypeDef.GetValueOrDefault(key.MetadataName) is { } constraints
-            && i >= 0 && i < constraints.Length ? constraints[i] : null);
     }
 
     // Deterministic synthetic owners (for example an F-bound star-view interface) are part of a DotKt reference's
@@ -3921,7 +3866,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     }
 
     // Whether the owner is an @JvmInline value class erased to a primitive CLR form (so `new T(arg)` is the inline BOX).
-    public bool IsInlineValueClass(string ownerFqn) => Vocabulary.Fact(ownerFqn, null, key => InlineBackingOf(key) != null);
     public bool IsInlineValueClass(TypeNode.Fqn owner) => TypeFact(owner, null, key => InlineBackingOf(key) != null);
 
     // A rule-3 declaration: the selected declaration on the alias owner is concrete and carries NEITHER @ClrIntrinsic
@@ -4186,11 +4130,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
     // binding across this boundary would leave a Kotlin name on a BCL owner.
     internal bool IsAliasedOwner(TypeNode.Fqn owner) => TryResolveClrOwner(owner, out _, out _);
 
-    bool IsAliasedOwner(string ownerToken)
-    {
-        return TryResolveClrOwner(ownerToken, out _, out _);
-    }
-
     // Members of the one referenced TypeDef an unscoped spelling names. An exact metadata spelling reads the members
     // that TypeDef declares; a Kotlin spelling reads its semantic members (a generic owner's static-carrier rows
     // included). A spelling that names several TypeDefs fails instead of merging their member lists.
@@ -4315,19 +4254,6 @@ sealed partial class ReferenceMetadataIndex : IDisposable
                 universe, targetRuntime, stdlibDefinitions);
         }
         catch { universe.Dispose(); throw; }
-    }
-
-    internal Type FunctionSignatureDiscriminator(ParameterInfo parameter)
-    {
-        var source = SlotFacts(parameter)?.Exact;
-        if (source == null || !FunctionValueRepresentation.ContainsOrdinaryFunction(TypeJson.Write(source)))
-            return null;
-        // The compiler-authored function slot carries its pre-carrier identity as a custom modifier.
-        // Do not infer it from the shared delegate storage type or from another overload's body.
-        var modifiers = parameter.GetOptionalCustomModifiers();
-        if (modifiers.Length != 1)
-            throw new InvalidDataException("A Kotlin function parameter must carry one declaration signature discriminator");
-        return modifiers[0];
     }
 
     static void SelfTestExecutablePayloadSelection()
@@ -4795,8 +4721,6 @@ sealed class ReferenceDotKtMetadata
     public readonly Dictionary<string, string> GenericStaticCarrierBySemanticOwner = new(StringComparer.Ordinal);
     public readonly Dictionary<string, string> CompanionSemanticOwnerByCarrier = new(StringComparer.Ordinal);
     public readonly Dictionary<string, BirTypeParameter[]> TypeParamDeclarationsByTypeDef = new(StringComparer.Ordinal);
-    // Exact generic TypeDef -> each GenericParam's CLR constraint class ("struct", "class" or "unconstrained").
-    public readonly Dictionary<string, string[]> TypeParamConstraintsByTypeDef = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> NullableFrames = new(StringComparer.Ordinal);
     public readonly Dictionary<string, NullableRepresentationFrame> KotlinConstructorOwnerFrames = new(StringComparer.Ordinal);
     public readonly HashSet<string> HelperTypes = new(StringComparer.Ordinal);            // emitted "dotkt$ClrH_*" rule-3 helpers
