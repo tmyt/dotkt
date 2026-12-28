@@ -1711,6 +1711,11 @@ fi
 case_managed_versions
 case_jit_debugging
 case_reference_assembly
+if bash "$ROOT/tests/packaged-sdk/friend-access/run.sh" "$NUGET_CONFIG" "$VER" "$WS/friend-access" >"$WS/friend-access.log" 2>&1; then
+	pass friend-access
+else
+	fail friend-access "generic friend access across SDK project references" "$(tail -50 "$WS/friend-access.log")"
+fi
 if bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/compiler-plugin" >"$WS/compiler-plugin.log" 2>&1; then
 	pass compiler-plugin
 else

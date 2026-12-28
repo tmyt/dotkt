@@ -177,3 +177,22 @@ can translate.
   [external kotlinx libraries](supported-features.md#external-kotlinx-libraries).
 - Kotlin friend paths do not generate CLR `InternalsVisibleTo` grants. Using an internal
   class, constructor, or top-level property does not make the type, constructor, or storage public.
+
+  Across assemblies, a Kotlin friend that calls an internal base constructor
+  (`class Derived : Base()`) or takes an unbound internal method reference
+  (`MethodOwner::internalMethod`) needs a CLR grant in addition to `-Xfriend-paths`.
+  For a reference like `::PublicRestricted` to an internal constructor of a public,
+  non-generic class, the friend path alone is sufficient.
+
+  For the base constructor or unbound method cases, or if a generic access reports
+  `DOTKTFRIEND001`, grant the **consumer assembly name** in the **library project** and
+  rebuild it. For example, for `FriendClient.dll`:
+
+  ```xml
+  <ItemGroup>
+    <InternalsVisibleTo Include="FriendClient" />
+  </ItemGroup>
+  ```
+
+  Keep `-Xfriend-paths` on the consumer. The grant also gives that assembly ordinary CLR
+  access to the library's internal members, so only name an assembly you trust.

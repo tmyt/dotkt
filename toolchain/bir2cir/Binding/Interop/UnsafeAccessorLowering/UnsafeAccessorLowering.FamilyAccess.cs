@@ -77,8 +77,11 @@ static partial class UnsafeAccessorLowering
                     {
                         // Unresolved/nonpublic external types do not grant a new direct-access proof. Keep the
                         // existing accessor path; exact referenced metadata, not a source name, establishes visibility.
-                        return AllowsReferencedType(caller, _refs?.PhysicalOwnerDefinition(
-                            (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(owner)));
+                        var declaration = _refs?.PhysicalOwnerDefinition(
+                            (TypeNode.Fqn)BirTypeLowering.CanonicalPhysicalSlotType(owner));
+                        return AllowsReferencedType(caller, declaration)
+                            || declaration != null && _refs.GrantsInternals(declaration.Assembly)
+                                && AllowsReferencedType(caller, declaration, friend: true);
                     }
                     if (_nested(host) == null) return true; // Every local top-level type is assembly-accessible.
                     if (!Visible(caller, new TypeNode.Fqn(_nested(host)))) return false;
@@ -94,14 +97,15 @@ static partial class UnsafeAccessorLowering
         }
 
         // Check the TypeDef and its enclosing TypeDefs, not the construction's type arguments.
-        internal bool AllowsReferencedType(THost caller, Type declaration)
+        internal bool AllowsReferencedType(THost caller, Type declaration, bool friend = false)
         {
             if (declaration == null) return false;
             if (declaration.IsConstructedGenericType) declaration = declaration.GetGenericTypeDefinition();
             if (declaration.IsVisible) return true;
-            if (!declaration.IsNested || !AllowsReferencedType(caller, declaration.DeclaringType)) return false;
-            if (declaration.IsNestedPublic) return true;
-            if (!declaration.IsNestedFamily && !declaration.IsNestedFamORAssem) return false;
+            if (!declaration.IsNested) return friend;
+            if (!AllowsReferencedType(caller, declaration.DeclaringType, friend)) return false;
+            if (declaration.IsNestedPublic || friend && (declaration.IsNestedAssembly || declaration.IsNestedFamORAssem)) return true;
+            if (!(declaration.IsNestedFamily || declaration.IsNestedFamORAssem || friend && declaration.IsNestedFamANDAssem)) return false;
             // This is the exact referenced TypeDef identity in its own assembly, including its declared generic
             // arity, not a new operand construction. Another assembly's internal/private type cannot gain family
             // permission.
