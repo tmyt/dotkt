@@ -5,16 +5,35 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Preserve the stdlib's reflection dependencies when ILLink output is passed
+  to NativeAOT, so collection operations such as `filter` and `map` keep
+  working (#2969).
+- Preserve property override dispatch when a CLR generic base uses a
+  star-projected Kotlin type declared in the same module (#2997).
+- Preserve explicit `@ClrName` declarations when their names collide with
+  generated Kotlin collection bridges (#2966).
 - Build `net11.0` Kotlin projects with the .NET 11 SDK on machines that have
   only the .NET 11 runtime. The packaged compiler tools still support .NET
   10.0.12 and later patches in .NET 10, and generated applications retain
   their own runtime policy (#2805).
 - Reject direct inheritance from external C# `closed` classes, including
   supertypes selected through multiplatform type aliases (#2806).
+- Inherit CLR methods that implicitly implement an interface even when their
+  parameter nullability annotations differ from the interface contract (#2990).
+- Subclass CLR types whose newly introduced interfaces use inherited methods or
+  indexers with different reference nullability, without changing direct calls
+  or CLR dispatch (#2992).
+- Reimplement a final CLR implementation's interface slot by explicitly
+  reintroducing the interface, including with nullable type arguments (#3010).
 - Use C# extension indexers from Kotlin with `value[index]` and
   `value[index] = item` via the imported operators (#2807).
 - Use public Kotlin extension operators `get` and `set` as extension
   indexers from C# 15 (#2959).
+- Keep compiler-generated value representation calls bound to the standard
+  library when an application declares a matching helper in a same-named file
+  facade (#2967).
+- Publish Kotlin executables directly with NativeAOT. The emitted PE now
+  identifies the entry module as an executable instead of a library (#2968).
 - Decode independent BIR inputs concurrently within one module. Hosted callers
   can set `BirLoweringOptions.MaxDegreeOfParallelism` to limit workers or use
   `1` for serial decoding. Module-wide binding and lowering remain serialized.

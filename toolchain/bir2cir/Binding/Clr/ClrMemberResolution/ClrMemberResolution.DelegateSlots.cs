@@ -50,11 +50,6 @@ using DotKt.Cir;
 // Kotlin-shaped `funcType` are done with it.
 static partial class ClrMemberResolution
 {
-    // Transient: the delegate this construction's SLOT declares, as the resolved physical `fqn`. Consumed by
-    // MaterializeDelegateSlots and never written to CIR.
-    // Record the selected slot, not adaptation before funcType is final. Later
-    // resolution may retarget the operation, so the last selected slot wins.
-    const string DelegateSlotKey = "dotktDelegateSlot";
 
     static TypeNode CloseDelegateArgumentSlot(TypeNode parameter, TypeNode[] ownerArgs, TypeNode[] methodArgs)
         => TypedExecutableFrames.SubstituteType(parameter, methodArgs ?? [], methodArgs?.Length ?? 0,

@@ -69,10 +69,6 @@ static partial class ClrMemberResolution
             ownerParameters is { Length: > 0 } ? ownerParameters : null);
     }
 
-    internal static MemberRefNode ArrayStorageMethodOf(IReadOnlySet<string> bindingLocalTypes, ReferenceMetadataIndex refs, string name, string[] parameters,
-        string ownerName = "System.Array", bool isStatic = false)
-        => PlanArrayStorageCall(bindingLocalTypes, refs, name, parameters, ownerName, isStatic).Reference;
-
     internal sealed record ArrayStorageCall(MemberRefNode Reference, string Dispatch)
     {
         internal BirNativeInstance Instance(IBirExpression receiver, IBirExpression[] args)

@@ -190,5 +190,4 @@ static partial class StarProjectionLowering
         => ForeignStarProjectionBinding.SourceCall(method, signature, result, arguments);
     static BirClassReference ClassRef(string type, ReferenceMetadataIndex refs) => new() { Type = refs.PlatformTypeNode(type) };
     static BirConstant ConstInt(int value) => new() { Type = Int, Value = new BirLiteral.IntegerLiteral(value) };
-    static BirConstant Null() => new() { Type = AnyN, Value = new BirLiteral.NullLiteral() };
 }

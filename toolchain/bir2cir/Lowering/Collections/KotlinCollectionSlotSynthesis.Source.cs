@@ -37,24 +37,43 @@ static partial class KotlinCollectionSlotSynthesis
         var definitions = new Dictionary<string, SourceDefinition>(StringComparer.Ordinal);
         foreach (var declaration in roots.SelectMany(root => root.Types.OrEmpty()))
             if (declaration.Name.HasValue) definitions[declaration.Name.Value] = new(declaration);
-        foreach (var owner in definitions.Values.Where(owner => owner.Kind is "class" or "interface").ToArray())
+        var visited = new HashSet<SourceDefinition>();
+        foreach (var owner in definitions.Values.Where(owner => owner.Kind is "class" or "interface").ToArray()) Visit(owner);
+
+        void Visit(SourceDefinition owner)
         {
-            if (!owner.Declaration.Methods.HasValue) continue;
-            var inheritedSlots = InheritedSourceSlots(owner, definitions);
+            if (!visited.Add(owner)) return;
+            var bases = LocalSourceBases(owner, definitions).ToArray();
+            // Consult the exact inherited MethodImpls even if the original file
+            // order placed a derived declaration before its base.
+            foreach (var parent in bases.Reverse()) Visit(parent);
+            if (!owner.Declaration.Methods.HasValue) return;
             var bridges = new List<BirFunctionDeclaration>();
             var interfaces = new HashSet<TypeNode.Fqn>();
             var candidates = inherited.GetValueOrDefault(owner.Name)?.Select(candidate => new SourceTarget(candidate.Target,
                 candidate.Method, true, candidate.Overrides, candidate.DeclarationSignature, candidate.QueryBounds)).ToArray();
             foreach (var slot in Slots)
             {
-                if (inheritedSlots.Members.Contains(SlotKey(slot)) && DeclaresSourceConcretely(owner, slot) == null) continue;
-                if (!TryResolveSourceImplementation(owner, slot, definitions, candidates, out var target)) continue;
-                if (owner.Methods.Any(method => method.Name.OrDefault() == slot.Bridge)) continue;
-                var (bridge, contract) = SourceBridge(owner, slot, target, definitions, refs, values);
+                var own = DeclaresSourceConcretely(owner, slot, refs);
+                if (!TryResolveSourceImplementation(owner, slot, definitions, candidates, refs, out var target, own)) continue;
+                var selected = refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity);
+                var contract = selected.Owner;
+                var selection = selected.Bind(new BirMethodImpl());
+                MethodDefinitionIdentity LocalSlot(string key) =>
+                    definitions.TryGetLocalOwner(contract, out var definition)
+                        ? definition.Methods.SingleOrDefault(m => m.DeclarationId.OrDefault() == key)?.LocalMethodDefinition : null;
+                bool Implements(BirFunctionDeclaration method) =>
+                    method.ClrInterfaceImpls.OrEmpty().Any(implementation =>
+                        implementation.Owner.OrDefault() is TypeNode.Fqn actual
+                        && refs.SameCarrierDefinition(contract, actual)
+                        && ClrMemberResolution.SameSelectedMethodImplDeclaration(selection, implementation, refs, LocalSlot));
+                if (owner.Methods.Concat(bridges).Any(Implements)
+                    || own == null && bases.Any(parent => parent.Methods.Any(Implements))) continue;
+                var bridge = SourceBridge(owner, slot, target, definitions, selected, refs, values);
                 bridges.Add(bridge);
                 interfaces.Add(contract);
             }
-            if (bridges.Count == 0) continue;
+            if (bridges.Count == 0) return;
             var currentInterfaces = owner.Declaration.Interfaces.OrEmpty().ToList();
             foreach (var contract in interfaces)
                 if (!currentInterfaces.OfType<TypeNode.Fqn>().Any(type => refs.SameCarrierDefinition(contract, type)))
@@ -65,14 +84,11 @@ static partial class KotlinCollectionSlotSynthesis
         }
     }
 
-    static bool SourceOverrides(IEnumerable<BirOverride> overrides, Slot slot) => overrides.Any(marker =>
-        MatchesOverride(marker.Owner.OrDefault(), marker.Member.OrDefault(), marker.Kind.OrDefault(),
-            marker.Arity.HasValue ? marker.Arity.Value : null, slot));
-
-    static BirFunctionDeclaration DeclaresSourceConcretely(SourceDefinition owner, Slot slot)
+    static BirFunctionDeclaration DeclaresSourceConcretely(SourceDefinition owner, Slot slot, ReferenceMetadataIndex refs)
     {
-        var matches = owner.Methods.Where(method => !method.Static.OrDefault() && (!method.Abstract.OrDefault() || slot.SourceRead)
-            && SourceOverrides(method.Overrides.OrEmpty(), slot)).ToArray();
+        var matches = owner.Methods.Where(method => !method.Static.OrDefault() && !method.PhysicalSlotBridge.OrDefault()
+            && (!method.Abstract.OrDefault() || slot.SourceRead)
+            && refs.CollectionProtocols.Reached(method.Overrides.OrEmpty()).Any(edge => edge.Role == slot)).ToArray();
         if (matches.Length > 1)
             throw new InvalidOperationException($"bir2cir: '{owner.Name}' has {matches.Length} source declarations overriding "
                 + $"'{slot.DeclaringInterface}.{slot.Member}' — the Kotlin slot to implement is ambiguous. That is a "
@@ -80,41 +96,37 @@ static partial class KotlinCollectionSlotSynthesis
         return matches.SingleOrDefault();
     }
 
-    static InheritedSlotState InheritedSourceSlots(SourceDefinition owner, IReadOnlyDictionary<string, SourceDefinition> definitions)
+    static IEnumerable<SourceDefinition> LocalSourceBases(SourceDefinition owner, IReadOnlyDictionary<string, SourceDefinition> definitions)
     {
-        var result = new InheritedSlotState();
         var seen = new HashSet<string>(StringComparer.Ordinal) { owner.Name };
         for (var application = owner.Base; application != null && seen.Add(application.Name);)
         {
             if (!definitions.TryGetLocalOwner(application, out var parent)) break;
-            foreach (var iface in parent.Interfaces)
-                if (SlotInterfaces.Contains(iface.Name)) result.Interfaces.Add(iface.Name);
-            // A not-yet-visited base still answers from its current declarations.
-            foreach (var slot in Slots)
-                if (DeclaresSourceConcretely(parent, slot) != null) result.Members.Add(SlotKey(slot));
-            foreach (var method in parent.Methods)
-            foreach (var implementation in method.ClrInterfaceImpls.OrEmpty())
-                if (implementation.Owner.OrDefault() is TypeNode.Fqn iface && implementation.Member.HasValue)
-                    result.Members.Add(iface.Name + "\0" + implementation.Member.Value);
+            yield return parent;
             application = parent.Base;
         }
-        return result;
     }
 
     static bool TryResolveSourceImplementation(SourceDefinition owner, Slot slot,
-        IReadOnlyDictionary<string, SourceDefinition> definitions, IReadOnlyList<SourceTarget> selected, out SourceTarget target)
+        IReadOnlyDictionary<string, SourceDefinition> definitions, IReadOnlyList<SourceTarget> selected,
+        ReferenceMetadataIndex refs, out SourceTarget target, BirFunctionDeclaration own)
     {
-        if (DeclaresSourceConcretely(owner, slot) is { } own)
+        if (own != null)
         {
             target = SourceTarget.Local(new TypeNode.Fqn(owner.Name, owner.Arity == 0 ? null : owner.OwnArguments), own);
             return true;
         }
-        var candidates = selected?.Where(candidate => (slot.SourceRead || candidate.Overrides.Any(OwnsSupplementalOverride))
-            && SourceOverrides(candidate.Overrides, slot)).ToArray();
+        var candidates = selected?.Where(candidate =>
+        {
+            var roles = refs.CollectionProtocols.Reached(candidate.Overrides).Select(edge => edge.Role).ToArray();
+            return (slot.SourceRead || roles.Any(IsSupplemental)) && roles.Contains(slot);
+        }).ToArray();
         if (candidates is { Length: 1 }) { target = candidates[0]; return true; }
+        if (candidates is { Length: > 1 })
+            throw new InvalidOperationException($"bir2cir: '{owner.Name}' carries multiple implementations selected for '{slot.DeclaringInterface}.{slot.Member}'");
         // External defaults carry their own slot interfaces; only current local declarations are searched here.
         foreach (var (application, definition) in LocalSourceSupertypeClosure(owner, definitions))
-            if (DeclaresSourceConcretely(definition, slot) is { } method)
+            if (DeclaresSourceConcretely(definition, slot, refs) is { } method)
             {
                 target = SourceTarget.Local(application, method);
                 return true;
@@ -154,8 +166,9 @@ static partial class KotlinCollectionSlotSynthesis
             .Select(parameter => parameter.Constraints.OrEmpty()).ToArray(), facts?.Bounds);
     }
 
-    static (BirFunctionDeclaration Bridge, TypeNode.Fqn Contract) SourceBridge(SourceDefinition owner, Slot slot, SourceTarget target,
-        IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs, ValueRepresentationLowering values)
+    static BirFunctionDeclaration SourceBridge(SourceDefinition owner, Slot slot, SourceTarget target,
+        IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex.RuntimeInstanceSlot selected,
+        ReferenceMetadataIndex refs, ValueRepresentationLowering values)
     {
         var parameters = target.Method.Params.OrEmpty();
         var declared = parameters.Select(parameter => parameter.Type.OrDefault()).ToArray();
@@ -206,7 +219,6 @@ static partial class KotlinCollectionSlotSynthesis
                 _ => throw new InvalidOperationException($"bir2cir: unknown collection slot carrier {carrier}"),
             });
         }
-        var selected = refs.CompilerRuntimeInstanceSlot(slot.SlotInterface, slot.SlotMember, slot.Arity);
         var contract = selected.Owner;
         var targetReturn = InCaller(target.Method.Ret.OrDefault() ?? new TypeNode.Fqn("kotlin.Boolean"));
         var slotReturn = slot.EraseReturn ? slot.NullableReturn
@@ -236,8 +248,12 @@ static partial class KotlinCollectionSlotSynthesis
                 forwarded = new BirConditional { Type = BirGraphValue.CopyType(slotReturn),
                     Cond = SourceErasedValueCompatible(QueryGuard(index), bridgeParameters[index], refs),
                     Then = OptionalField<IBirExpression>.Of(forwarded), Else = OptionalField<IBirExpression>.Of(SourceErasedQueryMiss(slot, bridgeParameters)) };
+        // One implementation per owner and protocol slot. Leave its spelling
+        // movable until the allocator knows the inherited CLR names too.
         var bridge = new BirFunctionDeclaration { Name = slot.Bridge, Static = false, Override = false, Virtual = true,
-            Abstract = false, Vis = "private", Generated = true, Params = bridgeParameters.ToArray(),
+            DeclarationId = DeclarationIdentityBinding.PhysicalOnlyId(owner.Name,
+                $"collection-slot:{slot.SlotInterface}:{slot.SlotMember}:{slot.Arity}"),
+            Abstract = false, Vis = "private", Generated = true, GeneratedNameCanMove = true, Params = bridgeParameters.ToArray(),
             Ret = BirGraphValue.CopyType(slotReturn), Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(forwarded) } },
             Attrs = Array.Empty<BirAttribute>(), PhysicalSlotBridge = true,
             ClrInterfaceImpls = new[] { selected.Bind(new BirMethodImpl { Member = slot.SlotMember,
@@ -246,7 +262,7 @@ static partial class KotlinCollectionSlotSynthesis
         // Match the detached old boundary: no class lexical frame or whole-file
         // replay. The generated method's own frame is the complete input here.
         values?.BindMaterializedOperations(bridge);
-        return (MaterializedExecutable.NormalizeSource(bridge), contract);
+        return MaterializedExecutable.NormalizeSource(bridge);
     }
 
     static BirLocal SourceLocal(BirParameter parameter) => new() { Binding = parameter.Binding };

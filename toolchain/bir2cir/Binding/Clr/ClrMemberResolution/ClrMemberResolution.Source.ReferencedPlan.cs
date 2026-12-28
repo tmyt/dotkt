@@ -8,8 +8,8 @@ static partial class ClrMemberResolution
     sealed record KotlinTarget(TypeNode.Fqn Owner, string Identity, string NativeWitness) : ReferencedTarget(Owner);
     sealed record NativeTarget(TypeNode.Fqn Owner, string Key) : ReferencedTarget(Owner);
 
-    sealed record ReferencedCallInput(string Kind, string Name, TypeNode[] Signature,
-        int MethodArity, ReferencedTarget Target, TypeNode[] SourceSignature,
+    sealed record ReferencedCallInput(string Kind, string Name, int? ParameterCount,
+        int MethodArity, ReferencedTarget Target,
         string PropertyName, string PropertyKind, string Prop, bool Super);
 
     sealed record ReferencedCallPlan(MethodInfo Declaration, MemberRefNode Reference,
@@ -36,11 +36,9 @@ static partial class ClrMemberResolution
     static ReferencedCallPlan PlanReferencedCall(ReferencedCallInput call, string context,
         ReferenceMetadataIndex refs, IReadOnlySet<string> localTypes)
     {
-        if (call.Name == null || call.Signature == null) return null;
+        if (call.Name == null || call.ParameterCount is not int parameterCount) return null;
         var owner = call.Target.Owner;
         var isStatic = call.Kind is "callStatic" or "newDelegate";
-        var signature = call.SourceSignature ?? call.Signature;
-        if (signature.Any(type => type == null)) return null;
         KotlinPropertyAccessors.TryCallIdentity(call.PropertyName, call.PropertyKind, call.Name, call.Prop,
             out var propertyName, out var propertyKind);
         var name = call.Name;
@@ -55,7 +53,7 @@ static partial class ClrMemberResolution
         var kotlin = (KotlinTarget)call.Target;
         var callOwner = refs.SelectedCallOwner(kotlin.Identity, owner) ?? ResolveOwnerType(owner, refs)
             ?? throw new InvalidOperationException($"bir2cir: selected call owner '{owner.Name}' does not resolve");
-        if (!refs.TryDeclarationIdentityMethod(kotlin.Identity, call.MethodArity, isStatic, signature.Length,
+        if (!refs.TryDeclarationIdentityMethod(kotlin.Identity, call.MethodArity, isStatic, parameterCount,
             callOwner, out var declaration, out var failure))
             throw new InvalidOperationException($"bir2cir: {context} [{call.Kind} {owner.Name}.{name}]: " +
                 $"frontend declaration identity '{kotlin.Identity}' {failure}");

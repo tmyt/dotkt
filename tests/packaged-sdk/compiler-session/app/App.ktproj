@@ -14,6 +14,8 @@
   <ItemGroup>
     <ProjectReference Include="../dependency/Dependency.ktproj" KotlinFriend="true" />
     <DotKtCompilationPlanInput Include="Generated.kt.in" />
+    <Content Include="WatchContent.txt" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="WatchContent.txt" TargetPath="../escaped.txt" Condition="'$(DotKtTestEscapedWatchContent)' == 'true'" />
     <Reference Include="PlanReplacementReference" Condition="'$(DotKtTestReplacementReference)' != ''">
       <HintPath>$(DotKtTestReplacementReference)</HintPath>
     </Reference>

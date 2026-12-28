@@ -8,9 +8,6 @@ using DotKt.Cir;
 // Neither the declaration ABI nor managed-reference storage is changed by this operation.
 static partial class CapturedGenericInvocation
 {
-    internal const string ArgumentKey = "_capturedGenericArgument";
-    const string ResultKey = "_capturedGenericResult";
-    const string TargetKey = "_capturedGenericTarget";
     const string RuntimeOwner = "DotKt.Runtime.CompilerServices.StarProjectionRuntimeKt";
     static TypeNode.Fqn RuntimeTypeAlias(ReferenceMetadataIndex refs) =>
         refs.SelectedStdlibKotlinType("DotKt.Runtime.CompilerServices.StarProjectionType", []) with { Args = null };

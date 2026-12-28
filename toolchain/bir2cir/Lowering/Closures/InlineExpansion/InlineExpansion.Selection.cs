@@ -46,7 +46,6 @@ sealed partial class InlineExpansion
     static TypeNode SubstituteInlineType(TypeNode type, TypeNode[] methodArguments, int arity, TypeNode[] ownerArguments) =>
         TypedExecutableFrames.SubstituteType(type, methodArguments, arity, ownerArguments, true);
     internal static IBirExpression Copy(IBirExpression value) => value == null ? null : (IBirExpression)((BirGraphValue)value).DeepClone();
-    internal static T CopyGraph<T>(T value) where T : BirGraphValue => value == null ? null : (T)value.DeepClone();
     static readonly IReadOnlyDictionary<BirLocalBinding, TypeNode> EmptyTypes = new Dictionary<BirLocalBinding, TypeNode>();
 
     internal static bool IsUnit(TypeNode type) => type == null || SignatureValueTypes.IsUnitOrVoid(type);
@@ -56,13 +55,6 @@ sealed partial class InlineExpansion
         && target.CalleeOwner.OrDefault() is not TypeNode.Fqn { DeclarationAssembly: not null }
         && target.CalleeOwner.OrDefault() is not TypeNode.Fqn { ProducerRelative: true }
         && (Pass.AppLocalMethodIds.Contains(id) || Pass.PendingHelpers.Any(method => method.DeclarationId.OrDefault() == id));
-    internal static bool HasNode(BirGraphValue source, params string[] kinds)
-    {
-        if (source == null) return false;
-        var found = false;
-        source.Visit(node => { if (node is BirGraphNode expression && kinds.Contains(expression.Tag)) found = true; });
-        return found;
-    }
     internal static bool HasNodeNonClosure(BirGraphValue source, string kind)
     {
         if (source == null || source is BirNewClosure or BirNewDelegate or BirNewSam or BirNewSuspendLambda or BirLocalFunction) return false;

@@ -79,7 +79,8 @@ static partial class CollectionHelperBinding
             if (ProjectedNativeIterator.Selection(operation) != null) return operation;
             bool rebindOverride = false;
             BirOverride adapter = null;
-            var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQueryOverride(operation);
+            string protocolMember = null;
+            var erasedQuery = KotlinCollectionSlotSynthesis.ErasedQuery(references, operation.Overrides.OrEmpty());
             var selectedPublicSlot = operation.Overrides.OrEmpty().SingleOrDefault(edge => edge.SelectedPublicDeclaration.OrDefault());
             var selectedDeclarationId = operation.DeclarationId.OrDefault()
                 ?? selectedPublicSlot?.DeclarationId.OrDefault();
@@ -102,21 +103,26 @@ static partial class CollectionHelperBinding
             if (!operation.Super.OrDefault() && !interfaceOwner)
             {
                 TypeNode[] frame = null;
-                TypeNode.Fqn ApplyOwner(BirOverride edge) => (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(edge.Owner.Value,
+                TypeNode.Fqn ApplyOwner(TypeNode.Fqn application) => (TypeNode.Fqn)SupertypeGraph.SubstOwnerTvs(application,
                     frame ??= captured.Applications.DeclarationArguments(owner) ?? Array.Empty<TypeNode>());
                 // This view chooses an adapter, not a new target for the
                 // original call. Only a bound helper may replace the operation.
-                var selected = erasedQuery ?? selectedAliasedSlot;
-                if (selected != null)
+                if (erasedQuery is { } query)
                 {
-                    owner = ApplyOwner(selected);
-                    adapter = selected;
+                    owner = ApplyOwner(query.Owner);
+                    protocolMember = query.Role.Member;
                     rebindOverride = true;
                 }
-                else if (SelectedSupplementalSlot(operation.Overrides.OrEmpty(), ApplyOwner, SelectsAuthoredBody) is { } supplemental)
+                else if (selectedAliasedSlot != null)
+                {
+                    owner = ApplyOwner((TypeNode.Fqn)selectedAliasedSlot.Owner.Value);
+                    adapter = selectedAliasedSlot;
+                    rebindOverride = true;
+                }
+                else if (SelectedSupplementalSlot(references, operation.Overrides.OrEmpty(), ApplyOwner, SelectsAuthoredBody) is { } supplemental)
                 {
                     owner = supplemental.Owner;
-                    adapter = supplemental.Edge;
+                    protocolMember = supplemental.Member;
                     rebindOverride = true;
                 }
             }
@@ -125,7 +131,7 @@ static partial class CollectionHelperBinding
             // An imported CLR iterator has a selected protocol. Without an alias or
             // that protocol, the chosen Kotlin call is not a request for an adapter.
             if (!HasAlias(owner)) return operation;
-            var member = context.SelectedMember(operation, owner, adapter);
+            var member = protocolMember ?? context.SelectedMember(operation, owner, adapter);
             if (member == null) return operation;
             if (owner.Name is "kotlin.collections.Map" or "kotlin.collections.MutableMap")
             {
@@ -190,17 +196,18 @@ static partial class CollectionHelperBinding
         foreach (var root in roots) Walk(root, new CollectionSourceContext(selectedDeclaration));
     }
 
-    static (TypeNode.Fqn Owner, BirOverride Edge)? SelectedSupplementalSlot(IEnumerable<BirOverride> overrides,
-        Func<BirOverride, TypeNode.Fqn> applyOwner, Func<bool> selectsAuthoredBody)
+    static (TypeNode.Fqn Owner, string Member)? SelectedSupplementalSlot(ReferenceMetadataIndex refs,
+        IEnumerable<BirOverride> overrides, Func<TypeNode.Fqn, TypeNode.Fqn> applyOwner, Func<bool> selectsAuthoredBody)
     {
-        var slots = overrides.Where(marker =>
-                !KotlinCollectionSlotSynthesis.IsMapContractOwner((marker.Owner.OrDefault() as TypeNode.Fqn)?.Name)
-                && KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker))
-            .Select(marker => (Owner: applyOwner(marker), Edge: marker, Id: marker.DeclarationId.OrDefault()))
+        if (refs == null) return null;
+        var slots = refs.CollectionProtocols.Reached(overrides).Where(selected =>
+                !KotlinCollectionSlotSynthesis.IsMapRole(selected.Role)
+                && KotlinCollectionSlotSynthesis.IsSupplemental(selected.Role))
+            .Select(selected => (Owner: applyOwner(selected.Owner), Member: selected.Role.Member, Id: selected.Identity))
             .DistinctBy(slot => (slot.Owner, slot.Id)).Take(2).ToArray();
         if (slots.Length == 0) return null;
         if (slots is [var selected] && selected is { Id: not null, Owner.Args: [not null] })
-            return (selected.Owner, selected.Edge);
+            return (selected.Owner, selected.Member);
         // Multiple obligations do not select an adapter or displace a call to
         // an independently selected authored body.
         if (slots.Length > 1 && selectsAuthoredBody()) return null;

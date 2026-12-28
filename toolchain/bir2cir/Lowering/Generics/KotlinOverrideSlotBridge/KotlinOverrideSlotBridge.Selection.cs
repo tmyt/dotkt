@@ -101,7 +101,7 @@ static partial class KotlinOverrideSlotBridge
         {
             // These declarations own Kotlin dispatch, not matching IDictionary MethodDefs.
             // The map capability and native-facade passes own the two independent obligations.
-            if (!refBuild && KotlinCollectionSlotSynthesis.IsMapContractOwner(spec.Name)) continue;
+            if (!refBuild && refs?.CollectionProtocols.IsMapContractOwner(spec) == true) continue;
             // A semantic interface edge can project to a CLR class. It cannot
             // contribute an interface MethodImpl; actual interface ancestors
             // and the independently reached base-class slots are still visited.
@@ -349,7 +349,9 @@ static partial class KotlinOverrideSlotBridge
             HashSet<(System.Reflection.Module Module, int Token, TypeNode Application)> appliedAliasSlots = null;
             foreach (var (o, inheritedAliasTarget, inheritedAliasBinding) in OverrideCandidates())
             {
-                if (nativeAliases && KotlinCollectionSlotSynthesis.OwnsMapOverride(o.Owner, o.Member, o.Kind, o.Arity)) continue;
+                if (nativeAliases && refs.CollectionProtocols.Select(inheritedAliasTarget?.Owner.OrDefault() ?? o.Owner,
+                        inheritedAliasTarget?.DeclarationId.OrDefault() ?? o.DeclarationId) is { Role: var protocol }
+                    && KotlinCollectionSlotSynthesis.IsMapRole(protocol)) continue;
                 // THE MARKER SAYS WHAT WAS OVERRIDDEN; THE SPEC SAYS WHERE THE SLOT IS REACHED. Those differ the
                 // moment a referenced supertype inherits the member — `class C : Derived<Int>` where `accept` is
                 // declared on `Sink` — so requiring the marker's owner to EQUAL the spec skipped the slot entirely.
@@ -416,7 +418,7 @@ static partial class KotlinOverrideSlotBridge
                     && !o.Row.ProjectedNativeBase.Selected && (accessorKind != null || FBoundStarProjectionErasure.ContainsExistentialProjection(owner))
                     && refs.ResolveNetType(owner) is { IsInterface: false } open)
                     o.Row.ProjectedNativeBase = (true, accessorKind == null
-                        ? refs.SelectProjectedNativeBase(open, member, o.Row.NativeMethodKey.OrDefault())
+                        ? refs.SelectProjectedNativeBase(open, o.Row.NativeMethodKey.OrDefault())
                         : owner.Assembly != null
                             ? refs.SelectedNativePropertyOverride(open, accessorKind, o.Row.NativeMethodKey.OrDefault(), out _)
                             : SelectedAliasedNativeProperty(open, owner, o, accessorKind, ps.Length, methodArity, refs));

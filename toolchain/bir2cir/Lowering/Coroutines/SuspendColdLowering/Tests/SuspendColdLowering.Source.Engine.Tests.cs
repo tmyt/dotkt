@@ -62,7 +62,6 @@ static partial class SuspendColdLowering
             references.CaptureCompilerRuntimeDeclarations([new BirFileDeclaration {
                 Types = continuationTypes,
             }]);
-            using var callSignatures = new ReferencedCallSignatures();
             var method = new BirFunctionDeclaration { Name = "core", Mods = new BirModifiers { Suspend = true },
                 Ret = IntTn, SuspendRet = IntTn, SuspendResult = IntTn,
                 Params = Array.Empty<BirParameter>(), Body = Array.Empty<IBirStatement>() };
@@ -72,7 +71,7 @@ static partial class SuspendColdLowering
             var transitions = new DeclarationTestTransitions();
             var context = new SuspendModuleContext(new[] { file }, references, new HashSet<string>(), false,
                 new Dictionary<string, string> { ["kotlin.coroutines.Continuation"] = "ContinuationCarrier" },
-                _ => false, null, new Dictionary<string, int[]>(), new Dictionary<string, string>(), transitions, callSignatures.ProjectColdCall);
+                _ => false, null, new Dictionary<string, int[]>(), new Dictionary<string, string>(), transitions);
             context.PrepareStage0();
             SourceFunGen Generator() => new(context, new SourceFunctionInput.Named(file, owner, method, "", []));
 

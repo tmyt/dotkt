@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -21,9 +20,6 @@ using DotKt.Cir;
 // participates in the scalar recursion.
 static partial class BirTypeLowering
 {
-    // A synthesized declaration/MethodImpl may fill a value-returning generic CLR slot even when its closed
-    // Kotlin type is Unit. This representation fact is consumed here, never serialized into final CIR.
-    internal const string ValueReturnKey = "dotktValueReturn";
     // Kotlin's generic Enum<E> admits both CLR enums and singleton classes, so its value view is System.Object. Passes that
     // synthesize ABI for physically reified generic owners must consult this rule instead of treating the BIR arity
     // as proof that a CLR generic TypeDef exists.
@@ -204,9 +200,6 @@ static partial class BirTypeLowering
     internal static bool IsSignedPrimitiveArray(string owner) => PrimArrayElem.TryGetValue(owner, out var element) &&
         element is not ("kotlin.UByte" or "kotlin.UShort" or "kotlin.UInt" or "kotlin.ULong");
 
-
-    internal static bool UsesReadOnlyCollectionFace(string name) =>
-        name is "kotlin.collections.List" or "kotlin.collections.Collection" or "kotlin.collections.Set";
 
     // KProperty's generic parameters are not collection-storage slots: each one is substituted directly into a CLR
     // interface method parameter/return (`KProperty1<T,V>.get(T):V`, `KMutableProperty1.set(T,V)`, etc.). Lowering a
@@ -761,18 +754,5 @@ static partial class BirTypeLowering
     internal static TypeNode.Fqn SelectedDelegateCarrier(TypeNode result, TypeNode[] parameters,
         ReferenceMetadataIndex references) => SelectedDelegateCarrier(PhysicalDelegate(result, parameters), references);
 
-    // A type declaration is an attribute class iff kotc flagged it `"annotation":true` (the pure-Kotlin "this is an
-    // annotation" fact) — bir2cir DERIVES the `: System.Attribute` base from that flag (annotation-base-lowering-to-
-    // bir2cir, USER 2026-07-02; kotc no longer names the CLR base). Also true once the base has already been derived
-    // (an already-`System.Attribute`-based class, e.g. a .NET attribute surfaced with a real base). Its ctor params /
-    // fields / property accessors must carry concrete CLR types so the attribute is emittable — hence the force path.
-    // Structured declaration modifier (spec §2.1): `decl.mods.<key> == true` (absent object/key = false).
-    static bool ModFlag(JsonObject obj, string name) => obj["mods"] is JsonObject m && (m[name] as JsonValue)?.GetValue<bool>() == true;
-
-    internal static bool IsAttributeClass(JsonObject obj) =>
-        ModFlag(obj, "annotation") ||
-        (obj["base"] is JsonObject b && b["t"] is JsonValue bt && bt.TryGetValue<string>(out var bts) && bts == "fqn" &&
-         b["name"] is JsonValue bn && bn.TryGetValue<string>(out var s) && s != null &&
-         s.EndsWith("System.Attribute", StringComparison.Ordinal));
 
 }

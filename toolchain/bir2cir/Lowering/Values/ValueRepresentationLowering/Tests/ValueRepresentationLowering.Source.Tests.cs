@@ -109,10 +109,10 @@ sealed partial class ValueRepresentationLowering
         sourceParameter.Variance = "in";
         owner.TypeParams = new[] { sourceParameter, new BirTypeParameter { Name = "$storage0" } };
         method.Attrs = Array.Empty<BirAttribute>();
-        var indexed = CreateSource(new[] { root }, FixtureFailures(), false, policy, index, null);
+        var indexed = CreateFixtureSource(new[] { root }, false, policy, index);
+        var valueMember = indexed.members["source-value-method"];
         method.Ret = new TypeNode.Fqn("kotlin.Long");
-        if (!indexed.locals["source-value-method"].Method.HasSource
-            || indexed.locals["source-value-method"].Method.Return != new TypeNode.Fqn("kotlin.Long"))
+        if (!valueMember.Method.HasSource || valueMember.Method.Return != new TypeNode.Fqn("kotlin.Long"))
             throw new InvalidOperationException("Value representation source association copied a stale method header");
         owner.Name = "PhysicalShape";
         method.Name = "physicalEntry";
@@ -123,13 +123,10 @@ sealed partial class ValueRepresentationLowering
         if (!indexed.localParameters["SourceShape"].SequenceEqual(new[] { "out" })
             || indexed.localParameters.ContainsKey("PhysicalShape") || indexed.localParameters.ContainsKey("AbsentShape")
             || indexed.localParameters.ContainsKey("NullShape") || indexed.localParameters["EmptyShape"].Count != 0
-            || indexed.locals["source-value-method"].Owner != "SourceShape"
-            || !ReferenceEquals(indexed.locals["source-value-method"].Method.SourceOccurrence, method)
             || indexed.adapters["source-value-method"] != "Helpers.original"
-            || indexed.members["source-value-method"].Slot != "Slots.original"
-            || !ReferenceEquals(indexed.members["source-value-method"].Method.SourceOccurrence, method)
-            || !indexed.locals["source-value-method"].Method.HasSource
-            || indexed.locals["source-value-method"].Method.Return != new TypeNode.Fqn("kotlin.Int"))
+            || valueMember.Owner != "SourceShape" || valueMember.Slot != "Slots.original"
+            || !ReferenceEquals(valueMember.Method.SourceOccurrence, method)
+            || valueMember.Method.Return != new TypeNode.Fqn("kotlin.Int"))
             throw new InvalidOperationException("Value representation recaptured expanded source facts or detached its continuing physical method");
         declarations.Release();
         Console.WriteLine("[value source index] self-test OK (parameter presence, initial shape, captured metadata, exact live identity)");
@@ -146,7 +143,7 @@ sealed partial class ValueRepresentationLowering
         var liveOwner = new BirClassDefinition { Kind = "class", Name = "LiveOwner", Methods = new[] { live } };
         var root = new BirFileDeclaration { FileClass = "Retirement", Types = new IBirTypeDeclaration[] { retiredOwner, liveOwner } };
         var sourcePolicy = new ValueRepresentationSourcePolicy(new[] { root }, null, false);
-        var values = CreateSource(new[] { root }, FixtureFailures(), false, sourcePolicy, CaptureSource(new[] { root }), null);
+        var values = CreateFixtureSource(new[] { root }, false, sourcePolicy, CaptureSource(new[] { root }));
         var retiredView = values.sourceMethods[0].Method;
         var liveView = values.sourceMethods[1].Method;
         var declarations = FixtureProjection(root);
@@ -162,7 +159,7 @@ sealed partial class ValueRepresentationLowering
             || !ReferenceEquals(liveView.SourceOccurrence, live)
             || !ReferenceEquals(retiredView.SourceOccurrence, retired)
             || retiredView.Return != new TypeNode.Fqn("kotlin.Long")
-            || !ReferenceEquals(values.locals["shared-source-id"].Method, liveView))
+            || !values.localDeclarationIds.SetEquals(new[] { "shared-source-id" }))
             throw new InvalidOperationException("Explicit value declaration retirement lost actual occurrence order or continuing source identity");
         retired.Ret = new TypeNode.Fqn("kotlin.Int");
         if (retiredView.Return != new TypeNode.Fqn("kotlin.Int"))
@@ -173,8 +170,8 @@ sealed partial class ValueRepresentationLowering
         var missingRoot = new BirFileDeclaration { FileClass = "Missing", Types = new IBirTypeDeclaration[] {
             missingOwner, new BirClassDefinition { Kind = "class", Name = "OtherOwner", Methods = new[] { Method("second") } },
         } };
-        var missing = CreateSource(new[] { missingRoot }, FixtureFailures(), false,
-            new ValueRepresentationSourcePolicy(new[] { missingRoot }, null, false), CaptureSource(new[] { missingRoot }), null);
+        var missing = CreateFixtureSource(new[] { missingRoot }, false,
+            new ValueRepresentationSourcePolicy(new[] { missingRoot }, null, false), CaptureSource(new[] { missingRoot }));
         var missingDeclarations = FixtureProjection(missingRoot);
         missingOwner.Methods = Array.Empty<BirFunctionDeclaration>();
         var refused = false;

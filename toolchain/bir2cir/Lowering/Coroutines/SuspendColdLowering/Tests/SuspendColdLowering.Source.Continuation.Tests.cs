@@ -50,7 +50,7 @@ static partial class SuspendColdLowering
             var generic = GenericRepresentationPolicy.CreateSource(roots, new Dictionary<string, string>(), references);
             var values = ValueRepresentationLowering.CreateSource(roots, references, false,
                 new ValueRepresentationSourcePolicy(roots, references, false),
-                ValueRepresentationLowering.CaptureSource(roots), generic);
+                ValueRepresentationLowering.CaptureSource(roots), generic, new(roots, references));
             var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
             Require(pending.SourceDeclarations.ByIdentity.ContainsKey("read-source"), "fixture did not use the actual unchecked source selector");
             pending.EraseOwnedReturn(pending.SourceDeclarations.ByIdentity["read-source"]);

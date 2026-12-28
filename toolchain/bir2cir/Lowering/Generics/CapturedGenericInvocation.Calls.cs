@@ -6,7 +6,6 @@ static partial class CapturedGenericInvocation
 {
     static readonly TypeNode Object = new TypeNode.Fqn("object");
     static readonly TypeNode Int = new TypeNode.Fqn("int");
-    static readonly TypeNode String = new TypeNode.Fqn("string");
     static TypeNode[] RuntimeSignature(ReferenceMetadataIndex refs, TypeNode methodType)
     {
         var tokens = new TypeNode.Array(refs.PlatformTypeNode("System.Type"));
@@ -23,7 +22,6 @@ static partial class CapturedGenericInvocation
     internal static BirCast Cast(TypeNode type, IBirExpression value) => new() { Type = type, E = OptionalField<IBirExpression>.Of(value) };
     static BirClassReference ClassRef(TypeNode type) => new() { Type = type };
     static BirConstant Number(int value) => new() { Type = Int, Value = new BirLiteral.IntegerLiteral(value) };
-    static BirConstant Text(string value) => new() { Type = String, Value = new BirLiteral.TextLiteral(value) };
     static BirConstant Null() => new() { Type = Object, Value = new BirLiteral.NullLiteral() };
     static BirNewArray NewArray(TypeNode element, IEnumerable<IBirExpression> elements) => new() { Elem = element, Elems = elements.ToArray() };
     static BirNewArray TypeTokens(ReferenceMetadataIndex refs, IEnumerable<IBirExpression> elements) =>

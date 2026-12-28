@@ -6,7 +6,6 @@ static partial class FBoundStarProjectionErasure
 {
     sealed class SourceMemberUse(BirGraphValue node)
     {
-        internal BirGraphValue Node => node;
         internal bool Invocation => node is BirCallInstance;
         internal bool Exact => node.ExactConstructedReceiverOwner || node switch { BirCallInstance value => value._exactExistentialBridgeOwnerCall.OrDefault() || value.MemberRef.HasValue,
             BirNewBoundDelegate value => value.MemberRef.HasValue, _ => true };
