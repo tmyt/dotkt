@@ -50,6 +50,14 @@ static partial class ClrMemberResolution
         return key != null ? new NativeTarget(owner, key) : null;
     }
 
+    // A published implementation of the selected override set is an applied
+    // dispatch view, not a second choice for a keyed operand.
+    internal static string PublishedInheritedCallIdentity(BirCallInstance call, ReferenceMetadataIndex refs)
+        => call is { MemberRef.IsPresent: false, Overrides.HasValue: true }
+            && call.DeclarationId.OrDefault() == null && call.NativeMethodKey.OrDefault() == null
+            && call.OwnerType.OrDefault() is TypeNode.Fqn { KotlinAssembly: not null } owner
+            ? refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(call.Overrides.Value)) : null;
+
     static ReferencedCallInput ReadSourceReferencedCall(BirGraphValue node, ReferenceMetadataIndex refs,
         Func<BirCallStatic, TypeNode[]> readSourceSignature, IReadOnlySet<string> localIds)
     {
@@ -84,12 +92,9 @@ static partial class ClrMemberResolution
             BirNewBoundDelegate c => c.CalleeOwner.OrDefault() ?? c.OwnerType.OrDefault(),
             _ => throw new InvalidOperationException(),
         };
-        // A published implementation of the selected override set is an
-        // applied dispatch view, not a second choice for a keyed operand.
-        if (identity == null && witness == null && node is BirCallInstance { MemberRef.IsPresent: false, Overrides.HasValue: true } inherited
-            && applied is TypeNode.Fqn { KotlinAssembly: not null } owner)
+        if (identity == null && witness == null && node is BirCallInstance inherited)
         {
-            identity = refs.PublishedInheritedProjection(owner, RoundtripMetadata.SelectedOverrideIds(inherited.Overrides.Value));
+            identity = PublishedInheritedCallIdentity(inherited, refs);
             if (identity != null && localIds.Contains(identity)) return null;
         }
         var target = SelectedMethod(applied, identity, witness);

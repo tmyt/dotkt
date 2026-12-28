@@ -73,7 +73,10 @@ static partial class UnsafeAccessorLowering
         // Native projection has its own accessibility contract; do not grant it Kotlin friend access here.
         internal bool NeedsReferencedTypeAccess(SourceHost caller, TypeNode.Fqn owner) =>
             owner.DeclarationAssembly != null && References?.FindSelectedType(owner) is { } declaration
-            && !_family.AllowsReferencedType(caller, declaration)
+            && NeedsReferencedTypeAccess(caller, declaration);
+
+        internal bool NeedsReferencedTypeAccess(SourceHost caller, Type declaration) =>
+            !_family.AllowsReferencedType(caller, declaration)
             && References.DescribeTypeDef(declaration) is { KotlinAbi: true, ClrAlias: null };
     }
 
@@ -169,10 +172,12 @@ static partial class UnsafeAccessorLowering
             var current = RewriteSourceSequence(region.Statements, inner, caller, context);
             if (region.Result is { } result) result.Replace(RewriteSource(result.Value, current, caller, context));
         });
-        if (node is BirEventAdd add && add.MemberVisibility.OrDefault() is "private" or "protected" or "internal")
-            node = ClrMemberResolution.RestrictedEventCall(add, context.References) ?? node;
-        else if (node is BirEventRemove remove && remove.MemberVisibility.OrDefault() is "private" or "protected" or "internal")
-            node = ClrMemberResolution.RestrictedEventCall(remove, context.References) ?? node;
+        if (node is BirEventAdd add)
+            node = ClrMemberResolution.RestrictedEventCall(add, context.References,
+                declaration => context.NeedsReferencedTypeAccess(caller, declaration)) ?? node;
+        else if (node is BirEventRemove remove)
+            node = ClrMemberResolution.RestrictedEventCall(remove, context.References,
+                declaration => context.NeedsReferencedTypeAccess(caller, declaration)) ?? node;
         if (node is not BirCallInstance && SourceSuperEdgeOf(node) is { Receiver: not BirThis } super)
             return RewriteSourceSuper(node, super, caller, context);
         return node switch {

@@ -81,7 +81,13 @@ static partial class UnsafeAccessorLowering
         var signature = edge.Signature;
         var arity = edge.TypeArgs.OrEmpty().Length;
         var id = edge.Identity;
-        var needsTypeAccess = (id != null || native != null) && context.NeedsReferencedTypeAccess(caller, owner);
+        var checkTypeAccess = id != null || native != null || node is BirCallInstance { Overrides.HasValue: true };
+        var needsTypeAccess = checkTypeAccess && context.NeedsReferencedTypeAccess(caller, owner);
+        if (needsTypeAccess && id == null && native == null && node is BirCallInstance inherited)
+        {
+            id = ClrMemberResolution.PublishedInheritedCallIdentity(inherited, context.References);
+            needsTypeAccess = id != null;
+        }
         BirFunctionDeclaration target = null;
         if (targetHost != null)
         {

@@ -26,6 +26,11 @@ static partial class UnsafeAccessorLowering
     static BirGraphValue RewriteSourceField(BirGraphValue node, SourceHost caller, SourceAccessContext context,
         IReadOnlyDictionary<BirLocalBinding, TypeNode> scope)
     {
+        if (node is BirStaticFieldGet { LocalFieldDefinition: null, PendingStdlibSingleton.IsPresent: false } singleton
+            && singleton.ObjectValue.OrDefault()
+            && singleton.OwnerType.OrDefault() is TypeNode.Fqn singletonOwner
+            && context.NeedsReferencedTypeAccess(caller, singletonOwner))
+            ClrMemberResolution.BindReferencedObjectField(singleton, context.References);
         var edge = SourceFieldEdgeOf(node);
         DropSourceMemberFacts(node);
         var selected = node switch {

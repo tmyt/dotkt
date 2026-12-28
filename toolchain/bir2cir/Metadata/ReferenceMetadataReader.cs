@@ -896,15 +896,18 @@ static class ReferenceMetadataReader
                 var semanticOwner = StripGenericArity(facts.Owner);
                 companionSemanticOwnerByCarrier.Add(StripGenericArity(DottedFqn(physicalCarrier)), semanticOwner);
 
-                // All claims were checked in the PE. Only accessible ones
-                // participate in downstream member binding.
-                if (facts.Visibility is not ("public" or "protected") ||
-                    !IsPubliclyVisible(ownerType) || !IsPubliclyVisible(carrierType)) continue;
+                // The PE validates the exact association. A scoped use may
+                // already be authorized by Kotlin even if CLR access needs a
+                // bridge. Retain the relation without exporting a classifier.
                 var physicalOwner = StripGenericArity(DottedFqn(ExactPhysicalMetadataName(ownerType)));
                 result.Add(carrierType, false);
                 companionPhysicalOwnerBySemanticType.Add(semanticOwner + ".<companion:" + facts.Name + ">", physicalCarrier);
-                singletonCompanionCarriers.Add(semanticOwner, physicalCarrier);
                 companionCarriersByPhysicalOwner.Add(physicalOwner, physicalCarrier);
+
+                // The compiler vocabulary helper does not start from a
+                // selected Kotlin use; keep its existing public surface.
+                if (facts.Visibility is "public" or "protected" && IsPubliclyVisible(ownerType) && IsPubliclyVisible(carrierType))
+                    singletonCompanionCarriers.Add(semanticOwner, physicalCarrier);
             }
         }
         return result;
