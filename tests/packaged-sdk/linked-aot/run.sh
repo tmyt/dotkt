@@ -8,6 +8,8 @@ mkdir "$3" # Require a fresh workspace for restore and both publishes.
 work="$(realpath "$3")"
 cd "$work"
 ulimit -c 0
+export NUGET_PACKAGES="$work/packages"
+unset NUGET_FALLBACK_PACKAGES
 export NUGET_HTTP_CACHE_PATH="$work/http-cache"
 cat > nuget.config <<EOF
 <configuration>
@@ -70,7 +72,9 @@ check_args() {
     return 1
   fi
 }
-check_args direct '--notrimwarn --keep-dep-attributes true' -p:RunILLink=true
-check_args explicit '--keep-dep-attributes false --notrimwarn' -p:RunILLink=true -p:TestKeepDeps=false
+check_args direct '--keep-dep-attributes true --notrimwarn' -p:RunILLink=true
+check_args explicit '--keep-dep-attributes true --keep-dep-attributes false --notrimwarn' -p:RunILLink=true -p:TestKeepDeps=false
+check_args quoted '--keep-dep-attributes true "--keep-dep-attributes" false' -p:RunILLink=true '-p:_ExtraTrimmerArgs=%22--keep-dep-attributes%22 false'
+check_args data '--keep-dep-attributes true --custom-data "note=use --keep-dep-attributes here"' -p:RunILLink=true '-p:_ExtraTrimmerArgs=--custom-data %22note=use --keep-dep-attributes here%22'
 check_args no-link '--notrimwarn' -p:RunILLink=false
 check_args trim-only '--notrimwarn' -p:PublishAot=false -p:PublishTrimmed=true
