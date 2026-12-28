@@ -296,8 +296,10 @@ static partial class ClrMemberResolution
                 eventRefs) == null, "a restricted event cannot be selected by name");
             foreach (var (call, name) in new[] {
                 (RestrictedEventCall(new BirEventAdd { Type = eventOwner, Event = "DisplayOnly", Recv = eventReceiver, Handler = handler,
+                    MemberVisibility = "protected",
                     NativeDeclaringOwner = eventDeclaration, NativeMethodKey = Key(eventPe, protectedEvent.GetAddMethod(true)) }, eventRefs), "add_Changed"),
                 (RestrictedEventCall(new BirEventRemove { Type = eventOwner, Event = "DisplayOnly", Recv = eventReceiver, Handler = handler,
+                    MemberVisibility = "protected",
                     NativeDeclaringOwner = eventDeclaration, NativeMethodKey = Key(eventPe, protectedEvent.GetRemoveMethod(true)) }, eventRefs), "remove_Changed"),
             })
                 Need(call is BirCallInstance instance

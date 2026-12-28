@@ -271,48 +271,48 @@ static partial class ClrMemberResolution
     // Retained event callbacks are physical callers outside the source declaration's lexical family. Resolve a
     // restricted referenced accessor through Event/MethodSemantics, then use the ordinary member-call path before
     // UnsafeAccessorLowering. No target is widened and ilemit need not infer visibility or event semantics.
-    sealed record RestrictedEventDispatch(MemberRefNode Reference, bool Virtual, string Visibility);
-    static RestrictedEventDispatch RestrictedEventPlan(ReferenceMetadataIndex refs, bool isStatic, TypeNode selectedOwner,
-        string key, string eventId, string role)
-    {
-        if (key == null && eventId == null) return null;
-        var (declaration, accessor) = SelectedReferencedEventAccessor(refs, selectedOwner, isStatic, key, eventId, role);
-        if (!(accessor.IsPrivate || accessor.IsFamily || accessor.IsFamilyOrAssembly || accessor.IsAssembly)) return null;
-        var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor, MemberRefNode.Kinds.EventAccessor,
-            declaration, ((TypeNode.Fqn)selectedOwner).Args);
-        return new(reference, accessor.IsVirtual,
-            accessor.IsPrivate ? "private" : accessor.IsAssembly ? "internal" : "protected");
-    }
-
-    internal static BirGraphValue RestrictedEventCall(BirEventAdd node, ReferenceMetadataIndex refs)
+    internal static BirGraphValue RestrictedEventCall(BirEventAdd node, ReferenceMetadataIndex refs,
+        Func<Type, bool> needsTypeAccess = null)
         => RestrictedEventSourceCall(refs, node.Type.OrDefault(),
             node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(),
-            node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "add");
-    internal static BirGraphValue RestrictedEventCall(BirEventRemove node, ReferenceMetadataIndex refs)
+            node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "add", node.MemberVisibility.OrDefault(), needsTypeAccess);
+    internal static BirGraphValue RestrictedEventCall(BirEventRemove node, ReferenceMetadataIndex refs,
+        Func<Type, bool> needsTypeAccess = null)
         => RestrictedEventSourceCall(refs, node.Type.OrDefault(),
             node.Static.OrDefault(), node.Recv.OrDefault(), node.Handler.OrDefault(), node.NativeDeclaringOwner.OrDefault(),
-            node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "remove");
+            node.NativeMethodKey.OrDefault(), node.EventDeclarationId.OrDefault(), "remove", node.MemberVisibility.OrDefault(), needsTypeAccess);
     static BirGraphValue RestrictedEventSourceCall(ReferenceMetadataIndex refs, TypeNode receiverType, bool isStatic,
-        IBirExpression receiver, IBirExpression handler, TypeNode selectedOwner, string key, string eventId, string role)
+        IBirExpression receiver, IBirExpression handler, TypeNode selectedOwner, string key, string eventId, string role,
+        string sourceVisibility, Func<Type, bool> needsTypeAccess)
     {
+        if (eventId == null && key == null) return null;
+        var restrictedMember = sourceVisibility is "private" or "protected" or "internal";
+        // Keep normally projected native events in their existing binder. A
+        // referenced Kotlin event may carry either a MethodDef key or an event ID.
+        if (!restrictedMember && (selectedOwner is not TypeNode.Fqn { DeclarationAssembly: not null } owner
+            || refs.FindSelectedType(owner) is not { } selected
+            || refs.DescribeTypeDef(selected) is not { KotlinAbi: true, ClrAlias: null })) return null;
         // The selected carrier slot is the public dispatch interface. Do not
         // bridge access to the protected declaration on an erased class
         // application: that application need not describe the actual receiver.
         if (receiverType is TypeNode.Fqn carrier && refs.IsExistentialPhysicalOwner(carrier)) return null;
-        var plan = RestrictedEventPlan(refs, isStatic, selectedOwner, key, eventId, role);
-        if (plan == null) return null;
-        var reference = plan.Reference;
+        var (declaration, accessor) = SelectedReferencedEventAccessor(refs, selectedOwner, isStatic, key, eventId, role);
+        var visibility = accessor.IsPrivate ? "private" : accessor.IsAssembly ? "internal"
+            : accessor.IsFamily || accessor.IsFamilyOrAssembly ? "protected" : null;
+        if (!(restrictedMember && visibility != null) && needsTypeAccess?.Invoke(accessor.DeclaringType) != true) return null;
+        var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor, MemberRefNode.Kinds.EventAccessor,
+            declaration, ((TypeNode.Fqn)selectedOwner).Args);
         var declaring = ExactDeclaringOwner(reference);
         var signature = reference.ParameterTypes.Select(type => SupertypeGraph.SubstOwnerTvs(
             SignatureValueTypes.Of(type), declaring.Args ?? Array.Empty<TypeNode>())).ToArray();
         if (isStatic) return new BirCallStatic {
             Target = BirStaticTarget.Lowered(ownerType: declaring).Bound(BirMemberReference.FromPhysical(reference)),
             Method = reference.Name,
-             Sig = signature,
-            Args = new[] { handler }, Virtual = plan.Virtual,
-            Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility };
+            Sig = signature,
+            Args = new[] { handler }, Virtual = accessor.IsVirtual,
+            Ret = new TypeNode.Fqn("void"), Sty = new TypeNode.Fqn("void"), MemberVisibility = visibility };
         return SelectedPhysicalInstanceCall(reference, receiver, [handler], new TypeNode.Fqn("void")) with {
-            Sig = signature, Virtual = plan.Virtual, Sty = new TypeNode.Fqn("void"), MemberVisibility = plan.Visibility,
+            Sig = signature, Virtual = accessor.IsVirtual, Sty = new TypeNode.Fqn("void"), MemberVisibility = visibility,
         };
     }
 
