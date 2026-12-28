@@ -13518,6 +13518,7 @@ internal sealed record BirDefaultCarrier : BirGraphNode, IBirExpression, IBirAtt
 
 internal sealed record BirLocalFunction : BirGraphNode, IBirStatement
 {
+    internal string? HostedSourceId { get; set; }
     public override string Tag => "localFun";
     public OptionalField<string> Id { get; set; }
     public OptionalField<BirFunctionDeclaration> Decl { get; set; }
@@ -13974,6 +13975,8 @@ internal sealed record BirDeclarationPosition : BirGraphValue
 internal sealed record BirFunctionDeclaration : BirGraphValue
 {
     internal SlotOccurrenceProof? SlotSourceOrigin { get; set; }
+    internal HostedDefinitionOrigins.Callable? HostedSourceOrigin { get; set; }
+    internal (string SourceId, string Role)? HostedGeneratedOrigin { get; set; }
     internal object? OverrideAdapterGroup { get; set; }
     internal bool GeneratedNameCanMove { get; set; }
     internal string? SelectedClrAccessorName { get; set; }
@@ -15040,6 +15043,7 @@ internal sealed record BirConstructor : BirGraphValue
     internal System.Reflection.ConstructorInfo? SelectedBaseConstructor { get; set; }
     internal string? ProjectedFrom { get; set; }
     internal MemberInvocationPlan.Factory? ProjectedFrame { get; set; }
+    internal IReadOnlyList<string>? HostedClosureCaptures { get; set; }
     public OptionalField<BirParameter[]> Params { get; set; }
     public OptionalField<IBirExpression[]> BaseArgs { get; set; }
     public OptionalField<TypeNode[]> DelegationSig { get; set; }
@@ -20381,6 +20385,7 @@ internal sealed record BirCaptureDescriptor : BirGraphValue
 
 internal sealed record BirClosureDefinition : BirGraphValue
 {
+    internal IReadOnlyList<string>? HostedCaptureIds { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<BirCaptureDescriptor[]> Fields { get; set; }
     public OptionalField<BirLambdaParameter[]> Params { get; set; }
@@ -22763,6 +22768,7 @@ internal sealed record BirInlineCapture : BirGraphValue
 
 internal sealed record BirInlineLambda : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal BirInputRegion? HostedInputRegion { get; set; }
     public override string Tag => "inlineLambda";
     public OptionalField<BirLambdaParameter[]> Params { get; set; }
     public OptionalField<BirInlineCapture[]> Captures { get; set; }
@@ -25332,6 +25338,7 @@ internal sealed record BirPropertyFunction : BirGraphValue
 
 internal sealed record BirConstant : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal BirInputRegion? HostedInputRegion { get; set; }
     public override string Tag => "const";
     public OptionalField<TypeNode> Type { get; set; }
     public OptionalField<BirLiteral> Value { get; set; }
@@ -29074,6 +29081,7 @@ internal sealed record BirCallableReferenceAdaptationElement : BirGraphValue
 
 internal sealed record BirValueBlock : BirGraphNode, IBirExpression, IBirAttributeValue
 {
+    internal IReadOnlyList<HostedDefinitionOrigins.Splice>? HostedInlineSplices { get; set; }
     public override string Tag => "valueBlock";
     public OptionalField<bool> JoinNullBranch { get; set; }
     public OptionalField<string> SourceScope { get; set; }

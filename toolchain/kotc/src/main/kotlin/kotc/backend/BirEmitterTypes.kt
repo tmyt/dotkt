@@ -476,7 +476,7 @@ internal val BirEmitter.OBJ: TypeNode get() = TypeNode.Fqn("kotlin.Any")
 internal fun BirEmitter.argElemNullable(at: IrType): TypeNode = birType(at)
 
 internal fun BirEmitter.constant(c: IrConst): kotc.bir.BirConstant =
-	kotc.bir.BirConstant(birType(c.type), kotc.bir.BirLiteral.fromValue(c.value))
+	kotc.bir.BirConstant(birType(c.type), kotc.bir.BirLiteral.fromValue(c.value)).also { editOrigins?.recordConstant(c, it) }
 
 /** Unsigned-array vocabulary denotes the selected Kotlin built-in only.
  *  Actualized source symbols can differ from the built-in symbol's expect view. */

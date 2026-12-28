@@ -38,6 +38,7 @@
 #              pass ILVerify (#137, #439).
 #   mpp      — a `Sdk="DotKt.Sdk.Mpp"` multiplatform Exe (common `expect` + clr `actual`): the MPP SDK path
 #              end-to-end through nupkg resolution. build + RUN, assert stdout.
+#   compiler-session — a packaged MPP build plan and serial session with byte-for-byte CLI parity.
 #   template — install DotKt.Templates, scaffold the CLI template, then build + RUN it.
 #   mpp-template — scaffold the MPP template and verify both SDK pins before build + RUN.
 #   bundled-jre — Java selection, host RID and isolation from publish and pack outputs.
@@ -1720,6 +1721,11 @@ if bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/co
 	pass compiler-plugin
 else
 	fail compiler-plugin "JVM plugin package, execution or invalidation failed" "$(tail -30 "$WS/compiler-plugin.log")"
+fi
+if bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER" "$WS/compiler-session" >"$WS/compiler-session.log" 2>&1; then
+	pass compiler-session
+else
+	fail compiler-session "SDK plan or compiler session regression" "$(tail -50 "$WS/compiler-session.log")"
 fi
 case_portable_pdb
 case_multitarget_klib_references

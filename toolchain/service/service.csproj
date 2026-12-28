@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../packaging/DotKt.Versions.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DotKt.Service</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <_BinSuffix Condition="'$(DotKtToolchainTools)' == ''">-bin</_BinSuffix>
+    <DotKtToolchainTools Condition="'$(DotKtToolchainTools)' == ''">$(MSBuildThisFileDirectory)../../build</DotKtToolchainTools>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DotKt.Build" HintPath="$(DotKtToolchainTools)/msbuild$(_BinSuffix)/DotKt.Build.dll" />
+    <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend$(_BinSuffix)/DotKt.Backend.dll" />
+    <Reference Include="bir2cir" HintPath="$(DotKtToolchainTools)/bir2cir$(_BinSuffix)/bir2cir.dll" />
+    <Reference Include="ilemit" HintPath="$(DotKtToolchainTools)/ilemit$(_BinSuffix)/ilemit.dll" />
+    <Reference Include="DotKt.Ir" HintPath="$(DotKtToolchainTools)/bir2cir$(_BinSuffix)/DotKt.Ir.dll" />
+  </ItemGroup>
+</Project>

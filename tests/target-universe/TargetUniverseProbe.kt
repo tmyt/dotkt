@@ -1,4 +1,5 @@
 import System.Collections.Generic.List
+import kotlin.clr.byref
 
 class string {
     companion object { fun create() = string() }
@@ -23,8 +24,7 @@ class TargetResource : AutoCloseable {
     override fun close() {}
 }
 
-open class TargetBase(val number: Int)
-class TargetDerived(number: Int) : TargetBase(number)
+private class TargetSlot<T>(var value: T)
 
 fun primitive(value: Int): Int = value
 
@@ -67,5 +67,10 @@ fun main() {
     val values = TargetList<String>()
     if (TargetEnum.FIRST.ordinal != 0 || values.Count != 0) error("target shape")
     TargetResource().close()
+    val derived = TargetDerived(42)
+    check(derived.inlineBase { it } == 42 && derived.deferredBase()() == 42)
+    val slot = TargetSlot("old")
+    val old = System.Threading.Interlocked.Exchange<String>(byref(slot.value), "selected")
+    check(old == "old" && slot.value == "selected")
     println("target-universe")
 }

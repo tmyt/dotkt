@@ -5,7 +5,7 @@ using static PhysicalValueCoercion;
 
 static partial class TypedPhysicalValueCoercion
 {
-    internal static void PreserveVirtualTargets(CirFileDeclaration file, ReferenceMetadataIndex refs)
+    internal static void PreserveVirtualTargets(CirFileDeclaration file, ReferenceMetadataIndex refs, HostedDefinitionOrigins origins = null)
     {
         var text = new TypeNode.Fqn("System.String");
         var access = new TypeNode.Fqn("System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes");
@@ -37,6 +37,7 @@ static partial class TypedPhysicalValueCoercion
                             System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.NonPublicMethods)),
                         new AttributeArgument.TypeValue(new TypeNode.Fqn(owner.Name))] };
                 methods[i] = method with { Attrs = method.Attrs.OrEmpty().Append(root).ToArray() };
+                origins?.ReplaceDefinition(method, methods[i]);
             }
         }
     }

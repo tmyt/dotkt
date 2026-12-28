@@ -123,6 +123,8 @@ classify() { # <path>
 		scripts/lib.sh|scripts/build-stdlib*.sh|scripts/dotkt.sh|scripts/gen-*|scripts/hooks/*)
 			NEED_FULL=1; reason "$p -> FULL (shared build machinery)" ;;
 		# ---- toolchain --------------------------------------------------------------------------
+		toolchain/edits|toolchain/edits/*|toolchain/service|toolchain/service/*)
+			want packagedsdk; reason "$p -> compiler session hosted against the packaged SDK" ;;
 		toolchain/msbuild|toolchain/msbuild/*|toolchain/backend|toolchain/backend/*)
 			want msbuild; want targetuniverse; want packagedsdk
 			reason "$p -> MSBuild task consumers: dev pipeline + target-universe + packaged SDK" ;;
@@ -144,9 +146,12 @@ classify() { # <path>
 		tests/ir/run-schema.sh|tests/ir/test-corpus.py) want schema; reason "$p -> verify-schema" ;;
 		tests/ir/corpus.py) want schema; want sanity; reason "$p -> shared IR corpus selection" ;;
 		tests/ir/run-sanity.sh) want sanity; reason "$p -> verify-sanity" ;;
+		tests/ir/edit-origins|tests/ir/edit-origins/*) want targetuniverse; reason "$p -> edit origins" ;;
 		tests/ir/backend-host|tests/ir/backend-host/*)
 			want targetuniverse; want packagedsdk
 			reason "$p -> shared backend host consumers: target-universe + packaged SDK" ;;
+		tests/ir/backend-session|tests/ir/backend-session/*)
+			want targetuniverse; reason "$p -> hosted backend session test" ;;
 		tests/msbuild/incremental-emission.sh|tests/msbuild/carrier-compression.sh|tests/msbuild/carrier-inspector|tests/msbuild/carrier-inspector/*)
 			want msbuild; want packagedsdk; reason "$p -> stateful MSBuild matrix and packaged smoke" ;;
 		tests/msbuild/*) want msbuild; reason "$p -> stateful MSBuild tests" ;;

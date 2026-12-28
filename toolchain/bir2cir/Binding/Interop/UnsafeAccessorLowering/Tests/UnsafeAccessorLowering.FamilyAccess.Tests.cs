@@ -65,7 +65,7 @@ static partial class UnsafeAccessorLowering
         } };
         var direct = new BirGraphValue[] { own, other, alias, field, bound, captured, functionCall };
         var snapshots = direct.Select(n => n.DeepClone()).ToArray();
-        ApplyAll(new[] { root }, SourceTestReferences.Value, new SourceAccessTestTransitions());
+        ApplyAll(new[] { root }, SourceTestReferences.Value, new SourceAccessTestTransitions(), new());
         RequireSourceAccess(ReferenceEquals(SourceTestExpression(use, 0), own) && ReferenceEquals(SourceTestExpression(use, 1), other)
             && ReferenceEquals(((BirValueBlock)SourceTestExpression(use, 2)).Result.Value, alias)
             && ReferenceEquals(SourceTestExpression(use, 3), field) && ReferenceEquals(SourceTestExpression(use, 4), bound)
@@ -106,7 +106,7 @@ static partial class UnsafeAccessorLowering
                 : [owner, caller];
             var root = new BirFileDeclaration { Types = declarations };
             CollectSourceHosts([root], out var hosts);
-            var context = new SourceAccessContext([root], hosts, references, transitions: null);
+            var context = new SourceAccessContext([root], hosts, references, transitions: null, new());
             return context.Allows(hosts[caller.Name.Value], new BirThis(), ownerType, "protected",
                 isStatic: false, new Dictionary<BirLocalBinding, TypeNode>(), [signature]);
         }

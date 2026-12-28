@@ -155,7 +155,8 @@ for format in json MsgPack; do
     [[ "$(dotnet "$probe_dir/TargetUniverseProbe.dll")" == target-universe ]] || die "SDK BIR $format runtime differs"
     cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "BIR codecs changed deterministic CIL/metadata"
     if [[ "${format,,}" == json ]]; then
-        cp "$OUT/obj/Release/net10.0/bir/PrimitiveNames.bir.json" "$OUT/"
+        mkdir "$OUT/host-bir"
+        cp "$obj/bir/"*.bir.json "$OUT/host-bir/"
     fi
     if [[ "${format,,}" == msgpack ]]; then
         stable_bir_stamp="$(stat -c '%y' "$OUT/obj/Release/net10.0/bir/.stamp")"
@@ -177,7 +178,7 @@ dotnet build "$ROOT/tests/target-universe/TargetUniverseProbe.ktproj" \
 grep -Fxq 'Unrelated file' "$obj/cir/External.cir.json" || die "Disabling export removed unrelated CIR"
 cmp "$raw" "$probe_dir/TargetUniverseProbe.dll" || die "Disabling CIR export changed the deterministic DLL"
 
-# Use fresh processes for byte comparisons: generated local names can differ across calls.
+# Cross-check transport outputs in fresh processes; hosted repetition is tested below.
 mixed="$OUT/mixed"
 mkdir -p "$mixed"
 python3 - "$OUT" <<'PY'
@@ -190,27 +191,30 @@ prefix = b"DOTKT\0BIR\0MSGPACK+DEFLATE\0"
 payload = zlib.decompress(frame[len(prefix)+4:], -zlib.MAX_WBITS)
 (out / "mixed/LocalFaces.bir.msgpack").write_bytes(b"DOTKT\0BIR\0MSGPACK\0" + payload)
 encoder = zlib.compressobj(wbits=-zlib.MAX_WBITS)
-json = (out / "PrimitiveNames.bir.json").read_bytes()
+json = (out / "host-bir/PrimitiveNames.bir.json").read_bytes()
 (out / "mixed/PrimitiveNames.bir.json.deflate").write_bytes(encoder.compress(json) + encoder.flush())
 PY
-cp "$OUT/obj/Release/net10.0/bir/TargetUniverseProbe.bir.msgpack" "$mixed/"
+cp "$obj/bir/AccessHelperSuper.bir.msgpack" "$obj/bir/TargetUniverseProbe.bir.msgpack" "$mixed/"
 refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL")"
-dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release --compile-refs "$refs" "$mixed"/*.bir.*
+dotnet "$BIR2CIR_DLL" "$OUT/mixed-cir" --cir-format=json --configuration Release \
+    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" --compile-refs "$refs" "$mixed"/*.bir.*
 diff -qr "$OUT/json-cir" "$OUT/mixed-cir"
 dotnet run --project "$ROOT/tests/ir/bir-graph/Probe.csproj" --no-launch-profile \
-    -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs"
+    -p:DotKtBir2CirPath="$BIR2CIR_DLL" -- --lower "$OUT" "$refs" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
 tr ';' '\n' <<< "$refs" > "$OUT/backend-host-refs.txt"
 printf '%s\n' "$STDLIB_RT_DLL" > "$OUT/backend-host-runtime-refs.txt"
 dotnet run --project "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release --no-launch-profile \
     --artifacts-path "$OUT/backend-host-build" \
     -p:DotKtBir2CirPath="$BIR2CIR_DLL" -p:DotKtIlEmitPath="$ILEMIT_DLL" \
-    -- "$OUT/obj/Release/net10.0/bir" "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" \
-        "$OUT/backend-host" "$ILEMIT_DLL" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
+    -- "$OUT/host-bir" "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" \
+        "$OUT/backend-host" "$ILEMIT_DLL" "$DOTKT_TARGET_FRAMEWORK_MONIKER" --check-access-helper-repeat
 hosted="$OUT/backend-host/host"
 cp "$STDLIB_RT_DLL" "$hosted/"
 write_runtimeconfig "$hosted" HostedProbe
 [[ "$(dotnet "$hosted/HostedProbe.dll")" == target-universe ]] || die "hosted executable differed from CLI"
 bash "$ROOT/tests/run-ilverify.sh" "$hosted/HostedProbe.dll"
+
+bash "$ROOT/tests/ir/backend-session/run.sh" "$OUT/backend-session" "$KOTC" "$FE_KLIB" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL"
 
 dotnet run --project "$ROOT/tests/target-universe/MetadataProbe.csproj" -c Release -- \
     "$raw" "$ILEMIT_DLL"
@@ -276,6 +280,8 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureConsumer.dll"
 # Exercise native reference production, not only hand-authored CIR references.
 need_kotc
 need_tool dll2klib
+bash "$ROOT/tests/ir/edit-origins/run.sh" "$OUT/edit-origins" "$KOTC" "$FE_KLIB" \
+    "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
 printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$OUT/signatures/ref/SignatureEmission.dll" > "$OUT/signatures/imports.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$OUT/signatures/klib" --jobs 0 @"$OUT/signatures/imports.rsp" > "$OUT/signatures/projection.log"
 case "${OS:-}" in Windows_NT) signature_cp_sep=';' ;; *) signature_cp_sep=':' ;; esac

@@ -18,6 +18,7 @@ import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.util.hasAnnotation
 import java.io.File
+import java.security.MessageDigest
 import java.util.TreeMap
 
 // The build assigns this Kotlin compilation's identity domain, not a type's
@@ -37,13 +38,13 @@ internal object ClrBackendPhase : PipelinePhase<kotc.pipeline.ClrFir2IrPipelineA
 	postActions = setOf(CheckCompilationErrors.CheckDiagnosticCollector),
 ) {
 	override fun executePhase(input: kotc.pipeline.ClrFir2IrPipelineArtifact): ClrOutputArtifact {
-		return emit(input.result, input.configuration, input.pluginSources)
+		return emit(input.result, input.configuration, input.pluginSources, input.editOrigins)
 	}
 }
 
 @OptIn(org.jetbrains.kotlin.config.MessageCollectorAccess::class)
 private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfiguration,
-    pluginSources: PluginCallableSources?): ClrOutputArtifact {
+    pluginSources: PluginCallableSources?, editOrigins: EditOrigins?): ClrOutputArtifact {
 		val moduleFragment = result.irModuleFragment
 		val outputDir = configuration?.get(JVMConfigurationKeys.OUTPUT_DIRECTORY)
 			?: configuration?.get(CLIConfigurationKeys.METADATA_DESTINATION_DIRECTORY)
@@ -56,6 +57,7 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		val compilerStdlibSource = configuration.get(kotc.pipeline.compilerStdlibKlibKey) == true
 		val bir = BirEmitter(messageCollector, result.irBuiltIns, moduleFragment.files.toSet(),
 			configuration.get(declarationModuleKey), compilerStdlibSource)
+		bir.editOrigins = editOrigins
 		if (compilerStdlibSource) bir.stdlibBuiltInRoles = StdlibBuiltInRoles.select(result)
 		bir.importedBinding = result.components.annotationsFromPluginRegistrar::getCustomMetadataExtension
 		bir.classifierIds = configuration.get(kotc.pipeline.clrFirClassifierIdsKey)
@@ -103,13 +105,21 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 		// after Maps.kt) yet still reported "success" because the earlier files had already written BIR. Report the crash
 		// as an exception diagnostic so the build fails with the file name and a hosted worker can retire the JVM.
 		var crashed = false
+		val editReport = editOrigins?.let { configuration.getNotNull(editOriginsOutputKey).absoluteFile.normalize() }
+		val birOutputs = editOrigins?.let { mutableListOf<EditBirOutput>() }
 		for (irFile in moduleFragment.files) {
 			try {
 				val birFile = bir.emitFile(irFile, includeMetadata = metadata != null)
 				if (birFile != null) {
 					val baseName = artifactStem(File(irFile.fileEntry.name).name.removeSuffix(".kt"))
-					kotc.bir.BirFileCodec.write(File(outputDir, "$baseName.bir.${format.extension}"),
-						birFile.copy(kotlinMetadata = metadata), format)
+					val output = File(outputDir, "$baseName.bir.${format.extension}")
+					if (editReport != null) require(!editOriginPathsOverlap(editReport, output)) {
+						"Edit origins destination overlaps the BIR output ${output.name}"
+					}
+					val digest = birOutputs?.let { MessageDigest.getInstance("SHA-256") }
+					kotc.bir.BirFileCodec.write(output, birFile.copy(kotlinMetadata = metadata), format, digest,
+						editOrigins?.editNodeAddresses(output.name))
+					birOutputs?.add(EditBirOutput(output.name, checkNotNull(digest).digest().toHexString()))
 					metadata = null
 				}
 			} catch (e: Throwable) {
@@ -117,6 +127,15 @@ private fun emit(result: Fir2IrActualizedResult, configuration: CompilerConfigur
 				messageCollector?.report(
 					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.EXCEPTION,
 					"BIR emit crashed for ${irFile.fileEntry.name}: ${e.javaClass.simpleName}: ${e.message}")
+			}
+		}
+		if (!bir.hadError && !crashed && messageCollector?.hasErrors() != true && editOrigins != null) {
+			try {
+				editOrigins.write(checkNotNull(editReport), checkNotNull(birOutputs))
+			} catch (e: Exception) {
+				crashed = true
+				messageCollector?.report(org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,
+					"Could not write edit origins: ${e.message}")
 			}
 		}
 
