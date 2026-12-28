@@ -79,7 +79,7 @@ esac
 declare -A EXPECTED_DISCOVERED=(
 	["tests/basic"]=1126
 	["tests/coroutines"]=310
-	["tests/roundtrip/consumer"]=880
+	["tests/roundtrip/consumer"]=881
 	["tests/roundtrip/charsequence-polymorphic-consumer"]=5
 	["tests/roundtrip/bidirectional/consumer"]=80
 	["tests/interop/consumer"]=603
