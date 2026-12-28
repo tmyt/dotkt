@@ -33,17 +33,46 @@ implementation="$PWD/native/bin/Release/net11.0/ClosedLibrary.dll"
 reference="$PWD/native/obj/Release/net11.0/ref/ClosedLibrary.dll"
 [[ -f "$implementation" && -f "$reference" ]]
 
+# Exercise a locally defined marker (.ctor MethodDef), including a same-name
+# constructor that does not implement the C# contract. No extra targeting pack.
+mkdir -p local
+cat > local/Local.csproj <<'EOF'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0</TargetFramework><NoWarn>CS0436</NoWarn></PropertyGroup>
+</Project>
+EOF
+cat > local/Local.cs <<'EOF'
+namespace System.Runtime.CompilerServices {
+    internal sealed class IsClosedTypeAttribute : System.Attribute {
+        public IsClosedTypeAttribute() {}
+        public IsClosedTypeAttribute(int unrelated) {}
+        public System.Type[] DerivedTypes { get; set; }
+    }
+}
+namespace Local {
+    public closed class Restricted;
+    [System.Runtime.CompilerServices.IsClosedType(1)] public abstract class Ordinary {}
+}
+EOF
+dotnet build local/Local.csproj -c Release -v q --nologo
+
 for variant in implementation reference; do
     case "$variant" in
         implementation) selected="$implementation" ;;
         reference) selected="$reference" ;;
     esac
-    mkdir -p "$variant"
+    mkdir -p "$variant/common"
+    cat > "$variant/common/Common.kt" <<'EOF'
+expect abstract class CommonBase protected constructor()
+class CommonDerived : CommonBase()
+EOF
     cat > "$variant/App.ktproj" <<'EOF'
 <Project Sdk="DotKt.Sdk">
   <PropertyGroup><TargetFramework>net11.0</TargetFramework><OutputType>Exe</OutputType></PropertyGroup>
+  <PropertyGroup><DotKtMultiplatform>true</DotKtMultiplatform></PropertyGroup>
   <ItemGroup>
     <Reference Include="ClosedLibrary" HintPath="$(ClosedLibraryPath)" />
+    <Reference Include="Local" HintPath="../local/bin/Release/net11.0/Local.dll" />
     <KotlinCompile Remove="Main.kt" Condition="'$(InvalidSource)' == 'true'" />
     <KotlinCompile Remove="Closed.kt" Condition="'$(InvalidSource)' != 'true'" />
   </ItemGroup>
@@ -54,8 +83,10 @@ import ClosedLibrary.Branch
 import ClosedLibrary.OpenRoot
 import ClosedLibrary.Root
 
+actual typealias CommonBase = OpenRoot
 class Indirect : Branch()
 class Ordinary : OpenRoot()
+class OtherConstructor : Local.Ordinary()
 
 fun code(root: Root): Int = root.Code
 
@@ -63,6 +94,7 @@ fun main() {
     check(code(Branch()) == 42)
     check(code(Indirect()) == 42)
     check(Ordinary().Code == 7)
+    check(CommonDerived().Code == 7)
 }
 EOF
     cat > "$variant/Closed.kt" <<'EOF'
@@ -78,6 +110,8 @@ fun anonymous(): Root = object : Root() {}
 fun notExhaustive(root: Root): Int = when (root) {
     is Branch -> 1
 }
+actual typealias CommonBase = Root
+class Restricted : Local.Restricted()
 EOF
     dotnet build "$variant/App.ktproj" -p:ClosedLibraryPath="$selected" -v q --nologo
     cp "$implementation" "$variant/bin/Debug/net11.0/"
@@ -92,6 +126,8 @@ EOF
     if ! grep -Eq "Closed.kt\(6,[0-9]+\): error UNSUPPORTED: .*closed CLR class 'Root'" "$log" ||
        ! grep -Eq "Closed.kt\(7,[0-9]+\): error UNSUPPORTED: .*closed CLR class 'GenericRoot'" "$log" ||
        ! grep -Eq "Closed.kt\(8,[0-9]+\): error UNSUPPORTED: .*closed CLR class 'Root'" "$log" ||
+       ! grep -Eq "Common.kt\(2,[0-9]+\): error UNSUPPORTED: .*closed CLR class 'Root'" "$log" ||
+       ! grep -Fq "closed CLR class 'Restricted'" "$log" ||
        ! grep -Fq "error NO_ELSE_IN_WHEN:" "$log"; then
         echo "Unexpected Kotlin diagnostics against the $variant DLL:" >&2
         cat "$log" >&2

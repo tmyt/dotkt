@@ -52,11 +52,13 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
         override val classCheckers = setOf(ClosedBaseChecker)
     }
 
-    private object ClosedBaseChecker : FirDeclarationChecker<FirClass>(MppCheckerKind.Common) {
+    // An expect supertype can be an actual typealias to a closed CLR type.
+    private object ClosedBaseChecker : FirDeclarationChecker<FirClass>(MppCheckerKind.Platform) {
         private val restrictsDirectDerivation = Name.identifier("restrictsDirectDerivation")
 
         context(context: CheckerContext, reporter: DiagnosticReporter)
         override fun check(declaration: FirClass) {
+            if (declaration.status.isExpect) return
             for (supertype in declaration.superTypeRefs) {
                 val type = supertype.coneTypeOrNull as? ConeClassLikeType ?: continue
                 val base = type.lookupTag.toSymbol(context.session)?.fullyExpandedClass(context.session) ?: continue
