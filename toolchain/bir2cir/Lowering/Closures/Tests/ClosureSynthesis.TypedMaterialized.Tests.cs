@@ -79,7 +79,9 @@ static partial class ClosureSynthesis
         var duplicate = (BirNewClosure)outer.DeepClone();
         var copiedInner = (BirNewClosure)((BirExpressionStatement)duplicate.SynthClass.Value.Body.Value[0]).Expr.Value;
         copiedInner.SynthClass.Value.Body = ReadSlot("x", "y", true);
-        var result = ApplyMaterialized(file, roots, null);
+        var origins = new HostedDefinitionOrigins();
+        origins.ReadInput(file);
+        var result = ApplyMaterialized(file, roots, null, origins: origins);
         if (!result.AppendedTypes.Select(type => type.Name.Value).SequenceEqual(new[] {
                 "TypedMaterialized.Capture", "TypedMaterialized.Inner", "TypedMaterialized.Outer" })
             || !ReferenceEquals(statement.Expr.Value, outer) || outer.SynthClass.IsPresent || inner.SynthClass.IsPresent
@@ -146,6 +148,7 @@ static partial class ClosureSynthesis
         if (invoke.Body.Value[0] is not BirExpressionStatement { Expr.Value: BirNewBoundDelegate innerLink }
             || !ReferenceEquals(innerLink.LocalMethodDefinition, result.AppendedTypes[1].ClosureInvokeDefinition))
             throw new InvalidOperationException("Preparing an outer closure dropped its nested closure's selected invoke");
+        CheckProjectedClosureOrigins(declaration, origins);
 
         foreach (var materialized in new[] { false, true })
         {
@@ -254,5 +257,48 @@ static partial class ClosureSynthesis
         }
         finally { refs.Dispose(); }
         Console.WriteLine("[typed materialized closures] self-test OK (owning slots, bottom-up classes, generic frames, provenance and delegate slots)");
+    }
+
+    static void CheckProjectedClosureOrigins(BirClassDefinition declaration, HostedDefinitionOrigins origins)
+    {
+        // This is the same pair of owned-definition rebindings used when
+        // generic storage projection copies a closure into another frame.
+        var copy = RuntimeMethodDefinitions.CloneForNewDefinitions(declaration);
+        LocalFieldDefinitions.BindProjectedCopies(new[] { copy });
+        if (ReferenceEquals(copy.ClosureInvokeDefinition, declaration.ClosureInvokeDefinition)
+            || !ReferenceEquals(copy.ClosureInvokeDefinition, copy.Methods.Value.Single().LocalMethodDefinition)
+            || ReferenceEquals(copy.Fields.Value.Single().LocalFieldDefinition, declaration.Fields.Value.Single().LocalFieldDefinition))
+            throw new InvalidOperationException("A projected closure did not own its selected copied definitions");
+
+        CirTypeDeclaration Project(BirClassDefinition source)
+        {
+            // Equal names cannot select one of these physical occurrences.
+            var method = new CirMethod { Name = "invoke", Static = false, Override = false, Virtual = false,
+                Params = [], Ret = new TypeNode.Fqn("System.Void") };
+            var constructor = new CirConstructor { Params = [], Body = [] };
+            var field = new CirField { Name = "captured", Type = new TypeNode.Fqn("System.String") };
+            var type = new CirTypeDeclaration { Name = source.Name.Value, Kind = CirTypeKind.Class,
+                Methods = new[] { method }, Ctors = new[] { constructor }, Fields = new[] { field } };
+            origins.Project(source, type);
+            origins.Project(source.Methods.Value.Single(), method);
+            origins.Project(source.Ctors.Value.Single(), constructor);
+            origins.Project(source.Fields.Value.Single(), field);
+            return type;
+        }
+
+        var types = new[] { Project(declaration), Project(copy) };
+        var facts = origins.Finish(new[] { new CirFile("output", new CirFileDeclaration {
+            FileClass = "", Methods = [], Fields = [], Types = types,
+        }) });
+        if (facts.Count != 8 || facts.Any(fact => !fact.CaptureIds.SequenceEqual(new[] { "capture-id" }))
+            || types.Any(type => !Has(type, BirDefinitionOriginKind.ClosureType)
+                || !Has(type.Methods.Value.Single(), BirDefinitionOriginKind.ClosureInvoke)
+                || !Has(type.Ctors.Value.Single(), BirDefinitionOriginKind.ClosureConstructor)
+                || !Has(type.Fields.Value.Single(), BirDefinitionOriginKind.ClosureField, "capture-id")))
+            throw new InvalidOperationException("A projected closure lost or conflated a copied origin");
+        Console.Error.WriteLine("[hosted closure origin copies] self-test OK (each actual definition, original and re-bound, reports the same capture origin)");
+
+        bool Has(object definition, BirDefinitionOriginKind kind, string sourceId = null) =>
+            facts.Count(fact => ReferenceEquals(fact.Definition, definition) && fact.Kind == kind && fact.SourceId == sourceId) == 1;
     }
 }

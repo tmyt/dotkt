@@ -3,7 +3,9 @@
 package kotc.pipeline
 
 import kotc.backend.ClrBackendPhase
+import kotc.backend.EditOrigins
 import kotc.backend.declarationModuleKey
+import kotc.backend.editOriginsOutputKey
 import kotc.backend.normalizeCallableReferences
 import org.jetbrains.kotlin.backend.common.phaser.then
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
@@ -87,6 +89,14 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 		}
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
 		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
+		input.arguments.editOrigins?.let { destination ->
+			if (input.arguments.metadataCompilation || arguments.stdlibCompilation)
+				configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(
+					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,
+					"-Xdotkt-edit-origins requires application BIR emission",
+				)
+			else configuration.put(editOriginsOutputKey, destination)
+		}
 		if (!arguments.stdlibCompilation) {
 			// Build-owned scalar, independent of the caller's Kotlin module
 			// name and lossless for names with plugin-option separators.
@@ -149,10 +159,11 @@ class ClrFir2IrPipelineArtifact internal constructor(
 	override val result: Fir2IrActualizedResult,
 	override val configuration: org.jetbrains.kotlin.config.CompilerConfiguration,
 	val pluginSources: kotc.backend.PluginCallableSources? = null,
+	internal val editOrigins: EditOrigins? = null,
 ) : Fir2IrPipelineArtifact() {
 	@OptIn(PipelineArtifact.CliPipelineInternals::class)
 	override fun withCompilerConfiguration(newConfiguration: org.jetbrains.kotlin.config.CompilerConfiguration): ClrFir2IrPipelineArtifact =
-		ClrFir2IrPipelineArtifact(result, newConfiguration, pluginSources)
+		ClrFir2IrPipelineArtifact(result, newConfiguration, pluginSources, editOrigins)
 }
 
 class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
@@ -164,10 +175,11 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 	override fun executePhase(input: MetadataFrontendPipelineArtifact): ClrFir2IrPipelineArtifact {
 		val extensions = input.configuration.getCompilerExtensions(IrGenerationExtension)
 		val sourceCapture = if (publishDeclarations) kotc.backend.PluginCallableSources(input) else null
+		val editOrigins = input.configuration.get(editOriginsOutputKey)?.let { EditOrigins(input) }
 		val fir2IrResult = input.frontendOutput.convertToIrAndActualize(
 			Fir2IrExtensions.Default,
 			Fir2IrConfiguration.forKlibCompilation(input.configuration, input.configuration.diagnosticsCollector),
-			irGeneratorExtensions = if (extensions.isEmpty()) emptyList()
+			irGeneratorExtensions = listOfNotNull(editOrigins) + if (extensions.isEmpty()) emptyList()
 			else listOfNotNull(sourceCapture) + kotc.frontend.PluginCallSites.guard(extensions) + kotc.frontend.PluginDeclarationNormalization,
 			irMangler = JsManglerIr,
 			visibilityConverter = ClrFir2IrVisibilityConverter,
@@ -189,7 +201,8 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 		// Attach FIR selections to the same forwarding calls that capture analysis and BIR emission visit.
 		fir2IrResult.irModuleFragment.normalizeCallableReferences()
 		kotc.frontend.SelectedCallDeclarations.convertDeclarations(fir2IrResult)
-		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration, sourceCapture)
+		editOrigins?.selectSurvivors(fir2IrResult.irModuleFragment)
+		return ClrFir2IrPipelineArtifact(fir2IrResult, input.configuration, sourceCapture, editOrigins)
 	}
 }
 

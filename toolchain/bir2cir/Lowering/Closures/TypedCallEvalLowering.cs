@@ -87,6 +87,7 @@ static class TypedCallEvalLowering
             SourceScopeBinding.BeginLifted(inner, prefix);
             prefix.AddRange(inner.Stmts.OrEmpty());
             block.Stmts = prefix.ToArray();
+            block.HostedInlineSplices = HostedDefinitionOrigins.CombineSplices(block.HostedInlineSplices, inner.HostedInlineSplices);
             if (!block.Type.HasValue) block.Type = inner.Type;
             block.Result = inner.SourceScope.HasValue
                 ? Field(SourceScopeBinding.FinishLifted(inner, inner.Result.Value)) : inner.Result;

@@ -13,7 +13,7 @@ static class InlineSplice
     internal static void Apply(BirFileDeclaration file, ReferenceMetadataIndex references,
         IReadOnlyCollection<string> moduleMethodIds,
         CompanionExtensionBinding.LocalIndex companions, bool requireCompleteDefaults,
-        DeclarationSelectionCustody.LocalOwners sourceOwners)
+        DeclarationSelectionCustody.LocalOwners sourceOwners, HostedDefinitionOrigins origins = null)
         => new InlineExpansion(new InlinePassContext {
             File = file, References = references, Bodies = InlineBirStash.Current,
             CompanionExtensions = companions,
@@ -22,6 +22,7 @@ static class InlineSplice
             NextLabelId = ExecutableLabelBindings.MaxId(file) + 1,
             RequireCompleteDefaults = requireCompleteDefaults,
             SourceOwners = sourceOwners,
+            Origins = origins,
         }).Apply();
 
     internal static HashSet<string> CollectAppLocalMethodIds(IEnumerable<BirFileDeclaration> roots)

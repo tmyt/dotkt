@@ -144,6 +144,7 @@ classify() { # <path>
 		tests/ir/run-schema.sh|tests/ir/test-corpus.py) want schema; reason "$p -> verify-schema" ;;
 		tests/ir/corpus.py) want schema; want sanity; reason "$p -> shared IR corpus selection" ;;
 		tests/ir/run-sanity.sh) want sanity; reason "$p -> verify-sanity" ;;
+		tests/ir/edit-origins|tests/ir/edit-origins/*) want targetuniverse; reason "$p -> edit origins" ;;
 		tests/ir/backend-host|tests/ir/backend-host/*)
 			want targetuniverse; want packagedsdk
 			reason "$p -> shared backend host consumers: target-universe + packaged SDK" ;;

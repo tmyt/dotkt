@@ -86,6 +86,22 @@ public static class Bir2Cir
                 .CirFiles.Select(file => (file.OutputName, file.Model)).ToArray();
         }
 
+        /// <summary>Lower one module and report exact definition origins established by its producers.</summary>
+        /// <remarks>Reports reference the same CIR instances returned by this call. Origins are not
+        /// emitted into BIR, CIR, or metadata. An unavailable origin produces no report.</remarks>
+        public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> LowerWithOrigins(
+            IEnumerable<BirBuffer> inputs, Action<BirDefinitionOrigin> reportOrigin,
+            Action<BirLoweringDiagnostic> diagnostic = null)
+        {
+            ArgumentNullException.ThrowIfNull(inputs);
+            ArgumentNullException.ThrowIfNull(reportOrigin);
+            var origins = new HostedDefinitionOrigins();
+            var request = diagnostic == null ? options : options with { Diagnostic = diagnostic };
+            var files = LowerModule(RequireInputs(inputs), request, this, origins).CirFiles;
+            foreach (var origin in origins.Finish(files)) reportOrigin(origin);
+            return files.Select(file => (file.OutputName, file.Model)).ToArray();
+        }
+
         internal ReferenceMetadataIndex OpenModule() =>
             (references ?? throw new ObjectDisposedException(nameof(Session))).OpenModule();
 
@@ -119,14 +135,15 @@ public static class Bir2Cir
             diagnostic: options.Diagnostic, traceSuspends: options.TraceSuspends, targetRuntime: options.TargetRuntime);
 
     static (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) LowerModule(
-        IEnumerable<BirBuffer> inputs, LoweringOptions options, Session session = null)
+        IEnumerable<BirBuffer> inputs, LoweringOptions options, Session session = null,
+        HostedDefinitionOrigins origins = null)
     {
         lock (Gate())
         {
             try
             {
                 using var refs = session?.OpenModule() ?? BuildReferences(options);
-                return new Pipeline(options).Lower(inputs, refs);
+                return new Pipeline(options, origins).Lower(inputs, refs);
             }
             finally
             {
@@ -511,10 +528,12 @@ public static class Bir2Cir
 sealed class Pipeline
 {
     readonly LoweringOptions _options;
+    readonly HostedDefinitionOrigins origins;
     readonly LocalClassifierNames localClassifiers = new();
     bool _enumRuntimeLookup;
 
-    public Pipeline(LoweringOptions options) => _options = options;
+    public Pipeline(LoweringOptions options, HostedDefinitionOrigins origins = null)
+    { _options = options; this.origins = origins; }
 
     internal (IReadOnlyList<BirFile> BirFiles, List<CirFile> CirFiles, int RefCount) Lower(
         IEnumerable<BirBuffer> inputs, ReferenceMetadataIndex refs)
@@ -528,7 +547,7 @@ sealed class Pipeline
         var diagnostics = refs.Diagnostics.ToList();
         foreach (var d in diagnostics)
             _options.Diagnostic?.Invoke(new(BirLoweringDiagnosticKind.Information, $"bir2cir: WARNING ref-scan diagnostic: {d}"));
-        var module = LoadBirFiles(BirInputDecoding.Decode(inputs, _options.MaxDegreeOfParallelism),
+        var module = LoadBirFiles(BirInputDecoding.Decode(inputs, _options.MaxDegreeOfParallelism, inlineOrigins: origins != null),
             _options.RefBuild, _options.SubstituteStdlibBuild,
             _options.StdlibMode == BuildStdlibMode.App, refs);
         var cirFiles = TransformFiles(module, refs);
@@ -550,6 +569,7 @@ sealed class Pipeline
         var inputsWithSources = new List<(string Path, BirFileDeclaration Source, SuspendShapeAnalysis Suspend)>();
         foreach (var (path, source) in inputs)
         {
+            origins?.ReadInput(source);
             if (!referenceBuild) MemberStrip.RemoveCompilerSuppliedBodies(source);
             inputsWithSources.Add((path, source, null));
         }
@@ -766,7 +786,7 @@ sealed class Pipeline
         {
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds,
-                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners);
+                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners, origins);
             if (!referenceBuild) aliasConstructorDelegations.ApplySpliced(source);
         }
         var isValueFqn = sourceIsValue;
@@ -810,7 +830,7 @@ sealed class Pipeline
         var sharedCells = new List<SharedSyntheticSynthesis.CellStorage>();
         foreach (var source in captured)
         {
-            foreach (var type in ClosureSynthesis.Apply(source, refs, scalarSlots.ProjectMethod))
+            foreach (var type in ClosureSynthesis.Apply(source, refs, scalarSlots.ProjectMethod, origins))
             {
                 inventory.EmittedTypeFqns.Add(type.Name.Value);
                 SupertypeGraph.AdmitSyntheticSlotOwner(type, authoredSlotHierarchy, declarationSlotEdges);
@@ -989,7 +1009,7 @@ sealed class Pipeline
                     referenceBuild ? null : refs));
             var sourceUses = sourceUseViews[index];
             NullableTvErasureCallRealign.ApplyMaterialized(materializedEventHandles, sourceUses, isValueFqn, refs);
-            var eventClosures = ClosureSynthesis.ApplyMaterialized(source, materializedEventHandles, refs, scalarSlots.ProjectMethod);
+            var eventClosures = ClosureSynthesis.ApplyMaterialized(source, materializedEventHandles, refs, scalarSlots.ProjectMethod, origins);
             aliasTransitions.AdmitMaterializedTypes(source, eventClosures.AppendedTypes);
             if (DelegateTargetSlotAlignment.ApplyMaterialized(eventClosures, isValueFqn))
                 foreach (var owner in eventClosures.AppendedTypes)
@@ -1425,7 +1445,10 @@ sealed class Pipeline
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
-            signatures, scalarSlots.Parameters, suspendTransitions.ReportPhysicalIdentityConsumption);
+            signatures, scalarSlots.Parameters, (file, owner, method, id) => {
+                suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);
+                origins?.ConsumeMethodIdentity(method, id);
+            });
         void RetireProperties(BirGraphValue owner, IReadOnlyList<BirPropertyDeclaration> removed)
         {
             currentDeclarations.RetireSourceProperties(owner, removed);
@@ -1514,8 +1537,10 @@ sealed class Pipeline
         foreach (var source in captured)
         {
             if (!referenceBuild) UnsignedArrayViewLowering.RecordManagedArrayReads(source, refs);
-            RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild,
-                suspendTransitions.ReportMetadataIdentityTransfer);
+            RoundtripMetadata.PrepareMetadata(source, substituteStdlibBuild, (file, owner, method, identity) => {
+                suspendTransitions.ReportMetadataIdentityTransfer(file, owner, method, identity);
+                origins?.ConsumeMethodIdentity(method, identity.DeclarationId.Value);
+            });
             SuspendResidueLowering.DropModifier(source);
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
         }
@@ -1893,7 +1918,7 @@ sealed class Pipeline
             DeclarationSelectionCustody.Validate(file.Root, DeclarationSelectionCustody.Boundary.Binder, file.OutputName, finalOwners);
         RuntimeMethodDefinitions.BindLocalSlots(finalRoots, refs, nextLocalMethodSlot);
         VolatileFieldLowering.ApplyAll(pendingOutput.Select(file => file.Root));
-        LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot);
+        LocalFieldDefinitions.BindSlots(pendingOutput.Select(file => file.Root), nextLocalFieldSlot, origins);
         // Publish the selected CLR TypeDef in physical slots. Kotlin shapes in
         // declaration/inline payloads were frozen before this projection.
         TypeNode ProjectPhysicalType(TypeNode type)
@@ -1925,7 +1950,8 @@ sealed class Pipeline
             interfaceMarkers: valueRepresentations.InterfaceMarkers,
             file: file.OutputName)).ToArray();
         var declarations = ClrTypeVariance.ApplyAll(pendingOutput.Select((file, index) =>
-            new TypedCirProjection(emitted, projectionContexts[index], _options.Release).ProjectCirFileDeclaration(file.Root)).ToArray(), refs);
+            new TypedCirProjection(emitted, projectionContexts[index], _options.Release, origins)
+                .ProjectCirFileDeclaration(file.Root)).ToArray(), refs, origins);
         for (var index = 0; index < pendingOutput.Count; index++)
         {
             var source = pendingOutput[index].Root;
@@ -1933,7 +1959,7 @@ sealed class Pipeline
                 declarations[index] = declarations[index] with { LinkedResources = new[] { moduleResource } };
             // Dispatch delegates synthesized outside the source roots use the same physical projection.
             var declaration = delegateDeclarations.IncludeDispatchDelegates(source,
-                typeVariance.Apply(source, declarations[index], _options.Release),
+                typeVariance.Apply(source, declarations[index], _options.Release, origins),
                 ProjectPhysicalType);
             if (!_options.RefBuild) TypedPhysicalValueCoercion.PreserveVirtualTargets(declaration, refs);
             files.Add(new CirFile(pendingOutput[index].OutputName, declaration));

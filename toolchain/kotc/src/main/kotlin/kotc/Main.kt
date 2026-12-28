@@ -13,6 +13,7 @@ import org.jetbrains.kotlin.cli.common.messages.MessageRenderer
 import org.jetbrains.kotlin.config.Services
 import org.jetbrains.kotlin.platform.CommonPlatforms
 import org.jetbrains.kotlin.util.PerformanceManagerImpl
+import java.io.File
 
 /**
  * CLI entry. We accept the subset of kotlinc-style arguments used by the scripts (-classpath, -d,
@@ -21,8 +22,15 @@ import org.jetbrains.kotlin.util.PerformanceManagerImpl
 fun main(args: Array<String>) {
 	val sdkPluginArgs = "-Xdotkt-plugin-arguments="
 	val sdkFriendPaths = "-Xdotkt-friend-paths="
+	val editOriginsArg = "-Xdotkt-edit-origins="
 	val (pluginFiles, remainingArgs) = args.partition { it.startsWith(sdkPluginArgs) }
-	val (friendFiles, cliArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
+	val (friendFiles, nonFriendArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
+	val (editOriginsArgs, cliArgs) = nonFriendArgs.partition { it.startsWith(editOriginsArg) }
+	require(editOriginsArgs.size <= 1) { "Specify -Xdotkt-edit-origins at most once" }
+	val editOrigins = editOriginsArgs.singleOrNull()?.removePrefix(editOriginsArg)?.let {
+		require(it.isNotBlank()) { "Specify a destination for -Xdotkt-edit-origins" }
+		File(it)
+	}
 	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" }
 	val arguments = parseCommandLineArguments<K2MetadataCompilerArguments>(normalizedArgs)
 	for (file in pluginFiles) {
@@ -53,7 +61,8 @@ fun main(args: Array<String>) {
 	arguments.multiPlatform = true
 	val collector = MsBuildMessageCollector(arguments.verbose)
 	val perfManager = PerformanceManagerImpl(CommonPlatforms.defaultCommonPlatform, "Kotlin/CLR compiler")
-	val compilation = ClrCompilerArguments(arguments, metadataCompilation = System.getenv("DOTKT_BUILD_KLIB") != null)
+	val compilation = ClrCompilerArguments(arguments, metadataCompilation = System.getenv("DOTKT_BUILD_KLIB") != null,
+		editOrigins = editOrigins)
 	val exitCode = ClrCliPipeline(perfManager).execute(compilation, Services.EMPTY, collector)
 	System.err.println("kotc finished: $exitCode")
 	// Propagate the compiler's exit code to the process, so a COMPILATION_ERROR (e.g. an unsupported construct

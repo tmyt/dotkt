@@ -276,6 +276,8 @@ bash "$ROOT/tests/run-ilverify.sh" "$OUT/signatures/SignatureConsumer.dll"
 # Exercise native reference production, not only hand-authored CIR references.
 need_kotc
 need_tool dll2klib
+bash "$ROOT/tests/ir/edit-origins/run.sh" "$OUT/edit-origins" "$KOTC" "$FE_KLIB" \
+    "$OUT/backend-host-refs.txt" "$OUT/backend-host-runtime-refs.txt" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
 printf '%s\n' "${FRAMEWORK_COMPILE_REF_PATHS[@]}" "$OUT/signatures/ref/SignatureEmission.dll" > "$OUT/signatures/imports.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$OUT/signatures/klib" --jobs 0 @"$OUT/signatures/imports.rsp" > "$OUT/signatures/projection.log"
 case "${OS:-}" in Windows_NT) signature_cp_sep=';' ;; *) signature_cp_sep=':' ;; esac

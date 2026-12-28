@@ -14,11 +14,14 @@ sealed partial class Emitter
 {
     CirMethod _entryPoint;
 
-    public void EmitAssembly(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> inputs, bool library)
+    public void EmitAssembly(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> inputs, bool library,
+        Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions = null)
     {
         _inputs = inputs;
         var documents = inputs.Select(file => file.Model).ToList();
-        var files = IlEmit.MergeByFileClass(documents);
+        var mergedFrom = implementationDefinitions == null ? null
+            : new Dictionary<CirFileDeclaration, List<CirFileDeclaration>>(ReferenceEqualityComparer.Instance);
+        var files = IlEmit.MergeByFileClass(documents, mergedFrom);
         // A library can contain unrelated main functions. Only a PE startup
         // request consumes the compiler's entry markers.
         if (!library)
@@ -441,7 +444,8 @@ sealed partial class Emitter
                     else ab.SetCustomAttribute(encoded.Constructor, encoded.Blob);
                 }
         T("save: writing PE");
-        Save(ab, entry, localAssemblyAttrs, files.SelectMany(file => file.LinkedResources.OrEmpty()).ToArray());
+        Save(ab, entry, localAssemblyAttrs, files.SelectMany(file => file.LinkedResources.OrEmpty()).ToArray(),
+            implementationDefinitions, mergedFrom);
         T("save: done");
     }
 
@@ -882,7 +886,8 @@ sealed partial class Emitter
     }
 
     void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs,
-        CirLinkedResource[] linked)
+        CirLinkedResource[] linked, Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions,
+        Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom)
     {
         // How much of what these documents carry this build put through the parity check. A measurement, not
         // the gate — the enforcement is at the call sites, which compare before every legacy resolution.
@@ -915,8 +920,9 @@ sealed partial class Emitter
             deterministicIdProvider: _deterministic ? blobs => DeterministicPeId(blobs, applyOrderedSignatures) : null);
         var blob = new BlobBuilder();
         var imageId = peBuilder.Serialize(blob);
+        var implementationMvid = default(Guid);
         Action<FileStream> writeImage;
-        if (!_deterministic && _portablePdbPath == null && applyOrderedSignatures == null)
+        if (!_deterministic && _portablePdbPath == null && applyOrderedSignatures == null && implementationDefinitions == null)
         {
             writeImage = blob.WriteContentTo;
         }
@@ -924,9 +930,10 @@ sealed partial class Emitter
         {
             var imageBytes = blob.ToArray();
             applyOrderedSignatures?.Invoke(imageBytes);
+            var mvidOffset = _deterministic || implementationDefinitions != null ? ModuleVersionIdOffset(imageBytes) : 0;
             if (_deterministic)
             {
-                imageId.Guid.TryWriteBytes(imageBytes.AsSpan(ModuleVersionIdOffset(imageBytes), 16));
+                imageId.Guid.TryWriteBytes(imageBytes.AsSpan(mvidOffset, 16));
                 if (_portablePdbPath != null)
                 {
                     symbolsId = imageId;
@@ -935,6 +942,8 @@ sealed partial class Emitter
             }
             if (_portablePdbPath != null)
                 WritePortablePdb(imageBytes, metadata.GetRowCounts(), entryPoint, symbolsId);
+            if (implementationDefinitions != null)
+                implementationMvid = new Guid(imageBytes.AsSpan(mvidOffset, 16));
             writeImage = fs => fs.Write(imageBytes);
         }
         // #52 — write ATOMICALLY (temp + rename): FileMode.Create truncates-then-writes in place, so a concurrent
@@ -945,8 +954,32 @@ sealed partial class Emitter
         AtomicFile.Write(dllPath, writeImage);
         if (_stdlibAssembly)
             AtomicFile.Write(dllPath + ".definitions", stream => DefinitionRows.Write(stream, dllPath, EmittedRows()));
+        if (implementationDefinitions != null)
+            implementationDefinitions(implementationMvid, ImplementationRows(mergedFrom).ToArray());
         _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Progress,
             _referenceAssemblyPath == null ? $"emitted {_asmName}.dll" : $"emitted reference assembly {dllPath}"));
+    }
+
+    // Use only the declaration/builder pairs kept when the rows were defined. The builders
+    // have their final tokens after GenerateMetadata; signature fixups do not change rows.
+    IEnumerable<(object Declaration, int MetadataToken)> ImplementationRows(
+        Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom)
+    {
+        foreach (var type in _types.Values)
+        {
+            if (type.Def is CirFileDeclaration facade && mergedFrom.TryGetValue(facade, out var originals))
+                foreach (var original in originals) yield return (original, type.AsType.MetadataToken);
+            else
+                yield return (type.Def, type.AsType.MetadataToken);
+            foreach (var (field, builder) in type.DeclaredFields)
+                yield return (field, builder.MetadataToken);
+            foreach (var (entry, builder) in type.DeclaredEnumEntries)
+                yield return (entry, builder.MetadataToken);
+            foreach (var (method, builder) in type.DeclaredMethods)
+                yield return (method, builder.MetadataToken);
+            for (int i = 0; i < type.CtorDefs.Count; i++)
+                yield return (type.CtorDefs[i], type.Ctors[i].MetadataToken);
+        }
     }
 
     IEnumerable<(int Token, string Key)> EmittedRows()
