@@ -121,7 +121,8 @@ static partial class UnsafeAccessorLowering
             keyedReference = native = BirMemberReference.FromPhysical(physical);
             owner = ClrMemberResolution.ExactDeclaringOwner(physical);
             referenced = new(method.Name, physical.ParameterTypes, physical.ReturnType,
-                ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs).OrDefault(), null, method.IsPublic);
+                ClrMemberResolution.NativeResolvedMethodTypeParameters(method, arity, refs).OrDefault(), null,
+                method.IsPublic || method.IsAssembly && refs.GrantsInternals(method.Module.Assembly));
         }
         if (referenced?.MemberAccessible == true && !needsTypeAccess) return node;
         if (target == null && referenced == null && native == null)

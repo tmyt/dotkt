@@ -16,19 +16,7 @@ sealed partial class ReferenceMetadataIndex
     {
         if (string.IsNullOrEmpty(OutputAssemblyName)) return false;
         if (_friends.TryGetValue(producer, out var granted)) return granted;
-        var marker = CoreType("System.Runtime.CompilerServices.InternalsVisibleToAttribute");
-        return _friends[producer] = marker != null && producer.GetCustomAttributesData().Any(attribute =>
-            attribute.AttributeType == marker && attribute.ConstructorArguments is [{ Value: string identity }]
-            && MatchesOutput(identity));
-    }
-
-    bool MatchesOutput(string identity)
-    {
-        // DotKt currently emits unsigned assemblies. A public-key-qualified
-        // grant is never satisfied by just the simple name.
-        var name = new AssemblyName(identity);
-        return string.Equals(name.Name, OutputAssemblyName, StringComparison.OrdinalIgnoreCase)
-            && name.GetPublicKeyToken() is not { Length: > 0 }
-            && name.Version == null && name.CultureName == null;
+        return _friends[producer] = DotKt.Toolchain.ClrFriendAccess.GrantsInternals(
+            producer, OutputAssemblyName, CoreType);
     }
 }

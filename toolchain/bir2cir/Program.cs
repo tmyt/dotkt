@@ -495,6 +495,11 @@ public static class Bir2Cir
             Console.Error.WriteLine(ex.Format());
             return 1;
         }
+        catch (BirLoweringException ex)
+        {
+            Console.Error.WriteLine($"bir2cir: {ex.Code}: {ex.Message}");
+            return 1;
+        }
         catch (Exception ex)
         {
             Console.Error.WriteLine($"bir2cir: {ex.Message}");

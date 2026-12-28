@@ -85,6 +85,18 @@ fields="$output/friend-fields"
 DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
     "-Xfriend-paths=$friend" -d "$fields/bir" -P plugin:dotkt:bir-format=json
 dotnet "$BIR2CIR_DLL" "$fields/cir" --cir-format=json --compile-refs "$compile_refs" "$fields/bir/FieldClient.bir.json"
+# The declaration tokens describe the selected overloads, independently of invocation via the accessor.
+jq -e '
+    [.methods[] | select(.name == "main") | .. | objects | select(.k? == "constructorDefinition"
+        and .memberRef.declaringType.name == "scope.friendfields.PublicRestricted")
+        | .memberRef | [.assembly, .name, [.parameterTypes[].name]]]
+        == [["ScopeLibrary", ".ctor", ["System.Int32"]], ["ScopeLibrary", ".ctor", ["System.String"]]]
+    and ([.methods[] | select(.ret.name? == "scope.friendfields.PublicRestricted"
+        and [.params[].type.name] == ["System.Int32"] and any(.attrs[]?;
+            .attr.name == "System.Runtime.CompilerServices.UnsafeAccessorAttribute" and .args[0].value == 0))
+        | .localMethodDefinitionSlot] as $accessors | ($accessors | length) == 1
+        and any(.methods[] | .. | objects; .k? == "callStatic" and .localMethodDefinitionSlot == $accessors[0]))
+' "$fields/cir/FieldClient.cir.json" >/dev/null
 need_tool ilemit
 runtime_refs=$(refset_join "$STDLIB_RT_DLL" "$scope_outputs/library/ScopeLibrary.dll")
 dotnet "$ILEMIT_DLL" "$fields" ScopeFieldClient --compile-refs "$compile_refs" --runtime-refs "$runtime_refs" \

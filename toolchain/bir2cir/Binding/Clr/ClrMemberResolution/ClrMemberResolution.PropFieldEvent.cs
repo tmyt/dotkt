@@ -297,7 +297,8 @@ static partial class ClrMemberResolution
         // application: that application need not describe the actual receiver.
         if (receiverType is TypeNode.Fqn carrier && refs.IsExistentialPhysicalOwner(carrier)) return null;
         var (declaration, accessor) = SelectedReferencedEventAccessor(refs, selectedOwner, isStatic, key, eventId, role);
-        var visibility = accessor.IsPrivate ? "private" : accessor.IsAssembly ? "internal"
+        var visibility = accessor.IsPrivate ? "private"
+            : accessor.IsAssembly && !refs.GrantsInternals(accessor.Module.Assembly) ? "internal"
             : accessor.IsFamily || accessor.IsFamilyOrAssembly ? "protected" : null;
         if (!(restrictedMember && visibility != null) && needsTypeAccess?.Invoke(accessor.DeclaringType) != true) return null;
         var reference = ClrMemberReferences.MemberRefOf(refs, null, accessor, MemberRefNode.Kinds.EventAccessor,

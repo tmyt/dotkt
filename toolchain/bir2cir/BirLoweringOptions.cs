@@ -3,7 +3,8 @@
 public sealed record BirLoweringOptions
 {
     public required IReadOnlyList<string> CompileReferences { get; init; }
-    /// <summary>Simple name of the emitted assembly, for checking CLR friend grants.</summary>
+    /// <summary>Simple name of the emitted assembly, for checking CLR friend grants.
+    /// Use a separate lowering session for each distinct output name.</summary>
     public string? AssemblyName { get; init; }
     public BirTargetRuntime? TargetRuntime { get; init; }
     public bool Release { get; init; }

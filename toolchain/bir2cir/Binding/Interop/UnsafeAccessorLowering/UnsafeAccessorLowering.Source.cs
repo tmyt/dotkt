@@ -120,6 +120,12 @@ static partial class UnsafeAccessorLowering
     {
         foreach (var caller in callers)
         {
+            // Unlike a call to an inaccessible owner, an inheritance edge cannot use an accessor.
+            if (caller.Type is { } declaration)
+            {
+                context.CheckSupertype(caller, declaration.Base.OrDefault());
+                foreach (var edge in declaration.Interfaces.OrEmpty()) context.CheckSupertype(caller, edge);
+            }
             foreach (var method in caller.Methods.ToArray())
                 if (method.Body.HasValue) RewriteSourceSequence(method.Body.Value, SourceScope(method), caller, context);
             foreach (var ctor in caller.Constructors)
@@ -173,6 +179,7 @@ static partial class UnsafeAccessorLowering
             var current = RewriteSourceSequence(region.Statements, inner, caller, context);
             if (region.Result is { } result) result.Replace(RewriteSource(result.Value, current, caller, context));
         });
+        context.CheckProjectedOperand(caller, node);
         if (node is BirEventAdd add)
             node = ClrMemberResolution.RestrictedEventCall(add, context.References,
                 declaration => context.NeedsReferencedTypeAccess(caller, declaration)) ?? node;

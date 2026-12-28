@@ -244,13 +244,13 @@ sealed partial class Emitter
             ?? throw new InvalidOperationException($"ilemit: {operation} has no resolved member reference");
 
     /// <summary>The member a reference names, resolved exactly. Never a search.</summary>
-    MemberInfo ResolveMemberRef(MemberRefNode reference)
+    MemberInfo ResolveMemberRef(MemberRefNode reference, bool declarationToken = false)
     {
         // Whatever this returns came from a reference; record it before anything wraps or anchors it.
         var owner = OpenOwnerOf(reference);
         MemberInfo found = reference.Kind == MemberRefNode.Kinds.Field
             ? MatchField(owner, reference)
-            : (MemberInfo)MatchMethodBase(owner, reference);
+            : (MemberInfo)MatchMethodBase(owner, reference, declarationToken);
         if (found is MethodBase declaration && HasOrderedSlots(reference) && !_orderedDeclarations.ContainsKey(declaration))
         {
             var native = NativeSignatures.ExactMethod(declaration);
@@ -289,7 +289,7 @@ sealed partial class Emitter
     const BindingFlags DeclaredMembers =
         BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
 
-    MethodBase MatchMethodBase(Type owner, MemberRefNode reference)
+    MethodBase MatchMethodBase(Type owner, MemberRefNode reference, bool declarationToken)
     {
         // member-lookup-residual: exact memberRef decoding — the complete carried signature is the predicate, not a selector.
         var candidates = new List<MethodBase>();
@@ -299,22 +299,30 @@ sealed partial class Emitter
         else
             // member-lookup-residual: exact memberRef decoding by complete carried signature.
             candidates.AddRange(owner.GetMethods(DeclaredMembers));
-        // Assembly-visible members can be the exact target of a friend call or a declaration token.
-        // bir2cir decides how to access them. A private explicit MethodImpl body can share its public
-        // declaration's signature and is not a separately addressable external target.
-        candidates = candidates.Where(m => m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly || m.IsAssembly).ToList();
+        // A declaration token observes an assembly-visible MethodDef without invoking it. Executable
+        // operands still require access lowering in bir2cir. A private explicit MethodImpl body can
+        // share its public declaration's signature and is not a separately addressable external target.
+        candidates = candidates.Where(m => m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly
+            || (m.IsAssembly && (declarationToken || GrantsInternals(owner.Assembly)))).ToList();
         var hits = candidates.Where(m => SignatureEquals(m, reference)).ToList();
         if (hits.Count == 1) return hits[0];
         // member-lookup-residual: diagnostic-only same-name list after exact memberRef matching failed.
         throw Mismatch(reference, owner, hits.Count, candidates.Where(m => m.Name == reference.Name));
     }
 
+    readonly Dictionary<Assembly, bool> _friendGrants = new();
+
+    bool GrantsInternals(Assembly producer) => _friendGrants.TryGetValue(producer, out var granted)
+        ? granted : _friendGrants[producer] = DotKt.Toolchain.ClrFriendAccess.GrantsInternals(
+            producer, _asmName, _target.CoreType);
+
     FieldInfo MatchField(Type owner, MemberRefNode reference)
     {
         // As for methods, CLR friends can directly reference assembly-visible fields.
         // member-lookup-residual: exact memberRef decoding — name plus complete carried field type is one identity.
         var candidates = owner.GetFields(DeclaredMembers)
-            .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly || field.IsAssembly).ToArray();
+            .Where(field => field.IsPublic || field.IsFamily || field.IsFamilyOrAssembly
+                || field.IsAssembly && GrantsInternals(owner.Assembly)).ToArray();
         var ordered = OrderedSlot(reference.ReturnType);
         var signature = ordered ? DefinitionSigCanon(reference.ReturnType, ExternalSignatureTypeDefinition) : null;
         // member-lookup-residual: decode the exact MemberRef by name and full CLR signature on the selected TypeDef.

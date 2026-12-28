@@ -1,10 +1,37 @@
 using DotKt.Bir;
+using DotKt.Bir.Lowering;
 using AccessorKind = TargetRuntimeCapabilities.AccessorKind;
 
 static partial class UnsafeAccessorLowering
 {
     sealed partial class SourceAccessContext
     {
+        internal void CheckSupertype(SourceHost caller, TypeNode type) => CheckArgument(caller, type);
+
+        // Projected calls bypass Kotlin visibility rewriting. Check the CLR
+        // construction, not result hints or open declaration signatures.
+        internal void CheckProjectedOperand(SourceHost caller, BirGraphValue node)
+        {
+            var owner = node switch
+            {
+                BirNewClr n => n.Type.OrDefault(),
+                BirNativeStatic n => n.Type.OrDefault(),
+                BirNativeInstance n => n.Type.OrDefault(),
+                BirGenericStatic n => n.Type.OrDefault(),
+                BirGenericInstance n => n.Type.OrDefault(),
+                BirNewClosure n => n.ClosureType.OrDefault(),
+                BirNewDelegate n => n.CalleeOwner.OrDefault(),
+                BirBoundClrDelegate n => n.Type.OrDefault(),
+                BirClrStaticDelegate n => n.Type.OrDefault(),
+                _ => null,
+            };
+            if (owner != null)
+                CheckConstruction(caller, owner, node.ApplicationTypeArguments.OrDefault());
+            if (node is BirNewDelegate or BirNewClosure or BirNewBoundDelegate or BirBoundClrDelegate or BirClrStaticDelegate
+                && node.FunctionTypeStamp is TypeNode.Fn { Suspend: false } function)
+                foreach (var slot in BirTypeLowering.DelegateTypeArguments(function)) CheckArgument(caller, slot);
+        }
+
         // The CLR checks the constructed operands even when the selected
         // member and its unconstructed owner are both public. Moving the call
         // to a generic accessor would require the same inaccessible argument.
