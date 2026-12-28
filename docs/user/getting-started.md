@@ -88,7 +88,8 @@ release cycle.
 | `DotKt.Templates` | `dotnet new` project templates |
 
 Create a workspace directory and install the template version used by this
-guide. The default NuGet.org source works without a custom `NuGet.Config`:
+guide. With the default NuGet configuration, you can install it directly
+from NuGet.org:
 
 ```bash
 dotnet new install DotKt.Templates@0.9.44
