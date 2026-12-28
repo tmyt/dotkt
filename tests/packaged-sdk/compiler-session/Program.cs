@@ -60,6 +60,7 @@ try
     using var restored = await Success(6);
     EqualToCli(restored);
 
+    await LiveEdits.Check(session, source, original);
     // The declared generator input is fixed for a plan even when its timestamp, path and
     // length are unchanged. The existing Generated.kt snapshot hasn't changed yet.
     var before = File.GetLastWriteTimeUtc(generatorInput);

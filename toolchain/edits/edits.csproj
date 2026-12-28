@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../packaging/DotKt.Versions.props" />
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>DotKt.Edits</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <_BinSuffix Condition="'$(DotKtToolchainTools)' == ''">-bin</_BinSuffix>
+    <DotKtToolchainTools Condition="'$(DotKtToolchainTools)' == ''">$(MSBuildThisFileDirectory)../../build</DotKtToolchainTools>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend$(_BinSuffix)/DotKt.Backend.dll" />
+    <Reference Include="bir2cir" HintPath="$(DotKtToolchainTools)/bir2cir$(_BinSuffix)/bir2cir.dll" />
+  </ItemGroup>
+</Project>

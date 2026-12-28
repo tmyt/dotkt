@@ -1,0 +1,138 @@
+using System.Buffers.Binary;
+using System.Reflection.Emit;
+using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
+
+namespace DotKt.Build;
+
+internal static class BodyEdits
+{
+    internal static Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> Compare(
+        ModuleSnapshot previous, ModuleSnapshot candidate, EditCorrespondence match)
+    {
+        FixedLayout.RequireSame(previous, candidate);
+        var result = new Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>>();
+        var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins);
+        foreach (var handle in candidate.Reader.MethodDefinitions)
+        {
+            int token = MetadataTokens.GetToken(handle);
+            bool selected = match.ChangedCandidateMethods.Contains(token);
+            // We can check an unchanged row without giving it an edit identity.
+            // Never substitute an equal RID for a missing or relocated live definition.
+            if (selected && (!match.CandidateToPrevious.TryGetValue(token, out var mapped) || mapped != token))
+                throw new UnsupportedEdit("An edited implementation changed physical location.");
+            int oldRva = previous.Reader.GetMethodDefinition(handle).RelativeVirtualAddress;
+            int newRva = candidate.Reader.GetMethodDefinition(handle).RelativeVirtualAddress;
+            if (selected)
+            {
+                var method = candidate.Reader.GetMethodDefinition(handle);
+                if (method.GetGenericParameters().Count != 0 ||
+                    candidate.Reader.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count != 0)
+                    throw new UnsupportedEdit("Generic method updates require additional runtime capabilities.");
+            }
+            if (oldRva == 0 && newRva == 0) continue;
+            if (oldRva == 0 || newRva == 0) throw Changed(token);
+            var oldBody = previous.PE.GetMethodBody(oldRva);
+            var newBody = candidate.PE.GetMethodBody(newRva);
+            if (oldBody.MaxStack != newBody.MaxStack || oldBody.LocalSignature != newBody.LocalSignature ||
+                oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized ||
+                !oldBody.ExceptionRegions.SequenceEqual(newBody.ExceptionRegions)) throw Changed(token);
+            var before = Instructions(oldBody, previous.Reader);
+            var after = Instructions(newBody, candidate.Reader);
+            if (before.Count != after.Count) throw Changed(token);
+            bool changed = false;
+            for (int i = 0; i < before.Count; i++)
+            {
+                var x = before[i];
+                var y = after[i];
+                if (x.Operation == y.Operation && Equals(x.Value, y.Value)) continue;
+                if (!selected || x.Operation != y.Operation || !edits.Accept(token, x.Operation, x.Value, y.Value))
+                    throw Changed(token);
+                changed = true;
+            }
+            if (!changed) continue;
+            var live = (MethodDefinitionHandle)MetadataTokens.EntityHandle(match.CandidateToPrevious[token]);
+            result.Add(live, Encode);
+            byte[] Encode(MetadataBuilder metadata)
+            {
+                // Use the complete candidate body, including its new size, branch
+                // encodings and alignment. Never insert bytes into the loaded IL.
+                var bytes = candidate.PE.GetSectionData(newRva).GetContent(0, newBody.Size).ToArray();
+                int header = (bytes[0] & 3) == 2 ? 1 : (bytes[1] >> 4) * 4;
+                for (int i = 0; i < after.Count; i++)
+                {
+                    var operand = after[i];
+                    if (!operand.IsHandle) continue;
+                    // The selected operation and reference have not changed. Reuse
+                    // its live operand; #US alone belongs to the new delta heap.
+                    int mapped = operand.Operation == OpCodes.Ldstr.Value
+                        ? MetadataTokens.GetToken(metadata.GetOrAddUserString((string)operand.Value))
+                        : (int)before[i].Value;
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(header + operand.Offset), mapped);
+                }
+                return bytes;
+            }
+        }
+        edits.Complete();
+        return result;
+    }
+
+    static UnsupportedEdit Changed(int token) => new($"Unsupported body change at method 0x{token:x8}.");
+
+    readonly record struct Instruction(short Operation, int Offset, object Value, bool IsHandle);
+
+    static readonly Dictionary<short, OperandType> Encodings = typeof(OpCodes).GetFields()
+        .Select(f => (OpCode)f.GetValue(null)!).ToDictionary(op => op.Value, op => op.OperandType);
+
+    static List<Instruction> Instructions(MethodBodyBlock body, MetadataReader metadata)
+    {
+        var il = body.GetILReader();
+        var result = new List<Instruction>();
+        var positions = new Dictionary<int, int>();
+        var branches = new List<(int Index, int[] Targets)>();
+        while (il.RemainingBytes != 0)
+        {
+            positions.Add(il.Offset, result.Count);
+            short op = il.ReadByte();
+            if (op == 0xfe) op = unchecked((short)(0xfe00 | il.ReadByte()));
+            var encoding = Encodings[op];
+            int start = il.Offset;
+            if (op >= OpCodes.Ldc_I4_M1.Value && op <= OpCodes.Ldc_I4_8.Value)
+            {
+                result.Add(new(OpCodes.Ldc_I4.Value, start, op - OpCodes.Ldc_I4_0.Value, false));
+                continue;
+            }
+
+            if (encoding is OperandType.InlineSwitch or OperandType.InlineBrTarget or OperandType.ShortInlineBrTarget)
+            {
+                var targets = new int[encoding == OperandType.InlineSwitch ? il.ReadInt32() : 1];
+                for (int i = 0; i < targets.Length; i++)
+                    targets[i] = encoding == OperandType.ShortInlineBrTarget ? il.ReadSByte() : il.ReadInt32();
+                for (int i = 0; i < targets.Length; i++) targets[i] += il.Offset;
+                branches.Add((result.Count, targets));
+                result.Add(new(op, start, 0, false));
+                continue;
+            }
+
+            object value = encoding switch
+            {
+                OperandType.InlineNone => 0,
+                OperandType.InlineString => metadata.GetUserString(MetadataTokens.UserStringHandle(il.ReadInt32() & 0xffffff)),
+                OperandType.ShortInlineI => (int)il.ReadSByte(),
+                OperandType.ShortInlineVar => (int)il.ReadByte(),
+                OperandType.InlineVar => (int)il.ReadUInt16(),
+                OperandType.InlineI8 or OperandType.InlineR => il.ReadInt64(),
+                _ => il.ReadInt32(),
+            };
+            if (op == OpCodes.Ldc_I4_S.Value) op = OpCodes.Ldc_I4.Value;
+            result.Add(new(op, start, value, encoding is OperandType.InlineString or OperandType.InlineMethod
+                or OperandType.InlineTok or OperandType.InlineField or OperandType.InlineType or OperandType.InlineSig));
+        }
+        // Branch displacement is relative to the end of the instruction. Compare
+        // destinations, not bytes, when an earlier numeric literal changed width.
+        foreach (var (index, targets) in branches)
+            result[index] = result[index] with { Value = string.Join(',', targets.Select(t => positions[t])) };
+        return result;
+    }
+}

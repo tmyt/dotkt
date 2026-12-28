@@ -30,4 +30,4 @@ if [[ "$actual" != 'friend/generated/first' ]]; then echo "Unexpected CLI output
 tools="$(dotnet msbuild app/App.ktproj -getProperty:DotKtToolchainDir -nologo)"
 dotnet build "$fixture/Probe.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/host" \
     "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
-dotnet host/Probe.dll "$work/plan/plan.json" "$work/app"
+DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet host/Probe.dll "$work/plan/plan.json" "$work/app"
