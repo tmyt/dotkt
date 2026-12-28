@@ -10,6 +10,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   `1` for serial decoding. Module-wide binding and lowering remain serialized.
 - Fix access to internal top-level properties in Kotlin friend modules, including
   reads and writes through property references (#2943).
+- Preserve the selected internal constructor when taking a Kotlin friend
+  callable reference to a public class (#2951).
 - Respect the declaring type's visibility when a Kotlin friend constructs an
   internal class or accesses its members across assemblies (#2945).
 

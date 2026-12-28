@@ -132,7 +132,7 @@ sealed partial class Emitter
         else
         {
             var reference = e.MemberRef.Value;
-            method = ResolveMemberRef(reference) as MethodInfo
+            method = ResolveMemberRef(reference, declarationToken: true) as MethodInfo
                 ?? throw new InvalidOperationException("ilemit: methodDefinition does not name a method");
             RequireDefinitionFrame(reference, method.DeclaringType, "methodDefinition");
         }
@@ -166,7 +166,7 @@ sealed partial class Emitter
         ConstructorInfo constructor;
         if (e.MemberRef.HasValue && !e.Owner.IsPresent && !e.LocalCtorIndex.IsPresent)
         {
-            constructor = ResolveMemberRef(e.MemberRef.Value) as ConstructorInfo
+            constructor = ResolveMemberRef(e.MemberRef.Value, declarationToken: true) as ConstructorInfo
                 ?? throw new InvalidOperationException("ilemit: constructorDefinition does not name a constructor");
             var arguments = ((TypeNode.Fqn)e.MemberRef.Value.DeclaringType).Args ?? [];
             if (arguments.Length != constructor.DeclaringType.GetGenericArguments().Length

@@ -79,12 +79,24 @@ if DOTKT_DECLARATION_MODULE=Unrelated "$KOTC" "$fixture/Client.kt" -classpath "$
 fi
 grep -q "cannot access.*FriendTag.*it is internal" "$output/not-friend.log"
 
-# The selected storage is assembly-visible in CLR. Kotlin friendship comes from
-# the KLIB, and the ordinary backend pipeline must make both reads and writes work.
+# The selected storage and constructor are assembly-visible in CLR. Kotlin friendship
+# comes from the KLIB; access must work through direct fields and lifted references.
 fields="$output/friend-fields"
 DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
     "-Xfriend-paths=$friend" -d "$fields/bir" -P plugin:dotkt:bir-format=json
 dotnet "$BIR2CIR_DLL" "$fields/cir" --cir-format=json --compile-refs "$compile_refs" "$fields/bir/FieldClient.bir.json"
+# The declaration tokens describe the selected overloads, independently of invocation via the accessor.
+jq -e '
+    [.methods[] | select(.name == "main") | .. | objects | select(.k? == "constructorDefinition"
+        and .memberRef.declaringType.name == "scope.friendfields.PublicRestricted")
+        | .memberRef | [.assembly, .name, [.parameterTypes[].name]]]
+        == [["ScopeLibrary", ".ctor", ["System.Int32"]], ["ScopeLibrary", ".ctor", ["System.String"]]]
+    and ([.methods[] | select(.ret.name? == "scope.friendfields.PublicRestricted"
+        and [.params[].type.name] == ["System.Int32"] and any(.attrs[]?;
+            .attr.name == "System.Runtime.CompilerServices.UnsafeAccessorAttribute" and .args[0].value == 0))
+        | .localMethodDefinitionSlot] as $accessors | ($accessors | length) == 1
+        and any(.methods[] | .. | objects; .k? == "callStatic" and .localMethodDefinitionSlot == $accessors[0]))
+' "$fields/cir/FieldClient.cir.json" >/dev/null
 need_tool ilemit
 runtime_refs=$(refset_join "$STDLIB_RT_DLL" "$scope_outputs/library/ScopeLibrary.dll")
 dotnet "$ILEMIT_DLL" "$fields" ScopeFieldClient --compile-refs "$compile_refs" --runtime-refs "$runtime_refs" \
@@ -94,10 +106,12 @@ cp "$STDLIB_RT_DLL" "$scope_outputs/library/ScopeLibrary.dll" "$fields/"
 dotnet "$fields/ScopeFieldClient.dll"
 if DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
     -d "$fields/not-friend" >"$fields/not-friend.log" 2>&1; then
-    die "internal fields unexpectedly accessible without a friend path"
+    die "internal fields or constructor unexpectedly accessible without a friend path"
 fi
 grep -q "cannot access.*initial.*it is internal" "$fields/not-friend.log"
 grep -q "cannot access.*mutable.*it is internal" "$fields/not-friend.log"
+# Without the internal Int constructor, only the public String overload is visible.
+grep -Eq 'INITIALIZER_TYPE_MISMATCH:.*expected.*Int.*PublicRestricted.*actual.*String.*PublicRestricted' "$fields/not-friend.log"
 
 if "$KOTC" "$fixture/IncompleteChoice.kt" -classpath "$base:$friend:$public" \
     -d "$output/incomplete-choice" >"$output/incomplete-choice.log" 2>&1; then

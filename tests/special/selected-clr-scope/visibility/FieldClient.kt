@@ -10,4 +10,8 @@ fun main() {
     check(read.get() == 41)
     write.set(read() + 2)
     check(write.get() == 43 && mutable == 43)
+
+    val construct: (Int) -> PublicRestricted = ::PublicRestricted
+    val ordinary: (String) -> PublicRestricted = ::PublicRestricted
+    check(construct(42).x == 42 && ordinary("public").x == 6)
 }

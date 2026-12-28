@@ -176,4 +176,4 @@ can translate.
   `dotktx.coroutines` and `dotktx.atomicfu` ports are available as separate libraries; see
   [external kotlinx libraries](supported-features.md#external-kotlinx-libraries).
 - Kotlin friend paths do not generate CLR `InternalsVisibleTo` grants. Using an internal
-  class or top-level property from a Kotlin friend does not make its type or storage public.
+  class, constructor, or top-level property does not make the type, constructor, or storage public.
