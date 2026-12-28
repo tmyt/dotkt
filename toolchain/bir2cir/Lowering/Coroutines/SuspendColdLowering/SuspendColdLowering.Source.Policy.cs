@@ -50,8 +50,6 @@ static partial class SuspendColdLowering
     internal static bool HasSuspensionSource(BirGraphValue node) => SourceSuspensionIn(node, true);
     internal static bool HasOwnSuspensionSource(IEnumerable<IBirStatement> statements) =>
         statements.Any(statement => HasOwnSuspensionSource((BirGraphValue)statement));
-    internal static bool HasSuspensionSource(IEnumerable<IBirStatement> statements) =>
-        statements.Any(statement => HasSuspensionSource((BirGraphValue)statement));
 
     static bool SourceSuspensionIn(BirGraphValue node, bool otherFrames)
     {

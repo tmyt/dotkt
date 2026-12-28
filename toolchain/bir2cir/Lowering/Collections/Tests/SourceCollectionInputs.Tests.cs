@@ -72,8 +72,8 @@ sealed partial class SourceCollectionInputs
                 || !ReferenceEquals(lowered.Args.Value[0], operand))
                 throw new InvalidOperationException("Owning array content helper lost source variance or operand ownership");
         }
-        var edge = new BirOverride { Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [text]),
-            Member = "add", Kind = "method", Arity = 1, DeclarationId = "collection-add" };
+        var edge = KotlinCollectionSlotSynthesis.FixtureProtocolEdge("kotlin.collections.MutableCollection", "add", "method", 1);
+        edge.Owner = new TypeNode.Fqn("kotlin.collections.MutableCollection", [text]);
         var original = new BirCallInstance { Target = BirInstanceTarget.Kotlin(new TypeNode.Fqn("probe.List"), "list-add", overrides: new[] { edge, edge with { } }), Method = "add",
             Recv = new BirLocal { Binding = new BirLocalBinding() },
             Args = new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = text } } };
@@ -81,8 +81,9 @@ sealed partial class SourceCollectionInputs
         var adapterTest = new BirFileDeclaration { Methods = new[] { new BirFunctionDeclaration { Name = "use",
             Body = new IBirStatement[] { statement } } } };
         var noAliases = new Dictionary<string, string>();
-        var inputs = new SourceCollectionInputs([adapterTest], null);
-        CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs);
+        using var refs = KotlinCollectionSlotSynthesis.FixtureProtocols();
+        var inputs = new SourceCollectionInputs([adapterTest], refs);
+        CollectionHelperBinding.Apply([adapterTest], refs, noAliases, inputs);
         if (!ReferenceEquals(statement.Expr.Value, original) || original.DeclarationId.Value != "list-add")
             throw new InvalidOperationException("Unmaterialized collection adapter retargeted the original call");
         var collection = (TypeNode.Fqn)edge.Owner.Value;
@@ -91,20 +92,20 @@ sealed partial class SourceCollectionInputs
             edge with { Owner = collection with { Args = [new TypeNode.Tv("type", 0)] } },
             edge with { Owner = collection with { Args = [new TypeNode.Tv("type", 1)] } },
         });
-        CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs);
+        CollectionHelperBinding.Apply([adapterTest], refs, noAliases, inputs);
         if (!ReferenceEquals(statement.Expr.Value, original))
             throw new InvalidOperationException("Equivalent applied collection edges changed the original call");
         original.Target = original.Target.WithOwnerType(new TypeNode.Fqn("probe.List", [text, new TypeNode.Fqn("kotlin.Int")]));
         void Reject()
         {
-            try { CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs); }
+            try { CollectionHelperBinding.Apply([adapterTest], refs, noAliases, inputs); }
             catch (InvalidOperationException error) when (error.Message.Contains("one selected supplemental declaration")) { return; }
             throw new InvalidOperationException("Collection adapter accepted a conflicting or missing application");
         }
         Reject();
         // The selected body owns a direct call even when it satisfies several
         // different constructed obligations of the same collection slot.
-        CollectionHelperBinding.Apply([adapterTest], null, noAliases, inputs,
+        CollectionHelperBinding.Apply([adapterTest], refs, noAliases, inputs,
             new HashSet<string> { original.DeclarationId.Value });
         if (!ReferenceEquals(statement.Expr.Value, original) || original.DeclarationId.Value != "list-add")
             throw new InvalidOperationException("Multiple collection obligations displaced the selected authored call");

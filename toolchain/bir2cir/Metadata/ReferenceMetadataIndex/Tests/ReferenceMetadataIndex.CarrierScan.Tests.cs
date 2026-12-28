@@ -406,7 +406,7 @@ sealed partial class ReferenceMetadataIndex
                     var key = RawSignatureTypeProvider<object>.MethodKey(reader,
                         (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
                     var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
-                    if (!index.TrySelectedInheritedNativeDeclaration(scope, member, key, out var selected)
+                    if (!index.TrySelectedInheritedNativeDeclaration(scope, key, out var selected)
                         || selected.MethodDefinition?.MetadataToken != method.MetadataToken
                         || selected.MethodDefinition.Module != method.Module
                         || selected.PhysicalReturn is not TypeNode.Fqn result || result.Name != method.ReturnType.FullName
@@ -507,6 +507,10 @@ sealed partial class ReferenceMetadataIndex
                     owner.DefineMethod("Callback", MethodAttributes.Public | MethodAttributes.Static, CallingConventions.Standard,
                         typeof(void), null, null, [typeof(Func<object, object>)], null, [[discriminator]])
                         .GetILGenerator().Emit(OpCodes.Ret);
+                var witnessed = owner.DefineMethod("WithWitness", MethodAttributes.Public | MethodAttributes.Static,
+                    typeof(void), [typeof(string), typeof(ValueTuple<int, Type, Func<object, object>, object>)]);
+                witnessed.DefineGenericParameters("T");
+                witnessed.GetILGenerator().Emit(OpCodes.Ret);
                 owner.CreateType();
             }
             var path = Path.Combine(directory.FullName, name + ".dll");
@@ -556,6 +560,18 @@ sealed partial class ReferenceMetadataIndex
             if (callbacksKey != ValueKey(new TypeNode.Array(SignatureValueTypes.Of(exact)))
                 || callbacksKey == ValueKey(TypeNode.Array.General(value, 2)))
                 throw new InvalidOperationException("Nullable callback arrays must retain their physical element type and rank");
+
+            var witnessed = owner.GetMethod("WithWitness")!;
+            const string witnessedId = "selected-nullable-witness";
+            index._snapshot.DeclarationById.Add(witnessedId, binding with {
+                Name = witnessed.Name, DeclarationSourceName = witnessed.Name, DeclarationId = witnessedId,
+                MethodArity = 1, ParamCount = 2, MetadataToken = witnessed.MetadataToken,
+                NullableWitnessTypeParameterIndices = [0], DeclarationSemanticParams = [new TypeNode.Fqn("kotlin.String")],
+            });
+            if (!index.TryDeclarationIdentityMethod(witnessedId, 1, true, 2, owner, out var complete, out _)
+                || complete.MetadataToken != witnessed.MetadataToken
+                || index.TryDeclarationIdentityMethod(witnessedId, 1, true, 1, owner, out _, out _))
+                throw new InvalidOperationException("The selected MethodDef must receive its finalized nullable witness slot");
         }
         finally { directory.Delete(recursive: true); }
     }
@@ -724,7 +740,7 @@ sealed partial class ReferenceMetadataIndex
                 declaration.DotKt.ValueRepresentations[marker] = new(null, null, null, null, marker, SourceTypeDef: name);
                 var captures = ValueRepresentationLowering.CreateSource([], refs, false,
                     new([], refs, false), ValueRepresentationLowering.CaptureSource([]),
-                    new(refs.Vocabulary.Aliases, refs));
+                    new(refs.Vocabulary.Aliases, refs), new([], refs));
                 var expected = left with { KotlinAssembly = null, Assembly = "CarrierLeft" };
                 refs.SetLocalEmittedTypes(new HashSet<string> { marker, name });
                 if (captures.CaptureConstruction(left) != expected || captures.CaptureConstruction(right) != null
@@ -1035,8 +1051,7 @@ sealed partial class ReferenceMetadataIndex
             var linked = BirMemberReference.FromPhysical(method);
             var retained = new BirCallStatic {
                 Target = BirStaticTarget.Kotlin(ReadMethodDefinitionId(owner.GetMethod("Read")), nativeMethodKey: index.NativeMethodKeyOf(index.PhysicalTwinOf(owner.GetMethod("Read")))).WithMemberRef(linked) };
-            ClrMemberResolution.ResolveReferencedStaticCalls(retained, index, null, null,
-                _ => throw new InvalidOperationException("Linked call requested a new signature"), _ => { });
+            ClrMemberResolution.ResolveReferencedStaticCalls(retained, index, null, null);
             if (!ReferenceEquals(retained.MemberRef.Value, linked) || retained.DeclarationId.IsPresent || retained.NativeMethodKey.IsPresent)
                 throw new InvalidOperationException("Linked shipped method lost its selected reference or retained competing selectors");
             var coldCall = new BirNativeStatic { Ret = new TypeNode.Fqn("System.Object") };

@@ -116,9 +116,6 @@ sealed partial class ReferenceMetadataIndex
     internal NullableRepresentationFrame NullableFrameOf(ReferenceTypeKey key) =>
         Catalog(key).NullableFrames.GetValueOrDefault(key.MetadataName);
 
-    internal NullableRepresentationFrame ConstructorFrameOf(ReferenceTypeKey key) =>
-        Catalog(key).KotlinConstructorOwnerFrames.GetValueOrDefault(key.MetadataName);
-
     internal ClrAliasBinding ClrAliasOf(ReferenceTypeKey key) => Catalog(key).AliasesByTypeDef.GetValueOrDefault(key.MetadataName);
 
     internal bool IsKotlinAbiType(ReferenceTypeKey key) => Catalog(key).KotlinAbiTypeDefs.Contains(key.MetadataName);

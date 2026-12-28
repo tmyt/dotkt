@@ -20,21 +20,60 @@ sealed partial class ReferenceMetadataIndex
     // kind, property accessor) with this source name and parameter count. The result is that declaration's identity:
     // its id, or the owner's published inherited projection.
     internal string SelectedStdlibProtocolMethod(TypeNode.Fqn stdlibOwner, string sourceName, int parameterCount = 0,
-        string accessorKind = null)
+        string accessorKind = null) => SelectStdlibProtocolMethod(stdlibOwner, sourceName, parameterCount,
+            accessorKind, sourceDeclarationOnly: false);
+
+    string SelectStdlibProtocolMethod(TypeNode.Fqn stdlibOwner, string sourceName, int parameterCount,
+        string accessorKind, bool sourceDeclarationOnly)
     {
         if (stdlibOwner.KotlinAssembly == null || stdlibOwner.KotlinAssembly != CompileStdlibName)
             throw new InvalidOperationException($"'{stdlibOwner.Name}' is not an owner from the configured stdlib");
-        if (!TryMembersByBirOwner(stdlibOwner, out var members))
+        List<MemberBinding> members;
+        if (sourceDeclarationOnly)
+        {
+            if (SelectedTypeKey(stdlibOwner) is not { } key || DeclaredMembersOf(key) is not { } declarations) return null;
+            members = declarations;
+        }
+        else if (!TryMembersByBirOwner(stdlibOwner, out members))
             throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' has no indexed members");
+        string Identity(MemberBinding member) => member.DeclarationId ?? (sourceDeclarationOnly ? null : member.PublishedPhysicalId);
+        string SourceName(MemberBinding member) => member.DeclarationSourceName ?? member.SourceMethodName
+            ?? (sourceDeclarationOnly ? null : member.Name);
         var selected = members.Where(member => !member.IsStatic && (accessorKind == null
-                ? member.SourcePropertyName == null && (member.DeclarationSourceName ?? member.SourceMethodName ?? member.Name) == sourceName
+                ? member.SourcePropertyName == null && SourceName(member) == sourceName
                 : !member.IsPropertyBridge && member.SourcePropertyName == sourceName && member.AccessorKind == accessorKind)
             && member.ParamCount == parameterCount && member.MethodArity == 0
-            && (member.DeclarationId ?? member.PublishedPhysicalId) != null)
-            .DistinctBy(member => member.DeclarationId ?? member.PublishedPhysicalId).ToArray();
-        return selected is [var single] ? single.DeclarationId ?? single.PublishedPhysicalId
+            && Identity(member) != null)
+            .DistinctBy(Identity).ToArray();
+        if (selected.Length == 0 && sourceDeclarationOnly) return null;
+        return selected is [var single] ? Identity(single)
             : throw new InvalidOperationException($"The selected stdlib owner '{stdlibOwner.Name}' declares {selected.Length} '{sourceName}' protocol methods");
     }
+
+    // Resolve a compiler recipe against its authoritative source surface. A
+    // physical runtime slot (or a published inherited view) is not this declaration.
+    internal (TypeNode.Fqn Owner, string Identity)? StdlibSourceProtocolDeclaration(string name, int ownerArity,
+        string member, int parameterCount, bool getter)
+    {
+        var open = new TypeNode.Fqn(name, FormalArguments(ownerArity));
+        if (_compilerRuntimeSourceTypes?.Contains(name) == true)
+        {
+            var methods = _compilerRuntimeSourceInstanceMethods[name].Where(method =>
+                method.Name == member && method.Getter == getter && method.Parameters.Length == parameterCount).ToArray();
+            return methods.Length switch {
+                0 => null,
+                1 => (open, methods[0].Identity),
+                _ => throw new InvalidOperationException($"The source stdlib owner '{name}' declares {methods.Length} '{member}' protocol methods"),
+            };
+        }
+        return FindSelectedStdlibKotlinType(open) is { } owner
+            && SelectStdlibProtocolMethod(owner, member, parameterCount, getter ? "get" : null, sourceDeclarationOnly: true) is { } identity
+            ? (owner, identity) : null;
+    }
+
+    KotlinCollectionSlotSynthesis.ProtocolDeclarations _collectionProtocols;
+    internal KotlinCollectionSlotSynthesis.ProtocolDeclarations CollectionProtocols =>
+        _collectionProtocols ??= new(this);
 
     TypeNode.Fqn FindSelectedStdlibKotlinType(TypeNode.Fqn type)
     {

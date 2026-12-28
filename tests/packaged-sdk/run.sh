@@ -19,6 +19,7 @@
 #   embedded-resource — CLR manifest resource parity with C# before post-processing, incremental emission.
 #   reference-assembly — opt-in SDK reference image used by both Kotlin and C# ProjectReferences.
 #   portable-pdb — Kotlin source maps and matching PE/PDB identity through build, publish, and clean.
+#   linked-aot — retain stdlib reflection dependencies through ILLink and ILC in a C# host.
 #   multi-target-klib-references — one parallel two-TFM producer plus matching C# and DotKt consumers: preserve
 #              target-specific references/sources/KLIB ownership, metadata, runtime/IL validity and independent
 #              no-op/deletion behavior; also pin the unsupported-TFM restore diagnostic.
@@ -1732,6 +1733,13 @@ case_multitarget_klib_references
 case_library
 case_central_package_management
 case_csharp_consumer
+if [[ "$(uname -sm)" == 'Linux x86_64' ]]; then
+	if bash "$ROOT/tests/packaged-sdk/linked-aot/run.sh" "$FEED" "$VER" "$WS/linked-aot" >"$WS/linked-aot.log" 2>&1; then
+		pass linked-aot
+	else
+		fail linked-aot "stdlib reflection dependencies across ILLink and NativeAOT" "$(tail -40 "$WS/linked-aot.log")"
+	fi
+fi
 case_coroutine_cross_module
 # MPP's project-level global.json supplies package pins, not a .NET CLI version. Select the
 # .NET 10 SDK from the invoking directory without modifying (or supplying pins for) the project.
