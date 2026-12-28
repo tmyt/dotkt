@@ -5,15 +5,9 @@
     <PublishAot Condition="'$(PublishAot)' == ''">true</PublishAot>
     <_ExtraTrimmerArgs Condition="'$(TestKeepDeps)' != ''">$(_ExtraTrimmerArgs) --keep-dep-attributes $(TestKeepDeps)</_ExtraTrimmerArgs>
   </PropertyGroup>
-  <!-- Only the isolated packaged-SDK workspace supplies this version and
-       the matching SDK pin. Never resolve a checkout's installed DotKt. -->
-  <ItemGroup Condition="'$(TestDotKtVersion)' != ''">
+  <ItemGroup>
     <ProjectReference Include="../lib/Lib.ktproj" Condition="'$(DirectStdlib)' != 'true'" />
-    <PackageReference Include="DotKt.Stdlib" Version="$(TestDotKtVersion)" Condition="'$(DirectStdlib)' == 'true'" />
   </ItemGroup>
-  <Target Name="RequireTestFeed" BeforeTargets="PrepareForBuild" Condition="'$(TestDotKtVersion)' == ''">
-    <Error Text="Use linked-aot/run.sh with the packaged SDK feed and version." />
-  </Target>
 
   <!-- The default NativeAOT pipeline feeds the original assemblies to ILC.
        Exercise a pipeline that instead hands the ILLink outputs to ILC. -->

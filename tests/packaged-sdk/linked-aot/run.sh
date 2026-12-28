@@ -48,7 +48,7 @@ logged() {
 }
 publish() {
   local host="$1"; shift
-  logged "$host.publish.log" dotnet publish "$host/Host.csproj" -c Release -r linux-x64 --nologo "-p:TestDotKtVersion=$version" "$@"
+  logged "$host.publish.log" dotnet publish "$host/Host.csproj" -c Release -r linux-x64 --nologo "$@"
   logged "$host.run.log" "$host/bin/Release/net10.0/linux-x64/publish/Host"
   diff -u <(printf '2\n9\n') "$host.run.log"
 }
@@ -59,7 +59,10 @@ publish ordinary
 
 # A direct package consumer uses the same hook. Exercise the SDK's actual
 # preparation target without another native build or a project reference.
-args=(-p:DirectStdlib=true "-p:TestDotKtVersion=$version" -p:RuntimeIdentifier=linux-x64
+# Only this copy consumes the package directly. Pin the actual feed version in
+# the project itself so project discovery never resolves an unspecified version.
+logged direct.add.log dotnet add direct/Host.csproj package DotKt.Stdlib --version "$version" --no-restore
+args=(-p:DirectStdlib=true -p:RuntimeIdentifier=linux-x64
       -p:SelfContained=true -p:SuppressTrimAnalysisWarnings=true)
 check_args() {
   local name="$1" expected="$2" actual; shift 2
