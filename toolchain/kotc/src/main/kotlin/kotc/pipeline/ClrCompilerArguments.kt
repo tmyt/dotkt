@@ -14,10 +14,13 @@ import org.jetbrains.kotlin.config.LanguageVersion
 internal class ClrCompilerArguments private constructor(
 	val metadata: K2MetadataCompilerArguments,
 	val metadataCompilation: Boolean,
+	val declarationModule: String?,
+	val stdlibRowsPath: String?,
 	source: CommonCompilerArguments,
 ) : CommonCompilerArguments() {
-	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean) :
-		this(metadata, metadataCompilation, metadata)
+	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean,
+		declarationModule: String? = null, stdlibRowsPath: String? = null) :
+		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, metadata)
 
 	init {
 		copyCommonCompilerArguments(source, this)
@@ -37,5 +40,5 @@ internal class ClrCompilerArguments private constructor(
 			metadata.configurator.configureLanguageFeatures(metadata, reporter, languageVersion)
 	}
 
-	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, this)
+	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, this)
 }

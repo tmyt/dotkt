@@ -10,6 +10,7 @@ import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.builtins.DefaultBuiltIns
 import org.jetbrains.kotlin.compiler.plugin.getCompilerExtensions
 import org.jetbrains.kotlin.cli.common.CLIConfigurationKeys
+import org.jetbrains.kotlin.cli.common.ExitCode
 import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
 import org.jetbrains.kotlin.cli.common.diagnosticsCollector
 import org.jetbrains.kotlin.cli.common.config.addKotlinSourceRoot
@@ -24,6 +25,7 @@ import org.jetbrains.kotlin.cli.pipeline.ConfigurationUpdater
 import org.jetbrains.kotlin.cli.pipeline.ConfigurationPipelineArtifact
 import org.jetbrains.kotlin.cli.pipeline.Fir2IrPipelineArtifact
 import org.jetbrains.kotlin.cli.pipeline.PipelineArtifact
+import org.jetbrains.kotlin.cli.pipeline.PipelineArtifactWithExitCode
 import org.jetbrains.kotlin.cli.pipeline.PipelineContext
 import org.jetbrains.kotlin.cli.pipeline.PipelinePhase
 import org.jetbrains.kotlin.cli.pipeline.PerformanceNotifications
@@ -49,6 +51,16 @@ import org.jetbrains.kotlin.metadata.deserialization.MetadataVersion
 import org.jetbrains.kotlin.metadata.jvm.deserialization.JvmProtoBufUtil
 import org.jetbrains.kotlin.util.PerformanceManager
 import java.io.File
+
+/** Returned only by the CLR pipeline's final BIR or metadata output phase. */
+internal class ClrOutputArtifact(
+	override val exitCode: ExitCode,
+	override val configuration: CompilerConfiguration,
+) : PipelineArtifactWithExitCode() {
+	@OptIn(PipelineArtifact.CliPipelineInternals::class)
+	override fun withCompilerConfiguration(newConfiguration: CompilerConfiguration): ClrOutputArtifact =
+		ClrOutputArtifact(exitCode, newConfiguration)
+}
 
 internal object ClrMetadataConfigurationPipelinePhase : AbstractConfigurationPhase<ClrCompilerArguments>(
 	name = "ClrMetadataConfigurationPipelinePhase",
@@ -87,10 +99,11 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 		}
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
 		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
+		configuration.putIfNotNull(stdlibRowsPathKey, input.arguments.stdlibRowsPath)
 		if (!arguments.stdlibCompilation) {
 			// Build-owned scalar, independent of the caller's Kotlin module
 			// name and lossless for names with plugin-option separators.
-			val declarationModule = System.getenv("DOTKT_DECLARATION_MODULE")
+			val declarationModule = input.arguments.declarationModule
 			if (declarationModule != null && declarationModule.isBlank())
 				configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(
 					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,
