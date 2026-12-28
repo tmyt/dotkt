@@ -1023,6 +1023,12 @@ for proj in "${PROJECTS[@]}"; do
 		fi
 		interop_dll="$dir/bin/$CONFIGURATION/net10.0/InteropConsumer.Tests.dll"
 		interop_klib="$dir/obj/$CONFIGURATION/net10.0/klib/InteropProducer.klib"
+		if ! dotnet "$METADATA_INSPECTOR_DLL" --klib-interface-nrt \
+			"$dir/obj/$CONFIGURATION/net10.0/klib/InteropProducerNrt.klib" \
+			>"$ROOT/build/nunit-$name.interface-nrt.log" 2>&1; then
+			echo "  INTERFACE NULLABILITY FAIL"
+			tail -25 "$ROOT/build/nunit-$name.interface-nrt.log"; rc=1
+		fi
 		if dotnet "$METADATA_INSPECTOR_DLL" --native-constructor-kinds "$interop_klib" \
 			>"$ROOT/build/nunit-$name.constructor-kinds.log" 2>&1; then
 			echo "  native ordinary constructors are secondary; annotation constructor model retained"

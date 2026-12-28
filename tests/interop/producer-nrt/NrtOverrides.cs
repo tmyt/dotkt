@@ -88,6 +88,54 @@ public class MixedInterfaceWrapper : IArrayDescription<string>, IArrayDescriptio
     string IArrayDescription<string>.Read(string[]? value) => "explicit";
     public virtual string Read(string[] value) => "separate";
 #pragma warning disable CS8767
-    public virtual string Read(object[] value) => value is null ? "implicit" : "object";
+    public string Read(object[] value) => value is null ? "implicit" : "object";
 #pragma warning restore CS8767
+}
+
+public interface IValueReader<T> { void Read(T? value); }
+public class ValueReader<T> : IValueReader<T> where T : struct
+{
+    public virtual void Read(T value) { }
+}
+
+public interface IKeyed { void Key(int key, string? text); }
+public class KeyedBase<T> : IKeyed
+{
+#pragma warning disable CS8767
+    public virtual void Key(int key, string text) { }
+#pragma warning restore CS8767
+    public virtual void Key(T key, string text) { }
+}
+public class KeyedMiddle<T> : KeyedBase<T>
+{
+    public override void Key(T key, string text) { }
+}
+public class KeyedLeaf : KeyedMiddle<int>
+{
+    public override void Key(int key, string text) { }
+}
+
+public interface ITag { void Tag(string? value); }
+public class TagAttribute : System.Attribute, ITag
+{
+#pragma warning disable CS8767
+    public virtual void Tag(string value) { }
+#pragma warning restore CS8767
+}
+
+public class LegacyComparer : System.Collections.IComparer, System.Collections.Generic.IComparer<string>
+{
+#pragma warning disable CS8767
+    public int Compare(object x, object y) => 1;
+#pragma warning restore CS8767
+    public int Compare(string? x, string? y) => 2;
+}
+
+internal interface IHiddenDescription : IDescription
+{
+    string? IDescription.Describe(string name) => "default";
+}
+public class ClassOverridesHiddenDescription : IHiddenDescription
+{
+    public virtual string Describe(string? name) => "class";
 }

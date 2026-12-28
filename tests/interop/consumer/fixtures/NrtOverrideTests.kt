@@ -10,6 +10,7 @@ import NrtOverrides.JoinedDescriptionOverride
 import NrtOverrides.GenericInterfaceWrapper
 import NrtOverrides.IArrayDescription
 import NrtOverrides.MixedInterfaceWrapper
+import NrtOverrides.ClassOverridesHiddenDescription
 
 private class InheritDescription : Wrapper()
 private class InheritGeneric : GenericWrapper()
@@ -57,6 +58,8 @@ class NrtOverrideTests {
         val implicit: IArrayDescription<Any> = mixed
         check(explicit.Read(null) == "explicit")
         check(implicit.Read(null) == "implicit")
+        check(mixed.Read(null as Array<Any>?) == "implicit")
         check(mixed.Read(arrayOf<String>("value")) == "separate")
+        check(ClassOverridesHiddenDescription().Describe("value") == "class")
     }
 }

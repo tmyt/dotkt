@@ -1261,7 +1261,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         KType Type,
         TypeNode.Fqn NativeType,
         PublicTypeSurface Surface,
-        int Depth);
+        int Depth,
+        ImmutableArray<string> PhysicalArguments);
 
     private sealed record InheritedDefaultImplementation(
         ResolvedTypeDefinition Interface,
@@ -1642,7 +1643,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         var kotlinName = KotlinDefinitionPath(handle).Chain[^1];
         var isClrDelegate = IsSystemType(def.BaseType, "System", "MulticastDelegate");
         List<OverrideBase>? overrideBases = null;
-        ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract>? interfaceContracts = null;
+        ImplicitInterfaceProjection? implicitInterfaces = null;
         var isInterface = isClrDelegate || (def.Attributes & TypeAttributes.Interface) != 0;
         var isEnum = IsSystemType(def.BaseType, "System", "Enum");
         var isFlagsEnum = isEnum && IsExactSystemFlagsEnum(handle, def);
@@ -1734,13 +1735,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 return;
             var visitsClassSlots = (method.Attributes & MethodAttributes.NewSlot) == 0 ||
                 def.GetMethodImplementations().Count != 0;
-            var visitsInterfaceSlots = !isInterface && IsPublicInstanceVirtual(method.Attributes) &&
+            var visitsInterfaceSlots = !isInterface && !isAnnotation && (!isEnum || isKotlinRichEnum) &&
+                IsPublicInstanceVirtual(method.Attributes) &&
                 (visitsClassSlots || def.GetInterfaceImplementations().Count != 0);
             if (!visitsClassSlots && !visitsInterfaceSlots) return;
             overrideBases ??= OverrideBases(def, typeContext, names, signatures);
             ReconcileOverrideNullability(function, body, methodContext, names, signatures,
                 overrideBases, visitsClassSlots, visitsInterfaceSlots
-                    ? interfaceContracts ??= ImplicitInterfaceContracts(overrideBases, typeContext, names, signatures)
+                    ? (implicitInterfaces ??= ImplicitInterfaceContracts(overrideBases, typeContext, names, signatures)).Contracts
                     : null);
         }
         var attributeNamedArguments = isAnnotation
@@ -1782,14 +1784,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         var sourceSupertypes = _attrs.TypeFacts(handle)?.Hierarchy;
         void AddProjectedInterfaces()
         {
-            foreach (var supertype in ProjectedPublicInterfaces(def, names, signatures, typeContext, hierarchy: sourceSupertypes))
-            {
-                if (signatures.IsKotlinComparable(supertype) && supertype.Argument.Count == 0)
-                    continue;
-                if (signatures.IsCompilerOwnedSlotCarrier(supertype))
-                    continue;
+            foreach (var (supertype, _) in ProjectedPublicInterfaces(def, names, signatures, typeContext, hierarchy: sourceSupertypes))
                 result.Supertype.Add(supertype);
-            }
         }
         if (isEnum || isKotlinRichEnum)
         {
@@ -2179,7 +2175,7 @@ internal sealed partial class AssemblyScanner : IDisposable
         if (richEntries is not null) result.EnumEntry.AddRange(richEntries);
 
         var (rawEnumerable, declaredEvents, explicitEventShapes) = ProjectInterfaceSlots(
-            handle, def, result, names, signatures, typeContext, propertyNames, fieldNames);
+            handle, def, result, names, signatures, typeContext, propertyNames, fieldNames, implicitInterfaces?.LocalSlots);
 
         if (basicEnum is { } sourceEnum)
             foreach (var entry in sourceEnum.Entries)
@@ -2284,7 +2280,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         HashSet<string> ExplicitEvents) ProjectInterfaceSlots(
         TypeDefinitionHandle handle, TypeDefinition def, Class result, NameTable names,
         SignatureDecoder signatures, GenericContext typeContext, HashSet<string> propertyNames,
-        HashSet<string> fieldNames, bool carrierViewsOnly = false)
+        HashSet<string> fieldNames, IReadOnlySet<AppliedInterfaceSlot>? localImplicitSlots = null,
+        bool carrierViewsOnly = false)
     {
         // ECMA MethodImpl rows are the physical form of explicit interface
         // implementations. Kotlin still needs the public interface member on
@@ -2293,7 +2290,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         // their declarations; the actual private body remains a bir2cir
         // binding concern.
         var carrierSlots = new HashSet<TypeNode.Fqn>();
-        var inheritedDefaults = InheritedHiddenInterfaceDefaults(def, names, signatures, typeContext, carrierSlots).ToArray();
+        var inheritedDefaults = InheritedHiddenInterfaceDefaults(def, names, signatures, typeContext, carrierSlots,
+            localImplicitSlots).ToArray();
         // FIR owns source interfaces and their defaults, but not the native
         // contracts introduced by hidden storage and public CLR forwarders.
         if (carrierViewsOnly && carrierSlots.Count == 0 && def.GetMethodImplementations().Count == 0)
@@ -2311,7 +2309,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                         IsCoreInterface(resolved, "System.Collections", "IEnumerable"))
                         rawEnumerable = resolved;
                 })
-            .Select(TypeKey)
+            .Select(application => TypeKey(application.Type))
             .ToHashSet(StringComparer.Ordinal);
         foreach (var implementationHandle in def.GetMethodImplementations())
         {
@@ -2812,33 +2810,47 @@ internal sealed partial class AssemblyScanner : IDisposable
         return interfaceKeys.Contains(TypeKey(signatures.DecodeEntity(owner, context, platform: false)));
     }
 
+    private sealed record ProjectedInterfaceEdge(ResolvedTypeDefinition Definition, ImmutableArray<string> Arguments,
+        ImmutableArray<bool> Visibility);
+
     // A metadata producer need not repeat the transitive InterfaceImpl closure on a class. If an inaccessible direct
     // edge is omitted from Kotlin, walk through it and retain every reachable public interface with its constructed
     // arguments substituted. Otherwise `C : hidden H`, `H : public I` loses the valid CLR `C <: I` relation merely
     // because C# happens to emit a redundant C -> I row while another producer does not.
-    private IEnumerable<KType> ProjectedPublicInterfaces(
+    private IEnumerable<(KType Type, ProjectedInterfaceEdge? Edge)> ProjectedPublicInterfaces(
         TypeDefinition definition,
         NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
         bool includePublicAncestors = false, TypeHierarchyMetadata? hierarchy = null,
-        Action<KType, MetadataReader, EntityHandle, string>? publicEdge = null)
+        Action<KType, MetadataReader, EntityHandle, string>? publicEdge = null,
+        ProjectedInterfaceEdge? application = null)
     {
-        var projected = new Dictionary<string, KType>(StringComparer.Ordinal);
+        var projected = new Dictionary<string, (KType Type, ProjectedInterfaceEdge? Edge)>(StringComparer.Ordinal);
         var visited = new HashSet<string>(StringComparer.Ordinal);
         HashSet<(string CoreLibrary, string Contract)>? genericCollectionFaces = null;
         Dictionary<string, (string CoreLibrary, string Contract)>? legacyCollectionFaces = null;
+        var reader = application?.Definition.Reader ?? _md;
+        var path = application?.Definition.DefinitionPath;
         if (!includePublicAncestors && (definition.Attributes & TypeAttributes.Interface) != 0)
-            RecordCoreCollectionFace(null, new(_md, context.Type, _definitionPath));
-        VisitDeclared(_md, definition, hierarchy, signatures, context, default, default, null);
-        return legacyCollectionFaces is null || genericCollectionFaces is null ? projected.Values : projected
-            .Where(pair => !legacyCollectionFaces.TryGetValue(pair.Key, out var face) || !genericCollectionFaces.Contains(face))
-            .Select(pair => pair.Value);
+            RecordCoreCollectionFace(null, new(reader, context.Type, path ?? _definitionPath));
+        VisitDeclared(reader, definition, hierarchy, signatures, context, default,
+            application?.Visibility ?? default, path, application?.Arguments ?? default);
+        foreach (var (key, (type, selected)) in projected)
+        {
+            if (legacyCollectionFaces?.TryGetValue(key, out var face) == true && genericCollectionFaces?.Contains(face) == true)
+                continue;
+            if (!includePublicAncestors && (signatures.IsCompilerOwnedSlotCarrier(type) ||
+                    signatures.IsKotlinComparable(type) && type.Argument.Count == 0))
+                continue;
+            yield return (type, selected);
+        }
 
         void VisitDeclared(MetadataReader reader, TypeDefinition owner, TypeHierarchyMetadata? facts,
             SignatureDecoder decoder, GenericContext frame, ImmutableArray<KType> arguments,
-            ImmutableArray<bool> visibility, string? path)
+            ImmutableArray<bool> visibility, string? path, ImmutableArray<string> physicalArguments)
         {
+            var raw = application is null ? null : SlotIdentity(path ?? _definitionPath, physicalArguments, exactAssemblyIdentity: true);
             foreach (var (handle, edge) in MetadataAttributes.DeclaredInterfaces(owner, facts))
             {
                 // The correction replaces the type, not the visibility of its
@@ -2847,8 +2859,9 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (edge is null && IsCurrentExistentialCarrier(reader, entity)) continue;
                 var type = edge is null ? decoder.DecodeEntity(entity, frame, platform: false) : decoder.FromTypeNode(edge);
                 if (!arguments.IsDefaultOrEmpty) type = SubstituteTypeParameters(type, arguments);
-                if (handle.IsNil) projected.TryAdd(TypeKey(type), type);
-                else Visit(reader, entity, type, _publicTypeCatalog.Surface(reader, entity, visibility), path);
+                if (handle.IsNil) projected.TryAdd(TypeKey(type), (type, null));
+                else Visit(reader, entity, type, _publicTypeCatalog.Surface(reader, entity, visibility), path,
+                    raw?.BaseArguments(reader, entity, frame) ?? default);
             }
         }
 
@@ -2881,7 +2894,8 @@ internal sealed partial class AssemblyScanner : IDisposable
             EntityHandle entity,
             KType type,
             PublicTypeSurface surface,
-            string? definitionPath)
+            string? definitionPath,
+            ImmutableArray<string> physicalArguments)
         {
             if (!surface.IsInterface) return;
             // Operational carriers do not introduce Kotlin supertypes, but their public
@@ -2890,11 +2904,19 @@ internal sealed partial class AssemblyScanner : IDisposable
             var typeKey = TypeKey(type);
             if (surface.IsPublic)
             {
-                if (projected.TryAdd(typeKey, type) && !includePublicAncestors && type.HasClassName &&
-                    names.ClassName(type.ClassName)?.StartsWith("System.Collections.", StringComparison.Ordinal) == true &&
-                    _publicTypeCatalog.TryResolveDefinition(reader, entity, out var selected,
-                        definitionPath ?? _definitionPath, exactAssemblyIdentity: true))
-                    RecordCoreCollectionFace(typeKey, selected);
+                if (projected.TryAdd(typeKey, (type, null)) && !includePublicAncestors)
+                {
+                    var collectionFace = type.HasClassName &&
+                        names.ClassName(type.ClassName)?.StartsWith("System.Collections.", StringComparison.Ordinal) == true;
+                    if ((collectionFace || application is not null) &&
+                        _publicTypeCatalog.TryResolveDefinition(reader, entity, out var selected,
+                            definitionPath ?? _definitionPath, exactAssemblyIdentity: true))
+                    {
+                        if (collectionFace) RecordCoreCollectionFace(typeKey, selected);
+                        if (application is not null)
+                            projected[typeKey] = (type, new(selected, physicalArguments, surface.TypeArguments));
+                    }
+                }
                 // Ordinary public interfaces continue through the walk so metadata that
                 // omits redundant public ancestor rows still contributes the complete accessible CLR relation and
                 // MethodImpl declaration-key set.
@@ -2928,7 +2950,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 : (IsCurrentAssembly(resolved.Reader) ? _attrs : SignatureDecoderSeeds.Attributes(resolved.Reader))
                     .TypeFacts(resolved.Handle)?.Hierarchy;
             VisitDeclared(resolved.Reader, inheritedDefinition, parentFacts, inheritedSignatures,
-                inheritedContext, arguments, surface.TypeArguments, resolved.DefinitionPath);
+                inheritedContext, arguments, surface.TypeArguments, resolved.DefinitionPath, physicalArguments);
         }
     }
 
@@ -2965,10 +2987,12 @@ internal sealed partial class AssemblyScanner : IDisposable
         NameTable names,
         SignatureDecoder signatures,
         GenericContext classContext,
-        HashSet<TypeNode.Fqn> carrierSlots)
+        HashSet<TypeNode.Fqn> carrierSlots,
+        IReadOnlySet<AppliedInterfaceSlot>? localImplicitSlots)
     {
         var instances = new List<LocalInterfaceInstance>();
         var visited = new Dictionary<string, int>(StringComparer.Ordinal);
+        var raw = localImplicitSlots is { Count: > 0 } ? SlotIdentity(_definitionPath, exactAssemblyIdentity: true) : null;
         foreach (var interfaceHandle in classDefinition.GetInterfaceImplementations())
         {
             var entity = _md.GetInterfaceImplementation(interfaceHandle).Interface;
@@ -2981,7 +3005,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 signatures.DecodeEntity(entity, classContext, platform: false),
                 SelectedMetadataTypeApplication(_md, entity, definition, null),
                 surface,
-                0));
+                0,
+                raw?.BaseArguments(_md, entity, classContext) ?? default));
         }
 
         var candidates = new List<InheritedDefaultImplementation>();
@@ -3031,6 +3056,19 @@ internal sealed partial class AssemblyScanner : IDisposable
                 if (accessor is { Kind: 0 } || accessor is null && (declaration.Attributes & MethodAttributes.SpecialName) != 0 &&
                     !IsInheritedOperator(declarationReader, declarationHandle, declarationSignatures))
                     continue;
+                // A selected local CLR method already provides this slot. It may now have a
+                // different Kotlin parameter shape, so comparing projected signatures cannot
+                // determine whether the hidden default should be surfaced.
+                if (accessor is null && raw is not null)
+                {
+                    var appliedArguments = implementation.MethodDeclaration.Kind == HandleKind.MemberReference
+                        ? SlotIdentity(instance.Definition.DefinitionPath, instance.PhysicalArguments, exactAssemblyIdentity: true)
+                            .BaseArguments(reader, reader.GetMemberReference((MemberReferenceHandle)implementation.MethodDeclaration).Parent,
+                                hiddenContext)
+                        : [];
+                    if (localImplicitSlots!.Contains(new(InterfaceIdentity(declarationOwner, appliedArguments), declarationHandle)))
+                        continue;
+                }
                 var slotKey = AssemblySimpleName(declarationReader) + ":" +
                     MetadataTokens.GetRowNumber(declarationHandle) + ":" +
                     TypeNode.ToJson(nativeOwner);
@@ -3085,6 +3123,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                 .Where(argument => argument.Type is not null)
                 .Select(argument => argument.Type!.Clone())
                 .ToImmutableArray();
+            var appliedRaw = raw is null ? null : SlotIdentity(instance.Definition.DefinitionPath,
+                instance.PhysicalArguments, exactAssemblyIdentity: true);
             foreach (var parentHandle in definition.GetInterfaceImplementations())
             {
                 var parentEntity = reader.GetInterfaceImplementation(parentHandle).Interface;
@@ -3105,7 +3145,8 @@ internal sealed partial class AssemblyScanner : IDisposable
                     SubstituteTypeParameters(parentType, arguments),
                     nativeParent,
                     surface,
-                    instance.Depth + 1));
+                    instance.Depth + 1,
+                    appliedRaw?.BaseArguments(reader, parentEntity, context) ?? default));
             }
         }
 

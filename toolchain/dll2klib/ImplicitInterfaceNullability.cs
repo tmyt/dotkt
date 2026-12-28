@@ -11,9 +11,13 @@ internal sealed partial class AssemblyScanner
     private readonly record struct AppliedInterface(string Definition, string Arguments);
     private readonly record struct AppliedInterfaceSlot(AppliedInterface Interface, MethodDefinitionHandle Method);
 
+    private sealed record ImplicitInterfaceProjection(
+        ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract> Contracts,
+        IReadOnlySet<AppliedInterfaceSlot> LocalSlots);
+
     private sealed record InterfaceApplication(ResolvedTypeDefinition Definition, SignatureDecoder Decoder,
         AppliedInterface Open, AppliedInterface Applied, ImmutableArray<string> OpenArguments,
-        ImmutableArray<KType> Arguments, bool IsPublic);
+        ImmutableArray<KType> Arguments);
 
     private static AppliedInterface InterfaceIdentity(ResolvedTypeDefinition definition, ImmutableArray<string> arguments) =>
         new(RawSignatureTypeProvider.DefinitionReference(definition.Reader, definition.Handle), string.Join(",", arguments));
@@ -22,7 +26,7 @@ internal sealed partial class AssemblyScanner
         (flags & (MethodAttributes.MemberAccessMask | MethodAttributes.Static | MethodAttributes.Virtual)) ==
             (MethodAttributes.Public | MethodAttributes.Virtual);
 
-    private ILookup<(int Level, MethodDefinitionHandle Method), InterfaceParameterContract> ImplicitInterfaceContracts(
+    private ImplicitInterfaceProjection ImplicitInterfaceContracts(
         List<OverrideBase> bases, GenericContext context, NameTable names, SignatureDecoder signatures)
     {
         var classApplications = new List<(ResolvedTypeDefinition Owner, SignatureDecoder Decoder,
@@ -44,6 +48,12 @@ internal sealed partial class AssemblyScanner
             classApplications.Add((owner, parent.Decoder, parent.Arguments, classArguments));
         }
 
+        // Keep the CLR dispatch search physical, but take eligibility from the
+        // same projected edges that build the Kotlin supertype graph.
+        var exposed = new HashSet<AppliedInterface>();
+        foreach (var (definition, decoder, _, physical) in classApplications)
+            VisitProjected(new(definition, physical, default), decoder);
+
         var bindings = new Dictionary<AppliedInterfaceSlot,
             ((int Level, MethodDefinitionHandle Method) Body, InterfaceParameterContract Contract)>();
         var inheritedInterfaces = new HashSet<AppliedInterface>();
@@ -59,7 +69,7 @@ internal sealed partial class AssemblyScanner
             var declared = new HashSet<AppliedInterface>();
             var applications = new Dictionary<AppliedInterface, InterfaceApplication>();
             var classRaw = SlotIdentity(selected.DefinitionPath, exactAssemblyIdentity: true);
-            VisitEdges(selected, decoder, frame, arguments, [], physical, default, direct: true);
+            VisitEdges(selected, decoder, frame, arguments, [], physical, direct: true);
             var explicitSlots = ExplicitSlots(reader, definition, frame, selected.DefinitionPath, classRaw,
                 SlotIdentity(selected.DefinitionPath, physical, exactAssemblyIdentity: true));
             var placed = new HashSet<AppliedInterfaceSlot>();
@@ -89,7 +99,7 @@ internal sealed partial class AssemblyScanner
                             searchBases: !inheritedInterfaces.Contains(application.Applied)) is { } body &&
                         placed.Add(slot))
                     {
-                        if (application.IsPublic && !application.Decoder.Attributes.IsDotKtAssembly)
+                        if (exposed.Contains(application.Applied) && !application.Decoder.Attributes.IsDotKtAssembly)
                             bindings[slot] = (body, new(interfaceReader, handle, application.Decoder, application.Arguments));
                         else
                             bindings.Remove(slot);
@@ -104,7 +114,7 @@ internal sealed partial class AssemblyScanner
 
             void VisitEdges(ResolvedTypeDefinition source, SignatureDecoder sourceDecoder, GenericContext sourceContext,
                 ImmutableArray<KType> sourceArguments, ImmutableArray<string> openArguments,
-                ImmutableArray<string> appliedArguments, ImmutableArray<bool> visibility, bool direct = false)
+                ImmutableArray<string> appliedArguments, bool direct = false)
             {
                 var sourceReader = source.Reader;
                 var openRaw = SlotIdentity(source.DefinitionPath, openArguments, exactAssemblyIdentity: true);
@@ -119,20 +129,34 @@ internal sealed partial class AssemblyScanner
                     if (direct) declared.Add(key);
                     if (applications.ContainsKey(key)) continue;
                     var applied = appliedRaw.BaseArguments(sourceReader, edge, sourceContext);
-                    var surface = _publicTypeCatalog.Surface(sourceReader, edge, visibility);
                     var targetDecoder = DecoderFor(target.Reader, names, signatures, target.DefinitionPath)
                         .ForDeclaration(target.Handle);
                     var type = SubstituteTypeParameters(sourceDecoder.DecodeEntity(edge, sourceContext, platform: false),
                         sourceArguments);
                     var targetArguments = type.Argument.Select(argument => argument.Type).ToImmutableArray();
                     applications.Add(key, new(target, targetDecoder, key, InterfaceIdentity(target, applied), open,
-                        targetArguments, surface.IsPublic && !sourceDecoder.IsCompilerOwnedSlotCarrier(type)));
+                        targetArguments));
                     VisitEdges(target, targetDecoder, new GenericContext(target.Handle, default, frame.TypeParameterIds),
-                        targetArguments, open, applied, surface.TypeArguments);
+                        targetArguments, open, applied);
                 }
             }
         }
-        return bindings.Values.ToLookup(binding => binding.Body, binding => binding.Contract);
+        return new(bindings.Values.ToLookup(binding => binding.Body, binding => binding.Contract),
+            bindings.Where(pair => pair.Value.Body.Level == -1).Select(pair => pair.Key).ToHashSet());
+
+        void VisitProjected(ProjectedInterfaceEdge application, SignatureDecoder decoder)
+        {
+            var definition = application.Definition;
+            var owner = definition.Reader.GetTypeDefinition(definition.Handle);
+            var frame = new GenericContext(definition.Handle, default, new Dictionary<GenericParameterHandle, int>());
+            foreach (var (_, edge) in ProjectedPublicInterfaces(owner, names, decoder, frame,
+                         hierarchy: decoder.Attributes.TypeFacts(definition.Handle)?.Hierarchy, application: application))
+            {
+                if (edge is null || !exposed.Add(InterfaceIdentity(edge.Definition, edge.Arguments))) continue;
+                VisitProjected(edge, DecoderFor(edge.Definition.Reader, names, signatures, edge.Definition.DefinitionPath)
+                    .ForDeclaration(edge.Definition.Handle));
+            }
+        }
 
         (int Level, MethodDefinitionHandle Method)? FindBody(int start, MethodSignature<string> expected, string name,
             bool searchBases)
