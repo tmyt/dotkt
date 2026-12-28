@@ -78,16 +78,16 @@ sealed partial class ValueRepresentationLowering
 
     internal static ValueRepresentationLowering CreateSource(IReadOnlyList<BirFileDeclaration> roots,
         ReferenceMetadataIndex refs, bool referenceBuild, ValueRepresentationSourcePolicy policy, SourceIndex source,
-        GenericRepresentationPolicy representations)
+        GenericRepresentationPolicy representations, SourceHelperBinder helpers)
     {
         ArgumentNullException.ThrowIfNull(source);
-        var result = new ValueRepresentationLowering(refs, referenceBuild, policy);
+        var identities = source.Methods.Select(method => method.Id).ToHashSet(StringComparer.Ordinal);
+        var result = new ValueRepresentationLowering(refs, referenceBuild, policy, helpers, identities);
         result.representations = representations;
         foreach (var shape in source.Parameters)
             // An absent/null later declaration did not replace an earlier
             // declared vector in the original source index; empty did.
             if (shape.Variances.HasValue) result.localParameters[shape.Owner] = shape.Variances.Value;
-        var identities = source.Methods.Select(method => method.Id).ToHashSet(StringComparer.Ordinal);
         var actual = new Dictionary<string, List<BirFunctionDeclaration>>(StringComparer.Ordinal);
         void Methods(IEnumerable<BirFunctionDeclaration> methods)
         {
@@ -111,7 +111,6 @@ sealed partial class ValueRepresentationLowering
         {
             var view = new LiveMethod(actual[method.Id][method.Occurrence]);
             result.sourceMethods.Add((method, view));
-            result.locals[method.Id] = (method.Owner, view);
             if (!method.ValueMember) continue;
             result.adapters[method.Id] = method.Adapter;
             result.members[method.Id] = (method.Owner, view, method.Slot);
@@ -135,12 +134,11 @@ sealed partial class ValueRepresentationLowering
         if (sourceCompleted) throw new InvalidOperationException("Value representation declarations already completed their source continuation");
         foreach (var root in roots) declarations.RequireOccurrence(root);
         aliases?.ValidateSourceContinuations(roots);
-        var identities = sourceMethods.Select(method => method.Fact.Id).ToHashSet(StringComparer.Ordinal);
         var actual = new Dictionary<string, List<BirFunctionDeclaration>>(StringComparer.Ordinal);
         void Methods(IEnumerable<BirFunctionDeclaration> methods)
         {
             foreach (var method in methods)
-                if (method.DeclarationId.HasValue && identities.Contains(method.DeclarationId.Value)
+                if (method.DeclarationId.HasValue && localDeclarationIds.Contains(method.DeclarationId.Value)
                     && !declarations.IsPublished(method))
                 {
                     if (!actual.TryGetValue(method.DeclarationId.Value, out var occurrences))
@@ -205,20 +203,9 @@ sealed partial class ValueRepresentationLowering
             : reference.SourcePropertyName ?? reference.DeclarationSourceName ?? reference.Name;
         internal string Id => source != null ? source.DeclarationId.OrDefault() : reference.DeclarationId;
         internal bool Abstract => source != null ? source.Abstract.OrDefault() : reference.IsAbstract;
-        internal bool HasParameters => source != null ? source.Params.HasValue : true;
         internal TypeNode[] Parameters => source != null ? source.Params.OrEmpty().Select(parameter => parameter.Type.OrDefault()).ToArray()
             : metadataSignature?.Parameters ?? reference.DeclarationSemanticParams ?? reference.ParamTypeNodes;
         internal TypeNode Return => source != null ? source.Ret.OrDefault()
             : metadataSignature?.Return ?? reference.DeclarationSemanticReturn ?? reference.ReturnTypeNode;
-    }
-
-    string HelperIdentity(string owner, string name, IReadOnlyList<TypeNode> parameters)
-    {
-        var local = locals.Where(entry => entry.Value.Owner == owner && entry.Value.Method.Name == name)
-            .Where(entry => entry.Value.Method.HasParameters && entry.Value.Method.Parameters.Length == parameters.Count
-                && entry.Value.Method.Parameters.Select((type, index) =>
-                    ReferenceMetadataIndex.SourceDeclarationDescribesCall(type, parameters[index])).All(match => match))
-            .Select(entry => entry.Key).ToArray();
-        return local.Length == 1 ? local[0] : refs.AuthoredKotlinHelper(owner, name, 0, parameters.ToArray()).DeclarationId;
     }
 }

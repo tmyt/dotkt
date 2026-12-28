@@ -8,9 +8,6 @@ using DotKt.Cir;
 // Keep the classifier beside the existing nullability/nominal flags in one declaration-owned ABI value.
 static partial class KotlinRuntimeTypeWitness
 {
-    internal const string OperandKey = "kotlinRuntimeTypeWitness";
-    internal const string ClassifierKey = "kotlinClassifierRef";
-    internal const string PredicateKey = "kotlinClassifierPredicate";
     internal static TypeNode PredicateType => new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"),
         new TypeNode[] { new TypeNode.Fqn("System.Object") }, Clr: "System.Func");
     internal static ValueRepresentationLowering ValueRepresentations { get; set; }

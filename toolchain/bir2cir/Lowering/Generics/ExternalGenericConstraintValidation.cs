@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -272,6 +271,4 @@ static partial class ExternalGenericConstraintValidation
         TypeNode.Fn => "function type",
         _ => type.GetType().Name,
     };
-
-    static string Str(JsonNode node) => (node as JsonValue)?.TryGetValue<string>(out var value) == true ? value : null;
 }

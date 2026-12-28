@@ -93,10 +93,8 @@ static partial class KotlinOverrideSlotBridge
         internal bool PhysicalBridge => Header != null ? Header.PhysicalSlotBridge.OrDefault() : Source.PhysicalSlotBridge.OrDefault();
         internal bool PropertyCarrierPresent => Header == null && Source.KotlinPropertyAccessorCarrier.HasValue;
         internal bool SuspendSourceParametersPresent => Header != null ? Header.SuspendSourceParameters.HasValue : Source.SuspendSourceParams.HasValue;
-        internal TypeNode[] SuspendSourceParameters => Header != null ? Header.SuspendSourceParameters.OrDefault() : Source.SuspendSourceParams.OrDefault();
         internal TypeNode SuspendSourceReturn => Header != null ? Header.SuspendSourceReturn.OrDefault() : Source.SuspendSourceRet.OrDefault();
         internal TypeNode Return => Header != null ? Header.Ret.OrDefault() : Source.Ret.OrDefault();
-        internal TypeNode NullableReturn => Header != null ? Header.NullableGenericRet.OrDefault() : Source.NullableGenericRet.OrDefault();
         internal BirTypeParameter[] TypeParameters => Header != null ? Header.TypeParams.OrDefault() : Source.TypeParams.OrDefault();
         internal int Arity => TypeParameters?.Length ?? 0;
         internal NullableRepresentationFrame Frame => Header != null ? Header.NullableRepresentationFrame.OrDefault() : Source.NullableRepresentationFrame.OrDefault();

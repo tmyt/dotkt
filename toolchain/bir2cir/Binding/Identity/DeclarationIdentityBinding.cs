@@ -19,16 +19,12 @@ using DotKt.Toolchain;
 static partial class DeclarationIdentityBinding
 {
     internal const string Key = "declarationId";
-    internal const string ExplicitNameKey = "explicitClrName";
     internal const string SemanticSignatureKey = "declarationSemanticSignature";
-    internal const string ReferencedIntrinsicKey = "declarationReferencedIntrinsic";
-    internal const string ReferencedFactoryKey = "declarationReferencedFactory";
     internal const string PhysicalOnlySuffix = DeclarationIdentityCodec.PhysicalOnlySuffix;
     internal const string ExistentialSlotMarker = PhysicalOnlySuffix + "|existential-slot:";
     internal const string NativeViewRole = "inherited-native-view";
     internal const string ProjectedConstructorRole = "projected-constructor";
     internal const string ProjectedInnerConstructorRole = "projected-inner-constructor";
-    internal const string IndependentAliasSlotKey = "independentAliasSlot";
 
     internal static string PhysicalOnlyId(string declarationId, string role) =>
         DeclarationIdentityCodec.PhysicalOnlyId(declarationId, role);
@@ -286,12 +282,9 @@ static partial class DeclarationIdentityBinding
                 ?? throw new InvalidOperationException(
                     "bir2cir: final PropertyDef has an untyped physical index parameter"), refs)));
 
-    // A declaration is allocated only after BirTypeLowering, so this key describes the actual CLI parameter types,
-    // not their remaining JSON spellings. In particular, suspend-function values erase to the shorthand `object`
-    // while an Any parameter normally arrives as `System.Object`; raw JSON comparison would miss that collision and
-    // leave two MethodDefs with one CLR signature. Keep this nominal projection aligned with ilemit's MapType rules.
-    internal static string PhysicalTypeSignature(TypeNode type) => PhysicalTypeSignature(type, null);
-
+    // Compare CLR signatures after BirTypeLowering: suspend-function values
+    // use `object`, which must collide with `System.Object` from Any. Keep the
+    // physical equivalences aligned with ilemit's MapType rules.
     internal static string PhysicalTypeSignature(TypeNode type, ReferenceMetadataIndex refs) => type switch
     {
         TypeNode.Mod m => (m.Req ? "modreq:" : "modopt:") + PhysicalTypeSignature(m.M, refs) + ":" + PhysicalTypeSignature(m.Of, refs),
