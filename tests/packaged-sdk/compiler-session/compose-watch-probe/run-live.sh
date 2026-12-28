@@ -17,24 +17,29 @@ case "$out/" in
 esac
 test -d "$seed/dotkt.toolchain/$version/tools"
 mkdir -- "$out"
-mkdir -- "$out/app" "$out/app/host" "$out/packages" "$out/inputs" "$out/plan"
+fixture="$out/tests/packaged-sdk/compiler-session/compose-watch-probe"
+watch_sources="$out/toolchain/watch"
+mkdir -p -- "$fixture/driver" "$watch_sources/agent" "$out/packages" "$out/inputs" "$out/plan"
 for id in dotkt.sdk dotkt.sdk.mpp dotkt.toolchain dotkt.stdlib; do
     mkdir -- "$out/packages/$id"
     cp -a --reflink=auto "$seed/$id/$version" "$out/packages/$id/"
 done
 cp -- "$root/global.json" "$out/"
-for input in App.ktproj Main.kt Panel.kt host/Host.csproj; do
-    cp -- "$here/live/$input.in" "$out/app/$input"
+cp -- "$here/ComposeWatchProbe.ktproj" "$fixture/"
+cp -- "$here/driver/"{Driver.csproj,HostDispatcher.cs} "$fixture/driver/"
+cp -- "$root/toolchain/watch/Protocol.cs" "$watch_sources/"
+cp -- "$root/toolchain/watch/agent/UpdateHandlers.cs" "$watch_sources/agent/"
+for input in Main.kt Panel.kt; do
+    cp -- "$here/live/$input.in" "$fixture/$input"
 done
-cp -- "$here/driver/HostDispatcher.cs" "$root/toolchain/watch/Protocol.cs" \
-    "$root/toolchain/watch/agent/UpdateHandlers.cs" "$out/app/host/"
 
 export NUGET_PACKAGES="$out/packages" DOTNET_CLI_HOME="$out/dotnet"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 export DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE=1 MSBUILDDISABLENODEREUSE=1
 export RestoreConfigFile="$config" NuGetAudit=false
 cd "$out"
-app="$out/app/App.ktproj"
+app="$fixture/ComposeWatchProbe.ktproj"
+panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
 for project in cli agent compose; do
@@ -48,9 +53,9 @@ dotnet restore "$app" --configfile "$config" "${opts[@]}" --disable-build-server
 plan="$out/plan/watch.json"
 dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug "${opts[@]}" \
     "-p:DotKtCompilationPlanPath=$plan" "-p:DotKtWatchAdapterTargets=$out/compose/DotKt.Watch.Compose.targets" -m:1 -nr:false
-test ! -e "$out/plan/run/App.dll"
+test ! -e "$out/plan/run/ComposeWatchProbe.dll"
 
-sed 's/onClick = rightClick/onClick = { right.intValue += 3 }/' app/Panel.kt > inputs/terminal.kt
+sed 's/onClick = rightClick/onClick = { right.intValue += 3 }/' "$panel" > inputs/terminal.kt
 sed '/^    Button(right, /c\    val extra = remember { mutableIntStateOf(7) }\n    Button(extra, onClick = { extra.intValue++ })' \
     inputs/terminal.kt > inputs/local.kt
 sed 's/onClick = leftClick/onClick = { left.intValue += 9 }/' inputs/terminal.kt > inputs/sibling.kt
@@ -81,8 +86,8 @@ receive() {
 generation=0
 save() {
     printf 'save %s\n' "$1" >> watch.log
-    cp -- "inputs/$1.kt" app/Panel.saving
-    mv -f -- app/Panel.saving app/Panel.kt
+    cp -- "inputs/$1.kt" "${panel}.saving"
+    mv -f -- "${panel}.saving" "$panel"
     if [[ "$1" == sibling ]]; then
         receive '^watch: restart required: .+'
     else
