@@ -299,11 +299,10 @@ sealed partial class Emitter
         else
             // member-lookup-residual: exact memberRef decoding by complete carried signature.
             candidates.AddRange(owner.GetMethods(DeclaredMembers));
-        // A reference names a member in another assembly. Private/assembly-only MethodDefs cannot be
-        // the target of such a MemberRef, and a compiler-generated explicit MethodImpl body may legally
-        // share its name+signature with the public declaration it implements. Accessibility is therefore
-        // part of the external-link boundary even though it is not part of the CLR signature blob.
-        candidates = candidates.Where(m => m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly).ToList();
+        // Assembly-visible members can be the exact target of a friend call or a declaration token.
+        // bir2cir decides how to access them. A private explicit MethodImpl body can share its public
+        // declaration's signature and is not a separately addressable external target.
+        candidates = candidates.Where(m => m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly || m.IsAssembly).ToList();
         var hits = candidates.Where(m => SignatureEquals(m, reference)).ToList();
         if (hits.Count == 1) return hits[0];
         // member-lookup-residual: diagnostic-only same-name list after exact memberRef matching failed.

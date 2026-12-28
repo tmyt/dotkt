@@ -79,8 +79,8 @@ if DOTKT_DECLARATION_MODULE=Unrelated "$KOTC" "$fixture/Client.kt" -classpath "$
 fi
 grep -q "cannot access.*FriendTag.*it is internal" "$output/not-friend.log"
 
-# The selected storage is assembly-visible in CLR. Kotlin friendship comes from
-# the KLIB, and the ordinary backend pipeline must make both reads and writes work.
+# The selected storage and constructor are assembly-visible in CLR. Kotlin friendship
+# comes from the KLIB; access must work through direct fields and lifted references.
 fields="$output/friend-fields"
 DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
     "-Xfriend-paths=$friend" -d "$fields/bir" -P plugin:dotkt:bir-format=json
@@ -94,10 +94,12 @@ cp "$STDLIB_RT_DLL" "$scope_outputs/library/ScopeLibrary.dll" "$fields/"
 dotnet "$fields/ScopeFieldClient.dll"
 if DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
     -d "$fields/not-friend" >"$fields/not-friend.log" 2>&1; then
-    die "internal fields unexpectedly accessible without a friend path"
+    die "internal fields or constructor unexpectedly accessible without a friend path"
 fi
 grep -q "cannot access.*initial.*it is internal" "$fields/not-friend.log"
 grep -q "cannot access.*mutable.*it is internal" "$fields/not-friend.log"
+# Without the internal Int constructor, only the public String overload is visible.
+grep -Eq 'INITIALIZER_TYPE_MISMATCH:.*expected.*Int.*PublicRestricted.*actual.*String.*PublicRestricted' "$fields/not-friend.log"
 
 if "$KOTC" "$fixture/IncompleteChoice.kt" -classpath "$base:$friend:$public" \
     -d "$output/incomplete-choice" >"$output/incomplete-choice.log" 2>&1; then

@@ -834,11 +834,10 @@ private fun BirEmitter.functionReferenceInvocation(
 		}
 		val identity = declarationIdForPhysicalAllocation(ctor)
 		val nativeKey = if (external) nativeConstructorKey(ctor) else null
-		fun construct(argTypes: List<TypeNode>, args: List<BirExpression>) = BirNew(
-			type = if (external) birType(result.makeNotNull()) else ownerSpec(klass, result),
-			argTypes = argTypes, args = args, memberSignature = openSignature,
-			constructorDeclarationId = identity, constructorNativeKey = nativeKey,
-		)
+		fun construct(argTypes: List<TypeNode>, args: List<BirExpression>) = memberVisibilityStamped(ctor,
+			BirNew(type = if (external) birType(result.makeNotNull()) else ownerSpec(klass, result),
+				argTypes = argTypes, args = args, memberSignature = openSignature,
+				constructorDeclarationId = identity, constructorNativeKey = nativeKey))
 		val freeTps = freeTypeParams(listOf(node.type) + captures.map { it.type } + ownerCaptures)
 		val typeArgs = liftedTypeArguments(freeTps)
 		val delegateType = function.copy(reflective = null)
