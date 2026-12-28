@@ -138,6 +138,35 @@ needed to inline `greet` into the app. This small example deliberately uses
 `inline` to exercise that path. Kotlin may warn that inlining a function
 this simple is unlikely to improve performance.
 
+## Expose an extension indexer to C# 15
+
+Declare the operators at the top level in your Kotlin library:
+
+```kotlin
+package bags
+
+class Bag(var number: Int)
+operator fun Bag.get(index: Int): Int = number + index
+operator fun Bag.set(index: Int, value: Int) { number = value - index }
+```
+
+Import the namespace in the C# project:
+
+```csharp
+using bags;
+
+var bag = new Bag(0);
+bag[3] = 17;
+Console.WriteLine(bag[2]); // 16
+```
+
+The operators remain callable as static methods. Only public extension
+operators contribute accessors. A getter may stand alone, as may a setter.
+To read and write through one indexer, use matching receiver, index and value
+types and generic constraints. C# must be able to infer all generic arguments
+from the receiver. Suspend functions and functions requiring context
+parameters do not expose an indexer.
+
 ## Pack the library and consume it through NuGet
 
 Pack the library into the local feed:

@@ -2262,6 +2262,21 @@ visibility. Actual `inner` classes keep their enclosing generic frame.
 row. This is declaration metadata, not an executable initializer: dll2klib restores `IS_CONST`, `HAS_CONSTANT`, and
 the compile-time value so a second Kotlin module can use the declaration in another constant expression.
 
+### Top-level extension indexers for C# 15
+
+An extension `operator fun get` or `operator fun set` retains its Kotlin
+declaration and file-facade method. For C# callers, `bir2cir` emits a separate
+extension group with a default indexed property, instance signature accessors
+and static implementations. Each implementation calls its original declaration
+by identity. The group binds the receiver's generic parameters; the executable
+methods bind those same parameters in method scope.
+
+Only public operators with a representable property value and no suspension
+or context parameters contribute. In one namespace, matching receiver and
+index types define a property. A read/write pair must also agree on value
+type and generic constraints. An incompatible or ambiguous set has no combined
+C# view. Kotlin consumers continue to use the original FIR links.
+
 ### A companion EXTENSION is a receiverless static associated with a type
 
 `Tag.of("hi")` and `Tag.label` pass no receiver — the association is not a parameter. `bir2cir` emits the released

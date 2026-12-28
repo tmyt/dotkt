@@ -9,6 +9,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   supertypes selected through multiplatform type aliases (#2806).
 - Use C# extension indexers from Kotlin with `value[index]` and
   `value[index] = item` via the imported operators (#2807).
+- Use public Kotlin extension operators `get` and `set` as extension
+  indexers from C# 15 (#2959).
 - Decode independent BIR inputs concurrently within one module. Hosted callers
   can set `BirLoweringOptions.MaxDegreeOfParallelism` to limit workers or use
   `1` for serial decoding. Module-wide binding and lowering remain serialized.

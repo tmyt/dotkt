@@ -61,6 +61,7 @@ static partial class CompanionExtensionBinding
                 MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs, marker);
             }
         }
+        MaterializeExtensionIndexers(roots, refs, ref marker);
         foreach (var root in roots) RewriteUses(root, bindings, refs);
         return new LocalIndex(bindings, marker is { Constructor: null });
     }
@@ -110,8 +111,6 @@ static partial class CompanionExtensionBinding
         var containerName = semanticOwner + "$extensions$" + StableId(graphKey).ToLowerInvariant();
         var groupSimple = "<G>$" + StableId("group\u001f" + graphKey);
         var markerSimple = "<M>$" + StableId("marker\u001f" + graphKey);
-        var groupName = containerName + "." + groupSimple;
-        var markerName = groupName + "." + markerSimple;
         var parameters = scoped ? refs.SelectedOwnerTypeParametersInPhysicalFrame(receiverType)
             : ReceiverTypeParameters(classifier, localTypes, refs);
         var frame = (scoped ? refs.OwnerRepresentationFrame(receiverType) : localTypes.TryGetValue(classifier, out var definition)
@@ -210,11 +209,28 @@ static partial class CompanionExtensionBinding
             };
             properties.Add(property);
         }
+        PublishExtensionGroup(root, containerName, groupSimple, markerSimple, markerReceiver, physicalParameters,
+            implementations, signatures, properties);
+    }
+
+    static void PublishExtensionGroup(BirFileDeclaration root, string containerName, string groupSimple,
+        string markerSimple, TypeNode markerReceiver, BirTypeParameter[] physicalParameters,
+        List<BirFunctionDeclaration> implementations, List<BirFunctionDeclaration> signatures,
+        List<BirPropertyDeclaration> properties, string defaultMember = null)
+    {
+        var groupName = containerName + "." + groupSimple;
+        var markerName = groupName + "." + markerSimple;
+        var arity = physicalParameters.Length;
         var container = Shell(containerName, abstractType: true);
         container.BeforeFieldInit = true; container.Methods = implementations.ToArray(); container.Attrs = new[] { ExtensionAttribute() };
         var group = Shell(groupName, abstractType: false);
         group.Abstract = default; group.NestedIn = containerName; group.SpecialName = true;
-        group.Methods = signatures.ToArray(); group.Properties = properties.ToArray(); group.Attrs = new[] { ExtensionAttribute() };
+        group.Methods = signatures.ToArray(); group.Properties = properties.ToArray();
+        group.Attrs = defaultMember == null ? new[] { ExtensionAttribute() } : new[] {
+            ExtensionAttribute(), Attribute("System.Reflection.DefaultMemberAttribute", new BirAttributeLiteral {
+                Value = new BirLiteral.TextLiteral(defaultMember), Type = new TypeNode.Fqn("System.String"),
+            }),
+        };
         if (arity != 0) group.TypeParams = physicalParameters.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
         var marker = Shell(markerName, abstractType: true);
         marker.NestedIn = groupName; marker.SpecialName = true; marker.Properties = default;
