@@ -78,6 +78,27 @@ if DOTKT_DECLARATION_MODULE=Unrelated "$KOTC" "$fixture/Client.kt" -classpath "$
     die "friend alias unexpectedly accessible without a friend path"
 fi
 grep -q "cannot access.*FriendTag.*it is internal" "$output/not-friend.log"
+
+# The selected storage is assembly-visible in CLR. Kotlin friendship comes from
+# the KLIB, and the ordinary backend pipeline must make both reads and writes work.
+fields="$output/friend-fields"
+DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
+    "-Xfriend-paths=$friend" -d "$fields/bir" -P plugin:dotkt:bir-format=json
+dotnet "$BIR2CIR_DLL" "$fields/cir" --cir-format=json --compile-refs "$compile_refs" "$fields/bir/FieldClient.bir.json"
+need_tool ilemit
+runtime_refs=$(refset_join "$STDLIB_RT_DLL" "$scope_outputs/library/ScopeLibrary.dll")
+dotnet "$ILEMIT_DLL" "$fields" ScopeFieldClient --compile-refs "$compile_refs" --runtime-refs "$runtime_refs" \
+    --target-framework-moniker "$DOTKT_TARGET_FRAMEWORK_MONIKER" "$fields/cir/"*.cir.json
+write_runtimeconfig "$fields" ScopeFieldClient
+cp "$STDLIB_RT_DLL" "$scope_outputs/library/ScopeLibrary.dll" "$fields/"
+dotnet "$fields/ScopeFieldClient.dll"
+if DOTKT_DECLARATION_MODULE=ScopeFieldClient "$KOTC" "$fixture/FieldClient.kt" -classpath "$base:$public:$friend" \
+    -d "$fields/not-friend" >"$fields/not-friend.log" 2>&1; then
+    die "internal fields unexpectedly accessible without a friend path"
+fi
+grep -q "cannot access.*initial.*it is internal" "$fields/not-friend.log"
+grep -q "cannot access.*mutable.*it is internal" "$fields/not-friend.log"
+
 if "$KOTC" "$fixture/IncompleteChoice.kt" -classpath "$base:$friend:$public" \
     -d "$output/incomplete-choice" >"$output/incomplete-choice.log" 2>&1; then
     die "when incorrectly considered exhaustive after projecting a sealed classifier"
