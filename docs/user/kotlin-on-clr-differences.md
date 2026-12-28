@@ -172,7 +172,7 @@ can translate.
 
 ## Kotlin friend access across assemblies
 
-To use the `internal` Kotlin declarations of a referenced Kotlin project, opt in
+To use the `internal` Kotlin declarations of a directly referenced Kotlin project, opt in
 on the **consumer project**:
 
 ```xml
@@ -181,8 +181,9 @@ on the **consumer project**:
 </ItemGroup>
 ```
 
-The SDK supplies the compiler's `-Xfriend-paths` flag for you; you don't need to
-find a generated KLIB. `KotlinFriend` is not supported on `PackageReference`.
+The SDK selects the corresponding projected KLIB automatically. The opt-in
+does not extend to transitive references and is not supported on
+`PackageReference`. When invoking `kotc` directly, use `-Xfriend-paths`.
 
 The consumer opt-in alone is enough for ordinary cases, such as a reference
 like `::PublicRestricted` to an internal constructor of a public, non-generic

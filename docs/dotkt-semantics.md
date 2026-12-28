@@ -3294,8 +3294,9 @@ The following limits apply:
   physically public for cross-module inline/default use, but explicit declaration metadata restores Kotlin
   internal visibility for ordinary source access. Kotlin friendship can authorize access to internal
   top-level properties, classes, and constructors through the producer's imported KLIB. In the SDK,
-  set `KotlinFriend="true"` on the consumer's `ProjectReference` (not `PackageReference`). The SDK
-  resolves the KLIB for `-Xfriend-paths`, which remains the low-level compiler flag.
+  set `KotlinFriend="true"` on a direct `ProjectReference` (not `PackageReference`). The SDK selects
+  the corresponding projected KLIB automatically; friendship does not extend to transitive
+  references. Direct `kotc` invocations still use `-Xfriend-paths`.
   A constructor reference identifies the selected constructor, not its invocation adapter. Even a
   public constructor or member can require a CLR access bridge when its declaring type or an enclosing
   type is not visible. Kotlin friendship neither grants CLR `InternalsVisibleTo` access nor changes

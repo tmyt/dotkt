@@ -13,7 +13,7 @@ for variant in friend wrong-grant no-grant; do
     mkdir -p "$variant"
     cp -R "$fixture/library" "$variant/"
 done
-cp -R "$fixture/client" friend/
+cp -R "$fixture/client" "$fixture/transitive" friend/
 
 single_case() {
     local directory=$1 source=$2 access=$3
@@ -26,12 +26,20 @@ single_case wrong-grant/argument Argument hiddenArgument
 single_case no-grant/client Owner hiddenOwner
 
 client="friend/client/Client.ktproj"
-dotnet build "$client" --nologo
-dotnet msbuild "$client" -nologo -getTargetResult:DotKtResolveFrontendClasspath \
-    | jq -e '[.TargetResults.DotKtResolveFrontendClasspath.Items[] | select(.KotlinFriend == "true")]
-        | length == 1 and (.[0] | .Kind == "Reference"
-            and (.Identity | startswith("/") and endswith(".klib"))
-            and (.SourceAssembly | endswith("/obj/Debug/net8.0/ref/FriendLibrary.dll")))'
+friend_graph=-p:TestTransitiveFriend=true
+dotnet build "$client" "$friend_graph" --nologo
+classpath="$(dotnet msbuild "$client" "$friend_graph" -nologo -getTargetResult:DotKtResolveFrontendClasspath)"
+# The default grants friendship to the direct reference only, even with a comma in the KLIB path.
+if ! transitive_klib="$(jq -er '.TargetResults.DotKtResolveFrontendClasspath.Items as $items
+    | [$items[] | select(.KotlinFriend == "true")]
+    | select(length == 1 and (.[0] | .Kind == "Reference"
+        and (.Identity | startswith("/") and contains("/obj/,cache/") and endswith(".klib"))
+        and (.SourceAssembly | endswith("/obj/Debug/net8.0/ref/FriendLibrary.dll"))))
+    | $items[] | select(.Kind == "Reference" and (.SourceAssembly | endswith("/FriendTransitive.dll"))
+        and (.KotlinFriend // "") == "") | .Identity' <<< "$classpath")" || [[ ! -f "$transitive_klib" ]]; then
+    printf 'Expected an unmarked transitive KLIB and only the direct friend in the classpath:\n%s\n' "$classpath" >&2
+    exit 1
+fi
 result="$(dotnet friend/client/bin/Debug/net8.0/FriendClient.dll)"
 if [[ "$result" != $'42\n42' ]]; then
     printf 'Expected both generic friend accesses to return 42, got:\n%s\n' "$result" >&2
@@ -39,13 +47,24 @@ if [[ "$result" != $'42\n42' ]]; then
 fi
 
 # Only the Kotlin side changes here; the referenced producer still grants CLR access.
-if dotnet build "$client" --no-restore -p:DisableKotlinFriend=true --nologo > nonfriend.log 2>&1; then
+if dotnet build "$client" "$friend_graph" --no-restore -p:DisableKotlinFriend=true --nologo > nonfriend.log 2>&1; then
     echo 'Kotlin internal declarations were accepted without KotlinFriend.' >&2
     exit 1
 fi
 if ! grep -Eq 'error INVISIBLE_REFERENCE:.*GenericSecret' nonfriend.log ||
    ! grep -Eq 'error INVISIBLE_REFERENCE:.*makeSecret' nonfriend.log; then
     cat nonfriend.log >&2
+    exit 1
+fi
+
+# A transitive KLIB is on the classpath but its internal declarations stay hidden.
+printf 'fun main() { println(friendaccess.transitiveSecret()) }\n' > friend/client/Use.kt
+if dotnet build "$client" "$friend_graph" --no-restore --nologo > transitive.log 2>&1; then
+    echo 'Kotlin internal declarations were accepted from a transitive reference.' >&2
+    exit 1
+fi
+if ! grep -Eq 'error INVISIBLE_REFERENCE:.*transitiveSecret' transitive.log; then
+    cat transitive.log >&2
     exit 1
 fi
 

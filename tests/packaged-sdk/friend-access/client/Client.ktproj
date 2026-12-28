@@ -4,10 +4,16 @@
     <TargetFramework Condition="'$(FriendTargetFramework)' != ''">$(FriendTargetFramework)</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>FriendClient</AssemblyName>
+    <DotKtReferenceKlibPath Condition="'$(TestTransitiveFriend)' == 'true'">obj/,cache</DotKtReferenceKlibPath>
   </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(TestTransitiveFriend)' == 'true' and '$(DisableKotlinFriend)' != 'true'">
+    <ProjectReference>
+      <KotlinFriend>true</KotlinFriend>
+    </ProjectReference>
+  </ItemDefinitionGroup>
   <ItemGroup>
     <ProjectReference Include="../library/Library.ktproj">
-      <KotlinFriend Condition="'$(DisableKotlinFriend)' != 'true'">true</KotlinFriend>
+      <KotlinFriend Condition="'$(TestTransitiveFriend)' != 'true' and '$(DisableKotlinFriend)' != 'true'">true</KotlinFriend>
     </ProjectReference>
   </ItemGroup>
 </Project>

@@ -20,15 +20,13 @@ import org.jetbrains.kotlin.util.PerformanceManagerImpl
  */
 fun main(args: Array<String>) {
 	val sdkPluginArgs = "-Xdotkt-plugin-arguments="
-	val (pluginFiles, cliArgs) = args.partition { it.startsWith(sdkPluginArgs) }
+	val sdkFriendPaths = "-Xdotkt-friend-paths="
+	val (pluginFiles, remainingArgs) = args.partition { it.startsWith(sdkPluginArgs) }
+	val (friendFiles, cliArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
 	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" }
 	val arguments = parseCommandLineArguments<K2MetadataCompilerArguments>(normalizedArgs)
-	// MSBuild already supplies individual items. Read their Kotlin-quoted argument
-	// file without applying the CLI's comma-list grammar a second time.
 	for (file in pluginFiles) {
-		val errors = lazy { ArgumentParseErrors() }
-		val tokens = preprocessCommandLineArguments(listOf("@" + file.removePrefix(sdkPluginArgs)), errors).iterator()
-		require(!errors.isInitialized() || errors.value.argfileErrors.isEmpty()) { errors.value.argfileErrors.joinToString() }
+		val tokens = readSdkArgumentFile(file.removePrefix(sdkPluginArgs)).iterator()
 		val jars = mutableListOf<String>()
 		val options = mutableListOf<String>()
 		while (tokens.hasNext()) {
@@ -41,6 +39,9 @@ fun main(args: Array<String>) {
 		}
 		arguments.pluginClasspaths += jars
 		arguments.pluginOptions += options
+	}
+	for (file in friendFiles) {
+		arguments.friendPaths += readSdkArgumentFile(file.removePrefix(sdkFriendPaths))
 	}
 	// CLR reference KLIBs represent CLR statics with Kotlin metadata's standard static-member flags. Ignore either
 	// user spelling after parsing (including spellings expanded from @argfiles): ClrMetadataConfigurationUpdater
@@ -58,6 +59,15 @@ fun main(args: Array<String>) {
 	// Propagate the compiler's exit code to the process, so a COMPILATION_ERROR (e.g. an unsupported construct
 	// reported with source location) stops the MSBuild/CLI pipeline before ilemit runs on partial output.
 	if (exitCode.code != 0) kotlin.system.exitProcess(exitCode.code)
+}
+
+// The SDK supplies individual items. Tokenize its Kotlin-quoted files without
+// applying the CLI's comma-list grammar to those items.
+private fun readSdkArgumentFile(path: String): List<String> {
+	val errors = lazy { ArgumentParseErrors() }
+	val tokens = preprocessCommandLineArguments(listOf("@$path"), errors)
+	require(!errors.isInitialized() || errors.value.argfileErrors.isEmpty()) { errors.value.argfileErrors.joinToString() }
+	return tokens
 }
 
 private class MsBuildMessageCollector(private val verbose: Boolean) : MessageCollectorWithDiagnosticId {
