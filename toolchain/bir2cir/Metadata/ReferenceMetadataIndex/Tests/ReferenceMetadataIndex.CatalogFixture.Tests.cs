@@ -54,7 +54,7 @@ sealed partial class ReferenceMetadataIndex
     // Replace one scanned member row, in both member views, with a test variant.
     internal void ReplaceFixtureMember(MemberBinding row, MemberBinding replacement)
     {
-        foreach (var rows in _membersBySemanticType.Values.Concat(_membersByTypeDef.Values))
+        foreach (var rows in _snapshot.MembersBySemanticType.Values.Concat(_snapshot.MembersByTypeDef.Values))
         {
             var index = rows.FindIndex(binding => ReferenceEquals(binding, row));
             if (index >= 0) rows[index] = replacement;
@@ -62,8 +62,8 @@ sealed partial class ReferenceMetadataIndex
     }
 
     // Replace the semantic or the declared member rows of one TypeDef with a test list.
-    internal void SetFixtureSemanticMembers(ReferenceTypeKey key, List<MemberBinding> members) => _membersBySemanticType[key] = members;
-    internal void SetFixtureDeclaredMembers(ReferenceTypeKey key, List<MemberBinding> members) => _membersByTypeDef[key] = members;
+    internal void SetFixtureSemanticMembers(ReferenceTypeKey key, List<MemberBinding> members) => _snapshot.MembersBySemanticType[key] = members;
+    internal void SetFixtureDeclaredMembers(ReferenceTypeKey key, List<MemberBinding> members) => _snapshot.MembersByTypeDef[key] = members;
 
     // Replace every member row a scanned TypeDef holds with a test list.
     internal void SetFixtureMembers(string assembly, string exact, List<MemberBinding> members)
@@ -75,13 +75,13 @@ sealed partial class ReferenceMetadataIndex
             reference.DotKt.Declare(exact, kotlin: true);
             foreach (var (spelling, _) in reference.DotKt.TypeSpellings.Where(row => row.Value.ContainsKey(exact)))
             {
-                if (!_typeKeysBySpelling.TryGetValue(spelling, out var keys)) _typeKeysBySpelling.Add(spelling, keys = new());
+                if (!_snapshot.TypeKeysBySpelling.TryGetValue(spelling, out var keys)) _snapshot.TypeKeysBySpelling.Add(spelling, keys = new());
                 if (!keys.Contains(key)) keys.Add(key);
             }
             _vocabulary = null;
         }
-        _membersBySemanticType[key] = members;
-        _membersByTypeDef[key] = members;
+        _snapshot.MembersBySemanticType[key] = members;
+        _snapshot.MembersByTypeDef[key] = members;
     }
 
     string _fixtureCompileStdlib;
@@ -115,15 +115,15 @@ sealed partial class ReferenceMetadataIndex
     // Re-read one reference's catalog after a test added synthetic declarations or member rows to it.
     internal ReferenceMetadataIndex ReindexFixtureReference(string name)
     {
-        var reference = _assembliesByName[name];
-        foreach (var keys in _typeKeysBySpelling.Values) keys.RemoveAll(key => key.Assembly == reference.Name);
-        foreach (var members in new[] { _membersBySemanticType, _membersByTypeDef })
+        var reference = _snapshot.AssembliesByName[name];
+        foreach (var keys in _snapshot.TypeKeysBySpelling.Values) keys.RemoveAll(key => key.Assembly == reference.Name);
+        foreach (var members in new[] { _snapshot.MembersBySemanticType, _snapshot.MembersByTypeDef })
             foreach (var key in members.Keys.Where(key => key.Assembly == reference.Name).ToArray()) members.Remove(key);
-        IndexTypeCatalog(reference);
-        foreach (var key in _scopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
-            _scopedKotlinTypeShapes.Remove(key);
+        _snapshot.IndexTypeCatalog(reference);
+        foreach (var key in _snapshot.ScopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
+            _snapshot.ScopedKotlinTypeShapes.Remove(key);
         foreach (var (exact, shape) in reference.DotKt.PhysicalTypeShapes)
-            if (shape.NativeDeclaration == null) _scopedKotlinTypeShapes.Add((reference.Name, exact), shape);
+            if (shape.NativeDeclaration == null) _snapshot.ScopedKotlinTypeShapes.Add((reference.Name, exact), shape);
         _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
         return this;
@@ -133,13 +133,13 @@ sealed partial class ReferenceMetadataIndex
     internal ReferenceMetadataIndex WithFixtureReference(string name, ReferenceDotKtMetadata metadata)
     {
         var reference = new ReferenceAssembly(name + ".dll", name, "1", metadata);
-        _assemblies.Add(reference);
-        _assembliesByName.Add(name, reference);
-        IndexTypeCatalog(reference);
-        foreach (var key in _scopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
-            _scopedKotlinTypeShapes.Remove(key);
+        _snapshot.Assemblies.Add(reference);
+        _snapshot.AssembliesByName.Add(name, reference);
+        _snapshot.IndexTypeCatalog(reference);
+        foreach (var key in _snapshot.ScopedKotlinTypeShapes.Keys.Where(key => key.Assembly == reference.Name).ToArray())
+            _snapshot.ScopedKotlinTypeShapes.Remove(key);
         foreach (var (exact, shape) in reference.DotKt.PhysicalTypeShapes)
-            if (shape.NativeDeclaration == null) _scopedKotlinTypeShapes.Add((reference.Name, exact), shape);
+            if (shape.NativeDeclaration == null) _snapshot.ScopedKotlinTypeShapes.Add((reference.Name, exact), shape);
         _vocabulary = null;
         _physicalTypeNamesSnapshot = null;
         return this;

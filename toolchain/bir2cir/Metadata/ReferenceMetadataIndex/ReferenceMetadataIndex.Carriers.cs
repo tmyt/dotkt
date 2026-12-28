@@ -40,7 +40,7 @@ sealed partial class ReferenceMetadataIndex
     {
         var scope = CompileStdlibName;
         var arity = type.Args?.Length ?? 0;
-        if (scope == null || !_assembliesByName.TryGetValue(scope, out var reference)
+        if (scope == null || !_snapshot.AssembliesByName.TryGetValue(scope, out var reference)
             || reference.DotKt.ResolveTypeDef(type.Name, arity) is not { } definition
             || !reference.DotKt.ArityMatches(definition, arity))
             return null;
@@ -322,7 +322,7 @@ sealed partial class ReferenceMetadataIndex
     string CarrierFactScope(TypeNode.Fqn owner)
     {
         var scope = owner.DeclarationAssembly;
-        return scope != null && _compileRefs.TryGet(new AssemblyName { Name = scope }, out var reference)
+        return scope != null && _snapshot.CompileRefs.TryGet(new AssemblyName { Name = scope }, out var reference)
             ? reference.Identity.Name : scope;
     }
 
@@ -358,25 +358,25 @@ sealed partial class ReferenceMetadataIndex
     };
 
     internal bool TryGenericStaticCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
-        TryCarrier(_genericStaticCarrierBySemanticOwner, owner, out carrier);
+        TryCarrier(_snapshot.GenericStaticCarrierBySemanticOwner, owner, out carrier);
 
     internal bool TryDeclaredGenericStaticCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
-        TryCarrier(_genericStaticCarriers, owner, out carrier);
+        TryCarrier(_snapshot.GenericStaticCarriers, owner, out carrier);
 
     internal bool TryCompanionPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
-        TryCarrier(_companionPhysicalOwnerBySemanticType, owner, out carrier);
+        TryCarrier(_snapshot.CompanionPhysicalOwnerBySemanticType, owner, out carrier);
 
     internal bool TryCompanionSemanticType(TypeNode.Fqn physical, out TypeNode.Fqn owner) =>
-        TryCarrier(_companionSemanticTypeByPhysicalOwner, physical, out owner);
+        TryCarrier(_snapshot.CompanionSemanticTypeByPhysicalOwner, physical, out owner);
 
     internal bool TryCompanionCarrierByPhysicalOwner(TypeNode.Fqn owner, out TypeNode.Fqn carrier) =>
-        TryCarrier(_companionCarrierByPhysicalOwner, owner, out carrier);
+        TryCarrier(_snapshot.CompanionCarrierByPhysicalOwner, owner, out carrier);
 
     internal bool TryCompanionSemanticOwner(TypeNode.Fqn carrier, out TypeNode.Fqn owner) =>
-        TryCarrier(_semanticOwnerByCompanionCarrier, carrier, out owner);
+        TryCarrier(_snapshot.SemanticOwnerByCompanionCarrier, carrier, out owner);
 
     internal bool TryCompanionIsStatic(TypeNode.Fqn owner, out bool isStatic) =>
-        TryOwnerFact(_companionStaticByPhysicalOwner, CarrierKey(owner.Name), owner, out _, out isStatic);
+        TryOwnerFact(_snapshot.CompanionStaticByPhysicalOwner, CarrierKey(owner.Name), owner, out _, out isStatic);
 
     internal bool TryCompanionMetadataCarrier(TypeNode.Fqn owner, out TypeNode.Fqn carrier)
     {

@@ -93,9 +93,10 @@ The resolution path's state and its current ownership:
 | Binding `localTypes` | Pipeline supplies the existing physical preparation's emitted-name membership; binding walks pass it to matching/reference queries | Borrowed invocation/module fact; existing delegate adapter instances retain it through construction/value-flow | Explicit physical-local name override, never a process-held last-call set or a replacement reference-index inventory |
 | Referenced `externalCanonicalTypes`, `localDeclarationIds` | Caller supplies; entry normalizes absent inputs and planner reads | Entry-local references, released with that walk | Ordinary explicit selection inputs, not process-held sets or new catalog owners |
 | Physical delegate `localCarriers` | Pipeline supplies its chosen carrier relation to physical target binding, construction and value-flow | Borrowed module relation; value-flow keeps it in its existing pass-local index | Explicit seam/adapter input, not a process-held map; source-only target stamping does not consume it |
-| Nullable-definition / root-array queries | Native matching asks the current reference index | Borrowed handles from its universe; no process-wide outer Type cache | Fixed-input lookup is cached only by the owning universe, so interleaved compilations do not share handles |
+| Nullable-definition / root-array queries | Native matching asks the current reference index | Borrowed handles from its universe; no process-wide outer Type cache | Fixed-input lookup is shared only within the owning reference snapshot |
 | `PhysicalDelegateDeclarations.nextAdapter`, `nextValue` | Adapter declaration construction and value-temporary allocation | One compilation, shared by construction and final value-flow consumers | Pipeline supplies the declaration builder; consumers retain separate per-file caches and publication rights |
-| Index `nativeSignatures` | Metadata scan and physical CLR binding query the existing `NativeSignatureReader` by path/MVID/token | One reference index owns the decoder from scan through binding and drops it on disposal | Borrowed read-only declaration facts, preserving the decoder's existing behavior; ordinary declaration projection remains outside it |
+| Native and link signatures | Readers decode once per path/MVID/token in a fixed snapshot | Module readers copy the mutable type trees on first use when the snapshot is shared | Returned CIR cannot modify the templates used by another lowering |
+| Stdlib definition keys and reference/runtime token tables | The selected stdlib images and their `.links` file fix both maps | The snapshot retains successful reads; a failed read can be retried | Member selection and constructed types remain module-local |
 
 `CollectionTemplates`, well-known-member tables and `ResolvedOnlyKinds` are
 fixed vocabulary, not invocation state. Keep them shared. Matchers that only
@@ -203,16 +204,26 @@ test host. The other binding inputs now follow the explicit contracts above.
 
 ## Reference metadata family
 
-`Build` creates a `ManagedReferenceCatalog`, scans each reference in a temporary
+`BuildSnapshot` creates a `ManagedReferenceCatalog`, scans each reference in a temporary
 metadata context into `ReferenceAssembly` / `ReferenceDotKtMetadata`, then
 aggregates the facts. These are declaration facts, not current source graphs.
 The scan context is disposed before queries. Queries lazily create two further
 reflection contexts, whose `Type` / `MemberInfo` handles must live through all
-physical binding consumers and no longer. `ReferenceMetadataUniverse` owns
-these lazy resources and the fixed-input type cache. `Pipeline.Run` owns the
-index with `using`, so both normal and exceptional exits dispose the universe.
+physical binding consumers. `ReferenceMetadataUniverse` owns these lazy
+resources and the fixed-input type cache.
 
-Each field below belongs to the `ReferenceMetadataIndex` instance unless noted.
+`ReferenceMetadataIndex.Snapshot` owns the universe, scanned declarations,
+target and decoded signature templates. A one-shot index owns its snapshot;
+a hosted session instead owns it until disposal. The host must replace the
+session when its reference set, images, sidecars, target or options change.
+
+Every call gets a new `ReferenceMetadataIndex`. Put new state here by default.
+Only move a fact to the snapshot if it depends solely on the fixed inputs and
+cannot retain a source graph or expose shared mutable data in a result.
+Local precedence, carrier bindings, source-dependent queries and their caches
+end with the call, on success or failure. There is no reset list for reuse.
+The existing global lowering lock still serializes the passes with static state.
+
 For the **ingested facts**, the writer is scan/aggregate construction, readers
 are the index's narrow queries and their lowering/binding consumers, lifetime is
 one fixed reference universe, and there is no source-graph mutation right or
@@ -238,10 +249,10 @@ does not enforce this ownership.
 | `localEmittedTypes`, `physicalTypeNamesSnapshot` | Pipeline reports local membership through `SetLocalEmittedTypes`; the index normalizes its private set and invalidates the physical-name view. Fixed reference facts and their type cache remain unchanged |
 | `ReferenceMetadataUniverse.referencesContext`, `references`, `referencesInitialized`, `types` | One universe lazily loads the fixed `ManagedReferenceCatalog` and caches name/arity hits and misses. Scoped, ordered and ambiguity-checked lookups remain distinct queries. Local/Kotlin-owner policy stays outside this cache. Handles are borrowed until disposal; the assembly collection is read-only |
 | `ReferenceMetadataUniverse.physicalContext`, `physicalStdlib`, `physicalInitialized` | The same owner lazily creates the separate runtime-stdlib context using the catalog's existing twin policy, not the semantic/ref-reader context. Disposal releases both contexts and cached handles, including after failure |
-| Index `shippedCache` | Exact trusted-ID physical-twin selection owns cached member results; disposal clears these before releasing the universe. No name/layout inference or load-context mutation is granted to consumers |
-| Index `awaitPlanCache` | Cold lowering consumes this after initial local membership is set and before its late update; disposal clears it. No new arbitrary-update/invalidation guarantee is needed |
+| Index `shippedCache` | Exact trusted-ID physical-twin selection caches member results for one module. No name/layout inference or load-context mutation is granted to consumers |
+| Index `awaitPlanCache` | Cold lowering consumes this after initial local membership is set and before its late update. It is not shared between calls |
 | `kotlinMapStorageDefinitions`, `kotlinHashStorageDefinitions` | Lazy derived queries over ingested facts/reference signatures, not mutable local declaration graphs |
-| Index `nativeSignatures` | The existing decoder is created before scan and retained by the index for physical binding. It stores only managed signature facts, not open reflection/PE handles. No process-wide reader remains |
+| Signature readers | One-shot binding can use the scan readers directly. Session binding borrows decoded facts through module-local readers; neither stores open reflection/PE handles |
 | Static `assemblyProvenance` weak table | `IsDotKtEmittedAssembly` memoizes the immutable assembly-marker classification. Keys are actual `Assembly` objects, not names or a changing local context; weak keys allow the owning metadata universe to be collected. This cache can remain shared without imposing a process-wide reset order |
 
 The scan's `ReferenceDotKtMetadata` mutable containers are writer-owned scan
@@ -256,9 +267,9 @@ metadata attribute names are fixed shared vocabulary, not resettable state.
 Metadata ingestion now belongs to `ReferenceMetadataReader`: a reference path,
 the scan's metadata context and exact native-signature readers produce one
 `ReferenceDotKtMetadata`. It owns decoding and the existing metadata-key value
-types, but receives no query index or local graph. `Build` owns scan ordering
-and context disposal; the index aggregates the completed facts and owns queries
-and their caches. Decoded templates retain the existing single-writer handoff,
+types, but receives no query index or local graph. `BuildSnapshot` owns scan ordering
+and context disposal; the snapshot aggregates completed facts and each index
+owns module queries. Decoded templates retain the existing single-writer handoff,
 not a new defensive-copy guarantee. Lateinit decoding follows the same boundary;
 its declaration lookup remains with the index. Existing tests cover these paths.
 
@@ -293,7 +304,7 @@ complete the other resolver, metadata-fact and carrier ownership work in #1555.
 `ReferenceExecutablePayloads` receives only the decoded maps keyed by declaration
 identity, not a reflection context or live declarations. Scan writes finish before
 the catalog is constructed. The catalog borrows decoded templates for the lifetime
-of the compilation's reference index.
+of the fixed reference snapshot.
 
 Queries return independent maps/graphs for the existing splice/admission owners.
 Materializing one lookup result cannot change the templates. Mutation of a

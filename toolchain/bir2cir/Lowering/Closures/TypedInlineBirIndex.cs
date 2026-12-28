@@ -59,5 +59,5 @@ sealed class TypedInlineBirIndex
 
 sealed partial class ReferenceMetadataIndex
 {
-    internal BirInlinePayload InlineValueByDeclarationIdentity(string id) => _executablePayloads.InlineByIdentity(id);
+    internal BirInlinePayload InlineValueByDeclarationIdentity(string id) => _snapshot.ExecutablePayloads.InlineByIdentity(id);
 }

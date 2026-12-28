@@ -6,7 +6,9 @@ using System.Globalization;
 internal sealed class StdlibDefinitionScope(string image, Guid module)
 {
     readonly string modulePrefix = module.ToString("N") + ":";
-    readonly Lazy<StdlibLinkMap.DefinitionIndex> index = new(() => StdlibLinkMap.LoadDefinitions(image, module));
+    // The scope can outlive a failed lowering. Publish the index, not a failed read.
+    readonly Lazy<StdlibLinkMap.DefinitionIndex> index = new(
+        () => StdlibLinkMap.LoadDefinitions(image, module), LazyThreadSafetyMode.PublicationOnly);
 
     internal static DefinitionOperands PublicationOperands(IReadOnlyDictionary<string, string> definitions, StdlibDefinitionScope scope) =>
         new(definitions, scope == null ? null : scope.SelectedKey);

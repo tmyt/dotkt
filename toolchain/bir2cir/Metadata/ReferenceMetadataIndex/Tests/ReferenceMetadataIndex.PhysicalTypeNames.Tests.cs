@@ -32,12 +32,12 @@ sealed partial class ReferenceMetadataIndex
         Publish(firstMetadata, "published.collision", "Physical.LowerCase");
         var secondMetadata = new ReferenceDotKtMetadata();
         Publish(secondMetadata, "Published.Other", "Physical.SecondOther");
-        ReferenceMetadataIndex NewIndex() => new ReferenceMetadataIndex(new List<ReferenceAssembly> {
+        using var snapshot = new Snapshot(new List<ReferenceAssembly> {
             new("first.dll", "first", "1", firstMetadata),
             new("second.dll", "second", "1", secondMetadata),
-        }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir")).AsFixtureCompileStdlib("first");
+        }, ManagedReferenceCatalog.Create(Array.Empty<string>(), "bir2cir"));
 
-        var index = NewIndex();
+        using var index = snapshot.OpenModule().AsFixtureCompileStdlib("first");
         var original = index.Vocabulary.PhysicalTypeNames;
         if (original.Count != 5 || !ReferenceEquals(original, index.Vocabulary.PhysicalTypeNames)
             || original["Published.Last"] != "Physical.Last`2" || original["Published.Other"] != "Physical.Other"
@@ -64,7 +64,7 @@ sealed partial class ReferenceMetadataIndex
             || ReferenceEquals(initial, late) || !ReferenceEquals(late, index.Vocabulary.PhysicalTypeNames))
             throw new InvalidOperationException("Late local inventory lost nested normalization, enumeration order or prior snapshot isolation");
 
-        var other = NewIndex();
+        using var other = snapshot.OpenModule().AsFixtureCompileStdlib("first");
         var independent = other.Vocabulary.PhysicalTypeNames;
         index.SetLocalEmittedTypes(new HashSet<string>());
         if (index.Vocabulary.PhysicalTypeNames.Count != 5 || independent.Count != 5

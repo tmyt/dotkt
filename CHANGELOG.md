@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Use `Bir2Cir.CreateSession` to reuse reference metadata across repeated
+  in-memory compilations. Each `Lower` call still compiles only the module
+  supplied by the host. Recreate the session when references, sidecars,
+  target runtime or options change (#2924).
+
 - A .NET 8 library using inline stdlib functions such as `groupingBy` or
   `Sequence { ... }` can run against the .NET 10 stdlib family without
   losing the generated anonymous class. Rebuild libraries and consumers

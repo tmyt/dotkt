@@ -264,6 +264,6 @@ sealed partial class ReferenceMetadataIndex
         }
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> {
             new("iterator-protocol-source-test", "iterator-protocol-source-test", "1", metadata),
-        }, Build(new[] { typeof(object).Assembly.Location })._compileRefs).AsFixtureCompileStdlib("iterator-protocol-source-test");
+        }, Build(new[] { typeof(object).Assembly.Location })._snapshot.CompileRefs).AsFixtureCompileStdlib("iterator-protocol-source-test");
     }
 }

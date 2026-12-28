@@ -104,6 +104,6 @@ sealed partial class ReferenceMetadataIndex
         var metadata = new ReferenceDotKtMetadata();
         metadata.ExistentialPhysicalBySemanticOwner["Imported.Semantic"] = "Imported.Physical";
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> { new("slots.dll", "slots", "1", metadata) },
-            Build(Array.Empty<string>())._compileRefs).AsFixtureCompileStdlib("slots");
+            Build(Array.Empty<string>())._snapshot.CompileRefs).AsFixtureCompileStdlib("slots");
     }
 }

@@ -73,7 +73,7 @@ sealed partial class ReferenceMetadataIndex
         selected.InnerSemanticOwner["probe.Wide`1+Middle`2+Inner`3"] = "probe.Wide`1+Middle`2";
         selected.InnerCapturedCount["probe.Wide`1+Middle`2"] = 1;
         selected.InnerSemanticOwner["probe.Wide`1+Middle`2"] = "probe.Wide`1";
-        index._assembliesByName.Add("Selected", new ReferenceAssembly(null, "Selected", "1.0", selected));
+        index._snapshot.AssembliesByName.Add("Selected", new ReferenceAssembly(null, "Selected", "1.0", selected));
         var scoped = new TypeNode.Fqn("probe.Wide`1+Middle`2+Inner`3", wideArguments) { KotlinAssembly = "Selected" };
         var local = new TypeNode.Fqn("probe.Wide.Middle.Inner", [wideArguments[0]]);
         var order = new InnerApplicationOrder(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
@@ -143,7 +143,7 @@ sealed partial class ReferenceMetadataIndex
         var parameter = TypeNode.Array.General(nominal with { Assembly = "ClrOwner" }, 2);
         var result = TypeNode.Array.General(nominal with { KotlinAssembly = "KotlinOwner" }, 2);
         var sourceReturn = new TypeNode.Fqn("probe.Box`2", [nominal, result]) { KotlinAssembly = "Producer" };
-        index._declarationById["producer-return"] = new(slotOwner, "Read", 0, null, false, true,
+        index._snapshot.DeclarationById["producer-return"] = new(slotOwner, "Read", 0, null, false, true,
             DeclarationSemanticReturn: sourceReturn) {
             DeclaringReference = new("Producer", slotOwner, Guid.Empty),
         };
@@ -152,7 +152,7 @@ sealed partial class ReferenceMetadataIndex
         catalog.Declare(inheritedOwner, shape: new(0, "class", new TypeNode.Fqn(slotOwner, [closed]), []))
             .Declare(slotOwner, arity: 1);
         index.ReindexFixtureReference("probe");
-        index._declarationById["slots-read"] = new(slotOwner, "Read", 1, null, false, false, MethodArity: 1,
+        index._snapshot.DeclarationById["slots-read"] = new(slotOwner, "Read", 1, null, false, false, MethodArity: 1,
             ParamTypeNodes: [parameter], ReturnTypeNode: result, DeclarationId: "slots-read", DeclarationPhysicalOwner: slotOwner)
             { SignatureParameters = [parameter] };
         if (!index.TryNullableSlotsOfReachedDeclaration(new TypeNode.Fqn(inheritedOwner), ["slots-read"], null, false, 1, 1,
