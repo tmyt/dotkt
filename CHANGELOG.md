@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Decode independent BIR inputs concurrently within one module. Hosted callers
+  can set `BirLoweringOptions.MaxDegreeOfParallelism` to limit workers or use
+  `1` for serial decoding. Module-wide binding and lowering remain serialized.
+
 ## 0.9.44 (2026-12-28)
 
 This stable release includes the changes from RC1 and RC2 below.

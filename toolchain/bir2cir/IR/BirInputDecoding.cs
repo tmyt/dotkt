@@ -76,17 +76,47 @@ static class BirInputDecoding
 
         var results = new (string Path, BirFileDeclaration Source)[batch.Count];
         var failures = new ExceptionDispatchInfo[batch.Count];
-        void DecodeInParallel() => Parallel.For(0, batch.Count, new ParallelOptions {
-            MaxDegreeOfParallelism = degree, TaskScheduler = TaskScheduler.Default,
-        }, index => {
-            try { results[index] = DecodeFile(batch[index]); }
-            catch (Exception error) { failures[index] = ExceptionDispatchInfo.Capture(error); }
-        });
+        var next = -1;
+        void DecodeAvailable()
+        {
+            while (true)
+            {
+                var index = Interlocked.Increment(ref next);
+                if (index >= batch.Count) return;
+                try { results[index] = DecodeFile(batch[index]); }
+                catch (Exception error) { failures[index] = ExceptionDispatchInfo.Capture(error); }
+            }
+        }
 
-        // In particular, don't flow host AsyncLocal notifications to workers
-        // while the calling thread owns the module gate and waits for them.
-        if (ExecutionContext.IsFlowSuppressed()) DecodeInParallel();
-        else using (ExecutionContext.SuppressFlow()) DecodeInParallel();
+        // Pool threads can all be blocked waiting for this very module gate.
+        // The caller participates; start only independent workers, without
+        // flowing host AsyncLocal notifications to them.
+        var workers = new Thread[Math.Min(degree, batch.Count) - 1];
+        int started = 0;
+        ExceptionDispatchInfo interruption = null;
+        try
+        {
+            for (; started < workers.Length; started++)
+            {
+                workers[started] = new Thread(DecodeAvailable) { IsBackground = true };
+                workers[started].UnsafeStart();
+            }
+            DecodeAvailable();
+        }
+        finally
+        {
+            // No caller-owned buffer may still be in use on any exit, even
+            // after partial startup or an interrupted join.
+            for (var i = 0; i < started; i++)
+            {
+                while (true)
+                {
+                    try { workers[i].Join(); break; }
+                    catch (ThreadInterruptedException error) { interruption ??= ExceptionDispatchInfo.Capture(error); }
+                }
+            }
+        }
+        interruption?.Throw();
 
         for (var index = 0; index < results.Length; index++)
         {

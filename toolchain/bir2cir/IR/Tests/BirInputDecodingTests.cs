@@ -41,6 +41,15 @@ static class BirInputDecodingTests
         var core = typeof(object).Assembly.Location;
         string[] refs = [core, Path.Combine(Path.GetDirectoryName(core), "System.Runtime.dll")];
         var options = new BirLoweringOptions { CompileReferences = refs, Diagnostic = _ => CheckThread() };
+        foreach (var invalid in new[] { 0, -1 })
+        {
+            try
+            {
+                using var unused = Bir2Cir.CreateSession(options with { MaxDegreeOfParallelism = invalid });
+                throw new InvalidOperationException("Accepted a nonpositive decoder limit");
+            }
+            catch (ArgumentOutOfRangeException ex) when (ex.ParamName == nameof(options.MaxDegreeOfParallelism)) { }
+        }
         var serial = Bir2Cir.Lower(buffers, options with { MaxDegreeOfParallelism = 1 });
         void Compare(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> actual)
         {
@@ -71,6 +80,7 @@ static class BirInputDecodingTests
         using var session = Bir2Cir.CreateSession(options with { MaxDegreeOfParallelism = 4 });
         var failing = new CallerInputs([
             buffers[0], buffers[1] with { Name = " " }, buffers[2] with { Format = (BirFormat)(-1) },
+            .. Enumerable.Repeat(buffers[0], 12),
         ], CheckThread, failAtEnd: true);
         try
         {
@@ -78,7 +88,8 @@ static class BirInputDecodingTests
             throw new InvalidOperationException("Expected the first input-name failure");
         }
         catch (ArgumentException ex) when (ex.ParamName == "inputs") { }
-        if (!failing.Disposed) throw new InvalidOperationException("Failed lowering kept the input iterator alive");
+        if (!failing.Disposed || failing.Read > 8)
+            throw new InvalidOperationException("Failed lowering must stop and dispose after the first bounded batch");
 
         var enumerationFailure = new CallerInputs(buffers, CheckThread, failAtEnd: true);
         try
@@ -112,6 +123,7 @@ static class BirInputDecodingTests
     {
         internal const string Failure = "Synthetic input enumeration failure";
         bool started;
+        internal int Read { get; private set; }
         internal bool Disposed { get; private set; }
 
         public IEnumerator<BirBuffer> GetEnumerator()
@@ -131,6 +143,7 @@ static class BirInputDecodingTests
                 foreach (var buffer in buffers)
                 {
                     checkThread();
+                    Read++;
                     yield return buffer;
                 }
                 checkThread();
