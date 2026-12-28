@@ -13,7 +13,7 @@ static partial class ClrMemberResolution
     {
         static void Require(bool value, string reason)
         { if (!value) throw new InvalidOperationException("Source final referenced calls: " + reason); }
-        var refs = ReferenceMetadataIndex.ReferencedSourceTestIndex(out var selectedPropertyId);
+        using var refs = ReferenceMetadataIndex.ReferencedSourceTestIndex(out var selectedPropertyId);
         var text = new TypeNode.Fqn("System.String"); var obj = new TypeNode.Fqn("System.Object");
         var integer = new TypeNode.Fqn("System.Int32"); var unit = new TypeNode.Fqn("void");
         // Incoming descriptors can use primitive tokens. The selected metadata
@@ -235,22 +235,51 @@ static partial class ClrMemberResolution
             var selectedDelegate = new BirNewBoundDelegate { OwnerType = listType, Method = "element",
                 DeclarationId = selectedPropertyId, Recv = delegateReceiver, Sig = new TypeNode[] { integer },
                 FuncType = new TypeNode.Fn(false, text, new TypeNode[] { integer }) };
-            ResolveReferencedStaticCalls(File(selectedDelegate), refs, locals, ids, signatures.Read, signatures.ReleaseMarkers);
+            const string selectedStaticId = "selected-reference-static-test";
+            refs.RegisterFixtureSourceMethod(typeof(Array).GetMethod("Empty")!, selectedStaticId, "emptyArray");
+            var arrayText = new TypeNode.Array(text);
+            var selectedStatic = new BirCallStatic { Target = BirStaticTarget.Kotlin(selectedStaticId),
+                Method = "emptyArray", Sig = Array.Empty<TypeNode>(), Args = Array.Empty<IBirExpression>(),
+                TypeArgs = new TypeNode[] { text }, Ret = arrayText };
+            var selectedStaticDelegate = new BirNewDelegate { Method = "emptyArray", DeclarationId = selectedStaticId,
+                Sig = Array.Empty<TypeNode>(), TypeArgs = new TypeNode[] { text },
+                FuncType = new TypeNode.Fn(false, arrayText, Array.Empty<TypeNode>()) };
+            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, keylessProperty,
+                selectedDelegate, selectedStatic, selectedStaticDelegate);
+            foreach (var deferUnknown in new[] { true, false })
+            {
+                DeclarationIdentityBinding.BindReferenced(selectedRoot, refs, ids, deferUnknown: deferUnknown);
+                Require(selectedConstrained.Method.Value == "get_Item" && !selectedConstrained.Prop.IsPresent
+                    && !selectedConstrained.PropertyName.IsPresent && !selectedConstrained.PropertyAccessor.IsPresent
+                    && selectedConstrained.DeclarationId.Value == selectedPropertyId && !selectedConstrained.MemberRef.IsPresent
+                    && inheritedSelection.DeclarationId.Value == selectedPropertyId && !inheritedSelection.MemberRef.IsPresent
+                    && selectedDelegate.DeclarationId.Value == selectedPropertyId && !selectedDelegate.MemberRef.IsPresent,
+                    "instance, constrained or bound delegate selection did not survive preparation");
+                Require(selectedStatic.Method.Value == "Empty" && selectedStaticDelegate.Method.Value == "Empty"
+                    && selectedStatic.DeclarationId.Value == selectedStaticId && !selectedStatic.MemberRef.IsPresent
+                    && selectedStaticDelegate.DeclarationId.Value == selectedStaticId && !selectedStaticDelegate.MemberRef.IsPresent
+                    && selectedStatic.SelectedGenericCallable == selectedStaticId
+                    && selectedStaticDelegate.SelectedGenericCallable == selectedStaticId,
+                    "static call or delegate lost its selection or generic origin during preparation");
+            }
+            // Display spellings cannot change the prepared selection.
+            selectedStatic.Method = "unused-display-label";
+            selectedStaticDelegate.Method = "unused-display-label";
+            locals.Add(((TypeNode.Fqn)interfaceType).Name);
+            ResolveReferencedStaticCalls(selectedRoot, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Selected.kt");
+            Require(!selectedStatic.DeclarationId.IsPresent && !selectedStaticDelegate.DeclarationId.IsPresent
+                && selectedStatic.MemberRef.Value.Name.Value == "Empty"
+                && selectedStatic.MemberRef.Value.StructurallyEquals(selectedStaticDelegate.MemberRef.Value)
+                && selectedStatic.MemberRef.Value.ReturnType.Value == new TypeNode.Array(new TypeNode.Tv("method", 0))
+                && selectedStatic.SelectedGenericCallable == selectedStaticId
+                && selectedStaticDelegate.SelectedGenericCallable == selectedStaticId,
+                "static call or delegate did not consume its selection when installing the exact operand and retaining the generic origin");
             Require(!selectedDelegate.DeclarationId.IsPresent
                 && selectedDelegate.MemberRef.Value.Name.Value == "get_Item"
                 && selectedDelegate.MemberRef.Value.DeclaringType.Value == interfaceType
                 && selectedDelegate.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
                 && ReferenceEquals(selectedDelegate.Recv.Value, delegateReceiver),
                 "selected bound delegate did not bind its exact MethodDef through the live receiver");
-            var selectedRoot = File(selectedConstrained, inheritedSelection, ordinaryProperty, superProperty, keylessProperty);
-            DeclarationIdentityBinding.BindReferenced(selectedRoot, refs, ids, preserveForScalarResolution: true);
-            Require(selectedConstrained.Method.Value == "get_Item" && !selectedConstrained.Prop.IsPresent
-                && !selectedConstrained.PropertyName.IsPresent && !selectedConstrained.PropertyAccessor.IsPresent
-                && selectedConstrained.DeclarationId.Value == selectedPropertyId
-                && inheritedSelection.DeclarationId.Value == selectedPropertyId,
-                "selected constrained property retained its semantic role or lost its scalar-resolution identity");
-            locals.Add(((TypeNode.Fqn)interfaceType).Name);
-            ResolveReferencedStaticCalls(selectedRoot, refs, locals, ids, signatures.Read, signatures.ReleaseMarkers, "Selected.kt");
             Require(selectedConstrained.MemberRef.Value.Name.Value == "get_Item"
                 && selectedConstrained.MemberRef.Value.DeclaringType.Value == interfaceType
                 && selectedConstrained.MemberRef.Value.ReturnType.Value == new TypeNode.Tv("type", 0)
@@ -297,17 +326,21 @@ sealed partial class ReferenceMetadataIndex
     internal static ReferenceMetadataIndex ReferencedSourceTestIndex(out string selectedPropertyId)
     {
         var index = Build(new[] { typeof(object).Assembly.Location });
+        selectedPropertyId = "selected-reference-property-test";
+        index.RegisterFixtureSourceMethod(typeof(IList<>).GetProperty("Item")!.GetMethod!, selectedPropertyId, "element", "get");
+        return index;
+    }
+
+    internal void RegisterFixtureSourceMethod(MethodInfo method, string id, string sourceName, string accessor = null)
+    {
         // Like the physical-parameter facts tests, attach a trusted source
         // association to an ACTUAL parsed reference row. Keep its exact token,
         // physical owner, signature, staticness and virtual declaration facts.
-        var getter = typeof(IList<>).GetProperty("Item")!.GetMethod!;
-        var source = index.SemanticMembersOf(index.TypeKeyOf(typeof(IList<>)).Value)
-            .Single(binding => binding.MetadataToken == getter.MetadataToken);
-        selectedPropertyId = "selected-reference-property-test";
-        var selected = source with { DeclarationId = selectedPropertyId,
-            DeclarationSourceName = "element", SourcePropertyName = "element", AccessorKind = "get" };
-        index._snapshot.DeclarationById.Add(selectedPropertyId, selected);
-        index.ReplaceFixtureMember(source, selected);
-        return index;
+        var source = SemanticMembersOf(TypeKeyOf(method.DeclaringType).Value)
+            .Single(binding => binding.MetadataToken == method.MetadataToken);
+        var selected = source with { DeclarationId = id, DeclarationSourceName = sourceName,
+            SourcePropertyName = accessor == null ? null : sourceName, AccessorKind = accessor };
+        _snapshot.DeclarationById.Add(id, selected);
+        ReplaceFixtureMember(source, selected);
     }
 }
