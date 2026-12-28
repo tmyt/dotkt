@@ -406,7 +406,7 @@ sealed partial class ReferenceMetadataIndex
                     var key = RawSignatureTypeProvider<object>.MethodKey(reader,
                         (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
                     var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
-                    if (!index.TrySelectedInheritedNativeDeclaration(scope, member, key, out var selected)
+                    if (!index.TrySelectedInheritedNativeDeclaration(scope, key, out var selected)
                         || selected.MethodDefinition?.MetadataToken != method.MetadataToken
                         || selected.MethodDefinition.Module != method.Module
                         || selected.PhysicalReturn is not TypeNode.Fqn result || result.Name != method.ReturnType.FullName
