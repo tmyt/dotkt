@@ -127,6 +127,27 @@ class EditOriginSyntaxTest {
 		}
 	}
 
+	@Test
+	fun pluginCallingConventionProtectsCallsEvenWithoutNewDeclarations() = inEnvironment { factory ->
+		fun document(x: String) = shape(factory, "fun view() = panel(rows($x))").document
+		val before = document("saved(oldFactory)")
+		val after = document("saved(newFactory), saved(oldFactory)")
+		val owner = setOf(before.bodies.single().ownerPath)
+		assertEquals(before.surfaceSha256, after.surfaceSha256)
+		assertNotEquals(before.surfaceWithTransformedBodies(owner), after.surfaceWithTransformedBodies(owner))
+	}
+
+	@Test
+	fun combinedEditIdentifiesTheCallsDirectContentAndKeepsNestedInvocations() = inEnvironment { factory ->
+		fun header(source: String) = shape(factory, "fun view() = $source").document.chunks.mapNotNull { it.header }.singleOrNull()
+		val before = header("layout(rows(1)) { existing() }")
+		checkNotNull(before)
+		assertEquals(before, header("layout(rows(1, 1)) { existing(); add() }"))
+		assertEquals(null, header("layout(rows(saved(factory))) { existing() }"))
+		assertEquals(null, header("layout(rows(saved(newFactory), saved(factory))) { existing(); add() }"))
+		assertEquals(null, header("if (enabled(1)) { existing(); add() }"))
+	}
+
 	private fun List<EditChunk>.removing(begin: Int, end: Int) = take(begin) + drop(end)
 
 	private data class Snapshot(val document: EditSourceDocument, val occurrences: List<EditSourceOccurrence>)

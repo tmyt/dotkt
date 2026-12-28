@@ -95,11 +95,17 @@ Initializers are not replayed. Removing code does not reclaim metadata:
 re-adding it allocates new runtime rows. This requires an editable runtime
 with support for adding the relevant definitions.
 
-The enclosing call can change a declaration-free argument in the same save,
-for example extending a row list while appending a button in its content
-block. Both bodies must have explicit origins. The retained statements,
+The call owning a trailing lambda can extend a row list while appending
+a button in that lambda, including in an expression-bodied function.
+The argument list of the nested call can contain constants and direct
+reads of parameters, non-delegated locals or objects. A nested invocation
+is not a direct read: it can introduce state even without a lambda.
+The call and its content must have explicit origins. The retained statements,
 their literals and their nested declarations must still correspond; identical
 siblings that admit more than one insertion point require a restart.
+When a plugin changes a function's parameter count, an invocation can
+itself consume hidden state. Structural changes to that body require the
+same correspondence checks even if the edit introduces no new lambda.
 The compiler does not transfer UI state. The host recomposes the retained
 content, creates the appended subtree normally and disposes it on removal.
 Adding it back creates fresh state. Inserting an unkeyed remembered value
