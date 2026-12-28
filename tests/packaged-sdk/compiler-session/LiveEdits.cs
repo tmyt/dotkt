@@ -13,6 +13,12 @@ static class LiveEdits
             $$"""
 
             fun marker() = "{{label}}"
+            fun caption(i: Int) = "count=" + i
+            fun counter(start: Int): () -> Int {
+                val a = intArrayOf(start)
+                val b = intArrayOf(start)
+                return { a[0]++; a[0] }
+            }
             fun amount(choice: Int): Int {
                 try {
                     if (choice < 0) throw System.InvalidOperationException("retained")
@@ -112,6 +118,29 @@ static class LiveEdits
                     throw new Exception("An unchanged save after acknowledgement consumed a generation.");
             }
         }
+        object? Call(string name, int value) => live.ManifestModule.ResolveMethod(metadata.Tokens[name])!.Invoke(null, [value]);
+        var click = (Delegate)Call("counter", 41)!;
+        var originalCode = Code("first", 1);
+        var changedCode = originalCode.Replace("a[0]++", "val step = if (a[0] >= 42) System.Math.Max(2, 1) else 1; a[0] += step")
+            .Replace("\"count=\" + i", "\"total=\" + i");
+        if (!Equals(click.DynamicInvoke(), 42) || !Equals(Call("caption", 42), "count=42"))
+            throw new Exception("Unexpected callback baseline.");
+        using (var swapped = await Build(changedCode.Replace("a[0]", "b[0]")))
+            if (edits.Prepare(swapped.AssemblyPath, swapped.Image) is not RestartRequired || edits.Generation != expected)
+                throw new Exception("Accepted a different capture with the same physical type.");
+        if ((await Compile("fun broken(")).Status != CompilationStatus.CompilationError)
+            throw new Exception("Expected a failed edit before repairing the callback.");
+        foreach (var (source, value, prefix) in new[] { (changedCode, 44, "total="), (originalCode, 45, "count="), (changedCode, 47, "total=") })
+        {
+            using var output = await Build(source);
+            var preparation = edits.Prepare(output.AssemblyPath, output.Image);
+            if (preparation is not PendingUpdate delta) throw new Exception($"Expected a callback update: {preparation}");
+            MetadataUpdater.ApplyUpdate(live, delta.Metadata.AsSpan(), delta.IL.AsSpan(), []);
+            edits.Complete(delta, applied: true);
+            if (edits.Generation != ++expected || !Equals(click.DynamicInvoke(), value) ||
+                !Equals(Call("caption", value), prefix + value))
+                throw new Exception("Wrong target, callback state or helper after a body edit.");
+        }
         File.WriteAllText(path, original);
         Console.WriteLine("Consecutive CoreCLR edits, refusal, discard and recovery: PASS");
     }
@@ -136,7 +165,7 @@ static class LiveEdits
             strings = baseline.GetHeapSize(HeapIndex.String);
             blobs = baseline.GetHeapSize(HeapIndex.Blob);
             userStrings = baseline.GetHeapSize(HeapIndex.UserString);
-            Tokens = new[] { "marker", "amount" }.ToDictionary(name => name, name =>
+            Tokens = new[] { "marker", "amount", "counter", "caption" }.ToDictionary(name => name, name =>
                 MetadataTokens.GetToken(baseline.MethodDefinitions.Single(handle => baseline.GetString(baseline.GetMethodDefinition(handle).Name) == name)));
         }
 
@@ -153,7 +182,7 @@ static class LiveEdits
                 reader.GetGuid(module.Mvid) == mvid && reader.GetGuid(module.GenerationId) == delta.EncId &&
                 reader.GetGuid(module.BaseGenerationId) == previousId && delta.EncId != previousId && delta.EncId != Guid.Empty &&
                 Name(module.Name) == moduleName, "module identity, generation or EncId chain");
-            var tokens = Tokens.Values.Order().ToArray();
+            var tokens = new[] { Tokens["marker"], Tokens["amount"] }.Order().ToArray();
             var rows = tokens.Select(MetadataTokens.EntityHandle).ToArray();
             Require(delta.Methods.SequenceEqual(tokens) && reader.GetEditAndContinueMapEntries().SequenceEqual(rows) &&
                 reader.GetEditAndContinueLogEntries().Select(entry => (entry.Handle, entry.Operation))
@@ -185,8 +214,21 @@ static class LiveEdits
                 var body = MethodBodyBlock.Create(stream);
                 var originalTokens = TokensIn(originalBody);
                 var newTokens = TokensIn(body);
-                Require(newTokens.Where(token => token.Op != OpCodes.Ldstr.Value)
-                    .SequenceEqual(originalTokens.Where(token => token.Op != OpCodes.Ldstr.Value)), "existing reference operands");
+                // A PE can contain several MemberRef rows for exactly the same
+                // call. The delta can reuse one, but not change any column.
+                bool SameOperand((short Op, int Token) x, (short Op, int Token) y)
+                {
+                    if (x.Op != y.Op) return false;
+                    if (x.Op == OpCodes.Ldstr.Value || x.Token == y.Token) return true;
+                    if (MetadataTokens.EntityHandle(x.Token).Kind != HandleKind.MemberReference ||
+                        MetadataTokens.EntityHandle(y.Token).Kind != HandleKind.MemberReference) return false;
+                    var a = baseline.GetMemberReference((MemberReferenceHandle)MetadataTokens.EntityHandle(x.Token));
+                    var b = baseline.GetMemberReference((MemberReferenceHandle)MetadataTokens.EntityHandle(y.Token));
+                    return a.Parent == b.Parent && baseline.GetString(a.Name) == baseline.GetString(b.Name) &&
+                        baseline.GetBlobBytes(a.Signature).SequenceEqual(baseline.GetBlobBytes(b.Signature));
+                }
+                Require(originalTokens.Count == newTokens.Count && originalTokens.Zip(newTokens, SameOperand).All(b => b),
+                    $"existing reference operands in {name}");
                 var actualStrings = newTokens.Where(token => token.Op == OpCodes.Ldstr.Value).Select(token =>
                 {
                     int local = (token.Token & 0x00ff_ffff) - userStrings;

@@ -41,12 +41,14 @@ public sealed class EditSession : IDisposable
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
+            candidate.Relocate(committed);
+            var attributes = FixedLayout.RequireSame(committed, candidate, match);
             var methods = BodyEdits.Compare(committed, candidate, match);
-            if (methods.Count == 0) return new NoChange();
-            var bytes = DeltaWriter.Write(initial.Reader, state, methods);
+            if (methods.Count == 0 && attributes.Count == 0) return new NoChange();
+            var bytes = DeltaWriter.Write(initial.Reader, state, methods, attributes, candidate.References);
             var update = new PendingUpdate(ModuleId, bytes.Next.Generation, bytes.Next.EncId,
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(handle)).Order()],
-                [.. methods.Keys.Select(handle => MetadataTokens.GetToken(initial.Reader.GetMethodDefinition(handle)
+                [.. methods.Keys.Concat(attributes.Select(a => a.Owner)).Select(handle => MetadataTokens.GetToken(initial.Reader.GetMethodDefinition(handle)
                     .GetDeclaringType())).Distinct().Order()],
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
             pending = (update, candidate, bytes.Next);
@@ -96,6 +98,9 @@ internal sealed class ModuleSnapshot : IDisposable
     internal readonly PEReader PE;
     internal readonly MetadataReader Reader;
     internal readonly EditImage Origins;
+    ReferenceMap? references;
+    internal ReferenceMap References => references ??= new(Reader, null);
+    internal void Relocate(ModuleSnapshot previous) => references = new(Reader, previous.References);
 
     internal ModuleSnapshot(string path, EditImage origins)
     {

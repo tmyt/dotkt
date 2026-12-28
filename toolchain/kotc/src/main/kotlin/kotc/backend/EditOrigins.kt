@@ -21,6 +21,9 @@ import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.ir.IrElement
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
+import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
+import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.expressions.IrBlockBody
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
@@ -45,7 +48,8 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
 
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
-		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null)
+		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
+		val environment: List<String>? = null)
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>)
 
 	// A plugin may leave the declaration in place but move its code elsewhere.
@@ -63,6 +67,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
+	private val valueOrigins = IdentityHashMap<IrElement, String>()
 	private val selected = IdentityHashMap<IrSimpleFunction, EditSourceOccurrence>()
 	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
 	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
@@ -127,6 +132,16 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
 			val constants = fn.ownConstants()
 			original[fn] = Original(occurrence, fir, constants)
+			// Explicit children of the original function, not post-plugin
+			// capture names or closure field ordinals. Compare these slots
+			// only while the enclosing declaration structure is unchanged.
+			fn.parameters.forEachIndexed { index, p ->
+				valueOrigins[p.attributeOwnerId] = "${occurrence.path}/parameter/$index"
+			}
+			(fn.body as? IrBlockBody)?.statements?.forEachIndexed { index, statement ->
+				if (statement is IrVariable && statement.origin == org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin.DEFINED)
+					valueOrigins[statement.attributeOwnerId] = "${occurrence.path}/local/$index"
+			}
 			for (constant in constants) {
 				val key = Span(occurrence.document, occurrence.path, constant.startOffset, constant.endOffset)
 				constantSources[constant] = if (constant in constantSources) null else literalSources[key]
@@ -165,11 +180,14 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		selected[fn]?.let { edges += Edge(it, kind, birId = id) }
 	}
 
-	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>) {
+	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>) {
 		val occurrence = selected[fn] ?: return
 		val captures = captureIds.filterNotNull().distinct().sorted()
-		if (captures.isNotEmpty() && captures.size == captureIds.size)
-			edges += Edge(occurrence, "closure", captures = captures)
+		if (captures.isNotEmpty() && captures.size == captureIds.size) {
+			val environment = values.mapNotNull { valueOrigins[it.attributeOwnerId] }
+			edges += Edge(occurrence, "closure", captures = captures,
+				environment = environment.takeIf { it.size == captures.size })
+		}
 	}
 
 	internal fun recordInlineCarrier(fn: IrSimpleFunction, carrier: BirInlineLambda) {
@@ -209,6 +227,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 					append('{'); key("path", it.path); append(','); key("kind", it.kind); append(','); key("value", it.value)
 					append(','); key("ownerPath", it.ownerPath); append('}')
 				}
+				append(','); key("surfaceSha256", doc.surfaceSha256); append(",\"bodies\":")
+				array(doc.bodies) { append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256); append('}') }
 				append('}')
 			}
 			append(",\"origins\":")
@@ -217,6 +237,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				append(','); key("role", edge.occurrence.role); append(','); key("birKind", edge.birKind)
 				edge.birId?.let { append(','); key("birId", it) }
 				edge.captures?.let { append(",\"captures\":"); array(it, ::quoted) }
+				edge.environment?.let { append(",\"environment\":"); array(it, ::quoted) }
 				edge.birFile?.let { append(','); key("birFile", it) }
 				edge.birOffset?.let { append(",\"birOffset\":").append(it) }
 				append('}')

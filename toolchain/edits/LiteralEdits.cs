@@ -8,18 +8,21 @@ internal sealed class LiteralEdits
 {
     readonly HashSet<(int Method, int Before, int After)> remaining = [];
 
-    internal static LiteralEdits Collect(EditImage previous, EditImage candidate)
+    internal static LiteralEdits Collect(EditImage previous, EditImage candidate, EditCorrespondence match)
     {
         var changes = new LiteralEdits();
         var old = previous.Documents.ToDictionary(d => d.Path);
         foreach (var doc in candidate.Documents)
         {
-            foreach (var (a, b) in old[doc.Path].Literals.Zip(doc.Literals))
+            var prior = old[doc.Path].Literals.ToDictionary(l => l.Path);
+            foreach (var b in doc.Literals)
             {
-                if (a.Value == b.Value) continue;
+                var a = prior.GetValueOrDefault(b.Path);
+                if (a?.Value == b.Value) continue;
                 var owner = candidate.BodyOwners[(doc.Path, b.OwnerPath)];
                 int method = candidate.Definitions[owner];
-                if (!previous.LiteralLoads.TryGetValue((doc.Path, a.Path), out var before) ||
+                if (match.ReplacementMethods.Contains(method)) continue;
+                if (a == null || !previous.LiteralLoads.TryGetValue((doc.Path, a.Path), out var before) ||
                     !candidate.LiteralLoads.TryGetValue((doc.Path, b.Path), out var after) ||
                     before.Method != previous.Definitions[owner] || after.Method != method ||
                     !changes.remaining.Add((method, before.Offset, after.Offset)))

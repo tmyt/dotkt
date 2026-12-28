@@ -133,7 +133,13 @@ internal sealed class EditLinks
         }
         Image = new(mvid, [.. source.Documents], definitions,
             owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
-            { LiteralLoads = sites.ToImmutable() };
+        {
+            LiteralLoads = sites.ToImmutable(),
+            Environments = source.Origins.Where(e => e.BirKind == "closure")
+                .GroupBy(e => (e.Document, e.Path))
+                .Where(g => g.Count() == 1 && g.Single().Environment != null)
+                .ToImmutableDictionary(g => g.Key, g => ImmutableArray.CreateRange(g.Single().Environment!))
+        };
 
         void Claim((string, string) sourceBody, EditOccurrence? implementation)
         {

@@ -75,9 +75,16 @@ not proof that the runtime applied it. Call `Complete(update, true)` only on
 positive acknowledgement, or `Complete(update, false)` for a known discard.
 Reconcile an unknown result with the runtime before submitting more work.
 
-The body-only writer requires a direct source occurrence and a unique physical
-load in both images. It does not infer correspondence from token position,
-constant value or generated spelling. A duplicated inline argument, a change
-to a generated attribute or a new reference can therefore require restart
-even when the source edit looks like a literal change. The writer does not
-remap active frames. Dispose the session when the module is replaced.
+An edit must identify the same source and physical implementation in both
+images. Literal substitutions require unique loads, including inside inline
+expansions. A leaf body can also change its expressions, branches, calls and
+locals if its surrounding declarations are unchanged. An existing callback
+must still capture the same original variables in the same order. Editing
+one body does not relax the checks on its siblings.
+
+The writer relocates references and signatures into the live module, including
+new reference rows and catch types. It can update the payload of an unambiguous
+existing method attribute. It does not infer a definition from a generated
+name or token position. Changed declaration layouts, ambiguous captures or
+unsupported edits anywhere in the module require restart. Active frames are
+not remapped. Dispose the session when the module is replaced.
