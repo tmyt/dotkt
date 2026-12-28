@@ -143,11 +143,11 @@ sealed partial class ReferenceMetadataIndex
                 .Member(owner, new(owner, "source", 1, null, false, false, ParamTypeNodes: new TypeNode[] { text }, DeclarationId: owner + "-rule3"));
         index.WithFixtureReference("declaration-rename", catalog);
         var slots = catalog.MemberBindings.Single(member => member.Owner == "Slots");
-        index._declarationById["bound-slot"] = slots;
-        index._declarationById["unbound-slot"] = slots with { Intrinsic = null };
-        index._declarationById["frame-slot"] = catalog.MemberBindings.Single(member => member.Owner == "FrameSlots");
+        index._snapshot.DeclarationById["bound-slot"] = slots;
+        index._snapshot.DeclarationById["unbound-slot"] = slots with { Intrinsic = null };
+        index._snapshot.DeclarationById["frame-slot"] = catalog.MemberBindings.Single(member => member.Owner == "FrameSlots");
         foreach (var helper in catalog.MemberBindings.Where(member => member.DeclarationId != null))
-            index._declarationById.Add(helper.DeclarationId, helper);
+            index._snapshot.DeclarationById.Add(helper.DeclarationId, helper);
         // The scanned System.Exception.get_Message row, carrying the Kotlin property association of its source surface.
         var message = index.SemanticMembersOf(index.TypeKeyOf(typeof(Exception)).Value)
             .Single(member => member.Name == "get_Message");

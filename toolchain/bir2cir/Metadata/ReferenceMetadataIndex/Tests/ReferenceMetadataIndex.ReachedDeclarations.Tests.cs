@@ -27,7 +27,7 @@ sealed partial class ReferenceMetadataIndex
         Shape(splitName, 0, "class", new TypeNode.Fqn(midName, [text]), new TypeNode.Fqn(baseName, [text]));
         index.WithFixtureReference("Probe", catalog).AsFixtureCompileStdlib("Probe");
         MemberBinding Declare(string physicalOwner, string id, string name, string accessor = null) =>
-            index._declarationById[id] = new MemberBinding(physicalOwner, name, 0, null, true, false,
+            index._snapshot.DeclarationById[id] = new MemberBinding(physicalOwner, name, 0, null, true, false,
                 ParamTypeNodes: [], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
                 AccessorKind: accessor, DeclarationId: id, DeclarationPhysicalOwner: physicalOwner, IsVirtual: true)
                 { SignatureParameters = [] };
@@ -65,7 +65,7 @@ sealed partial class ReferenceMetadataIndex
         const string closedName = "probe.ClosedIntView";
         Shape(closedName, 0, "interface", new TypeNode.Fqn(baseName, [integer]));
         const string exchangeId = "base-exchange";
-        index._declarationById[exchangeId] = new MemberBinding(baseName, "Exchange", 1, null, true, false,
+        index._snapshot.DeclarationById[exchangeId] = new MemberBinding(baseName, "Exchange", 1, null, true, false,
             ParamTypeNodes: [owner0], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
             NullableGenericParams: [new TypeNode.Nullable(owner0)], DeclarationId: exchangeId, DeclarationPhysicalOwner: baseName);
         index.ReindexFixtureReference("Probe");
@@ -86,7 +86,7 @@ sealed partial class ReferenceMetadataIndex
             ParamTypeNodes: [], ReturnTypeNode: owner0, NullableGenericRet: new TypeNode.Nullable(owner0),
             DeclarationPhysicalOwner: viewName, IsVirtual: true)
             { SignatureParameters = [], PublishedPhysicalId = projectionId };
-        index._publishedMethodById[projectionId] = new() { [new DeclaringReference("Probe", viewName, Guid.Empty)] = projection };
+        index._snapshot.PublishedMethodById[projectionId] = new() { [new DeclaringReference("Probe", viewName, Guid.Empty)] = projection };
         var viewLeaf = new TypeNode.Fqn(viewLeafName);
         if (!TypeNodeDataEquality.Equal(Read(viewLeaf, null, "base-read"), new TypeNode.Nullable(text)))
             throw new InvalidOperationException("A published inherited projection was passed over for its source declaration");
@@ -101,8 +101,8 @@ sealed partial class ReferenceMetadataIndex
         index.WithFixtureReference("DecoyProbe", namesake);
         var stdlibProjection = projection with { DeclaringReference = stdlibView };
         var decoyProjection = projection with { DeclaringReference = decoyView, Name = "NamesakeRead" };
-        index._publishedMethodById[projectionId][stdlibView] = stdlibProjection;
-        index._publishedMethodById[projectionId][decoyView] = decoyProjection;
+        index._snapshot.PublishedMethodById[projectionId][stdlibView] = stdlibProjection;
+        index._snapshot.PublishedMethodById[projectionId][decoyView] = decoyProjection;
         var vocabularyView = new TypeNode.Fqn(viewName, [text]);
         if (index.FindReachedDeclaration(vocabularyView, ["base-read"], out var vocabularySlot) != SlotLookup.Declared
             || !ReferenceEquals(vocabularySlot.Declaration, stdlibProjection))

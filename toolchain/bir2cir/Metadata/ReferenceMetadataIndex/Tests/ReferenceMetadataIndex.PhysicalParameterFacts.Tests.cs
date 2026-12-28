@@ -40,7 +40,7 @@ sealed partial class ReferenceMetadataIndex
         var sourceRows = new[] { new BirTypeParameter { Name = "Source", Variance = "out" },
             new BirTypeParameter { Name = "Nullable" } };
         const string dictionary = "System.Collections.Generic.Dictionary`2";
-        var core = index._assembliesByName[typeof(object).Assembly.GetName().Name];
+        var core = index._snapshot.AssembliesByName[typeof(object).Assembly.GetName().Name];
         core.DotKt.KotlinAbiTypeDefs.Add(dictionary);
         core.DotKt.AddTypeSpelling(logicalOwner, dictionary, semantic: true);
         core.DotKt.TypeParamDeclarationsByTypeDef[dictionary] = sourceRows;
@@ -76,7 +76,7 @@ sealed partial class ReferenceMetadataIndex
                 && comparable.ParameterType.IsGenericParameter);
         var native = index.SemanticMembersOf(index.TypeKeyOf(typeof(MemoryExtensions)).Value).Single(binding => binding.MetadataToken == reflectedMethod.MetadataToken);
         const string identity = "physical-parameter-test";
-        index._declarationById[identity] = native with {
+        index._snapshot.DeclarationById[identity] = native with {
             Owner = "Source.Search", DeclarationPhysicalOwner = "System.MemoryExtensions", DeclarationId = identity,
             MethodTypeParams = sourceRows, SemanticMethodTypeParams = sourceRows, NullableFrame = frame,
         };
@@ -88,7 +88,7 @@ sealed partial class ReferenceMetadataIndex
                 Name: "System.IComparable`1", Args: [TypeNode.Tv { Scope: "method", I: 0 }],
             } constraint && constraint.Assembly == constraintAssembly)
             && ReferenceEquals(index.NullableMethodFrame(identity), frame)
-            && ReferenceEquals(index._declarationById[identity].SemanticMethodTypeParams, sourceRows),
+            && ReferenceEquals(index._snapshot.DeclarationById[identity].SemanticMethodTypeParams, sourceRows),
             "exact physical MethodDef rows were replaced by the source surface or caller frame");
         for (var position = 0; position < methodRows.Length; position++)
             Require(methodRows[position].SpecialConstraints.OrEmpty().Contains("allowsRefStruct")
@@ -102,7 +102,7 @@ sealed partial class ReferenceMetadataIndex
             "shipped MethodDef facts exposed shared mutable constraint arrays");
         var plain = typeof(string).GetMethod(nameof(string.Concat), new[] { typeof(object), typeof(object) });
         var plainBinding = index.SemanticMembersOf(index.TypeKeyOf(typeof(string)).Value).Single(binding => binding.MetadataToken == plain.MetadataToken);
-        index._declarationById["physical-nongeneric-test"] = plainBinding;
+        index._snapshot.DeclarationById["physical-nongeneric-test"] = plainBinding;
         Require(index.PhysicalMethodTypeParametersInPhysicalFrame("physical-nongeneric-test") is { Length: 0 },
             "an existing nongeneric physical MethodDef was treated as a missing identity");
         Console.WriteLine("[typed shipped parameter facts] self-test OK (physical/source separation, exact MethodDef, frames, presence, independence)");

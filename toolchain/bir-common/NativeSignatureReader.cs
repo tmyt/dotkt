@@ -13,9 +13,13 @@ public sealed class NativeSignatureReader
 {
     readonly NodeFactory _linkNodes;
     readonly Func<TypeNode, TypeNode>? _project;
+    readonly (NativeSignatureReader Reader, Func<TypeNode, TypeNode> CopyType)? _loweringSource;
 
     public NativeSignatureReader(Func<string, string, TypeNode.Fqn>? nominal = null,
         Func<TypeNode, TypeNode>? project = null) => (_linkNodes, _project) = (new(nominal), project);
+
+    NativeSignatureReader(NativeSignatureReader source, Func<TypeNode, TypeNode> copyType) =>
+        (_linkNodes, _loweringSource) = (source._linkNodes, (source, copyType));
 
     public static (string Scope, string Name) NominalLeaf(MetadataReader md, EntityHandle type)
     {
@@ -232,11 +236,9 @@ public sealed class NativeSignatureReader
     readonly Dictionary<(string Path, Guid Mvid, int Token), Signature> _methods = new();
     readonly Dictionary<(string Path, Guid Mvid, int Token), TypeNode> _fields = new();
 
-    internal void ClearCache()
-    {
-        _methods.Clear();
-        _fields.Clear();
-    }
+    // Reuse the fixed decoder without exposing its mutable type trees to lowering.
+    internal NativeSignatureReader ForLowering(Func<TypeNode, TypeNode> copyType) =>
+        new(_loweringSource?.Reader ?? this, copyType);
 
     public static bool ContainsPointer(Type type) => type.IsFunctionPointer
         || type.HasElementType && ContainsPointer(type.GetElementType()!)
@@ -255,20 +257,37 @@ public sealed class NativeSignatureReader
         catch (UnrepresentableArrayShape ex) { throw new InvalidDataException(ex.Message, ex); }
     }
 
-    Signature ReadExactMethod(MethodBase method)
+    Signature ReadExactMethod(MethodBase method) =>
+        ReadExactMethod((method.Module.FullyQualifiedName, method.Module.ModuleVersionId, method.MetadataToken));
+
+    Signature ReadExactMethod((string Path, Guid Mvid, int Token) key)
     {
-        var key = (method.Module.FullyQualifiedName, method.Module.ModuleVersionId, method.MetadataToken);
         if (_methods.TryGetValue(key, out var cached)) return cached;
-        using var stream = File.OpenRead(key.FullyQualifiedName);
-        using var pe = new PEReader(stream);
-        var reader = pe.GetMetadataReader();
-        var signature = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
-            .DecodeSignature(new Provider<TypeNode>(_linkNodes), reader);
-        var result = _project is null
-            ? new Signature(signature.ReturnType, signature.ParameterTypes.ToArray())
-            : new Signature(_project(signature.ReturnType), signature.ParameterTypes.Select(_project).ToArray());
+        var result = _loweringSource is { } source
+            ? CopySignature(source.Reader.ReadExactMethod(key), source.CopyType)
+            : DecodeMethod(key.Path, key.Token);
         _methods.Add(key, result);
         return result;
+    }
+
+    static Signature CopySignature(Signature signature, Func<TypeNode, TypeNode> copyType)
+    {
+        var ret = copyType(signature.Return);
+        var parameters = new TypeNode[signature.Parameters.Length];
+        for (var i = 0; i < parameters.Length; i++) parameters[i] = copyType(signature.Parameters[i]);
+        return new(ret, parameters);
+    }
+
+    Signature DecodeMethod(string path, int token)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        var signature = reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.Handle(token))
+            .DecodeSignature(new Provider<TypeNode>(_linkNodes), reader);
+        return _project is null
+            ? new Signature(signature.ReturnType, signature.ParameterTypes.ToArray())
+            : new Signature(_project(signature.ReturnType), signature.ParameterTypes.Select(_project).ToArray());
     }
 
     // A native shape with no TypeNode representation cannot match an
@@ -288,17 +307,26 @@ public sealed class NativeSignatureReader
         return ExactField(field);
     }
 
-    public TypeNode ExactField(FieldInfo field)
+    public TypeNode ExactField(FieldInfo field) =>
+        ReadExactField((field.Module.FullyQualifiedName, field.Module.ModuleVersionId, field.MetadataToken));
+
+    TypeNode ReadExactField((string Path, Guid Mvid, int Token) key)
     {
-        var key = (field.Module.FullyQualifiedName, field.Module.ModuleVersionId, field.MetadataToken);
         if (_fields.TryGetValue(key, out var cached)) return cached;
-        using var stream = File.OpenRead(key.FullyQualifiedName);
-        using var pe = new PEReader(stream);
-        var reader = pe.GetMetadataReader();
-        var type = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(key.MetadataToken))
-            .DecodeSignature(new Provider<TypeNode>(_linkNodes, exactArrayShape: true), reader);
+        var type = _loweringSource is { } source
+            ? source.CopyType(source.Reader.ReadExactField(key))
+            : DecodeField(key.Path, key.Token);
         _fields.Add(key, type);
         return type;
+    }
+
+    TypeNode DecodeField(string path, int token)
+    {
+        using var stream = File.OpenRead(path);
+        using var pe = new PEReader(stream);
+        var reader = pe.GetMetadataReader();
+        return reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.Handle(token))
+            .DecodeSignature(new Provider<TypeNode>(_linkNodes, exactArrayShape: true), reader);
     }
 
     sealed class Provider<T>(IFactory<T> factory, T[]? arguments = null, bool exactArrayShape = false,

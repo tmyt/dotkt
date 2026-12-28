@@ -127,7 +127,7 @@ sealed partial class ReferenceMetadataIndex
         var owner = current.DeclarationAssembly == null ? TrySelectStdlibType(current) : current;
         if (owner == null || IsAliasedOwner(owner) || SelectedTypeKey(owner) is not { } selectedType) return [];
         var id = DeclarationIdentityBinding.InheritedProjectionId(selectedType.MetadataName, selection);
-        if (!_publishedMethodById.TryGetValue(id, out var definitions)) return [];
+        if (!_snapshot.PublishedMethodById.TryGetValue(id, out var definitions)) return [];
         // A vocabulary owner first selects its configured compile-stdlib TypeDef. A projection ID is local to
         // its declaring TypeDef, so a namesake TypeDef's publication cannot participate.
         return definitions.Where(entry => entry.Key.MetadataName == selectedType.MetadataName

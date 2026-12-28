@@ -17,16 +17,18 @@ static partial class BirFileCodec
         var bytes = Encode(source);
         var core = typeof(object).Assembly.Location;
         string[] references = [core, Path.Combine(Path.GetDirectoryName(core)!, "System.Runtime.dll")];
-        CirFileDeclaration Lower(BirBuffer input)
+        static CirFileDeclaration MemoryFile(
+            IReadOnlyList<(string OutputName, CirFileDeclaration Model)> files, string nestedType)
         {
-            var files = Bir2Cir.Lower([input], references);
             var file = files.Single(f => f.OutputName == "memory.cir.json");
             if (file.Model.FileClass != "MemoryKt" || file.Model.Fields.Single().Name != "text"
                 || files.Count(f => f.OutputName == "000-dotkt-roundtrip-attrs.cir.json") != 1
-                || file.Model.Fields.Single().Type is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "System.Object" }] })
+                || file.Model.Fields.Single().Type is not TypeNode.Fqn { Args: [TypeNode.Fqn element] }
+                || element.Name != nestedType)
                 throw new InvalidOperationException("In-memory lowering lost a declaration or nested text representation");
             return file.Model;
         }
+        CirFileDeclaration Lower(BirBuffer input) => MemoryFile(Bir2Cir.Lower([input], references), "System.Object");
 
         var first = Lower(new BirBuffer("memory", bytes, BirFormat.MessagePack));
         var snapshot = CirFileCodec.Encode(first);
@@ -43,26 +45,46 @@ static partial class BirFileCodec
         if (ReferenceEquals(first.Fields, retry.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(first)))
             throw new InvalidOperationException("In-memory lowering reused or mutated an earlier result");
 
-        using var session = Bir2Cir.CreateSession(new BirLoweringOptions { CompileReferences = references });
-        var index = session.References;
         var input = new BirBuffer("memory", bytes, BirFormat.MessagePack);
-        var hosted = session.Lower([input]).Single(f => f.OutputName == "memory.cir.json").Model;
-        if (!snapshot.SequenceEqual(CirFileCodec.Encode(hosted)) || index.IsLocalEmittedTypeName("MemoryKt"))
-            throw new InvalidOperationException("Session changed CIR or retained the module's local declarations");
-        hosted.WellKnownRefs.Value["Object.Equals"].ParameterTypes[0] = new TypeNode.Fqn("System.String");
+        // Both modules use the same input, facade, and field names, but have different field types.
+        var alternate = input with { Content = Encode(source with {
+            Fields = new[] { source.Fields.Value.Single() with {
+                Type = new TypeNode.Fqn("System.Tuple`1", [new TypeNode.Fqn("System.String")]),
+            } },
+        }) };
+        var alternateOneShot = MemoryFile(Bir2Cir.Lower([alternate], references), "System.String");
+        static MemberRefNode EqualsRef(CirFileDeclaration file) => file.WellKnownRefs.Value["Object.Equals"];
+        var baseline = EqualsRef(first);
+        var expectedRef = baseline with { ParameterTypes = [.. baseline.ParameterTypes] };
+        void CheckSessionResult(CirFileDeclaration actual, CirFileDeclaration oneShot)
+        {
+            if (actual.Fields.Single().Type != oneShot.Fields.Single().Type || EqualsRef(actual) != expectedRef)
+                throw new InvalidOperationException("Session lowering disagreed with one-shot lowering");
+        }
+
+        using var session = Bir2Cir.CreateSession(new BirLoweringOptions { CompileReferences = references });
+        var outputs = session.Lower([input]);
+        var hosted = MemoryFile(outputs, "System.Object");
+        CheckSessionResult(hosted, first);
+        var editedParameter = new TypeNode.Fqn("System.Int32");
+        EqualsRef(hosted).ParameterTypes[0] = editedParameter;
+        if (EqualsRef(outputs.Single(f => f.OutputName == "000-dotkt-roundtrip-attrs.cir.json").Model) != expectedRef)
+            throw new InvalidOperationException("Editing a returned signature changed another output file");
+        var alternateHosted = MemoryFile(session.Lower([alternate]), "System.String");
+        CheckSessionResult(alternateHosted, alternateOneShot);
         try
         {
-            session.Lower([input with { Name = "000-dotkt-roundtrip-attrs" }]);
+            session.Lower([alternate with { Name = "000-dotkt-roundtrip-attrs" }]);
             throw new InvalidOperationException("Expected a synthetic output name collision");
         }
         catch (InvalidOperationException ex) when (ex.Message.Contains("reserved synthetic CIR name")) { }
-        if (!ReferenceEquals(index, session.References) || index.IsLocalEmittedTypeName("MemoryKt"))
-            throw new InvalidOperationException("Failed lowering discarded references or retained local declarations");
-        var next = session.Lower([new BirBuffer("memory", json, BirFormat.Json)])
-            .Single(f => f.OutputName == "memory.cir.json").Model;
-        if (ReferenceEquals(hosted.Fields, next.Fields) || !snapshot.SequenceEqual(CirFileCodec.Encode(next)))
-            throw new InvalidOperationException("Retrying in a session changed the output");
+        var next = MemoryFile(session.Lower([new BirBuffer("memory", json, BirFormat.Json)]), "System.Object");
+        CheckSessionResult(next, first);
         session.Dispose();
+        if (hosted.Fields.Single().Type != first.Fields.Single().Type
+            || EqualsRef(hosted) != (expectedRef with { ParameterTypes = [editedParameter] }))
+            throw new InvalidOperationException("Later session calls changed an earlier result owned by the host");
+        CheckSessionResult(alternateHosted, alternateOneShot);
         try
         {
             session.Lower([input]);

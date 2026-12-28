@@ -91,7 +91,7 @@ sealed partial class ReferenceMetadataIndex
                             image, MetadataTokens.EntityHandle(literalField.MetadataToken))),
                          index.MatchesNativeMethod(read, RawSignatureTypeProvider<object>.EventAccessorReference(
                             image, (MethodDefinitionHandle)MetadataTokens.Handle(read.MetadataToken))));
-                    if (Matches(index._universe.ModuleMetadata(read.Module)) != (true, true)
+                    if (Matches(index._snapshot.Universe.ModuleMetadata(read.Module)) != (true, true)
                         || Matches(other.GetMetadataReader()) != (false, false))
                         throw new InvalidOperationException("Projected CLR rows did not respect the selected module");
                 }
@@ -321,7 +321,7 @@ sealed partial class ReferenceMetadataIndex
             aliasIndex.ReindexFixtureReference(aliasProducer.Name);
             var aliasBound = kotlin with { Args = [new TypeNode.Star()] };
             var capturedAlias = kotlin with { Args = [ClrDefinitionType(typeof(string))] };
-            aliasIndex._declarationById.Add("opaque-alias", new MemberBinding("CapturedAlias", "apply", 1, null, false, true,
+            aliasIndex._snapshot.DeclarationById.Add("opaque-alias", new MemberBinding("CapturedAlias", "apply", 1, null, false, true,
                 KotlinParameterTypes: [capturedAlias]));
             var opaque = aliasIndex.CapturedParameterWitnesses("opaque-alias", [ClrDefinitionType(typeof(object))]).Single();
             var foreignObject = new TypeNode.Fqn("System.Object") { Assembly = objectScope };
@@ -402,7 +402,7 @@ sealed partial class ReferenceMetadataIndex
                     throw new InvalidOperationException("The scoped inherited MethodDef test did not arrange a token collision");
                 foreach (var method in new[] { left, right })
                 {
-                    var reader = index._universe.ModuleMetadata(method.Module);
+                    var reader = index._snapshot.Universe.ModuleMetadata(method.Module);
                     var key = RawSignatureTypeProvider<object>.MethodKey(reader,
                         (MethodDefinitionHandle)MetadataTokens.Handle(method.MetadataToken));
                     var scope = new TypeNode.Fqn(owner) { Assembly = method.DeclaringType.Assembly.GetName().Name };
@@ -423,8 +423,8 @@ sealed partial class ReferenceMetadataIndex
     {
         using var index = Build([typeof(object).Assembly.Location]);
         const string semantic = "CarrierProbe.Widget.<companion:Companion>";
-        index._companionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
-        index._companionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
+        index._snapshot.CompanionPhysicalOwnerBySemanticType.Add("First", semantic, "CarrierProbe.Widget+$Companion");
+        index._snapshot.CompanionPhysicalOwnerBySemanticType.Add("Second", semantic, "Different.Widget$Companion");
         static bool Fails(Func<bool> read, string reason)
         {
             try { read(); return false; }
@@ -464,10 +464,10 @@ sealed partial class ReferenceMetadataIndex
         const string staticCarrier = unique + "$dotkt_statics";
         var selected = new TypeNode.Fqn(physical) { KotlinAssembly = "First" };
         TypeNode.Fqn InFirst(string name) => new(name) { KotlinAssembly = "First" };
-        index._companionPhysicalOwnerBySemanticType.Add("First", uniqueSemantic, physical);
-        index._companionSemanticTypeByPhysicalOwner.Add("First", unique + ".$Named", uniqueSemantic);
-        index._companionCarrierByPhysicalOwner.Add("First", unique, physical);
-        index._genericStaticCarrierBySemanticOwner.Add("First", unique, staticCarrier);
+        index._snapshot.CompanionPhysicalOwnerBySemanticType.Add("First", uniqueSemantic, physical);
+        index._snapshot.CompanionSemanticTypeByPhysicalOwner.Add("First", unique + ".$Named", uniqueSemantic);
+        index._snapshot.CompanionCarrierByPhysicalOwner.Add("First", unique, physical);
+        index._snapshot.GenericStaticCarrierBySemanticOwner.Add("First", unique, staticCarrier);
         if (!index.TryCompanionPhysicalOwner(InFirst(uniqueSemantic), out var direct) || direct != selected
             || !index.TryCompanionMetadataCarrier(InFirst(physical), out var projected) || projected != selected
             || !index.TryGenericStaticCarrier(InFirst(unique), out var statics)
@@ -527,7 +527,7 @@ sealed partial class ReferenceMetadataIndex
                 DeclarationSemanticParams: [Parameter(first)]) {
                 DeclaringReference = new(first, owner.FullName, owner.Module.ModuleVersionId),
             };
-            index._declarationById.Add(id, binding);
+            index._snapshot.DeclarationById.Add(id, binding);
             if (!index.TryDeclarationIdentityMethod(id, 0, true, 1, owner, out var arrayMethod, out _)
                 || arrayMethod.MetadataToken != selected.MetadataToken
                 || !TypeNodeDataEquality.Equal(index.EmittedMethodSignature(arrayMethod).Parameters[0], Parameter(first)))
@@ -542,7 +542,7 @@ sealed partial class ReferenceMetadataIndex
             var callbackBinding = binding with { Name = callback.Name, DeclarationSourceName = callback.Name,
                 MetadataToken = callback.MetadataToken, DeclarationId = callbackId,
                 DeclarationSemanticParams = [new TypeNode.Fn(false, new TypeNode.Fqn("kotlin.Unit"), [new TypeNode.Fqn("kotlin.Int")])] };
-            index._declarationById.Add(callbackId, callbackBinding);
+            index._snapshot.DeclarationById.Add(callbackId, callbackBinding);
 
             var exact = index.LinkMethodSignature(callback, required: true).Parameters[0];
             var value = new TypeNode.Fn(false, new TypeNode.Fqn("System.Object"), [new TypeNode.Fqn("System.Object")]);
@@ -711,12 +711,12 @@ sealed partial class ReferenceMetadataIndex
                     MethodArity: 1, KotlinParameterTypes: [source], NullableFrame: new(1, [])) {
                     DeclaringReference = DeclaringReference.Of(refs.ResolveSelectedType(left)),
                 };
-                refs._declarationById["captured-box"] = captured;
+                refs._snapshot.DeclarationById["captured-box"] = captured;
                 var correct = refs.CapturedParameterWitnesses("captured-box", [carrier]).Single();
                 if (correct.StorageOnly || correct.Construction != source with { KotlinAssembly = null, Assembly = "CarrierLeft" }
                     || refs.CapturedParameterWitnesses("captured-box", [foreignCarrier]).Single() != (foreignCarrier, false))
                     throw new InvalidOperationException("Captured parameter witness admitted a carrier from the wrong assembly");
-                refs._declarationById["captured-box"] = captured with { KotlinParameterTypes = [source with { KotlinAssembly = null }] };
+                refs._snapshot.DeclarationById["captured-box"] = captured with { KotlinParameterTypes = [source with { KotlinAssembly = null }] };
                 if (refs.CapturedParameterWitnesses("captured-box", [carrier]).Single() != (carrier, false))
                     throw new InvalidOperationException("Captured parameter witness inferred the declaration from an unscoped name");
                 var declaration = refs.Assemblies.Single(reference => reference.Name == "CarrierLeft");
@@ -881,7 +881,7 @@ sealed partial class ReferenceMetadataIndex
                 throw new InvalidOperationException("Reflected signature matching consulted the unscoped alias map");
             // The fixture publishes TypeDef provenance; supply the stdlib's binding
             // separately so this check isolates where that existing alias is applied.
-            index._assembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = new("System.Boolean");
+            index._snapshot.AssembliesByName["DotKt.Private.Stdlib"].DotKt.AliasesByTypeDef["kotlin.Boolean"] = new("System.Boolean");
             var semanticBoolean = index.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
             var referenceDelegate = index.PlatformDefinition("System.Func`1").MakeGenericType(semanticBoolean);
             var loweredDelegate = (TypeNode.Fqn)ClrDeclarationMatching.RefTypeOf(index, null, referenceDelegate, scoped: true);
@@ -898,7 +898,7 @@ sealed partial class ReferenceMetadataIndex
                 DotKt.Cir.DefinitionRows.Write(output, genericTwin, []);
             using (var generic = Build([typeof(object).Assembly.Location, native, genericTwin, authored], runtimeStdlibBuild: true))
             {
-                var metadata = generic._assembliesByName["DotKt.Private.Stdlib"].DotKt;
+                var metadata = generic._snapshot.AssembliesByName["DotKt.Private.Stdlib"].DotKt;
                 metadata.AliasesByTypeDef[peer] = new("CarrierScanSubject", "SelectedKotlin");
                 var source = generic.ResolveRefTypeIn(peer, "DotKt.Private.Stdlib");
                 var target = generic.ResolveRefTypeIn(peer, "SelectedKotlin");
@@ -938,7 +938,7 @@ sealed partial class ReferenceMetadataIndex
             StdlibLinkMap.Generate(referenceTwin, runtimeTwin);
             using var twins = Build([typeof(object).Assembly.Location, referenceTwin, runtimeTwin]);
             var declaration = twins.ResolveRefTypeIn("kotlin.Boolean", "DotKt.Private.Stdlib");
-            if (twins.PhysicalOwnerOf(declaration)?.Assembly != twins._universe.PhysicalStdlib)
+            if (twins.PhysicalOwnerOf(declaration)?.Assembly != twins._snapshot.Universe.PhysicalStdlib)
                 throw new InvalidOperationException("A build-only classifier link required a distributed identity");
             try
             {
@@ -978,8 +978,8 @@ sealed partial class ReferenceMetadataIndex
             PortableExecutableOperand(directory, index, owner.GetMethod("ContinueRead"), runtime);
             var mapPath = StdlibLinkMap.PathFor(reference);
             var good = File.ReadAllBytes(mapPath);
-            var from = index._universe.ModuleMetadata(owner.Module);
-            var to = index._universe.ModuleMetadata(index._universe.PhysicalStdlib.ManifestModule);
+            var from = index._snapshot.Universe.ModuleMetadata(owner.Module);
+            var to = index._snapshot.Universe.ModuleMetadata(index._snapshot.Universe.PhysicalStdlib.ManifestModule);
             void RejectMap(int offset, int replacement)
             {
                 var damaged = (byte[])good.Clone();

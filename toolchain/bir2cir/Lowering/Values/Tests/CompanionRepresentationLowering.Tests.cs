@@ -343,6 +343,6 @@ sealed partial class ReferenceMetadataIndex
         metadata.CompanionPhysicalOwnerBySemanticType["Ref.Owner.Named"] = "Ref.Owner+$Named";
         metadata.CompanionCarrierByPhysicalOwner["Ref.Owner"] = "Ref.Owner+$Named";
         return new ReferenceMetadataIndex(new List<ReferenceAssembly> { new("companion.dll", "companion", "1", metadata) },
-            Build(Array.Empty<string>())._compileRefs);
+            Build(Array.Empty<string>())._snapshot.CompileRefs);
     }
 }

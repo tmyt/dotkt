@@ -17,7 +17,7 @@ sealed partial class ReferenceMetadataIndex
         ReferenceMetadataIndex Create()
         {
             var created = Build(new[] { typeof(object).Assembly.Location, typeof(ReferenceMetadataIndex).Assembly.Location });
-            var metadata = created._assembliesByName[SourceCaptureReference].DotKt;
+            var metadata = created._snapshot.AssembliesByName[SourceCaptureReference].DotKt;
             metadata.Declare(frameType, arity: 3, kotlin: true, sourceName: "external.Frame",
                 frame: new NullableRepresentationFrame(2, new[] { 0 }, new[] { 0, 2, 1 }),
                 typeParameters: new[] {

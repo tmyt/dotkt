@@ -92,7 +92,7 @@ sealed partial class ReferenceMetadataIndex
     {
         if (view.Classifier.DeclarationAssembly == null) return view.Classifier with { LocalDefinition = true };
         var definition = ResolveSelectedType(view.Classifier);
-        if (!(referenceBuild ?? _metadataBuild)) definition = ShippedDefinition(definition);
+        if (!(referenceBuild ?? _snapshot.MetadataBuild)) definition = ShippedDefinition(definition);
         var physical = ClrDefinitionType(definition);
         return physical with { Assembly = LinkAssemblyName(physical.Assembly) };
     }

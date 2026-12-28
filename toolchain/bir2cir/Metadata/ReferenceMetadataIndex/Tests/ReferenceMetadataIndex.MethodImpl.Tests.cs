@@ -70,7 +70,7 @@ sealed partial class ReferenceMetadataIndex
                     if (reference.Assembly != scope || reference.ReturnType is not TypeNode.Fqn { Name: "System.Int32" }
                         || reference.ParameterTypes.Length != 0 || reference.GenericArity != 1)
                         throw new InvalidOperationException("Value-slot operand did not retain the selected MethodImpl body");
-                    var row = index._methodImplsByBody[new(scope, selected.Module.ModuleVersionId, selected.MetadataToken)].Single();
+                    var row = index._snapshot.MethodImplsByBody[new(scope, selected.Module.ModuleVersionId, selected.MetadataToken)].Single();
                     if (row.DeclarationMember != member || row.DeclarationOwner.Name != contract + "`1"
                         || row.DeclarationOwner.Assembly != scope || row.DeclarationOwner.Args is not [TypeNode.Array array]
                         || array.Rank != 2 || array.SzArray || array.Elem is not TypeNode.Fqn { Name: "MethodImplScope.Argument" } element
@@ -115,7 +115,7 @@ sealed partial class ReferenceMetadataIndex
                     }
                     catch (InvalidOperationException error) when (error.Message.Contains("has no matching referenced MethodDef")) { }
                     // Start at the selected reflected body to test the PE/reflection join independently of type lookup.
-                    var generic = index._membersByTypeDef.Values.SelectMany(bodies => bodies).Single(body =>
+                    var generic = index._snapshot.MembersByTypeDef.Values.SelectMany(bodies => bodies).Single(body =>
                         body.DeclaringReference.AssemblyName == scope && body.Name == "GenericBridge");
                     var selectedGeneric = index.ReferencedMethodImplRows(generic, [generic]).Single();
                     var genericConstraints = selectedGeneric.TypeParams.Single().Constraints.Value;
