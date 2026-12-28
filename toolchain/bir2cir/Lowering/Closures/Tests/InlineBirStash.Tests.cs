@@ -145,7 +145,7 @@ static class InlineBirStashTests
         var importedDefault = DefaultBirCarrier.Decode(defaultOwner.Attrs.Value[0]);
         OpaqueCarrierTypeBinding.BindImportedExecutablePayload((BirGraphValue)importedDefault, "Producer");
         var hoisted = new System.Collections.Generic.List<BirFunctionDeclaration>();
-        var materialized = (BirValueBlock)DefaultArgSplice.MaterializeDefault(importedDefault, hoisted, "Consumer");
+        var materialized = (BirValueBlock)DefaultArgSplice.MaterializeDefault(new(), importedDefault, hoisted, "Consumer");
         if (materialized.Result.Value is not BirNewDelegate defaultUse || defaultUse.Method.Value != hoisted.Single().Name.Value
             || defaultUse.DeclarationId.Value != hoisted.Single().DeclarationId.Value
             || defaultUse.CalleeOwner.Value is not TypeNode.Fqn { Name: "Consumer", DeclarationAssembly: null }

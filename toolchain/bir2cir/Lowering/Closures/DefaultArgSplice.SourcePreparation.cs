@@ -11,6 +11,7 @@ static partial class DefaultArgSplice
     internal static Action PrepareInlineDefaults(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         Func<BirGraphValue, BirGraphValue> prepareSource = null, Action<BirGraphValue> bindLocalDefault = null, LocalDefaults defaults = null)
     {
+        var instances = new Instances();
         var restore = new List<Action>();
         var declarations = new TypedInlineBirIndex(roots);
         foreach (var file in roots)
@@ -18,7 +19,7 @@ static partial class DefaultArgSplice
             var hoist = new List<BirFunctionDeclaration>();
             var materialized = new List<MaterializedOccurrence>();
             var owner = file.FileClass.OrDefault();
-            var expansion = new TypedDefaultExpansion(refs, hoist, owner, "source default preparation", defaults);
+            var expansion = new TypedDefaultExpansion(instances, refs, hoist, owner, "source default preparation", defaults);
             var position = file.Pos.OrDefault();
             var fileContext = new CaptureContext("<file>", position?.F.OrDefault(), position?.L.HasValue == true ? position.L.Value : null);
             void Walk(BirGraphValue node, CaptureContext context)
@@ -51,14 +52,14 @@ static partial class DefaultArgSplice
                         var parameter = parameters[slot];
                         var firstHelper = hoist.Count;
                         var expression = parameter.Default.HasValue ? Clone(parameter.Default.Value)
-                            : MaterializeDefault(ParameterDefault(parameter)
+                            : MaterializeDefault(instances, ParameterDefault(parameter)
                                 ?? throw new InvalidOperationException("Omitted inline argument has no default"), hoist, owner);
                         if (sameModule && bindLocalDefault != null)
                         {
                             bindLocalDefault((BirGraphValue)expression);
                             for (var helper = firstHelper; helper < hoist.Count; helper++) bindLocalDefault(hoist[helper]);
                         }
-                        expression = (IBirExpression)Rehome((BirGraphValue)expression, call.SemanticOwner.OrDefault() ?? owner, FreshDefaultIdentity());
+                        expression = (IBirExpression)Rehome((BirGraphValue)expression, call.SemanticOwner.OrDefault() ?? owner, instances.Allocate());
                         expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
                         expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression, call.TypeArgs.OrEmpty(),
                             payload.TypeParams.OrEmpty().Length, call.Recvs.OrDefault()?.DispatchTypeArgs.OrDefault());

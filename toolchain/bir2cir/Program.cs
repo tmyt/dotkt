@@ -20,7 +20,7 @@ public static class Bir2Cir
     /// </summary>
     /// <remarks>
     /// Calls are serialized. Each call builds a fresh reference index and decodes a new
-    /// graph. Synthetic local names are internal and can differ between invocations.
+    /// graph. Internal local identifiers are not stable declaration identities across compilations.
     /// Output names use only the input basename, not its directory. Supply distinct
     /// basenames if the host uses these names as keys.
     /// </remarks>
@@ -768,11 +768,13 @@ sealed class Pipeline
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         var inlineOwners = DeclarationSelectionCustody.LocalOwners.OfModule(captured);
+        int spliceOrdinal = 0;
+        int NextSpliceIdentity() => ++spliceOrdinal;
         foreach (var source in captured)
         {
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds,
-                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners);
+                companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners, NextSpliceIdentity);
             if (!referenceBuild) aliasConstructorDelegations.ApplySpliced(source);
         }
         var isValueFqn = sourceIsValue;

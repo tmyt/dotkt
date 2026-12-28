@@ -26,7 +26,7 @@ for version in first second; do
         --assembly-options "$out/provider-options.json" "$dir"/cir/*.cir.msgpack
 done
 
-# The friend grant is an actual CLR grant: the generic call cannot be replaced with an UnsafeAccessor.
+# Kotlin friend visibility and the CLR friend grant let the consumer name and call the internal generic member.
 project_provider() {
     printf '%s\n' "${references[@]}" "$out/$1/SessionProvider.dll" > "$out/references-$1.rsp"
     dotnet "$DLL2KLIB_DLL" --out "$out/klib" --jobs 2 \
@@ -49,3 +49,5 @@ compile_client A next-A-bir
 dotnet run --project "$here/BackendSessionProbe.csproj" -c Release --no-launch-profile \
     --artifacts-path "$out/probe-build" -p:NuGetAudit=false -- \
     "$out" "$stdlib_rt" "$DOTKT_TARGET_FRAMEWORK_MONIKER"
+jq -e 'any(.. | objects; .k? == "callStatic" and .memberRef.assembly? == "SessionProvider"
+    and .memberRef.name? == "FirstSelection")' "$out/warm-A/cir/A.cir.json" >/dev/null

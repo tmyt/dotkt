@@ -47,13 +47,14 @@ public static class HostedBackend
             {
                 ObjectDisposedException.ThrowIf(closed, this);
                 cancellation.ThrowIfCancellationRequested();
+                var reporterFailed = false;
                 IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
                 try
                 {
                     // With no sources there is no BIR module to lower. Emission must still replace the old image.
-                    cir = request.BirInputs.Count == 0 ? [] : Lower(request.BirInputs, report, cancellation);
+                    cir = request.BirInputs.Count == 0 ? [] : Lower(request.BirInputs, ReportLoweringDiagnostic, cancellation);
                 }
-                catch (BirLoweringException ex)
+                catch (BirLoweringException ex) when (!reporterFailed)
                 {
                     report(new(BackendDiagnosticKind.Error, ex.Message, ex.Code, ex.File, ex.Line, ex.Column));
                     return;
@@ -84,6 +85,19 @@ public static class HostedBackend
                 });
                 cancellation.ThrowIfCancellationRequested();
                 if (request.CirFormat != null) Export(files, request, cancellation);
+
+                void ReportLoweringDiagnostic(BackendDiagnostic diagnostic)
+                {
+                    // Lower drains reference notices on unwind. Never re-enter a failed callback
+                    // or interpret that callback's exception as a lowering error.
+                    if (reporterFailed) return;
+                    try { report(diagnostic); }
+                    catch
+                    {
+                        reporterFailed = true;
+                        throw;
+                    }
+                }
             }
             finally { Monitor.Exit(gate); }
         }
@@ -95,6 +109,7 @@ public static class HostedBackend
             // replay notices for each module, without ever giving the snapshot a request callback.
             var diagnostics = referenceDiagnostics ?? new List<BirLoweringDiagnostic>();
             var reported = 0;
+            IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
             try
             {
                 lowering ??= Bir2Cir.CreateSession(new BirLoweringOptions
@@ -109,13 +124,20 @@ public static class HostedBackend
                 referenceDiagnostics = diagnostics;
                 ReportReferences();
                 cancellation.ThrowIfCancellationRequested();
-                return lowering.Lower(inputs.Select(ReadInput), diagnostic =>
+                cir = lowering.Lower(inputs.Select(ReadInput), diagnostic =>
                 {
                     ReportReferences();
                     report(ConvertDiagnostic(diagnostic));
                 });
             }
-            finally { ReportReferences(); }
+            catch
+            {
+                try { ReportReferences(); }
+                catch { /* Do not replace the exception already unwinding this request. */ }
+                throw;
+            }
+            ReportReferences();
+            return cir;
 
             void ReportReferences()
             {

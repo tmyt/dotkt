@@ -28,6 +28,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   `DOTKTFRIEND001` when generic access also requires a CLR grant (#2947).
 - Opt in to Kotlin friend access with `KotlinFriend="true"` on a
   `ProjectReference`, without specifying a generated KLIB path (#2957).
+- Reuse a fixed reference snapshot across full application compilations with
+  `HostedBackend.OpenSession`. Each request receives its own diagnostics and
+  outputs, including reproducible names for inline and default-argument
+  helpers (#2973).
 
 ## 0.9.44 (2026-12-28)
 

@@ -1,3 +1,5 @@
 import backendsession.selected
+import backendsession.fromDefault
 
-fun answer(): String = selected(1)
+// Exercise both an imported inline SAM and a default argument's lifted lambda.
+fun answer(): String = selected(compareBy<String> { it.length }.compare("a", "b") + fromDefault())
