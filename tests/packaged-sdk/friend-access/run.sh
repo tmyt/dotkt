@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# A Kotlin friend path and an exact CLR friend grant are independent.
+# KotlinFriend and an exact CLR friend grant are independent.
 set -euo pipefail
 fixture="$(cd "$(dirname "$0")" && pwd)"
 config=$1 version=$2 work=$3
@@ -27,8 +27,11 @@ single_case no-grant/client Owner hiddenOwner
 
 client="friend/client/Client.ktproj"
 dotnet build "$client" --nologo
-dotnet msbuild "$client" -nologo -t:DotKtResolveReferenceSets -getItem:_DotKtCompileReference \
-    | jq -e 'any(.Items._DotKtCompileReference[]; .FullPath | endswith("/obj/Debug/net8.0/ref/FriendLibrary.dll"))'
+dotnet msbuild "$client" -nologo -getTargetResult:DotKtResolveFrontendClasspath \
+    | jq -e '[.TargetResults.DotKtResolveFrontendClasspath.Items[] | select(.KotlinFriend == "true")]
+        | length == 1 and (.[0] | .Kind == "Reference"
+            and (.Identity | startswith("/") and endswith(".klib"))
+            and (.SourceAssembly | endswith("/obj/Debug/net8.0/ref/FriendLibrary.dll")))'
 result="$(dotnet friend/client/bin/Debug/net8.0/FriendClient.dll)"
 if [[ "$result" != $'42\n42' ]]; then
     printf 'Expected both generic friend accesses to return 42, got:\n%s\n' "$result" >&2
@@ -37,7 +40,7 @@ fi
 
 # Only the Kotlin side changes here; the referenced producer still grants CLR access.
 if dotnet build "$client" --no-restore -p:DisableKotlinFriend=true --nologo > nonfriend.log 2>&1; then
-    echo 'Kotlin internal declarations were accepted without -Xfriend-paths.' >&2
+    echo 'Kotlin internal declarations were accepted without KotlinFriend.' >&2
     exit 1
 fi
 if ! grep -Eq 'error INVISIBLE_REFERENCE:.*GenericSecret' nonfriend.log ||

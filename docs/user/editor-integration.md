@@ -34,6 +34,7 @@ order. The MSBuild JSON result exposes the items under
 | `SourceAssembly` | Absolute path to the DLL used to create a `Reference` entry; absent on the stdlib entry. |
 | `TargetFramework` | Target framework moniker, such as `net10.0`. |
 | `RuntimeIdentifier` | The target RID, or empty if none was set. |
+| `KotlinFriend` | `true` on a selected reference from an explicit `ProjectReference` marked `KotlinFriend="true"`; absent otherwise. |
 
 For example, with `jq` installed, print the classpath for `net10.0` with no
 RID, keeping the returned order:
@@ -52,6 +53,11 @@ across groups, or combine groups into one classpath. A group may contain only a
 stdlib entry. The SDK has already selected the correct stdlib and .NET
 references; do not infer them from target names or from directories inside
 the toolchain package.
+
+Within the selected group, use the identities marked `KotlinFriend=true` as
+Kotlin friend paths as well as ordinary classpath entries. This grants Kotlin
+source access to `internal` declarations; it does not grant CLR
+`InternalsVisibleTo` access.
 
 ## Migrate from the split classpath API
 

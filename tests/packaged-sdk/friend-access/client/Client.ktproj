@@ -4,7 +4,10 @@
     <TargetFramework Condition="'$(FriendTargetFramework)' != ''">$(FriendTargetFramework)</TargetFramework>
     <OutputType>Exe</OutputType>
     <AssemblyName>FriendClient</AssemblyName>
-    <DotKtKotcOptions Condition="'$(DisableKotlinFriend)' != 'true'">-Xfriend-paths="$(MSBuildProjectDirectory)/obj/$(Configuration)/$(TargetFramework)/klib/FriendLibrary.klib"</DotKtKotcOptions>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../library/Library.ktproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../library/Library.ktproj">
+      <KotlinFriend Condition="'$(DisableKotlinFriend)' != 'true'">true</KotlinFriend>
+    </ProjectReference>
+  </ItemGroup>
 </Project>

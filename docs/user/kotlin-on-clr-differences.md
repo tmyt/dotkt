@@ -170,29 +170,40 @@ reference upcasts, default arguments, and arbitrary control flow are not
 supported. LINQ providers still decide which valid tree nodes they
 can translate.
 
+## Kotlin friend access across assemblies
+
+To use the `internal` Kotlin declarations of a referenced Kotlin project, opt in
+on the **consumer project**:
+
+```xml
+<ItemGroup>
+  <ProjectReference Include="../Library/Library.ktproj" KotlinFriend="true" />
+</ItemGroup>
+```
+
+The SDK supplies the compiler's `-Xfriend-paths` flag for you; you don't need to
+find a generated KLIB. `KotlinFriend` is not supported on `PackageReference`.
+
+The consumer opt-in alone is enough for ordinary cases, such as a reference
+like `::PublicRestricted` to an internal constructor of a public, non-generic
+class. It does not change CLR visibility or grant CLR access. To call an
+internal base constructor (`class Derived : Base()`), take an unbound internal
+method reference (`MethodOwner::internalMethod`), or fix a generic access that
+reports `DOTKTFRIEND001`, keep `KotlinFriend` and also grant access to the
+**consumer assembly name** in the **library project**. For `FriendClient.dll`:
+
+```xml
+<ItemGroup>
+  <InternalsVisibleTo Include="FriendClient" />
+</ItemGroup>
+```
+
+The CLR grant gives that assembly ordinary access to the library's internal
+members, so only name an assembly you trust. It does not opt the consumer into
+Kotlin friend access.
+
 ## Not supported (current, honest list)
 
 - **Kotlinx libraries without a CLR port** require separate porting and validation. The
   `dotktx.coroutines` and `dotktx.atomicfu` ports are available as separate libraries; see
   [external kotlinx libraries](supported-features.md#external-kotlinx-libraries).
-- Kotlin friend paths do not generate CLR `InternalsVisibleTo` grants. Using an internal
-  class, constructor, or top-level property does not make the type, constructor, or storage public.
-
-  Across assemblies, a Kotlin friend that calls an internal base constructor
-  (`class Derived : Base()`) or takes an unbound internal method reference
-  (`MethodOwner::internalMethod`) needs a CLR grant in addition to `-Xfriend-paths`.
-  For a reference like `::PublicRestricted` to an internal constructor of a public,
-  non-generic class, the friend path alone is sufficient.
-
-  For the base constructor or unbound method cases, or if a generic access reports
-  `DOTKTFRIEND001`, grant the **consumer assembly name** in the **library project** and
-  rebuild it. For example, for `FriendClient.dll`:
-
-  ```xml
-  <ItemGroup>
-    <InternalsVisibleTo Include="FriendClient" />
-  </ItemGroup>
-  ```
-
-  Keep `-Xfriend-paths` on the consumer. The grant also gives that assembly ordinary CLR
-  access to the library's internal members, so only name an assembly you trust.

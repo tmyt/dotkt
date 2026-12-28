@@ -175,6 +175,7 @@
         <SourceAssembly>%(_DotKtKlibReference.FullPath)</SourceAssembly>
         <TargetFramework>$(TargetFramework)</TargetFramework>
         <RuntimeIdentifier>$(RuntimeIdentifier)</RuntimeIdentifier>
+        <KotlinFriend Condition="'%(_DotKtKlibReference.ReferenceSourceTarget)' == 'ProjectReference' and '%(_DotKtKlibReference.KotlinFriend)' == 'true'">true</KotlinFriend>
       </_DotKtFrontendClasspathRelative>
     </ItemGroup>
     <!-- Public identities must not depend on the invoking process's working directory. This task preserves the
@@ -238,7 +239,7 @@
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
-                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
+                      Lines="compiler=$([MSBuild]::Escape($(DotKtCompiler)));compiler-fingerprint=$([MSBuild]::Escape($(DotKtCompilerFingerprint)));projection-generator=$([MSBuild]::Escape($(_DotKtSelectedGenerator)));kotc=$(DotKtKotcOptions);declaration-module=$(TargetName);bir-format=$(_DotKtBirFormat);bir-dir=$([MSBuild]::Escape($(DotKtIntermediateBirPath)));klib-zip-cache=$(DotKtKlibZipFileAccessorCacheLimit);mpp=$(DotKtMppFlags);plugins=$(_DotKtPluginFingerprint);@(DotKtCommon->'common=%(FullPath)');@(KotlinCompile->'source=%(FullPath)');@(DotKtResolvedFrontendClasspath->'classpath=%(Identity)');@(DotKtResolvedFrontendClasspath->WithMetadataValue('KotlinFriend', 'true')->'friend=%(Identity)');@(_DotKtCompileReference->'compile-ref=%(FullPath)')" />
   </Target>
 
   <Target Name="DotKtReadBirOutputs" DependsOnTargets="DotKtInitializeIntermediatePaths">
@@ -274,9 +275,9 @@
     <ItemGroup>
       <_DotKtFrontendArgument Include="@(DotKtResolvedFrontendClasspath)">
         <Path>%(DotKtResolvedFrontendClasspath.Identity)</Path>
-        <!-- kotc splits this argument on the platform delimiter even inside a quoted response value.
-             An absolute path beneath a delimiter-bearing project directory can still use its relative spelling. -->
-        <Path Condition="$([System.String]::Copy('%(DotKtResolvedFrontendClasspath.Identity)').Contains('$(_DotKtKlibPathSeparator)'))">$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '%(DotKtResolvedFrontendClasspath.Identity)'))</Path>
+        <!-- kotc splits the classpath on the platform delimiter and friend paths on commas, even inside quotes.
+             A KLIB beneath a delimiter-bearing project directory can use its relative spelling in both. -->
+        <Path Condition="$([System.String]::Copy('%(DotKtResolvedFrontendClasspath.Identity)').Contains('$(_DotKtKlibPathSeparator)')) or ('%(DotKtResolvedFrontendClasspath.KotlinFriend)' == 'true' and $([System.String]::Copy('%(DotKtResolvedFrontendClasspath.Identity)').Contains(',')))">$([MSBuild]::MakeRelative('$(MSBuildProjectDirectory)', '%(DotKtResolvedFrontendClasspath.Identity)'))</Path>
       </_DotKtFrontendArgument>
     </ItemGroup>
     <PropertyGroup>
@@ -288,6 +289,7 @@
       <_DotKtKotcResponseArgument Remove="@(_DotKtKotcResponseArgument)" />
       <_DotKtEscapedKotlinCompile Remove="@(_DotKtEscapedKotlinCompile)" />
       <_DotKtEscapedKotlinCompile Include="@(KotlinCompile->'%(FullPath)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
+      <_DotKtEscapedFriendKlib Include="@(_DotKtFrontendArgument->WithMetadataValue('KotlinFriend', 'true')->'%(Path)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
       <_DotKtKotcResponseArgument Include="_classpath_option"><Value>-classpath</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_classpath_value"><Value>&quot;$(_DotKtEscapedFrontendClasspath)&quot;</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_output_option"><Value>-d</Value></_DotKtKotcResponseArgument>
@@ -300,9 +302,9 @@
       <_DotKtKotcResponseArgument Include="_mpp_flags" Condition="'$(DotKtMppFlags)' != ''"><Value>$(DotKtMppFlags)</Value></_DotKtKotcResponseArgument>
     </ItemGroup>
     <!-- Transform each source directly: metadata batching can reuse the first path's
-         spelling for case-only siblings on a case-sensitive filesystem. -->
+         spelling for case-only siblings on a case-sensitive filesystem. Kotlin appends repeated friend-path options. -->
     <WriteLinesToFile File="$(DotKtCompilerResponseFile)"
-                      Lines="@(_DotKtEscapedKotlinCompile->'&quot;%(Identity)&quot;');@(_DotKtKotcResponseArgument->'%(Value)')"
+                      Lines="@(_DotKtEscapedKotlinCompile->'&quot;%(Identity)&quot;');@(_DotKtKotcResponseArgument->'%(Value)');@(_DotKtEscapedFriendKlib->'&quot;-Xfriend-paths=%(Identity)&quot;')"
                       Overwrite="true" />
     <ItemGroup>
       <_DotKtKotcEnvironment Include="JAVA_HOME=$([MSBuild]::Escape($(DotKtJavaHome)))" Condition="'$(DotKtJavaHome)' != ''" />
