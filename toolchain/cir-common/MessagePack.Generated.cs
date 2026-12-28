@@ -927,6 +927,7 @@ public static class CirMessagePack
         OptionalField<TypeNode> field_underlying = default!;
         OptionalField<CirEnumEntry[]> field_entries = default!;
         OptionalField<bool> field_implementationOnly = default!;
+        OptionalField<string> field_typeDefName = default!;
         OptionalField<string> field_definitionKey = default!;
         for (var i = 0; i < count; i++)
         {
@@ -1028,8 +1029,12 @@ public static class CirMessagePack
                     Seen(ref seen, 8388608UL);
                     field_implementationOnly = OptionalField<bool>.Of(Read_value21(ref reader));
                     break;
-                case "definitionKey":
+                case "typeDefName":
                     Seen(ref seen, 16777216UL);
+                    field_typeDefName = OptionalField<string>.Of(Read_value1(ref reader));
+                    break;
+                case "definitionKey":
+                    Seen(ref seen, 33554432UL);
                     field_definitionKey = OptionalField<string>.Of(Read_value33(ref reader));
                     break;
                 default: throw new FormatException();
@@ -1037,14 +1042,14 @@ public static class CirMessagePack
         }
         if ((seen & 3UL) != 3UL) throw new FormatException();
         reader.Depth--;
-        var value = new CirTypeDeclaration { Name = field_name, Kind = field_kind, Vis = field_vis, Generated = field_generated, Abstract = field_abstract, Final = field_final, SpecialName = field_specialName, BeforeFieldInit = field_beforeFieldInit, NestedIn = field_nestedIn, Base = field_base, Interfaces = field_interfaces, TypeParams = field_typeParams, CapturedTypeParams = field_capturedTypeParams, Fields = field_fields, Ctors = field_ctors, Methods = field_methods, Properties = field_properties, Attrs = field_attrs, Mods = field_mods, Pos = field_pos, ClrEvents = field_clrEvents, Underlying = field_underlying, Entries = field_entries, ImplementationOnly = field_implementationOnly, DefinitionKey = field_definitionKey };
+        var value = new CirTypeDeclaration { Name = field_name, Kind = field_kind, Vis = field_vis, Generated = field_generated, Abstract = field_abstract, Final = field_final, SpecialName = field_specialName, BeforeFieldInit = field_beforeFieldInit, NestedIn = field_nestedIn, Base = field_base, Interfaces = field_interfaces, TypeParams = field_typeParams, CapturedTypeParams = field_capturedTypeParams, Fields = field_fields, Ctors = field_ctors, Methods = field_methods, Properties = field_properties, Attrs = field_attrs, Mods = field_mods, Pos = field_pos, ClrEvents = field_clrEvents, Underlying = field_underlying, Entries = field_entries, ImplementationOnly = field_implementationOnly, TypeDefName = field_typeDefName, DefinitionKey = field_definitionKey };
         return value;
     }
 
     private static void Write_cirTypeDeclaration(ref MessagePackWriter writer, CirTypeDeclaration node, int depth)
     {
         CheckDepth(depth);
-        writer.WriteMapHeader(2 + (node.Vis.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.Abstract.IsPresent ? 1 : 0) + (node.Final.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.BeforeFieldInit.IsPresent ? 1 : 0) + (node.NestedIn.IsPresent ? 1 : 0) + (node.Base.IsPresent ? 1 : 0) + (node.Interfaces.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.CapturedTypeParams.IsPresent ? 1 : 0) + (node.Fields.IsPresent ? 1 : 0) + (node.Ctors.IsPresent ? 1 : 0) + (node.Methods.IsPresent ? 1 : 0) + (node.Properties.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.ClrEvents.IsPresent ? 1 : 0) + (node.Underlying.IsPresent ? 1 : 0) + (node.Entries.IsPresent ? 1 : 0) + (node.ImplementationOnly.IsPresent ? 1 : 0) + (node.DefinitionKey.IsPresent ? 1 : 0));
+        writer.WriteMapHeader(2 + (node.Vis.IsPresent ? 1 : 0) + (node.Generated.IsPresent ? 1 : 0) + (node.Abstract.IsPresent ? 1 : 0) + (node.Final.IsPresent ? 1 : 0) + (node.SpecialName.IsPresent ? 1 : 0) + (node.BeforeFieldInit.IsPresent ? 1 : 0) + (node.NestedIn.IsPresent ? 1 : 0) + (node.Base.IsPresent ? 1 : 0) + (node.Interfaces.IsPresent ? 1 : 0) + (node.TypeParams.IsPresent ? 1 : 0) + (node.CapturedTypeParams.IsPresent ? 1 : 0) + (node.Fields.IsPresent ? 1 : 0) + (node.Ctors.IsPresent ? 1 : 0) + (node.Methods.IsPresent ? 1 : 0) + (node.Properties.IsPresent ? 1 : 0) + (node.Attrs.IsPresent ? 1 : 0) + (node.Mods.IsPresent ? 1 : 0) + (node.Pos.IsPresent ? 1 : 0) + (node.ClrEvents.IsPresent ? 1 : 0) + (node.Underlying.IsPresent ? 1 : 0) + (node.Entries.IsPresent ? 1 : 0) + (node.ImplementationOnly.IsPresent ? 1 : 0) + (node.TypeDefName.IsPresent ? 1 : 0) + (node.DefinitionKey.IsPresent ? 1 : 0));
         writer.Write("name");
         Write_value1(ref writer, node.Name, depth + 1);
         writer.Write("kind");
@@ -1162,6 +1167,11 @@ public static class CirMessagePack
         {
             writer.Write("implementationOnly");
             Write_value21(ref writer, node.ImplementationOnly.Value, depth + 1);
+        }
+        if (node.TypeDefName.IsPresent)
+        {
+            writer.Write("typeDefName");
+            Write_value1(ref writer, node.TypeDefName.Value, depth + 1);
         }
         if (node.DefinitionKey.IsPresent)
         {
