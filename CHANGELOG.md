@@ -5,6 +5,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.44-rc2 (2026-12-28)
+
 - Use `Bir2Cir.CreateSession` to reuse reference metadata across repeated
   in-memory compilations. Each `Lower` call still compiles only the module
   supplied by the host. Recreate the session when references, sidecars,
