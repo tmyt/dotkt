@@ -29,7 +29,7 @@ static partial class KotlinGenericScalarSlots
         var overridesIntrinsic = Method("overridesIntrinsic", source);
         overridesIntrinsic.Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("ScalarOwner"), DeclarationId = "intrinsic" } };
         var query = Method("contains", source);
-        query.Overrides = new[] { new BirOverride { Owner = new TypeNode.Fqn("kotlin.collections.Collection"), Member = "contains", Kind = "method", Arity = 1 } };
+        query.Overrides = new[] { KotlinCollectionSlotSynthesis.FixtureProtocolEdge("kotlin.collections.Collection", "contains", "method", 1) };
         var alias = Method("alias", source);
         var property = new BirPropertyDeclaration { Name = "value", Type = ownerPhysical };
         var inherited = new BirInheritedClassMethod { Member = "inherited", Params = new[] { new BirParameter { Name = "value", Type = ownerPhysical } }, Ret = ownerPhysical };
@@ -50,7 +50,7 @@ static partial class KotlinGenericScalarSlots
         var aliases = new Dictionary<string, string> {
             ["NativeAlias"] = "System.Native", ["kotlin.collections.Collection"] = "System.Collections.Generic.IReadOnlyCollection",
         };
-        var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
+        using var refs = KotlinCollectionSlotSynthesis.FixtureProtocols();
         var policy = GenericRepresentationPolicy.CreateSource(new[] { root }, aliases, refs);
         var projection = ApplyAll(new[] { root }, policy, refs);
         if (!ReferenceEquals(projection.Policy, policy)

@@ -206,8 +206,9 @@ static partial class KotlinOverrideSlotBridge
         {
             var selected = SelectInheritedMethods(views.Owner(cls), index.Definitions, views, refs, isValue,
                 SourceInheritedFacts(index.Declarations[cls.Name], false).Where(fact =>
-                    fact.Header.Overrides.OrEmpty().Any(marker => KotlinCollectionSlotSynthesis.OwnsSupplementalOverride(marker)
-                        || KotlinCollectionSlotSynthesis.OwnsSourceReadOverride(marker))), false, false, true);
+                    refs?.CollectionProtocols.Reached(fact.Header.Overrides.OrEmpty()).Any(selected =>
+                        selected.Role.SourceRead || KotlinCollectionSlotSynthesis.IsSupplemental(selected.Role)) == true),
+                false, false, true);
             if (selected.Count != 0) result[cls.Name] = selected;
         }
         return result;
@@ -271,7 +272,7 @@ static partial class KotlinOverrideSlotBridge
                         var signature = source.Parameters.Select(parameter => parameter.Signature == null ? parameter.Type
                             : FunctionSignatureIdentity.SignatureType(parameter.Type, parameter.Signature)).ToArray();
                         var queryBounds = !collectionQueries ? null : parameters.Select((_, index) =>
-                            !KotlinCollectionSlotSynthesis.IsErasedQueryParameter(fact.Header.Overrides.OrEmpty(), index)
+                            !KotlinCollectionSlotSynthesis.IsErasedQueryParameter(refs, fact.Header.Overrides.OrEmpty(), index)
                                 || !KotlinCollectionSlotSynthesis.UsesErasedQueryCarrier(source.Parameters[index].Type) ? null
                                 : KotlinCollectionSlotSynthesis.GenericQueryBound(header.Params.Value[index].KotlinType.OrDefault()
                                     ?? header.Params.Value[index].NullableGeneric.OrDefault(), HeaderMethodBounds(header), OwnerBounds(owner),
@@ -350,7 +351,7 @@ static partial class KotlinOverrideSlotBridge
                         source.TypeParams, source.NullableFrame,
                         source.ParameterNullableFlags, source.SignatureParameters,
                         !collectionQueries ? null : Enumerable.Range(0, source.PhysicalParameters.Length).Select(index =>
-                            KotlinCollectionSlotSynthesis.IsErasedQueryParameter(fact.Header.Overrides.OrEmpty(), index)
+                            KotlinCollectionSlotSynthesis.IsErasedQueryParameter(refs, fact.Header.Overrides.OrEmpty(), index)
                                 ? source.QueryParameterBound?.Invoke(index) : null).ToArray(), logical,
                         targetCall, null,
                         collectionQueries ? SupertypeGraph.SubstOwnerTvs(source.Return, args) : null,

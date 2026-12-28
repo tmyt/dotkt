@@ -29,6 +29,14 @@ private open class Parent : MutableList<String> by arrayListOf("x", "y")
 private class Restated : Parent(), MutableList<String> {
     open fun IndexOf(element: String) = 99
 }
+private open class QueryBridgeCollision : MutableList<String> by arrayListOf("storage") {
+    override fun contains(element: String) = element == "selected"
+    fun contains(element: Int) = element == 42
+    @kotlin.clr.ClrName("dotkt\$slot\$contains")
+    fun decoy(element: Any?) = element == "decoy"
+}
+private class InheritedQueryBridgeCollision : QueryBridgeCollision()
+
 @Suppress("UNCHECKED_CAST")
 private class NativeOverride : MutableCollection<Int> by arrayListOf(1, 2),
     ICollection<Int> by (arrayListOf(1, 2) as Any as ICollection<Int>) {
@@ -37,6 +45,17 @@ private class NativeOverride : MutableCollection<Int> by arrayListOf(1, 2),
 }
 
 class CollectionNativeSlotTests {
+    @TestAttribute
+    @Suppress("UNCHECKED_CAST")
+    fun inheritedQueryBridgeIgnoresAnAuthoredMethodWithItsPreferredName() {
+        val child = InheritedQueryBridgeCollision()
+        val erased: Collection<*> = child
+        check(erased.contains("selected") && !erased.contains("storage") && !erased.contains(42))
+        val native = child as ICollection<String>
+        check(native.Contains("selected") && !native.Contains("storage"))
+        check(child.contains(42) && child.decoy("decoy"))
+    }
+
     @TestAttribute
     fun nullableElementOverridesTheEmittedBaseIndexer() {
         val base: AbstractList<Int?> = Padded(42)
