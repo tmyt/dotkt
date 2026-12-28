@@ -44,13 +44,19 @@ internal sealed class UpdateTarget(Assembly target, Guid session)
                     current is { Status: Status.Applied, Notification: Notification.None })
                     return Reject("Complete the current generation before applying its successor.");
                 if (request.Metadata == null || request.IL == null) return Reject("Incomplete delta.");
-                using (var provider = MetadataReaderProvider.FromMetadataImage([.. request.Metadata]))
+                try
                 {
+                    using var provider = MetadataReaderProvider.FromMetadataImage([.. request.Metadata]);
                     var reader = provider.GetMetadataReader();
                     var module = reader.GetModuleDefinition();
                     if (module.Generation != id.Number || reader.GetGuid(module.Mvid) != live.Module ||
                         reader.GetGuid(module.GenerationId) != id.EncId || reader.GetGuid(module.BaseGenerationId) != live.EncId)
                         return Reject("Delta does not extend the running module.");
+                    if (RuntimeCapabilities.Rejection(reader) is { } reason) return Reject(reason);
+                }
+                catch (BadImageFormatException)
+                {
+                    return Reject("Invalid delta metadata.");
                 }
 
                 try

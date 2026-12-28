@@ -128,6 +128,11 @@ leaves the running program and its last confirmed code intact. There is no
 automatic restart, process attach, debugger frame remapping, or guarantee of UI
 refresh. The host reports applied code separately from notification delivery.
 
+With compiler plugins, watch uses a fresh JVM for each save by default.
+Pass `--reuse-compiler-plugins` **before** the plan only if all selected plugins
+support repeated independent compilations in the same JVM. This opts into
+worker reuse, not incremental compilation. It does not affect normal builds.
+
 ### Optional development Compose refresh
 
 The Compose adapter is a separate, opt-in startup hook. It is not part of the

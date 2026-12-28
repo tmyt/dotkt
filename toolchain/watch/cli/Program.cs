@@ -2,14 +2,27 @@ using DotKt.Build;
 using DotKt.Watch;
 using System.Runtime.InteropServices;
 
-bool hasHook = args.Length > 0 && args[0] == "--startup-hook";
-if (args.Length < (hasHook ? 4 : 2))
+string? developmentHook = null;
+bool reusePlugins = false;
+while (args.Length > 0)
 {
-    Console.Error.WriteLine("Usage: DotKt.Watch [--startup-hook <path>] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
+    if (args[0] == "--reuse-compiler-plugins" && !reusePlugins)
+    {
+        reusePlugins = true;
+        args = args[1..];
+    }
+    else if (args[0] == "--startup-hook" && args.Length > 1 && developmentHook == null)
+    {
+        developmentHook = Path.GetFullPath(args[1]);
+        args = args[2..];
+    }
+    else break;
+}
+if (args.Length < 2 || args[0].StartsWith("--", StringComparison.Ordinal))
+{
+    Console.Error.WriteLine("Usage: DotKt.Watch [--startup-hook <path>] [--reuse-compiler-plugins] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
     return 2;
 }
-var developmentHook = hasHook ? Path.GetFullPath(args[1]) : null;
-if (hasHook) args = args[2..];
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
 using var terminate = OperatingSystem.IsWindows() ? null :
@@ -36,7 +49,7 @@ async Task<int> Run(CancellationToken stop)
         (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) || developmentHook == hook))
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-    await using var compiler = new CompilerSession(plan, log: Console.Error.WriteLine);
+    await using var compiler = new CompilerSession(plan, reuseCompilerPlugins: reusePlugins, log: Console.Error.WriteLine);
     using var first = await NextBuild(compiler, null, stop);
     var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
     using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..]);
