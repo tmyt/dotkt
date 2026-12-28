@@ -19,7 +19,8 @@ internal sealed class LiteralEdits
             {
                 var a = prior.GetValueOrDefault(b.Path);
                 if (a?.Value == b.Value) continue;
-                var owner = candidate.BodyOwners[(doc.Path, b.OwnerPath)];
+                if (!candidate.BodyOwners.TryGetValue((doc.Path, b.OwnerPath), out var owner))
+                    throw new UnsupportedEdit("No unique owner for a changed literal.");
                 int method = candidate.Definitions[owner];
                 if (match.ReplacementMethods.Contains(method)) continue;
                 if (a == null || !previous.LiteralLoads.TryGetValue((doc.Path, a.Path), out var before) ||

@@ -19,11 +19,15 @@ import org.jetbrains.kotlin.fir.types.ConeClassLikeType
 import org.jetbrains.kotlin.fir.types.resolvedType
 import org.jetbrains.kotlin.fir.visitors.FirVisitorVoid
 import org.jetbrains.kotlin.ir.IrElement
+import org.jetbrains.kotlin.descriptors.ClassKind
+import org.jetbrains.kotlin.ir.declarations.IrClass
+import org.jetbrains.kotlin.ir.declarations.IrField
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrLocalDelegatedProperty
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
+import org.jetbrains.kotlin.ir.declarations.IrValueParameter
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.expressions.IrConst
@@ -53,7 +57,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
-		val environment: List<String>? = null)
+		val environment: List<String>? = null, val creatorPath: String? = null)
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>)
 
 	private class OriginalOccurrences {
@@ -87,6 +91,9 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
+	private val inputFunctions = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
+	private val inputClasses = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
+	private val generatedStorage = IdentityHashMap<IrField, EditSourceOccurrence>()
 	private val valueOrigins = OriginalOccurrences()
 	private val referenceOrigins = OriginalOccurrences()
 	private val normalizedReferences = IdentityHashMap<IrFunctionReference, EditSourceOccurrence>()
@@ -164,6 +171,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	// Before any plugin runs, preserve real FIR->PSI and IR object links, including private and local declarations.
 	override fun generate(moduleFragment: IrModuleFragment, pluginContext: IrPluginContext) {
 		moduleFragment.visitFunctions { fn ->
+			inputFunctions.add(fn.attributeOwnerId)
 			val fir = fn.fir() ?: return@visitFunctions
 			val psi = (fir.source as? KtRealPsiSourceElement)?.psi ?: return@visitFunctions
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
@@ -189,6 +197,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			file.acceptChildrenVoid(object : IrVisitorVoid() {
 				override fun visitElement(element: IrElement) {
 					when (element) {
+						is IrClass -> inputClasses.add(element.attributeOwnerId)
 						is IrVariable -> if (element.origin == IrDeclarationOrigin.DEFINED)
 							at(element, "local")?.let { valueOrigins.bind(element, it) }
 						is IrLocalDelegatedProperty -> {
@@ -208,6 +217,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		}
 	}
 
+	@OptIn(org.jetbrains.kotlin.ir.symbols.UnsafeDuringIrConstructionAPI::class)
 	internal fun selectSurvivors(module: IrModuleFragment) {
 		val live = java.util.Collections.newSetFromMap(IdentityHashMap<IrSimpleFunction, Boolean>())
 		val lineage = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
@@ -233,6 +243,30 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		}
 		// A replacement that claims multiple distinct source occurrences is not editable by either occurrence.
 		for ((fn, candidates) in claims) candidates.distinct().singleOrNull()?.let { selected[fn] = it }
+		// A plugin may move an original lambda into a new singleton's getter.
+		// Follow only direct IR owners and the linked property. The default
+		// storage can be added without rerunning a constructor or initializer.
+		val moved = selected.entries.groupBy({ it.key.parent }, { it.value })
+		for ((parent, entries) in moved) {
+			val getter = parent as? IrSimpleFunction ?: continue
+			val prop = getter.correspondingPropertySymbol?.owner ?: continue
+			val owner = prop.parent as? IrClass ?: continue
+			val field = prop.backingField ?: continue
+			if (owner.kind != ClassKind.OBJECT || owner.attributeOwnerId in inputClasses ||
+				getter.attributeOwnerId in inputFunctions || getter !== prop.getter || prop.setter != null ||
+				field.correspondingPropertySymbol !== prop.symbol || field.initializer != null) continue
+			val occurrence = entries.singleOrNull() ?: continue
+			selected[getter] = occurrence.copy(role = "cache-getter")
+			generatedStorage[field] = occurrence.copy(role = "cache-field")
+		}
+	}
+
+	internal fun recordStorage(field: IrField, id: String) {
+		generatedStorage[field]?.let { edges += Edge(it, "declaration", birId = id) }
+	}
+
+	internal fun recordLifted(fn: IrSimpleFunction, id: String?) {
+		if (id != null) selected[fn]?.let { edges += Edge(it.copy(role = "lifted"), "declaration", birId = id) }
 	}
 
 	internal fun record(fn: IrSimpleFunction, kind: String, id: String) {
@@ -240,18 +274,51 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	}
 
 	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>) {
-		val occurrence = selected[fn] ?: return
+		val creator = (fn.parent as? IrSimpleFunction)?.let { selected[it] }
+		val occurrence: EditSourceOccurrence
+		val environment: List<String>
+		val source = selected[fn]
+		if (source != null) {
+			occurrence = source
+			environment = values.mapNotNull { valueOrigins[it]?.path }
+		} else {
+			val parameters = generatedParameters(fn, values) ?: return
+			if (creator == null) return
+			occurrence = creator.copy(path = "${creator.path}/generated/${fn.origin.name}/${parameters.joinToString(",")}",
+				role = "generated")
+			environment = parameters.map { "${creator.path}/parameter/$it" }
+		}
 		val captures = captureIds.filterNotNull()
 		if (captures.isNotEmpty() && captures.size == captureIds.size && captures.toSet().size == captures.size) {
-			val environment = values.mapNotNull { valueOrigins[it]?.path }
 			edges += Edge(occurrence, "closure", captures = captures,
+				creatorPath = creator?.takeIf { it.document == occurrence.document }?.path,
 				environment = environment.takeIf { it.size == captures.size && it.toSet().size == it.size })
+		}
+	}
+
+	// A plugin can attach a callback directly to a surviving callable using
+	// only its parameters. This is an implementation dependency, not an
+	// editable source body. Duplicate roles are discarded by the image join.
+	private fun generatedParameters(fn: IrSimpleFunction, values: List<IrValueDeclaration>): List<Int>? {
+		if (fn.attributeOwnerId in inputFunctions || fn.fir() != null) return null
+		val owner = fn.parent as? IrSimpleFunction ?: return null
+		if (values.isEmpty()) return null
+		return values.map {
+			if (it !is IrValueParameter || it.parent !== owner) return null
+			it.indexInParameters
 		}
 	}
 
 	internal fun recordReferenceAdapter(reference: IrFunctionReference, id: String) {
 		val occurrence = normalizedReferences[reference] ?: referenceOrigins[reference] ?: return
 		referenceAdapters.getOrPut(occurrence) { mutableListOf() }.add(Edge(occurrence, "declaration", birId = id))
+	}
+
+	internal fun recordBoundReference(reference: IrFunctionReference, storage: String?) {
+		val source = normalizedReferences[reference] ?: referenceOrigins[reference] ?: return
+		if (storage == null) return
+		referenceAdapters.getOrPut(source) { mutableListOf() }.add(Edge(source, "closure",
+			captures = listOf(storage), environment = listOf("${source.path}/receiver")))
 	}
 
 	internal fun normalizeReference(original: IrRichFunctionReference, normalized: IrFunctionReference) {
@@ -297,6 +364,12 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				}
 				append(','); key("surfaceSha256", doc.surfaceSha256); append(",\"bodies\":")
 				array(doc.bodies) { append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256); append('}') }
+				append(",\"chunks\":"); array(doc.chunks, ::quoted)
+				append(",\"statements\":")
+				array(doc.statements) {
+					append('{'); key("path", it.path); append(','); key("ownerPath", it.ownerPath)
+					append(",\"begin\":").append(it.begin).append(",\"end\":").append(it.end).append('}')
+				}
 				append('}')
 			}
 			append(",\"origins\":")
@@ -305,6 +378,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				append('{'); key("document", edge.occurrence.document); append(','); key("path", edge.occurrence.path)
 				append(','); key("role", edge.occurrence.role); append(','); key("birKind", edge.birKind)
 				edge.birId?.let { append(','); key("birId", it) }
+				edge.creatorPath?.let { append(','); key("creatorPath", it) }
 				edge.captures?.let { append(",\"captures\":"); array(it, ::quoted) }
 				edge.environment?.let { append(",\"environment\":"); array(it, ::quoted) }
 				edge.birFile?.let { append(','); key("birFile", it) }

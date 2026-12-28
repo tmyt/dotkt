@@ -82,9 +82,21 @@ locals if its surrounding declarations are unchanged. An existing callback
 must still capture the same original variables in the same order. Editing
 one body does not relax the checks on its siblings.
 
+An unambiguous append or removal of complete statements at the end of
+an existing block can introduce or retire generated definitions. The
+compiler records the links from each expression to its lifted method or
+closure family. If an enclosing closure needs a different environment,
+the retained creator must construct a fresh type directly. Existing
+instances keep their original fields and methods. A generated singleton
+can acquire an initially empty slot with its own read-only property when
+the compiler explicitly links that storage and getter to the new lambda.
+Initializers are not replayed. Removing code does not reclaim metadata:
+re-adding it allocates new runtime rows. This requires an editable runtime
+with support for adding the relevant definitions.
+
 The writer relocates references and signatures into the live module, including
 new reference rows and catch types. It can update the payload of an unambiguous
 existing method attribute. It does not infer a definition from a generated
-name or token position. Changed declaration layouts, ambiguous captures or
+name or token position. Changes to retained layouts, ambiguous captures or
 unsupported edits anywhere in the module require restart. Active frames are
 not remapped. Dispose the session when the module is replaced.

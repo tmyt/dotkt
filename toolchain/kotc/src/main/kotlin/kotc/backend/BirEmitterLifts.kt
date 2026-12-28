@@ -453,7 +453,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 				birType(fn.returnType), body, semanticOwner)
 		} }
 		liftedMethods.add(declaration)
-		recordEditDeclaration(fn, declaration.declarationId)
+		editOrigins?.recordLifted(fn, declaration.declarationId)
 		return liftedDelegate(lift, ftype, typeArgs, semanticUseSiteOwnerSpec())
 	}
 	return capturingClosure(fn, ftype, captures, fn.parameters)
@@ -1133,6 +1133,7 @@ private fun BirEmitter.functionReferenceInvocation(
 		val freeTps = freeTypeParams(listOf(sourceReceiver.type) + nodeTypeArgs)
 		val typeArgs = liftedTypeArguments(freeTps)
 		val receiverStorage = closureCaptureStorage("__recv", selfT)
+		editOrigins?.recordBoundReference(node, receiverStorage.sourceFieldId)
 		val recv = receiverStorage.readClosureCapture(TypeNode.Fqn(cname, typeArgs), sty = selfT)
 		val declaration = physicalIdentityDeclaration
 		val declarationOwner = declaration.parent as IrClass
@@ -1510,6 +1511,7 @@ private fun BirEmitter.boundExtFnRef(node: IrFunctionReference, fn: IrSimpleFunc
 	val bindings = regTypes.indices.map { BirLocalSlot("__a${it + 1}") }
 	val invokeParams = bindings.lambdaParameters(regTypes)
 	val receiverStorage = closureCaptureStorage("__recv", selfT)
+	editOrigins?.recordBoundReference(node, receiverStorage.sourceFieldId)
 	// The closure must be GENERIC over any enclosing type params referenced by the captured receiver or the invoke
 	// signature (reified CLR generics) — mirrors `lambda()`'s freeTps over capture+param+ret types.
 	val nodeTypeArgs = (node.type as? IrSimpleType)?.arguments?.mapNotNull { (it as? IrTypeProjection)?.type }.orEmpty()

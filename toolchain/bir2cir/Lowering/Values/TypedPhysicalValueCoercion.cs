@@ -29,7 +29,7 @@ static partial class TypedPhysicalValueCoercion
             IsExistentialOwner = isExistentialOwner ?? (_ => false),
             IsNativeReference = isNativeReference ?? (_ => false),
             ReferencedCarrier = referencedCarrier, References = references, LocalCarriers = localCarriers,
-            DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations),
+            DelegateAdapters = new TypedPhysicalDelegateAdapter(localTypes, references, unitValue, declarations, valueFlow: true),
             LocalFunctionRuntime = references?.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime) == true,
         };
         if (localCarriers != null)

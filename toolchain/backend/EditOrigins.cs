@@ -7,7 +7,9 @@ namespace DotKt.Build;
 /// <summary>One document in a particular compiler request. The structural digest is a
 /// compiler decision, not a textual similarity test performed by the host.</summary>
 public sealed record EditDocument(string Path, string Sha256, string SyntaxSha256, ImmutableArray<EditLiteral> Literals,
-    string SurfaceSha256, ImmutableArray<EditBody> Bodies);
+    string SurfaceSha256, ImmutableArray<EditBody> Bodies,
+    ImmutableArray<string> Chunks, ImmutableArray<EditStatement> Statements);
+public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End);
 public sealed record EditBody(string OwnerPath, string Sha256);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
@@ -25,6 +27,10 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
         = ImmutableDictionary<(string, string), (int, int)>.Empty;
     public ImmutableDictionary<(string Document, string Path), ImmutableArray<string>> Environments { get; init; }
         = ImmutableDictionary<(string, string), ImmutableArray<string>>.Empty;
+    /// <summary>The selected enclosing callable of a closure in the actual post-plugin IR.</summary>
+    public ImmutableDictionary<(string Document, string Path), string> Creators { get; init; }
+        = ImmutableDictionary<(string, string), string>.Empty;
+    public ImmutableHashSet<int> SingletonFields { get; init; } = [];
 }
 
 // Private interchange with the matching kotc distribution. File digests bind the
@@ -34,7 +40,7 @@ internal sealed record KotcEditOrigins(int Version, KotcEditOrigins.Input[] BirF
 {
     internal sealed record Input(string Name, string Sha256);
     internal sealed record Edge(string Document, string Path, string Role, string BirKind, string? BirId,
-        string[]? Captures, string? BirFile, long? BirOffset, string[]? Environment);
+        string[]? Captures, string? BirFile, long? BirOffset, string[]? Environment, string? CreatorPath);
 
     internal static KotcEditOrigins Bind(string manifest, IReadOnlyList<BirBuffer> inputs)
     {

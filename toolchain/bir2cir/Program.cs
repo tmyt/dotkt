@@ -1604,7 +1604,10 @@ sealed class Pipeline
         // The remaining type/slot/suspend owners consume this module-wide set.
         var staged = new List<(BirFileDeclaration Root, string OutputName)>();
         foreach (var bir in birFiles)
+        {
+            origins?.PhysicalInput(bir.Root, bir.Path);
             staged.Add((bir.Root, OutputNameFor(bir.Path)));
+        }
 
         // Continue the owning prefix's selected carrier facts;
         // do not reselect them after source custody completes.
@@ -1725,7 +1728,7 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
-        var delegateDeclarations = new PhysicalDelegateDeclarations();
+        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.

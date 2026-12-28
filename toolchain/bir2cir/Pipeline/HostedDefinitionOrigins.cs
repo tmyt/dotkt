@@ -24,6 +24,7 @@ sealed class HostedDefinitionOrigins
     readonly HashSet<string> types = new(StringComparer.Ordinal);
     readonly HashSet<string> sourceStorage = new(StringComparer.Ordinal);
     readonly Dictionary<BirFieldDeclaration, string> consumedStorage = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<BirFieldDeclaration> singletonStorage = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<BirFunctionDeclaration, Callable> consumedMethods = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<string, Callable> callableOrigins = new(StringComparer.Ordinal);
     readonly Dictionary<object, List<BirDefinitionOrigin>> projected = new(ReferenceEqualityComparer.Instance);
@@ -31,6 +32,25 @@ sealed class HostedDefinitionOrigins
     readonly List<Splice> attemptedSplices = [];
     readonly HashSet<BirInputRegion> unavailableInlineRegions = [];
     readonly Dictionary<object, IReadOnlyCollection<Splice>> projectedSplices = new(ReferenceEqualityComparer.Instance);
+
+    readonly Dictionary<BirFileDeclaration, string> inputs = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<BirGraphValue, (string Key, string Role)> adapters = new(ReferenceEqualityComparer.Instance);
+
+    // The same template can be instantiated in different documents and by
+    // separate caches. Only the creating cache knows the key and the roles.
+    internal void MaterializeAdapter(BirFileDeclaration document, bool valueFlow, string key, BirClassDefinition type,
+        BirFieldDeclaration storage, BirConstructor constructor, BirFunctionDeclaration invoke, BirFunctionDeclaration entry)
+    {
+        if (!inputs.TryGetValue(document, out var input)) return;
+        var id = $"{input.Length}:{input}:{(valueFlow ? "flow" : "construction")}:{key}";
+        adapters.Add(type, (id, "type"));
+        adapters.Add(storage, (id, "storage"));
+        adapters.Add(constructor, (id, "constructor"));
+        adapters.Add(invoke, (id, "invoke"));
+        if (entry != null) adapters.Add(entry, (id, "entry"));
+    }
+
+    internal void PhysicalInput(BirFileDeclaration root, string path) => inputs.Add(root, Path.GetFileName(path));
 
     internal void ReadInput(BirFileDeclaration root)
     {
@@ -67,6 +87,7 @@ sealed class HostedDefinitionOrigins
 
     internal void ConsumeFieldIdentity(BirFieldDeclaration field)
     {
+        if (field.ObjectSingleton.OrDefault()) singletonStorage.Add(field);
         if (field.SourceFieldId.OrDefault() is { } id && sourceStorage.Contains(id)) consumedStorage.TryAdd(field, id);
     }
 
@@ -120,6 +141,8 @@ sealed class HostedDefinitionOrigins
         }
 
         if (inlineSplices != null) projectedSplices.Add(definition, inlineSplices);
+        if (adapters.TryGetValue(source, out var template))
+            Add(BirDefinitionOriginKind.DelegateAdapter, template.Key, generatedRole: template.Role);
 
         switch (source)
         {
@@ -167,6 +190,7 @@ sealed class HostedDefinitionOrigins
                     Add(BirDefinitionOriginKind.ClosureConstructor, captures: constructorCaptures);
                 break;
             case BirFieldDeclaration field:
+                if (singletonStorage.Contains(field)) Add(BirDefinitionOriginKind.ObjectSingleton);
                 if (field.DefinitionKey.OrDefault() is { } fieldId && fields.Contains(fieldId))
                     Add(BirDefinitionOriginKind.Declaration, fieldId);
                 if (consumedStorage.TryGetValue(field, out var sourceId) && field.DefinitionKey.OrDefault() != sourceId)

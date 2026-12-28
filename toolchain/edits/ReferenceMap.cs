@@ -23,8 +23,10 @@ internal sealed class ReferenceMap
     readonly Dictionary<TableIndex, int> counts;
     readonly List<(EntityHandle Target, Row Value)> added = [];
 
-    internal ReferenceMap(MetadataReader source, ReferenceMap? previous)
+    readonly DefinitionLedger definitions;
+    internal ReferenceMap(MetadataReader source, ReferenceMap? previous, DefinitionLedger definitions)
     {
+        this.definitions = definitions;
         reader = source;
         catalog = previous?.catalog.ToImmutable().ToBuilder()
             ?? ImmutableDictionary.CreateBuilder<Row, EntityHandle>();
@@ -36,7 +38,7 @@ internal sealed class ReferenceMap
         EntityHandle Import(EntityHandle from)
         {
             if (from.IsNil || !MetadataTokens.TryGetTableIndex(from.Kind, out var table) ||
-                !counts.ContainsKey(table)) return from;
+                !counts.ContainsKey(table)) return definitions.Translate(from);
             if (handles.TryGetValue(from, out var existing)) return existing;
             var row = Read(from, Import);
             if (!catalog.TryGetValue(row, out var target))
@@ -50,7 +52,7 @@ internal sealed class ReferenceMap
         }
     }
 
-    internal EntityHandle Translate(EntityHandle handle) => handles.GetValueOrDefault(handle, handle);
+    internal EntityHandle Translate(EntityHandle handle) => handles.GetValueOrDefault(handle, definitions.Translate(handle));
 
     // Equal table layouts let us compare two unchanged bodies. They do not
     // authorize a replacement to refer to an arbitrary local declaration.
@@ -61,7 +63,7 @@ internal sealed class ReferenceMap
         if (handle.Kind is HandleKind.MethodDefinition or HandleKind.FieldDefinition or HandleKind.TypeDefinition)
         {
             int token = MetadataTokens.GetToken(handle);
-            if (!match.CandidateToPrevious.TryGetValue(token, out int live) || token != live)
+            if (!definitions.IsSelected(handle))
                 throw new UnsupportedEdit($"No stable declaration for operand 0x{token:x8}.");
         }
         else if (handles.ContainsKey(handle))

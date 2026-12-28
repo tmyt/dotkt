@@ -11,6 +11,8 @@ public enum BirDefinitionOriginKind
     InlineRegion,
     ExecutableBody,
     Literal,
+    DelegateAdapter,
+    ObjectSingleton,
 }
 
 /// <summary>A node coordinate in one admitted BIR MessagePack buffer, measured from the first uncompressed root byte.</summary>

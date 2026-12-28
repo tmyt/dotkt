@@ -4,6 +4,7 @@ import org.jetbrains.kotlin.com.intellij.lang.ASTNode
 import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.lexer.KtTokens
 import org.jetbrains.kotlin.psi.KtAnnotationEntry
+import org.jetbrains.kotlin.psi.KtBlockExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
@@ -20,8 +21,10 @@ import java.security.MessageDigest
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
 internal data class EditSourceBody(val ownerPath: String, val sha256: String)
+internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int)
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
-	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>)
+	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>,
+	val chunks: List<String>, val statements: List<EditStatement>)
 
 private class EditBodyRange(val owner: String, val start: Int) {
 	var end = start
@@ -46,6 +49,7 @@ internal fun editOriginSyntax(
 	val editableRanges = mutableListOf<IntRange>()
 	var boundaries = 0
 	var nestedDeclarations = 0
+	val statements = mutableListOf<EditStatement>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
@@ -107,6 +111,8 @@ internal fun editOriginSyntax(
 					val nestedBody = if (inBody) EditBodyRange(occurrencePath, start) else null
 					visit(child, "$occurrencePath/$index", if (inBody) callable else owner, childBlocked,
 						childEditable, nestedBody ?: enclosingBody)
+					if (psi is KtBlockExpression && owner != null && childEditable && child.psi is KtExpression)
+						statements += EditStatement("$occurrencePath/$index", owner.path, start, length)
 					// A leaf implementation can replace its own locals (including
 					// catch parameters). Keep the lexical scopes enclosing any
 					// nested declaration: a live closure can capture those locals.
@@ -144,6 +150,14 @@ internal fun editOriginSyntax(
 	}
 	val bodies = bodyRanges.map { EditSourceBody(it.owner, sha256(mask(it.start, it.end, it.nestedBodies))) }
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
+	// Partition the syntax once at statement boundaries. A range refers to
+	// chunks of this exact syntax tree, never character offsets in another file.
+	val cuts = sortedSetOf(0, shape.length)
+	statements.forEach { cuts.add(it.begin); cuts.add(it.end) }
+	val ordinals = cuts.withIndex().associate { it.value to it.index }
+	val chunks = cuts.zipWithNext { a, b -> sha256(shape.substring(a, b)) }
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
-		sha256(mask(0, shape.length, editableRanges)), bodies)
+		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, statements.map {
+			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
+		})
 }

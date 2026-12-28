@@ -240,7 +240,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	// Exact source storage is independent of the published identity of a property's CLR surface.
 	internal fun sourceFieldId(field: IrField?): String? {
 		if (field == null || field.getPackageFragment() !in sourceFragments) return null
-		return sourceFieldIds.getOrPut(field, ::allocateSourceStorageId)
+		return sourceFieldIds.getOrPut(field) {
+			allocateSourceStorageId().also { editOrigins?.recordStorage(field, it) }
+		}
 	}
 
 	internal fun enumEntryStorageId(entry: IrEnumEntry): String? =

@@ -16,6 +16,7 @@ internal sealed class EditLinks
     readonly List<(object Method, int Offset, KotcEditOrigins.Edge Source)> loads = [];
     readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<object> singletonFields = new(ReferenceEqualityComparer.Instance);
 
     internal EditLinks(KotcEditOrigins batch)
     {
@@ -53,6 +54,17 @@ internal sealed class EditLinks
 
     internal void Lowered(BirDefinitionOrigin fact)
     {
+        if (fact.Kind == BirDefinitionOriginKind.ObjectSingleton)
+        {
+            singletonFields.Add(fact.Definition);
+            return;
+        }
+        if (fact.Kind == BirDefinitionOriginKind.DelegateAdapter)
+        {
+            var template = new EditOccurrence("", fact.SourceId, "adapter", fact.Kind, fact.GeneratedRole);
+            if (!physical.TryAdd(fact.Definition, template)) physical[fact.Definition] = null;
+            return;
+        }
         if (fact.InputRegion is { } region)
         {
             var address = (Path.GetFileName(region.InputName), region.Offset);
@@ -76,7 +88,7 @@ internal sealed class EditLinks
         if (edge == null) return;
         if (fact.Kind == BirDefinitionOriginKind.ExecutableBody)
         {
-            bodies.Add((fact.Definition, edge));
+            if (edge.Role != "cache-getter") bodies.Add((fact.Definition, edge));
             return;
         }
         if (fact.Kind == BirDefinitionOriginKind.GeneratedMethod && fact.GeneratedRole == null) return;
@@ -123,7 +135,7 @@ internal sealed class EditLinks
         var owners = new Dictionary<(string Document, string Path), EditOccurrence?>();
         foreach (var (origin, token) in definitions)
             if (MetadataTokens.EntityHandle(token).Kind == HandleKind.MethodDefinition &&
-                origin.Kind == BirDefinitionOriginKind.ClosureInvoke)
+                origin.Kind == BirDefinitionOriginKind.ClosureInvoke && origin.Role != "generated")
                 Claim((origin.Document, origin.Path), origin);
         foreach (var (definition, edge) in bodies)
         {
@@ -144,7 +156,13 @@ internal sealed class EditLinks
             owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
         {
             LiteralLoads = sites.ToImmutable(),
-            Environments = source.Origins.Where(e => e.BirKind == "closure")
+            SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
+                .Select(r => r.MetadataToken).ToImmutableHashSet(),
+            Creators = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated")
+                .GroupBy(e => (e.Document, e.Path))
+                .Where(g => g.Count() == 1 && g.Single().CreatorPath != null)
+                .ToImmutableDictionary(g => g.Key, g => g.Single().CreatorPath!),
+            Environments = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated")
                 .GroupBy(e => (e.Document, e.Path))
                 .Where(g => g.Count() == 1 && g.Single().Environment != null)
                 .ToImmutableDictionary(g => g.Key, g => ImmutableArray.CreateRange(g.Single().Environment!))
