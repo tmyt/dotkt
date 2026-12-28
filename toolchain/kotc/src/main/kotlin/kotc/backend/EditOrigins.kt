@@ -364,7 +364,11 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				}
 				append(','); key("surfaceSha256", doc.surfaceSha256); append(",\"bodies\":")
 				array(doc.bodies) { append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256); append('}') }
-				append(",\"chunks\":"); array(doc.chunks, ::quoted)
+				append(",\"chunks\":"); array(doc.chunks) {
+					append('{'); key("exact", it.exact)
+					it.argumentShape?.let { shape -> append(','); key("argumentShape", shape) }
+					append('}')
+				}
 				append(",\"statements\":")
 				array(doc.statements) {
 					append('{'); key("path", it.path); append(','); key("ownerPath", it.ownerPath)

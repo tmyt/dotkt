@@ -37,8 +37,11 @@ public sealed partial record EditImage
                 {
                     if (StatementEdit.Match(previous, next) is not { } edit) return null;
                     regions.Add(edit);
-                    replacements.Add((next.Path, edit.Owner));
-                    changed.Add((next.Path, edit.Owner));
+                    foreach (var owner in edit.Callers.Append(edit.Owner))
+                    {
+                        replacements.Add((next.Path, owner));
+                        changed.Add((next.Path, owner));
+                    }
                     continue;
                 }
                 foreach (var (a, b) in previous.Bodies.Zip(next.Bodies))

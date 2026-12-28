@@ -16,15 +16,17 @@ import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
+import org.jetbrains.kotlin.psi.KtValueArgument
 import java.security.MessageDigest
 
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
 internal data class EditSourceBody(val ownerPath: String, val sha256: String)
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int)
+internal data class EditChunk(val exact: String, val argumentShape: String?)
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
 	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>,
-	val chunks: List<String>, val statements: List<EditStatement>)
+	val chunks: List<EditChunk>, val statements: List<EditStatement>)
 
 private class EditBodyRange(val owner: String, val start: Int) {
 	var end = start
@@ -47,6 +49,7 @@ internal fun editOriginSyntax(
 	fun sha256(text: String) = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).toHexString()
 	val bodyRanges = mutableListOf<EditBodyRange>()
 	val editableRanges = mutableListOf<IntRange>()
+	val arguments = mutableListOf<IntRange>()
 	var boundaries = 0
 	var nestedDeclarations = 0
 	val statements = mutableListOf<EditStatement>()
@@ -120,6 +123,8 @@ internal fun editOriginSyntax(
 					if (childEditable && child.psi is KtExpression && (leafBody || prior == boundaries) &&
 						(reference == null || child.psi === reference.callableReference)) {
 						editableRanges += start until length
+						if (psi is KtValueArgument && prior == boundaries && child.psi === psi.getArgumentExpression())
+							arguments += start until length
 					}
 					if (nestedBody != null) {
 						nestedBody.end = length
@@ -152,10 +157,17 @@ internal fun editOriginSyntax(
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
 	// Partition the syntax once at statement boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
-	val cuts = sortedSetOf(0, shape.length)
+	val cuts = java.util.TreeSet(listOf(0, shape.length))
 	statements.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	val ordinals = cuts.withIndex().associate { it.value to it.index }
-	val chunks = cuts.zipWithNext { a, b -> sha256(shape.substring(a, b)) }
+	// Preserve the exact statement proof. The second digest allows a call's
+	// arguments to change alongside its nested block, not a new declaration
+	// or a change in the surrounding callable structure.
+	val byChunk = arguments.groupBy { cuts.floor(it.first) }
+	val chunks = cuts.zipWithNext { a, b ->
+		val ranges = byChunk[a].orEmpty().filter { it.last < b }
+		EditChunk(sha256(shape.substring(a, b)), if (ranges.isEmpty()) null else sha256(mask(a, b, ranges)))
+	}
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
 		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, statements.map {
 			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
