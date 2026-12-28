@@ -416,7 +416,7 @@ static partial class KotlinOverrideSlotBridge
                     && !o.Row.ProjectedNativeBase.Selected && (accessorKind != null || FBoundStarProjectionErasure.ContainsExistentialProjection(owner))
                     && refs.ResolveNetType(owner) is { IsInterface: false } open)
                     o.Row.ProjectedNativeBase = (true, accessorKind == null
-                        ? refs.SelectProjectedNativeBase(open, member, o.Row.NativeMethodKey.OrDefault())
+                        ? refs.SelectProjectedNativeBase(open, o.Row.NativeMethodKey.OrDefault())
                         : owner.Assembly != null
                             ? refs.SelectedNativePropertyOverride(open, accessorKind, o.Row.NativeMethodKey.OrDefault(), out _)
                             : SelectedAliasedNativeProperty(open, owner, o, accessorKind, ps.Length, methodArity, refs));

@@ -47,7 +47,6 @@ static partial class SuspendColdLowering
                 },
             } },
         }]);
-        using var callSignatures = new ReferencedCallSignatures();
         var integer = new TypeNode.Fqn("kotlin.Int");
         var text = new TypeNode.Fqn("kotlin.String");
         var any = new TypeNode.Fqn("kotlin.Any");
@@ -60,7 +59,7 @@ static partial class SuspendColdLowering
         SuspendModuleContext Context(BirFileDeclaration file, SourceDeclarationSignatures signatures = null) => new(
             new[] { file }, references, runtimeTypes, false,
             new Dictionary<string, string> { [ContinuationFqn] = localCarrier.Name },
-            _ => false, signatures, null, null, new DeclarationTestTransitions { Bindings = new CurrentDeclarationBindings([file]) }, callSignatures.ProjectColdCall,
+            _ => false, signatures, null, null, new DeclarationTestTransitions { Bindings = new CurrentDeclarationBindings([file]) },
             id => id == "stdlib-intrinsic" ? new(IntrinsicsKtFqn, "suspendCoroutineUninterceptedOrReturn", 1, true) : null);
 
         var methodParameter = new BirTypeParameter { Name = "M" };
@@ -174,7 +173,6 @@ static partial class SuspendColdLowering
             SuspendRet = BoolTn, SuspendResult = BoolTn, Body = Array.Empty<IBirStatement>() } } };
         var signatures = new SourceDeclarationSignatures();
         file = signatures.Capture(new[] { file })[0];
-        callSignatures.Capture(file);
         owner = (BirClassDefinition)file.Types.Value[0]; caller = owner.Methods.Value[0];
         module = Context(file, signatures); module.PrepareStage0();
         output = new SourceFunGen(module, new SourceFunctionInput.Named(file, owner, caller, "", [])).Build();
@@ -184,9 +182,10 @@ static partial class SuspendColdLowering
             if (node is BirCallStatic call && call.Method.OrDefault() == "captureContext$dotkt_suspend") configuredCold = call;
         });
         Require(configuredCold?.DeclarationId.OrDefault() == "capture-context|cold"
-            && callSignatures.Read(configuredCold) is [var completion]
-            && TypeNodeDataEquality.Equal(completion, localCarrier),
-            "the cold call snapshot did not append the selected physical completion slot");
+            && configuredCold.Sig.OrDefault() is [var completion]
+            && TypeNodeDataEquality.Equal(completion, localCarrier)
+            && configuredCold.Args.OrEmpty().Length == 1,
+            "the cold call descriptor did not append the selected physical completion slot");
         Require(TypeNodeDataEquality.Equal(machine.Fields.Value.Single(field => field.Name.Value == "__awaitable$1").Type.Value, task)
             && machine.Fields.Value.Single(field => field.Name.Value == "__awval$2").Type.Value == integer,
             "captureContext suspension lost the earlier awaitable or closed result type");

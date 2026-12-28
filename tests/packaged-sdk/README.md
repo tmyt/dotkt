@@ -18,6 +18,10 @@ backend against the packaged tools, which must share the same `DotKt.Ir.dll`.
 The coroutine case uses a real suspension across a packaged assembly boundary
 and IL-verifies producer and consumer.
 
+The [linked NativeAOT case](linked-aot/run.sh) runs a C# host referencing a
+Kotlin library with both original and ILLink-processed inputs to ILC. It
+requires the NativeAOT toolchain on Linux x64.
+
 Separate scenarios cover [native Windows resources](application-manifest/run.sh),
 [managed resources](embedded-resource/run.sh), [assembly versions](managed-versions/run.sh),
 [JIT metadata](jit-debugging/run.sh), [Portable PDBs](portable-pdb/run.sh), and
@@ -59,9 +63,10 @@ a hosted backend invocation, not a skipped target or a standalone replay.
 
 Scenarios use a fresh `build/verify-packaged-sdk` workspace and isolated NuGet
 cache. DotKt packages come only from the local feed; the Windows manifest case
-also maps `Microsoft.NETCore.App.Host.*` to nuget.org. Templates use a separate
-template hive per case. Logs and outputs remain in the scratch workspace until
-the next run replaces it.
+also maps `Microsoft.NETCore.App.Host.*` to nuget.org, and the linked NativeAOT
+case maps its Microsoft runtime, linker, and compiler packs there. Templates
+use a separate template hive per case. Logs and outputs remain in the scratch
+workspace until the next run replaces it.
 
 Building the toolchain and restoring the cached metadata checker in
 `build/verify-packaged-sdk-tool` are outside that isolation boundary and may

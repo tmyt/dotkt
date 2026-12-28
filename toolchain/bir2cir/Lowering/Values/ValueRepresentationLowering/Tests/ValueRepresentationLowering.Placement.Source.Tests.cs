@@ -59,7 +59,7 @@ sealed partial class ValueRepresentationLowering
             var roots = new[] { file };
             var generic = GenericRepresentationPolicy.CreateSource(roots, new Dictionary<string, string>(), references);
             var values = CreateSource(roots, references, false, new ValueRepresentationSourcePolicy(roots, references, false),
-                CaptureSource(roots), generic);
+                CaptureSource(roots), generic, new(roots, references));
             var pending = UncheckedGenericCastReturnErasure.CaptureSource(roots);
             Require(pending.SourceDeclarations.ByIdentity.Count == 2, "fixture did not capture actual unchecked method facts");
             UncheckedGenericCastReturnErasure.Apply(file, pending);
@@ -74,6 +74,7 @@ sealed partial class ValueRepresentationLowering
         }
 
         var actual = Fixture();
+        var twins = actual.Values.sourceMethods.Where(entry => entry.Fact.Id == "same-source").ToArray();
         var ownerBinding = actual.Bindings.GetCapturedSource(actual.Owner);
         var originalSelectedMethod = actual.Bindings.SourceLocalDeclarations[("MovesFile", "moved")];
         TypeOwnershipLowering.ApplyAll(new[] { actual.File }, actual.Transitions.MoveMethods);
@@ -109,9 +110,9 @@ sealed partial class ValueRepresentationLowering
             && movedFact.Owner == "MovesFile" && movedFact.TopLevel && movedFact.Return == variable
             && ReferenceEquals(actual.Bindings.SourceLocalDeclarations[("MovesFile", "moved")], originalSelectedMethod),
             "MOVE reselected a source declaration, changed its semantic frame or lost the preceding-removal shift");
-        Require(ReferenceEquals(actual.Values.locals["same-source"].Method.SourceOccurrence, actual.Twin)
-            && !ReferenceEquals(actual.Values.locals["same-source"].Method.SourceOccurrence, actual.Owner.Methods.Value[2])
-            && actual.Values.locals["same-source"].Owner == "MoveOwner",
+        Require(twins.Length == 2 && twins[0].Fact.Owner == "MovesFile"
+            && ReferenceEquals(twins[0].Method.SourceOccurrence, actual.Owner.Methods.Value[2])
+            && twins[1].Fact.Owner == "MoveOwner" && ReferenceEquals(twins[1].Method.SourceOccurrence, actual.Twin),
             "physical traversal order paired the wrong repeated-ID source occurrence");
         Require(ReferenceEquals(ownerBinding.Source, actual.Owner)
             && !actual.Proofs.Bounds(ownerBinding, 0).Any() && !actual.Proofs.Bounds(ownerBinding, 1).Any()

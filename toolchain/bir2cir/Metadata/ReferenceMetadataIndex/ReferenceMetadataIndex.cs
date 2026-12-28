@@ -627,12 +627,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             failure = "has no trusted physical binding";
             return false;
         }
-        var nullableWitnessCount = binding.NullableWitnessTypeParameterIndices?.Length ?? 0;
-        var missingNullableWitnesses = binding.ParamCount - argumentCount;
-        var completesWithNullableWitnesses = missingNullableWitnesses == nullableWitnessCount
-            && missingNullableWitnesses > 0;
         if (binding.MethodArity != methodArity || binding.IsStatic != isStatic
-            || (binding.ParamCount != argumentCount && !completesWithNullableWitnesses))
+            || binding.ParamCount != argumentCount)
         {
             failure = $"selects {binding.Owner}.{binding.Name}`{binding.MethodArity} "
                 + $"({(binding.IsStatic ? "static" : "instance")}, {binding.ParamCount} parameter(s)), but the call "
@@ -3075,7 +3071,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return true;
     }
 
-    internal bool TrySelectedInheritedNativeDeclaration(TypeNode.Fqn owner, string member, string key,
+    internal bool TrySelectedInheritedNativeDeclaration(TypeNode.Fqn owner, string key,
         out ReferencedMethodDeclaration declaration)
     {
         declaration = null;
@@ -3626,7 +3622,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         return declaredReturn != null || parameters.Any(parameter => parameter.Node != null || parameter.Refused);
     }
 
-    internal MethodInfo SelectProjectedNativeBase(Type open, string member, string key)
+    internal MethodInfo SelectProjectedNativeBase(Type open, string key)
     {
         if (key == null) return null;
         const BindingFlags flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;

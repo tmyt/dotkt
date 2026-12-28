@@ -342,7 +342,6 @@ public static class Bir2Cir
                 NullableTvErasureCallRealign.SelfTestSourceUses();
                 ValueSlotNullableWrite.SelfTestSource();
                 NullableGenericErasure.SourceSelfTest();
-                ReferencedCallSignatures.SelfTest();
                 EnumMemberBinding.SelfTestSource();
                 AnySlotRebind.SelfTestSource();
                 RoundtripMetadata.SourceSuspendResultSelfTest();
@@ -649,7 +648,6 @@ sealed class Pipeline
         // physical shaping can rename accessors, companion cores or suspend entries.
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
         var signatures = new SourceDeclarationSignatures();
-        using var callSignatures = new ReferencedCallSignatures();
         captured = signatures.Capture(captured);
         CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)
@@ -685,8 +683,8 @@ sealed class Pipeline
             captured, refs, sourceIsValue, carryForReference: referenceBuild);
         if (!referenceBuild)
             foreach (var source in captured) aliasConstructorDelegations.Apply(source);
-        // Snapshot source collection-selection facts before helper producers
-        // change expressions; consume them before their source lifetime ends.
+        // Snapshot source helper signatures and collection-selection facts
+        // before producers rewrite expressions or lower declaration shapes.
         var collectionInputs = new SourceCollectionInputs(captured, refs);
         for (var index = 0; index < captured.Length; index++)
         {
@@ -816,7 +814,7 @@ sealed class Pipeline
         }
         ownership.ReleaseSourceDeclarations();
         var valueRepresentations = ValueRepresentationLowering.CreateSource(captured, refs, referenceBuild,
-            valuePolicy, valueSources, genericRepresentations);
+            valuePolicy, valueSources, genericRepresentations, collectionInputs.Helpers);
         var retiredDeclarations = new HashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
         var aliasTransitions = new AliasDeclarationTransitions();
         var sourceUseViews = new NullableTvErasureCallRealign.DeclIndex[captured.Length];
@@ -934,9 +932,7 @@ sealed class Pipeline
                 AnySlotRebind.Apply(source, localReferenceTypes, refs);
                 KotlinEqualityLowering.Apply(source);
             }
-            // Preserve the source argument count and logical suspend result before
-            // erasure. The selected declaration, not the value slots, owns its signature.
-            if (appBuild) callSignatures.Capture(source);
+            // Preserve the logical suspend result before erasure.
             RoundtripMetadata.FreezeSuspendResults(new[] { source });
             BottomCollectionNativeViews.CaptureNullableTargets(refs, source, isValueFqn);
             NullableGenericErasure.Apply(source, isValueFqn, nullableHierarchyProjections);
@@ -996,8 +992,8 @@ sealed class Pipeline
             // substitution; reference builds retain the pure Kotlin surface.
             if (!referenceBuild)
                 AliasHelperHoist.Apply(source, refs, genericRepresentations, aliasTransitions, RetireDeclaration);
-            // Bind identity first: rebinding a reference-stub spelling after
-            // CLR override allocation would undo that physical slot decision.
+            // Prepare the selected declaration before CLR override allocation;
+            // keep its identity for exact external operand binding later.
             DeclarationIdentityBinding.BindReferenced(source, refs, sourceIndex.DeclarationIds, deferUnknown: true);
             if (!referenceBuild) DeclarationRename.Apply(source, refs, implementsReferenceSurface: substituteStdlibBuild);
             // Preserve Kotlin classifier identity while selecting physical
@@ -1187,7 +1183,7 @@ sealed class Pipeline
         var suspendModule = new SuspendColdLowering.SuspendModuleContext(captured, refs,
             inventory.EmittedTypeFqns, appBuild, localExistentialOwners, isValueFqn, signatures,
             scalarSlots.Parameters, carrierRealization.Declarations.PhysicalDeclarationSources,
-            suspendTransitions, callSignatures.ProjectColdCall, SelectedStdlibDeclaration, _options.Diagnostic);
+            suspendTransitions, SelectedStdlibDeclaration, _options.Diagnostic);
         // Named Cold also runs in reference builds: the selected id|cold
         // MethodDef must exist in the reference twin before bodies are squashed.
         // Lambda bodies need no reference-build state-machine materialization.
@@ -1363,18 +1359,16 @@ sealed class Pipeline
             // owners remain attached. Signatures and opaque metadata survive.
             if (referenceBuild) RefBodySquash.Squash(source, refs, suspendTransitions.RetireDiscardedSubtree);
 
-            // Finish exact referenced selection while Kotlin descriptors still
-            // distinguish declarations with the same physical erasure. Hidden
-            // witnesses complete the already selected declaration signature.
+            // Bind the exact selected declaration with the current call slots,
+            // including any hidden witnesses and the cold continuation.
             // Stdlib mode does not make every helper local: runtime-mode input
             // can still call a separately compiled runtime declaration.
             ClrMemberResolution.EnsurePlainCallDescriptors(source);
             ReifiedNullabilityWitnessLowering.FinalizeCallSignatures(source, refs);
-            DeclarationIdentityBinding.BindReferenced(source, refs,
-                physicalPreparation.Declarations.DeclarationIds, preserveForScalarResolution: true);
+            DeclarationIdentityBinding.BindReferenced(source, refs, physicalPreparation.Declarations.DeclarationIds);
             ClrMemberResolution.ResolveReferencedStaticCalls(source, refs,
                 physicalPreparation.EmittedLocalTypes,
-                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                physicalPreparation.Declarations.DeclarationIds,
                 OutputNameFor(inputsWithSources[sourcePosition].Path));
 
             // Record source identity and NRT before stripping reference-nullable
@@ -1475,7 +1469,7 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
                 physicalPreparation.EmittedLocalTypes,
-                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                physicalPreparation.Declarations.DeclarationIds,
                 OutputNameFor(inputsWithSources[index].Path));
 
         // Complete collection surfaces module-wide before any consumer snapshots
@@ -1527,7 +1521,7 @@ sealed class Pipeline
         for (var index = 0; index < captured.Length; index++)
             ClrMemberResolution.ResolveReferencedStaticCalls(captured[index], refs,
                 physicalPreparation.EmittedLocalTypes,
-                physicalPreparation.Declarations.DeclarationIds, callSignatures.Read, callSignatures.ReleaseMarkers,
+                physicalPreparation.Declarations.DeclarationIds,
                 OutputNameFor(inputsWithSources[index].Path));
         if (!referenceBuild)
             foreach (var source in captured) ExactExternalDeclarationIdentity.Apply(source, refs);
@@ -1663,8 +1657,10 @@ sealed class Pipeline
             DeclarationSelectionCustody.Validate(root, DeclarationSelectionCustody.Boundary.Binder, name, boundOwners);
         foreach (var root in physicalDocuments)
             CallableReferenceLowering.BindReferencedTargets(root, refs);
+        var physicalBases = new SupertypeGraph.PhysicalBaseApplications(physicalDocuments, refs);
         foreach (var root in physicalDocuments)
-            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild, stdlibSingleton: stdlibSingleton);
+            ClrMemberResolution.Apply(root, refs, emittedLocalTypes, metadataBuild: _options.RefBuild,
+                stdlibSingleton: stdlibSingleton, physicalBases: physicalBases);
         ClrMemberResolution.ResolveExpressionQuotes(physicalDocuments, emittedLocalTypes, refs);
         // Resolve declaration operands on the continuing physical records before
         // invocation adaptation can append methods. The ordinary operation walk

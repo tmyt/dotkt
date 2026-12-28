@@ -20,13 +20,10 @@ sealed partial class ValueRepresentationLowering
     BirCallStatic HelperValueOwned(string target, IReadOnlyList<IBirExpression> arguments, IReadOnlyList<TypeNode> parameters, TypeNode result)
     {
         var split = target.LastIndexOf('.');
-        var owner = target[..split];
-        var name = target[(split + 1)..];
-        return new BirCallStatic {
-            Target = BirStaticTarget.Kotlin(HelperIdentity(owner, name, parameters), owner: new TypeNode.Fqn(owner)),
-            Method = name,
-            Sig = parameters.Select(BirGraphValue.CopyType).ToArray(),
-            Args = arguments.ToArray(), Ret = BirGraphValue.CopyType(result), Sty = BirGraphValue.CopyType(result) };
+        var call = helpers.Create(new SourceHelperCall(target[..split], target[(split + 1)..],
+            parameters.Select(BirGraphValue.CopyType).ToArray(), arguments.ToArray(), BirGraphValue.CopyType(result)));
+        call.Sty = BirGraphValue.CopyType(result);
+        return call;
     }
 
     readonly record struct OperationLexicalContext(BirGraphValue Type, BirGraphValue Callable)
@@ -158,7 +155,7 @@ sealed partial class ValueRepresentationLowering
     {
         var plan = MemberCallSubstitution.PlanRule3Helper(refs, new TypeNode.Fqn(owner), source.Name, source.Id,
             true, receiver != null, arguments.Count, source.Parameters, Array.Empty<TypeNode>(), source.Return, source.Return,
-            locals.Keys.ToHashSet(StringComparer.Ordinal), representations);
+            localDeclarationIds, representations);
         var operands = (receiver == null ? arguments : new[] { receiver }.Concat(arguments))
             .Select(argument => preserveOwnership ? argument : CloneValue(argument)).ToArray();
         return MemberCallSubstitution.RenderRule3HelperCall(plan, operands, refs);

@@ -56,7 +56,7 @@ sealed partial class ValueRepresentationLowering
                 {
                     // A slot produced by this stdlib compilation is local.
                     // Imported policies bind in the selected stdlib image.
-                    if (locals.ContainsKey(sourceId) && actual.TryGetValue(slotOwner, out var localOwner))
+                    if (localDeclarationIds.Contains(sourceId) && actual.TryGetValue(slotOwner, out var localOwner))
                     {
                         var slot = localOwner.Methods.OrEmpty().Single(method =>
                             !method.Static.OrDefault() && method.Name.OrDefault() == slotMember);
