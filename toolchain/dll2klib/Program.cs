@@ -1684,7 +1684,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             result.Flags = Flags.AsProtected(result.Flags);
         if (_attrs.SourceTypeVisibility(handle) is { } visibility)
             result.Flags = (result.Flags & ~0xE) | KotlinSourceMetadata.Visibility(visibility);
-        var binding = ScopedExternalAnnotation(names, handle);
+        var binding = ScopedExternalTypeAnnotation(names, handle);
         result.ClassAnnotation.Add(binding);
         if (RestrictsSuspension(handle, names) is { } restriction)
             result.ClassAnnotation.Add(restriction);
@@ -6050,6 +6050,14 @@ internal sealed partial class AssemblyScanner : IDisposable
                 $"[KotlinDotKtAbi] signature parameter count does not match " +
                 $"'{_md.GetString(_md.GetMethodDefinition(methodHandle).Name)}'");
         return semanticParameters.Length;
+    }
+
+    private Annotation ScopedExternalTypeAnnotation(NameTable names, TypeDefinitionHandle owner)
+    {
+        var annotation = ScopedExternalAnnotation(names, owner);
+        if (_attrs.IsClosedType(owner))
+            AddBooleanAnnotationArgument(annotation, names, "restrictsDirectDerivation", true);
+        return annotation;
     }
 
     // The owner is named in this image either way: as a Kotlin declaration or as a CLR TypeDef.

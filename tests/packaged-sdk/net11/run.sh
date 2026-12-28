@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Use the packaged gate's isolated NuGet config and select an 11 SDK only for this consumer.
 set -euo pipefail
+scenario="$(cd "$(dirname "$0")" && pwd)"
 config=$1 version=$2 work=$3
 mkdir -p "$work"
 cp "$config" "$work/nuget.config"
@@ -29,3 +30,4 @@ if dotnet msbuild App.ktproj -t:DotKtValidateTargetFramework -p:TargetFramework=
     echo 'Unexpectedly accepted net7.0' >&2; exit 1
 fi
 grep -F 'DOTKTSDK001' unsupported.log
+bash "$scenario/closed-hierarchy.sh" "$PWD/obj/closed-hierarchy"

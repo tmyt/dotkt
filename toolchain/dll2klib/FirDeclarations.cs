@@ -126,7 +126,7 @@ internal sealed partial class AssemblyScanner
                 if (Take(klass.CompilerPluginData, "dotkt.type") is { IsNil: false } selected)
                 {
                     var owner = (TypeDefinitionHandle)selected;
-                    klass.ClassAnnotation.Add(ScopedExternalAnnotation(names, owner));
+                    klass.ClassAnnotation.Add(ScopedExternalTypeAnnotation(names, owner));
                     klass.Flags |= 1;
                     var def = _md.GetTypeDefinition(owner);
                     if (IsSystemType(def.BaseType, "System", "Enum") && IsExactSystemFlagsEnum(owner, def))

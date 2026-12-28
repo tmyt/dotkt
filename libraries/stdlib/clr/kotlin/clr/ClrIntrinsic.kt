@@ -46,6 +46,8 @@ public annotation class ClrExternal(
     val fieldKey: String = "",
     // An explicitly projected Kotlin protocol view, scoped to its declaring assembly.
     val sourceView: kotlin.reflect.KClass<*> = Any::class,
+    // External code may use this classifier but may not derive from it directly.
+    val restrictsDirectDerivation: Boolean = false,
 )
 
 // A projected event declaration, as distinct from an ordinary property storing a ClrEvent value. dll2klib
