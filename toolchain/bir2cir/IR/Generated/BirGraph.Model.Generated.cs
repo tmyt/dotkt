@@ -15423,6 +15423,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<TypeNode> CompanionReceiver { get; set; }
     public OptionalField<string> CompanionMemberKind { get; set; }
     public OptionalField<string> CompanionSourceName { get; set; }
+    public OptionalField<string> PropertyAssociation { get; set; }
     public OptionalField<bool> CompanionPropertyMutable { get; set; }
     public OptionalField<bool> CompanionStorageReadOnly { get; set; }
     public OptionalField<string> CompanionSetterVisibility { get; set; }
@@ -15452,6 +15453,9 @@ internal sealed record BirFieldDeclaration : BirGraphValue
     public OptionalField<BirDeclarationPosition> Pos { get; set; }
     public OptionalField<string> DefinitionKey { get; set; }
     public override OptionalField<string> DeclarationIdentityFact => DeclarationId;
+    public override void ConsumeFinalPropertyFacts(Func<string?, string?, bool> hasIdentity)
+    {
+    }
     public override OptionalField<TypeNode> SuspendFunctionTypeFact { get => SuspendFnTypePre; set => SuspendFnTypePre = value; }
     public override void VisitOwnTypeFields(Action<string, TypeNode> visit)
     {
@@ -15505,6 +15509,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (LateinitDeclarationId.HasValue) { visit((string)LateinitDeclarationId.Value); }
         if (CompanionMemberKind.HasValue) { visit((string)CompanionMemberKind.Value); }
         if (CompanionSourceName.HasValue) { visit((string)CompanionSourceName.Value); }
+        if (PropertyAssociation.HasValue) { visit((string)PropertyAssociation.Value); }
         if (CompanionSetterVisibility.HasValue) { visit((string)CompanionSetterVisibility.Value); }
         if (CompanionGetterExplicitClrName.HasValue) { visit((string)CompanionGetterExplicitClrName.Value); }
         if (CompanionSetterExplicitClrName.HasValue) { visit((string)CompanionSetterExplicitClrName.Value); }
@@ -15712,6 +15717,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
             && EqualField(CompanionReceiver, value.CompanionReceiver, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(CompanionMemberKind, value.CompanionMemberKind, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionSourceName, value.CompanionSourceName, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
+            && EqualField(PropertyAssociation, value.PropertyAssociation, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
             && EqualField(CompanionPropertyMutable, value.CompanionPropertyMutable, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(CompanionStorageReadOnly, value.CompanionStorageReadOnly, (left, right) => EqualityComparer<bool>.Default.Equals(left, right))
             && EqualField(CompanionSetterVisibility, value.CompanionSetterVisibility, (left, right) => EqualityComparer<string>.Default.Equals(left, right))
@@ -15763,6 +15769,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         WriteOptional(writer, "companionReceiver", CompanionReceiver, (writer, value) => { writer.WriteStringValue(TypeNode.ToJson(value)); });
         WriteOptional(writer, "companionMemberKind", CompanionMemberKind, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionSourceName", CompanionSourceName, (writer, value) => { writer.WriteStringValue(value); });
+        WriteOptional(writer, "propertyAssociation", PropertyAssociation, (writer, value) => { writer.WriteStringValue(value); });
         WriteOptional(writer, "companionPropertyMutable", CompanionPropertyMutable, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "companionStorageReadOnly", CompanionStorageReadOnly, (writer, value) => { writer.WriteBooleanValue(value); });
         WriteOptional(writer, "companionSetterVisibility", CompanionSetterVisibility, (writer, value) => { writer.WriteStringValue(value); });
@@ -15816,6 +15823,7 @@ internal sealed record BirFieldDeclaration : BirGraphValue
         if (CompanionReceiver.IsPresent) result["companionReceiver"] = CompanionReceiver.IsNull ? null : JsonValue.Create(TypeNode.ToJson(CompanionReceiver.Value));
         if (CompanionMemberKind.IsPresent) result["companionMemberKind"] = CompanionMemberKind.IsNull ? null : JsonValue.Create(CompanionMemberKind.Value);
         if (CompanionSourceName.IsPresent) result["companionSourceName"] = CompanionSourceName.IsNull ? null : JsonValue.Create(CompanionSourceName.Value);
+        if (PropertyAssociation.IsPresent) result["propertyAssociation"] = PropertyAssociation.IsNull ? null : JsonValue.Create(PropertyAssociation.Value);
         if (CompanionPropertyMutable.IsPresent) result["companionPropertyMutable"] = CompanionPropertyMutable.IsNull ? null : JsonValue.Create(CompanionPropertyMutable.Value);
         if (CompanionStorageReadOnly.IsPresent) result["companionStorageReadOnly"] = CompanionStorageReadOnly.IsNull ? null : JsonValue.Create(CompanionStorageReadOnly.Value);
         if (CompanionSetterVisibility.IsPresent) result["companionSetterVisibility"] = CompanionSetterVisibility.IsNull ? null : JsonValue.Create(CompanionSetterVisibility.Value);

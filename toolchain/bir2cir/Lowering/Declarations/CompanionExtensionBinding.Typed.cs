@@ -46,22 +46,23 @@ static partial class CompanionExtensionBinding
             }
             if (root.Methods.HasValue) root.Methods = retained.ToArray();
             foreach (var field in root.Fields.OrEmpty())
-                if (field.CompanionReceiver.HasValue && field.CompanionMemberKind.OrDefault() == "field")
-                    Group(field.CompanionReceiver.Value).Fields.Add(field);
-                else BindDeclaration(owner, field, bindings);
+            {
+                if (!field.CompanionReceiver.HasValue) continue;
+                var receiver = field.CompanionReceiver.Value;
+                if (field.CompanionMemberKind.Value == "storage")
+                    PrepareStorage(field, TypeNode.ToJson(receiver));
+                else
+                    Group(receiver).Fields.Add(field);
+            }
             foreach (var (receiver, group) in groups) MaterializeCSharp14Members(root, owner, receiver, group, bindings, localTypes, refs);
         }
         foreach (var root in roots) RewriteUses(root, bindings, refs);
         return new LocalIndex(bindings);
     }
 
-    static void BindDeclaration(string owner, BirGraphValue declaration, Dictionary<string, Binding> bindings)
+    static void BindDeclaration(string owner, BirFunctionDeclaration declaration, Dictionary<string, Binding> bindings)
     {
-        var (receiver, name, kind) = declaration switch {
-            BirFunctionDeclaration value => (value.CompanionReceiver, value.CompanionSourceName, value.CompanionMemberKind),
-            BirFieldDeclaration value => (value.CompanionReceiver, value.CompanionSourceName, value.CompanionMemberKind),
-            _ => throw new InvalidOperationException("Unaccounted companion extension declaration"),
-        };
+        var (receiver, name, kind) = (declaration.CompanionReceiver, declaration.CompanionSourceName, declaration.CompanionMemberKind);
         if (!receiver.HasValue) return;
         var sourceName = name.OrDefault() ?? throw new InvalidOperationException("companion extension declaration has no source name");
         var memberKind = kind.OrDefault();
@@ -70,13 +71,9 @@ static partial class CompanionExtensionBinding
         var physicalRoot = PhysicalRoot(encodedReceiver, sourceName);
         var physicalName = memberKind is "get" or "set" ? KotlinPropertyAccessors.PhysicalName(physicalRoot, memberKind) : physicalRoot;
         // Only a declaration with an identity can be selected by a use.
-        var key = declaration switch {
-            BirFunctionDeclaration value => DeclarationKeyOf(value.DeclarationId.OrDefault()),
-            _ => StorageKeyOf(((BirFieldDeclaration)declaration).SourceFieldId.OrDefault(), memberKind),
-        };
+        var key = DeclarationKeyOf(declaration.DeclarationId.OrDefault());
         if (key != null) AddBinding(bindings, key, new Binding(physicalName, new TypeNode.Fqn(owner)), owner, sourceName);
-        if (declaration is BirFunctionDeclaration method) method.Name = physicalName;
-        else ((BirFieldDeclaration)declaration).Name = physicalName;
+        declaration.Name = physicalName;
     }
 
     static void MaterializeCSharp14Members(BirFileDeclaration root, string semanticOwner, string receiver,
@@ -143,12 +140,14 @@ static partial class CompanionExtensionBinding
             implementations.Add(declaration);
             if (arity != 0) implementations.Add(WrapperImplementation(declaration, name, coreName, containerName, parameters, frame));
         }
-        var partsByName = new Dictionary<string, PropertyParts>(StringComparer.Ordinal);
+        var partsByAssociation = new Dictionary<string, PropertyParts>(StringComparer.Ordinal);
         foreach (var accessor in declarations.Accessors)
         {
             var name = accessor.CompanionSourceName.OrDefault()
                 ?? throw new InvalidOperationException("companion extension accessor has no source name");
-            if (!partsByName.TryGetValue(name, out var parts)) partsByName[name] = parts = new PropertyParts { SourceName = name };
+            var association = accessor.PropertyAssociation.Value;
+            if (!partsByAssociation.TryGetValue(association, out var parts))
+                partsByAssociation.Add(association, parts = new PropertyParts { SourceName = name });
             if (accessor.CompanionMemberKind.OrDefault() == "get")
             {
                 if (parts.Getter != null) throw new InvalidOperationException($"duplicate companion-extension getter '{semanticOwner}.{name}'");
@@ -164,10 +163,9 @@ static partial class CompanionExtensionBinding
         {
             var name = field.CompanionSourceName.OrDefault()
                 ?? throw new InvalidOperationException("companion extension field has no source name");
-            if (partsByName.ContainsKey(name)) throw new InvalidOperationException($"duplicate companion-extension property '{semanticOwner}.{name}'");
-            partsByName[name] = new PropertyParts { SourceName = name, Field = field };
+            partsByAssociation.Add(field.PropertyAssociation.Value, new PropertyParts { SourceName = name, Field = field });
         }
-        foreach (var parts in partsByName.Values)
+        foreach (var (association, parts) in partsByAssociation)
         {
             if (parts.Field != null) MaterializeFieldBackedProperty(parts, semanticOwner, receiver);
             if (parts.Getter == null) throw new InvalidOperationException($"companion-extension property '{semanticOwner}.{parts.SourceName}' has no getter");
@@ -192,13 +190,12 @@ static partial class CompanionExtensionBinding
             var getterSignature = Signature(refs, parts.Getter, getterName, markerSimple, specialName: true);
             // The marker group's PropertyDef must follow the allocated signature
             // MethodDefs, not the tentative C# extension spellings above.
-            var association = parts.Getter.PropertyAssociation.OrDefault() ?? parts.SourceName;
             getterSignature.PropertyAssociation = association;
             if (setterSignature != null) setterSignature.PropertyAssociation = association;
             signatures.Add(getterSignature);
             if (setterSignature != null) signatures.Add(setterSignature);
             var sourceAttributes = parts.Field?.CompanionPropertyAttrs.OrEmpty()
-                ?? movedProperties.GetValueOrDefault(association)?.Attrs.OrEmpty() ?? [];
+                ?? movedProperties[association].Attrs.OrEmpty();
             if (parts.Field != null) parts.Field.CompanionPropertyAttrs = default;
             var property = new BirPropertyDeclaration {
                 Name = parts.SourceName, PropertyAssociation = association,

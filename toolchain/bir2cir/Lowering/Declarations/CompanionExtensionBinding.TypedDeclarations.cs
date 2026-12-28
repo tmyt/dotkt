@@ -77,24 +77,34 @@ static partial class CompanionExtensionBinding
         return wrapper;
     }
 
+    // Storage stays in its original facade and initializer order. Direct field
+    // operations already select it by SourceFieldId; only a field-only property
+    // needs the new accessor bindings installed by MaterializeFieldBackedProperty.
+    static string PrepareStorage(BirFieldDeclaration field, string receiver)
+    {
+        var stem = PhysicalRoot(receiver, field.CompanionSourceName.Value);
+        var backing = stem + "$" + field.PropertyAssociation.Value + "$storage";
+        field.Name = backing; field.Vis = "private"; field.Static = true;
+        if (field.CompanionStorageReadOnly.Value && !field.Const.OrDefault()) field.InitOnly = true;
+        field.CompanionStorageReadOnly = default;
+        field.PropertyAssociation = default;
+        RemoveCompanionFacts(field);
+        return backing;
+    }
+
     static void MaterializeFieldBackedProperty(PropertyParts parts, string owner, string receiver)
     {
         var field = parts.Field;
         var name = parts.SourceName;
-        var backing = PhysicalRoot(receiver, name) + "$storage";
         var type = BirGraphValue.CopyType(field.Type.Value);
         var visibility = field.Vis.OrDefault() ?? "public";
         if (!field.CompanionPropertyMutable.HasValue) throw new InvalidOperationException($"companion-extension storage '{owner}.{name}' has no val/var fact");
         var mutable = field.CompanionPropertyMutable.Value;
         var setterVisibility = mutable ? field.CompanionSetterVisibility.OrDefault()
             ?? throw new InvalidOperationException($"companion-extension var '{owner}.{name}' has no setter visibility") : null;
-        if (!field.CompanionStorageReadOnly.HasValue) throw new InvalidOperationException($"companion-extension storage '{owner}.{name}' has no mutability fact");
-        var readOnly = field.CompanionStorageReadOnly.Value;
-        field.Name = backing; field.Vis = "private"; field.Static = true;
         var isConst = field.Const.OrDefault();
-        if (readOnly && !isConst) field.InitOnly = true;
-        field.CompanionPropertyMutable = default; field.CompanionSetterVisibility = default; field.CompanionStorageReadOnly = default;
-        RemoveCompanionFacts(field);
+        var backing = PrepareStorage(field, receiver);
+        field.CompanionPropertyMutable = default; field.CompanionSetterVisibility = default;
         IBirExpression read = isConst ? field.Init.HasValue ? (IBirExpression)((BirGraphValue)field.Init.Value).DeepClone()
                 : throw new InvalidOperationException($"const companion-extension property '{name}' has no value")
             : field.Lateinit.OrDefault() ? LocalFieldDefinitions.Select(new BirLateinitGet {

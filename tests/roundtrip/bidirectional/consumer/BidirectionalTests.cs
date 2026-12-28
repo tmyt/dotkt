@@ -298,6 +298,14 @@ public class BidirectionalTests
         LibraryKt.updateRestrictedCompanionProperty();
         Assert.That(BidirectionalStaticAlpha.restricted, Is.EqualTo(2));
         Assert.That(BidirectionalStaticBeta.label, Is.EqualTo("beta"));
+        Assert.That(BidirectionalStaticBeta.counter, Is.EqualTo(5));
+        BidirectionalStaticBeta.counter = 9;
+        Assert.That(BidirectionalStaticBeta.counter, Is.EqualTo(9));
+        Assert.That(LibraryKt.lastBidirectionalDelegatedWrite(), Is.EqualTo(9));
+        Assert.That(BidirectionalStaticAlpha.counter, Is.EqualTo(3));
+        Assert.That(BidirectionalStaticBeta.adjusted, Is.EqualTo(11));
+        BidirectionalStaticBeta.adjusted = 20;
+        Assert.That(BidirectionalStaticBeta.adjusted, Is.EqualTo(21));
         Assert.That(LibraryKt.bidirectionalStaticPropertyCalls(), Is.EqualTo("alpha:m:17:6:ready:21:beta"));
         Assert.That(LibraryKt.bidirectionalCompanionExtensionInitializationOrder(), Is.EqualTo("A:B:AB"));
         Assert.That(LibraryKt.bidirectionalCompanionExtensionInitializationOrder(), Is.EqualTo("A:B:AB"),
@@ -307,7 +315,7 @@ public class BidirectionalTests
             .Single(type => type.DeclaringType is null && type.IsAbstract && type.IsSealed &&
                 type.IsDefined(typeof(ExtensionAttribute), inherit: false) &&
                 type.GetMethod("get_label", BindingFlags.Public | BindingFlags.Static) is not null &&
-                type.GetMethod("get_counter", BindingFlags.Public | BindingFlags.Static) is not null);
+                type.GetMethod("get_code", BindingFlags.Public | BindingFlags.Static) is not null);
         foreach (var name in new[] { "get_label", "get_marker", "get_code",
                      "get_counter", "set_counter", "get_later", "set_later",
                      "get_computed" })
@@ -321,7 +329,7 @@ public class BidirectionalTests
         var storage = typeof(LibraryKt).GetFields(BindingFlags.NonPublic | BindingFlags.Static)
             .Where(field => field.Name.EndsWith("$storage", StringComparison.Ordinal))
             .ToArray();
-        Assert.That(storage, Has.Length.EqualTo(8));
+        Assert.That(storage, Has.Length.EqualTo(10));
         Assert.That(storage.All(field => field.IsPrivate), Is.True,
             "companion extension storage must remain private on its single initialization owner");
         Assert.That(container.GetMethod("set_computed", BindingFlags.NonPublic | BindingFlags.Static)!.IsPrivate, Is.True,

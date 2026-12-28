@@ -2711,6 +2711,7 @@ data class BirFieldDeclaration(
     val companionReceiver: TypeNode? = null,
     val companionMemberKind: String? = null,
     val companionSourceName: String? = null,
+    val propertyAssociation: String? = null,
     val companionPropertyMutable: Boolean? = null,
     val companionStorageReadOnly: Boolean? = null,
     val companionSetterVisibility: String? = null,
@@ -2815,6 +2816,10 @@ data class BirFieldDeclaration(
         }
         companionSourceName?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"companionSourceName\":")
+            TypeNodeJson.writeString(value, output)
+        }
+        propertyAssociation?.let { value ->
+            if (hasField) output.append(','); hasField = true; output.append("\"propertyAssociation\":")
             TypeNodeJson.writeString(value, output)
         }
         companionPropertyMutable?.let { value ->

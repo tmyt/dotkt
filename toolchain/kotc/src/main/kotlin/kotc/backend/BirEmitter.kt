@@ -1371,24 +1371,25 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				if (p.isConst) expr(it) else sourceMarkedValue(it)
 			}
 			val companionReceiver = companionReceiverType(p)
+			val routed = accessorRoutedTopLevelProperty(p)
+			val companionFieldSurface = companionReceiver != null && !routed
 			// Default field-backed companion extensions have no emitted accessor declarations. Preserve their
 			// annotations and identities as separate facts for bir2cir's synthesized accessors.
-			val getterExplicitName = if (companionReceiver != null) p.getter?.let { explicitClrNameValue(it) } else null
-			val setterExplicitName = if (companionReceiver != null) p.setter?.let { explicitClrNameValue(it) } else null
-			val getterId = if (companionReceiver != null) p.getter?.let { declarationIdForPhysicalAllocation(it) } else null
-			val setterId = if (companionReceiver != null) p.setter?.let { declarationIdForPhysicalAllocation(it) } else null
+			val getterExplicitName = if (companionFieldSurface) p.getter?.let { explicitClrNameValue(it) } else null
+			val setterExplicitName = if (companionFieldSurface) p.setter?.let { explicitClrNameValue(it) } else null
+			val getterId = if (companionFieldSurface) p.getter?.let { declarationIdForPhysicalAllocation(it) } else null
+			val setterId = if (companionFieldSurface) p.setter?.let { declarationIdForPhysicalAllocation(it) } else null
 			// A val, or a var whose setter is more restricted than the property, has a read-only projected field
 			// surface. An internal property's ordinary internal setter does not change its source mutability.
 			val readOnly = true.takeIf { !p.isVar || (p.setter != null && visOf(p.setter!!) != visOf(p)) }
 			// Delegated storage has the provider type, not the public value type. Its surface is the generated accessor.
 			// Every other field retains the source declaration's visibility; omitting it means public in BIR/CIR and would
 			// leak a private/internal top-level const into both the CLR surface and the reconstructed reference KLIB.
-				// An accessor-owned top-level surface keeps its field as private implementation storage. Calls on both
-				// accessor roles are routed through the complete method surface emitted below.
-				val v = if (p.isDelegated || accessorRoutedTopLevelProperty(p)) "private" else visOf(p)
-				val routed = accessorRoutedTopLevelProperty(p)
-				val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
-				val annotationGetter = annotatedBackingGetter(p, routed, attrs)
+			// An accessor-owned top-level surface keeps its field as private implementation storage. Calls on both
+			// accessor roles are routed through the complete method surface emitted below.
+			val v = if (p.isDelegated || routed) "private" else visOf(p)
+			val attrs = sourceAttributes(if (routed) bf.annotations else bf.annotations + propertyBindingAnnotations(p))
+			val annotationGetter = annotatedBackingGetter(p, routed, attrs)
 			val fieldDeclaration = if (!routed && !p.isDelegated && companionReceiver == null && v != "private") storageDeclarationId(p, "property") else null
 			BirFieldDeclaration(bf.name.asString(), birType(bf.type), isStatic = true,
 				sourceFieldId = sourceFieldId(bf),
@@ -1401,14 +1402,15 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 				ctxFnType = fieldContextFunctionCount(p),
 				annotationBackingGetter = annotationGetter,
 				annotationBackingRole = annotationGetter?.let { if (p.isDelegated) "delegate" else "field" },
-				companionReceiver = companionReceiver, companionMemberKind = companionReceiver?.let { "field" },
+				companionReceiver = companionReceiver, companionMemberKind = companionReceiver?.let { if (routed) "storage" else "field" },
 				companionSourceName = companionReceiver?.let { p.name.asString() },
-				companionPropertyMutable = companionReceiver?.let { p.isVar },
+				propertyAssociation = companionReceiver?.let { propertyAssociation(p) },
+				companionPropertyMutable = p.isVar.takeIf { companionFieldSurface },
 				companionStorageReadOnly = companionReceiver?.let { !p.isVar || p.isDelegated },
-				companionSetterVisibility = if (companionReceiver != null && p.isVar) p.setter?.let { visOf(it) } ?: visOf(p) else null,
+				companionSetterVisibility = if (companionFieldSurface && p.isVar) p.setter?.let { visOf(it) } ?: visOf(p) else null,
 				companionGetterExplicitClrName = getterExplicitName, companionSetterExplicitClrName = setterExplicitName,
 				companionGetterDeclarationId = getterId, companionSetterDeclarationId = setterId,
-				companionPropertyAttrs = if (companionReceiver != null) sourceAttributes(p.annotations).takeIf { it.isNotEmpty() } else null)
+				companionPropertyAttrs = if (companionFieldSurface) sourceAttributes(p.annotations).takeIf { it.isNotEmpty() } else null)
 		}
 		// Preserve every companion as a separate semantic declaration. Must run BEFORE body emission so every value/type
 		// use resolves to the same representation-neutral identity.
