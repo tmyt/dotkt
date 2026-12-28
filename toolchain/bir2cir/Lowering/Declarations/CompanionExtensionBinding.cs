@@ -9,8 +9,10 @@ static partial class CompanionExtensionBinding
         string AccessorDeclarationId = null);
     public sealed class LocalIndex
     {
-        internal LocalIndex(IReadOnlyDictionary<string, Binding> bindings) => Bindings = bindings;
+        internal LocalIndex(IReadOnlyDictionary<string, Binding> bindings, bool embedExtensionMarker) =>
+            (Bindings, EmbedExtensionMarker) = (bindings, embedExtensionMarker);
         internal IReadOnlyDictionary<string, Binding> Bindings { get; }
+        internal bool EmbedExtensionMarker { get; }
     }
 
     static TypeNode RemapWrapperType(TypeNode type, int methodShift) => type switch

@@ -2066,6 +2066,9 @@ failing closed is the same shape Kotlin/JVM emits (`ACONST_NULL; ATHROW` after s
   `<ProjectReference>` without a repair stage.
 - Forward (`Kotlin → .NET`): `dll2klib` projects every resolved reference assembly to a metadata-only KLIB, so
   `import System.X` and C# `<ProjectReference>` declarations resolve through the ordinary frontend classpath.
+- An external C# `closed` class cannot be a direct Kotlin superclass. Kotlin code may still use it as a
+  type and inherit through an unrestricted descendant. A C# closed hierarchy does not make a Kotlin
+  `when` exhaustive.
 - `kotlin.ClassCastException` aliases `System.InvalidCastException` at runtime. Failed native casts and
   compiler/runtime classifier checks are caught with either exception vocabulary; Kotlin constructors and
   subclasses use that same native base. The two frontend views remain distinct as described in §8b.
@@ -3288,7 +3291,11 @@ The following limits apply:
 - SOURCE-retained annotations and compile-time-only facts such as contracts are not present in CLR metadata; and
 - Ordinary `internal` declarations use CLR assembly visibility. `@PublishedApi internal` declarations may be
   physically public for cross-module inline/default use, but explicit declaration metadata restores Kotlin
-  internal visibility for ordinary source access. There is no friend-module or `InternalsVisibleTo` wiring.
+  internal visibility for ordinary source access. Kotlin's `-Xfriend-paths` can authorize access to
+  internal top-level properties and internal classes through the producer's imported KLIB. Even a
+  public constructor or member can require a CLR access bridge when its declaring type or an enclosing
+  type is not visible. The friend path neither grants CLR `InternalsVisibleTo` access nor changes
+  the visibility of the producer's types or members.
 
 ## Quick "this surprised me" index
 

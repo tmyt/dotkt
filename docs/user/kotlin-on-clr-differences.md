@@ -175,4 +175,5 @@ can translate.
 - **Kotlinx libraries without a CLR port** require separate porting and validation. The
   `dotktx.coroutines` and `dotktx.atomicfu` ports are available as separate libraries; see
   [external kotlinx libraries](supported-features.md#external-kotlinx-libraries).
-- `internal` is assembly-visibility; there is no friend-module (`InternalsVisibleTo`) wiring yet.
+- Kotlin friend paths do not generate CLR `InternalsVisibleTo` grants. Using an internal
+  class or top-level property from a Kotlin friend does not make its type or storage public.
