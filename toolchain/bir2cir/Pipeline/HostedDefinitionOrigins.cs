@@ -1,0 +1,207 @@
+using DotKt.Bir;
+using DotKt.Bir.Lowering;
+using DotKt.Cir;
+
+// This ledger belongs to one opted-in request. A relation starts at a producer's opaque
+// identity and ends on the actual projected object, never on a spelling or emission slot.
+sealed class HostedDefinitionOrigins
+{
+    internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId);
+    internal sealed class Splice(BirInlineRegion source)
+    {
+        internal BirInlineRegion Source { get; } = source;
+    }
+
+    readonly HashSet<string> methods = new(StringComparer.Ordinal);
+    readonly HashSet<string> constructors = new(StringComparer.Ordinal);
+    readonly HashSet<string> fields = new(StringComparer.Ordinal);
+    readonly HashSet<string> types = new(StringComparer.Ordinal);
+    readonly HashSet<string> sourceStorage = new(StringComparer.Ordinal);
+    readonly Dictionary<BirFieldDeclaration, string> consumedStorage = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<BirFunctionDeclaration, Callable> consumedMethods = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<string, Callable> callableOrigins = new(StringComparer.Ordinal);
+    readonly Dictionary<object, List<BirDefinitionOrigin>> projected = new(ReferenceEqualityComparer.Instance);
+    readonly List<Splice> attemptedSplices = [];
+    readonly HashSet<BirInlineRegion> unavailableInlineRegions = [];
+    readonly Dictionary<object, IReadOnlyCollection<Splice>> projectedSplices = new(ReferenceEqualityComparer.Instance);
+
+    internal void ReadInput(BirFileDeclaration root)
+    {
+        LexicalDeclarationIds.WalkBody(root, node => {
+            switch (node)
+            {
+                case BirFunctionDeclaration { DeclarationId.HasValue: true } method:
+                    var id = method.DeclarationId.Value;
+                    methods.Add(id);
+                    method.HostedSourceOrigin = new(BirDefinitionOriginKind.Declaration, id, id);
+                    break;
+                case BirLocalFunction { Id.HasValue: true } local:
+                    local.HostedSourceId = local.Id.Value;
+                    break;
+                case BirConstructor { DeclarationId.HasValue: true } constructor:
+                    constructors.Add(constructor.DeclarationId.Value);
+                    break;
+                case BirFieldDeclaration field:
+                    if (field.DeclarationId.OrDefault() is { } declarationId) fields.Add(declarationId);
+                    if (field.ExecutableFieldId.OrDefault() is { } executableId) fields.Add(executableId);
+                    if (field.SourceFieldId.OrDefault() is { } sourceId) sourceStorage.Add(sourceId);
+                    break;
+                case IBirTypeDeclaration { DefinitionKey.HasValue: true } type:
+                    types.Add(type.DefinitionKey.Value);
+                    break;
+                case BirClosureDefinition closure:
+                    var captures = closure.Fields.OrEmpty().Where(field => field.SourceFieldId.HasValue)
+                        .Select(field => field.SourceFieldId.Value).ToArray();
+                    if (captures.Length != 0) closure.HostedCaptureIds = Array.AsReadOnly(captures);
+                    break;
+            }
+        });
+    }
+
+    internal void ConsumeFieldIdentity(BirFieldDeclaration field)
+    {
+        if (field.SourceFieldId.OrDefault() is { } id && sourceStorage.Contains(id)) consumedStorage.TryAdd(field, id);
+    }
+
+    internal void ConsumeMethodIdentity(BirFunctionDeclaration method, string id)
+    {
+        var origin = method.HostedSourceOrigin;
+        if (origin?.CurrentId != id)
+            origin = methods.Contains(id) ? new(BirDefinitionOriginKind.Declaration, id, id) : null;
+        if (origin == null) return;
+        consumedMethods[method] = origin;
+        callableOrigins.TryAdd(id, origin);
+    }
+
+    internal static string SelectedSource(BirFunctionDeclaration method, string selectedId)
+        => method?.HostedSourceOrigin is { Kind: BirDefinitionOriginKind.Declaration } origin
+            && origin.CurrentId == selectedId ? origin.SourceId : null;
+
+    internal Splice BeginSplice(BirInlineRegion source)
+    {
+        var splice = new Splice(source);
+        attemptedSplices.Add(splice);
+        return splice;
+    }
+
+    internal void MaterializeInlineRegion(BirInlineRegion region) => unavailableInlineRegions.Add(region);
+
+    internal static IReadOnlyList<Splice> CombineSplices(IReadOnlyList<Splice> first,
+        IReadOnlyList<Splice> second) => first == null ? second : second == null ? first
+            : first.Concat(second).Distinct().ToArray();
+
+    // BuildClosureClass supplies the actual invoke, constructor and descriptor/storage pairs;
+    // a candidate which was discarded during admission will never reach CIR projection.
+    internal static void MaterializeClosure(IReadOnlyList<string> captures, MethodDefinitionIdentity invoke, BirConstructor constructor,
+        IReadOnlyList<(BirCaptureDescriptor Descriptor, BirFieldDeclaration Storage)> slots)
+    {
+        invoke.HostedClosureCaptures = captures;
+        constructor.HostedClosureCaptures = captures;
+        foreach (var (descriptor, storage) in slots)
+            if (descriptor.SourceFieldId.OrDefault() is { } id && captures.Contains(id)
+                && storage.LocalFieldDefinition is { } identity)
+                identity.HostedClosureCapture = (id, captures);
+    }
+
+    internal void Project(BirGraphValue source, object definition, IReadOnlyCollection<Splice> inlineSplices = null)
+    {
+        void Add(BirDefinitionOriginKind kind, string id = null, IReadOnlyList<string> captures = null, string generatedRole = null)
+        {
+            if (!projected.TryGetValue(definition, out var origins)) projected.Add(definition, origins = []);
+            origins.Add(new(definition, kind, id, captures ?? Array.Empty<string>(), generatedRole));
+        }
+
+        if (inlineSplices != null) projectedSplices.Add(definition, inlineSplices);
+
+        switch (source)
+        {
+            case IBirTypeDeclaration type:
+                if (type.DefinitionKey.OrDefault() is { } typeId && types.Contains(typeId))
+                    Add(BirDefinitionOriginKind.Declaration, typeId);
+                if (source.ClosureInvokeDefinition?.HostedClosureCaptures is { } typeCaptures)
+                    Add(BirDefinitionOriginKind.ClosureType, captures: typeCaptures);
+                break;
+            case BirFunctionDeclaration method:
+                if (consumedMethods.TryGetValue(method, out var origin))
+                    Add(origin.Kind, origin.SourceId);
+                else if (method.DefinitionKey.OrDefault() is { } methodId && methods.Contains(methodId))
+                    Add(BirDefinitionOriginKind.Declaration, methodId);
+                if (method.OverrideAdapterGroup is KotlinOverrideSlotBridge.OverrideAdapterOrigin {
+                        HostedDefinition: { } adapter })
+                    Add(BirDefinitionOriginKind.GeneratedMethod, adapter.SourceId, generatedRole: adapter.Role);
+                if (method.HostedGeneratedOrigin is { } generatedOrigin)
+                    Add(BirDefinitionOriginKind.GeneratedMethod, generatedOrigin.SourceId, generatedRole: generatedOrigin.Role);
+                if (method.LocalMethodDefinition is { } methodDefinition)
+                {
+                    if (methodDefinition.HostedClosureCaptures is { } methodCaptures)
+                        Add(BirDefinitionOriginKind.ClosureInvoke, captures: methodCaptures);
+                    if (methodDefinition.GeneratedFrom is { } generated)
+                    {
+                        var selected = callableOrigins.GetValueOrDefault(generated.Source)?.SourceId;
+                        if (selected != null || methods.Contains(generated.Source) || constructors.Contains(generated.Source)
+                            || fields.Contains(generated.Source))
+                            Add(BirDefinitionOriginKind.GeneratedMethod, selected ?? generated.Source, generatedRole: generated.Role.ToString());
+                    }
+                }
+                break;
+            case BirConstructor constructor:
+                if (constructor.DefinitionKey.OrDefault() is { } constructorId && constructors.Contains(constructorId))
+                    Add(BirDefinitionOriginKind.Declaration, constructorId);
+                if (constructor.HostedClosureCaptures is { } constructorCaptures)
+                    Add(BirDefinitionOriginKind.ClosureConstructor, captures: constructorCaptures);
+                break;
+            case BirFieldDeclaration field:
+                if (field.DefinitionKey.OrDefault() is { } fieldId && fields.Contains(fieldId))
+                    Add(BirDefinitionOriginKind.Declaration, fieldId);
+                if (consumedStorage.TryGetValue(field, out var sourceId) && field.DefinitionKey.OrDefault() != sourceId)
+                    Add(BirDefinitionOriginKind.Declaration, sourceId);
+                if (field.LocalFieldDefinition?.HostedClosureCapture is { } capture)
+                    Add(BirDefinitionOriginKind.ClosureField, capture.Id, capture.All);
+                break;
+        }
+    }
+
+    internal void ReplaceType(CirTypeDeclaration original, CirTypeDeclaration replacement)
+    {
+        if (projected.Remove(original, out var origins))
+            projected.Add(replacement, origins.Select(origin => origin with { Definition = replacement }).ToList());
+    }
+
+    internal IReadOnlyList<BirDefinitionOrigin> Finish(IReadOnlyList<CirFile> files)
+    {
+        var result = new List<BirDefinitionOrigin>();
+        var emittedSplices = new HashSet<Splice>();
+        var inline = new List<(object Definition, IReadOnlyCollection<Splice> Splices)>();
+        void Add(object definition)
+        {
+            if (projected.Remove(definition, out var origins)) result.AddRange(origins);
+            if (projectedSplices.Remove(definition, out var splices))
+            {
+                emittedSplices.UnionWith(splices);
+                inline.Add((definition, splices));
+            }
+        }
+
+        foreach (var file in files)
+        {
+            foreach (var method in file.Model.Methods) Add(method);
+            foreach (var field in file.Model.Fields) Add(field);
+            foreach (var type in file.Model.Types)
+            {
+                Add(type);
+                foreach (var method in type.Methods.OrEmpty()) Add(method);
+                foreach (var constructor in type.Ctors.OrEmpty()) Add(constructor);
+                foreach (var field in type.Fields.OrEmpty()) Add(field);
+            }
+        }
+        // Do not claim only a surviving copy of an inline region when another
+        // known splice did not reach an emitted frame, or escaped as a value.
+        foreach (var splice in attemptedSplices)
+            if (!emittedSplices.Contains(splice)) unavailableInlineRegions.Add(splice.Source);
+        foreach (var (definition, splices) in inline)
+            foreach (var source in splices.Select(splice => splice.Source).Distinct())
+                if (!unavailableInlineRegions.Contains(source))
+                    result.Add(new(definition, BirDefinitionOriginKind.InlineRegion, null, Array.Empty<string>(), InlineRegion: source));
+        return result;
+    }
+}

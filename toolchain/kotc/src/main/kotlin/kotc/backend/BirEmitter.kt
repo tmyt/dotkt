@@ -306,6 +306,11 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 		}
 
 	internal var importedBinding: (org.jetbrains.kotlin.ir.declarations.IrDeclaration, String) -> ByteArray? = { _, _ -> null }
+	internal var editOrigins: EditOrigins? = null
+
+	internal fun recordEditDeclaration(fn: IrSimpleFunction, id: String?) {
+		if (id != null) editOrigins?.record(fn, "declaration", id)
+	}
 
 	internal fun carriedDeclarationId(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String? {
 		// FIR copies plugin data onto fake overrides. Only the actual declaration
@@ -632,7 +637,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	 */
 	internal fun invariantBroken(node: IrElement?, invariant: String): kotc.bir.BirUnsupportedExpression {
 		hadError = true
-		messageCollector?.report(CompilerMessageSeverity.ERROR,
+		messageCollector?.report(CompilerMessageSeverity.EXCEPTION,
 			"kotc internal error: broken emitter invariant — $invariant", locationOf(node))
 		return kotc.bir.BirUnsupportedExpression("broken emitter invariant — $invariant")
 	}

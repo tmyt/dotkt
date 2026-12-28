@@ -24,7 +24,8 @@ static partial class RoundtripMetadata
             return deferred.Contains(type);
         }
 
-        internal CirFileDeclaration Apply(BirFileDeclaration source, CirFileDeclaration physical, bool release)
+        internal CirFileDeclaration Apply(BirFileDeclaration source, CirFileDeclaration physical, bool release,
+            HostedDefinitionOrigins origins = null)
         {
             if (deferred.Count == 0) return physical;
             CirTypeDeclaration[] updated = null;
@@ -54,6 +55,7 @@ static partial class RoundtripMetadata
                     LocalCtorIndex: CompilerCarrierConstructorIndex);
                 updated ??= physical.Types.ToArray();
                 updated[i] = type with { Attrs = type.Attrs.OrEmpty().Append(SelectCarrierTransport(attribute, release)).ToArray() };
+                origins?.ReplaceType(type, updated[i]);
             }
             return updated is null ? physical : physical with { Types = updated };
         }

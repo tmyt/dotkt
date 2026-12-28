@@ -30,6 +30,7 @@ bash tools/kotc/bin/kotc -classpath tools/stdlib/net10.0/kotlin-stdlib-clr-front
 grep -Fq 'from direct kotc' direct/App.bir.json
 jq -e '[.. | objects | select(.k? == "new" and .type.name? == "fixture.Box" and .type.args[0].name? == "kotlin.String")] |
     length == 1 and .[0].argTypes == [{"t":"fqn","name":"kotlin.String"}]' direct/App.bir.json >/dev/null
+python3 "$src/worker.py" tools/kotc/bin/kotc tools/stdlib/net10.0/kotlin-stdlib-clr-frontend.klib fixture/probe.jar worker
 for pkg in Plugin Consumer; do dotnet pack "fixture/Fixture.$pkg.nuspec" -o feed; done
 # Keep the native reference fixed; only plugin registrations may invalidate the
 # incremental checks below, not a ProjectReference rebuild with different globals.

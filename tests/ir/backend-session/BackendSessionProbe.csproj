@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeFrameworkVersion>10.0.12</RuntimeFrameworkVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <ToolBuild>../../../build</ToolBuild>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DotKt.Backend" HintPath="$(ToolBuild)/backend-bin/DotKt.Backend.dll" />
+    <Reference Include="DotKt.Build" HintPath="$(ToolBuild)/msbuild-bin/DotKt.Build.dll" />
+    <Reference Include="bir2cir" HintPath="$(ToolBuild)/bir2cir-bin/bir2cir.dll" />
+    <Reference Include="ilemit" HintPath="$(ToolBuild)/ilemit-bin/ilemit.dll" />
+    <Reference Include="DotKt.Ir" HintPath="$(ToolBuild)/bir2cir-bin/DotKt.Ir.dll" />
+  </ItemGroup>
+</Project>

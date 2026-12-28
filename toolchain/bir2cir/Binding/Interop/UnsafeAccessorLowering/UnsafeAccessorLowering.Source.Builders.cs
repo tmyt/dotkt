@@ -70,7 +70,7 @@ static partial class UnsafeAccessorLowering
         if (includeTarget) parameters.Add(SourceParameter("target", OpenSourceOwner(owner, ownerCount)));
         parameters.AddRange(signature.Select((type, index) => SourceParameter("arg" + index, type)));
         var methodFrame = CopySourceParameters(methodParameters, "__method");
-        var accessorName = AccessorName(targetName);
+        var accessorName = context.Names.Accessor(targetName);
         var identity = DeclarationIdentityBinding.PhysicalOnlyId(caller.Name, "unsafe-accessor:" + accessorName);
         var accessor = SourceAccessorDeclaration(accessorName, result, parameters.ToArray(), kind, targetName, context.References);
         accessor.DeclarationId = identity;
@@ -104,7 +104,7 @@ static partial class UnsafeAccessorLowering
             var holderParent = SourceAccessorHolderParent(context, owner with { Args = null }, result, declarationSignature,
                 ownerParameters, methodParameters);
             string holderName;
-            do { holderName = "dotkt$unsafe$holder$" + System.Threading.Interlocked.Increment(ref _counter); }
+            do { holderName = context.Names.Holder(); }
             while (context.Hosts.ContainsKey(holderName));
             var holderFrame = CopySourceParameters(ownerParameters, "__owner") ?? [];
             var entryName = accessorName + "$invoke";

@@ -189,6 +189,25 @@ file is replaced atomically, but a later failure may leave earlier
 outputs in place. Hosts that need all-or-nothing publication should emit
 into a staging directory and publish only after success.
 
+#### Hosting the SDK backend
+
+The one-shot MSBuild backend and `HostedBackend.OpenSession(BackendPlan)`
+share lowering, CIR ordering, emission and optional CIR export. A session copies
+the ordered reference paths from one resolved plan and prepares the lowering
+snapshot on its first nonempty request. The owner must keep all plan inputs
+unchanged, including the reference images, sidecars and resource files. Open a
+new session when the plan changes, even if a changed reference has the same path.
+
+Pass each `BackendModuleRequest` its exact BIR paths and output destinations.
+The session retains no prior BIR or CIR and starts a fresh emitter for every
+request, including an empty module. Diagnostics are delivered to that request's
+callback, including reference notices replayed from preparation. A reported
+lowering error does not emit. For phase-boundary cancellation and emission
+failures, stage outputs separately if they must be published as a set.
+Concurrent or reentrant requests on a session are rejected. Dispose the session
+after use to release the reference snapshot; disposal waits for an active
+request and must not be called from that request's callback.
+
 ### CIR files
 
 `bir2cir --cir-format=json` emits `.cir.json` for inspection.

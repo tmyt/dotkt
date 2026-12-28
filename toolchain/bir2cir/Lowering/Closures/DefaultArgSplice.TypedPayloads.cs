@@ -60,7 +60,7 @@ static partial class DefaultArgSplice
         return SubstituteTokens((IBirExpression)expression, dispatch, extension, null, arguments);
     }
 
-    internal static IBirExpression MaterializeDefault(IBirExpression source, List<BirFunctionDeclaration> hoist, string localOwner)
+    internal static IBirExpression MaterializeDefault(Instances instances, IBirExpression source, List<BirFunctionDeclaration> hoist, string localOwner)
     {
         // The body and any attached lifted declaration are one detached
         // instance. Preserve free inputs; restore their call-site operands
@@ -77,10 +77,10 @@ static partial class DefaultArgSplice
             {
                 if (localOwner == null) throw new InvalidOperationException("default carrier has no authored consumer file owner");
                 parsed = (IBirExpression)LexicalDeclarationIds.RelocateLifts((BirGraphValue)parsed, methods, localOwner,
-                    () => "__dflt$lambda$" + FreshDefaultIdentity());
+                    () => "__dflt$lambda$" + instances.Allocate());
             }
             foreach (var method in methods)
-                hoist.Add((BirFunctionDeclaration)Rehome(method, localOwner, FreshDefaultIdentity()));
+                hoist.Add((BirFunctionDeclaration)Rehome(method, localOwner, instances.Allocate()));
         }
         else if (parsed != null) parsed = AnchorDefault(parsed);
         if (parsed != null) CallEvalLowering.FreshenPlanIds((BirGraphValue)parsed);
@@ -126,14 +126,14 @@ static partial class DefaultArgSplice
         return (IBirExpression)Rewrite((BirGraphValue)source);
     }
 
-    static IBirExpression SpliceOne(IBirExpression source, IBirExpression dispatch, IBirExpression extension,
+    static IBirExpression SpliceOne(Instances instances, IBirExpression source, IBirExpression dispatch, IBirExpression extension,
         IBirExpression enclosing, IReadOnlyList<IBirExpression> arguments, List<BirFunctionDeclaration> hoist,
         string localOwner, string semanticOwner, TypeNode[] methodArguments, TypeNode[] ownerArguments, string method, int slot)
     {
-        var expression = MaterializeDefault(source, hoist, localOwner);
+        var expression = MaterializeDefault(instances, source, hoist, localOwner);
         if (expression == null) return null;
         if (semanticOwner == null) throw new InvalidOperationException(MissingDefaultOwner(method));
-        expression = (IBirExpression)Rehome((BirGraphValue)expression, semanticOwner, FreshDefaultIdentity());
+        expression = (IBirExpression)Rehome((BirGraphValue)expression, semanticOwner, instances.Allocate());
         expression = (IBirExpression)TypedExecutableFrames.Prebind((BirGraphValue)expression);
         expression = (IBirExpression)TypedExecutableFrames.Substitute((BirGraphValue)expression,
             methodArguments ?? Array.Empty<TypeNode>(), methodArguments?.Length ?? 0, ownerArguments);

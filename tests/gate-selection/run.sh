@@ -49,6 +49,7 @@ assert_suites source-owned-array-test tests/stdlib-source-array/SourceArrayProbe
 assert_suites ilverify-harness tests/ilverify/test_harness.py compiler_tests
 assert_suites trimmed-flow-driver tests/ilverify/trimmed-control-flow/Program.cs targetuniverse
 assert_suites shared-backend-host tests/ir/backend-host/BackendHost.csproj 'targetuniverse packagedsdk'
+assert_suites hosted-backend-session tests/ir/backend-session/Program.cs targetuniverse
 for path in tests/msbuild/incremental-emission.sh tests/msbuild/carrier-compression.sh \
 	tests/msbuild/carrier-inspector tests/msbuild/carrier-inspector/Program.cs; do
 	assert_suites shared-msbuild-scenario "$path" 'msbuild packagedsdk'
