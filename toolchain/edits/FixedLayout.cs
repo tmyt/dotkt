@@ -9,7 +9,7 @@ internal sealed record AttributeUpdate(CustomAttributeHandle Handle, TypeDefinit
 // a candidate's heaps. This never selects a method for update.
 internal static class FixedLayout
 {
-    internal static List<AttributeUpdate> RequireSame(ModuleSnapshot previous, ModuleSnapshot candidate, EditCorrespondence match)
+    internal static List<AttributeUpdate> RequireSame(ModuleSnapshot previous, ModuleSnapshot candidate)
     {
         var a = previous.Reader;
         var b = candidate.Reader;
