@@ -74,13 +74,19 @@ internal static class EditAdmission
             reason = "Structural edits require a compilation profile that isolates plugin-managed state.";
             return false;
         }
-        if (before.StructuralEdits != StructuralEditPolicy.Grouped) return true;
+        if (before.StructuralEdits != StructuralEditPolicy.Grouped)
+        {
+            if (!map.Links.Any(l => l.Reason == SourceMap.Evidence.ReplacedBlock)) return true;
+            reason = $"No unique correspondence for a block in {map.After.Path}.";
+            return false;
+        }
 
         reason = $"The edit cannot preserve the existing state groups in {map.After.Path}.";
         var edits = map.Links.Where(l => l.Reason == SourceMap.Evidence.BlockMember &&
             (l.Before == null || l.After == null)).ToLookup(l => l.Owner);
         foreach (var header in map.Links.Where(l => l.Reason == SourceMap.Evidence.ContentHeader))
-            if (!edits.Contains(header.After!)) return false;
+            if (!edits.Contains(header.After!) && !map.Links.Any(l =>
+                l.Owner == header.After && l.Reason == SourceMap.Evidence.ReplacedBlock)) return false;
         foreach (var owner in map.Links.Select(l => l.Owner).Union(creators))
         {
             if (map.Previous(owner) is not { } prior) return false;
