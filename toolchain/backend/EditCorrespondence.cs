@@ -115,7 +115,11 @@ public sealed partial record EditImage
                 if (origin.Role is "classifier" or "constructor" ||
                     origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
                         BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
-                        BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration)) return null;
+                        BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration))
+                {
+                    restartReason = $"Cannot {(incoming ? "add" : "retire")} {origin.Kind} in {origin.Document} at {origin.Path}.";
+                    return null;
+                }
                 (incoming ? additions : removed).Add(token);
             }
         }
