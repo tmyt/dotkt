@@ -16,6 +16,17 @@ fun callbacks(n: Int): List<() -> String> {
 inline fun applyText(block: () -> String) = block()
 fun nested() = applyText { "inline argument" }
 
+interface Cleanup {
+    fun dispose(): String
+}
+
+inline fun onCleanup(crossinline action: () -> String): Cleanup =
+    object : Cleanup {
+        override fun dispose() = action()
+    }
+
+fun escaped(value: String) = onCleanup { "materialized $value" }
+
 class Box<T>(val x: T) {
     private fun echo(value: T): T {
         println("echo")

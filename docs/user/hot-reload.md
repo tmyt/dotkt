@@ -65,15 +65,16 @@ to confirm that the host connected. A notification confirms that handlers ran,
 not that a window rendered. Without a registered host, an update to code
 alone does not schedule a frame.
 
-In an existing composable, try appending a button with its own state at the
-end of a layout. In the same save, you can change an earlier button's
-single-expression click handler (for example, `count++` to `count += 2`)
-and a literal in its content lambda (for example, `{ TextBlock("Count: $count") }`
-to `{ TextBlock("Click: $count") }`). A label passed as an ordinary argument
-needs a separate save. Keep the same captures and make the new row distinct.
-If two rows could both be the previous one, save the edits separately.
+In an existing `Grid`, try adding a row and inserting a button between two
+others, then moving it or removing it. You can use ordinary Kotlin and
+Compose calls. You don't have to register the children with the watcher.
+Try changing a click handler to update a different counter in the same
+save. Existing callbacks that escaped to other code keep their original
+captures; new callbacks use the new ones.
 
-Removing the new button disposes its state. Adding it back starts fresh.
+If two similar controls cannot be matched safely, the edited section can
+start fresh instead of transferring one control's state to another.
+Removing a button disposes the state owned by its subtree. Adding it back starts fresh.
 For an edit that could shift an existing `remember` slot, watch can print
 `watch: state recreation requested:` after the code update. On the next
 recomposition the affected composable starts fresh, including its effects.

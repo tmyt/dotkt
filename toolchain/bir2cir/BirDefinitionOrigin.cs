@@ -16,6 +16,9 @@ public enum BirDefinitionOriginKind
     SharedCell,
     ObjectSingleton,
     DirectSynchronousBody,
+    // An escaped inline argument has a type identity, but no proven
+    // closure family that would permit its storage to be replaced.
+    MaterializedClosureType,
 }
 
 /// <summary>A node coordinate in one admitted BIR MessagePack buffer, measured from the first uncompressed root byte.</summary>
@@ -31,7 +34,7 @@ public sealed record BirInlineBodyUse(string ProducerId, string ConsumerId);
 /// <param name="SourceId">An opaque input BIR identity, if this relationship has a single selected origin.</param>
 /// <param name="CaptureIds">The producer-assigned storage identities of the closure, in capture order.</param>
 /// <param name="GeneratedRole">The producer's generation role, when explicitly known.</param>
-/// <param name="InputRegion">An inline carrier spliced into this body, or a literal in this input.</param>
+/// <param name="InputRegion">The source of a spliced body, materialized closure type, or literal.</param>
 /// <param name="SourceKind">The input callable kind for a generated method or a body contribution.</param>
 public sealed record BirDefinitionOrigin(object Definition, BirDefinitionOriginKind Kind, string SourceId,
     IReadOnlyList<string> CaptureIds, string GeneratedRole = null, BirInputRegion InputRegion = null,

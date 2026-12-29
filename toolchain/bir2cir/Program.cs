@@ -792,10 +792,14 @@ sealed class Pipeline
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.
         var inlineOwners = DeclarationSelectionCustody.LocalOwners.OfModule(captured);
-        int spliceOrdinal = 0;
-        int NextSpliceIdentity() => ++spliceOrdinal;
-        foreach (var source in captured)
+        for (int fileIndex = 0; fileIndex < captured.Length; fileIndex++)
         {
+            var source = captured[fileIndex];
+            // Disjoint file-local sequences keep physical spellings stable when
+            // an earlier file expands more calls; they do not prove correspondence.
+            long firstSpliceIdentity = 1L + fileIndex;
+            long spliceOrdinal = 0;
+            long NextSpliceIdentity() => firstSpliceIdentity + spliceOrdinal++ * captured.Length;
             if (appBuild) CompanionRepresentationLowering.BindSpliceUses(source, refs);
             InlineSplice.Apply(source, refs, appLocalStaticMethodIds,
                 companionExtensionBindings, requireCompleteDefaults: appBuild, inlineOwners, NextSpliceIdentity, origins);

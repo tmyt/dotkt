@@ -12,6 +12,12 @@ seed="$(realpath -e "$2")"
 out="$(realpath -m "$3")"
 runtime="${4:-0.1.9-rc2}"
 version="$(jq -er '."msbuild-sdks"."DotKt.Sdk.Mpp"' "$root/global.json")"
+if [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]] && {
+    [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 || "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 || -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]];
+}; then
+    echo 'Select the ordinary layout probe by itself.' >&2
+    exit 2
+fi
 case "$out/" in
     "$here/"*|"$seed/"*) echo 'Use an output directory outside the probe source and seed cache.' >&2; exit 2;;
 esac
@@ -44,6 +50,11 @@ tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
 if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
     cp -- "$here/cache/Panel.kt.in" "$panel"
+elif [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]]; then
+    cp -- "$here/layout/Panel.kt.in" "$panel"
+    # Compile the effect helper after the edited panel to check that inserting
+    # a row does not renumber its unchanged, materialized onDispose closure.
+    cp -- "$here/layout/Grid.kt.in" "$fixture/Rows.kt"
 elif [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
     cp -- "$here/debugger/Panel.kt.in" "$panel"
 elif [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
@@ -97,6 +108,8 @@ fi
 
 if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
     source "$here/keyed/cases.sh"
+elif [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]]; then
+    source "$here/layout/cases.sh"
 else
 sed 's/onClick = rightClick/onClick = { right.intValue += 3 }/' "$panel" > inputs/terminal.kt
 sed '/^    Button(right, /c\    val extra = remember { mutableIntStateOf(7) }\n    Button(extra, onClick = { extra.intValue++ })' \
@@ -162,25 +175,29 @@ if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
     exit
 fi
 
+if [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]]; then
+    layout_cases
+    printf 'stop\n' >&"$writer"
+    wait "$pid"
+    trap - EXIT
+    echo "Live Compose ordinary layout: insertion, movement, removal, captures, effects and recovery passed ($out/watch.log)"
+    exit
+fi
+
 generation=0
 save() {
     printf 'save %s\n' "$1" >> watch.log
     cp -- "inputs/$1.kt" "${panel}.saving"
     mv -f -- "${panel}.saving" "$panel"
-    case "$1" in
-        content-syntax)
-            receive '^watch: restart required: .+';;
-        *)
-            generation=$((generation + 1))
-            receive "^watch: applied generation=$generation$"
-            if [[ "${2:-}" == reset ]]; then
-                receive '^watch: state recreation requested: Panel\.kt:[1-9][0-9]*: .+'
-                prior_state=${original_states[0]:-${prior_state:-}}
-                first_node=
-                original_states=()
-            fi
-            receive '^watch: notification=Delivered[[:space:]]*$';;
-    esac
+    generation=$((generation + 1))
+    receive "^watch: applied generation=$generation$"
+    if [[ "${2:-}" == reset ]]; then
+        receive '^watch: state recreation requested: Panel\.kt:[1-9][0-9]*: .+'
+        prior_state=${original_states[0]:-${prior_state:-}}
+        first_node=
+        original_states=()
+    fi
+    receive '^watch: notification=Delivered[[:space:]]*$'
 }
 
 declare -a original_states=() observed_states=()
@@ -270,13 +287,27 @@ observe click3 1 13 211 21
 save append
 observe show 1 13 111
 [[ "${observed_states[2]}" == "$added_state" ]] || die "Undo replaced the retained state"
-save content-syntax
-observe click2 1 13 112
-[[ "${observed_states[2]}" == "$added_state" ]] || die "The refused edit replaced the retained state"
+old_content_states=("${observed_states[@]}")
+save content-syntax reset
+observe show 0 10 208 0
+for old_state in "${old_content_states[@]}"; do
+    for state in "${observed_states[@]}"; do
+        [[ "$state" != "$old_state" ]] || die "Recreated content reused a retired state"
+    done
+done
+[[ "${observed_states[3]}" == "${observed_states[0]}" ]] || die "The else branch did not use the new left state"
+content_state=${observed_states[2]}
+observe click2 0 10 211 0
+[[ "${observed_states[2]}" == "$content_state" ]] || die "Clicking recreated content replaced its state"
+observe click0 1 10 211 20
+[[ "${observed_states[3]}" != "$extra_state" ]] || die "The conditional branch reused a retired state"
+save append reset
+observe show 0 10 107
+[[ "${observed_states[2]}" != "$content_state" ]] || die "Undo reused the replaced content state"
 
-# No render acknowledgement: the previous tail could still occupy the
-# same slots when the newly appended controls are composed.
-save composite reset
+# Append the conditional and then displace its groups before giving the
+# recomposer a frame. Only the final layout should establish live state.
+save composite
 save shifted-group reset
 observe show 0 10 207 0 10
 [[ "${observed_states[0]}" != "$prior_state" ]] || die "A displaced group reused an occupied slot"
@@ -285,4 +316,4 @@ observe click2 0 10 507 0 10
 printf 'stop\n' >&"$writer"
 wait "$pid"
 trap - EXIT
-echo "Live Compose watch: terminal and composite edits, remembered-state undo, unsafe edit refusals, and recovery passed ($out/watch.log)"
+echo "Live Compose watch: terminal and composite edits, scoped content recreation and remembered-state undo passed ($out/watch.log)"

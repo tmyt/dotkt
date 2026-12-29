@@ -79,6 +79,13 @@ internal sealed class EditLinks
                 BindOnce(constants, fact.Definition, source);
             else if (fact.Kind == BirDefinitionOriginKind.InlineRegion && source.BirKind == "inline-carrier")
                 bodies.Add((fact.Definition, source));
+            else if (fact.Kind == BirDefinitionOriginKind.MaterializedClosureType && source.BirKind == "inline-carrier")
+            {
+                // Materializing a function value establishes the type's origin,
+                // not permission to replace a body or reuse its captured slots.
+                var type = new EditOccurrence(source.Document, source.Path, source.Role, fact.Kind, null);
+                if (!physical.TryAdd(fact.Definition, type)) physical[fact.Definition] = null;
+            }
             return;
         }
         var edge = fact.Kind switch

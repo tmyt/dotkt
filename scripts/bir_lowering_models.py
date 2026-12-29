@@ -560,7 +560,7 @@ def outputs(root, definitions):
                       "    internal (string SourceId, string Role)? HostedGeneratedOrigin { get; set; }"]
         if name == "BirClosureDefinition":
             model += ["    internal IReadOnlyList<string>? HostedCaptureIds { get; set; }"]
-        if name in {"BirInlineLambda", "BirConstant"}:
+        if name in {"BirInlineLambda", "BirConstant", "BirClosureDefinition", "BirClassDefinition"}:
             model += ["    internal BirInputRegion? HostedInputRegion { get; set; }"]
         if name == "BirValueBlock":
             model += ["    internal IReadOnlyList<HostedDefinitionOrigins.Splice>? HostedInlineSplices { get; set; }"]

@@ -6,7 +6,7 @@ namespace DotKt.Build;
 // corresponding coordinate, even if a different node now occupies that slot.
 internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
 {
-    internal enum Evidence { BlockMember, FormalArgument, WrittenOperand, ContentHeader }
+    internal enum Evidence { BlockMember, FormalArgument, WrittenOperand, ContentHeader, ReplacedBlock }
     internal sealed record Link(string? Before, string? After, string Owner, Evidence Reason, bool Terminal = true);
     internal readonly List<Link> Links = [];
     internal EditDocument Before => previous;
@@ -111,7 +111,24 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
         bool Pair(Region a, Region b)
         {
             if (a.Block is { } block)
-                return b.Block != null && Previous(b.Block.OwnerPath) == block.OwnerPath && Sequence(a, b);
+            {
+                if (b.Block is not { } next || Previous(next.OwnerPath) != block.OwnerPath) return false;
+                int checkpoint = Links.Count;
+                if (Sequence(a, b)) return true;
+                if (EditAdmission.Scope(oldImage, newImage, this, next.OwnerPath, block.OwnerPath) == null)
+                    return false;
+                // The body is known, but its occupants have no unique history.
+                // Drop every tentative match in it. Never let a partial match
+                // authorize reusing a child of a replaced block.
+                Links.RemoveRange(checkpoint, Links.Count - checkpoint);
+                foreach (string path in prior.Keys.Where(p => p.StartsWith(b.Path + "/", StringComparison.Ordinal)).ToArray())
+                    prior.Remove(path);
+                retired.RemoveWhere(p => p.StartsWith(a.Path + "/", StringComparison.Ordinal));
+                foreach (string path in pairedStatements.Keys.Where(p => p.StartsWith(b.Path + "/", StringComparison.Ordinal)).ToArray())
+                    pairedStatements.Remove(path);
+                Unpair(a, b, next.OwnerPath, Evidence.ReplacedBlock, false);
+                return true;
+            }
             if (b.Block != null) return false;
             if (a.Argument is { } x && b.Argument is { } y)
             {
@@ -172,6 +189,7 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
             {
                 // The creator itself needs a new incarnation. Do not retarget
                 // descendants of the old instance based on their field shapes.
+                if (newImage.StructuralEdits == StructuralEditPolicy.Grouped) return false;
                 Unpair(a, b, owner, Evidence.BlockMember, false);
                 return true;
             }

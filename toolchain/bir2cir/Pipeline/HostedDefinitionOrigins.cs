@@ -203,10 +203,10 @@ sealed class HostedDefinitionOrigins(bool trackInlineBodies = false)
     internal void Project(BirGraphValue source, object definition, IReadOnlyCollection<Splice> inlineSplices = null)
     {
         void Add(BirDefinitionOriginKind kind, string id = null, IReadOnlyList<string> captures = null, string generatedRole = null,
-            BirDefinitionOriginKind sourceKind = BirDefinitionOriginKind.Declaration)
+            BirDefinitionOriginKind sourceKind = BirDefinitionOriginKind.Declaration, BirInputRegion region = null)
         {
             if (!projected.TryGetValue(definition, out var origins)) projected.Add(definition, origins = []);
-            origins.Add(new(definition, kind, id, captures ?? Array.Empty<string>(), generatedRole, SourceKind: sourceKind));
+            origins.Add(new(definition, kind, id, captures ?? Array.Empty<string>(), generatedRole, region, sourceKind));
         }
 
         if (inlineSplices != null) projectedSplices.Add(definition, inlineSplices);
@@ -225,6 +225,8 @@ sealed class HostedDefinitionOrigins(bool trackInlineBodies = false)
                     Add(BirDefinitionOriginKind.Declaration, typeId);
                 if (source.ClosureInvokeDefinition?.HostedClosureCaptures is { } typeCaptures)
                     Add(BirDefinitionOriginKind.ClosureType, captures: typeCaptures);
+                if (source is BirClassDefinition { HostedInputRegion: { } carrier })
+                    Add(BirDefinitionOriginKind.MaterializedClosureType, region: carrier);
                 break;
             case BirFunctionDeclaration method:
                 // Unlike the consumed declaration, the source body follows a

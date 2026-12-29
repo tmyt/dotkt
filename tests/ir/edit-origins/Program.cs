@@ -1,4 +1,5 @@
 using System.Reflection.Metadata;
+using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
 using DotKt.Build;
 
@@ -38,6 +39,7 @@ var closure = live.ResolveMethod(sibling)!;
 var receiver = Activator.CreateInstance(closure.DeclaringType!, 42);
 Require((string)closure.Invoke(receiver, [])! == "A 42", "Wrong sibling closure.");
 Require((string)live.ResolveMethod(inlined)!.Invoke(null, [])! == "inline argument", "Did not follow the splice.");
+CheckMaterializedCarrier(baseline, next, changes);
 Require(changes.CandidateToPrevious.Any(pair => pair.Value == first && pair.Key != first &&
     baseline.Definitions.Values.Contains(pair.Key)), "Fixture must move the selected method to another definition's old row.");
 Require(baseline.Definitions.Keys.Any(e => e.Kind == BirDefinitionOriginKind.LocalFunction), "No local function.");
@@ -80,7 +82,32 @@ Require(baseline.Match(next with { HasUnprovedOrderedUses = true }, out _) == nu
     "A candidate with an unproved region must not fall through to otherwise valid edits.");
 Require((baseline with { HasUnprovedOrderedUses = true }).Match(next, out _) == null,
     "An unproved baseline region may get registrations from an otherwise editable document.");
-Console.WriteLine("Edit correspondence: overloads, local, projection, inline argument and sibling closures passed.");
+Console.WriteLine("Edit correspondence: overloads, local, projection, inline arguments, materialized carriers and sibling closures passed.");
+
+void CheckMaterializedCarrier(EditImage before, EditImage after, EditCorrespondence match)
+{
+    var oldType = Carrier(before);
+    var newType = Carrier(after);
+    Require(oldType != newType && MetadataTokens.EntityHandle(oldType).Kind == HandleKind.TypeDefinition &&
+        MetadataTokens.EntityHandle(newType).Kind == HandleKind.TypeDefinition &&
+        match.CandidateToPrevious[newType] == oldType,
+        "The materialized argument should select its previous physical TypeDef.");
+    using var candidate = new PEReader(File.OpenRead(Path.Combine(root, "after", module + ".dll")));
+    var type = candidate.GetMetadataReader().GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(newType));
+    var methods = type.GetMethods().Select(h => MetadataTokens.GetToken(h)).ToArray();
+    Require(methods.Length > 0 && !match.ChangedCandidateMethods.Overlaps(methods) &&
+        !match.ReplacementMethods.Overlaps(methods), "A type correspondence must not authorize updating its methods.");
+
+    static int Carrier(EditImage image)
+    {
+        var doc = image.Documents.Single();
+        var argument = doc.Literals.Single(l => l.Value == "materialized ").OwnerPath;
+        Require(!image.BodyOwners.ContainsKey((doc.Path, argument)),
+            "The escaped inline argument must not acquire its own editable body.");
+        return image.Definitions.Single(d => d.Key.Document == doc.Path && d.Key.Path == argument &&
+            d.Key.Kind == BirDefinitionOriginKind.MaterializedClosureType).Value;
+    }
+}
 
 static void CheckStateBoundaries(EditImage before, EditImage after)
 {
@@ -114,7 +141,8 @@ static void CheckStateBoundaries(EditImage before, EditImage after)
 
 static void CheckGroupedCreator(EditImage image, EditDocument document)
 {
-    var site = document.Literals.Single(l => l.Value == "changed argument").OwnerPath;
+    var value = document.Literals.Single(l => l.Value == "changed argument");
+    var site = value.OwnerPath;
     var creator = image.BodyOwners[(document.Path, site)];
     Require(creator.Path != site && document.Bodies.Any(b => b.OwnerPath == site),
         "The fixture must carry a separately authored region in a retained physical creator.");
@@ -123,12 +151,20 @@ static void CheckGroupedCreator(EditImage image, EditDocument document)
         ? b with { GeneratedIntArguments = [2] } : b)] };
     var before = image with { Documents = [oldDocument], StructuralEdits = StructuralEditPolicy.Grouped };
     var after = before with { Documents = [shifted] };
-    Require(EditAdmission.AllowsRecreation(before, before,
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, oldDocument) }, creator, out _),
-        "The creator and all its inline regions retained their groups.");
-    Require(!EditAdmission.AllowsRecreation(before, after,
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, out _),
-        "A creator rewrite ignored a changed group inside its inline region.");
+    // Replacing a method installs the whole expansion even if the edit
+    // itself creates no callbacks and the inline source is unchanged.
+    var replacement = shifted with { Sha256 = "saved", Bodies = [.. shifted.Bodies.Select(b =>
+        b.OwnerPath == creator.Path ? b with { Sha256 = "modified body" } : b)] };
+    after = after with { Documents = [replacement] };
+    Require(before.Match(after, out _) == null,
+        "A physical replacement ignored a changed group inside its inline region.");
+    var load = image.LiteralLoads[(document.Path, value.Path)];
+    var boundaries = image.StateBoundaries.Add((creator.Document, creator.Path), load);
+    var applied = (before with { StateBoundaries = boundaries }).Match(
+        after with { StateBoundaries = boundaries }, out var reason) ?? throw new Exception(reason);
+    Require(applied.RecreatedCallbacks.IsEmpty && applied.ReplacementMethods.Contains(load.Method) &&
+        applied.RecreateState.Keys.Single() == load.Method,
+        "An expanded region must recreate only its linked creator's boundary.");
 }
 
 static void CheckOrderedRegions(EditDocument document)
@@ -158,10 +194,11 @@ EditImage Compile(string key, bool reverse)
     var batch = KotcEditOrigins.Bind(Path.Combine(root, key + ".json"), inputs);
     var links = new EditLinks(batch);
     var files = lowering.LowerWithOrigins(inputs, links.Lowered);
-    // Change physical order only. The MethodDef at the candidate RID belongs
-    // to another source definition in the loaded assembly.
+    // Move both MethodDef and TypeDef rows without changing the source.
     if (reverse)
-        files = files.Select(f => (f.OutputName, f.Model with { Methods = f.Model.Methods.Reverse().ToArray() })).ToArray();
+        files = files.Select(f => (f.OutputName, f.Model with {
+            Methods = f.Model.Methods.Reverse().ToArray(), Types = f.Model.Types.Reverse().ToArray(),
+        })).ToArray();
 
     var directory = Path.Combine(root, key);
     IlEmit.Emit(files, new IlEmitOptions {

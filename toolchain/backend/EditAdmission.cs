@@ -4,13 +4,14 @@ namespace DotKt.Build;
 // integer must never decide which Kotlin declaration a method implements.
 internal static class EditAdmission
 {
-    internal static bool AllowsRecreation(EditImage before, EditImage after,
-        IReadOnlyDictionary<string, SourceMap> maps, EditOccurrence creator, out string? reason)
+    internal static bool AdmitReplacement(EditImage before, EditImage after,
+        IReadOnlyDictionary<string, SourceMap> maps, EditOccurrence creator,
+        IDictionary<int, string> resets, out string? reason)
     {
         reason = null;
         if (before.StructuralEdits == after.StructuralEdits && after.StructuralEdits == StructuralEditPolicy.NoPlugins)
             return true;
-        reason = $"The callback recreation cannot preserve the creator's state groups in {creator.Document} at {creator.Path}.";
+        reason = $"The body replacement cannot preserve its state groups in {creator.Document} at {creator.Path}.";
         if (before.StructuralEdits != StructuralEditPolicy.Grouped || after.StructuralEdits != before.StructuralEdits)
             return false;
         if (maps[creator.Document].Previous(creator) is not { } previous ||
@@ -28,7 +29,13 @@ internal static class EditAdmission
             if (map.Links.Any(l => l.Owner == site.Path)) continue; // Planned by Allows, including a possible reset.
             if (map.Before.Bodies.FirstOrDefault(b => b.OwnerPath == prior)?.GeneratedIntArguments is not { } old ||
                 map.After.Bodies.FirstOrDefault(b => b.OwnerPath == site.Path)?.GeneratedIntArguments is not { } next ||
-                !old.AsSpan().SequenceEqual(next)) return false;
+                !old.AsSpan().SequenceEqual(next))
+            {
+                // An expanded region can change group arguments even when its
+                // own syntax did not change. It shares its creator's epoch.
+                if (Scope(before, after, map, site.Path, prior) is not { } scope) return false;
+                Reset(map.After, scope.Body, scope.Candidate, resets, "expanded group continuity not established");
+            }
         }
         if (remaining.Any(site => !maps[site.Document].Retired(site.Path))) return false;
         reason = null;
@@ -63,6 +70,31 @@ internal static class EditAdmission
         return Callers().ToLookup(key => key.Document, key => key.Path);
     }
 
+    internal static (EditOccurrence Body, int Live, int Candidate)? Scope(
+        EditImage before, EditImage after, SourceMap map, string owner, string prior)
+    {
+        if (before.StructuralEdits != StructuralEditPolicy.Grouped || before.StructuralEdits != after.StructuralEdits)
+            return null;
+        var document = map.After.Path;
+        if (!before.BodyOwners.TryGetValue((document, prior), out var live) ||
+            !after.BodyOwners.TryGetValue((document, owner), out var body) ||
+            body.Document != document || map.Previous(body) != live ||
+            !Boundary(before, live, out var oldMethod) || !Boundary(after, body, out var method)) return null;
+        return (body, oldMethod, method);
+
+        static bool Boundary(EditImage image, EditOccurrence body, out int method) =>
+            image.Definitions.TryGetValue(body, out method) &&
+            image.StateBoundaries.TryGetValue((body.Document, body.Path), out var load) && method == load.Method;
+    }
+
+    static void Reset(EditDocument document, EditOccurrence body, int method,
+        IDictionary<int, string> resets, string cause)
+    {
+        string location = document.Bodies.SingleOrDefault(b => b.OwnerPath == body.Path)?.BoundaryLine is { } line
+            ? $":{line}" : $" scope {body.Path}";
+        resets[method] = $"{Path.GetFileName(document.Path)}{location}: {cause}";
+    }
+
     internal static bool Allows(EditImage before, EditImage after, SourceMap map,
         IReadOnlySet<string> creators, IDictionary<int, string> resets,
         ISet<int> retired, IReadOnlySet<int> priorTails, out string? reason)
@@ -80,7 +112,8 @@ internal static class EditAdmission
         var edits = map.Links.Where(l => l.Reason == SourceMap.Evidence.BlockMember &&
             (l.Before == null || l.After == null)).ToLookup(l => l.Owner);
         foreach (var header in map.Links.Where(l => l.Reason == SourceMap.Evidence.ContentHeader))
-            if (!edits.Contains(header.After!)) return false;
+            if (!edits.Contains(header.After!) && !map.Links.Any(l =>
+                l.Owner == header.After && l.Reason == SourceMap.Evidence.ReplacedBlock)) return false;
         foreach (var owner in map.Links.Select(l => l.Owner).Union(creators))
         {
             if (map.Previous(owner) is not { } prior) return false;
@@ -93,17 +126,14 @@ internal static class EditAdmission
             // A body expanded in place has an explicit edge to the method
             // that consumed it. Only that method's own boundary encloses the
             // expansion; an arbitrary lexical parent need not be on its stack.
-            var document = map.After.Path;
-            if (!before.BodyOwners.TryGetValue((document, prior), out var live) ||
-                !after.BodyOwners.TryGetValue((document, owner), out var body) ||
-                body.Document != document || map.Previous(body) != live ||
-                !Boundary(before, live, out var oldMethod) || !Boundary(after, body, out var method))
+            if (Scope(before, after, map, owner, prior) is not { } scope)
             {
                 // A helper without any enclosing adapter group has no
                 // positional state of its own to track.
                 if (stable) continue;
                 return false;
             }
+            var (body, oldMethod, method) = scope;
             // Applying a delta acknowledges the code, not a frame. If a
             // suffix was removed since the last epoch change it may still
             // occupy the live slot table when new content is appended.
@@ -116,16 +146,10 @@ internal static class EditAdmission
                 : stable ? "a removed group may still occupy this position"
                 : body.Path == owner ? "positional group continuity not established"
                 : $"in-place body {owner} has no independent state boundary";
-            string location = map.After.Bodies.SingleOrDefault(b => b.OwnerPath == body.Path)?.BoundaryLine is { } line
-                ? $":{line}" : $" scope {body.Path}";
-            resets[method] = $"{Path.GetFileName(document)}{location}: {cause}";
+            Reset(map.After, body, method, resets, cause);
         }
         reason = null;
         return true;
-
-        static bool Boundary(EditImage image, EditOccurrence body, out int method) =>
-            image.Definitions.TryGetValue(body, out method) &&
-            image.StateBoundaries.TryGetValue((body.Document, body.Path), out var load) && method == load.Method;
 
         bool Preserves(string owner, string prior, out bool grows, out bool shrinks)
         {

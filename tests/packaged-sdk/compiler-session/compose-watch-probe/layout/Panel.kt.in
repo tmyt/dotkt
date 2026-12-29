@@ -1,0 +1,14 @@
+import androidx.compose.runtime.*
+
+internal class LayoutMarker(val width: Int)
+
+@Composable
+internal fun Panel() {
+    Grid(rows = listOf(1, 1), rowSpacing = 12.0) {
+        Lifecycle(1)
+        val left = remember { mutableIntStateOf(0) }
+        val right = remember { mutableIntStateOf(10) }
+        Cell(0, left, onClick = { left.intValue++ }) { left.intValue }
+        Cell(1, right, onClick = { right.intValue++ }) { right.intValue }
+    }
+}

@@ -17680,6 +17680,7 @@ internal sealed record BirEnumDefinition : BirGraphValue, IBirTypeDeclaration
 
 internal sealed record BirClassDefinition : BirGraphValue, IBirTypeDeclaration
 {
+    internal BirInputRegion? HostedInputRegion { get; set; }
     public TypeMetadata? RoundtripTypeFacts { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<string> Kind { get; set; }
@@ -20386,6 +20387,7 @@ internal sealed record BirCaptureDescriptor : BirGraphValue
 internal sealed record BirClosureDefinition : BirGraphValue
 {
     internal IReadOnlyList<string>? HostedCaptureIds { get; set; }
+    internal BirInputRegion? HostedInputRegion { get; set; }
     public OptionalField<string> Name { get; set; }
     public OptionalField<BirCaptureDescriptor[]> Fields { get; set; }
     public OptionalField<BirLambdaParameter[]> Params { get; set; }

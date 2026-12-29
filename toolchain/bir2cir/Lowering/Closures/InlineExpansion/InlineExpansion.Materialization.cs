@@ -116,6 +116,7 @@ sealed partial class InlineExpansion
             foreach (var parameter in typeParameters) RenumberTvs(parameter, remap, true);
         }
         var synthetic = new BirClosureDefinition {
+            HostedInputRegion = carrier.HostedInputRegion,
             Name = className, SemanticOwner = OptionalField<string>.Of(semanticOwner),
             Fields = fields.ToArray(), Params = parameters, Ret = returnType, Body = invoke.Stmts.OrEmpty(),
             _syntheticFrameBound = true,

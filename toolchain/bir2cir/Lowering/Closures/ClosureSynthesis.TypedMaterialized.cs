@@ -267,6 +267,7 @@ static partial class ClosureSynthesis
             Ctors = new[] { constructor },
             Methods = new[] { invoke },
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
+            HostedInputRegion = source.HostedInputRegion,
         };
         LocalFieldDefinitions.BindMaterializedStorage(declaration, fields.Zip(storage, (capture, field) => ((BirGraphValue)capture, field)));
         if (origins != null && source.HostedCaptureIds is { } captures)
