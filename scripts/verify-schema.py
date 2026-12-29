@@ -323,7 +323,7 @@ STR_OK = {
     # (#48 fully realized): `owner` (callStatic AND callInline), `ownerType`
     # (callInstance/field/setField/staticField, incl. the top-level-file-class + interop-extension owners kotc formerly
     # emitted as bare strings), `accessOwner`, and clr* `type`. bir2cir reads them via TypeJson.Read/OwnerName
-    # and ilemit via SlotName/ParseOwnerSlot/ClrRef — both node-native. No owner-FQN string slot remains.
+    # and ilemit via SlotName/ParseOwnerT/ClrRef — both node-native. No owner-FQN string slot remains.
 }
 # On these CLR-lowered kinds the `type` field is the call's OWNER (not a value type) — the owner-FQN island
 # (§2.2.1). Every OTHER kind's `type` is a value type and stays enforced. Their argTypes/ret/typeArgs remain
