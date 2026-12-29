@@ -1,4 +1,3 @@
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -16,25 +15,25 @@ sealed partial class SourceCollectionInputs
                 Type = new TypeNode.Nullable(new TypeNode.Array(new TypeNode.Projection("out", slot))) } },
         };
         var iterator = new BirFunctionDeclaration { Name = "iterator", Params = Array.Empty<BirParameter>() };
+        var openContract = new TypeNode.Fqn("probe.Contract", [new TypeNode.Tv("type", 1)]);
+        var contract = new BirInterfaceDefinition {
+            Name = "probe.Contract", Kind = "interface", TypeParams = new[] { new BirTypeParameter { Name = "T" } },
+            Interfaces = new TypeNode[] { new TypeNode.Fqn("probe.SuperContract", [new TypeNode.Tv("type", 0)]) },
+        };
         var inner = new BirClassDefinition {
             Name = "probe.Inner", Kind = "class", SemanticOwner = "probe.Outer", OuterTypeParamCount = 1,
             Mods = new BirModifiers { Inner = true }, Methods = new[] { iterator },
             CapturedTypeParams = new[] { new BirTypeParameter { Name = "O" } },
             TypeParams = new[] { new BirTypeParameter { Name = "I" } },
-            Interfaces = new TypeNode[] { new TypeNode.Fqn("probe.Contract", new TypeNode[] { new TypeNode.Tv("type", 1) }) },
+            Interfaces = new TypeNode[] { openContract },
         };
         var property = new BirClassDefinition { Name = "probe.Property", Kind = "class",
             Methods = new[] { iterator with { PropertyName = "iterator", PropertyAccessor = "get" } } };
         var root = new BirFileDeclaration {
             FileClass = "kotlin.collections._ArraysKt", Methods = new[] { helper },
-            Types = new IBirTypeDeclaration[] { inner, property },
+            Types = new IBirTypeDeclaration[] { inner, property, contract },
         };
-        // Fixture-only DOM adaptation checks both fact readers against the same
-        // declarations; production transfers the owning graph only once later.
         var typed = new SourceCollectionInputs(new[] { root }, null);
-        var dom = root.ToDom();
-        var domApplications = new InnerApplicationOrder(new JsonNode[] { dom }, null);
-        var domDefinitions = SupertypeGraph.Collect(new JsonNode[] { dom });
         var sourceArgs = new TypeNode[] { new TypeNode.Star() };
         var call = new SourceHelperCall("kotlin.collections._ArraysKt", "contentToString",
             [new TypeNode.Nullable(new TypeNode.Array(new TypeNode.Projection("out", slot)))],
@@ -46,12 +45,17 @@ sealed partial class SourceCollectionInputs
             if (selected.DeclarationId.OrDefault() != "array-content"
                 || selected.TypeArgs.Value[0] != new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))
                 || !ReferenceEquals(selected.Args.Value, call.Arguments)
-                || application[0] != text || application[1] != slot
-                || !application.SequenceEqual(domApplications.DeclarationArguments(applied))
-                || typed.Definitions["probe.Inner"].Arity != 2 || typed.Definitions["probe.Inner"].Arity != domDefinitions["probe.Inner"].Arity
-                || typed.Definitions["probe.Inner"].Interfaces.Single().Name != "probe.Contract"
-                || !typed.Definitions["probe.Inner"].Interfaces.SequenceEqual(domDefinitions["probe.Inner"].Interfaces))
-                throw new InvalidOperationException("Source collection fact capture disagrees across the owning frontier");
+                || !application.SequenceEqual(new TypeNode[] { text, slot })
+                || typed.Definitions.GetValueOrDefault("probe.Inner") is not { Kind: "class", Arity: 2 } shape
+                || !shape.Interfaces.SequenceEqual(new[] { openContract }))
+                throw new InvalidOperationException("Source collection facts lost the helper, inner frame or declared interface");
+            var reached = SupertypeGraph.Reachable(new SupertypeGraph.Def { Base = applied },
+                typed.Definitions, refs: null, sourceOrder: typed.Applications);
+            if (!reached.SequenceEqual(new (TypeNode.Fqn, bool)[] {
+                    (applied, false), (new TypeNode.Fqn("probe.Contract", [slot]), true),
+                    (new TypeNode.Fqn("probe.SuperContract", [slot]), true),
+                }))
+                throw new InvalidOperationException("Source collection hierarchy lost the constructed inner supertype arguments");
         }
         helper.DeclarationId = "changed-after-capture";
         inner.Mods.Value.Inner = false;
@@ -111,6 +115,6 @@ sealed partial class SourceCollectionInputs
             throw new InvalidOperationException("Multiple collection obligations displaced the selected authored call");
         original.Target = original.Target.WithOverrides(new[] { edge with { Owner = collection with { Args = null } } });
         Reject();
-        Console.WriteLine("[source collection inputs] self-test OK (fact parity, capture clock, source array projections)");
+        Console.WriteLine("[source collection inputs] self-test OK (constructed supertypes, capture clock, source array projections)");
     }
 }

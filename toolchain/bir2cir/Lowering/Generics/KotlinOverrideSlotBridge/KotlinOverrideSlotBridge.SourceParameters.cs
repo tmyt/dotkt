@@ -24,7 +24,7 @@ static partial class KotlinOverrideSlotBridge
         {
             files = roots;
             // This is the same last-declaration-wins hierarchy inventory as
-            // SupertypeGraph.Collect, not a new overload or member selection.
+            // SupertypeGraph.CollectSource, not a new overload or member selection.
             var selected = new Dictionary<string, OwnerRow>(StringComparer.Ordinal);
             for (var file = 0; file < roots.Length; file++)
             {

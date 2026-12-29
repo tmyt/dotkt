@@ -164,23 +164,35 @@ static partial class TypedPhysicalOperandNormalization
         if (deferredMethod.Body.Value.Length != 1 || !ReferenceEquals(deferredCall.Args.Value[0], deferred))
             throw new InvalidOperationException("A deferred body was mistaken for a caller-side stack transfer");
 
-        BirGraphValue[] locations = [new BirLocal { Binding = new BirLocalBinding() }, new BirThis(),
-            new BirArrayGet { Array = Literal(0), Index = Literal(0), Elem = integer },
-            new BirFieldGet { Member = "field" }, new BirFieldGet { Member = "accessor" },
-            new BirPropertyGet { Member = "field" }, new BirPropertyGet { Member = "accessor" },
-            new BirByRefLoad { Ptr = new BirLocal { Binding = new BirLocalBinding() }, Elem = integer }, Literal(1)];
-        foreach (var value in locations)
-            if (CallEvalLowering.IsLvalueFormer(value) != CallEvalLowering.IsLvalueFormer(value.ToDom()))
-                throw new InvalidOperationException("Typed/DOM location classifiers disagree");
-        BirGraphValue[] receivers = [new BirConstrainedCall(),
-            new BirNativeInstance { Type = integer, Recv = Literal(0) },
-            new BirPropertySet { Type = integer, Recv = Literal(0) },
-            new BirCallInstance { Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = variable } },
-            new BirCallInstance { Recv = new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Fqn("System.Object") } }];
-        foreach (var value in receivers)
-            if (CallEvalLowering.ReceiverNeedsAddress(value, type => type.Name == integer.Name)
-                != CallEvalLowering.ReceiverNeedsAddress(value.ToDom(), type => type.Name == integer.Name))
-                throw new InvalidOperationException("Typed/DOM address-receiver classifiers disagree");
+        foreach (var (value, storage, description) in new (BirGraphValue, bool, string)[] {
+            (new BirLocal { Binding = new BirLocalBinding() }, true, "local"),
+            (new BirThis(), true, "this receiver"),
+            (new BirArrayGet { Array = Literal(0), Index = Literal(0), Elem = integer }, true, "array element"),
+            (new BirFieldGet { Member = "field" }, true, "direct field"),
+            (new BirFieldGet { Member = "accessor" }, false, "field syntax resolved to accessor"),
+            (new BirPropertyGet { Member = "field" }, true, "property syntax resolved to field"),
+            (new BirPropertyGet { Member = "accessor" }, false, "property accessor"),
+            (new BirByRefLoad { Ptr = new BirLocal { Binding = new BirLocalBinding() }, Elem = integer }, true, "managed location"),
+            (Literal(1), false, "literal"),
+        })
+            if (CallEvalLowering.IsLvalueFormer(value) != storage)
+                throw new InvalidOperationException($"Wrong storage classification for {description}");
+        if (ValueStability.IsDroppable("arrayGet") || ValueStability.IsDroppable("field") || ValueStability.IsDroppable("staticField"))
+            throw new InvalidOperationException("A storage read lost its dereference or class-initialization effects");
+
+        var reference = new TypeNode.Fqn("System.Object");
+        BirLocal Receiver(TypeNode type) => new() { Binding = new BirLocalBinding(), Sty = type };
+        foreach (var (call, needsAddress, description) in new (BirGraphValue, bool, string)[] {
+            (new BirConstrainedCall(), true, "constrained call"),
+            (new BirNativeInstance { Type = integer, Recv = Literal(0) }, true, "value-type method"),
+            (new BirNativeInstance { Type = reference, Recv = Receiver(reference) }, false, "reference-type method"),
+            (new BirPropertySet { Type = integer, Recv = Literal(0) }, true, "value-type setter"),
+            (new BirCallInstance { Recv = Receiver(variable) }, true, "generic receiver"),
+            (new BirCallInstance { Recv = Receiver(new TypeNode.Nullable(variable)) }, true, "nullable generic receiver"),
+            (new BirCallInstance { Recv = Receiver(reference) }, false, "ordinary reference receiver"),
+        })
+            if (CallEvalLowering.ReceiverNeedsAddress(call, type => type.Name == integer.Name) != needsAddress)
+                throw new InvalidOperationException($"Wrong address requirement for {description}");
         Console.WriteLine("[typed physical operands] self-test OK (ordered values, stack allocations, guarded sites, exact addresses, generic receivers, delegation, deferred frames, shared classifiers)");
     }
 }
