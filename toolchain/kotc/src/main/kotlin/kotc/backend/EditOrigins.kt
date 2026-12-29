@@ -56,6 +56,7 @@ import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstKind
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
+import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
@@ -85,9 +86,10 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
 	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
 
+	private data class Capture(val kind: String, val callable: Boolean, val initializer: String?)
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
-		val environment: List<String>? = null, val creatorPath: String? = null)
+		val environment: List<String>? = null, val creatorPath: String? = null, val storage: List<Capture>? = null)
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>,
 		val parameterCount: Int)
 	private data class SelectedCall(val declaration: FirNamedFunction, val structural: Boolean)
@@ -512,7 +514,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		selected[fn]?.let { edges += Edge(it, kind, birId = id) }
 	}
 
-	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>) {
+	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>,
+		storage: List<String>, callables: List<Boolean>) {
 		val creator = (fn.parent as? IrSimpleFunction)?.let { selected[it] }
 		val occurrence: EditSourceOccurrence
 		val environment: List<String>
@@ -529,9 +532,18 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		}
 		val captures = captureIds.filterNotNull()
 		if (captures.isNotEmpty() && captures.size == captureIds.size && captures.toSet().size == captures.size) {
+			val descriptors = values.mapIndexed { index, value ->
+				// Only an immutable binding with a directly selected initializer
+				// proves which callback an already-live environment can hold.
+				val initializer = if (callables[index]) (value as? IrVariable)?.takeUnless { it.isVar }
+					?.initializer as? IrFunctionExpression else null
+				Capture(storage[index], callables[index], initializer?.let { selected[it.function] }
+					?.takeIf { it.document == occurrence.document }?.path)
+			}
 			edges += Edge(occurrence, "closure", captures = captures,
 				creatorPath = creator?.takeIf { it.document == occurrence.document }?.path,
-				environment = environment.takeIf { it.size == captures.size && it.toSet().size == it.size })
+				environment = environment.takeIf { it.size == captures.size && it.toSet().size == it.size },
+				storage = descriptors)
 		}
 	}
 
@@ -557,7 +569,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val source = normalizedReferences[reference] ?: referenceOrigins[reference] ?: return
 		if (storage == null) return
 		referenceAdapters.getOrPut(source) { mutableListOf() }.add(Edge(source, "closure",
-			captures = listOf(storage), environment = listOf("${source.path}/receiver")))
+			captures = listOf(storage), environment = listOf("${source.path}/receiver"),
+			storage = listOf(Capture("receiver", false, null))))
 	}
 
 	internal fun normalizeReference(original: IrRichFunctionReference, normalized: IrFunctionReference) {
@@ -592,7 +605,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				append(']')
 			}
 			var provedOrderedUses = 0
-			append("{\"version\":1,\"birFiles\":")
+			append("{\"version\":2,\"birFiles\":")
 			array(bir) { file -> append('{'); key("name", file.name); append(','); key("sha256", file.sha256); append('}') }
 			append(",\"documents\":")
 			array(documents) { doc ->
@@ -689,6 +702,14 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				edge.creatorPath?.let { append(','); key("creatorPath", it) }
 				edge.captures?.let { append(",\"captures\":"); array(it, ::quoted) }
 				edge.environment?.let { append(",\"environment\":"); array(it, ::quoted) }
+				edge.storage?.let {
+					append(",\"storage\":"); array(it) { capture ->
+						append('{'); key("kind", capture.kind)
+						if (capture.callable) append(",\"callable\":true")
+						capture.initializer?.let { value -> append(','); key("initializer", value) }
+						append('}')
+					}
+				}
 				edge.birFile?.let { append(','); key("birFile", it) }
 				edge.birOffset?.let { append(",\"birOffset\":").append(it) }
 				append('}')

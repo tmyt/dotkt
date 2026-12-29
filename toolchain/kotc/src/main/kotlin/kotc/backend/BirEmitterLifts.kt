@@ -500,7 +500,23 @@ private fun BirEmitter.capturingClosure(
 	// contract (closureType + capture VALUE exprs + funcType + typeArgs) that ilemit consumes one-to-one.
 	val synthClass = BirClosureDefinition(cname, fields, invokeParams, ret, body,
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
-	editOrigins?.recordClosure(fn, fields.map { it.sourceFieldId }, capPairs.map { it.first })
+	if (editOrigins != null) {
+		fun callable(type: TypeNode): Boolean = when (type) {
+			is TypeNode.Fn -> true
+			is TypeNode.Nullable -> callable(type.of)
+			is TypeNode.Oblivious -> callable(type.of)
+			else -> false
+		}
+		val storage = capPairs.zip(fields).map { (capture, field) ->
+			when {
+				isRefCell(capture.first) -> "cell"
+				field.outer == true || capture.first in bound -> "receiver"
+				else -> "value"
+			}
+		}
+		editOrigins?.recordClosure(fn, fields.map { it.sourceFieldId }, capPairs.map { it.first },
+			storage, capPairs.map { callable(birType(it.first.type)) })
+	}
 	// Capture values are evaluated in the enclosing context (the outer `this`, or an outer local).
 	val capExprs = captures.map { decl -> bound[decl]?.let { expr(it) } ?: capValueExpr(decl) }
 	return BirNewClosure(TypeNode.Fqn(cname), capExprs, "invoke", ftype, synthClass, typeArgs = typeArgs)

@@ -42,7 +42,13 @@ app="$fixture/ComposeWatchProbe.ktproj"
 panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
-if [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
+if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
+    dotnet build "$here/../Probe.csproj" -c Release --artifacts-path "$out/cache-build" -o "$out/cache-host" \
+        "-p:DotKtToolchainTools=$tools" -m:1 -nr:false -v:q
+    mapfile -t runtime_references < <(jq -er '.Backend.RuntimeReferences[]' "$plan")
+    DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet "$out/cache-host/Probe.dll" --callback-cache "$plan" "$panel" "${runtime_references[@]}"
+    exit 0
+elif [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
     cp -- "$here/debugger/Panel.kt.in" "$panel"
 elif [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
     for input in Main.kt Panel.kt Children.kt PairCollision.kt; do

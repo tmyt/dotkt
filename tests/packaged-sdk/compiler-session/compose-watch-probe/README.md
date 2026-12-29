@@ -46,6 +46,12 @@ NuGet cache. It uses Compose Runtime 0.1.9-rc2 by default and keeps its sources,
 build outputs, and `watch.log` in that path. No window is opened and the
 lower-level `run.sh` probe is unchanged.
 
+Set `DOTKT_COMPOSE_CACHE_PROBE=1` to run the generated-cache fixture with
+the SDK's grouped edit profile. It applies actual deltas to an existing
+compiler-generated singleton, checks that old cache instances stay intact,
+and verifies that removing and re-adding the callback allocates fresh storage.
+This mode tests the cache directly without starting the watch CLI.
+
 For the [debugger-owned path](../../../../docs/user/debugging.md#opt-in-editing-under-netcoredbg-development-cli),
 set `DOTKT_COMPOSE_NETCOREDBG` to the absolute path to the supported
 NetCoreDbg executable for the same command. This selects a separate

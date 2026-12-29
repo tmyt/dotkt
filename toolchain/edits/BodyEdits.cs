@@ -18,8 +18,9 @@ internal static class BodyEdits
             .Select(o => candidate.Origins.Definitions[o]).ToHashSet() : null;
         var result = new Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>>();
         var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins, match);
-        var constructors = match.RecreatedClosures.ToDictionary();
-        var liftedMethods = match.RecreatedLiftedMethods.ToDictionary();
+        var pendingUses = match.ReboundUses.ToLookup(use => use.Body);
+        var provedUses = new HashSet<EditDefinitionUse>();
+        VerifyFrozenBodies();
         foreach (var handle in candidate.Reader.MethodDefinitions)
         {
             int token = MetadataTokens.GetToken(handle);
@@ -48,6 +49,15 @@ internal static class BodyEdits
                 oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized) &&
                 !EquivalentHeaderTransition(previous, oldRva, oldBody, candidate, newRva, newBody)) throw Changed(token);
             var (after, newPositions) = Instructions(newBody, candidate.Reader);
+            foreach (var op in after)
+            {
+                if (!op.IsHandle || op.Operation == OpCodes.Ldstr.Value ||
+                    !match.FreshCallbackMembers.Contains((int)op.Value)) continue;
+                var use = DefinitionUse(token, op);
+                if (!replacement || !pendingUses[token].Contains(use))
+                    throw new UnsupportedEdit($"An unproved creator uses a fresh callback definition in method 0x{token:x8}.");
+                provedUses.Add(use);
+            }
             if (replacement)
             {
                 CheckOperands();
@@ -65,10 +75,6 @@ internal static class BodyEdits
                 {
                     if (op.IsHandle && op.Operation != OpCodes.Ldstr.Value)
                         candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value));
-                    var creation = op.Operation == OpCodes.Newobj.Value ? constructors :
-                        op.Operation == OpCodes.Ldftn.Value ? liftedMethods : null;
-                    if (creation != null && creation.TryGetValue((int)op.Value, out int creator) && creator == token)
-                        creation.Remove((int)op.Value);
                 }
             }
             if (before.Count != after.Count ||
@@ -117,14 +123,37 @@ internal static class BodyEdits
                 return bytes;
             }
         }
-        // Lexical ownership alone cannot establish creation after inlining
-        // or hoisting. The selected parent must bind the fresh implementation
-        // directly; it may never install a field into an already-live closure.
-        if (constructors.Count != 0 || liftedMethods.Count != 0)
-            throw new UnsupportedEdit("No direct creation site for a changed capture environment.");
+        if (provedUses.Count != match.ReboundUses.Length)
+            throw new UnsupportedEdit("An emitted creator does not bind the selected fresh callback definition.");
+        if (result.Keys.Any(h => match.ProtectedCallbackBodies.Contains(MetadataTokens.GetToken(h))))
+            throw new UnsupportedEdit("An update would replace a callback body still reachable from an escaped creator.");
         edits.Complete();
         return result;
+
+        void VerifyFrozenBodies()
+        {
+            if (match.FrozenCallbackBodies.Count == 0) return;
+            var oldMembers = previous.Origins.Definitions.Where(p => p.Key.Kind is
+                    BirDefinitionOriginKind.ClosureInvoke or BirDefinitionOriginKind.ClosureField or
+                    BirDefinitionOriginKind.ClosureConstructor || p.Key.Role is "lifted" or "cache-field" or "cache-getter")
+                .Select(p => p.Value).ToHashSet();
+            var oldUses = previous.Origins.DefinitionUses.Where(u => match.FrozenCallbackBodies.Contains(u.Body)).ToHashSet();
+            foreach (int token in match.FrozenCallbackBodies)
+            {
+                int rva = previous.Reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token))
+                    .RelativeVirtualAddress;
+                if (rva == 0) throw new UnsupportedEdit("The old callback has no implemented body.");
+                var (instructions, _) = Instructions(previous.PE.GetMethodBody(rva), previous.Reader);
+                foreach (var op in instructions)
+                    if (op.IsHandle && op.Operation != OpCodes.Ldstr.Value && oldMembers.Contains((int)op.Value) &&
+                        !oldUses.Contains(DefinitionUse(token, op)))
+                        throw new UnsupportedEdit($"An old callback uses an unproved definition in method 0x{token:x8}.");
+            }
+        }
     }
+
+    static EditDefinitionUse DefinitionUse(int body, Instruction op) =>
+        new(body, (int)op.Value, op.Operation, op.Offset - (op.Operation < 0 ? 2 : 1));
 
     // The last clause word is a type token only for a catch. All other
     // offsets, filter clauses and lengths already belong to the new body.
