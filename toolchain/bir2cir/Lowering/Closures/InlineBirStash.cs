@@ -12,7 +12,7 @@ static class InlineBirStash
 {
     internal static InlineBirIndex Current { get; private set; } = new();
     public static void Reset() => Current = new();
-    public static void Stash(IReadOnlyList<BirFileDeclaration> roots) => Current.Stash(roots);
+    public static void Stash(IReadOnlyList<BirFileDeclaration> roots, bool trace = false) => Current.Stash(roots, trace);
 }
 
 // This is the executable publication authority. The earlier TypedInlineBirIndex
@@ -20,10 +20,12 @@ static class InlineBirStash
 sealed class InlineBirIndex
 {
     readonly Dictionary<string, BirInlinePayload> identities = new(StringComparer.Ordinal);
+    Dictionary<string, string> tracedSources;
 
     // Selection reads these frozen snapshots. Only the selected payload is
     // materialized into an independently owned graph at the execution boundary.
     internal BirInlinePayload Declaration(string id) => id == null ? null : identities.GetValueOrDefault(id);
+    internal string TracedSource(string id) => tracedSources?.GetValueOrDefault(id);
 
     internal static Dictionary<string, BirFunctionDeclaration> PayloadLifts(IReadOnlyList<BirFileDeclaration> roots)
     {
@@ -38,8 +40,9 @@ sealed class InlineBirIndex
         return generated;
     }
 
-    internal void Stash(IReadOnlyList<BirFileDeclaration> roots)
+    internal void Stash(IReadOnlyList<BirFileDeclaration> roots, bool trace = false)
     {
+        if (trace) tracedSources = new(StringComparer.Ordinal);
         var generated = PayloadLifts(roots);
         foreach (var root in roots)
         {
@@ -83,6 +86,9 @@ sealed class InlineBirIndex
 
         if (payload.DeclarationId.HasValue && !identities.TryAdd(payload.DeclarationId.Value, payload))
             throw new InvalidOperationException($"duplicate inline declaration identity '{payload.DeclarationId.Value}'");
+        if (payload.DeclarationId.HasValue && method.HostedSourceOrigin is
+            { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin)
+            tracedSources?.Add(payload.DeclarationId.Value, origin.SourceId);
         var outgoing = (BirInlinePayload)payload.DeepClone();
         LocalRuntimeStaticCalls.PublishReferences(outgoing);
         MaterializedBirPayload.HideSourceSpans(outgoing);

@@ -4,8 +4,21 @@ using DotKt.Cir;
 
 // This ledger belongs to one opted-in request. A relation starts at a producer's opaque
 // identity and ends on the actual projected object, never on a spelling or emission slot.
-sealed class HostedDefinitionOrigins
+sealed class HostedDefinitionOrigins(bool trackInlineBodies = false)
 {
+    readonly HashSet<BirInlineBodyUse> inlineBodyUses = trackInlineBodies ? [] : null;
+    internal bool TracksInlineBodies => inlineBodyUses != null;
+    internal IEnumerable<BirInlineBodyUse> InlineBodyUses =>
+        inlineBodyUses.OrderBy(use => use.ProducerId, StringComparer.Ordinal)
+            .ThenBy(use => use.ConsumerId, StringComparer.Ordinal);
+
+    internal void RecordInlineBodyUse(string producer, BirGraphValue consumer)
+    {
+        if (producer != null && consumer is BirFunctionDeclaration
+            { HostedSourceOrigin: { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin })
+            inlineBodyUses?.Add(new(producer, origin.SourceId));
+    }
+
     internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId, bool OwnsBody = true);
 
     internal static void Forward(BirFunctionDeclaration method)

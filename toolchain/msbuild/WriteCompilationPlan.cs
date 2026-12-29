@@ -18,6 +18,9 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
 {
     public string? DevelopmentStartupHook { get; init; }
     public bool GroupedEdits { get; init; }
+    /// <summary>SDK-owned admission for deterministic, closed whole-output replay.
+    /// The host must separately attest to project and custom-input completeness.</summary>
+    public bool SupportsIdenticalOutputReuse { get; init; }
 
     // Bind the plan at SDK evaluation, not when a later host first opens it.
     // Directory inputs include their membership (e.g. unpacked KLIBs).
@@ -102,17 +105,26 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             AddResponse("@", CompilerResponseFile);
             AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
             AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
-            args.AddRange(CompilerOptionWords.ForPlan(CompilerOptions));
+            var customArguments = CompilerOptionWords.ForPlan(CompilerOptions);
+            args.AddRange(customArguments);
 
             var environment = GetCompilerEnvironment();
-            inputs.AddRange(JavaRuntimeInputs(environment, directory));
+            var javaInputs = JavaRuntimeInputs(environment, directory).ToArray();
+            inputs.AddRange(javaInputs);
             var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
             var plan = new CompilationPlan(ProjectPath, directory, TargetFramework, Configuration, CompilerPath,
                 BirFormat, sources, common, plugins, args, environment, BackendPath, Bir2CirPath, IlEmitPath,
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
                 DevelopmentStartupHook = startupHook,
-                GroupedEdits = GroupedEdits
+                GroupedEdits = GroupedEdits,
+                SupportsIdenticalOutputReuse = plugins.Length == 0 && string.IsNullOrEmpty(PluginResponseFile)
+                    && args.Count > 0 && !string.IsNullOrEmpty(CompilerFingerprint)
+                    && javaInputs.Any(file => Path.GetFileName(file) == "modules")
+                    && environment.All(pair => pair.Key is "PATH" or "JAVA_HOME" || pair.Value.Length == 0)
+                    && CompilerOptionWords.HasOnlyClosedInputs(customArguments)
+                    && backend.AssemblyOptionsPath is { } assemblyOptions
+                    && SdkAssemblyOptions.Read(assemblyOptions).Deterministic,
             };
 
             var temp = Path.Combine(Path.GetDirectoryName(PlanPath)!, $".dotkt-plan-{Guid.NewGuid():N}.tmp");

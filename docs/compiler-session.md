@@ -1,8 +1,9 @@
 # SDK compilation sessions
 
 This is an internal build-host API. The normal SDK build does not start a worker.
-The reusable session compiles the entire Kotlin module on each request. There is
-no incremental FIR cache or machine-wide daemon. See [the worker protocol](kotc-worker.md).
+The reusable session compiles the entire Kotlin module on each request by default.
+Hosts with closed inputs can opt into replay of an identical successful output.
+There is no incremental FIR cache or machine-wide daemon. See [the worker protocol](kotc-worker.md).
 
 ## Preparing a session
 
@@ -63,6 +64,50 @@ for the target framework. These runtimes need not be the same as the host.
   entire session, including its reference index. Re-run the SDK target and
   open a new session; replace the host process if the loaded toolchain changes.
   A plan does not authorize reusing a previous output on a compilation failure.
+
+## Identical-input replay and shadow invalidation
+
+```csharp
+await using var session = new CompilerSession(planPath, new CompilerSessionOptions
+{
+    ReuseIdenticalOutputs = true,
+    TraceInvalidation = true,
+});
+var compiled = await session.CompileAsync(session.Capture(revision), cancellation);
+using var outputs = compiled.Artifacts;
+```
+
+Turn on `ReuseIdenticalOutputs` only when the host knows the complete
+compilation inputs and coordinates graph/source-set changes with plan
+re-evaluation. Declare every external preparation dependency as a plan input;
+if a dependency is opaque, keep replay off. The SDK admits only deterministic
+plans with a tracked JVM/compiler, no compiler plugins, no custom JVM options
+and no custom compiler options other than known scalar switches. Allowing a
+plugin to share the worker does not allow it to share compilation results.
+The watch command leaves result reuse off.
+
+The session may retain **one** verified success in a private directory. It
+rechecks exact source bytes, resolved source links and fixed plan files before
+and after preparing a new, independently writable output lease for the current
+revision. A replay sets `CompilationResult.ReusedIdenticalInputs`. It preserves
+the diagnostics and edit image (the image describes the same PE) and copies
+the DLL, reference DLL, PDB and optional CIR outputs. Caller edits or disposal
+of any lease cannot affect another result. Disposing the session releases its
+private copy, not any outstanding lease. A changed request runs the full
+pipeline and drops the old replay candidate; failed, superseded or cancelled
+requests never replace it. The host must still validate the plan and revision
+when it consumes a result.
+
+`TraceInvalidation` is independent of replay. The result reports changed source
+files relative to the previous verified success, conservative module-wide
+dirty files, and a reason. The lowerer reports local inline bodies it actually
+selected for an authored consumer. The backend joins those request-local
+declaration identities to source documents and the trace observes transitive
+dependents in the old and new witnessed edges. This records some cross-file
+recomputation invisible in a per-file BIR diff. It does **not** claim to cover
+unselected lookup candidates, omitted defaults, untracked plugin dependencies,
+or module-wide synthesis and representation. Unknowns keep the full module
+dirty. The trace is never used to skip analysis or lowering.
 
 ## Live module edits
 

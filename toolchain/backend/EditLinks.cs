@@ -111,6 +111,11 @@ internal sealed class EditLinks
 
     internal EditImage? Image { get; private set; }
 
+    internal InlineBodyDependency? InlineDependency(BirInlineBodyUse use) =>
+        declarations.GetValueOrDefault(("declaration", use.ProducerId)) is { } producer &&
+        declarations.GetValueOrDefault(("declaration", use.ConsumerId)) is { } consumer &&
+        producer.Document != consumer.Document ? new(producer.Document, consumer.Document) : null;
+
     internal void Constant(object method, object constant, int offset)
     {
         if (constants.GetValueOrDefault(constant) is { } source) loads.Add((method, offset, source));

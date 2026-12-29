@@ -49,6 +49,9 @@ if [[ "$actual" != 'friend/generated/first' ]]; then echo "Unexpected CLI output
 tools="$(dotnet msbuild app/App.ktproj -getProperty:DotKtToolchainDir -nologo)"
 dotnet build "$fixture/Probe.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/host" \
     "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
+env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
+    dotnet msbuild app/App.ktproj -t:DotKtWriteCompilationPlan "-p:DotKtCompilationPlanPath=$work/reuse/plan.json" -v q -nologo
+dotnet host/Probe.dll --reuse-outputs "$work/reuse/plan.json" "$work/plan/plan.json" "$work/app"
 watch_source="$fixture/../../../toolchain/watch"
 dotnet build "$watch_source/cli/watch.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/watch-cli" \
     "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo

@@ -1,5 +1,11 @@
 using DotKt.Build;
 
+if (args is ["--reuse-outputs", var reusablePlan, var opaquePlan, var reuseApp])
+{
+    await ReuseOutputs.Check(reusablePlan, opaquePlan, reuseApp);
+    return;
+}
+
 if (args is ["--watch-app", var watch, var agent, var project, var scratch])
 {
     await WatchApp.Check(watch, agent, project, scratch);
@@ -107,7 +113,8 @@ async Task<CompilationArtifacts> Success(long number)
     Check(result.Status == CompilationStatus.Success && result.Revision == number,
         $"Revision {number}: {result.Status}\n{string.Join('\n', result.Diagnostics)}");
     var artifacts = result.Artifacts ?? throw new InvalidOperationException("Successful request has no artifacts.");
-    Check(Directory.GetFiles(artifacts.CirDirectory!, "*.cir.json").Length == 3,
+    Check(new[] { "App", "Generated", "Greeting" }.All(
+        name => File.Exists(Path.Combine(artifacts.CirDirectory!, name + ".cir.json"))),
         "Incomplete common, platform and generated source outputs.");
     return artifacts;
 }
