@@ -14,8 +14,6 @@ sealed class TargetReferenceUniverse : IDisposable
     readonly Dictionary<(string type, string assembly), Type> _ownedTypes = new();
 
     public Assembly CoreAssembly => _context.CoreAssembly;
-    public IReadOnlyList<Assembly> Assemblies => _assemblies;
-    public IReadOnlyList<string> ReferencePaths { get; }
 
     public TargetReferenceUniverse(IEnumerable<string> paths, IEnumerable<string> runtimePaths = null,
         string targetRid = null, string ridGraphPath = null,
@@ -27,7 +25,6 @@ sealed class TargetReferenceUniverse : IDisposable
         _context = catalog.CreateMetadataLoadContext();
         try
         {
-            ReferencePaths = catalog.Paths.ToArray();
             _assemblies = catalog.Paths.Select(LoadExact).ToArray();
             _assemblySet = new HashSet<Assembly>(_assemblies);
 
@@ -104,14 +101,6 @@ sealed class TargetReferenceUniverse : IDisposable
         if (type.IsGenericParameter)
             type = type.DeclaringType ?? type.DeclaringMethod?.DeclaringType;
         return type != null && _assemblySet.Contains(type.Assembly);
-    }
-
-    public void AssertOwns(Type type, string context)
-    {
-        if (!Owns(type))
-            throw new InvalidOperationException(
-                $"ilemit target-universe invariant: {context} received non-target type '{type}' " +
-                $"from '{type?.Assembly.GetName().Name ?? "<none>"}'");
     }
 
     public void Dispose() => _context.Dispose();

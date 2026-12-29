@@ -23,7 +23,6 @@ internal sealed class DefinitionLedger
     internal IReadOnlyDictionary<EntityHandle, EntityHandle> Added => added;
     internal EntityHandle Translate(EntityHandle definition) => live.GetValueOrDefault(definition, definition);
     internal EntityHandle Previous(EntityHandle definition) => prior[definition];
-    internal bool IsRetired(EntityHandle definition) => retired.Contains(definition);
     internal int Count(TableIndex table) => counts[table];
     internal int LiveRowCount(TableIndex table, int other) => counts.GetValueOrDefault(table, other);
     internal bool IsSelected(EntityHandle handle) => selected.Contains(handle);
