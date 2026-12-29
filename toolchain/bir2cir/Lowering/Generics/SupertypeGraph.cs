@@ -37,6 +37,7 @@ static class SupertypeGraph
     }
 
     // Reachability needs only the type shape, not mutable declaration addresses.
+    // When an inventory repeats a name, the last declaration supplies the shape.
     internal static Dictionary<string, Def> CollectSource(IEnumerable<BirFileDeclaration> roots)
     {
         var result = new Dictionary<string, Def>(StringComparer.Ordinal);
