@@ -44,7 +44,7 @@ static partial class SuspendColdLowering
                 });
                 var skip = NextLabel();
                 body.Add(BrIf(new BirBinaryOperation { Op = "===", Lhs = Local(resultValue), Rhs = Suspended() }, true, skip));
-                IBirExpression value = ProjectColdResult(Local(resultValue), resultSlot, _refs);
+                IBirExpression value = ProjectColdResult(Local(resultValue), resultSlot);
                 body.Add(new BirExpressionStatement { Expr = TcsCall(sink, tcs, "TrySetResult", resultSlot, value) });
                 body.Add(Label(skip));
                 IBirExpression task = ClrMemberResolution.Authored(_refs, new BirPropertyGet { Type = tcs, Name = "Task", Static = false,

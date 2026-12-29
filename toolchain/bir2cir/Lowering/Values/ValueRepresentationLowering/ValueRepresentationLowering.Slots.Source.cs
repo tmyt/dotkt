@@ -45,7 +45,7 @@ sealed partial class ValueRepresentationLowering
             var sourceMembers = members.Where(member => reachable.Contains(member.Value.Owner)
                 && aliases.ContainsKey(member.Value.Owner)).ToArray();
             var inheritedImplementations = sourceMembers.Length == 0 ? null
-                : KotlinOverrideSlotBridge.SelectedInheritedImplementationsSource(owner, selection, refs, isValue,
+                : KotlinOverrideSlotBridge.SelectedInheritedImplementationsSource(owner, selection, refs,
                     (facts, _) => sourceMembers.Any(source => Selects(facts, source.Key)), aliasTransitions);
             foreach (var (sourceId, source) in sourceMembers)
             {

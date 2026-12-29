@@ -106,7 +106,7 @@ static partial class FBoundStarProjectionErasure
         return semantic != null && ContainsExplicitExistential(semantic)
             && IsExistentialPhysicalCarrier(physical, state.Owners, refs)
             ? state.AlignExistential((IBirExpression)node, physical, semantic)
-            : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, refs, protectExactCast: true);
+            : (BirGraphValue)AlignCallResultSource((IBirExpression)node, physical, protectExactCast: true);
     }
 
     static BirGraphValue BindInheritedStarMemberSource(BirGraphValue node, SourceRewriteState state, bool alignResult = true)
@@ -170,7 +170,7 @@ static partial class FBoundStarProjectionErasure
             }
             return (BirGraphValue)BindReferenceContractSource((IBirExpression)node, contract,
                 state.ReferenceArguments(application, call.Receiver as BirGraphValue), property, sourceProperty, accessor,
-                refs, RetainSelection);
+                RetainSelection);
         }
         // A closure-only use selects its local view's published projection,
         // even when early abstract-obligation binding didn't attach a MethodDef.

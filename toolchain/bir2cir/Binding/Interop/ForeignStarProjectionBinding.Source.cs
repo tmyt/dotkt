@@ -16,7 +16,6 @@ static partial class ForeignStarProjectionBinding
     internal static void ResetModule()
     {
         ContinueWithProjection(null, null);
-        _localClrAliases = new Dictionary<string, string>(StringComparer.Ordinal);
         BeginBinding(null, resetUsage: true);
     }
 
@@ -32,11 +31,10 @@ static partial class ForeignStarProjectionBinding
 
     internal static IReadOnlyList<SourceMaterialization> ApplyAll(IReadOnlyList<BirFileDeclaration> roots,
         IReadOnlyDictionary<string, string> localExistentialOwners, ReferenceMetadataIndex refs,
-        IReadOnlyDictionary<string, string> localClrAliases, Func<TypeNode, bool, TypeNode> projectValueType,
+        Func<TypeNode, bool, TypeNode> projectValueType,
         Func<TypeNode,TypeNode> materialMethodArgument, Action<IReadOnlyList<BirClassDefinition>> projectMaterialized,
         Func<string, bool> localNativeOwner = null)
     {
-        _localClrAliases = localClrAliases ?? new Dictionary<string, string>(StringComparer.Ordinal);
         ContinueWithProjection(projectValueType, materialMethodArgument);
         return BindSourceRoots(roots, localExistentialOwners, refs, resetUsage: true,
             admitMaterialized: null, projectMaterialized, localNativeOwner);

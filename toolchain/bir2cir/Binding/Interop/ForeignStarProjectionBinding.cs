@@ -37,8 +37,6 @@ static partial class ForeignStarProjectionBinding
     static HashSet<string> _reservedNames = new(StringComparer.Ordinal);
     static IReadOnlyDictionary<string, string> _localExistentialOwners =
         new Dictionary<string, string>(StringComparer.Ordinal);
-    static IReadOnlyDictionary<string, string> _localClrAliases =
-        new Dictionary<string, string>(StringComparer.Ordinal);
     static int _nextDelegateAdapter;
     static bool _bindProjectedHelpers;
     static Func<TypeNode, bool, TypeNode> _projectValueType;

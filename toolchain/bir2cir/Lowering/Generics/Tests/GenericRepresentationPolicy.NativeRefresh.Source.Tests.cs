@@ -66,7 +66,7 @@ sealed partial class GenericRepresentationPolicy
             && cellUse._nativeFieldAddress.OrDefault() && !other._nativeLocation.IsPresent && !untouchedUse._nativeLocation.IsPresent
             && ReferenceEquals(file.Fields.Value[0], ordinary) && ReferenceEquals(owner.Fields.Value[0], capture)
             && policy.IsNativeField(ordinary) && policy.IsNativeField(capture) && policy.IsNativeField(cell)
-            && policy.ProjectArgumentHead(new TypeNode.Fqn("Capture", new TypeNode[] { text }), true, null)
+            && policy.ProjectArgumentHead(new TypeNode.Fqn("Capture", new TypeNode[] { text }), true)
                 == new TypeNode.Fqn("Capture", new TypeNode[] { text }),
             "late physical admission changed original source eligibility/origins or selected the wrong vector/staticness");
         Reject(() => policy.RefreshPhysicalNativeLocations(new[] { file }), "duplicate refresh");

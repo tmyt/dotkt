@@ -13,7 +13,6 @@ sealed class NullableRepresentationTypes
     readonly NullableRepresentationFrame _owner;
     readonly NullableRepresentationFrame _method;
     readonly IReadOnlyDictionary<string, NullableRepresentationFrame> _types;
-    readonly ValueTypeOracle _isValue;
     readonly Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> _argumentHead;
     readonly GenericRepresentationPolicy _policy;
     readonly bool _retainPhysicalOrder;
@@ -28,7 +27,7 @@ sealed class NullableRepresentationTypes
         kind is "callStatic" or "callInstance" && !(stamp != null && stamp.Equals(result));
 
     public NullableRepresentationTypes(NullableRepresentationFrame owner, NullableRepresentationFrame method,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> types, ValueTypeOracle isValue,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> types,
         Func<TypeNode.Fqn, bool, NullableRepresentationFrame, TypeNode> argumentHead = null,
         GenericRepresentationPolicy policy = null, NullableRepresentationFrame dispatchOwnerFrame = null,
         NullableRepresentationFrame applicationOwnerFrame = null, bool nativeOwnerSlots = false,
@@ -39,8 +38,7 @@ sealed class NullableRepresentationTypes
         ApplicationOwnerFrame = applicationOwnerFrame ?? owner;
         _method = method;
         _types = types;
-        _isValue = isValue;
-        _argumentHead = argumentHead ?? (policy == null ? null : policy.ProjectArgumentHead);
+        _argumentHead = argumentHead;
         _policy = policy;
         _retainPhysicalOrder = retainPhysicalOrder;
         NativeOwnerSlots = nativeOwnerSlots;
@@ -231,6 +229,7 @@ sealed class NullableRepresentationTypes
         // The declaring binding supplies its concrete head projection. A frame can map open variables on its
         // own, but cannot derive storage heads from the spelling/layout of an already-lowered ordinary type.
         if (_argumentHead != null) return _argumentHead(mapped, storage, frame);
+        if (_policy != null) return _policy.ProjectArgumentHead(mapped, storage);
         if (storage) throw new InvalidOperationException("Concrete storage argument has no declaration-owned projection");
         return mapped;
     }
@@ -246,7 +245,7 @@ sealed class NullableRepresentationTypes
         var types = new Dictionary<string, NullableRepresentationFrame> {
             ["Exchange"] = owner, ["Box"] = new NullableRepresentationFrame(1, Array.Empty<int>()),
         };
-        var mapping = new NullableRepresentationTypes(owner, method, types, type => type.Name == "kotlin.Int");
+        var mapping = new NullableRepresentationTypes(owner, method, types);
         var tv = new TypeNode.Tv("type", 0);
         var mv = new TypeNode.Tv("method", 1);
         var tn = new TypeNode.Tv("type", 1);
@@ -296,7 +295,7 @@ sealed class NullableRepresentationTypes
                     : "System.Collections.Generic.IReadOnlyCollection", declaration.OrdinaryArguments(source.Args))
                 : source;
         using var refs = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
-        var roles = new NullableRepresentationTypes(roleFrame, roleFrame, roleTypes, _ => false, ProjectArgumentHead,
+        var roles = new NullableRepresentationTypes(roleFrame, roleFrame, roleTypes, ProjectArgumentHead,
             new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs));
         var ownerSource = new TypeNode.Tv("type", 0);
         var methodSource = new TypeNode.Tv("method", 0);
@@ -313,7 +312,7 @@ sealed class NullableRepresentationTypes
             "ordinary array witness is still exact");
         var arrayFrame = new NullableRepresentationFrame(1, [], elementIndices: [0],
             nullableElementIndices: [0], nonNullElementIndices: [0], nonNullIndices: [0]);
-        var arrayRoles = new NullableRepresentationTypes(arrayFrame, arrayFrame, roleTypes, _ => false, ProjectArgumentHead,
+        var arrayRoles = new NullableRepresentationTypes(arrayFrame, arrayFrame, roleTypes, ProjectArgumentHead,
             new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs));
         var nonNull = methodSource with { DefinitelyNotNull = true };
         var nullable = new TypeNode.Nullable(integer);

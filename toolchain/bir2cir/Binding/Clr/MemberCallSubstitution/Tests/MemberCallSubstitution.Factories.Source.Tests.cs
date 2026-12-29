@@ -92,19 +92,19 @@ static partial class MemberCallSubstitution
             var pack = new BirNewArray { Elem = text, Elems = new IBirExpression[] { Effect("first", text), Effect("second", text) } };
             var referenced = Factory("referenced-array", new IBirExpression[] { pack }, new TypeNode[] { text });
             referenced.DeclarationReferencedFactory = true;
-            Require(TryFactorySubst(referenced, refs, context) is BirNewArray { Elems.Value.Length: 2 }, "exact referenced array factory was not consumed");
-            Require(TryFactorySubst(Factory("unknown", referenced.Args.Value, referenced.TypeArgs.Value), refs, context) == null,
+            Require(TryFactorySubst(referenced, refs) is BirNewArray { Elems.Value.Length: 2 }, "exact referenced array factory was not consumed");
+            Require(TryFactorySubst(Factory("unknown", referenced.Args.Value, referenced.TypeArgs.Value), refs) == null,
                 "factory selection used the call spelling instead of its identity");
             var sized = Factory("sized", new IBirExpression[] { Number(3) }, new TypeNode[] { integer });
             sized.Ret = new TypeNode.Array(new TypeNode.Nullable(integer));
-            Require(TryFactorySubst(sized, refs, context) is BirNewArraySized { Elem.Value: TypeNode.Fqn { Name: "object" } },
+            Require(TryFactorySubst(sized, refs) is BirNewArraySized { Elem.Value: TypeNode.Fqn { Name: "object" } },
                 "sized array ignored the selected nullable result element");
             var primitive = (BirNewArray)TryFactorySubst(Factory("primitive-array", new IBirExpression[] {
-                new BirNewArray { Elem = integer, Elems = Array.Empty<IBirExpression>() } }), refs, context);
+                new BirNewArray { Elem = integer, Elems = Array.Empty<IBirExpression>() } }), refs);
             Require(primitive.Elem.Value == integer && primitive.Elems.Value.Length == 0, "empty primitive vararg lost its element source");
             var forwarded = Factory("array", new IBirExpression[] { new BirLocal { Binding = new BirLocalBinding(), Sty = new TypeNode.Array(integer) } }, new TypeNode[] { integer });
             forwarded.Sty = new TypeNode.Array(any);
-            var spread = (BirSpreadConcat)TryFactorySubst(forwarded, refs, context);
+            var spread = (BirSpreadConcat)TryFactorySubst(forwarded, refs);
             BindSpreadOperands(spread, context, _isValue, refs);
             Require(spread.Elem.Value == any && spread.LogicalSpreadOperands && spread.Parts.Value.Single().E.Value is BirLocal,
                 "widened array spread discarded its original vector before logical element access");

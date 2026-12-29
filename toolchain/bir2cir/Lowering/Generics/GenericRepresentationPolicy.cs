@@ -334,7 +334,7 @@ sealed partial class GenericRepresentationPolicy
     // Frame expansion must retain the source owner until declaration matching is complete. Lowering only a
     // call's type arguments here would compare CLR IReadOnlyList<T> with a selected Kotlin List<T> descriptor.
     // BirTypeLowering owns the eventual alias substitution for both positions.
-    public TypeNode ProjectArgumentHead(TypeNode.Fqn source, bool storage, NullableRepresentationFrame frame)
+    public TypeNode ProjectArgumentHead(TypeNode.Fqn source, bool storage)
     {
         // Generic storage (including collection elements) must hold both native
         // text and real implementers. Keep the ordinary classifier witness intact.
@@ -361,20 +361,20 @@ sealed partial class GenericRepresentationPolicy
         var headPolicy = CreateSource(new[] { heads }, new Dictionary<string, string>(), null);
         var sequence = new TypeNode.Fqn("kotlin.CharSequence");
         var namesake = sequence with { Assembly = "Foreign" };
-        if (headPolicy.ProjectArgumentHead(sequence, true, null) != new TypeNode.Fqn("object")
-            || headPolicy.ProjectArgumentHead(sequence, false, null) != sequence
-            || headPolicy.ProjectArgumentHead(namesake, true, null) != namesake)
+        if (headPolicy.ProjectArgumentHead(sequence, true) != new TypeNode.Fqn("object")
+            || headPolicy.ProjectArgumentHead(sequence, false) != sequence
+            || headPolicy.ProjectArgumentHead(namesake, true) != namesake)
             throw new InvalidOperationException("Only Kotlin CharSequence storage accepts native text and implementers");
         var headArguments = new TypeNode[] { new TypeNode.Tv("method", 0) };
         var sourceHead = new TypeNode.Fqn("SourceHead", headArguments);
         headPolicy.RegisterCurrentPhysicalOwners([sequence.Name], new Dictionary<string, string>());
-        if (headPolicy.ProjectArgumentHead(sequence, true, null) != sequence)
+        if (headPolicy.ProjectArgumentHead(sequence, true) != sequence)
             throw new InvalidOperationException("An unrelated local namesake must keep its own storage representation");
         var generatedHead = new TypeNode.Fqn("GeneratedHead", headArguments);
-        if (headPolicy.ProjectArgumentHead(sourceHead, true, null)
+        if (headPolicy.ProjectArgumentHead(sourceHead, true)
                 != new TypeNode.Fqn("SourceHead", new TypeNode[] { new TypeNode.Star() })
-            || headPolicy.ProjectArgumentHead(sourceHead, false, null) != sourceHead
-            || headPolicy.ProjectArgumentHead(generatedHead, true, null) != generatedHead)
+            || headPolicy.ProjectArgumentHead(sourceHead, false) != sourceHead
+            || headPolicy.ProjectArgumentHead(generatedHead, true) != generatedHead)
             throw new InvalidOperationException("Storage heads must use only declaration-owned existential views");
 
         var fieldRoot = BirGraphDom.ReadBirFileDeclaration(JsonNode.Parse("""

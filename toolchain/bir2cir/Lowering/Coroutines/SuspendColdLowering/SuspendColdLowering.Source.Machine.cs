@@ -111,7 +111,7 @@ static partial class SuspendColdLowering
                 var parameterType = RequiredParamType(parameter);
                 // create receives erased values. Restore the selected parameter
                 // view here, independent of the invoking module's storage policy.
-                value = ProjectColdResult(value, BirGraphValue.CopyType(parameterType), _refs);
+                value = ProjectColdResult(value, BirGraphValue.CopyType(parameterType));
                 var field = _spills[parameter.Binding];
                 body.Add(LocalFieldDefinitions.Select(new BirSetField {
                     OwnerType = _smTypeInst, Recv = Local(state), Name = field.Name,

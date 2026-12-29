@@ -49,7 +49,7 @@ static partial class ErasedElementValues
         var frames = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         var methods = owner.Methods.Value;
         var body = method.Body.Value;
-        ApplyType(owner, refs, definitions, frames, _ => false, null);
+        ApplyType(owner, refs, definitions, frames, null);
         Require(ReferenceEquals(owner.Methods.Value, methods) && ReferenceEquals(method.Body.Value, body)
             && local.Type.Value == ObjectType && read.Sty.Value == ObjectType
             && closure.Captures.Value[0] is BirCast captureCast && ReferenceEquals(captureCast.E.Value, operand)
@@ -81,7 +81,7 @@ static partial class ErasedElementValues
             Body = new IBirStatement[] { suspendVariable, Statement(suspendGuard) }, CapValues = new IBirExpression[] { captureValue } };
         var captures = lambda.Captures.Value;
         var lambdaBody = lambda.Body.Value;
-        ApplySuspendBody(lambda, refs, definitions, frames, _ => false, null);
+        ApplySuspendBody(lambda, refs, definitions, frames, null);
         Require(ReferenceEquals(lambda.Captures.Value, captures) && ReferenceEquals(lambda.Body.Value, lambdaBody)
             && lambda.Body.Value.Length == 2 && ReferenceEquals(lambda.CapValues.Value[0], captureValue) && suspendVariable.Type.Value == ObjectType
             && suspendRead.Sty.Value == ObjectType && suspendGuard.Type.Value == new TypeNode.Nullable(new TypeNode.Fqn("SuspendBound")),

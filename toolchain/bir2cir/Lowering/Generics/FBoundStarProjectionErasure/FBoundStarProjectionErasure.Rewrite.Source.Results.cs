@@ -4,8 +4,7 @@ using DotKt.Cir;
 
 static partial class FBoundStarProjectionErasure
 {
-    internal static IBirExpression AlignCallResultSource(IBirExpression call, TypeNode physicalResult,
-        ReferenceMetadataIndex refs, bool protectExactCast)
+    internal static IBirExpression AlignCallResultSource(IBirExpression call, TypeNode physicalResult, bool protectExactCast)
     {
         var node = (BirGraphValue)call;
         var semantic = node.ResultTypeStamp;

@@ -8,26 +8,24 @@ static partial class ErasedElementValues
     // Do not replay scalar/array/iterator recognition, or copy continuing bodies.
     internal static void ApplyType(IBirTypeDeclaration type, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, IBirTypeDeclaration> definitions,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, ValueTypeOracle isValue,
-        GenericRepresentationPolicy policy)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, GenericRepresentationPolicy policy)
     {
         bool IsInterface(TypeNode value) => value is TypeNode.Fqn named
             && (definitions.TryGetLocalOwner(named, out var declaration) ? declaration.Kind.OrDefault() == "interface"
                 : references.IsInterfaceType(named));
         foreach (var method in type.Methods.OrEmpty())
-            ProjectSource(method, type, IsInterface, frames, isValue, policy, null, preserveOwnership: true);
+            ProjectSource(method, type, IsInterface, frames, policy, null, preserveOwnership: true);
         foreach (var constructor in type.Ctors.OrEmpty())
-            ProjectSource(constructor, type, IsInterface, frames, isValue, policy, null, preserveOwnership: true);
+            ProjectSource(constructor, type, IsInterface, frames, policy, null, preserveOwnership: true);
     }
 
     internal static void ApplySuspendBody(BirNewSuspendLambda lambda, ReferenceMetadataIndex references,
         IReadOnlyDictionary<string, IBirTypeDeclaration> definitions,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, ValueTypeOracle isValue,
-        GenericRepresentationPolicy policy)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, GenericRepresentationPolicy policy)
     {
         bool IsInterface(TypeNode value) => value is TypeNode.Fqn named
             && (definitions.TryGetLocalOwner(named, out var declaration) ? declaration.Kind.OrDefault() == "interface"
                 : references.IsInterfaceType(named));
-        ProjectSource(lambda, null, IsInterface, frames, isValue, policy, null, preserveOwnership: true);
+        ProjectSource(lambda, null, IsInterface, frames, policy, null, preserveOwnership: true);
     }
 }

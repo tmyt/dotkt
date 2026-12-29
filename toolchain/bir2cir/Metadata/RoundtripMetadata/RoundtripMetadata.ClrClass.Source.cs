@@ -7,7 +7,7 @@ static partial class RoundtripMetadata
     // binding. The CLR surface publishes only standard metadata, in both DLLs.
     static void CompleteClrClass(BirClassDefinition type)
     {
-        type.Attrs = Add(type.Attrs, NrtMarker(ANullableCtx, HeaderMarker(ANullableCtx, "System.Byte", 1)), prepend: true);
+        type.Attrs = Add(type.Attrs, NrtMarker(HeaderMarker(ANullableCtx, "System.Byte", 1)), prepend: true);
         type.ClrClassAbi = default;
         type.RoundtripTypeHeaderPending = default;
         type.RoundtripSupertypesPre = default;

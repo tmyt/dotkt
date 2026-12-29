@@ -115,7 +115,7 @@ static partial class KotlinOverrideSlotBridge
             InheritedClassMethods = new[] { fact }, Methods = Array.Empty<BirFunctionDeclaration>() };
         var file = new BirFileDeclaration { FileClass = "InheritedSelection", Types = new IBirTypeDeclaration[] { owner, parent } };
         var index = CreateSourceSelection(new[] { file });
-        var selection = SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true).Single();
+        var selection = SelectedInheritedImplementationsSource(owner, index, refs, (_, _) => true).Single();
         if (!ReferenceEquals(selection.Source, source) || !ReferenceEquals(selection.Fact, fact)
             || selection.Method.Params.Value.Single().Type.Value != text || selection.Method.Ret.Value != text
             || selection.DeclarationSignature.Single() != variable || selection.DeclarationId != "base-read"
@@ -142,7 +142,7 @@ static partial class KotlinOverrideSlotBridge
         aliases.Record(file, original, file.Types.Value, new[] { new AliasDeclarationTransitions.Replacement(parent, shell, null) });
         index = CreateSourceSelection(new[] { file });
         fact.InheritedImplementation.Value.DeclarationId = "base-read";
-        if (SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true, aliases).Count != 0)
+        if (SelectedInheritedImplementationsSource(owner, index, refs, (_, _) => true, aliases).Count != 0)
             throw new InvalidOperationException("A displaced Kotlin method became a CLR instance body on the alias shell");
         Reject("missing-selected-id", "cannot find a unique selected inherited Kotlin implementation", aliases);
 
@@ -151,7 +151,7 @@ static partial class KotlinOverrideSlotBridge
             fact.InheritedImplementation.Value.DeclarationId = identity;
             try
             {
-                SelectedInheritedImplementationsSource(owner, index, refs, _ => false, (_, _) => true, transitions);
+                SelectedInheritedImplementationsSource(owner, index, refs, (_, _) => true, transitions);
                 throw new InvalidOperationException("An inherited Kotlin implementation bound without its selected ID");
             }
             catch (InvalidOperationException exception) when (exception.Message.Contains(diagnosis, StringComparison.Ordinal)) { }

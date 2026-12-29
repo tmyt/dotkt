@@ -197,7 +197,7 @@ static partial class ExistentialReceiverBinding
         if (property) { KotlinPropertyAccessors.PreserveCallIdentity(replacement, propertyName, accessor); replacement.Prop = default; }
         var physical = FBoundStarProjectionErasure.SubstituteMethodTypeArguments(selected.Slot.Return, methodArguments);
         if (replacement.ResultTypeStamp == null && expected != null) replacement.Sty = BirGraphValue.CopyType(expected);
-        return (BirGraphValue)FBoundStarProjectionErasure.AlignCallResultSource(replacement, physical, refs, protectExactCast: false);
+        return (BirGraphValue)FBoundStarProjectionErasure.AlignCallResultSource(replacement, physical, protectExactCast: false);
     }
 
     static IEnumerable<(TypeNode.Fqn Owner, string Identity)> SelectedInheritedReferenceTargets(IEnumerable<BirOverride> edges,

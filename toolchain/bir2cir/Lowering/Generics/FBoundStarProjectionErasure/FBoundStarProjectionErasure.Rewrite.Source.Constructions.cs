@@ -92,7 +92,7 @@ static partial class FBoundStarProjectionErasure
         }
         return target is ProjectedInnerEntry.Managed m
             ? (BirGraphValue)BindReferenceContractSource((IBirExpression)call, m.Contract,
-                state.ReferenceArguments(outer, arguments[0] as BirGraphValue), false, null, null, state.References)
+                state.ReferenceArguments(outer, arguments[0] as BirGraphValue), false, null, null)
             : call;
     }
 

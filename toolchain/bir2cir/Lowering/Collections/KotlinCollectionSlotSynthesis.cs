@@ -193,13 +193,13 @@ static partial class KotlinCollectionSlotSynthesis
 
     internal static TypeNode GenericQueryBound(TypeNode source, ErasedElementValues.BoundDeclaration method,
         ErasedElementValues.BoundDeclaration owner, Func<TypeNode, bool> isInterface,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> frames = null, ValueTypeOracle isValue = null)
+        IReadOnlyDictionary<string, NullableRepresentationFrame> frames = null)
     {
         if ((source is TypeNode.Nullable nullable ? nullable.Of : source) is not TypeNode.Tv variable) return null;
         var mapping = new NullableRepresentationTypes(owner?.Frame, method?.Frame,
-            frames ?? new Dictionary<string, NullableRepresentationFrame>(), isValue ?? (_ => false));
+            frames ?? new Dictionary<string, NullableRepresentationFrame>());
         var bound = ErasedElementValues.ErasedBound((TypeNode.Tv)mapping.Slot(variable), method, owner,
-            isInterface, frames, isValue);
+            isInterface, frames);
         if (bound is TypeNode.Fqn { Name: "object" }) bound = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"));
         return source is TypeNode.Nullable && bound is not TypeNode.Nullable ? new TypeNode.Nullable(bound) : bound;
     }

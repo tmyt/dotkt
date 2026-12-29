@@ -14,7 +14,6 @@ static partial class SuspendColdLowering
         internal bool AppBuild { get; }
         internal IReadOnlyDictionary<string, string> ExistentialOwners { get; }
         internal ValueTypeOracle IsValue { get; }
-        internal SourceDeclarationSignatures SourceSignatures { get; }
         internal IDictionary<string, int[]> PhysicalParameterIndices { get; }
         internal IDictionary<string, string> PhysicalDeclarationSources { get; }
         internal SourceDeclarationTransitions Transitions { get; }
@@ -74,7 +73,7 @@ static partial class SuspendColdLowering
         {
             Roots = roots; References = references; EmittedTypeNames = emittedTypeNames;
             AppBuild = appBuild; ExistentialOwners = existentialOwners; IsValue = isValue ?? (_ => false);
-            SourceSignatures = sourceSignatures; PhysicalParameterIndices = physicalParameterIndices;
+            PhysicalParameterIndices = physicalParameterIndices;
             PhysicalDeclarationSources = physicalDeclarationSources;
             Transitions = transitions ?? throw new ArgumentNullException(nameof(transitions));
             SelectedStdlibDeclaration = selectedStdlibDeclaration ?? references.SelectedStdlibDeclaration;

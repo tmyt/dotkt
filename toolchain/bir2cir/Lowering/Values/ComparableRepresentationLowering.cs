@@ -167,7 +167,7 @@ static class ComparableRepresentationLowering
     }, includeEmptyBounds: false);
 
     // Authored sparse self-test inputs cross the same typed consumer boundary.
-    static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot(string member = "compareEnumTo", int arity = 1) =>
+    static ReferenceMetadataIndex.RuntimeInstanceSlot FixtureComparisonSlot(string member = "compareEnumTo") =>
         new(new TypeNode.Fqn(RichEnumComparisonSynthesis.Face), "fixture-enum-" + member, member, false);
     static readonly Lazy<ReferenceMetadataIndex> FixtureReferences =
         new(() => ReferenceMetadataIndex.Build(new[] { typeof(object).Assembly.Location }));
@@ -177,7 +177,7 @@ static class ComparableRepresentationLowering
     static readonly SourceHelperBinder.Selected FixtureDispatch = new(new TypeNode.Fqn(RuntimeOwner) { KotlinAssembly = "FixtureStdlib" },
         RuntimeMethod, "fixture-typed-comparison", Result);
     internal static BirFileDeclaration[] ApplySelfTest(IReadOnlyList<BirFileDeclaration> roots, bool referenceBuild) =>
-        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureRoles, FixtureComparisonSlot, () => FixtureDispatch, null);
+        Apply(roots, referenceBuild, FixtureReferences.Value, FixtureRoles, (member, _) => FixtureComparisonSlot(member), () => FixtureDispatch, null);
 
     static BirFileDeclaration[] ApplyFixtures(IEnumerable<JsonNode> roots, bool referenceBuild)
     {
@@ -332,7 +332,7 @@ static class ComparableRepresentationLowering
         foreach (var slot in new[] { localSlot, referenceSlot })
         {
             var expanded = RichEnumComparisonSynthesis.Apply(typedEnum,
-                (member, arity) => member == "compareEnumTo" ? slot : FixtureComparisonSlot(member, arity), references: null);
+                (member, _) => member == "compareEnumTo" ? slot : FixtureComparisonSlot(member), references: null);
             var target = expanded.Types.Value.Single().Methods.Value[0].ClrInterfaceImpls.Value.Single();
             if (target.Owner.Value != slot.Owner || !ReferenceEquals(target.SelectedReferenceMethod, slot.Reference)
                 || target.LocalOverrideTarget != (slot.Reference == null ? slot.Identity : null))

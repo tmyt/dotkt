@@ -110,7 +110,7 @@ static partial class NullableRepresentationMaterialization
             && physical.Skip(1).All(parameter => !parameter.Constraints.HasValue),
             "Representation companion inherited unsupported source constraints");
         var constraintFrame = new NullableRepresentationFrame(2, new[] { 0 }, new[] { 3, 1, 2, 0 }, storageIndices: new[] { 0 });
-        var mapping = new NullableRepresentationTypes(null, constraintFrame, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+        var mapping = new NullableRepresentationTypes(null, constraintFrame, new Dictionary<string, NullableRepresentationFrame>());
         var sourceConstraints = new[] { TestParameter("T", TestTv(0), TestNullable(TestTv(0))) };
         var owned = RewriteDescriptorParameters(sourceConstraints, mapping, mapping);
         var foreign = RewriteDescriptorParameters(sourceConstraints, null, mapping);
@@ -178,12 +178,12 @@ static partial class NullableRepresentationMaterialization
         TestRequire(TestTypes(storageOwner.KotlinSupertypesPre.Value.Bounds[0], TestType("Bound"))
             && !storageOwner.KotlinSupertypesPre.Value.Bounds.ContainsKey(1), "Storage-only frame failed to preserve source bounds independently of physical companions");
         var captures = new[] { (TypeNode)TestTv(0), TestTv(0, "type") };
-        var captureMapping = new NullableRepresentationTypes(roleFrame, roleFrame, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+        var captureMapping = new NullableRepresentationTypes(roleFrame, roleFrame, new Dictionary<string, NullableRepresentationFrame>());
         var captureFrame = CaptureFrame(captures, captureMapping);
         TestRequire(captureFrame.PhysicalArity == 8 && TestTypes(captureMapping.CloseMethod(captureFrame, captures),
             TestTv(0), TestTv(0, "type"), TestTv(1), TestTv(1, "type"), TestTv(2), TestTv(2, "type"), TestTv(3), TestTv(3, "type")),
             "Synthetic capture lost scoped representation roles or their physical order");
-        var declaredMapping = new NullableRepresentationTypes(roleFrame, roleFrame, new Dictionary<string, NullableRepresentationFrame>(), _ => false, policy: scalarPolicy);
+        var declaredMapping = new NullableRepresentationTypes(roleFrame, roleFrame, new Dictionary<string, NullableRepresentationFrame>(), policy: scalarPolicy);
         var capturedBounds = CaptureStorageBounds(enclosing, new TypeNode[] { TestTv(0) }, roleFrame, declaredMapping);
         TestRequire(capturedBounds.Count == 1 && TestTypes(capturedBounds[2], TestType("ScalarBound")), "Captured storage companion lost its own declaration's classifier bound");
         TestRequire(CaptureStorageBounds(new[] { TestParameter("T") }, new TypeNode[] { TestTv(0) }, roleFrame, declaredMapping).Count == 0,
@@ -234,7 +234,7 @@ static partial class NullableRepresentationMaterialization
             && superCall.MemberSignature.Value[0] is TypeNode.Fqn { Args: { } memberArgs } && TestSame(memberArgs[0], TestTv(1, "type"))
             && superCall.MemberOwnerTypeParams.Value.Length == 2, "Super call mixed view and declaring frames");
         var descriptorTypes = new Dictionary<string, NullableRepresentationFrame> { ["ImportedStore"] = new(1, new[] { 0 }) };
-        var mapping = new NullableRepresentationTypes(null, null, descriptorTypes, _ => false);
+        var mapping = new NullableRepresentationTypes(null, null, descriptorTypes);
         var declaredType = TestType("ImportedStore", TestType("kotlin.String"));
         var owned = new BirCallStatic { Sig = new TypeNode[] { declaredType } };
         var foreign = (BirCallStatic)owned.DeepClone();

@@ -72,7 +72,7 @@ static partial class KotlinOverrideSlotBridge
             var declaration = new BirClassDefinition { Name = definition.Name };
             var views = new OverrideViews(new Dictionary<string, IBirTypeDeclaration>());
             var bodyOwner = new OverrideOwner(definition, declaration, views);
-            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>());
             foreach (var (interfaceType, member, keyName, kind, result) in new (Type, string, string, string, TypeNode)[] {
                 (typeof(IObserver<>), "OnCompleted", "OnCompleted", "method", MemberRefNode.Void),
                 (typeof(IReadOnlyCollection<>), "Count", "get_Count", "getter", new TypeNode.Fqn("System.Int32")),
@@ -119,7 +119,7 @@ static partial class KotlinOverrideSlotBridge
             var definition = new SupertypeGraph.Def { Name = "AliasImplementation" };
             var views = new OverrideViews(new Dictionary<string, IBirTypeDeclaration>());
             var bodyOwner = new OverrideOwner(definition, new BirClassDefinition { Name = definition.Name }, views);
-            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>(), _ => false);
+            var mapping = new NullableRepresentationTypes(null, null, new Dictionary<string, NullableRepresentationFrame>());
             var implementation = Method("pick", "body", integer, integer);
             var inherited = new BirOverride { Owner = alias, Member = "pick", Kind = "method", InheritedTargets = lineage };
             implementation.Overrides = new[] { inherited };

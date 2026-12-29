@@ -25,7 +25,7 @@ static partial class ErasedElementValues
     // not the caller's closed CLR instantiation.
     internal static TypeNode ErasedBound(TypeNode.Tv variable, BoundDeclaration method, BoundDeclaration owner,
         Func<TypeNode, bool> isInterface, IReadOnlyDictionary<string, NullableRepresentationFrame> frames = null,
-        ValueTypeOracle isValue = null, GenericRepresentationPolicy policy = null, HashSet<TypeNode.Tv> visited = null)
+        GenericRepresentationPolicy policy = null, HashSet<TypeNode.Tv> visited = null)
     {
         visited ??= new HashSet<TypeNode.Tv>();
         if (!visited.Add(variable)) throw new InvalidOperationException("Cyclic erased element bound");
@@ -40,12 +40,12 @@ static partial class ErasedElementValues
         {
             var mapping = new NullableRepresentationTypes(
                 owner?.Frame, method?.Frame,
-                frames ?? new Dictionary<string, NullableRepresentationFrame>(), isValue ?? (_ => false), policy: policy);
+                frames ?? new Dictionary<string, NullableRepresentationFrame>(), policy: policy);
             bounds = bounds.Select(mapping.Slot).ToArray();
         }
         var bound = bounds.FirstOrDefault(type => !isInterface(type)) ?? bounds.FirstOrDefault() ?? ObjectType;
         return bound is TypeNode.Tv parent
-            ? ErasedBound(parent, method, owner, isInterface, frames, isValue, policy, visited) : bound;
+            ? ErasedBound(parent, method, owner, isInterface, frames, policy, visited) : bound;
     }
 
     static bool IsObject(TypeNode type) => type is TypeNode.Fqn { Name: "object" or "System.Object" or "kotlin.Any" }

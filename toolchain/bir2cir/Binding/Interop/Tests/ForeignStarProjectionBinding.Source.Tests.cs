@@ -36,7 +36,7 @@ static partial class ForeignStarProjectionBinding
             Ret = new TypeNode.Fqn("kotlin.Unit"), Body = statements };
         var file = new BirFileDeclaration { FileClass = "probe.Foreign", Methods = new[] { method }, Types = Array.Empty<IBirTypeDeclaration>() };
         var materializedCallbacks = 0;
-        var appends = ApplyAll(new[] { file }, new Dictionary<string, string>(), refs, null, (type, _) => type, type => type,
+        var appends = ApplyAll(new[] { file }, new Dictionary<string, string>(), refs, (type, _) => type, type => type,
             types => { materializedCallbacks++; Require(types.Count == 0, "ordinary reflection dispatch synthesized a delegate"); });
         Require(ReferenceEquals(file.Methods.Value[0], method) && ReferenceEquals(method.Body.Value, statements)
             && materializedCallbacks == 1 && appends.Count == 1 && ReferenceEquals(appends[0].File, file)
@@ -127,7 +127,7 @@ static partial class ForeignStarProjectionBinding
                     new BirBlock { Body = new IBirStatement[] { sibling, second } }],
                 [changed, new BirSetLocal { Binding = changed.Binding, Value = Expr(Input()) }, mutated]),
             Repeating([separate, other]), parameterized,
-        }, new Dictionary<string, string>(), refs, null, (type, _) => type, type => type, _ => { });
+        }, new Dictionary<string, string>(), refs, (type, _) => type, type => type, _ => { });
         TypeNode PreferredView(BirExpressionStatement statement) =>
             ((BirCallStatic)((BirCast)statement.Expr.Value).E.Value).Args.Value[1] is BirClassReference { Type.Value: TypeNode.Fqn view }
                 ? view.Args[0] : null;
@@ -140,7 +140,7 @@ static partial class ForeignStarProjectionBinding
         BirExpressionStatement innerTwin = Count(innerTwinLocal), outerTwin = Count(outerTwinLocal);
         ApplyAll(new[] { Repeating([outerTwinLocal, new BirBlock { Body = new IBirStatement[] { innerTwinLocal,
             new BirSetLocal { Binding = innerTwinLocal.Binding, Value = Expr(Input()) }, innerTwin } }, outerTwin]) },
-            new Dictionary<string, string>(), refs, null, (type, _) => type, type => type, _ => { });
+            new Dictionary<string, string>(), refs, (type, _) => type, type => type, _ => { });
         Require(PreferredView(innerTwin) == null && PreferredView(outerTwin) == String,
             "an assignment reached another declaration with the same contents");
         // The variable of a loop hides the outer local.
@@ -155,7 +155,7 @@ static partial class ForeignStarProjectionBinding
             var local = Declare(list, exactList);
             var afterLoop = Count(local);
             ApplyAll(new[] { Repeating([local, hiding(loop, [SourceStatement(loopRead)]), afterLoop]) },
-                new Dictionary<string, string>(), refs, null, (type, _) => type, type => type, _ => { });
+                new Dictionary<string, string>(), refs, (type, _) => type, type => type, _ => { });
             Require(loopRead.Sty.Value == Int && PreferredView(afterLoop) == String, "a loop variable took the facts of an outer local");
         }
         // The delegation arguments and the body of a constructor read the locals of its prologue.
@@ -166,7 +166,7 @@ static partial class ForeignStarProjectionBinding
             if (toBase) constructor.BaseArgs = new[] { argument.Expr.Value }; else constructor.ThisArgs = new[] { argument.Expr.Value };
             ApplyAll(new[] { new BirFileDeclaration { FileClass = "probe.Delegating", Methods = Array.Empty<BirFunctionDeclaration>(),
                 Types = new IBirTypeDeclaration[] { new BirClassDefinition { Name = "probe.Delegating.Type", Kind = "class", Ctors = new[] { constructor } } } } },
-                new Dictionary<string, string>(), refs, null, (type, _) => type, type => type, _ => { });
+                new Dictionary<string, string>(), refs, (type, _) => type, type => type, _ => { });
             Require(PreferredView(SourceStatement((toBase ? constructor.BaseArgs : constructor.ThisArgs).Value[0])) == String
                 && PreferredView(body) == String, "a constructor prologue hid its local from the delegation call or the body");
         }

@@ -196,7 +196,7 @@ static partial class KotlinOverrideSlotBridge
     }
 
     internal static Dictionary<string, List<SelectedInheritedSourceMethod>> SelectedInheritedCollectionMethods(
-        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
+        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         AliasDeclarationTransitions aliases)
     {
         var index = CreateSourceSelection(roots);
@@ -204,7 +204,7 @@ static partial class KotlinOverrideSlotBridge
         var result = new Dictionary<string, List<SelectedInheritedSourceMethod>>(StringComparer.Ordinal);
         foreach (var cls in index.Definitions.Values.Where(definition => definition.Kind == "class"))
         {
-            var selected = SelectInheritedMethods(views.Owner(cls), index.Definitions, views, refs, isValue,
+            var selected = SelectInheritedMethods(views.Owner(cls), index.Definitions, views, refs,
                 SourceInheritedFacts(index.Declarations[cls.Name], false).Where(fact =>
                     refs?.CollectionProtocols.Reached(fact.Header.Overrides.OrEmpty()).Any(selected =>
                         selected.Role.SourceRead || KotlinCollectionSlotSynthesis.IsSupplemental(selected.Role)) == true),
@@ -215,14 +215,14 @@ static partial class KotlinOverrideSlotBridge
     }
 
     internal static IReadOnlyList<SelectedInheritedSourceMethod> SelectedInheritedImplementationsSource(
-        IBirTypeDeclaration cls, SourceSelectionIndex index, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
+        IBirTypeDeclaration cls, SourceSelectionIndex index, ReferenceMetadataIndex refs,
         Func<IReadOnlyList<BirOverride>, bool, bool> includeFact, AliasDeclarationTransitions aliases = null)
     {
         var views = new OverrideViews(index.Declarations, aliases);
         var owner = views.Owner(index.Definitions[cls.Name.Value]);
         var result = new List<SelectedInheritedSourceMethod>();
         foreach (var defaults in new[] { false, true })
-            result.AddRange(SelectInheritedMethods(owner, index.Definitions, views, refs, isValue,
+            result.AddRange(SelectInheritedMethods(owner, index.Definitions, views, refs,
                 SourceInheritedFacts(cls, defaults).Where(fact => includeFact(fact.Header.Overrides.OrEmpty(), defaults)),
                 false, defaults, false));
         return result;
@@ -239,7 +239,7 @@ static partial class KotlinOverrideSlotBridge
 
     // The actual source and physical readers share this one selected-declaration algorithm.
     static List<SelectedInheritedSourceMethod> SelectInheritedMethods(OverrideOwner cls,
-        IReadOnlyDictionary<string, Def> definitions, OverrideViews views, ReferenceMetadataIndex refs, ValueTypeOracle isValue,
+        IReadOnlyDictionary<string, Def> definitions, OverrideViews views, ReferenceMetadataIndex refs,
         IEnumerable<InheritedFact> facts, bool suspendValues, bool defaults, bool collectionQueries,
         Func<TypeNode, TypeNode, bool> selectedInterfaceApplication = null)
     {
@@ -277,7 +277,7 @@ static partial class KotlinOverrideSlotBridge
                                 : KotlinCollectionSlotSynthesis.GenericQueryBound(header.Params.Value[index].KotlinType.OrDefault()
                                     ?? header.Params.Value[index].NullableGeneric.OrDefault(), HeaderMethodBounds(header), OwnerBounds(owner),
                                     type => type is TypeNode.Fqn named && (definitions.TryGetValue(named.Name, out var definition)
-                                        ? definition.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames, isValue)).ToArray();
+                                        ? definition.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames)).ToArray();
                         var physical = source.Parameters.Select(parameter => SupertypeGraph.SubstOwnerTvs(parameter.Type, args)).ToArray();
                         var openRet = source.Return;
                         var logical = suspendValues && source.Suspend
