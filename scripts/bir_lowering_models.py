@@ -8,10 +8,8 @@ import copy
 import json
 
 # Opaque to physical lowering; the source model owns their structural equality and codecs.
-source_records = {"birSourceTypeAlias": "SourceTypeAlias", "birSourceCallable": "SourceCallable",
-                  "birSourceDeclarationAnnotations": "SourceDeclarationAnnotations"}
-source_readers = {"birSourceTypeAlias": "Read", "birSourceCallable": "ReadCallable",
-                  "birSourceDeclarationAnnotations": "ReadDeclarationAnnotations"}
+source_records = {"birSourceTypeAlias": "SourceTypeAlias", "birSourceCallable": "SourceCallable"}
+source_readers = {"birSourceTypeAlias": "Read", "birSourceCallable": "ReadCallable"}
 
 
 def base(field):

@@ -1887,7 +1887,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 var namedArgumentsForConstructor = isAnnotation && primary
                     ? attributeNamedArguments : Array.Empty<AttributeNamedArgument>();
                 var annotationSlots = isAnnotation && primary && declarationIdentity is null
-                    ? NativeAnnotationSlots(_md, method.Signature, external: true, ignoreValueModifiers: true) : null;
+                    ? NativeAnnotationSlots(_md, method.Signature) : null;
                 var classLiteralView = declarationIdentity is null &&
                     (annotationSlots?.Any(slot => slot.Element == NativeAnnotationValues.ClassToken) == true ||
                         namedArgumentsForConstructor.Any(argument => argument.ClassLiteralArray.HasValue));
@@ -6543,8 +6543,7 @@ internal sealed partial class AssemblyScanner : IDisposable
 
         void AddNamed(string kind, string name, KType type, ref BlobReader blob)
         {
-            var slot = NativeAnnotationValues.ReadSlot(ref blob, _ => null,
-                handle => IsAnnotationTypeToken(_md, handle), ignoreValueModifiers: true);
+            var slot = NativeAnnotationValues.ReadSlot(ref blob, static _ => false, handle => IsAnnotationTypeToken(_md, handle));
             result.Add(new(kind, name, type, slot.Element == NativeAnnotationValues.ClassToken ? slot.Array : null));
         }
     }

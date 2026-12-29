@@ -11,7 +11,6 @@ internal object SourceMetadataMessagePack {
     }
     fun write(value: SourceTypeAlias, packer: MessagePacker, depth: Int = 0) = writeSourceTypeAlias(value, packer, depth)
     fun write(value: SourceCallable, packer: MessagePacker, depth: Int = 0) = writeSourceCallable(value, packer, depth)
-    fun write(value: SourceDeclarationAnnotations, packer: MessagePacker, depth: Int = 0) = writeSourceDeclarationAnnotations(value, packer, depth)
     private fun checkDepth(depth: Int) { require(depth < 1024) { "BIR nesting exceeds 1024" } }
 
     private fun writeSourceTypeAlias(value: SourceTypeAlias, packer: MessagePacker, depth: Int) {
@@ -44,122 +43,6 @@ internal object SourceMetadataMessagePack {
         packer.packArrayHeader(value.annotations.size)
         value.annotations.forEach { item ->
             writeSourceAnnotation(item, packer, depth + 2)
-        }
-    }
-
-    private fun writeSourceDeclarationAnnotations(value: SourceDeclarationAnnotations, packer: MessagePacker, depth: Int) {
-        checkDepth(depth)
-        packer.packMapHeader(1 + (if (value.classifier == null) 0 else 1) + (if (value.declarationId == null) 0 else 1) + (if (value.fieldProperty == null) 0 else 1) + (if (value.annotationDependencyVisibility == null) 0 else 1))
-        value.classifier?.let { child ->
-            packer.packString("classifier")
-            writeSourceClassifier(child, packer, depth + 1)
-        }
-        value.declarationId?.let { child ->
-            packer.packString("declarationId")
-            MessagePackText.write(packer, child)
-        }
-        value.fieldProperty?.let { child ->
-            packer.packString("fieldProperty")
-            writeSourceClassifier(child, packer, depth + 1)
-        }
-        packer.packString("sites")
-        checkDepth(depth + 1)
-        packer.packArrayHeader(value.sites.size)
-        value.sites.forEach { item ->
-            writeSourceAnnotationSite(item, packer, depth + 2)
-        }
-        value.annotationDependencyVisibility?.let { child ->
-            packer.packString("annotationDependencyVisibility")
-            MessagePackText.write(packer, child)
-        }
-    }
-
-    private fun writeSourceAnnotationSite(value: SourceAnnotationSite, packer: MessagePacker, depth: Int) {
-        checkDepth(depth)
-        packer.packMapHeader(2 + (if (value.index == null) 0 else 1) + (if (value.name == null) 0 else 1) + (if (value.nativeOrder == null) 0 else 1) + (if (value.nativeField == null) 0 else 1) + (if (value.nativeExternal == null) 0 else 1) + (if (value.nativeArgumentOrders == null) 0 else 1))
-        packer.packString("site")
-        MessagePackText.write(packer, value.site)
-        value.index?.let { child ->
-            packer.packString("index")
-            packer.packInt(child)
-        }
-        value.name?.let { child ->
-            packer.packString("name")
-            MessagePackText.write(packer, child)
-        }
-        packer.packString("annotations")
-        checkDepth(depth + 1)
-        packer.packArrayHeader(value.annotations.size)
-        value.annotations.forEach { item ->
-            writeSourceAnnotation(item, packer, depth + 2)
-        }
-        value.nativeOrder?.let { child ->
-            packer.packString("nativeOrder")
-            checkDepth(depth + 1)
-            packer.packArrayHeader(child.size)
-            child.forEach { item ->
-                packer.packInt(item)
-            }
-        }
-        value.nativeField?.let { child ->
-            packer.packString("nativeField")
-            MessagePackText.write(packer, child)
-        }
-        value.nativeExternal?.let { child ->
-            packer.packString("nativeExternal")
-            checkDepth(depth + 1)
-            packer.packArrayHeader(child.size)
-            child.forEach { item ->
-                writeSourceExternalAnnotationRow(item, packer, depth + 2)
-            }
-        }
-        value.nativeArgumentOrders?.let { child ->
-            packer.packString("nativeArgumentOrders")
-            checkDepth(depth + 1)
-            packer.packArrayHeader(child.size)
-            child.forEach { item ->
-                writeSourceAnnotationArgumentOrder(item, packer, depth + 2)
-            }
-        }
-    }
-
-    private fun writeSourceAnnotationArgumentOrder(value: SourceAnnotationArgumentOrder, packer: MessagePacker, depth: Int) {
-        checkDepth(depth)
-        packer.packMapHeader(2)
-        packer.packString("position")
-        packer.packInt(value.position)
-        packer.packString("indices")
-        checkDepth(depth + 1)
-        packer.packArrayHeader(value.indices.size)
-        value.indices.forEach { item ->
-            packer.packInt(item)
-        }
-    }
-
-    private fun writeSourceExternalAnnotationRow(value: SourceExternalAnnotationRow, packer: MessagePacker, depth: Int) {
-        checkDepth(depth)
-        packer.packMapHeader(3 + (if (value.pseudoParameterless == null) 0 else 1) + (if (value.pseudoArgumentOrder == null) 0 else 1) + (if (value.pseudoResidualArgument == null) 0 else 1))
-        packer.packString("assembly")
-        MessagePackText.write(packer, value.assembly)
-        packer.packString("type")
-        MessagePackText.write(packer, value.type)
-        packer.packString("occurrence")
-        packer.packInt(value.occurrence)
-        value.pseudoParameterless?.let { child ->
-            packer.packString("pseudoParameterless")
-            packer.packBoolean(child)
-        }
-        value.pseudoArgumentOrder?.let { child ->
-            packer.packString("pseudoArgumentOrder")
-            checkDepth(depth + 1)
-            packer.packArrayHeader(child.size)
-            child.forEach { item ->
-                MessagePackText.write(packer, item)
-            }
-        }
-        value.pseudoResidualArgument?.let { child ->
-            packer.packString("pseudoResidualArgument")
-            writeSourceAnnotationArgument(child, packer, depth + 1)
         }
     }
 

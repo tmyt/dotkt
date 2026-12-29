@@ -5,14 +5,6 @@ namespace DotKt.Bir;
 
 public sealed record SourceTypeAlias(string PackageName, string[] OwnerPath, string Name, string Visibility, SourceTypeParameter[] TypeParameters, SourceType UnderlyingType, SourceType ExpandedType, SourceAnnotation[] Annotations);
 
-public sealed record SourceDeclarationAnnotations(SourceAnnotationSite[] Sites, SourceClassifier? Classifier = null, string? DeclarationId = null, SourceClassifier? FieldProperty = null, string? AnnotationDependencyVisibility = null);
-
-public sealed record SourceAnnotationSite(string Site, SourceAnnotation[] Annotations, int? Index = null, string? Name = null, int[]? NativeOrder = null, string? NativeField = null, SourceExternalAnnotationRow[]? NativeExternal = null, SourceAnnotationArgumentOrder[]? NativeArgumentOrders = null);
-
-public sealed record SourceAnnotationArgumentOrder(int Position, int[] Indices);
-
-public sealed record SourceExternalAnnotationRow(string Assembly, string Type, int Occurrence, bool? PseudoParameterless = null, string[]? PseudoArgumentOrder = null, SourceAnnotationArgument? PseudoResidualArgument = null);
-
 public sealed record SourceCallable(string DeclarationId, string Name, int Flags, SourceTypeParameter[] TypeParameters, int[] ReifiedParameters, SourceValueParameter[] ContextParameters, SourceValueParameter[] ValueParameters, SourceType ReturnType, SourceType? ReceiverType = null, SourcePropertyAccessors? PropertyAccessors = null);
 
 public sealed record SourcePropertyAccessors(int? GetterFlags = null, int? SetterFlags = null, SourceValueParameter? SetterParameter = null);
@@ -74,43 +66,6 @@ internal static class SourceMetadataDataEquality
             && Equal(left.UnderlyingType, right.UnderlyingType)
             && Equal(left.ExpandedType, right.ExpandedType)
             && ArrayEqual(left.Annotations, right.Annotations, (left0, right0) => Equal(left0, right0));
-
-    internal static bool Equal(SourceDeclarationAnnotations? left, SourceDeclarationAnnotations? right) =>
-        global::System.Object.ReferenceEquals(left, right)
-        || left is not null && right is not null
-            && ArrayEqual(left.Sites, right.Sites, (left0, right0) => Equal(left0, right0))
-            && Equal(left.Classifier, right.Classifier)
-            && global::System.String.Equals(left.DeclarationId, right.DeclarationId, global::System.StringComparison.Ordinal)
-            && Equal(left.FieldProperty, right.FieldProperty)
-            && global::System.String.Equals(left.AnnotationDependencyVisibility, right.AnnotationDependencyVisibility, global::System.StringComparison.Ordinal);
-
-    internal static bool Equal(SourceAnnotationSite? left, SourceAnnotationSite? right) =>
-        global::System.Object.ReferenceEquals(left, right)
-        || left is not null && right is not null
-            && global::System.String.Equals(left.Site, right.Site, global::System.StringComparison.Ordinal)
-            && ArrayEqual(left.Annotations, right.Annotations, (left0, right0) => Equal(left0, right0))
-            && left.Index == right.Index
-            && global::System.String.Equals(left.Name, right.Name, global::System.StringComparison.Ordinal)
-            && ArrayEqual(left.NativeOrder, right.NativeOrder, (left0, right0) => left0 == right0)
-            && global::System.String.Equals(left.NativeField, right.NativeField, global::System.StringComparison.Ordinal)
-            && ArrayEqual(left.NativeExternal, right.NativeExternal, (left0, right0) => Equal(left0, right0))
-            && ArrayEqual(left.NativeArgumentOrders, right.NativeArgumentOrders, (left0, right0) => Equal(left0, right0));
-
-    internal static bool Equal(SourceAnnotationArgumentOrder? left, SourceAnnotationArgumentOrder? right) =>
-        global::System.Object.ReferenceEquals(left, right)
-        || left is not null && right is not null
-            && left.Position == right.Position
-            && ArrayEqual(left.Indices, right.Indices, (left0, right0) => left0 == right0);
-
-    internal static bool Equal(SourceExternalAnnotationRow? left, SourceExternalAnnotationRow? right) =>
-        global::System.Object.ReferenceEquals(left, right)
-        || left is not null && right is not null
-            && global::System.String.Equals(left.Assembly, right.Assembly, global::System.StringComparison.Ordinal)
-            && global::System.String.Equals(left.Type, right.Type, global::System.StringComparison.Ordinal)
-            && left.Occurrence == right.Occurrence
-            && left.PseudoParameterless == right.PseudoParameterless
-            && ArrayEqual(left.PseudoArgumentOrder, right.PseudoArgumentOrder, (left0, right0) => global::System.String.Equals(left0, right0, global::System.StringComparison.Ordinal))
-            && Equal(left.PseudoResidualArgument, right.PseudoResidualArgument);
 
     internal static bool Equal(SourceCallable? left, SourceCallable? right) =>
         global::System.Object.ReferenceEquals(left, right)

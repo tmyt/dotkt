@@ -16,7 +16,6 @@ internal object BirMessagePack {
             is BirLiteral -> writeLiteral(value, packer, depth)
             is SourceTypeAlias -> SourceMetadataMessagePack.write(value, packer, depth)
             is SourceCallable -> SourceMetadataMessagePack.write(value, packer, depth)
-            is SourceDeclarationAnnotations -> SourceMetadataMessagePack.write(value, packer, depth)
             is TypeParameterDeclaration -> writeTypeParameterDeclaration(value, packer, bindings, depth)
             is BirInheritedEventGetter -> writeBirInheritedEventGetter(value, packer, bindings, depth)
             is BirFileDeclaration -> writeBirFileDeclaration(value, packer, bindings, depth)

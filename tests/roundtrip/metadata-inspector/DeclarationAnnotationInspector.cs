@@ -51,13 +51,14 @@ internal static class DeclarationAnnotationInspector
             return md.GetBlobReader(row.Value);
         }
         var blob = AttributeBlob(owner, attribute);
-        Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == local && blob.ReadInt32() == 1 && blob.ReadUInt16() == 2 &&
+        Check(blob.ReadUInt16() == 1 && blob.ReadSerializedString() == local &&
+            blob.ReadInt32() == 2 && blob.ReadInt32() == 1 && blob.ReadUInt16() == 2 &&
             blob.ReadByte() == 0x53 && blob.ReadByte() == 0x50 && blob.ReadSerializedString() == "Field" &&
             System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!).FullName == "System.Uri" &&
             blob.ReadByte() == 0x54 && blob.ReadByte() == 0x1d && blob.ReadByte() == 0x50 && blob.ReadSerializedString() == "Types" &&
             blob.ReadInt32() == 2 && blob.ReadSerializedString() == local &&
             System.Reflection.Metadata.TypeName.Parse(blob.ReadSerializedString()!).FullName == "System.Uri" && blob.RemainingBytes == 0,
-            "CLR annotation did not emit the selected System.Type constructor, field, and property array operands");
+            "CLR annotation did not emit the selected System.Type and enum constructor operands, field, and property array");
 
         var fixedOnly = AttributeBlob(Method("fixedOnly"), iterator);
         Check(fixedOnly.ReadUInt16() == 1 && fixedOnly.ReadSerializedString() == local && fixedOnly.ReadUInt16() == 0 &&
@@ -89,9 +90,12 @@ internal static class DeclarationAnnotationInspector
         var (fragment, klass) = FindClassInKlib(klib, local);
         string Name(int id) => fragment.Strings.String[id];
         var application = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute);
-        Check(application.Argument.Count == 3 && Classifier(fragment, application.Argument[0].Value.ClassId) == local &&
-            Name(application.Argument[1].NameId) == "Field" && Classifier(fragment, application.Argument[1].Value.ClassId) == "System.Uri" &&
-            Name(application.Argument[2].NameId) == "Types" && application.Argument[2].Value.ArrayElement
+        Check(application.Argument.Count == 4 && Classifier(fragment, application.Argument[0].Value.ClassId) == local &&
+            Name(application.Argument[1].NameId) == "choice" &&
+            Classifier(fragment, application.Argument[1].Value.ClassId) == "RoundtripPropertyInterop.AnnotationChoice" &&
+            Name(application.Argument[1].Value.EnumValueId) == "Unique" &&
+            Name(application.Argument[2].NameId) == "Field" && Classifier(fragment, application.Argument[2].Value.ClassId) == "System.Uri" &&
+            Name(application.Argument[3].NameId) == "Types" && application.Argument[3].Value.ArrayElement
                 .Select(value => Classifier(fragment, value.ClassId)).SequenceEqual(new[] { local, "System.Uri" }),
             "KLIB did not restore fixed and named Type slots as class literals");
         var fixedCall = klass.Function.Single(item => Name(item.Name) == "fixedOnly").FunctionAnnotation

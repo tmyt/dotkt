@@ -1,5 +1,6 @@
 package roundtrip.annotationproperties
 
+import RoundtripPropertyInterop.AnnotationChoice
 import RoundtripPropertyInterop.NativeAnnotationMarshaler
 import RoundtripPropertyInterop.NativeClassSlotsAttribute
 import System.Runtime.CompilerServices.IteratorStateMachineAttribute
@@ -7,7 +8,7 @@ import System.Runtime.InteropServices.MarshalAsAttribute
 import System.Runtime.InteropServices.UnmanagedType
 import System.Runtime.InteropServices.VarEnum
 
-@NativeClassSlotsAttribute(ImportedClrTypeSlots::class, Field = System.Uri::class,
+@NativeClassSlotsAttribute(ImportedClrTypeSlots::class, AnnotationChoice.Unique, Field = System.Uri::class,
     Types = [ImportedClrTypeSlots::class, System.Uri::class])
 class ImportedClrTypeSlots {
     @IteratorStateMachineAttribute(ImportedClrTypeSlots::class)
@@ -28,4 +29,4 @@ class ImportedClrTypeSlots {
     ): String = first + second
 }
 
-fun ordinaryClrTypeSlot(type: System.Type) = NativeClassSlotsAttribute(type)
+fun ordinaryClrTypeSlot(type: System.Type) = NativeClassSlotsAttribute(type, AnnotationChoice.Unique)

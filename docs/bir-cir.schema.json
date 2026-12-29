@@ -186,7 +186,6 @@
 
     "birSourceTypeAlias": { "$ref": "kotlin-typealias.schema.json", "x-dotkt-model": { "name": "SourceTypeAlias" } },
     "birSourceCallable": { "$ref": "kotlin-typealias.schema.json#/$defs/callable", "x-dotkt-model": { "name": "SourceCallable" } },
-    "birSourceDeclarationAnnotations": { "$ref": "kotlin-typealias.schema.json#/$defs/declarationAnnotations", "x-dotkt-model": { "name": "SourceDeclarationAnnotations" } },
     "birTypeDeclaration": {
       "x-dotkt-model": { "name": "BirTypeDeclaration" },
       "oneOf": [{ "$ref": "#/$defs/birClassDefinition" }, { "$ref": "#/$defs/birInterfaceDefinition" }, { "$ref": "#/$defs/birEnumDefinition" }]

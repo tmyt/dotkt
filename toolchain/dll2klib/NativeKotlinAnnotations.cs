@@ -1,21 +1,11 @@
 using System.Collections.Concurrent;
-using System.Reflection.Metadata;
 using System.Reflection;
-using System.Runtime.CompilerServices;
+using System.Reflection.Metadata;
 using DotKt.Bir;
-using DotKt.Klib.Metadata;
 
 internal sealed partial class AssemblyScanner
 {
-    private readonly ConcurrentDictionary<TypeDefinitionHandle, NativeAnnotationValues.EnumDefinition?> _nativeAnnotationEnums = new();
-    private static readonly ConditionalWeakTable<MetadataReader, ILookup<string, TypeDefinitionHandle>> AnnotationTypeDefinitions = new();
-    private ILookup<string, TypeDefinitionHandle> ExactTypeDefinitions => TypesByExactName(_md);
-    private static ILookup<string, TypeDefinitionHandle> TypesByExactName(MetadataReader reader) =>
-        AnnotationTypeDefinitions.GetValue(reader, md => md.TypeDefinitions.ToLookup(
-            handle => ExactMetadataTypeName(md, handle), StringComparer.Ordinal));
-
-    private NativeAnnotationValues.Slot[]? NativeAnnotationSlots(MetadataReader reader, BlobHandle signatureHandle,
-        bool external = false, bool ignoreValueModifiers = false)
+    private NativeAnnotationValues.Slot[]? NativeAnnotationSlots(MetadataReader reader, BlobHandle signatureHandle)
     {
         var signature = reader.GetBlobReader(signatureHandle);
         var header = signature.ReadSignatureHeader();
@@ -26,44 +16,10 @@ internal sealed partial class AssemblyScanner
         for (var index = 0; index < count; index++)
         {
             result[index] = NativeAnnotationValues.ReadSlot(ref signature,
-                external ? type => ExternalAnnotationEnum(reader, type) : NativeAnnotationEnum,
-                type => IsAnnotationTypeToken(reader, type), ignoreValueModifiers);
+                type => IsAnnotationEnum(reader, type), type => IsAnnotationTypeToken(reader, type));
             if (!result[index].Supported) return null;
         }
         return signature.RemainingBytes == 0 ? result : null;
-    }
-
-    private SourceAnnotation? ReadNativeAnnotation(CustomAttribute attribute, MetadataReader declaringReader,
-        MethodDefinition constructor, SourceClassifier classifier, NativeAnnotationValues.Slot[] slots,
-        ResolvedTypeDefinition? namedOwner = null)
-    {
-        var parameterNames = new string[slots.Length];
-        foreach (var row in constructor.GetParameters())
-        {
-            var parameter = declaringReader.GetParameter(row);
-            if (parameter.SequenceNumber <= 0 || parameter.SequenceNumber > slots.Length) continue;
-            parameterNames[parameter.SequenceNumber - 1] = declaringReader.GetString(parameter.Name);
-        }
-        var blob = _md.GetBlobReader(attribute.Value);
-        if (blob.ReadUInt16() != 1) throw new BadImageFormatException("Invalid CLR custom-attribute prolog");
-        var arguments = new SourceAnnotationArgument[slots.Length];
-        for (var i = 0; i < slots.Length; i++)
-        {
-            if (string.IsNullOrEmpty(parameterNames[i]) ||
-                NativeAnnotationValues.Read(slots[i], ref blob, NativeAnnotationTypeToken) is not { } value) return null;
-            arguments[i] = new(parameterNames[i], value);
-        }
-        var count = blob.ReadUInt16();
-        if (namedOwner == null && count != 0) return null;
-        if (count != 0) Array.Resize(ref arguments, slots.Length + count);
-        for (var i = 0; i < count; i++)
-        {
-            if (NativeAnnotationValues.ReadNamed(ref blob, NativeAnnotationTypeToken,
-                (field, name, enumName, vector) => NamedAnnotationEnum(namedOwner!, field, name, enumName, vector)) is not { } argument)
-                return null;
-            arguments[slots.Length + i] = argument;
-        }
-        return blob.RemainingBytes == 0 ? new(classifier, arguments) : null;
     }
 
     private bool IsAnnotationTypeToken(MetadataReader reader, EntityHandle type)
@@ -84,98 +40,43 @@ internal sealed partial class AssemblyScanner
             IsAnnotationTypeToken(resolved.Reader, resolved.Handle);
     }
 
-    private SourceAnnotationValue.ClassValue? NativeAnnotationTypeToken(string value)
+    private readonly ConcurrentDictionary<(MetadataReader, TypeDefinitionHandle), bool> _annotationEnums = new();
+
+    private bool IsAnnotationEnum(MetadataReader reader, EntityHandle handle) =>
+        handle.Kind is HandleKind.TypeDefinition or HandleKind.TypeReference &&
+        _publicTypeCatalog.TryResolveDefinition(reader, handle, out var type) &&
+        _annotationEnums.GetOrAdd((type.Reader, type.Handle), static (_, definition) => ValidAnnotationEnum(definition), type);
+
+    private static bool ValidAnnotationEnum(ResolvedTypeDefinition type)
     {
-        if (!TypeName.TryParse(value, out var type)) return null;
-        var dimensions = 0;
-        var assembly = type.AssemblyName;
-        while (type.IsSZArray)
+        var reader = type.Reader;
+        var definition = reader.GetTypeDefinition(type.Handle);
+        if (definition.BaseType.Kind is not (HandleKind.TypeDefinition or HandleKind.TypeReference)) return false;
+        var (scope, name) = NativeSignatureReader.NominalLeaf(reader, definition.BaseType);
+        if (name != "System.Enum" || !AssemblyNameInfo.TryParse(scope, out var assembly) ||
+            !NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name)) return false;
+        var fields = definition.GetFields().Select(reader.GetFieldDefinition).ToArray();
+        var storage = fields.Where(field => reader.StringComparer.Equals(field.Name, "value__") &&
+            (field.Attributes & FieldAttributes.Static) == 0).Take(2).ToArray();
+        if (storage is not [var value] || reader.GetBlobBytes(value.Signature) is not [0x06, var code]) return false;
+        var byteCount = (SignatureTypeCode)code switch
         {
-            dimensions++;
-            type = type.GetElementType();
-        }
-        if (!type.IsSimple) return null;
-        SourceClassifier? classifier = null;
-        string? authority;
-        if (assembly == null || _md.IsAssembly &&
-            MatchesLocalTypeTokenAssembly(assembly, _md.GetAssemblyDefinition().GetAssemblyName()))
+            SignatureTypeCode.SByte or SignatureTypeCode.Byte => 1,
+            SignatureTypeCode.Int16 or SignatureTypeCode.UInt16 => 2,
+            SignatureTypeCode.Int32 or SignatureTypeCode.UInt32 => 4,
+            SignatureTypeCode.Int64 or SignatureTypeCode.UInt64 => 8,
+            _ => 0,
+        };
+        if (byteCount == 0) return false;
+        const FieldAttributes literal = FieldAttributes.Public | FieldAttributes.Static | FieldAttributes.Literal;
+        foreach (var field in fields.Where(field =>
+            (field.Attributes & (FieldAttributes.FieldAccessMask | FieldAttributes.Static | FieldAttributes.Literal)) == literal))
         {
-            authority = SignatureDecoderSeeds.ClassifierAssembly(_md);
-            if (LocalAnnotationType(_md, type) is { IsNil: false } local)
-                classifier = _attrs.FirClassifier(local) ?? LinkedNativeAnnotationClassifier(_md, _attrs, local);
+            var row = field.GetDefaultValue();
+            if (row.IsNil) return false;
+            var constant = reader.GetConstant(row);
+            if ((byte)constant.TypeCode != code || reader.GetBlobReader(constant.Value).Length != byteCount) return false;
         }
-        else
-        {
-            // The serialized Type identifies its defining assembly even when
-            // that assembly is not the module containing the CustomAttribute.
-            authority = assembly.Name;
-            if (_publicTypeCatalog.ResolveScopedDefinition(assembly.Name, type.FullName) is { } external &&
-                MatchesSelectedTypeTokenAssembly(assembly, external.Reader.GetAssemblyDefinition().GetAssemblyName()))
-            {
-                authority = SignatureDecoderSeeds.ClassifierAssembly(external.Reader);
-                classifier = LinkedNativeAnnotationClassifier(external.Reader,
-                    SignatureDecoderSeeds.Attributes(external.Reader), external.Handle);
-            }
-            if (classifier == null) return (NativeAnnotationValues.IsPrimitiveAssembly(assembly.Name)
-                ? NativeAnnotationValues.PrimitiveClassToken(type.FullName, dimensions) : null)
-                ?? NativeAnnotationValues.NominalClassToken(type, dimensions, authority);
-        }
-        return classifier != null && NativeAnnotationValues.IsSimpleMetadataPath(classifier)
-            ? new(false, classifier with { DeclaringAssembly = authority }, dimensions) : null;
-    }
-
-    private static TypeDefinitionHandle LocalAnnotationType(MetadataReader reader, TypeName type) =>
-        type.IsSimple && (type.AssemblyName == null || reader.IsAssembly &&
-            MatchesLocalTypeTokenAssembly(type.AssemblyName, reader.GetAssemblyDefinition().GetAssemblyName())) &&
-        TypesByExactName(reader)[type.FullName].Take(2).ToArray() is [var local] ? local : default;
-
-    private static SourceClassifier? LinkedNativeAnnotationClassifier(MetadataReader reader, MetadataAttributes attrs, TypeDefinitionHandle physical)
-    {
-        if (attrs.ClassifierIdentity(physical) is not { } link ||
-            !TypeName.TryParse(link.Token, out var token) || LocalAnnotationType(reader, token) != physical ||
-            !TypeName.TryParse(link.Declaration, out var declaration) ||
-            LocalAnnotationType(reader, declaration) is not { IsNil: false } source ||
-            attrs.FirClassifier(source) is not { } path)
-            return null;
-        return NativeAnnotationValues.QualifiedClassifierName(path) == link.Name ? path : null;
-    }
-
-    private static bool MatchesLocalTypeTokenAssembly(AssemblyNameInfo token, AssemblyName owner)
-    {
-        // PersistedAssemblyBuilder can put only name and version on a local
-        // array Type token. The AssemblyDef display name spells out the
-        // neutral culture and null token; those are not different identities.
-        if (!StringComparer.OrdinalIgnoreCase.Equals(token.Name, owner.Name) ||
-            token.Version != null && token.Version != owner.Version ||
-            !StringComparer.OrdinalIgnoreCase.Equals(token.CultureName ?? "", owner.CultureName ?? ""))
-            return false;
-        var expectedKey = (token.Flags & AssemblyNameFlags.PublicKey) != 0
-            ? owner.GetPublicKey() : owner.GetPublicKeyToken();
-        return token.PublicKeyOrToken.AsSpan().SequenceEqual(expectedKey.AsSpan());
-    }
-
-    private static bool MatchesSelectedTypeTokenAssembly(AssemblyNameInfo token, AssemblyName selected)
-    {
-        // The compile reference set can select another AssemblyVersion of
-        // the same assembly. It cannot select another signing identity.
-        var requested = new AssemblyName(token.FullName) { Version = selected.Version };
-        return StringComparer.OrdinalIgnoreCase.Equals(requested.FullName, selected.FullName);
-    }
-
-    private NativeAnnotationValues.EnumDefinition? NativeAnnotationEnum(EntityHandle type)
-    {
-        return type.Kind == HandleKind.TypeDefinition
-            ? _nativeAnnotationEnums.GetOrAdd((TypeDefinitionHandle)type, ReadNativeAnnotationEnum) : null;
-    }
-
-    private NativeAnnotationValues.EnumDefinition? ReadNativeAnnotationEnum(TypeDefinitionHandle handle)
-    {
-        if (_attrs.FirClassifier(handle) is { } classifier &&
-            IsSystemType(_md.GetTypeDefinition(handle).BaseType, "System", "Enum") &&
-            _attrs.ReadBasicEnum(handle) is { } @enum)
-            return new(classifier with { DeclaringAssembly = SignatureDecoderSeeds.ClassifierAssembly(_md) },
-                NativeAnnotationValues.EnumStorage(@enum.Underlying),
-                @enum.Entries.ToDictionary(entry => entry.PhysicalValue, entry => entry.Name, StringComparer.Ordinal));
-        return null;
+        return true;
     }
 }
