@@ -5,12 +5,18 @@ static partial class WatchApp
     public static async Task CheckProjects(string watch, string agent, string plan, string root)
     {
         var source = Path.Combine(root, "lib/Library.kt");
+        var generated = Path.Combine(root, "lib/Generated.kt");
+        var generatedText = File.ReadAllText(generated);
         var app = Path.Combine(root, "app/App.kt");
         var original = File.ReadAllText(source);
         var consumer = File.ReadAllText(app);
         using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(plan));
         var edge = manifest.RootElement.GetProperty("WatchProject");
         using var library = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(edge.GetProperty("LibraryPlan").GetString()!));
+        var triggers = library.RootElement.GetProperty("WatchSources").EnumerateArray()
+            .Select(item => Path.GetFullPath(item.GetString()!)).ToArray();
+        Require(triggers.Contains(Path.GetFullPath(source)) && !triggers.Contains(Path.GetFullPath(generated)),
+            "Library watch triggers do not honor the SDK's per-source Watch metadata.");
         Require(!library.RootElement.GetProperty("FrontendArguments").EnumerateArray()
             .Any(a => a.GetString() == "-Xdotkt-edit-graph-library"), "Standalone plan gained inline edit authority.");
         var outputs = new[] { "CompileSlot", "RuntimeSlot" }
@@ -61,6 +67,20 @@ static partial class WatchApp
             Save(app, consumer.Replace("{ 100 }", "{ 200 }"));
             await Notice("applied generation=4 library=3 application=3");
             await Read("1/210/20");
+
+            // An excluded library input still participates in a graph build. A failed
+            // producer must not swallow the next edit in the uncompiled consumer.
+            Save(generated, generatedText + "\nfun broken(");
+            Save(app, consumer.Replace("{ 100 }", "{ 300 }"));
+            await Notice("compilation failed");
+            await Read("1/210/20");
+            Save(app, consumer.Replace("{ 100 }", "{ 350 }"));
+            await Notice("compilation failed");
+            await Read("1/210/20");
+            Save(generated, generatedText);
+            Save(app, consumer.Replace("{ 100 }", "{ 400 }"));
+            await Notice("applied generation=5 library=3 application=4");
+            await Read("1/410/20");
             process.StandardInput.Close();
             await process.WaitForExitAsync(timeout.Token);
             Require(process.ExitCode == 0, "Project watch failed.");
@@ -72,6 +92,7 @@ static partial class WatchApp
             if (!process.HasExited) process.Kill(entireProcessTree: true);
             await process.WaitForExitAsync();
             Save(source, original);
+            Save(generated, generatedText);
             Save(app, consumer);
             temp.Delete(true);
         }

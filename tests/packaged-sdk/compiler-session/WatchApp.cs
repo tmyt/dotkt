@@ -53,6 +53,7 @@ static partial class WatchApp
                 !File.Exists(Path.Combine(work, "rejected-deps", "plan.json")), "Global output overrides reached plan preparation.");
             await Prepare(Path.Combine(work, "rejected-content", "plan.json"),
                 "-p:DotKtTestEscapedWatchContent=true", "outside the launch directory");
+            Require(!File.Exists(Path.Combine(work, "rejected-content", "plan.json")), "Invalid content reached plan preparation.");
             Require(!File.Exists(Path.Combine(work, "rejected-content", "escaped.txt")), "Content escaped the launch directory.");
             var launch = await Prepare(plan);
             foreach (var name in new[] { "App.deps.json", "App.runtimeconfig.json", "Dependency.dll", "WatchContent.txt" })

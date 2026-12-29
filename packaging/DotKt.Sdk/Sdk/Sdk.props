@@ -19,6 +19,8 @@
     <!-- We generate the assembly ourselves (kt -> BIR -> CIL); don't let the .NET SDK glob .cs and don't infer
          a language from the project file. -->
     <EnableDefaultCompileItems Condition="'$(EnableDefaultCompileItems)' == ''">false</EnableDefaultCompileItems>
+    <!-- DotNetWatch.targets captures this list before NuGet imports the toolchain targets. -->
+    <CustomCollectWatchItems>$(CustomCollectWatchItems);_DotKtCollectWatchInputs</CustomCollectWatchItems>
     <LanguageTargets Condition="'$(LanguageTargets)' == ''">$(MSBuildThisFileDirectory)DotKt.Language.targets</LanguageTargets>
     <!-- A declaration-only Kotlin reference assembly is opt-in. By default emit only the implementation. -->
     <ProduceReferenceAssembly Condition="'$(ProduceReferenceAssembly)' == ''">false</ProduceReferenceAssembly>

@@ -40,6 +40,7 @@ public static class ComposeUpdates
         try
         {
             registration.Start();
+            Console.Error.WriteLine("watch: Compose recomposer registered.");
             return registration;
         }
         catch

@@ -63,7 +63,8 @@ plan="$out/plan/watch.json"
 dotnet msbuild "$app" -getTargetResult:DotKtGetHotReloadLaunch -p:Configuration=Debug "${opts[@]}" \
     "-p:DotKtCompilationPlanPath=$plan" -m:1 -nr:false -nologo -v:q > launch.json
 launch="$(jq -er --arg plan "$plan" '.TargetResults.DotKtGetHotReloadLaunch.Items | select(length == 1) | .[0] |
-    select(.Identity == $plan and .TargetFramework == "net10.0")' launch.json)"
+    select(.Identity == $plan and .TargetFramework == "net10.0" and .SupportsDebuggerEdits == "false"
+        and (.DebuggerEditUnsupportedReason | contains("plugins")) and .DebuggerHost == null)' launch.json)"
 host="$(jq -er '.Host' <<< "$launch")"
 agent="$(jq -er '.UpdateAgent' <<< "$launch")"
 working_directory="$(jq -er '.WorkingDirectory' <<< "$launch")"
@@ -107,10 +108,20 @@ exec {reader}<&"${WATCH[0]}" {writer}>&"${WATCH[1]}"
 trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
 die() { echo "$*; see $out/watch.log" >&2; exit 1; }
 
+compose_registered=false
 receive() {
     local expected=$1 deadline=$((SECONDS + 90))
     while (( SECONDS < deadline )) && IFS= read -r -t "$((deadline - SECONDS))" -u "$reader" line; do
         printf '%s\n' "$line" >> watch.log
+        # The child can attach before or after the watch host reports ready.
+        case "$line" in
+            'watch: Compose recomposer registered.')
+                [[ "$compose_registered" == false ]] || die "Duplicate Compose registration log"
+                compose_registered=true
+                continue;;
+            'OBS '*)
+                [[ "$compose_registered" == true ]] || die "No Compose registration log before first observation";;
+        esac
         if [[ "$line" =~ $expected ]]; then return; fi
         case "$line" in 'watch: '*|'OBS '*) die "Expected $expected, got $line";; esac
     done

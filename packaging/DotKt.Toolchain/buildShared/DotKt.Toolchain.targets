@@ -485,8 +485,9 @@
   <!-- Enter the SDK's empty CoreCompile to run the same preparation hooks and build dependencies.
        The KotlinCompile/DotKtIlEmit conditions suppress compiler bodies, not BeforeTargets hooks.
        Compute frontend arguments after the hooks (KotlinCompile's dependencies were skipped). -->
-  <Target Name="DotKtWriteCompilationPlan"
-          DependsOnTargets="DotKtValidateCompilationPlan;BeforeBuild;BuildOnlySettings;PrepareForBuild;PreBuildEvent;ResolveReferences;PrepareResources;ResolveKeySource;BeforeCompile;CoreCompile;DotKtResolveFrontendArguments;DotKtResolveBackendOptions">
+  <Target Name="_DotKtPrepareCompilationPlanInputs"
+          DependsOnTargets="DotKtValidateCompilationPlan;BeforeBuild;BuildOnlySettings;PrepareForBuild;PreBuildEvent;ResolveReferences;PrepareResources;ResolveKeySource;BeforeCompile;CoreCompile;DotKtResolveFrontendArguments;DotKtResolveBackendOptions" />
+  <Target Name="DotKtWriteCompilationPlan" DependsOnTargets="_DotKtPrepareCompilationPlanInputs">
     <Error Condition="'$(TargetsTriggeredByCompilation)' != ''"
            Text="DotKtWriteCompilationPlan cannot run TargetsTriggeredByCompilation. Use the normal build for required post-compilation hooks." />
     <PropertyGroup>
@@ -517,10 +518,12 @@
       <Output TaskParameter="ResourceInputs" ItemName="_DotKtPlanResolvedResourceInput" />
     </DotKt.Build.WriteNativeResources>
     <!-- Preparation extensions can declare additional generated or plugin dependency files that the SDK
-         doesn't otherwise consume. Source bodies remain request inputs, not fixed plan inputs. -->
+         doesn't otherwise consume. Source bodies remain request inputs, not fixed plan inputs.
+         Read both source lists after all BeforeTargets hooks have run. -->
     <DotKt.Build.WriteCompilationPlan PlanPath="$(DotKtCompilationPlanPath)" ProjectPath="$(MSBuildProjectFullPath)"
         TargetFramework="$(TargetFramework)" Configuration="$(Configuration)" CompilerPath="$(_DotKtPlanCompilerPath)"
-        CompilerFingerprint="$(DotKtCompilerFingerprint)" BirFormat="$(_DotKtBirFormat)" Sources="@(KotlinCompile)" CommonSources="@(DotKtCommon)"
+        CompilerFingerprint="$(DotKtCompilerFingerprint)" BirFormat="$(_DotKtBirFormat)" Sources="@(KotlinCompile)"
+        WatchSources="@(KotlinCompile->WithoutMetadataValue('Watch','false'))" CommonSources="@(DotKtCommon)"
         CompilerOptions="$(DotKtKotcOptions)"
         HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)" KlibZipCacheLimit="$(_DotKtResponseKlibZipCacheLimit)"
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
@@ -539,7 +542,9 @@
         TargetFrameworkMoniker="$(TargetFrameworkMoniker)" TargetPlatform="$(_DotKtTargetPlatformAttributeValue)"
         SupportedOsPlatform="$(_DotKtSupportedOSPlatformAttributeValue)" TargetRid="$(RuntimeIdentifier)" RidGraphPath="$(_DotKtRidGraphPath)"
         Release="$(_DotKtBackendRelease)" ReflectionRestricted="$(_DotKtReflectionRestricted)"
-        CirFormat="$(_DotKtCirFormat)" CirExportDirectory="$(_DotKtCirExportDirectory)" CirOutputsManifest="$(_DotKtCirExportReceipt)" />
+        CirFormat="$(_DotKtCirFormat)" CirExportDirectory="$(_DotKtCirExportDirectory)" CirOutputsManifest="$(_DotKtCirExportReceipt)">
+      <Output TaskParameter="DebuggerEditUnsupportedReason" PropertyName="_DotKtDebuggerEditUnsupportedReason" />
+    </DotKt.Build.WriteCompilationPlan>
   </Target>
 
   <!-- A missing or externally changed output invalidates completion. The

@@ -21,7 +21,8 @@ Look for **`watch: ready pid=…`** to confirm that Kotlin edits are active.
 The .NET watch banner alone does not tell you that. If your project runs
 through a custom launcher, requires post-compilation targets, or uses options
 that the [compilation plan](../compiler-session.md) cannot represent,
-DotKt keeps the normal launch command.
+DotKt keeps the normal launch command and prints
+`DotKt Hot Reload disabled:` with the reason.
 
 If the directory has more than one project, specify the app. Pass application
 arguments after `--`:
@@ -42,6 +43,10 @@ The compiler checks the whole module, so a large save can take time.
 The .NET watcher may report “No managed code changes to apply” for a
 Kotlin file. Check **`watch: applied generation=…`** for DotKt's result.
 
+To compile a file without triggering updates when it is saved, set
+`<KotlinCompile Update="Generated.kt" Watch="false" />` in an `ItemGroup`.
+The next save of a watched source compiles the current contents of both files.
+
 - **Compilation failed:** the app keeps running the last good version.
   Fix the source and save again.
 - **Restart required:** the edit could not be applied safely. Undo it or
@@ -55,7 +60,8 @@ Kotlin file. Check **`watch: applied generation=…`** for DotKt's result.
 
 Use a [host that registers its recomposer](../compiler-session.md#optional-development-compose-refresh)
 and the Compose package's compiler plugin. The SDK builds the refresh hook
-against the app's own references. A notification confirms that handlers ran,
+against the app's own references. Look for `watch: Compose recomposer registered.`
+to confirm that the host connected. A notification confirms that handlers ran,
 not that a window rendered. Without a registered host, an update to code
 alone does not schedule a frame.
 

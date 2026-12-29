@@ -88,8 +88,10 @@ dotnet msbuild App.ktproj -p:Configuration=Debug -p:TargetFramework=net10.0 \
   -getTargetResult:DotKtGetHotReloadLaunch
 ```
 
-Use the `DebuggerHost` and `Identity` paths from the single item in
-`TargetResults.DotKtGetHotReloadLaunch.Items`:
+Check `SupportsDebuggerEdits` on the single item in
+`TargetResults.DotKtGetHotReloadLaunch.Items`. If it is `false`, the item gives
+`DebuggerEditUnsupportedReason` instead of a debugger host. If it is `true`,
+use the `DebuggerHost` and `Identity` paths:
 
 ```sh
 dotnet "<DebuggerHost>" "<Identity>" /path/to/netcoredbg

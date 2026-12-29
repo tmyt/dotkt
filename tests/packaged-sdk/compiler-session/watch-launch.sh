@@ -11,25 +11,35 @@ cat > Console.ktproj <<'EOF'
     <OutputType>Exe</OutputType>
     <RunArguments>one "two words"</RunArguments>
   </PropertyGroup>
-  <PropertyGroup Condition="'$(DotKtTestCustomRunCommand)' == 'true'">
-    <RunCommand>/usr/bin/printf</RunCommand>
-    <RunArguments>"custom run command"</RunArguments>
-  </PropertyGroup>
   <ItemGroup>
     <None Update="launch.txt" CopyToOutputDirectory="PreserveNewest" />
+    <KotlinCompile Update="Excluded.kt" Watch="false" />
   </ItemGroup>
   <Target Name="AfterKotlinCompileProbe" />
 </Project>
 EOF
+# Directory.Build.targets is imported after the NuGet toolchain. Both the
+# run protocol and a direct IDE query must see its final command.
+cat > Directory.Build.targets <<'EOF'
+<Project>
+  <Target Name="ChooseCustomLauncher" AfterTargets="ComputeRunArguments" Condition="'$(DotKtTestCustomRunCommand)' == 'true'">
+    <PropertyGroup>
+      <RunCommand>/usr/bin/printf</RunCommand>
+      <RunArguments>"custom run command"</RunArguments>
+    </PropertyGroup>
+  </Target>
+</Project>
+EOF
 touch launch.txt
+echo 'fun suffix() = ""' > Excluded.kt
 cat > Main.kt <<'EOF'
 fun main(args: Array<String>) {
     check(System.IO.File.Exists(System.IO.Path.Combine(System.AppContext.BaseDirectory, "launch.txt")))
     println("arguments:" + args.joinToString("|"))
     println("output:" + System.IO.Path.TrimEndingDirectorySeparator(System.AppContext.BaseDirectory))
     println("started:" + System.Environment.ProcessId)
-    while (message() == "wait") System.Threading.Thread.Sleep(40)
-    println(message() + ":" + System.Environment.ProcessId)
+    while (message() == "wait" && suffix() == "") System.Threading.Thread.Sleep(40)
+    println(message() + suffix() + ":" + System.Environment.ProcessId)
 }
 fun message() =
 EOF
@@ -77,16 +87,36 @@ save wait
 expect '^started:[0-9]+'
 require_line "$log" 'arguments:one|two words|another two words|--literal'
 pid=$(sed -n 's/^started://p' "$log" | head -1)
+expect "^watch: ready pid=$pid$"
+plan=$(find obj/Debug/net10.0/dotkt-watch -name plan.json -print -quit)
+jq -e 'any(.Sources[]; endswith("/Excluded.kt")) and (.WatchSources | length == 1 and (.[0] | endswith("/Main.kt")))' "$plan" >/dev/null
+echo 'fun suffix() = "-included"' > Excluded.kt
+sleep 2
+if grep -q '^watch: applied' "$log"; then echo 'Excluded save started an update.' >&2; exit 1; fi
+# A replace-on-save can briefly hide the watched file without changing its contents.
+mv Main.kt Main.kt.save
+sleep 0.25
+mv Main.kt.save Main.kt
+sleep 2
+if grep -Eq '^(watch: (applied|updates stopped)|wait-included:)' "$log"; then
+    echo 'Transient watched-file disappearance triggered an update or stopped the session.' >&2
+    tail -35 "$log" >&2
+    exit 1
+fi
 save live
-expect "^live:$pid$"
+expect "^live-included:$pid$"
 expect 'Waiting for a file to change before restarting'
 test -z "$(find obj/Debug/net10.0/dotkt-watch -name plan.json -print -quit)"
+echo 'fun suffix() = ""' > Excluded.kt
 save relaunched
 expect '^relaunched:[0-9]+'
 test "$(grep -c '^started:' "$log")" = 2
 test "$(sed -n 's/^relaunched://p' "$log")" != "$pid"
 stop_watch
 echo 'dotnet watch: initial error, same-process edit, exit and relaunch: PASS'
+dotnet watch --list > ../watch-list.log
+require_line ../watch-list.log "$PWD/Main.kt"
+if grep -Fq 'Excluded.kt' ../watch-list.log; then echo 'Excluded source in outer watch set.' >&2; exit 1; fi
 
 ordinary_output="output:$(pwd -P)/bin/Debug/net10.0"
 if ! timeout -k 8s 120s dotnet run --project Console.ktproj > ../launch-run.log 2>&1; then
@@ -114,7 +144,16 @@ run_with_watch_environment() {
 if [[ $(uname -s) == Linux ]]; then
     DotKtTestCustomRunCommand=true run_with_watch_environment ../launch-custom.log
     require_line ../launch-custom.log 'custom run command'
+    grep -Fq 'DotKt Hot Reload disabled:' ../launch-custom.log
 fi
 TargetsTriggeredByCompilation=AfterKotlinCompileProbe run_with_watch_environment ../launch-post-compile.log
 require_line ../launch-post-compile.log "$ordinary_output"
+grep -Fq 'DotKt Hot Reload disabled:' ../launch-post-compile.log
+if dotnet msbuild Console.ktproj -getTargetResult:DotKtGetHotReloadLaunch -p:DotKtTestCustomRunCommand=true \
+    "-p:DotKtCompilationPlanPath=$PWD/obj/rejected/plan.json" > ../launch-rejected.log 2>&1; then
+    echo 'IDE launch bypassed the custom command.' >&2
+    exit 1
+fi
+grep -Fq 'custom RunCommand' ../launch-rejected.log
+test ! -e obj/rejected/plan.json
 echo 'watch launch eligibility: custom command and post-compilation hook: PASS'

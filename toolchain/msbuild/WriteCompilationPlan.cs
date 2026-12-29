@@ -21,6 +21,8 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     BackendPlan Backend, BackendModuleRequest Module, IReadOnlyList<string> PlanInputs,
     IReadOnlyDictionary<string, PlanFile> InputFiles)
 {
+    /// <summary>Files whose saves trigger a new build. Every build still consumes all Sources.</summary>
+    public required IReadOnlyList<string> WatchSources { get; init; }
     public string? DevelopmentStartupHook { get; init; }
     public bool GroupedEdits { get; init; }
     public WatchProject? WatchProject { get; init; }
@@ -29,6 +31,14 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     /// <summary>SDK-owned admission for deterministic, closed whole-output replay.
     /// The host must separately attest to project and custom-input completeness.</summary>
     public bool SupportsIdenticalOutputReuse { get; init; }
+
+    // The SDK launch result and an already-open service session must agree.
+    internal string? DebuggerEditUnsupportedReason =>
+        TargetFramework != "net10.0" || Configuration != "Debug" || Backend.JitDebugging != true ||
+        Module.PortablePdbPath == null ? "Debugger edits require an unoptimized .NET 10 Debug plan with Portable PDBs." :
+        WatchProject != null ? "Debugger edits require a single module." :
+        CompilerPlugins.Count != 0 || DevelopmentStartupHook != null ? "Debugger edits do not support compiler plugins or startup hooks." :
+        !HasSdkCompilerArguments ? "Debugger edits require SDK-managed compiler arguments." : null;
 
     // Bind the plan at SDK evaluation, not when a later host first opens it.
     // Directory inputs include their membership (e.g. unpacked KLIBs).
@@ -85,6 +95,8 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public bool HasSdkResponseArguments { get; set; }
     public string KlibZipCacheLimit { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
+    public ITaskItem[] WatchSources { get; set; } = [];
+    [Output] public string? DebuggerEditUnsupportedReason { get; private set; }
     public ITaskItem[] CommonSources { get; set; } = [];
     public ITaskItem[] CompilerPlugins { get; set; } = [];
     public ITaskItem[] EnvironmentOverrides { get; set; } = [];
@@ -165,6 +177,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 BirFormat, sources, common, plugins, args, environment, BackendPath, Bir2CirPath, IlEmitPath,
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
+                WatchSources = Paths(WatchSources),
                 DevelopmentStartupHook = startupHook,
                 GroupedEdits = GroupedEdits,
                 WatchProject = watch,
@@ -177,6 +190,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                     && SdkAssemblyOptions.Read(assemblyOptions).Deterministic,
             };
 
+            DebuggerEditUnsupportedReason = plan.DebuggerEditUnsupportedReason;
             var temp = Path.Combine(Path.GetDirectoryName(PlanPath)!, $".dotkt-plan-{Guid.NewGuid():N}.tmp");
             try
             {

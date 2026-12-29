@@ -25,9 +25,23 @@ public sealed class SourceRevision
 
     public bool IsCurrent()
     {
-        try { return sources.All(file => Read(file.Key) == file.Value); }
+        try { return PathsCurrent(sources.Keys, sources); }
         catch (IOException) { return false; } // replace-on-save or an exclusive editor lock
     }
+
+    // An unreadable source invalidates a candidate build, but is not itself a new save.
+    internal bool WatchSourcesCurrent() => PathsCurrent(Owner.WatchSources, sources);
+
+    // A producer failure can leave the dependent project without a compiler
+    // session. Its watched files still trigger a retry of the whole graph.
+    internal Func<bool> ObserveWith(IReadOnlyList<string> additionalPaths)
+    {
+        var extra = additionalPaths.Distinct(StringComparer.Ordinal).ToDictionary(path => path, Read);
+        return () => WatchSourcesCurrent() && PathsCurrent(extra.Keys, extra);
+    }
+
+    bool PathsCurrent(IEnumerable<string> paths, Dictionary<string, SourceIdentity> baseline) =>
+        paths.All(path => Read(path) == baseline[path]);
 
     internal bool SameFileInputs(SourceRevision other) =>
         trackBytes && other.trackBytes && sources.Count == other.sources.Count &&

@@ -55,6 +55,7 @@ async Task<int> Run(CancellationToken stop)
     var template = new PlanInputs(plan);
     await using var compiler = template.Plan.WatchProject == null ? new CompilerSession(template, reusePlugins, Console.Error.WriteLine) : null;
     await using var graph = compiler == null ? new ProjectCompiler(template) : null;
+    using var watcher = new SourceWatcher(template.Plan.WatchSources.Concat(graph?.LibraryTriggers ?? []));
     var developmentHook = template.Plan.DevelopmentStartupHook;
     if (developmentHook is not null &&
         (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) ||
@@ -85,27 +86,27 @@ async Task<int> Run(CancellationToken stop)
 
     async Task<Build> Next(SourceRevision? previous, CancellationToken token)
     {
-        if (graph == null) return await NextBuild(compiler!, previous, token);
-        var (output, source) = await graph.Next(token);
+        if (graph == null) return await NextBuild(compiler!, watcher, previous, token);
+        var (output, source) = await graph.Next(watcher, token);
         return new(source, output);
     }
 
-    async Task Watch(SourceRevision previous, CancellationToken token)
+    async Task Watch(SourceRevision? previous, CancellationToken token)
     {
         await app.Connect(token);
         while (true)
         {
             using var built = await Next(previous, token);
             previous = built.Revision;
-            if (graph == null)
-                await app.Update(built.Artifacts, previous, compiler!.IsPlanCurrent, token);
-            else
+            if (graph != null)
                 await app.UpdateProjects(graph, built.Artifacts, token);
+            else if (!await app.TryUpdate(built.Artifacts, previous, compiler!.IsPlanCurrent, token))
+                previous = null; // The save still needs a fresh candidate, even if only an excluded input raced it.
         }
     }
 }
 
-static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? previous, CancellationToken stop)
+static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watcher, SourceRevision? previous, CancellationToken stop)
 {
     // Watch contents, not timestamps or editor rename events. Only SDK-selected files
     // participate. One serialized build at a time; a newer save supersedes its output.
@@ -114,14 +115,12 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
     while (true)
     {
         stop.ThrowIfCancellationRequested();
+        if (previous != null)
+            await watcher.WaitForChange(previous.WatchSourcesCurrent, stop);
+        previous = null;
         SourceRevision snapshot;
         try
         {
-            if (previous != null)
-            {
-                await Task.Delay(100, stop);
-                if (previous.IsCurrent()) continue;
-            }
             snapshot = compiler.Capture(revision++);
             unavailableSince = null;
             await Task.Delay(80, stop);

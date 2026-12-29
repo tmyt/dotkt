@@ -18,7 +18,8 @@ plan="$work/prepared/plan.json"
 dotnet msbuild app/Example.ktproj -getTargetResult:DotKtGetHotReloadLaunch -p:Configuration=Debug "-p:DotKtToolchainDir=${tools%/}/" \
     "-p:DotKtCompilationPlanPath=$plan" "${opts[@]}" > launch.json
 debugger="$(jq -er --arg plan "$plan" '.TargetResults.DotKtGetHotReloadLaunch.Items | select(length == 1) | .[0] |
-    select(.Identity == $plan and .TargetFramework == "net10.0") | .DebuggerHost' launch.json)"
+    select(.Identity == $plan and .TargetFramework == "net10.0" and .SupportsDebuggerEdits == "true"
+        and (.DebuggerEditUnsupportedReason // "") == "") | .DebuggerHost' launch.json)"
 test -f "$debugger"
 build=(--artifacts-path "$work/managed-build" "-p:RestoreConfigFile=$work/NuGet.Config" "-p:DotKtToolchainTools=$tools" "${opts[@]}")
 dotnet build "$fixture/Probe.csproj" -c Release -o "$work/probe" "${build[@]}"

@@ -24,6 +24,7 @@ internal sealed class ProjectCompiler : IAsyncDisposable
     }
 
     internal CompilationArtifacts Library => upstream!;
+    internal IReadOnlyList<string> LibraryTriggers => library.WatchSources;
     internal bool Current(CancellationToken stop)
     {
         if (!library.IsPlanCurrent(stop) || !app!.IsPlanCurrent(stop))
@@ -35,36 +36,36 @@ internal sealed class ProjectCompiler : IAsyncDisposable
         return false;
     }
 
-    internal async Task<(CompilationArtifacts Output, SourceRevision Source)> Next(CancellationToken stop)
+    internal async Task<(CompilationArtifacts Output, SourceRevision Source)> Next(SourceWatcher watcher, CancellationToken stop)
     {
         while (true)
         {
             stop.ThrowIfCancellationRequested();
-            if (selected != null && selected.IsCurrent() && observed != null && observed.IsCurrent())
-            {
-                await Task.Delay(100, stop);
-                continue;
-            }
+            if (selected != null && observed != null)
+                await watcher.WaitForChange(() => selected.WatchSourcesCurrent() && observed.WatchSourcesCurrent(), stop);
+            observed = null;
             if (!library.IsPlanCurrent(stop) || !template.IsCurrent(stop))
                 throw new InvalidOperationException("PlanChanged");
             if (selected == null || !selected.IsCurrent())
             {
-                var revision = await Capture(library, stop);
+                var (revision, triggersCurrent) = await Capture(() =>
+                {
+                    var inputs = library.Capture(++sequence);
+                    return (inputs, inputs.ObserveWith(template.Plan.WatchSources));
+                }, stop);
                 await Task.Delay(80, stop);
                 if (!revision.IsCurrent()) continue;
                 var result = await library.CompileAsync(revision, stop);
                 if (result.Status == CompilationStatus.Superseded) continue;
                 if (!Succeeded(result))
                 {
-                    // Wait for a correction to this producer, not any save in the app.
-                    while (revision.IsCurrent()) await Task.Delay(100, stop);
+                    await watcher.WaitForChange(triggersCurrent, stop);
                     continue;
                 }
                 await Bind(result.Artifacts!, stop);
                 selected = revision;
-                observed = null;
             }
-            var snapshot = await Capture(app!, stop);
+            var snapshot = await Capture(() => app!.Capture(++sequence), stop);
             await Task.Delay(80, stop);
             if (!snapshot.IsCurrent() || !selected.IsCurrent()) continue;
             var built = await app!.CompileAsync(snapshot, stop);
@@ -87,13 +88,13 @@ internal sealed class ProjectCompiler : IAsyncDisposable
     long sequence;
     SourceRevision? observed;
 
-    async Task<SourceRevision> Capture(CompilerSession session, CancellationToken stop)
+    static async Task<T> Capture<T>(Func<T> capture, CancellationToken stop)
     {
         // Give replace-on-save the same grace interval as single-project watch.
         var started = Environment.TickCount64;
         while (true)
         {
-            try { return session.Capture(++sequence); }
+            try { return capture(); }
             catch (IOException) when (Environment.TickCount64 - started < 2000) { await Task.Delay(100, stop); }
         }
     }

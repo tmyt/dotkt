@@ -65,7 +65,8 @@ internal sealed partial class RunningApp : IDisposable
         Console.Error.WriteLine($"watch: ready pid={process.Id}");
     }
 
-    internal async Task Update(CompilationArtifacts candidate, SourceRevision revision,
+    // False only when this request was superseded before sending and must be rebuilt.
+    internal async Task<bool> TryUpdate(CompilationArtifacts candidate, SourceRevision revision,
         Func<CancellationToken, bool> isPlanCurrent, CancellationToken stop)
     {
         var result = edits.Prepare(candidate.AssemblyPath, candidate.Image);
@@ -73,7 +74,7 @@ internal sealed partial class RunningApp : IDisposable
         {
             Console.Error.WriteLine(result is RestartRequired restart
                 ? $"watch: restart required: {restart.Reason}" : "watch: unchanged");
-            return;
+            return true;
         }
         var previous = running;
         var next = new Generation(previous.Session, change.ModuleId, change.Generation, change.EncId);
@@ -87,7 +88,7 @@ internal sealed partial class RunningApp : IDisposable
         if (!revision.IsCurrent())
         {
             edits.Complete(change, false);
-            return;
+            return false;
         }
         var receipt = await channel.Exchange(request, stop);
         if (receipt is { Status: Status.Rejected, Notification: Notification.None } && receipt.Current == previous)
@@ -96,7 +97,7 @@ internal sealed partial class RunningApp : IDisposable
             // generation identity still matches our last acknowledgement.
             edits.Complete(change, applied: false);
             Console.Error.WriteLine($"watch: update rejected: {receipt.Diagnostic ?? "The runtime refused the update."}");
-            return;
+            return true;
         }
         if (receipt.Status != Status.Applied || receipt.Current != next)
             throw new InvalidOperationException(receipt.Diagnostic ?? "No positive acknowledgement.");
@@ -109,6 +110,7 @@ internal sealed partial class RunningApp : IDisposable
             notification.Notification == Notification.None)
             throw new InvalidOperationException("Code was applied, but notification status is unknown.");
         Console.Error.WriteLine($"watch: notification={notification.Notification} {notification.Diagnostic}");
+        return true;
     }
 
     public void Dispose()

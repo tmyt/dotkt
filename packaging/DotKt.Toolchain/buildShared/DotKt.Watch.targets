@@ -11,6 +11,9 @@
        on its ordinary SDK run path; an explicit IDE request needs the reason. -->
   <Target Name="_DotKtWatchProfile">
     <PropertyGroup>
+      <_DotKtWatchUnsupported Condition="'$(DotKtWatchProjectReferences)' == 'true' and
+          ('@(ProjectReference->Count())' != '1' or '@(DotKtCompilerPlugin)' != '' or
+           '@(ProjectReference->AnyHaveMetadataValue('KotlinFriend','true'))' == 'true' or '$(DotKtWatchAdapterTargets)' != '')">Project watch requires one direct Kotlin ProjectReference, no friends, adapters or compiler plugins.</_DotKtWatchUnsupported>
       <_DotKtWatchUnsupported Condition="'$(GenerateDependencyFile)' != 'true' or '$(GenerateRuntimeConfigurationFiles)' != 'true' or '$(StartupHookSupport)' == 'false'">DotKt watch requires a dependency manifest, runtime configuration, and startup hooks.</_DotKtWatchUnsupported>
       <_DotKtWatchUnsupported Condition="'$(TargetsTriggeredByCompilation)' != ''">DotKtWriteCompilationPlan cannot run TargetsTriggeredByCompilation. Use the normal build for required post-compilation hooks.</_DotKtWatchUnsupported>
       <_DotKtWatchUnsupported Condition="'$(Configuration)' != 'Debug' or '$(Optimize)' == 'true' or '$(SelfContained)' == 'true' or '$(UseCommonOutputDirectory)' == 'true'">DotKt watch requires an unoptimized, framework-dependent Debug build.</_DotKtWatchUnsupported>
@@ -61,12 +64,8 @@
 
   <!-- Resolve project references and generate inputs with the project's real output
        paths. Redirect only the runtime files of this already prepared app. -->
-  <Target Name="_DotKtWatchOutput" DependsOnTargets="_DotKtWatchValidate;DotKtWriteCompilationPlan">
+  <Target Name="_DotKtWatchOutput" DependsOnTargets="_DotKtRequireSafeWatchCopies;DotKtWriteCompilationPlan">
     <PropertyGroup>
-      <_DotKtWatchDepsFile>$(_DotKtWatchDirectory)$(TargetName).deps.json</_DotKtWatchDepsFile>
-      <_DotKtWatchRuntimeConfig>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.json</_DotKtWatchRuntimeConfig>
-      <_DotKtWatchRuntimeConfigDev>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.dev.json</_DotKtWatchRuntimeConfigDev>
-      <_DotKtWatchRuntimeConfigCache>$(DotKtCompilationPlanPath).runtimeconfig.cache</_DotKtWatchRuntimeConfigCache>
       <_DotKtWatchNormalOutDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(OutDir)'))</_DotKtWatchNormalOutDir>
       <_DotKtWatchNormalIntermediate>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)'))</_DotKtWatchNormalIntermediate>
       <_DotKtWatchNormalTargetDir>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(TargetDir)'))</_DotKtWatchNormalTargetDir>
@@ -115,7 +114,15 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="_DotKtWatchValidateCopies" DependsOnTargets="GetCopyToOutputDirectoryItems">
+  <!-- Inspect resolved destinations before writing a watch plan or redirecting outputs. -->
+  <Target Name="_DotKtWatchValidateCopies"
+          DependsOnTargets="_DotKtWatchValidate;_DotKtPrepareCompilationPlanInputs;GetCopyToOutputDirectoryItems">
+    <PropertyGroup>
+      <_DotKtWatchDepsFile>$(_DotKtWatchDirectory)$(TargetName).deps.json</_DotKtWatchDepsFile>
+      <_DotKtWatchRuntimeConfig>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.json</_DotKtWatchRuntimeConfig>
+      <_DotKtWatchRuntimeConfigDev>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.dev.json</_DotKtWatchRuntimeConfigDev>
+      <_DotKtWatchRuntimeConfigCache>$(DotKtCompilationPlanPath).runtimeconfig.cache</_DotKtWatchRuntimeConfigCache>
+    </PropertyGroup>
     <ItemGroup>
       <!-- The private DLL is started by dotnet. Keep UseAppHost available to SDK
            preparation hooks, but do not copy the SDK's ordinary apphost. -->
@@ -125,17 +132,23 @@
                                @(_SourceItemsToCopyToOutputDirectory->'$(_DotKtWatchDirectory)%(TargetPath)');
                                @(_SourceItemsToCopyToOutputDirectoryAlways->'$(_DotKtWatchDirectory)%(TargetPath)');
                                @(_SourceItemsToCopyToOutputDirectoryIfDifferent->'$(_DotKtWatchDirectory)%(TargetPath)')" />
-    </ItemGroup>
-    <Error Condition="'%(_DotKtWatchCopy.Identity)' != '' and
+      <_DotKtRejectedWatchCopy Include="@(_DotKtWatchCopy)" Condition="'%(_DotKtWatchCopy.Identity)' != '' and
                       (!$([System.String]::Copy('%(_DotKtWatchCopy.FullPath)').StartsWith('$(_DotKtWatchDirectory)')) or
                       '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchDirectory)$(TargetName).dll' or
                       '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchDirectory)$(TargetName).pdb' or
                       '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchDepsFile)' or
                       '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchRuntimeConfig)' or
-                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchRuntimeConfigDev)')"
-           Text="DotKt watch cannot copy to '%(_DotKtWatchCopy.FullPath)': it is outside the launch directory or reserved for the app." />
+                      '%(_DotKtWatchCopy.FullPath)' == '$(_DotKtWatchRuntimeConfigDev)')" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_DotKtRejectedWatchCopy)' != ''">
+      <_DotKtWatchUnsupported>DotKt watch cannot copy to '@(_DotKtRejectedWatchCopy)': it is outside the launch directory or reserved for the app.</_DotKtWatchUnsupported>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_DotKtRequireSafeWatchCopies" DependsOnTargets="_DotKtWatchValidateCopies">
+    <Error Condition="'$(_DotKtWatchUnsupported)' != ''" Text="$(_DotKtWatchUnsupported)" />
   </Target>
 
   <Target Name="DotKtWatchPrepare"
-          DependsOnTargets="_DotKtWatchOutput;GenerateBuildDependencyFile;GenerateBuildRuntimeConfigurationFiles;_DotKtWatchValidateCopies;_CopyFilesMarkedCopyLocal;_CopySourceItemsToOutputDirectory;_CopyAppConfigFile" />
+          DependsOnTargets="_DotKtWatchOutput;GenerateBuildDependencyFile;GenerateBuildRuntimeConfigurationFiles;_CopyFilesMarkedCopyLocal;_CopySourceItemsToOutputDirectory;_CopyAppConfigFile" />
 </Project>

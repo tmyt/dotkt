@@ -2,6 +2,19 @@ using Microsoft.Build.Framework;
 
 namespace DotKt.Build;
 
+// dotnet run does not forward even high-importance MSBuild messages from
+// ComputeRunArguments. This is a launch notice, not a build warning.
+public sealed class ReportWatchDisabled : Microsoft.Build.Utilities.Task
+{
+    [Required] public string Reason { get; set; } = "";
+
+    public override bool Execute()
+    {
+        Console.Error.WriteLine($"DotKt Hot Reload disabled: {Reason}");
+        return true;
+    }
+}
+
 public sealed class ValidateWatchInvocation : Microsoft.Build.Utilities.Task
 {
     // Immutable global properties also flow to ProjectReferences. Waiting

@@ -61,8 +61,12 @@ env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_
     -p:Deterministic=false -p:BuildProjectReferences=false -v q -nologo
 jq -e '.HasSdkCompilerArguments and ( .SupportsIdenticalOutputReuse | not )' "$work/reuse/nondeterministic.json" >/dev/null
 dotnet msbuild app/App.ktproj -t:DotKtWriteCompilationPlan "-p:DotKtCompilationPlanPath=$work/reuse/custom-option.json" \
-    -p:DotKtKotcOptions=-Xallow-kotlin-package -p:BuildProjectReferences=false -v q -nologo
-jq -e '( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not )' "$work/reuse/custom-option.json" >/dev/null
+    -p:DotKtKotcOptions=-Xallow-kotlin-package -p:DotKtTestLateWatchSources=true -p:BuildProjectReferences=false -v q -nologo
+jq -e '( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not ) and
+       any(.Sources[]; endswith("/App.kt")) and
+       any(.Sources[]; endswith("/LateConstructor.kt")) and
+       all(.Sources[]; endswith("/Constructor.kt") | not) and
+       (.WatchSources == [.Sources[] | select(endswith("/App.kt") | not)])' "$work/reuse/custom-option.json" >/dev/null
 if [[ -n "$plugin_probe" ]]; then
     cp -R "$fixture/opaque-app" .
     cp "$fixture/../compiler-plugin/App.kt" opaque-app/
@@ -135,7 +139,8 @@ bash "$fixture/watch-probe/run.sh" "$agent"
 cp -R "$fixture/project-watch" "$work/graph"
 dotnet msbuild graph/app/App.ktproj -restore -t:DotKtWatchPrepare -p:DotKtWatchProjectReferences=true \
     "-p:DotKtCompilationPlanPath=$work/graph/plan/watch.json" -v q -nologo
-dotnet host/Probe.dll --project-watch "$watch" "$agent" \
+# Exercise the polling fallback across both modules. watch-launch.sh covers native events.
+DOTNET_USE_POLLING_FILE_WATCHER=1 dotnet host/Probe.dll --project-watch "$watch" "$agent" \
     "$work/graph/plan/watch.json" "$work/graph"
 
 # An opaque response must not override the graph-selected classpath or hide a plugin.

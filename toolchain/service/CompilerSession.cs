@@ -72,10 +72,11 @@ public sealed class CompilerSession : IAsyncDisposable
     /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
     public string? DevelopmentStartupHook => plan.DevelopmentStartupHook;
 
-    /// <summary>The initial debugger implementation needs an unoptimized net10.0 build and no plugin-managed state.</summary>
-    public bool SupportsDebuggerEdits => plan.TargetFramework == "net10.0" && plan.Configuration == "Debug" &&
-        plan.Backend.JitDebugging == true && plan.Module.PortablePdbPath != null && plan.CompilerPlugins.Count == 0 &&
-        plan.DevelopmentStartupHook == null && plan.HasSdkCompilerArguments && plan.WatchProject == null;
+    public string? DebuggerEditUnsupportedReason => plan.DebuggerEditUnsupportedReason;
+    public bool SupportsDebuggerEdits => DebuggerEditUnsupportedReason == null;
+
+    /// <summary>Save triggers selected by the SDK, not the module's complete source set.</summary>
+    public IReadOnlyList<string> WatchSources => plan.WatchSources;
 
     public SourceRevision Capture(long revision) => new(this, revision, plan.Sources, reuseOutputs || traceInvalidation);
 

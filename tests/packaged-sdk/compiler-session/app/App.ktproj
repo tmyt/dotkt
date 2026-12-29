@@ -24,6 +24,14 @@
     <Copy SourceFiles="Generated.kt.in" DestinationFiles="$(IntermediateOutputPath)Generated.kt" SkipUnchangedFiles="true" />
     <ItemGroup><KotlinCompile Include="$(IntermediateOutputPath)Generated.kt" /></ItemGroup>
   </Target>
+  <Target Name="ChangeWatchSources" BeforeTargets="DotKtWriteCompilationPlan" Condition="'$(DotKtTestLateWatchSources)' == 'true'">
+    <Copy SourceFiles="Constructor.kt" DestinationFiles="$(IntermediateOutputPath)LateConstructor.kt" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <KotlinCompile Remove="Constructor.kt" />
+      <KotlinCompile Condition="'%(KotlinCompile.Identity)' == 'App.kt'" Watch="FaLsE" />
+      <KotlinCompile Include="$(IntermediateOutputPath)LateConstructor.kt" />
+    </ItemGroup>
+  </Target>
   <Target Name="AddLateResource" BeforeTargets="CoreCompile">
     <ItemGroup><EmbeddedResource Include="LateResource.txt" ManifestResourceName="Late.Name" /></ItemGroup>
   </Target>

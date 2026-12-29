@@ -75,4 +75,16 @@
            Condition="'$(TargetFrameworkIdentifier)' != '$(DotKtSupportedTargetFrameworkIdentifier)' or '@(_DotKtSupportedVersion->WithMetadataValue('Identity', '$(TargetFrameworkVersion)'))' == ''"
            Text="DotKt SDK $(DotKtVersion) does not support target framework '$(TargetFramework)'. Supported targets use $(DotKtSupportedTargetFrameworkIdentifier) with versions @(_DotKtSupportedVersion, ', '), including platform-qualified targets." />
   </Target>
+
+  <!-- Register after the .NET SDK, package targets and Directory.Build.targets
+       have registered their own launch customizations. -->
+  <!-- Check actual run-protocol items, not inherited environment variables.
+       IDE requests evaluate the same command but never rewrite it. -->
+  <Target Name="_DotKtSelectHotReload" AfterTargets="ComputeRunArguments"
+          Condition="'$(_DotKtQueryLaunch)' != 'true' and '$(DesignTimeBuild)' != 'true' and
+                     '@(RuntimeEnvironmentVariable->WithMetadataValue('Identity', 'DOTNET_WATCH')->AnyHaveMetadataValue('Value', '1'))' == 'true' and
+                     '@(RuntimeEnvironmentVariable->WithMetadataValue('Identity', 'DOTNET_MODIFIABLE_ASSEMBLIES')->AnyHaveMetadataValue('Value', 'debug'))' == 'true'"
+          DependsOnTargets="_DotKtHotReloadEligibility;_DotKtCheckHotReloadInputs">
+    <DotKt.Build.ReportWatchDisabled Condition="'$(_DotKtWatchUnsupported)' != ''" Reason="$(_DotKtWatchUnsupported)" />
+  </Target>
 </Project>

@@ -196,8 +196,8 @@ not remapped. Dispose the session when the module is replaced.
 
 For the application workflow, see [Hot Reload](user/hot-reload.md).
 The NuGet toolchain supplies the launcher, edit services, debugger frontend
-and update agent. A supported `dotnet watch` launch requests the same
-`DotKtGetHotReloadLaunch` target that an IDE can invoke directly:
+and update agent. The `dotnet watch` launcher and the IDE entry point share
+the same command checks and launch preparation. An IDE can request the launch directly:
 
 ```sh
 dotnet restore App.ktproj
@@ -214,16 +214,23 @@ the build. An ordinary run, a restart-only watcher and an SDK that does not
 provide the items retain the project's normal launch. The SDK checks the
 evaluated command before preparing any files: a wrapper, immutable launch
 override, or unsupported compilation profile keeps its normal command and
-arguments together. Editors request the target explicitly, without
-simulating a watcher or parsing console output. An unsupported build
-profile then produces a diagnostic instead of a different launch.
+arguments together and reports the reason. Editors request the evaluated launch
+directly without simulating a watcher or parsing console output. The same
+rejection fails the IDE query before preparing a launch.
+The SDK registers its launch hook after package targets and
+`Directory.Build.targets`. With explicit SDK imports, keep the final
+`Sdk.targets` import after any targets and other imports. Otherwise the SDK
+cannot see the final launch command, so both entry points decline Hot Reload.
 
 The single returned item's identity is an absolute plan path. Use its
 `WorkingDirectory`, `Arguments`, `Host` and `UpdateAgent` for a normal
 development launch: `dotnet exec "<Host>" --sdk "<Identity>" "<UpdateAgent>"`
 followed by the application arguments. An IDE can instead use the plan
 with `CompilerSession` and own the edit session. A debugger owns its own
-update protocol; see [debugging](user/debugging.md) for `DebuggerHost`.
+update protocol. Check `SupportsDebuggerEdits` before starting the process.
+The plan's debugger eligibility check supplies either the `DebuggerHost` path
+or `DebuggerEditUnsupportedReason`. This describes the project's capabilities;
+the IDE must still supply a working debugger on a [supported host](user/debugging.md).
 Only one updater can advance a module's generation.
 
 The host decides **when** to request a change (save or an editor's Apply
@@ -255,8 +262,13 @@ host), the private directory can be removed.
 On Unix, use a short temporary directory such as `TMPDIR=/tmp` if the
 runtime reports that its local update socket path is too long.
 
-The host observes saved contents of the exact SDK-selected Kotlin files and
-coalesces quick saves. It never discovers newly added files or reruns MSBuild
+The SDK selects save triggers in `WatchSources` separately from the full
+module in `Sources`. A `KotlinCompile` item with `Watch="false"` is still
+compiled and checked for freshness before applying an update. The CLI
+coalesces filesystem notifications, comparing watched contents on wakeup and
+periodically to catch missed events. Set `DOTNET_USE_POLLING_FILE_WATCHER=1`
+for filesystems without reliable notifications. The host never discovers
+newly added files or reruns MSBuild
 in the background. Fixed plan inputs are rechecked on builds and before an
 update can be sent; changing the project graph, generator inputs, references,
 runtime assets, or inputs not listed in the plan requires explicitly stopping
