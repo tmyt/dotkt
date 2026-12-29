@@ -2,7 +2,7 @@ namespace DotKt.Build;
 
 // Only a unique run of complete statements at the end of an existing
 // block. Nothing outside it may shift to a different declaration path.
-internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion)
+internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion, string[] Callers)
 {
     internal bool Contains(string document, string path) => document == Document &&
         Roots.Any(root => root == path || path.StartsWith(root + "/", StringComparison.Ordinal));
@@ -15,7 +15,18 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
         int delta = longer.Chunks.Length - shorter.Chunks.Length;
         if (delta == 0) return null;
         int common = 0;
-        while (common < shorter.Chunks.Length && longer.Chunks[common] == shorter.Chunks[common]) common++;
+        var arguments = new List<(int Index, EditCallHeader Header)>();
+        while (common < shorter.Chunks.Length)
+        {
+            var a = shorter.Chunks[common];
+            var b = longer.Chunks[common];
+            if (a.Exact != b.Exact)
+            {
+                if (a.Header == null || a.Header != b.Header) break;
+                arguments.Add((common, a.Header));
+            }
+            common++;
+        }
         int end = shorter.Chunks.Length;
         while (end > 0 && longer.Chunks[end - 1 + delta] == shorter.Chunks[end - 1]) end--;
         if (end > common) return null;
@@ -28,11 +39,12 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
             {
                 var inserted = statements.Where(s => s.Begin >= first.Begin && s.End <= first.Begin + delta).ToArray();
                 if (inserted.Length == 0 || inserted[^1].End != first.Begin + delta) continue;
-                // The syntax hash masks literals. Before declaring two sibling
-                // runs ambiguous, check all retained tokens, including literals.
-                var edit = new StatementEdit(longer.Path, first.OwnerPath, inserted.Select(s => s.Path).ToArray(), insertion);
-                if (!shorter.Literals.Select(l => (l.Kind, l.Value)).SequenceEqual(
-                    longer.Literals.Where(l => !edit.Contains(longer.Path, l.Path)).Select(l => (l.Kind, l.Value)))) continue;
+                // The producer identifies the direct trailing lambda. A surrounding
+                // statement (e.g. the condition of an if) isn't such a link.
+                var headers = arguments.Where(arg => arg.Index < first.Begin).Select(arg => arg.Header).ToArray();
+                if (headers.Any(h => h.ContentPath != first.OwnerPath)) continue;
+                var edit = new StatementEdit(longer.Path, first.OwnerPath, inserted.Select(s => s.Path).ToArray(), insertion,
+                    headers.Select(h => h.OwnerPath).Distinct().ToArray());
                 // An identical sibling on either side makes the insertion
                 // ambiguous, even when only the last position is supported.
                 if (selected != null || inserted[^1] != statements[^1]) return null;
@@ -40,8 +52,11 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
             }
         }
         if (selected == null || shorter.Statements.Any(s => selected.Contains(shorter.Path, s.Path))) return null;
-        var retained = longer.Literals.Where(l => !selected.Contains(longer.Path, l.Path));
-        if (!shorter.Literals.SequenceEqual(retained)) return null;
+        // The chunk proofs already include all unmasked values. The enclosing
+        // implementation is replaced as a unit, including its new operands.
+        bool Keep(EditLiteral l) => !selected.Callers.Contains(l.OwnerPath);
+        var retained = longer.Literals.Where(l => Keep(l) && !selected.Contains(longer.Path, l.Path));
+        if (!shorter.Literals.Where(Keep).SequenceEqual(retained)) return null;
         return selected;
     }
 }
