@@ -3,14 +3,15 @@ using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
 // Executable expansion owns the live typed graph until every inline call and
-// prepared omission is consumed. A single identity source spans the module;
-// labels, hoisted methods and capture requests belong to each file's context.
+// prepared omission is consumed. Each file allocates a disjoint sequence of
+// module-wide physical spellings, not evidence for declaration correspondence.
+// Labels, hoisted methods and capture requests also belong to the file.
 static class InlineSplice
 {
     internal static void Apply(BirFileDeclaration file, ReferenceMetadataIndex references,
         IReadOnlyCollection<string> moduleMethodIds,
         CompanionExtensionBinding.LocalIndex companions, bool requireCompleteDefaults,
-        DeclarationSelectionCustody.LocalOwners sourceOwners, Func<int> nextSpliceIdentity, HostedDefinitionOrigins origins = null)
+        DeclarationSelectionCustody.LocalOwners sourceOwners, Func<long> nextSpliceIdentity, HostedDefinitionOrigins origins = null)
         => new InlineExpansion(new InlinePassContext {
             File = file, References = references, Bodies = InlineBirStash.Current,
             CompanionExtensions = companions,

@@ -52,7 +52,7 @@ static partial class DefaultArgSplice
     // Preparation already selected representation and type arguments. Expansion
     // consumes that exact occurrence; repeating SpliceOne would substitute twice.
     internal static IBirExpression InstantiatePreparedInlineDefault(IBirExpression prepared,
-        string semanticOwner, int spliceCloneId, IBirExpression dispatch, IBirExpression extension,
+        string semanticOwner, long spliceCloneId, IBirExpression dispatch, IBirExpression extension,
         IReadOnlyList<IBirExpression> arguments)
     {
         var expression = Rehome(ExecutableLocalBindings.Instantiate((BirGraphValue)prepared), semanticOwner, spliceCloneId);
@@ -144,6 +144,6 @@ static partial class DefaultArgSplice
         return expression;
     }
 
-    static BirGraphValue Rehome(BirGraphValue root, string owner, int clone) =>
+    static BirGraphValue Rehome(BirGraphValue root, string owner, long clone) =>
         InlineExpansion.RehomeOwnedSyntheticTypes(root, "$dflt" + clone, owner);
 }

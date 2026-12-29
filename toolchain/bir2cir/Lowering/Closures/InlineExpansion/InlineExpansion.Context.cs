@@ -1,15 +1,15 @@
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
-// A file expansion owns one worklist and lexical cursor. The identity source is
-// shared across files; labels and mutable expansion requests belong to this file.
+// A file expansion owns one worklist and lexical cursor, including its
+// allocator for module-unique physical spellings.
 sealed class InlinePassContext
 {
     internal required BirFileDeclaration File { get; init; }
     internal required ReferenceMetadataIndex References { get; init; }
     internal required InlineBirIndex Bodies { get; init; }
     internal required CompanionExtensionBinding.LocalIndex CompanionExtensions { get; init; }
-    internal required Func<int> NextSpliceIdentity { get; init; }
+    internal required Func<long> NextSpliceIdentity { get; init; }
     internal required HashSet<string> AppLocalMethodIds { get; init; }
     internal bool RequireCompleteDefaults { get; init; }
     internal DeclarationSelectionCustody.LocalOwners SourceOwners { get; init; }
