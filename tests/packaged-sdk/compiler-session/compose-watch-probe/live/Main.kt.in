@@ -32,7 +32,16 @@ private class Applier(root: Node) : AbstractApplier<Node>(root) {
 
 @Composable
 internal fun Button(count: MutableIntState, onClick: () -> Unit) {
-    val rendered = count.intValue
+    RenderButton(count, onClick, count.intValue)
+}
+
+@Composable
+internal fun LabeledButton(count: MutableIntState, onClick: () -> Unit, content: @Composable () -> Int) {
+    RenderButton(count, onClick, content())
+}
+
+@Composable
+private fun RenderButton(count: MutableIntState, onClick: () -> Unit, rendered: Int) {
     ComposeNode<Node, Applier>(factory = { Node() }, update = {
         set(count) { state = it }
         set(rendered) { this.rendered = it }
@@ -65,6 +74,7 @@ fun main() = runBlocking {
                 "click0" -> 0
                 "click1" -> 1
                 "click2" -> 2
+                "click3" -> 3
                 else -> error("Unknown probe action")
             }
             if (action != null) checkNotNull(root.children[action].click).invoke()

@@ -66,11 +66,38 @@ public sealed partial record EditImage
                         return null;
                     }
                     if (StatementEdit.Match(previous, next, StructuralEdits) is not { } edits) return null;
+                    if (StructuralEdits == StructuralEditPolicy.Grouped && edits is [{ ArgumentLambda: null } append] &&
+                        !append.PreservesGroupArguments(previous, next))
+                    {
+                        restartReason = $"The edit cannot preserve the existing state groups in {next.Path}.";
+                        return null;
+                    }
                     regions.AddRange(edits);
                     foreach (var owner in edits.SelectMany(edit => edit.Callers.Append(edit.Owner)))
                     {
                         replacements.Add((next.Path, owner));
                         changed.Add((next.Path, owner));
+                    }
+                    foreach (var leaf in edits.SelectMany(edit => edit.Retained))
+                    {
+                        // Only an independently retained implementation may change alongside
+                        // a structural edit. In particular, do not replace the containing
+                        // method on behalf of a nested inline region.
+                        var key = (next.Path, leaf.Owner);
+                        if (!BodyOwners.TryGetValue(key, out var body) || body.Document != next.Path || body.Path != leaf.Owner ||
+                            body is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
+                                { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }) ||
+                            !candidate.BodyOwners.TryGetValue(key, out var updated) || body != updated) return null;
+                        // A literal update also needs the capture proof. Physical
+                        // field types alone cannot distinguish two captured values.
+                        if (!Environments.TryGetValue(key, out var before) ||
+                            !candidate.Environments.TryGetValue(key, out var after) || !before.SequenceEqual(after))
+                        {
+                            restartReason = $"No stable capture contract for the retained callback in {next.Path} at {leaf.Owner}.";
+                            return null;
+                        }
+                        if (leaf.Replace) replacements.Add(key);
+                        changed.Add(key);
                     }
                     continue;
                 }

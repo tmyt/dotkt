@@ -60,10 +60,18 @@ not that a window rendered. Without a registered host, an update to code
 alone does not schedule a frame.
 
 In an existing composable, try appending a button with its own state at the
-end of a layout. Removing that button disposes its state. Adding it back
-starts fresh. These changes preserve unaffected earlier state. A change
-that would move existing unkeyed state, such as inserting a new `remember`
-in front of another, can require a restart. For insertions or reordering
+end of a layout. In the same save, you can change an earlier button's
+single-expression click handler (for example, `count++` to `count += 2`)
+and a literal in its content lambda (for example, `{ TextBlock("Count: $count") }`
+to `{ TextBlock("Click: $count") }`). A label passed as an ordinary argument
+needs a separate save. Keep the same captures and make the new row distinct.
+If two rows could both be the previous one, save the edits separately.
+
+Removing the new button disposes its state. Adding it back starts fresh.
+Earlier state is retained when the edit is applied. Inserting a new
+`remember` before an existing one can require a restart. So can editing a
+handler before a conditional row if the change alters that row's state key.
+In either case the last working UI remains available. For insertions or reordering
 among declared siblings, see [keyed regions](../compiler-session.md#edit-a-static-list-of-keyed-siblings).
 
 ## Editor integration

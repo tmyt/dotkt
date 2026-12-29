@@ -15,10 +15,12 @@ import org.jetbrains.kotlin.com.intellij.psi.PsiElement
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 import org.jetbrains.kotlin.fir.FirElement
 import org.jetbrains.kotlin.fir.backend.FirMetadataSource
+import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.declarations.FirConstructor
 import org.jetbrains.kotlin.fir.declarations.FirFunction
 import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.declarations.FirValueParameter
+import org.jetbrains.kotlin.fir.declarations.InlineStatus
 import org.jetbrains.kotlin.fir.declarations.utils.compilerPluginMetadata
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
@@ -50,7 +52,9 @@ import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
 import org.jetbrains.kotlin.ir.declarations.IrVariable
 import org.jetbrains.kotlin.ir.declarations.IrFunction
+import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
+import org.jetbrains.kotlin.ir.expressions.IrConstKind
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
@@ -89,6 +93,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	private data class SelectedOperand(val site: PsiElement, val ordinal: Int)
 	private val transformed = mutableMapOf<String, MutableSet<String>>()
 	private val untransformedLambdas = mutableSetOf<Pair<String, String>>()
+	private val ineligibleLeafBodies = mutableSetOf<Pair<String, String>>()
 
 	private class OriginalOccurrences {
 		private val byIr = IdentityHashMap<IrElement, EditSourceOccurrence?>()
@@ -109,11 +114,18 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	// A plugin may leave the declaration in place but move its code elsewhere.
 	// Follow original IR objects (including explicit deep-copy ancestry), never
 	// values or offsets. Nested functions own their source literals separately.
-	private fun IrSimpleFunction.ownConstants() = buildList {
+	private fun IrSimpleFunction.ownConstants(generatedIntArgument: ((Int) -> Unit)? = null) = buildList {
 		body?.acceptChildrenVoid(object : IrVisitorVoid() {
 			override fun visitElement(element: IrElement) {
 				if (element is IrFunction) return
 				if (element is IrConst) add(element.attributeOwnerId)
+				if (generatedIntArgument != null && element is IrCall) {
+					for (argument in element.arguments) {
+						if (argument is IrConst && argument.kind == IrConstKind.Int &&
+							argument !in inputConstants && argument.attributeOwnerId !in inputConstants)
+							generatedIntArgument(argument.value as Int)
+					}
+				}
 				element.acceptChildrenVoid(this)
 			}
 		})
@@ -122,6 +134,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
 	private val originalConstructors = IdentityHashMap<IrConstructor, EditSourceOccurrence>()
+	private val inputConstants = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val inputFunctions = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val inputClasses = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val generatedStorage = IdentityHashMap<IrField, EditSourceOccurrence>()
@@ -130,6 +143,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	private val normalizedReferences = IdentityHashMap<IrFunctionReference, EditSourceOccurrence>()
 	private val referenceAdapters = mutableMapOf<EditSourceOccurrence, MutableList<Edge>>()
 	private val selected = IdentityHashMap<IrSimpleFunction, EditSourceOccurrence>()
+	private val generatedIntArguments = mutableMapOf<Pair<String, String>, List<Int>?>()
 	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
 	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
 	private data class Span(val document: String, val owner: String, val start: Int, val end: Int)
@@ -345,6 +359,9 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			val fir = fn.fir() ?: return@visitFunctions
 			val psi = (fir.source as? KtRealPsiSourceElement)?.psi ?: return@visitFunctions
 			val occurrence = callableOccurrences[if (psi is KtLambdaExpression) psi.functionLiteral else psi] ?: return@visitFunctions
+			if (fn.isSuspend || fir is FirAnonymousFunction &&
+				(fir.inlineStatus == InlineStatus.Inline || fir.inlineStatus == InlineStatus.CrossInline))
+				ineligibleLeafBodies.add(occurrence.document to occurrence.path)
 			val constants = fn.ownConstants()
 			original[fn] = Original(occurrence, fir, constants, fn.parameters.size)
 			// Parameters are explicit slots of this original source function.
@@ -367,6 +384,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			file.acceptChildrenVoid(object : IrVisitorVoid() {
 				override fun visitElement(element: IrElement) {
 					when (element) {
+						is IrConst -> {
+							inputConstants.add(element)
+							inputConstants.add(element.attributeOwnerId)
+						}
 						is IrClass -> inputClasses.add(element.attributeOwnerId)
 						is IrConstructor -> constructorOccurrence(element)?.let { originalConstructors[element] = it }
 						is IrVariable -> if (element.origin == IrDeclarationOrigin.DEFINED)
@@ -394,11 +415,13 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val lineage = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
 		val metadata = IdentityHashMap<FirFunction, MutableList<IrSimpleFunction>>()
 		val implementations = IdentityHashMap<IrElement, MutableList<IrSimpleFunction>>()
+		val generatedByFunction = IdentityHashMap<IrSimpleFunction, MutableList<Int>>()
 		module.visitFunctions { fn ->
 			if (live.add(fn)) {
 				lineage.getOrPut(fn.attributeOwnerId) { mutableListOf() }.add(fn)
 				fn.fir()?.let { metadata.getOrPut(it) { mutableListOf() }.add(fn) }
-				fn.ownConstants().forEach { implementations.getOrPut(it) { mutableListOf() }.add(fn) }
+				fn.ownConstants { generatedByFunction.getOrPut(fn) { mutableListOf() }.add(it) }
+					.forEach { implementations.getOrPut(it) { mutableListOf() }.add(fn) }
 			}
 		}
 		val claims = IdentityHashMap<IrSimpleFunction, MutableList<EditSourceOccurrence>>()
@@ -409,6 +432,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				inherited.isNotEmpty() -> inherited.singleOrNull()
 				else -> metadata[source.fir]?.singleOrNull()
 			} ?: continue
+			if (surviving.isSuspend)
+				ineligibleLeafBodies.add(source.occurrence.document to source.occurrence.path)
 			if (surviving.parameters.size != source.parameterCount)
 				transformed.getOrPut(source.occurrence.document) { mutableSetOf() }.add(source.occurrence.path)
 			if (source.constants.any { implementations[it]?.singleOrNull() !== surviving }) continue
@@ -417,6 +442,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		// A replacement that claims multiple distinct source occurrences is not editable by either occurrence.
 		for ((fn, candidates) in claims) candidates.distinct().singleOrNull()?.let { occurrence ->
 			selected[fn] = occurrence
+			// This vector is only a veto after source correspondence. An empty vector
+			// is known; more than one surviving implementation is not.
+			val key = occurrence.document to occurrence.path
+			generatedIntArguments[key] = if (key in generatedIntArguments) null else generatedByFunction[fn].orEmpty()
 			// A fresh ordinary argument may move into a plugin's inline wrapper.
 			// Its own explicit parameter layout must still be the original one.
 			if (occurrence.path !in transformed[occurrence.document].orEmpty())
@@ -564,13 +593,27 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				}
 				append(','); key("surfaceSha256", doc.surfaceWithTransformedBodies(transformed[doc.path].orEmpty()))
 				append(",\"bodies\":")
-				array(doc.bodies) { append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256); append('}') }
+				array(doc.bodies) {
+					append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256)
+					generatedIntArguments[doc.path to it.ownerPath]?.let { arguments ->
+						append(",\"generatedIntArguments\":"); array(arguments) { argument -> append(argument) }
+					}
+					append('}')
+				}
 				append(",\"chunks\":"); array(doc.chunks) {
 					append('{'); key("exact", it.exact)
 					it.header?.let { header ->
 						append(",\"header\":{"); key("shape", header.shape)
 						append(','); key("ownerPath", header.ownerPath)
 						append(','); key("contentPath", header.contentPath); append('}')
+					}
+					it.leaf?.let { leaf ->
+						val owner = doc.path to leaf.ownerPath
+						if (owner !in ineligibleLeafBodies) {
+							append(",\"leaf\":{"); key("ownerPath", leaf.ownerPath)
+							append(','); key("shape", leaf.shape)
+							append(",\"direct\":").append(owner in untransformedLambdas).append('}')
+						}
 					}
 					append('}')
 				}

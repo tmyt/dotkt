@@ -5,8 +5,49 @@ namespace DotKt.Build;
 internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion, string[] Callers,
     string? ArgumentLambda = null)
 {
+    internal sealed record RetainedBody(string Owner, bool Replace);
+    internal RetainedBody[] Retained { get; init; } = [];
+
+    static bool CompatibleLeaf(EditLeaf? a, EditLeaf? b) =>
+        a != null && b != null && a.Direct == b.Direct && (a.Direct || a.Shape == b.Shape);
+
+    // An alternative is a veto, never proof of identity. Ignore occurrence paths
+    // here: a prepended statement would shift them. Compare whole siblings, not
+    // just the suffix displaced by the total number of inserted chunks.
+    static bool Competes(EditDocument shorter, EditStatement prior, EditDocument longer, EditStatement added)
+    {
+        int length = prior.End - prior.Begin;
+        if (added.End - added.Begin != length) return false;
+        for (int i = 0; i < length; i++)
+        {
+            var a = shorter.Chunks[prior.Begin + i];
+            var b = longer.Chunks[added.Begin + i];
+            if (a.Exact != b.Exact && !CompatibleLeaf(a.Leaf, b.Leaf)) return false;
+        }
+        return true;
+    }
+
     internal bool Contains(string document, string path) => document == Document &&
         Roots.Any(root => root == path || path.StartsWith(root + "/", StringComparison.Ordinal));
+
+    // A grouped plugin may key state with an argument derived from the span of
+    // an unchanged branch. Replacing the enclosing method would otherwise
+    // bypass the instruction comparison for that key. Only the tail's owner
+    // can gain arguments, and only after those of the retained code. This is
+    // a veto on an independently matched edit, never a way to pair bodies.
+    internal bool PreservesGroupArguments(EditDocument before, EditDocument after)
+    {
+        var shorter = Insertion ? before : after;
+        var longer = Insertion ? after : before;
+        foreach (var owner in Callers.Append(Owner))
+        {
+            if (shorter.Bodies.FirstOrDefault(b => b.OwnerPath == owner)?.GeneratedIntArguments is not { } old ||
+                longer.Bodies.FirstOrDefault(b => b.OwnerPath == owner)?.GeneratedIntArguments is not { } current ||
+                !current.AsSpan().StartsWith(old) || owner != Owner && current.Length != old.Length)
+                return false;
+        }
+        return true;
+    }
 
     internal static StatementEdit[]? Match(EditDocument before, EditDocument after, StructuralEditPolicy policy)
     {
@@ -23,19 +64,24 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
         if (delta == 0) return null;
         int common = 0;
         var arguments = new List<(int Index, EditCallHeader Header)>();
+        var leaves = new List<(int Index, RetainedBody Body)>();
         while (common < shorter.Chunks.Length)
         {
             var a = shorter.Chunks[common];
             var b = longer.Chunks[common];
             if (a.Exact != b.Exact)
             {
-                if (a.Header == null || a.Header != b.Header) break;
-                arguments.Add((common, a.Header));
+                if (a.Header != null && a.Header == b.Header)
+                    arguments.Add((common, a.Header));
+                else if (a.Leaf is { } x && b.Leaf is { } y &&
+                         x.OwnerPath == y.OwnerPath && CompatibleLeaf(x, y))
+                    leaves.Add((common, new(x.OwnerPath, x.Shape != y.Shape)));
+                else break;
             }
             common++;
         }
         int end = shorter.Chunks.Length;
-        while (end > 0 && longer.Chunks[end - 1 + delta] == shorter.Chunks[end - 1]) end--;
+        while (end > 0 && longer.Chunks[end - 1 + delta].Exact == shorter.Chunks[end - 1].Exact) end--;
         if (end > common) return null;
 
         StatementEdit? selected = null;
@@ -50,20 +96,27 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
                 // statement (e.g. the condition of an if) isn't such a link.
                 var headers = arguments.Where(arg => arg.Index < first.Begin).Select(arg => arg.Header).ToArray();
                 if (headers.Any(h => h.ContentPath != first.OwnerPath)) continue;
-                var edit = new StatementEdit(longer.Path, first.OwnerPath, inserted.Select(s => s.Path).ToArray(), insertion,
-                    headers.Select(h => h.OwnerPath).Distinct().ToArray());
                 // An identical sibling on either side makes the insertion
                 // ambiguous, even when only the last position is supported.
                 if (selected != null || inserted[^1] != statements[^1]) return null;
-                selected = edit;
+                var retained = leaves.Where(l => l.Index < first.Begin).Select(l => l.Body).ToArray();
+                foreach (var leaf in retained)
+                {
+                    var prior = statements.FirstOrDefault(s => s.End <= first.Begin &&
+                        leaf.Owner.StartsWith(s.Path + "/", StringComparison.Ordinal));
+                    if (prior == null || inserted.Any(s => Competes(shorter, prior, longer, s))) return null;
+                }
+                selected = new(longer.Path, first.OwnerPath, inserted.Select(s => s.Path).ToArray(), insertion,
+                    headers.Select(h => h.OwnerPath).Distinct().ToArray()) { Retained = retained };
             }
         }
         if (selected == null || shorter.Statements.Any(s => selected.Contains(shorter.Path, s.Path))) return null;
-        // The chunk proofs already include all unmasked values. The enclosing
-        // implementation is replaced as a unit, including its new operands.
-        bool Keep(EditLiteral l) => !selected.Callers.Contains(l.OwnerPath);
-        var retained = longer.Literals.Where(l => Keep(l) && !selected.Contains(longer.Path, l.Path));
-        if (!shorter.Literals.Where(Keep).SequenceEqual(retained)) return null;
+        // Header operands belong to the replacement. Independent leaf changes
+        // still need the ordinary body or literal proof for their own implementation.
+        bool Keep(EditLiteral l) => !selected.Callers.Contains(l.OwnerPath) &&
+            !selected.Retained.Any(body => body.Owner == l.OwnerPath);
+        var unchanged = longer.Literals.Where(l => Keep(l) && !selected.Contains(longer.Path, l.Path));
+        if (!shorter.Literals.Where(Keep).SequenceEqual(unchanged)) return null;
         return selected;
     }
 

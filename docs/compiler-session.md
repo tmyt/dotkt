@@ -150,9 +150,23 @@ a button in that lambda, including in an expression-bodied function.
 The argument list of the nested call can contain constants and direct
 reads of parameters, non-delegated locals or objects. A nested invocation
 is not a direct read: it can introduce state even without a lambda.
-The call and its content must have explicit origins. The retained statements,
-their literals and their nested declarations must still correspond; identical
-siblings that admit more than one insertion point require a restart.
+The call and its content must have explicit origins. Retained statements
+and their nested declarations must still correspond. A retained sibling can
+also contain an independently edited, single-expression lambda. The compiler
+must identify the same leaf implementation and captures. Changing a lambda's
+expression requires the original calling convention; in a transformed body,
+only a direct literal substitution with unchanged syntax is supported.
+These edits must not mask another possible insertion point. A competing
+alignment requires a restart, even if the lambdas differ only in their bodies.
+
+Under the grouped profile, even an unchanged branch can get a different
+state key after an earlier edit. For a tail addition or removal, the compiler
+compares the ordered integer constants introduced by plugins as direct call
+arguments in the enclosing bodies. The edited owner may gain or lose a suffix;
+its callers must retain the entire sequence. A difference in the retained
+part, or a missing sequence, vetoes the edit. These facts live in the edit
+manifest only and never identify a declaration or pair two bodies.
+
 When a plugin changes a function's parameter count, an invocation can
 itself consume hidden state. Structural changes to that body require the
 same correspondence checks even if the edit introduces no new lambda.
@@ -290,10 +304,12 @@ its own prebuilt adapter can select it via `DotKtWatchAdapterTargets`.
 
 The adapter prepares a private plugin response for the baseline and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
-separate groups. A new group can still displace a later sibling. The adapter
-therefore permits a direct callback replacement only on a terminal call with
-the same resolved argument contract. A final call can also gain an immutable
-local and a handler together, for example a new `val extra = remember { … }`
+separate groups. A new group can still displace a later sibling. Switching
+between a value read and a new lambda is therefore restricted to a terminal
+call with the same resolved argument contract. Editing the body of an
+existing callback does not introduce a new argument. A final call can also
+gain an immutable local and a handler together, for example a new
+`val extra = remember { … }`
 just before a button that now uses it. Treat that tail as a replacement:
 do not rely on state inside the edited subtree surviving the change.
 Trace markers are disabled so that line shifts don't change trace strings in

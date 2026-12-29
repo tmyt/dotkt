@@ -82,8 +82,15 @@ sed 's/onClick = rightClick/onClick = { right.intValue += 3 }/' "$panel" > input
 sed '/^    Button(right, /c\    val extra = remember { mutableIntStateOf(7) }\n    Button(extra, onClick = { extra.intValue++ })' \
     inputs/terminal.kt > inputs/local.kt
 sed 's/onClick = leftClick/onClick = { left.intValue += 9 }/' inputs/terminal.kt > inputs/sibling.kt
-sed '/^}$/i\    val added = remember { mutableIntStateOf(7) }\n    Button(added, onClick = { added.intValue++ })' \
+sed '/^}$/i\    val added = remember { mutableIntStateOf(7) }\n    LabeledButton(added, onClick = { added.intValue++ }) { 100 + added.intValue }' \
     inputs/terminal.kt > inputs/append.kt
+sed -e 's/added.intValue++/added.intValue += 3/' -e 's/100 + added.intValue/200 + added.intValue/' \
+    -e '/^}$/i\    if (left.intValue > 0) {\n        val extra = remember { mutableIntStateOf(20) }\n        Button(extra, onClick = { extra.intValue++ })\n    } else {\n        Button(left, onClick = { left.intValue-- })\n    }' \
+    inputs/append.kt > inputs/composite.kt
+sed -e 's/added.intValue += 3/added.intValue += 300/' \
+    -e '/^}$/i\    Button(count = right, onClick = { right.intValue *= 2 })' \
+    inputs/composite.kt > inputs/shifted-group.kt
+sed 's/200 + added.intValue/200 + added.intValue + 1/' inputs/composite.kt > inputs/content-syntax.kt
 fi
 
 # The real watch process inherits the probe's stdin. Keep the PID and
@@ -124,13 +131,16 @@ save() {
     printf 'save %s\n' "$1" >> watch.log
     cp -- "inputs/$1.kt" "${panel}.saving"
     mv -f -- "${panel}.saving" "$panel"
-    if [[ "$1" == sibling ]]; then
-        receive '^watch: restart required: .+'
-    else
-        generation=$((generation + 1))
-        receive "^watch: applied generation=$generation$"
-        receive '^watch: notification=Delivered[[:space:]]*$'
-    fi
+    case "$1" in
+        sibling|content-syntax)
+            receive '^watch: restart required: .+';;
+        shifted-group)
+            receive '^watch: restart required: The edit cannot preserve the existing state groups in .+\.$';;
+        *)
+            generation=$((generation + 1))
+            receive "^watch: applied generation=$generation$"
+            receive '^watch: notification=Delivered[[:space:]]*$';;
+    esac
 }
 
 declare -a original_states=() observed_states=()
@@ -185,10 +195,30 @@ save sibling
 observe show 0 14
 observe click0 1 14
 save append
-observe show 1 14 7
-observe click2 1 14 8
+observe show 1 14 107
+added_state=${observed_states[2]}
+observe click2 1 14 108
+[[ "${observed_states[2]}" == "$added_state" ]] || die "The appended state was recreated on click"
+
+save composite
+observe show 1 14 208 20
+extra_state=${observed_states[3]}
+observe click2 1 14 211 20
+observe click3 1 14 211 21
+[[ "${observed_states[2]}" == "$added_state" && "${observed_states[3]}" == "$extra_state" ]] ||
+    die "The composite edit did not preserve the remembered states"
+save shifted-group
+observe show 1 14 211 21
+[[ "${observed_states[2]}" == "$added_state" && "${observed_states[3]}" == "$extra_state" ]] ||
+    die "The refused edit replaced a retained state"
+save append
+observe show 1 14 111
+[[ "${observed_states[2]}" == "$added_state" ]] || die "Undo replaced the retained state"
+save content-syntax
+observe click2 1 14 112
+[[ "${observed_states[2]}" == "$added_state" ]] || die "The refused edit replaced the retained state"
 
 printf 'stop\n' >&"$writer"
 wait "$pid"
 trap - EXIT
-echo "Live Compose watch: terminal handler and remembered-state replacement/undo, unsafe sibling refusal, and recovery passed ($out/watch.log)"
+echo "Live Compose watch: terminal and composite edits, remembered-state undo, unsafe edit refusals, and recovery passed ($out/watch.log)"

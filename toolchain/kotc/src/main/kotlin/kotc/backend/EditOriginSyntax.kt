@@ -30,7 +30,8 @@ internal data class EditSourceBody(val ownerPath: String, val sha256: String, va
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int,
 	val call: String? = null, val initializer: String? = null)
 internal data class EditCallHeader(val shape: String, val ownerPath: String, val contentPath: String)
-internal data class EditChunk(val exact: String, val header: EditCallHeader?)
+internal data class EditLeaf(val ownerPath: String, val shape: String)
+internal data class EditChunk(val exact: String, val header: EditCallHeader?, val leaf: EditLeaf? = null)
 internal data class EditValueOperand(val path: String, val ownerPath: String, val exact: String, val lambdaPath: String?,
 	val callPath: String?, val contract: String? = null)
 internal data class EditValueOperands(val surrounding: String, val operands: List<EditValueOperand>)
@@ -92,10 +93,12 @@ internal fun editOriginSyntax(
 	val values = mutableMapOf<Int, String>()
 	var boundaries = 0
 	var nestedDeclarations = 0
+	var callableReferences = 0
 	val statements = mutableListOf<EditStatement>()
 	val regionBodies = mutableListOf<Pair<EditBodyRange, OrderedEditRegistration>>()
 	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
 	val blockInteriors = mutableSetOf<Int>()
+	val leafInteriors = mutableMapOf<IntRange, String>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
@@ -116,6 +119,7 @@ internal fun editOriginSyntax(
 			val referenceBody = reference?.takeUnless { frozenReference }?.let { EditBodyRange(occurrencePath, length) }
 			if (psi is KtDeclaration || reference != null) boundaries++
 			if (callable != null || reference != null || psi is KtClassOrObject) nestedDeclarations++
+			if (psi is KtCallableReferenceExpression) callableReferences++
 			if (callable != null) occurrenceAt(psi, callable)
 			if (psi is KtFunctionLiteral) functionPaths[psi] = occurrencePath
 			if (psi is KtClassOrObject)
@@ -146,6 +150,10 @@ internal fun editOriginSyntax(
 			} else {
 				append('[')
 				val statementBlock = block && owner != null && editable && !blocked
+				val leafStatement = (psi as? KtBlockExpression)
+					?.takeIf { statementBlock && ownBody && (it.parent as? KtFunctionLiteral)?.bodyExpression === it }
+					?.statements?.singleOrNull()?.takeUnless { it is KtDeclaration }
+				var leafRange: IntRange? = null
 				var interiorStart = length
 				var interiorEnd: Int? = null
 				// Only a separator already parsed as a direct block child is trivia.
@@ -172,6 +180,7 @@ internal fun editOriginSyntax(
 					val start = length
 					val prior = boundaries
 					val declarations = nestedDeclarations
+					val references = callableReferences
 					val childEditable = !childBlocked && if (inBody) !(psi is KtNamedFunction && psi.isLocal) else editable
 					val nestedBody = if (inBody) EditBodyRange(occurrencePath, start) else null
 					val childPath = "$occurrencePath/$index"
@@ -197,6 +206,8 @@ internal fun editOriginSyntax(
 					visit(child, childPath, if (inBody) callable else owner, childBlocked,
 						childEditable, nestedBody ?: enclosingBody, insideOperand || operand != null, ownBody = inBody)
 					if (operand != null) operand.end = length
+					if (child.psi === leafStatement && prior == boundaries && references == callableReferences)
+						leafRange = start until length
 					if (statementBlock) {
 						when (child.elementType) {
 							KtTokens.LBRACE -> interiorStart = length
@@ -236,7 +247,10 @@ internal fun editOriginSyntax(
 				// A lambda's block can be empty and leave both braces to its parent.
 				if (statementBlock) {
 					blockInteriors += interiorStart
-					blockInteriors += interiorEnd ?: length
+					val end = interiorEnd ?: length
+					blockInteriors += end
+					val interior = interiorStart until end
+					if (leafRange == interior) leafInteriors[interior] = checkNotNull(owner).path
 				}
 				append(']')
 			}
@@ -278,17 +292,19 @@ internal fun editOriginSyntax(
 	val byChunk = arguments.groupBy { cuts.floor(it.range.first) }
 	val chunkValues = values.entries.groupBy { cuts.floor(it.key) }
 	val chunks = cuts.zipWithNext { a, b ->
-		fun digest(ranges: List<IntRange>) = sha256(buildString {
+		fun digest(ranges: List<IntRange>, includeValues: Boolean = true) = sha256(buildString {
 			val syntax = mask(a, b, ranges)
 			append(syntax.length).append(':').append(syntax)
-			for ((offset, value) in chunkValues[a].orEmpty())
+			if (includeValues) for ((offset, value) in chunkValues[a].orEmpty())
 				if (ranges.none { offset in it }) append(value.length).append(':').append(value)
 		})
 		val lists = byChunk[a].orEmpty().filter { it.range.last < b }
 		val header = lists.map { it.content }.distinct().singleOrNull()?.let { content ->
 			functionPaths[content]?.let { EditCallHeader(digest(lists.map { it.range }), lists.first().owner, it) }
 		}
-		EditChunk(digest(emptyList()), header)
+		// An interior with any nested block or statement cut spans multiple chunks.
+		val leaf = leafInteriors[a until b]?.let { EditLeaf(it, digest(emptyList(), includeValues = false)) }
+		EditChunk(digest(emptyList()), header, leaf)
 	}
 	// The operand frontier is collected in source order, without overlapping
 	// ranges. Hash the exact outside syntax and literal text once; no operand
