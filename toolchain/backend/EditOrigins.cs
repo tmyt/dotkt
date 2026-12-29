@@ -23,7 +23,7 @@ public sealed record EditOrderedRegion(string Owner, string Exact, EditOrderedMe
 public sealed record EditOrderedMember(string Key, string Document, string Declaration);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
     string? Call, string? Initializer);
-public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null);
+public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
 /// <summary>The source occurrence and generated role; does not include a compiler-local id or PE row.</summary>

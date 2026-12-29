@@ -156,9 +156,15 @@ public static class AddedCallbacks
             const string anchor = "bind(board, 1, { state[0] += 1; state[0] })";
             string Insert(int amount) => initial.Replace(anchor,
                 "bind(board, true, { state[0] += 100; state[0] })\n    " +
-                anchor.Replace("+= 1", $"+= {amount}")).Replace("Int = 71", $"Int = {amount + 71}");
+                anchor.Replace("+= 1", $"-= -{amount}")).Replace("Int = 71", $"Int = 70 + {amount + 1}");
             await Apply(null, added: true, replacesInstall: false, source: Insert(2));
             var pair = Shifted();
+            const string booleanCall = "bind(board, true, { state[0] += 100; state[0] })";
+            var integerCall = anchor.Replace("+= 1", "-= -2");
+            using (var swapped = await Compile(Insert(2).Replace(booleanCall + "\n    " + integerCall,
+                    integerCall + "\n    " + booleanCall)))
+                Require(edits.Prepare(swapped.AssemblyPath, swapped.Image) is RestartRequired,
+                    "Reordered overloads crossed surviving callback identities.");
             Invoke(survivor, "integer", 2);
             Invoke(pair[0], "boolean", 102);
             Invoke(pair[1], "integer", 104);
@@ -191,7 +197,8 @@ public static class AddedCallbacks
                 Require(edits.Prepare(changedType.AssemblyPath, changedType.Image) is RestartRequired,
                     "Changing the type of a generic argument was treated as a handler replacement.");
             // Both changes have distinct, selected implementations.
-            await Apply(null, added: true, replacesInstall: false, source: direct.Replace("\"click\"", "\"changed\""));
+            await Apply(null, added: true, replacesInstall: false, source: direct.Replace("\"click\"", "\"changed\"")
+                .Replace("return board.snapshot().single()", "board.snapshot()\n    return board.snapshot().single()"));
             var newButton = CurrentButton();
             Invoke(newButton, "changed", 45);
             Invoke(originalButton, "changed", 46);
@@ -232,6 +239,11 @@ public static class AddedCallbacks
             using (var hidden = await Compile(Source(original, 2).Replace("intArrayOf(1, 1)", "intArrayOf(rowValue(1), 1)")))
                 Require(edits.Prepare(hidden.AssemblyPath, hidden.Image) is RestartRequired && edits.Generation == beforeRefusal,
                     "The row change masked a new invocation before the retained content.");
+            var moreCaptures = initial.Replace("fun shiftedCallbacks(state: IntArray)", "fun shiftedCallbacks(state: IntArray, extra: IntArray)");
+            using (var before = await Compile(moreCaptures))
+            using (var after = await Compile(moreCaptures.Replace(anchor,
+                anchor.Replace("state[0] += 1", "state[0] += 1; extra[0]++") + "\n    " + anchor.Replace("+= 1", "+= 100"))))
+                RefuseBothWays(before, after);
             var plainReference = Entry("retainedHotReloadReference").Invoke(null, null);
             var boundReference = Entry("retainedHotReloadBoundReference").Invoke(null, [Build(new[] { 60 }).Single()]);
             var invokeReference = Entry("invokeHotReloadReference");

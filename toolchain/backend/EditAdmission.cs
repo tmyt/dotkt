@@ -21,14 +21,14 @@ internal static class EditAdmission
             (l.Before == null || l.After == null)).ToLookup(l => l.Owner);
         foreach (var header in map.Links.Where(l => l.Reason == SourceMap.Evidence.ContentHeader))
             if (!edits.Contains(header.After!)) return false;
-        foreach (var owner in edits.Select(g => g.Key).Concat(map.Links
-            .Where(l => l.Reason == SourceMap.Evidence.ContentHeader).Select(l => l.Owner)).Distinct())
+        foreach (var owner in map.Links.Select(l => l.Owner).Distinct())
         {
             string? prior = map.Previous(owner);
             if (map.Before.Bodies.FirstOrDefault(b => b.OwnerPath == prior)?.GeneratedIntArguments is not { } x ||
                 map.After.Bodies.FirstOrDefault(b => b.OwnerPath == owner)?.GeneratedIntArguments is not { } y) return false;
-            bool grows = edits[owner].Any(l => l.Before == null);
-            bool shrinks = edits[owner].Any(l => l.After == null);
+            bool formal = map.Links.Any(l => l.Owner == owner && l.Reason == SourceMap.Evidence.FormalArgument);
+            bool grows = edits[owner].Any(l => l.Before == null) || formal && x.Length < y.Length;
+            bool shrinks = edits[owner].Any(l => l.After == null) || formal && y.Length < x.Length;
             if (!grows && !shrinks)
             {
                 if (!x.AsSpan().SequenceEqual(y)) return false;
@@ -37,7 +37,7 @@ internal static class EditAdmission
             // A replaced suffix can itself contribute arguments on either
             // side of the change. The conserved part must still be intact:
             // no substitutions, reordering or multiple gaps in this vector.
-            bool replacesSuffix = map.Links.Any(l => l.Owner == owner && l.Reason == SourceMap.Evidence.WrittenOperand);
+            bool replacesSuffix = formal || map.Links.Any(l => l.Owner == owner && l.Reason == SourceMap.Evidence.WrittenOperand);
             ReadOnlySpan<int> smaller = grows ? x : y, larger = grows ? y : x;
             if (larger.Length < smaller.Length) return false;
             int common = larger.CommonPrefixLength(smaller);

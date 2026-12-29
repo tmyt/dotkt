@@ -170,14 +170,10 @@ public sealed partial record EditImage
             targets.Add(token);
         }
         replace.UnionWith(additions);
-        // A wholesale body replacement cannot simultaneously attest a
-        // literal-only edit in another region of that implementation.
-        foreach (var owner in changed)
-            if (!replacements.Contains(owner) && replace.Contains(candidate.Definitions[candidate.BodyOwners[owner]]))
-            {
-                restartReason = "A replaced body also contains a separately edited literal region.";
-                return null;
-            }
+        // A physical replacement already includes the edits of all selected
+        // inline bodies it owns. Verify individual loads only for a patch.
+        literals.RemoveAll(l => replace.Contains(candidate.Definitions[
+            candidate.BodyOwners[(l.Document, l.After.OwnerPath)]]));
         var rows = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var (occurrence, token) in candidate.Definitions)
         {

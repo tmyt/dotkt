@@ -137,7 +137,8 @@ attempted build. Within each paired document, compiler-certified scopes
 supply fixed child positions. When a block grows or shrinks, the matcher
 checks whether the original members have a unique ordered correspondence
 inside that block. The selected FIR callee, formal argument, local read
-and captured declaration edges distinguish bindings; literal values do not
+and proven lexical bindings distinguish sites. A changed capture list is not
+evidence that a callback belongs to another sibling. Literal values do not
 disambiguate competing siblings. A syntax path is local to one snapshot.
 All nested uses, generated roles and captured fields follow the selected
 correspondence. An ambiguous or missing implementation cannot be patched.
@@ -166,8 +167,9 @@ reads of parameters, non-delegated locals or objects. A nested invocation
 is not a direct read: it can introduce state even without a lambda.
 The call and its content must have explicit origins. Retained statements
 and their nested declarations must still correspond. A retained sibling can
-also contain an independently edited, single-expression lambda. The compiler
-must identify the same leaf implementation and captures. Changing a lambda's
+also contain an independently edited leaf body with no nested declarations
+or callable references. The compiler must identify the same implementation
+and captures. Changing a lambda's
 expression requires the original calling convention; in a transformed body,
 only a direct literal substitution with unchanged syntax is supported.
 These edits must not mask another possible insertion point. A competing
@@ -176,8 +178,9 @@ alignment requires a restart, even if the lambdas differ only in their bodies.
 Under the grouped profile, even an unchanged branch can get a different
 state key after an earlier edit. For a tail addition or removal, the compiler
 compares the ordered integer constants introduced by plugins as direct call
-arguments in the enclosing bodies. The edited owner may gain or lose a suffix;
-its callers must retain the entire sequence. A difference in the retained
+arguments in the enclosing bodies. An append or removal can change a suffix;
+a terminal handler change can introduce or remove an argument run between
+retained arguments. Enclosing callers must keep their entire sequence. A difference in the retained
 part, or a missing sequence, vetoes the edit. These facts live in the edit
 manifest only and never identify a declaration or pair two bodies.
 

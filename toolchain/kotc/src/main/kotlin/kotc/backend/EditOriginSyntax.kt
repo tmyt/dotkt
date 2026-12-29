@@ -28,7 +28,7 @@ import java.security.MessageDigest
 
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
-internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String)
+internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String, val independent: Boolean)
 internal data class EditBlock(val path: String, val ownerPath: String, val begin: Int, val end: Int)
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int,
 	val call: String? = null, val initializer: String? = null)
@@ -51,6 +51,7 @@ internal data class EditOrderedRegionSyntax(val owner: String, val exact: String
 
 private class EditBodyRange(val owner: String, val start: Int) {
 	var end = start
+	var independent = false
 	val nestedBodies = mutableListOf<IntRange>()
 	val range: IntRange get() = start until end
 }
@@ -242,6 +243,9 @@ internal fun editOriginSyntax(
 							}) arguments += ArgumentList(start until length, owner.path, content)
 					}
 					if (nestedBody != null) {
+						nestedBody.independent = leafBody && childEditable && references == callableReferences
+						if (nestedBody.independent && child.psi !is KtBlockExpression)
+							leafInteriors[start until length] = nestedBody.owner
 						nestedBody.end = length
 						enclosingBody?.nestedBodies?.add(nestedBody.range)
 						if (childEditable) bodyRanges += nestedBody
@@ -283,14 +287,21 @@ internal fun editOriginSyntax(
 		val lists = byOwner[body.owner]
 		val structure = if (lists == null) exact else
 			sha256(mask(body.start, body.end, body.nestedBodies + lists.map { it.range }))
-		EditSourceBody(body.owner, exact, structure)
+		EditSourceBody(body.owner, exact, structure, body.independent)
 	}
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
 	// Partition the syntax once at block-interior and statement boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
 	val cuts = java.util.TreeSet(listOf(0, shape.length))
 	blocks.forEach { cuts.add(it.begin); cuts.add(it.end) }
-	operands.forEach { cuts.add(it.begin); cuts.add(it.end) }
+	// An argument list already selected as the header of a content scope
+	// is one unit. Its simple reads are not independently editable slots.
+	val slots = operands.filterNot { operand ->
+		arguments.any { operand.begin in it.range && operand.end <= it.range.last + 1 } ||
+			leafInteriors.keys.any { operand.begin in it && operand.end <= it.last + 1 }
+	}
+	leafInteriors.keys.forEach { cuts.add(it.first); cuts.add(it.last + 1) }
+	slots.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	statements.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	val ordinals = cuts.withIndex().associate { it.value to it.index }
 	// String/number values are compared only through the selected literal
@@ -304,7 +315,7 @@ internal fun editOriginSyntax(
 		val syntax = sha256(shape.substring(a, b))
 		EditChunk(syntax, header, leafInteriors[a until b]?.let { EditLeaf(it) })
 	}
-	val valueOperands = operands.map { operand ->
+	val valueOperands = slots.map { operand ->
 		EditValueOperand(operand.path, operand.owner, operand.lambda?.let(functionPaths::getValue), operand.callPath,
 			ordinals.getValue(operand.begin), ordinals.getValue(operand.end))
 	}

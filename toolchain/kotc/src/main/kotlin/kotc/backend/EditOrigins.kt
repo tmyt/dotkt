@@ -606,7 +606,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				append(",\"bodies\":")
 				array(doc.bodies) {
 					append('{'); key("ownerPath", it.ownerPath); append(','); key("sha256", it.sha256)
-					generatedIntArguments[doc.path to it.ownerPath]?.let { arguments ->
+					val owner = doc.path to it.ownerPath
+					if (it.independent && owner in untransformedLambdas && owner !in ineligibleLeafBodies)
+						append(",\"independent\":true")
+					generatedIntArguments[owner]?.let { arguments ->
 						append(",\"generatedIntArguments\":"); array(arguments) { argument -> append(argument) }
 					}
 					append('}')

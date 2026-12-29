@@ -179,7 +179,7 @@ internal sealed class EditLinks
         Image = new(mvid, [.. source.Documents], definitions,
             owners.Where(kv => Unique(kv.Value)).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.Single()!.Value))
         {
-            NonUniqueBodies = owners.Where(kv => !Unique(kv.Value)).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.ToImmutableArray()),
+            NonUniqueBodies = owners.Where(kv => kv.Value.Count > 1).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.ToImmutableArray()),
             LiteralLoads = sites.ToImmutable(),
             DirectSynchronousBodies = rows.Where(r => !shared.Contains(r.MetadataToken)
                     && directBodies.GetValueOrDefault(r.Declaration) is { Role: "body" } edge

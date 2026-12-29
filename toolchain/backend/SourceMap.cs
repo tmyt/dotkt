@@ -74,12 +74,32 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
 
     internal bool Align(EditImage oldImage, EditImage newImage)
     {
-        if (previous.SyntaxSha256 == candidate.SyntaxSha256 ||
-            previous.SurfaceSha256 == candidate.SurfaceSha256 &&
-            previous.Bodies.Select(b => b.OwnerPath).SequenceEqual(candidate.Bodies.Select(b => b.OwnerPath)))
-            return true; // The producer kept every declaration and nested scope fixed.
+        if ((previous.SyntaxSha256 == candidate.SyntaxSha256 ||
+             previous.SurfaceSha256 == candidate.SurfaceSha256 &&
+             previous.Bodies.Select(b => b.OwnerPath).SequenceEqual(candidate.Bodies.Select(b => b.OwnerPath))) &&
+            StableEdges(previous).SequenceEqual(StableEdges(candidate))) return true;
+
+        // The masked syntax can stay identical when two overloaded calls
+        // trade places. A lexical slot is stable only under the same selected
+        // parent and formal; independent leaf bodies may change their calls.
+        static IEnumerable<(string Path, string? Target, string? Input)> StableEdges(EditDocument doc)
+        {
+            var owners = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var body in doc.Bodies)
+                for (string p = body.OwnerPath; p.Contains('/'); p = Parent(p))
+                    owners.Add(Parent(p));
+            foreach (var member in doc.Statements)
+                if (owners.Contains(member.Path)) yield return (member.Path, member.Call, member.Initializer);
+            foreach (var slot in doc.Operands)
+                if (slot.LambdaPath != null || slot.CallPath != null && owners.Contains(slot.CallPath))
+                    yield return (slot.Path, slot.Contract, slot.Read);
+        }
 
         return Pair(Tree(previous), Tree(candidate));
+
+        static bool Proven(EditImage image, EditDocument doc, EditValueOperand slot) =>
+            slot.LambdaPath == null ? slot.Read != null : slot.DirectLambda &&
+                image.BodyOwners.ContainsKey((doc.Path, slot.LambdaPath));
 
         bool Pair(Region a, Region b)
         {
@@ -92,7 +112,7 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 if (x.LambdaPath == null && y.LambdaPath == null && (x.Read != null || y.Read != null) && !SameRead(x, y)) return false;
                 if ((x.LambdaPath == null) != (y.LambdaPath == null))
                 {
-                    if (x.Contract == null || !(x.DirectLambda || y.DirectLambda)) return false;
+                    if (x.Contract == null || !Proven(oldImage, previous, x) || !Proven(newImage, candidate, y)) return false;
                     bool terminal = Terminal(previous, x) && Terminal(candidate, y);
                     Unpair(a, b, y.OwnerPath, Evidence.FormalArgument, terminal);
                     return true;
@@ -133,6 +153,19 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
             var xs = a.Children;
             var ys = b.Children;
             if (xs.Any(r => r.Member == null) || ys.Any(r => r.Member == null)) return false;
+            string owner = b.Block!.OwnerPath;
+            if (previous.Bodies.Any(body => body.OwnerPath == a.Block!.OwnerPath && body.Independent) &&
+                candidate.Bodies.Any(body => body.OwnerPath == owner && body.Independent)) return true;
+            if (xs.Count != ys.Count &&
+                oldImage.Environments.TryGetValue((previous.Path, a.Block!.OwnerPath), out var oldFrame) &&
+                newImage.Environments.TryGetValue((candidate.Path, owner), out var newFrame) &&
+                !SameCaptures(oldFrame, newFrame))
+            {
+                // The creator itself needs a new incarnation. Do not retarget
+                // descendants of the old instance based on their field shapes.
+                Unpair(a, b, owner, Evidence.BlockMember, false);
+                return true;
+            }
             bool grow = xs.Count <= ys.Count;
             var shorter = grow ? xs : ys;
             var longer = grow ? ys : xs;
@@ -147,12 +180,48 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 if (j == longer.Count) return false;
                 indices[i] = j++;
             }
+            var latest = new int[indices.Length];
+            var fixedSlots = new Dictionary<string, string>();
+            var possible = new bool[longer.Count];
             for (int i = shorter.Count - 1, j = longer.Count - 1; i >= 0; i--, j--)
             {
                 while (j > indices[i] && !Fits(i, j)) j--;
-                if (j != indices[i]) return false;
+                latest[i] = j;
+                possible.AsSpan(indices[i], j - indices[i] + 1).Fill(true);
+                if (j == indices[i]) fixedSlots[ys[grow ? j : i].Path] = xs[grow ? i : j].Path;
             }
-            string owner = b.Block!.OwnerPath;
+            if (!indices.AsSpan().SequenceEqual(latest))
+            {
+                var image = grow ? newImage : oldImage;
+                var doc = grow ? candidate : previous;
+                var fresh = longer.Where((r, j) => !possible[j] || !shorter.Any(s =>
+                    grow ? Compatible(s, r) : Compatible(r, s))).Select(r => r.Path).ToHashSet();
+                for (int i = 0; i < indices.Length; i++)
+                {
+                    if (indices[i] == latest[i]) continue;
+                    int selected = -1;
+                    for (int j = indices[i]; j <= latest[i]; j++)
+                    {
+                        if (!Fits(i, j)) continue;
+                        var from = xs[grow ? i : j];
+                        var to = ys[grow ? j : i];
+                        if (from.Children.Zip(to.Children).Any(p =>
+                            p.First.Argument?.Read is { } x && p.Second.Argument?.Read is { } y &&
+                            (fixedSlots.TryGetValue(y, out var mapped) ? mapped != x :
+                                !x.StartsWith(a.Path + "/") && !y.StartsWith(b.Path + "/") && Previous(y) != x))) continue;
+                        // A new lexical binding and its users form a fresh
+                        // region. Never rank candidates by capture layout:
+                        // adding another existing variable is a legal edit.
+                        if (longer[j].Children.Any(c => c.Argument?.LambdaPath is { } lambda &&
+                            image.Environments.TryGetValue((doc.Path, lambda), out var bindings) &&
+                            bindings.Any(fresh.Contains))) continue;
+                        if (selected != -1) return false;
+                        selected = j;
+                    }
+                    if (selected == -1 || i > 0 && selected <= indices[i - 1]) return false;
+                    indices[i] = selected;
+                }
+            }
             var pending = new List<int>();
             int retained = 0;
             for (int j = 0; j < longer.Count; j++)
@@ -191,8 +260,7 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
         }
 
         // A selected callee is the same denotation, not necessarily the same
-        // call site. Exclude incompatible lexical parents, argument slots and
-        // known captures. A changed statement is still checked in full by Pair.
+        // call site. A changed statement is still checked in full by Pair.
         bool Compatible(Region a, Region b)
         {
             var x = a.Member!;
@@ -201,16 +269,8 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
             if (x.Call == null && previous.Chunks[x.Begin].Syntax != candidate.Chunks[y.Begin].Syntax) return false;
             foreach (var (child, peer) in a.Children.Zip(b.Children))
             {
-                if (child.Argument is not { LambdaPath: { } first } left ||
-                    peer.Argument is not { LambdaPath: { } second } right) continue;
-                if (left.Contract != right.Contract) return false;
-                if (oldImage.Environments.TryGetValue((previous.Path, first), out var from) &&
-                    newImage.Environments.TryGetValue((candidate.Path, second), out var to) &&
-                    (from.Length != to.Length || from.Zip(to).Any(pair =>
-                        !pair.First.StartsWith(Parent(x.Path) + "/", StringComparison.Ordinal) &&
-                        !pair.Second.StartsWith(Parent(y.Path) + "/", StringComparison.Ordinal) &&
-                        pair.First != Previous(pair.Second))))
-                    return false;
+                if (child.Argument is { LambdaPath: not null } left &&
+                    peer.Argument is { LambdaPath: not null } right && left.Contract != right.Contract) return false;
             }
             return true;
         }
@@ -222,10 +282,10 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
 
         bool SameInputs(Region a, Region b)
         {
-            var left = a.Children.Where(r => r.Argument is { LambdaPath: null }).ToArray();
-            var right = b.Children.Where(r => r.Argument is { LambdaPath: null }).ToArray();
-            return left.Length == right.Length &&
-                left.Zip(right).All(pair => SameRead(pair.First.Argument!, pair.Second.Argument!));
+            foreach (var (left, right) in a.Children.Zip(b.Children))
+                if (left.Argument is { LambdaPath: null } x && right.Argument is { LambdaPath: null } y &&
+                    (x.Read != null || y.Read != null) && !SameRead(x, y)) return false;
+            return true;
         }
     }
 
