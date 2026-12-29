@@ -42,14 +42,17 @@ async Task<int> Run(CancellationToken stop)
     await debugger.Command("-file-exec-and-symbols " + MiRecord.Quote(Environment.ProcessPath!), "done", stop);
     await debugger.Command("-exec-arguments " + string.Join(' ', args[2..].Prepend(image).Select(MiRecord.Quote)), "done", stop);
     await debugger.Command("-gdb-set enable-hot-reload 1", "done", stop);
+    await debugger.Command("-gdb-set just-my-code 0", "done", stop);
     var current = await debugger.RunToStop("-exec-run", stop);
     if (current == null) return debugger.ExitCode;
     debugger.RequireStopped(current);
     var module = debugger.RequireModule(image, edits.ModuleId);
     Console.WriteLine($"debugger ready session={liveImage.Session} module={liveImage.Module} generation=0");
-    Console.WriteLine("Commands: break <absolute-source-path>:<line>, continue, next, step, stack, locals, apply, quit");
+    Console.WriteLine("Commands: break <absolute-source-path>:<line>, delete <breakpoint-id>, continue, next, step, stack, locals, apply, quit");
 
-    while (await Console.In.ReadLineAsync(stop) is { } input)
+    // Console's synchronized TextReader can block inside ReadLineAsync.
+    // Leave only the input worker blocked, not the session's cancellation path.
+    while (await Task.Run(Console.ReadLine).WaitAsync(stop) is { } input)
     {
         var command = input.Trim();
         switch (command)
@@ -71,11 +74,19 @@ async Task<int> Run(CancellationToken stop)
                 if (await Apply(debugger, current, module, image, compiler, edits, revision, liveImage, stop)) liveRevision = revision;
                 break;
             case "quit":
-                await debugger.Command("-gdb-exit", "exit", stop);
+                await debugger.Quit(stop);
                 return 0;
             case "":
                 break;
             default:
+                if (command.StartsWith("delete ", StringComparison.Ordinal) &&
+                    int.TryParse(command.AsSpan(7), NumberStyles.None, CultureInfo.InvariantCulture, out int id) &&
+                    debugger.Breakpoints.Any(bp => bp.Id == id))
+                {
+                    await debugger.DeleteBreakpoint(id, stop);
+                    Console.WriteLine($"deleted breakpoint {id}");
+                    break;
+                }
                 if (!command.StartsWith("break ", StringComparison.Ordinal))
                 {
                     Console.WriteLine("unknown command");
@@ -89,12 +100,18 @@ async Task<int> Run(CancellationToken stop)
                     Console.WriteLine("specify a compiler-selected absolute source path and positive line number");
                     break;
                 }
-                var breakpoint = await debugger.Command("-break-insert -f " + MiRecord.Quote(location), "done", stop);
+                if (image.Contains('!') || location.Contains('!'))
+                {
+                    Console.WriteLine("NetCoreDbg module and source paths cannot contain '!'");
+                    break;
+                }
+                debugger.RequireModule(image, liveImage.Module, module);
+                var breakpoint = await debugger.AddBreakpoint(image, location[..separator], number, stop);
                 Console.WriteLine(breakpoint.Raw);
                 break;
         }
     }
-    await debugger.Command("-gdb-exit", "exit", stop);
+    await debugger.Quit(stop);
     return 0;
 }
 
@@ -136,6 +153,7 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
         if (!compiler.IsPlanCurrent(stop) || !revision.IsCurrent()) throw new InvalidOperationException("The plan or source changed before application.");
         debugger.RequireStopped(paused);
         debugger.RequireModule(image, live.Module, module);
+        edits.RequireNetCoreDbgBreakpointContinuity(proposal, debugger.Breakpoints);
         var command = "-apply-deltas " + string.Join(' ', new[] { Path.GetFileName(image), md, il, pdb, lines }.Select(MiRecord.Quote));
         sent = true;
         await debugger.Command(command, "done", stop);
@@ -151,6 +169,7 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
     {
         if (sent)
             throw new InvalidOperationException("Code or symbols may have been applied without a complete receipt. This session cannot continue; restart before updating.", error);
+        if (error is MiSynchronizationException) throw;
         Console.WriteLine($"edit refused: {error.Message}");
         return false;
     }

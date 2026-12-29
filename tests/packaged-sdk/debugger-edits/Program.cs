@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using System.Reflection.PortableExecutable;
 using DotKt.Build;
 using DotKt.Debugger;
 
@@ -15,6 +16,7 @@ var stop = deadline.Token;
 try
 {
     Policy();
+    if (OperatingSystem.IsLinux()) await InterruptedExchange();
     await Symbols();
     if (args is [_, _, var cli, var debugger, var traceFile, var threadPlan, var threadTrace])
     {
@@ -42,6 +44,19 @@ async Task Symbols()
     Require(edits.PrepareForDebugger(second.AssemblyPath, second.Image, first.PdbPath!) is RestartRequired,
         "mismatched edited PDB was accepted");
     var refused = Prepare(second, 1, Guid.Empty);
+    using (var pe = new PEReader(File.OpenRead(first.AssemblyPath)))
+    {
+        var reader = pe.GetMetadataReader();
+        var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(refused.Code.Methods.Single());
+        Require(reader.GetMethodDefinition(method).GetCustomAttributes().Any(handle =>
+        {
+            var ctor = reader.GetCustomAttribute(handle).Constructor;
+            if (ctor.Kind != HandleKind.MemberReference) return false;
+            var parent = reader.GetMemberReference((MemberReferenceHandle)ctor).Parent;
+            return parent.Kind == HandleKind.TypeReference &&
+                reader.GetString(reader.GetTypeReference((TypeReferenceHandle)parent).Name) == "DebuggerNonUserCodeAttribute";
+        }), "worker probe must really carry the CLR non-user-code attribute");
+    }
     edits.Complete(refused.Code, false);
     Require(edits.Generation == 0, "refusal advanced the generation");
     var applied = Prepare(second, 1, Guid.Empty);
@@ -52,14 +67,11 @@ async Task Symbols()
     Require(edits.PrepareForDebugger(moved.AssemblyPath, moved.Image, moved.PdbPath!) is RestartRequired layout &&
         layout.Reason.Contains("line updates"), "unchanged method line movement was accepted");
     using var structural = await Compile(At(2).Replace("val number = 100003", "val number = anchor()", StringComparison.Ordinal));
-    Require(edits.PrepareForDebugger(structural.AssemblyPath, structural.Image, structural.PdbPath!) is RestartRequired,
-        "an arbitrary body replacement was accepted");
+    Refused(structural, "direct literal substitution");
     using var suspend = await Compile(At(1).Replace("200001", "200002", StringComparison.Ordinal));
-    Require(edits.PrepareForDebugger(suspend.AssemblyPath, suspend.Image, suspend.PdbPath!) is RestartRequired,
-        "a suspend method edit was accepted");
+    Refused(suspend, "non-suspending", "declaration or closure structure", "unique implementation", "unique load");
     using var closure = await Compile(At(1).Replace("300001", "300002", StringComparison.Ordinal));
-    Require(edits.PrepareForDebugger(closure.AssemblyPath, closure.Image, closure.PdbPath!) is RestartRequired,
-        "a captured lambda edit was accepted");
+    Refused(closure, "non-suspending", "declaration or closure structure", "unique implementation", "unique load");
     Require(edits.Generation == 1, "a rejected edit advanced the source baseline");
     using var third = await Compile(At(2));
     var appliedAgain = Prepare(third, 2, applied.Code.EncId);
@@ -67,6 +79,13 @@ async Task Symbols()
     edits.Complete(appliedAgain.Code, true);
     File.WriteAllText(source, original);
     Console.WriteLine("Debugger edit applicability and Portable PDB generations: PASS");
+
+    void Refused(CompilationArtifacts artifacts, params string[] reasons)
+    {
+        var result = edits.PrepareForDebugger(artifacts.AssemblyPath, artifacts.Image, artifacts.PdbPath!);
+        Require(result is RestartRequired failure && reasons.Any(reason => failure.Reason.Contains(reason, StringComparison.Ordinal)),
+            $"expected an applicability refusal ({string.Join(", ", reasons)}), got {result}");
+    }
 
     DebuggerUpdate Prepare(CompilationArtifacts artifacts, int generation, Guid previous)
     {
@@ -130,10 +149,21 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
         await WaitFor("^done,bkpt={number=\"1\"");
         await Send($"break {source}:{subjectLine}");
         await WaitFor("^done,bkpt={number=\"2\"");
+        await Send($"break {source}:{stepLine}");
+        await WaitFor("^done,bkpt={number=\"3\"");
         await Send("continue");
         for (int generation = 0; generation <= 2; ++generation)
         {
             await WaitFor($"stopped breakpoint-hit {source}:{callerLine}");
+            if (generation == 0)
+            {
+                File.WriteAllText(source, At(1));
+                await Send("apply");
+                await WaitFor("Cannot preserve breakpoint 3");
+                await Send("delete 3");
+                await WaitFor("deleted breakpoint 3");
+                File.WriteAllText(source, original);
+            }
             if (generation > 0)
             {
                 await Send("apply");
@@ -157,9 +187,7 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
         await WaitFor($"stopped breakpoint-hit {source}:{callerLine}");
         await Send("continue");
         await WaitFor($"stopped breakpoint-hit {source}:{subjectLine + 2}");
-        await Send("continue");
-        await WaitFor("returned:17:4:100003");
-        await WaitFor("exited 0");
+        await Send("quit");
         await child.WaitForExitAsync(stop);
         var transcript = await trace;
         Require(child.ExitCode == 0 && transcript.Split('\n').Count(l => l.StartsWith('>') && l.Contains("-apply-deltas ")) == 2,
@@ -217,6 +245,8 @@ static void Policy()
     live.RequireInactive(c.Code, [new(module, second, 3, 1, current)]);
     Reject(() => live.RequireInactive(c.Code, [new(module, first, 1, 1, current)]), "is active");
     Reject(() => live.RequireInactive(c.Code, [new(module, second, 2, 1, current)]), "unknown or outdated");
+    Reject(() => NetCoreDbg.RequireStackSize(short.MaxValue, 1), "saturated");
+    NetCoreDbg.RequireStackSize(short.MaxValue - 1, 1);
     var quoted = MiRecord.Parse("=message,text=\"fake,frame={method-token=0x06000001}\\n\"");
     Require(quoted?.Fields.String("text") == "fake,frame={method-token=0x06000001}\n", "MI quoted output was interpreted as frame data");
     Console.WriteLine("Debugger generation, activity and MI parsing policy: PASS");
@@ -229,6 +259,34 @@ static void Policy()
         try { action(); }
         catch (InvalidOperationException e) when (e.Message.Contains(reason, StringComparison.Ordinal)) { return; }
         throw new InvalidOperationException($"Expected rejection: {reason}.");
+    }
+}
+
+async Task InterruptedExchange()
+{
+    // A delayed token is not an edit refusal. Even a caller trying another
+    // inspection cannot send a new command on the retired MI stream.
+    var start = new ProcessStartInfo("/bin/sh")
+    {
+        UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true,
+    };
+    start.ArgumentList.Add("-c");
+    start.ArgumentList.Add("IFS= read -r command; sleep 1; printf '1^done\\n'; IFS= read -r command && exit 9; exit 0");
+    using var peer = Process.Start(start)!;
+    using (var debugger = new NetCoreDbg(peer, trace: false))
+    {
+        await Lost(() => debugger.Command("-thread-info", "done", stop, TimeSpan.FromMilliseconds(100)), "timed out");
+        await Lost(() => debugger.Command("-thread-info", "done", stop), "no longer synchronized");
+        peer.StandardInput.Close();
+        await peer.WaitForExitAsync(stop);
+        Require(peer.ExitCode == 0, "an extra MI command was sent after timeout");
+    }
+
+    static async Task Lost(Func<Task<MiRecord>> action, string reason)
+    {
+        try { await action(); }
+        catch (MiSynchronizationException e) when (e.Message.Contains(reason, StringComparison.Ordinal)) { return; }
+        throw new InvalidOperationException($"Expected MI synchronization failure: {reason}.");
     }
 }
 

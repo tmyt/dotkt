@@ -32,7 +32,8 @@ Windows UI. PDB checks verify binary identities and source mappings, not an
 interactive debugger. The [debugger edits case](debugger-edits/run.sh) checks
 the separate edit admission, generation chain and Portable PDB deltas. Pass a
 fourth argument, the absolute path to supported NetCoreDbg, to also exercise
-active edits, automatic breakpoint relocation, stepping and locals in a live
+active edits, safe breakpoint relocation, refusal of ambiguous breakpoint
+moves, stepping and locals in a live
 debugger. The default gate does not download a debugger.
 
 The [bundled JRE case](bundled-jre.py) checks template switches, launcher

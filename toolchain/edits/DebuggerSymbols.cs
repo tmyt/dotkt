@@ -64,6 +64,53 @@ internal sealed record DebugSymbolSnapshot(
 // the code delta. It only implements the shape the debugger adapter can apply.
 internal static class DebuggerSymbols
 {
+    internal static void RequireBreakpointContinuity(ModuleSnapshot previous, ModuleSnapshot candidate, int liveToken,
+        IReadOnlyCollection<DebuggerBreakpoint> breakpoints)
+    {
+        if (breakpoints.Count == 0) return;
+        var current = candidate.Symbols!.Methods.Single(pair => MetadataTokens.GetToken(candidate.References.Translate(pair.Key)) == liveToken);
+        var priorHandle = (MethodDefinitionHandle)candidate.Definitions.Previous(current.Key);
+        var old = previous.Symbols!.Methods[priorHandle].Points.Where(p => !p.Hidden).ToArray();
+        var next = current.Value.Points.Where(p => !p.Hidden).ToArray();
+        if (old.AsSpan().SequenceEqual(next)) return;
+        string document = old[0].Document;
+        int firstLine = Math.Min(old.Min(p => p.Line), next.Min(p => p.Line));
+        int lastLine = Math.Max(old.Max(p => p.EndLine), next.Max(p => p.EndLine));
+        var otherRanges = previous.Symbols.Methods.Where(pair => pair.Key != priorHandle)
+            .Select(pair => pair.Value.Points.Where(p => !p.Hidden && p.Document == document).ToArray())
+            .Where(points => points.Length != 0).Select(points => (Start: points.Min(p => p.Line), End: points.Max(p => p.EndLine)))
+            .ToArray();
+        foreach (var bp in breakpoints)
+        {
+            if (bp.Document != document) continue;
+            if (bp.ResolvedDocument == document && bp.ResolvedLine is int line)
+            {
+                // Neither the request nor its observed resolution reaches the
+                // moved range, and all other methods keep their symbol layout.
+                if ((bp.RequestedLine < firstLine && line < firstLine) || (bp.RequestedLine > lastLine && line > lastLine))
+                    continue;
+                var oldPoint = UniqueFirst(old, bp.RequestedLine);
+                var newPoint = UniqueFirst(next, bp.RequestedLine);
+                if (oldPoint is { } a && newPoint is { } b && a.Line == line && a.Offset == b.Offset &&
+                    old.Count(p => p.Line == a.Line) == 1 &&
+                    !otherRanges.Any(range => range.End >= Math.Min(bp.RequestedLine, Math.Min(a.Line, b.Line))
+                        && range.Start <= Math.Max(bp.RequestedLine, Math.Max(a.EndLine, b.EndLine))))
+                    continue;
+            }
+            throw new InvalidOperationException($"Cannot preserve breakpoint {bp.Id} at requested line {bp.RequestedLine}; delete it before moving lines.");
+        }
+    }
+
+    // The pinned MI adapter re-runs its line request, choosing the first
+    // eligible end position in a method. Prove the simple one-method case
+    // only; ambiguous ties and competing/nested methods are not modeled.
+    static DebugSymbolSnapshot.Point? UniqueFirst(DebugSymbolSnapshot.Point[] points, int line)
+    {
+        var ordered = points.Where(p => p.EndLine >= line).OrderBy(p => p.EndLine).ThenBy(p => p.EndColumn).Take(2).ToArray();
+        return ordered.Length == 0 || ordered.Length == 2 && (ordered[0].EndLine, ordered[0].EndColumn) ==
+            (ordered[1].EndLine, ordered[1].EndColumn) ? null : ordered[0];
+    }
+
     internal static ImmutableArray<byte> Prepare(string path, ModuleSnapshot baseline, ModuleSnapshot previous,
         ModuleSnapshot candidate, EditCorrespondence match, ICollection<MethodDefinitionHandle> changed, int attributes)
     {
@@ -71,8 +118,7 @@ internal static class DebuggerSymbols
         var after = candidate.Symbols = DebugSymbolSnapshot.Read(candidate, path);
         var documents = previous.Origins.Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
         var sourceChanges = candidate.Origins.Documents.Where(d => d.Sha256 != documents[d.Path].Sha256).ToArray();
-        if (attributes != 0 || candidate.References.AppendsRows || match.ReplacementMethods.Count != 0 ||
-            match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0)
+        if (attributes != 0 || candidate.References.AppendsRows)
             throw new UnsupportedEdit("Debugger edits require fixed definitions and a direct literal substitution.");
         if (sourceChanges.Length == 0 && changed.Count == 0) return [];
         if (sourceChanges.Length != 1 || changed.Count != 1)

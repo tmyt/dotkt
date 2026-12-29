@@ -1,12 +1,14 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
+using DotKt.Build;
 
 namespace DotKt.Debugger;
 
 internal sealed record LoadedModule(Guid Id, string Path, ulong BaseAddress, bool HasSymbols);
 internal sealed record ActiveFrame(Guid Module, int Method, int Version, uint IlOffset, string Flags);
 internal sealed record DebuggerStop(long Number, MiRecord Record);
+internal sealed class MiSynchronizationException(string message, Exception? cause = null) : IOException(message, cause);
 
 internal sealed class NetCoreDbg : IDisposable
 {
@@ -16,12 +18,15 @@ internal sealed class NetCoreDbg : IDisposable
     const string VersionLine = "NET Core debugger 3.2.0-1 (9744e1f, Release)";
     readonly Process process;
     readonly List<LoadedModule> loaded = [];
+    readonly Dictionary<int, DebuggerBreakpoint> breakpoints = [];
     readonly bool trace;
     int sequence;
     long stopSequence;
     bool ambiguousModuleEvents;
     DebuggerStop? stopped;
     MiRecord? deferredStop;
+    bool synchronized = true;
+    internal IReadOnlyCollection<DebuggerBreakpoint> Breakpoints => breakpoints.Values;
     internal int ExitCode { get; private set; }
 
     internal static async Task<NetCoreDbg> Start(string debugger, string directory, bool trace, CancellationToken stop)
@@ -52,7 +57,7 @@ internal sealed class NetCoreDbg : IDisposable
         return new(Process.Start(launch)!, trace);
     }
 
-    NetCoreDbg(Process process, bool trace) { this.process = process; this.trace = trace; }
+    internal NetCoreDbg(Process process, bool trace) { this.process = process; this.trace = trace; }
 
     internal async Task<DebuggerStop?> RunToStop(string command, CancellationToken stop)
     {
@@ -108,7 +113,7 @@ internal sealed class NetCoreDbg : IDisposable
         {
             var reply = await Command($"-stack-list-frames --thread {thread} --hot-reload", "done", stop);
             var stack = reply.Fields.List("stack");
-            if (stack.Count == 0) throw new InvalidOperationException($"No inspectable stack for thread {thread}.");
+            RequireStackSize(stack.Count, thread);
             for (int level = 0; level < stack.Count; ++level)
             {
                 var (name, frame) = stack[level];
@@ -131,6 +136,14 @@ internal sealed class NetCoreDbg : IDisposable
         return frames.ToArray();
     }
 
+    internal static void RequireStackSize(int count, int thread)
+    {
+        // The pinned adapter's MaxFrameLevel is SHRT_MAX and MI does not
+        // report totalFrames. A full reply cannot prove the walk fit.
+        if (count == 0 || count >= short.MaxValue)
+            throw new InvalidOperationException($"Empty or saturated stack for thread {thread}.");
+    }
+
     async Task<int[]> Threads(CancellationToken stop)
     {
         var list = (await Command("-thread-info", "done", stop)).Fields.List("threads");
@@ -142,32 +155,80 @@ internal sealed class NetCoreDbg : IDisposable
         return threads;
     }
 
-    internal async Task<MiRecord> Command(string command, string expected, CancellationToken stop)
+    internal async Task<MiRecord> AddBreakpoint(string modulePath, string document, int line, CancellationToken stop)
     {
-        using var timeout = Deadline(stop);
+        var reply = await Command("-break-insert -f " + MiRecord.Quote($"{modulePath}!{document}:{line}"), "done", stop);
+        var entry = reply.Fields.Property("bkpt") ?? throw new FormatException("Missing debugger breakpoint.");
+        int id = Int(entry.String("number"));
+        breakpoints[id] = Resolved(new(id, document, line, null, null), entry);
+        return reply;
+    }
+
+    internal async Task DeleteBreakpoint(int id, CancellationToken stop)
+    {
+        await Command($"-break-delete {id}", "done", stop);
+        breakpoints.Remove(id);
+    }
+
+    static DebuggerBreakpoint Resolved(DebuggerBreakpoint request, MiValue entry) => request with
+    {
+        ResolvedDocument = entry.Property("fullname")?.Text,
+        ResolvedLine = entry.Property("line")?.Text is string line ? Int(line) : null,
+    };
+
+    internal async Task Quit(CancellationToken stop)
+    {
+        await Command("-gdb-exit", "exit", stop);
+    }
+
+    internal async Task<MiRecord> Command(string command, string expected, CancellationToken stop, TimeSpan? commandTimeout = null)
+    {
+        if (!synchronized) throw new MiSynchronizationException("The debugger session is no longer synchronized.");
+        using var timeout = Deadline(stop, commandTimeout);
         int token = ++sequence;
         var text = token.ToString(CultureInfo.InvariantCulture) + command;
-        if (trace) Console.Error.WriteLine($"> {text}");
-        await process.StandardInput.WriteLineAsync(text.AsMemory(), timeout.Token);
-        await process.StandardInput.FlushAsync(timeout.Token);
-        while (true)
+        MiRecord reply;
+        try
         {
-            var record = await Next(timeout.Token);
-            if (record is { Kind: '*' } && stopped != null)
+            if (trace) Console.Error.WriteLine($"> {text}");
+            await process.StandardInput.WriteLineAsync(text.AsMemory(), timeout.Token);
+            await process.StandardInput.FlushAsync(timeout.Token);
+            while (true)
             {
-                stopped = null;
-                throw new InvalidOperationException("The debugger left the inspected stop.");
+                var record = await Next(timeout.Token);
+                if (record is { Kind: '*' } && stopped != null)
+                {
+                    if (expected != "exit" || record.Name != "stopped" || record.Fields.String("reason") != "exited")
+                        throw new InvalidOperationException("The debugger left the inspected stop.");
+                    stopped = null;
+                }
+                if (record is { Kind: '*', Name: "stopped" } && expected == "running")
+                {
+                    if (deferredStop != null) throw new InvalidOperationException("Multiple stop events before resume acknowledgement.");
+                    deferredStop = record;
+                }
+                if (record is not { Kind: '^' }) continue;
+                if (record.Token != token) throw new InvalidOperationException("Unexpected debugger response token.");
+                reply = record;
+                break;
             }
-            if (record is { Kind: '*', Name: "stopped" } && expected == "running")
-            {
-                if (deferredStop != null) throw new InvalidOperationException("Multiple stop events before resume acknowledgement.");
-                deferredStop = record;
-            }
-            if (record is not { Kind: '^' }) continue;
-            if (record.Token != token || record.Name != expected)
-                throw new InvalidOperationException($"NetCoreDbg did not confirm {command.Split(' ')[0]}: {record.Raw}");
-            return record;
         }
+        catch (Exception e)
+        {
+            synchronized = false;
+            if (stop.IsCancellationRequested) throw;
+            throw new MiSynchronizationException(e is OperationCanceledException
+                ? "NetCoreDbg command timed out; this session cannot continue."
+                : $"Lost NetCoreDbg command synchronization: {e.Message}", e);
+        }
+        if (reply.Name != expected)
+        {
+            string message = $"NetCoreDbg did not confirm {command.Split(' ')[0]}: {reply.Raw}";
+            if (reply.Name == "error") throw new InvalidOperationException(message);
+            synchronized = false;
+            throw new MiSynchronizationException(message);
+        }
+        return reply;
     }
 
     async Task<MiRecord?> Next(CancellationToken stop)
@@ -194,6 +255,12 @@ internal sealed class NetCoreDbg : IDisposable
             case "message":
                 Console.Write(fields.String("text"));
                 break;
+            case "breakpoint-modified":
+                var entry = fields.Property("bkpt") ?? throw new FormatException("Missing debugger breakpoint.");
+                int breakpoint = Int(entry.String("number"));
+                if (breakpoints.TryGetValue(breakpoint, out var request))
+                    breakpoints[breakpoint] = Resolved(request, entry);
+                break;
         }
         return record;
     }
@@ -203,10 +270,10 @@ internal sealed class NetCoreDbg : IDisposable
         ulong.TryParse(value.StartsWith("0x", StringComparison.Ordinal) ? value.AsSpan(2) : default, NumberStyles.AllowHexSpecifier,
             CultureInfo.InvariantCulture, out number);
 
-    static CancellationTokenSource Deadline(CancellationToken stop)
+    static CancellationTokenSource Deadline(CancellationToken stop, TimeSpan? duration = null)
     {
         var source = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        source.CancelAfter(TimeSpan.FromSeconds(30));
+        source.CancelAfter(duration ?? TimeSpan.FromSeconds(30));
         return source;
     }
 

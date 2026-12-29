@@ -42,6 +42,8 @@ public sealed partial class EditSession : IDisposable
             throw new InvalidOperationException("Select the edit transport when opening the session.");
         var match = committed.Origins.Match(origins, out var reason);
         if (match == null) return new RestartRequired(reason!);
+        if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
+            return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
         var candidate = new ModuleSnapshot(path, origins);
         try
         {

@@ -96,14 +96,32 @@ dotnet /absolute/path/debugger-cli/DotKt.Debugger.dll \
 At the initial stop, run `break /absolute/path/Program.kt:12` (choose the
 line before the call you want to edit), then `continue`. Save the source file
 and run `apply` while stopped. `next`, `step`, `stack` and `locals` are also
-available. `quit` ends the process. Prepare a fresh plan directory to restart.
+available. `delete <breakpoint-id>` removes a breakpoint; `quit` or EOF ends
+the session. Prepare a fresh plan directory to restart.
 `apply` never resumes the application. When a change is refused, the running
 generation is unchanged; stops still describe the live PDB, not unsent source
 on disk. If the debugger cannot confirm a submitted change in full, the CLI
-ends the session and requires a restart rather than retrying.
+ends the session and requires a restart rather than retrying. An inspection
+timeout also ends the session: an outstanding MI response must not be mistaken
+for the next command's response.
+
+The CLI disables NetCoreDbg's Just My Code mode and inspects every reported
+stopped thread. It refuses empty, saturated, or unidentified stacks (which
+can also prevent updates when background threads are waiting). NetCoreDbg MI
+can omit native or unmapped managed frames even with Just My Code disabled;
+this profile only checks mapped, reported frames. Use it for a controlled
+managed debugging session where the edited method is known to be inactive;
+do not use it to establish inactivity through native or unmapped transitions.
+
+NetCoreDbg resolves a retained breakpoint again from its originally requested
+line. An interior breakpoint could otherwise move to a different statement
+when lines are inserted. The CLI refuses line moves when the matching PDBs
+cannot prove that a breakpoint still selects the same method and IL offset.
+Delete that breakpoint before applying the edit, then set it at the new
+location.
 
 | Supported by this CLI | Refused or not supported |
 | --- | --- |
-| A direct literal substitution in one inactive, ordinary method with the same IL layout, local signature and scopes | Any active instance of that method, including an older version; ambiguous or incomplete stack information |
-| One source document and line movement within only the updated method, with a matching new Portable PDB delta | Changed definitions, generic methods, exceptions in the edited method, and edits involving generated closures or suspended state |
+| A direct literal substitution in one known-inactive ordinary method with the same IL layout, local signature and scopes | An edited method on any reported stack, including an older version; ambiguous or incomplete stack information |
+| One source document and line movement within only the updated method, with a matching new Portable PDB delta and provably stable breakpoint targets | Changed definitions, generic methods, exceptions in the edited method, and methods with inline splices, generated closures, or suspended state |
 | Next invocation uses the updated method and its updated symbols | Remapping an active frame, moving other methods' breakpoints, or migrating captured values and suspended continuations |

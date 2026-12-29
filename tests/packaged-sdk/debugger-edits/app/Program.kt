@@ -1,3 +1,4 @@
+import System.Diagnostics.DebuggerNonUserCodeAttribute
 import System.Threading.Thread
 import System.Threading.ThreadStart
 import kotlin.concurrent.Volatile
@@ -7,6 +8,7 @@ fun anchor(): Int = 17
 @Volatile private var workerEntered = false
 @Volatile private var workerRunning = true
 
+@DebuggerNonUserCodeAttribute
 fun subject(worker: Boolean): Int {
     val number = 100001
     if (worker) {
