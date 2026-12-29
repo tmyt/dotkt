@@ -60,161 +60,256 @@ internal sealed record DebugSymbolSnapshot(
     }
 }
 
-// This writer receives the same fixed layout, body proof and live handles as
-// the code delta. It only implements the shape the debugger adapter can apply.
+// Transport-independent symbol update. Method keys stay in their image until
+// the same definition ledger used by the code delta allocates the live row.
+internal sealed record DebuggerSymbolPlan(ImmutableArray<byte> PortablePdb,
+    ImmutableArray<DebuggerDocumentLines> LineUpdates, ImmutableArray<int> RetiredMethods,
+    ImmutableArray<DebuggerMethodPair> Pairs, ImmutableHashSet<string> AffectedDocuments,
+    ImmutableArray<RetainedSourceStatement> RetainedStatements, DebuggerSymbolCapabilities RequiredCapabilities);
+
+internal readonly record struct DebuggerMethodPair(MethodDefinitionHandle Previous, MethodDefinitionHandle Candidate,
+    bool StableOffsets);
+
 internal static class DebuggerSymbols
 {
-    internal static void RequireBreakpointContinuity(ModuleSnapshot previous, ModuleSnapshot candidate, int liveToken,
-        IReadOnlyCollection<DebuggerBreakpoint> breakpoints)
-    {
-        if (breakpoints.Count == 0) return;
-        var current = candidate.Symbols!.Methods.Single(pair => MetadataTokens.GetToken(candidate.References.Translate(pair.Key)) == liveToken);
-        var priorHandle = (MethodDefinitionHandle)candidate.Definitions.Previous(current.Key);
-        var old = previous.Symbols!.Methods[priorHandle].Points.Where(p => !p.Hidden).ToArray();
-        var next = current.Value.Points.Where(p => !p.Hidden).ToArray();
-        if (old.AsSpan().SequenceEqual(next)) return;
-        string document = old[0].Document;
-        int firstLine = Math.Min(old.Min(p => p.Line), next.Min(p => p.Line));
-        int lastLine = Math.Max(old.Max(p => p.EndLine), next.Max(p => p.EndLine));
-        var otherRanges = previous.Symbols.Methods.Where(pair => pair.Key != priorHandle)
-            .Select(pair => pair.Value.Points.Where(p => !p.Hidden && p.Document == document).ToArray())
-            .Where(points => points.Length != 0).Select(points => (Start: points.Min(p => p.Line), End: points.Max(p => p.EndLine)))
-            .ToArray();
-        foreach (var bp in breakpoints)
-        {
-            if (bp.Document != document) continue;
-            if (bp.ResolvedDocument == document && bp.ResolvedLine is int line)
-            {
-                // Neither the request nor its observed resolution reaches the
-                // moved range, and all other methods keep their symbol layout.
-                if ((bp.RequestedLine < firstLine && line < firstLine) || (bp.RequestedLine > lastLine && line > lastLine))
-                    continue;
-                var oldPoint = UniqueFirst(old, bp.RequestedLine);
-                var newPoint = UniqueFirst(next, bp.RequestedLine);
-                if (oldPoint is { } a && newPoint is { } b && a.Line == line && a.Offset == b.Offset &&
-                    old.Count(p => p.Line == a.Line) == 1 &&
-                    !otherRanges.Any(range => range.End >= Math.Min(bp.RequestedLine, Math.Min(a.Line, b.Line))
-                        && range.Start <= Math.Max(bp.RequestedLine, Math.Max(a.EndLine, b.EndLine))))
-                    continue;
-            }
-            throw new InvalidOperationException($"Cannot preserve breakpoint {bp.Id} at requested line {bp.RequestedLine}; delete it before moving lines.");
-        }
-    }
+    static readonly Guid Sha256 = new("8829d00f-11b8-4213-878b-770e8597ac16");
 
-    // The pinned MI adapter re-runs its line request, choosing the first
-    // eligible end position in a method. Prove the simple one-method case
-    // only; ambiguous ties and competing/nested methods are not modeled.
-    static DebugSymbolSnapshot.Point? UniqueFirst(DebugSymbolSnapshot.Point[] points, int line)
-    {
-        var ordered = points.Where(p => p.EndLine >= line).OrderBy(p => p.EndLine).ThenBy(p => p.EndColumn).Take(2).ToArray();
-        return ordered.Length == 0 || ordered.Length == 2 && (ordered[0].EndLine, ordered[0].EndColumn) ==
-            (ordered[1].EndLine, ordered[1].EndColumn) ? null : ordered[0];
-    }
-
-    internal static ImmutableArray<byte> Prepare(string path, ModuleSnapshot baseline, ModuleSnapshot previous,
-        ModuleSnapshot candidate, EditCorrespondence match, ICollection<MethodDefinitionHandle> changed, int attributes)
+    internal static DebuggerSymbolPlan Prepare(string path, ModuleSnapshot baseline, ModuleSnapshot previous,
+        ModuleSnapshot candidate, EditCorrespondence match, ICollection<MethodDefinitionHandle> changed, int attributes,
+        IReadOnlyDictionary<string, string> sourceChecksums)
     {
         var before = previous.Symbols!;
         var after = candidate.Symbols = DebugSymbolSnapshot.Read(candidate, path);
-        var documents = previous.Origins.Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
-        var sourceChanges = candidate.Origins.Documents.Where(d => d.Sha256 != documents[d.Path].Sha256).ToArray();
-        if (attributes != 0 || candidate.References.AppendsRows)
-            throw new UnsupportedEdit("Debugger edits require fixed definitions and a direct literal substitution.");
-        if (sourceChanges.Length == 0 && changed.Count == 0) return [];
-        if (sourceChanges.Length != 1 || changed.Count != 1)
-            throw new UnsupportedEdit("Update exactly one ordinary method in one source document.");
-
-        var handle = changed.Single();
-        var selected = MetadataTokens.GetToken(handle);
-        if (!match.CandidateToPrevious.TryGetValue(selected, out int priorToken))
-            throw new UnsupportedEdit("The edited method has no source correspondence.");
-        var oldHandle = (MethodDefinitionHandle)MetadataTokens.EntityHandle(priorToken);
-        var live = (MethodDefinitionHandle)candidate.References.Translate(handle);
-        var source = sourceChanges.Single();
-        var owner = candidate.Origins.DirectSynchronousBodies.SingleOrDefault(o => candidate.Origins.Definitions[o] == selected);
-        if (owner.Document != source.Path || !previous.Origins.DirectSynchronousBodies.Contains(owner) ||
-            previous.Origins.Definitions[owner] != priorToken)
-            throw new UnsupportedEdit("The changed body is not a directly authored non-suspending method.");
-        // Even a direct method can contain an inlined region. The edited
-        // occurrence must belong to the selected declaration itself.
-        var oldLiterals = documents[source.Path].Literals.ToDictionary(l => l.Path, StringComparer.Ordinal);
-        if (source.Literals.Any(l => oldLiterals[l.Path].Value != l.Value && l.OwnerPath != owner.Path))
-            throw new UnsupportedEdit("The changed literal belongs to a different executable region.");
-
-        var oldBody = previous.PE.GetMethodBody(previous.Reader.GetMethodDefinition(oldHandle).RelativeVirtualAddress);
-        var newBody = candidate.PE.GetMethodBody(candidate.Reader.GetMethodDefinition(handle).RelativeVirtualAddress);
-        var signature = (StandaloneSignatureHandle)candidate.References.Translate(newBody.LocalSignature);
-        if (!oldBody.ExceptionRegions.IsEmpty || !newBody.ExceptionRegions.IsEmpty ||
-            oldBody.GetILContent().Length != newBody.GetILContent().Length ||
-            previous.References.Translate(oldBody.LocalSignature) != signature ||
-            oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized)
-            throw new UnsupportedEdit("The local, IL or exception layout changed.");
-
-        if (before.Documents.Count != after.Documents.Count || !after.Documents.TryGetValue(source.Path, out var document))
+        var oldSources = previous.Origins.Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
+        var newSources = candidate.Origins.Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
+        var documents = newSources.Values.Where(d => d.Sha256 != oldSources[d.Path].Sha256)
+            .Select(d => d.Path).ToImmutableHashSet(StringComparer.Ordinal);
+        var affected = documents.ToBuilder();
+        if (attributes != 0 && changed.Count == 0)
+            throw new UnsupportedEdit("Debugger edits cannot confirm metadata-only attribute changes.");
+        if (before.Documents.Count != after.Documents.Count || after.Documents.Any(pair =>
+            !before.Documents.TryGetValue(pair.Key, out var old) ||
+            old.Language != pair.Value.Language ||
+            !documents.Contains(pair.Key) && old != pair.Value))
             throw new UnsupportedEdit("The Portable PDB source set changed.");
-        foreach (var (name, doc) in after.Documents)
-            if (!before.Documents.TryGetValue(name, out var prior) ||
-                doc with { Checksum = name == source.Path ? prior.Checksum : doc.Checksum } != prior)
-                throw new UnsupportedEdit("The Portable PDB source set changed.");
 
-        var edited = after.Methods[handle];
-        var old = before.Methods[oldHandle];
-        var visible = edited.Points.Where(p => !p.Hidden).ToArray();
-        if (visible.Length == 0 || visible.Any(p => p.Document != source.Path) ||
-            old.Points.Any(p => !p.Hidden && p.Document != source.Path) ||
-            !edited.Points.Select(p => (p.Offset, p.Hidden)).SequenceEqual(old.Points.Select(p => (p.Offset, p.Hidden))))
-            throw new UnsupportedEdit("The edited method needs a single-document sequence-point mapping.");
-
-        var oldVisible = old.Points.Where(p => !p.Hidden).ToArray();
-        int start = visible.Min(p => p.Line), end = visible.Max(p => p.EndLine);
-        int oldStart = oldVisible.Min(p => p.Line), oldEnd = oldVisible.Max(p => p.EndLine);
-        foreach (var (method, info) in after.Methods)
+        var pairs = ImmutableArray.CreateBuilder<DebuggerMethodPair>();
+        var lineRanges = new List<LineRange>();
+        var required = DebuggerSymbolCapabilities.None;
+        foreach (var (handle, info) in after.Methods)
         {
-            // FixedLayout has already accepted the whole module pairing. For
-            // unchanged bodies this is an equality check, not an edit identity.
-            var prior = before.Methods[(MethodDefinitionHandle)candidate.Definitions.Previous(method)];
-            if (!SameScopes(prior.Scopes, info.Scopes) || prior.IsStateMachine != info.IsStateMachine)
-                throw new UnsupportedEdit("The lexical scopes or local slots changed.");
-            if (method == handle) continue;
-            if (!info.Points.AsSpan().SequenceEqual(prior.Points.AsSpan()) || info.Points.Any(p => !p.Hidden &&
-                p.Document == source.Path && (p.Line <= end && p.EndLine >= start || p.Line <= oldEnd && p.EndLine >= oldStart)))
-                throw new UnsupportedEdit("An unchanged method needs line updates or overlaps the edited method.");
+            bool added = candidate.Definitions.IsNew(handle);
+            bool codeUpdated = changed.Contains(handle);
+            if (added && !codeUpdated)
+                throw new UnsupportedEdit("An added MethodDef has no debugger code update.");
+            if (codeUpdated)
+            {
+                if (info.IsStateMachine || !Body(candidate, handle).ExceptionRegions.IsEmpty)
+                    throw new UnsupportedEdit("Debugger edits cannot update state machine or exception region layouts.");
+                affected.UnionWith(VisibleDocuments(info));
+            }
+            if (added) continue;
+
+            var prior = (MethodDefinitionHandle)candidate.Definitions.Previous(handle);
+            var old = before.Methods[prior];
+            bool stableOffsets = SamePointShape(old.Points, info.Points);
+            if (codeUpdated)
+            {
+                if (old.IsStateMachine || !Body(previous, prior).ExceptionRegions.IsEmpty)
+                    throw new UnsupportedEdit("Debugger edits cannot update state machine or exception region layouts.");
+                affected.UnionWith(VisibleDocuments(old));
+                // Replacement IL can coincidentally land another statement on
+                // the same offset. Only the verified source map proves it.
+                stableOffsets &= !match.ReplacementMethods.Contains(MetadataTokens.GetToken(handle)) &&
+                    Body(previous, prior).GetILReader().Length == Body(candidate, handle).GetILReader().Length;
+            }
+            else
+            {
+                if (!SameScopes(old.Scopes, info.Scopes) || old.IsStateMachine != info.IsStateMachine ||
+                    !stableOffsets)
+                    throw new UnsupportedEdit("An unchanged method needs more than a line update.");
+                if (!old.Points.AsSpan().SequenceEqual(info.Points.AsSpan()))
+                {
+                    // The shared layout and body checks have proved this
+                    // exact live slot and its unchanged IL, including
+                    // non-editable helpers. This can move symbol lines, but
+                    // must never select a replacement or a new code version.
+                    string? primaryDocument = old.Points.FirstOrDefault(point => !point.Hidden).Document;
+                    bool segmentedConstructor = old.Points.Count(point => !point.Hidden) > 1 &&
+                        IsConstructor(candidate.Reader, handle);
+                    for (int i = 0; i < old.Points.Length; i++)
+                    {
+                        var a = old.Points[i];
+                        var b = info.Points[i];
+                        if (a.Hidden) continue;
+                        if (a.Column != b.Column || a.EndColumn != b.EndColumn ||
+                            a.EndLine - a.Line != b.EndLine - b.Line)
+                            throw new UnsupportedEdit("An unchanged method has a non-line symbol move.");
+                        if (a.Line != b.Line)
+                        {
+                            if (a.Document != primaryDocument) required |= DebuggerSymbolCapabilities.MoveSecondaryDocumentLocations;
+                            if (segmentedConstructor) required |= DebuggerSymbolCapabilities.MoveConstructorSegments;
+                        }
+                        lineRanges.Add(new(a.Document, a.Line, a.EndLine, checked(b.Line - a.Line)));
+                    }
+                    affected.UnionWith(VisibleDocuments(info));
+                }
+                else
+                    foreach (var point in info.Points.Where(p => !p.Hidden))
+                        lineRanges.Add(new(point.Document, point.Line, point.EndLine, 0));
+            }
+            pairs.Add(new(prior, handle, stableOffsets));
         }
-        if (edited.IsStateMachine) throw new UnsupportedEdit("State machine symbols cannot be updated.");
+
+        var retired = match.RemovedDefinitions.Select(MetadataTokens.EntityHandle)
+            .Where(handle => handle.Kind == HandleKind.MethodDefinition).Select(handle => (MethodDefinitionHandle)handle).ToArray();
+        foreach (var method in retired)
+        {
+            var retiredDocuments = VisibleDocuments(before.Methods[method]).ToArray();
+            if (retiredDocuments.Length != 0) required |= DebuggerSymbolCapabilities.HideRetiredMethodLocations;
+            affected.UnionWith(retiredDocuments);
+        }
+        var lines = PlanLines(lineRanges);
+        if (changed.Count == 0)
+        {
+            if (lines.Length != 0)
+                throw new UnsupportedEdit("This debugger transport needs a code change to apply line updates.");
+            return new([], [], [], pairs.ToImmutable(), affected.ToImmutable(), match.RetainedStatements, required);
+        }
 
         var symbols = new MetadataBuilder();
-        var docHandle = symbols.AddDocument(symbols.GetOrAddDocumentName(document.Path), symbols.GetOrAddGuid(document.Algorithm),
-            symbols.GetOrAddBlob(Convert.FromHexString(document.Checksum)), symbols.GetOrAddGuid(document.Language));
-        var relative = symbols.AddMethodDebugInformation(docHandle, symbols.GetOrAddBlob(EncodePoints(edited.Points, signature)));
-        symbols.AddEncMapEntry(live.ToDebugInformationHandle());
-        foreach (var scope in edited.Scopes)
+        var documentHandles = new Dictionary<string, DocumentHandle>(StringComparer.Ordinal);
+        DocumentHandle Document(string name)
         {
-            var first = MetadataTokens.LocalVariableHandle(symbols.GetRowCount(TableIndex.LocalVariable) + 1);
-            foreach (var local in scope.Locals)
-                symbols.AddLocalVariable(local.Attributes, local.Slot, symbols.GetOrAddString(local.Name));
-            // In a delta the scope is associated with the relative debug row;
-            // the EnC map above associates that row with the live MethodDef.
-            symbols.AddLocalScope(relative.ToDefinitionHandle(), default, first, default, scope.Offset, scope.Length);
+            if (documentHandles.TryGetValue(name, out var result)) return result;
+            var document = after.Documents[name];
+            // A captured file hash is distinct from the normalized PSI
+            // digest used to establish source correspondence.
+            var algorithm = document.Algorithm;
+            var checksum = document.Checksum;
+            if (sourceChecksums.TryGetValue(name, out var captured))
+            {
+                if (algorithm == Sha256 && checksum.Length != 0 &&
+                    !string.Equals(checksum, captured, StringComparison.OrdinalIgnoreCase))
+                    throw new UnsupportedEdit("Portable PDB checksum does not match the compiled source.");
+                algorithm = Sha256;
+                checksum = captured;
+            }
+            result = symbols.AddDocument(symbols.GetOrAddDocumentName(name), symbols.GetOrAddGuid(algorithm),
+                symbols.GetOrAddBlob(Convert.FromHexString(checksum)), symbols.GetOrAddGuid(document.Language));
+            documentHandles.Add(name, result);
+            return result;
         }
-        // The debug profile disallows appended reference and definition rows.
-        var rows = Enumerable.Range(0, MetadataTokens.TableCount)
-            .Select(i => baseline.Reader.GetTableRowCount((TableIndex)i)).ToImmutableArray();
+
+        foreach (var name in documents.Order(StringComparer.Ordinal))
+            if (after.Documents.ContainsKey(name)) _ = Document(name);
+        foreach (var handle in changed.OrderBy(handle => MetadataTokens.GetRowNumber(candidate.References.Translate(handle))))
+        {
+            var live = (MethodDefinitionHandle)candidate.References.Translate(handle);
+            var method = after.Methods[handle];
+            var source = method.Points.FirstOrDefault(point => !point.Hidden).Document;
+            MethodDebugInformationHandle relative;
+            if (source == null)
+                relative = symbols.AddMethodDebugInformation(default, default);
+            else
+            {
+                var first = Document(source);
+                bool multiple = method.Points.Any(point => !point.Hidden && point.Document != source);
+                var local = (StandaloneSignatureHandle)candidate.References.Translate(Body(candidate, handle).LocalSignature);
+                var blob = EncodePoints(method.Points, local, first, multiple, Document);
+                relative = symbols.AddMethodDebugInformation(multiple ? default : first, symbols.GetOrAddBlob(blob));
+            }
+            symbols.AddEncMapEntry(live.ToDebugInformationHandle());
+            foreach (var scope in method.Scopes)
+            {
+                var first = MetadataTokens.LocalVariableHandle(symbols.GetRowCount(TableIndex.LocalVariable) + 1);
+                foreach (var local in scope.Locals)
+                    symbols.AddLocalVariable(local.Attributes, local.Slot, symbols.GetOrAddString(local.Name));
+                symbols.AddLocalScope(relative.ToDefinitionHandle(), default, first, default, scope.Offset, scope.Length);
+            }
+        }
+
+        var rows = Enumerable.Range(0, MetadataTokens.TableCount).Select(i =>
+        {
+            var table = (TableIndex)i;
+            int count = baseline.Reader.GetTableRowCount(table);
+            return candidate.References.LiveRowCount(table, candidate.Definitions.LiveRowCount(table, count));
+        }).ToImmutableArray();
         var result = new BlobBuilder();
         new PortablePdbBuilder(symbols, rows, default).Serialize(result);
-        return ImmutableArray.Create(result.ToArray());
+        return new(ImmutableArray.Create(result.ToArray()), lines,
+            [.. retired.Select(handle => MetadataTokens.GetToken(previous.References.Translate(handle))).Order()],
+            pairs.ToImmutable(), affected.ToImmutable(), match.RetainedStatements, required);
+    }
+
+    static MethodBodyBlock Body(ModuleSnapshot module, MethodDefinitionHandle method) =>
+        module.PE.GetMethodBody(module.Reader.GetMethodDefinition(method).RelativeVirtualAddress);
+
+    static bool IsConstructor(MetadataReader reader, MethodDefinitionHandle method)
+    {
+        var name = reader.GetMethodDefinition(method).Name;
+        return reader.StringComparer.Equals(name, ".ctor") || reader.StringComparer.Equals(name, ".cctor");
+    }
+
+    static IEnumerable<string> VisibleDocuments(DebugSymbolSnapshot.MethodInfo method) =>
+        method.Points.Where(point => !point.Hidden).Select(point => point.Document);
+
+    static bool SamePointShape(ImmutableArray<DebugSymbolSnapshot.Point> before, ImmutableArray<DebugSymbolSnapshot.Point> after) =>
+        before.Length == after.Length && before.Zip(after).All(pair => pair.First.Offset == pair.Second.Offset &&
+            pair.First.Hidden == pair.Second.Hidden && (pair.First.Hidden || pair.First.Document == pair.Second.Document));
+
+    readonly record struct LineRange(string Document, int Start, int End, int Delta);
+    static ImmutableArray<DebuggerDocumentLines> PlanLines(List<LineRange> ranges)
+    {
+        var result = ImmutableArray.CreateBuilder<DebuggerDocumentLines>();
+        foreach (var document in ranges.GroupBy(range => range.Document).OrderBy(group => group.Key, StringComparer.Ordinal))
+        {
+            var sorted = document.OrderBy(range => range.Start).ThenBy(range => range.End).ToArray();
+            var merged = new List<LineRange>();
+            foreach (var range in sorted)
+            {
+                if (merged.Count == 0) { merged.Add(range); continue; }
+                var previous = merged[^1];
+                if (range.Start <= previous.End && range.Delta != previous.Delta)
+                    throw new UnsupportedEdit("Overlapping source ranges cannot be represented by a document line update.");
+                if (range.Start <= previous.End + 1 && range.Delta == previous.Delta)
+                    merged[^1] = previous with { End = Math.Max(previous.End, range.End) };
+                else merged.Add(range);
+            }
+            var points = new SortedDictionary<int, int>();
+            foreach (var range in merged.Where(range => range.Delta != 0))
+            {
+                points[range.Start] = checked(range.Start + range.Delta);
+                // An identity boundary prevents the transport from continuing
+                // the final displacement to the rest of the document.
+                points[checked(range.End + 1)] = checked(range.End + 1);
+            }
+            if (points.Count != 0)
+                result.Add(new(document.Key, [.. points.Select(point => new DebuggerSourceLine(point.Key, point.Value))]));
+        }
+        return result.ToImmutable();
     }
 
     static bool SameScopes(ImmutableArray<DebugSymbolSnapshot.Scope> before, ImmutableArray<DebugSymbolSnapshot.Scope> after) =>
         before.Length == after.Length && before.Zip(after).All(p => p.First.Offset == p.Second.Offset &&
             p.First.Length == p.Second.Length && p.First.Locals.AsSpan().SequenceEqual(p.Second.Locals.AsSpan()));
 
-    static BlobBuilder EncodePoints(ImmutableArray<DebugSymbolSnapshot.Point> points, StandaloneSignatureHandle signature)
+    static BlobBuilder EncodePoints(ImmutableArray<DebugSymbolSnapshot.Point> points, StandaloneSignatureHandle signature,
+        DocumentHandle first, bool multiple, Func<string, DocumentHandle> document)
     {
         var blob = new BlobBuilder();
         blob.WriteCompressedInteger(MetadataTokens.GetRowNumber(signature));
+        if (multiple) blob.WriteCompressedInteger(MetadataTokens.GetRowNumber(first));
+        var active = first;
         int offset = 0, line = 0, column = 0;
         foreach (var point in points)
         {
+            if (!point.Hidden && document(point.Document) is var next && next != active)
+            {
+                blob.WriteCompressedInteger(0);
+                blob.WriteCompressedInteger(MetadataTokens.GetRowNumber(next));
+                active = next;
+            }
             blob.WriteCompressedInteger(point.Offset - offset);
             offset = point.Offset;
             if (point.Hidden) { blob.WriteUInt16(0); continue; }

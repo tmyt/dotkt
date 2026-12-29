@@ -30,8 +30,9 @@ internal data class EditSourceOccurrence(val document: String, val path: String,
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
 internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String, val independent: Boolean)
 internal data class EditBlock(val path: String, val ownerPath: String, val begin: Int, val end: Int)
+internal data class EditSourceSpan(val line: Int, val column: Int, val endLine: Int, val endColumn: Int)
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int,
-	val call: String? = null, val initializer: String? = null)
+	val call: String? = null, val initializer: String? = null, val span: EditSourceSpan? = null)
 internal data class EditCallHeader(val shape: String, val ownerPath: String, val contentPath: String)
 internal data class EditLeaf(val ownerPath: String)
 internal data class EditChunk(val syntax: String, val header: EditCallHeader?, val leaf: EditLeaf? = null)
@@ -99,6 +100,18 @@ internal fun editOriginSyntax(
 	var nestedDeclarations = 0
 	var callableReferences = 0
 	val statements = mutableListOf<EditStatement>()
+	val lineStarts = buildList {
+		add(0)
+		file.text.forEachIndexed { index, char -> if (char == '\n') add(index + 1) }
+	}
+	fun span(psi: PsiElement): EditSourceSpan {
+		val range = psi.textRange
+		fun lineAt(offset: Int): Int = lineStarts.binarySearch(offset).let { if (it >= 0) it else -it - 2 }
+		val line = lineAt(range.startOffset)
+		val endLine = lineAt(range.endOffset)
+		return EditSourceSpan(line + 1, range.startOffset - lineStarts[line] + 1,
+			endLine + 1, range.endOffset - lineStarts[endLine] + 1)
+	}
 	val regionBodies = mutableListOf<Pair<EditBodyRange, OrderedEditRegistration>>()
 	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
 	val blocks = mutableListOf<EditBlock>()
@@ -219,7 +232,7 @@ internal fun editOriginSyntax(
 							KtTokens.LBRACE -> interiorStart = length
 							KtTokens.RBRACE -> interiorEnd = start
 							else -> if (child.psi is KtExpression)
-								statements += EditStatement("$occurrencePath/$index", checkNotNull(owner).path, start, length)
+								statements += EditStatement(childPath, checkNotNull(owner).path, start, length, span = span(child.psi))
 						}
 					}
 					// A leaf implementation can replace its own locals (including

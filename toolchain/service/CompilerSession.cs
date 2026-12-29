@@ -78,7 +78,8 @@ public sealed class CompilerSession : IAsyncDisposable
     /// <summary>Save triggers selected by the SDK, not the module's complete source set.</summary>
     public IReadOnlyList<string> WatchSources => plan.WatchSources;
 
-    public SourceRevision Capture(long revision) => new(this, revision, plan.Sources, reuseOutputs || traceInvalidation);
+    public SourceRevision Capture(long revision, bool includeSourceChecksums = false) =>
+        new(this, revision, plan.Sources, reuseOutputs || traceInvalidation || includeSourceChecksums);
 
     /// <summary>Recheck fixed SDK inputs before consuming a prepared result.
     /// A false result requires a newly evaluated plan and session.</summary>
@@ -133,7 +134,7 @@ public sealed class CompilerSession : IAsyncDisposable
                 if (owned != null)
                 {
                     if (CheckPublication() is { } rejected) return rejected;
-                    var artifacts = new CompilationArtifacts(owned, plan.Backend.AssemblyName, destination, ready.Image);
+                    var artifacts = new CompilationArtifacts(owned, plan.Backend.AssemblyName, destination, ready.Image, revision);
                     owned = null;
                     return new(revision.Number, CompilationStatus.Success, ready.Diagnostics, artifacts)
                     {
@@ -206,7 +207,7 @@ public sealed class CompilerSession : IAsyncDisposable
                     // Retention is optional. Still publish a validated fresh compilation.
                 }
             }
-            var fresh = new CompilationArtifacts(owned, plan.Backend.AssemblyName, module, image);
+            var fresh = new CompilationArtifacts(owned, plan.Backend.AssemblyName, module, image, revision);
             var acceptedInlineUses = inlineUses?.Distinct().ToImmutableArray() ?? [];
             var result = Result(CompilationStatus.Success, fresh, acceptedInlineUses);
             if (CheckPublication() is { } publicationRejected) return publicationRejected;

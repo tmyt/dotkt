@@ -4,7 +4,7 @@ checkpoint="$(grep -nF 'println("debug-frame:' "$fixture/Main.kt" | cut -d: -f1)
 coproc DEBUG {
     cd "$working_directory"
     exec timeout --kill-after=5s 300s env -u DOTNET_STARTUP_HOOKS -u DOTNET_MODIFIABLE_ASSEMBLIES TMPDIR=/tmp \
-        dotnet "$debugger" --trace-mi "$plan" "$DOTKT_COMPOSE_NETCOREDBG" click0 show show show stop 2>"$out/debugger-mi.log"
+        dotnet "$debugger" --trace-mi "$plan" "$DOTKT_COMPOSE_NETCOREDBG" click0 show click1 show stop 2>"$out/debugger-mi.log"
 }
 pid=$DEBUG_PID
 exec {reader}<&"${DEBUG[0]}" {writer}>&"${DEBUG[1]}"
@@ -33,30 +33,42 @@ expect 'queued:0'
 expect 'OBS 1:2:100002'
 expect "$at_frame"
 
-# Neither a failed build nor an edit to the nested callback can enqueue
-# a refresh. Recover at the same stop using the last accepted generation.
+# A failed build cannot enqueue a refresh. Recover at the same stop
+# by changing an inactive renderer and appending a new stateful button.
 sed -i 's/100001/missingValue/' "$panel"
 send apply
 expect 'edit refused: CompilationError'
-sed -i 's/missingValue/100001/;s/+= 1/+= 2/' "$panel"
+sed -i -e 's/missingValue/100002/' \
+    -e '/^    Counter(count)/a\    val added = remember { mutableIntStateOf(7) }\n    LabeledButton(added, onClick = { added.intValue += 100001 }) { 100 + added.intValue }' "$panel"
 send apply
-expect 'edit refused: The changed body is not a directly authored non-suspending method.'
+expect 'applied generation=1 '
+send continue
+expect 'queued:1'
+expect 'OBS 1:2:100003 3:4:107'
+expect "$at_frame"
+
+# MI can relocate lines, not columns. A wider literal also widens the
+# enclosing unchanged sequence point; this save must not reach the runtime.
+sed -i 's/added.intValue += 100001/added.intValue += 1000003/' "$panel"
+send apply
+expect 'edit refused: An unchanged method has a non-line symbol move.'
+
+# The appended callback is a live definition by now. Update its body
+# and the separate content lambda, then invoke the retained node's handler.
+sed -i -e 's/added.intValue += 1000003/added.intValue += 100003/' -e 's/100 + added.intValue/200 + added.intValue/' "$panel"
+send apply
+expect 'applied generation=2 '
+send continue
+expect 'queued:1'
+expect 'OBS 1:2:100003 3:4:100210'
+expect "$at_frame"
 send continue
 expect 'queued:0'
-expect 'OBS 1:2:100002'
+expect 'OBS 1:2:100003 3:4:100210'
 expect "$at_frame"
-sed -i 's/+= 2/+= 1/' "$panel"
-for generation in 1 2; do
-    sed -i "s/10000$generation/10000$((generation+1))/" "$panel"
-    send apply
-    expect "applied generation=$generation "
-    send continue
-    expect 'queued:1'
-    expect "OBS 1:2:10000$((generation+2))"
-    expect "$at_frame"
-done
 send continue
 expect 'exited 0'
 wait "$pid"
 trap - EXIT
-echo 'Live Compose debugger: retained node and state, two redraws: PASS'
+[[ "$(grep -c '^> [0-9]\+-apply-deltas ' "$out/debugger-mi.log")" == 2 ]]
+echo 'Live Compose debugger: retained node and state, appended layout and next-generation callback: PASS'

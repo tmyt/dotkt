@@ -26,9 +26,13 @@ dotnet build "$fixture/Probe.csproj" -c Release -o "$work/probe" "${build[@]}"
 extra=()
 if [[ $# == 4 ]]; then
     thread_plan="$work/threads/plan.json"
+    structural_plan="$work/structural/plan.json"
     dotnet msbuild app/Example.ktproj -t:DotKtWatchPrepare -p:Configuration=Debug "-p:DotKtToolchainDir=${tools%/}/" \
         "-p:DotKtCompilationPlanPath=$thread_plan" "${opts[@]}"
-    extra=("$debugger" "$4" "$work/netcoredbg.log" "$thread_plan" "$work/netcoredbg-thread.log")
+    dotnet msbuild app/Example.ktproj -t:DotKtWatchPrepare -p:Configuration=Debug "-p:DotKtToolchainDir=${tools%/}/" \
+        "-p:DotKtCompilationPlanPath=$structural_plan" "${opts[@]}"
+    extra=("$debugger" "$4" "$work/netcoredbg.log" "$thread_plan" "$work/netcoredbg-thread.log"
+        "$structural_plan" "$work/netcoredbg-structural.log")
 fi
 dotnet probe/DebuggerEditProbe.dll "$plan" "$work/app/Program.kt" "${extra[@]}"
 

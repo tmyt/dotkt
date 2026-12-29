@@ -30,6 +30,7 @@ public sealed partial class EditSession : IDisposable
     ImmutableHashSet<int> protectedCallbacks = [];
     (PendingUpdate Update, ModuleSnapshot Source, DeltaState State,
         ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys,
+        DebuggerSymbolPlan? Symbols,
         ImmutableHashSet<int> ProtectedCallbacks)? pending;
     bool disposed;
 
@@ -52,7 +53,8 @@ public sealed partial class EditSession : IDisposable
     internal EditResult Prepare(string path, EditImage origins, bool rebuiltDependency) =>
         PrepareCore(path, origins, null, rebuiltDependency);
 
-    EditResult PrepareCore(string path, EditImage origins, string? pdbPath, bool rebuiltDependency = false)
+    EditResult PrepareCore(string path, EditImage origins, string? pdbPath, bool rebuiltDependency = false,
+        IReadOnlyDictionary<string, string>? sourceChecksums = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
@@ -60,8 +62,6 @@ public sealed partial class EditSession : IDisposable
             throw new InvalidOperationException("Select the edit transport when opening the session.");
         var match = committed.Origins.Match(origins, protectedCallbacks, committed.RetiredStateTails, out var reason);
         if (match == null) return new RestartRequired(reason!);
-        if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
-            return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
         var nextKeys = RememberOrderedKeys(origins);
         if (nextKeys is null) return new RestartRequired("An adapter region key was assigned to a different declaration.");
         var candidate = new ModuleSnapshot(path, origins);
@@ -75,11 +75,11 @@ public sealed partial class EditSession : IDisposable
                     committed.Origins.Documents.Select(d => (d.Path, d.Sha256)));
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
-            var attributes = FixedLayout.RequireSame(committed, candidate, match);
+            var attributes = FixedLayout.RequireSame(committed, candidate);
             candidate.PrepareState(committed, match, checked(state.Generation + 1));
             var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             var symbols = pdbPath == null ? default : DebuggerSymbols.Prepare(pdbPath, initial, committed, candidate,
-                match, methods.Keys, attributes.Count);
+                match, methods.Keys, attributes.Count, sourceChecksums!);
             if (methods.Count == 0 && attributes.Count == 0 && candidate.Definitions.Added.Count == 0) return new NoChange();
             var bytes = DeltaWriter.Write(initial.Reader, committed.Definitions, state, methods, attributes, candidate);
             var changed = methods.Keys.Select(h => candidate.Reader.GetMethodDefinition(h).GetDeclaringType())
@@ -92,8 +92,10 @@ public sealed partial class EditSession : IDisposable
                 RecreatedCallbacks = match.RecreatedCallbacks,
                 RecreatedState = [.. match.RecreateState.Values]
             };
-            pending = (update, candidate, bytes.Next, nextKeys, match.ProtectedCallbackBodies);
-            return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
+            pending = (update, candidate, bytes.Next, nextKeys, symbols, match.ProtectedCallbackBodies);
+            return symbols == null ? update : new DebuggerUpdate(update, state.EncId, symbols.PortablePdb,
+                symbols.LineUpdates, [.. update.Methods.Concat(symbols.RetiredMethods).Distinct().Order()],
+                symbols.RequiredCapabilities);
         }
         catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException ||
             pdbPath != null && e is BadImageFormatException or IOException)

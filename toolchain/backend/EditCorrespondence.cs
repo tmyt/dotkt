@@ -3,6 +3,8 @@ using System.Collections.Immutable;
 namespace DotKt.Build;
 
 public sealed record LiteralChange(string Document, EditLiteral Before, EditLiteral After);
+public sealed record RetainedSourceStatement(string Document, int PreviousMethod, int CandidateMethod,
+    EditSourceSpan Before, EditSourceSpan After);
 
 /// <summary>A new callback incarnation and the selected live source creator that must be rerun.</summary>
 public sealed record RecreatedCallback(string Document, string Path, string? PreviousPath, EditOccurrence LiveCreator);
@@ -16,6 +18,7 @@ public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModul
     public ImmutableHashSet<int> RetiredStateTails { get; init; } = [];
     public ImmutableDictionary<int, string> RecreateState { get; init; } = ImmutableDictionary<int, string>.Empty;
     public ImmutableArray<LiteralChange> LiteralChanges { get; init; } = [];
+    public ImmutableArray<RetainedSourceStatement> RetainedStatements { get; init; } = [];
     public ImmutableHashSet<int> AddedDefinitions { get; init; } = [];
     public ImmutableHashSet<int> RemovedDefinitions { get; init; } = [];
     public ImmutableDictionary<int, int> GeneratedStorage { get; init; } = ImmutableDictionary<int, int>.Empty;
@@ -243,10 +246,29 @@ public sealed partial record EditImage
             restartReason = "The recreated closure has an unselected live creator.";
             return null;
         }
+        var retainedStatements = ImmutableArray.CreateBuilder<RetainedSourceStatement>();
+        foreach (var map in maps.Values)
+        {
+            var previousStatements = map.Before.Statements.ToDictionary(s => s.Path, StringComparer.Ordinal);
+            foreach (var next in map.After.Statements)
+            {
+                if (next.Span is not { } after || !map.TryGetRetainedStatement(next.Path, out var path) ||
+                    map.Previous(next.Path) != path || map.Retired(path) ||
+                    !previousStatements.TryGetValue(path, out var old) || old.Span is not { } before ||
+                    map.Previous(next.OwnerPath) != old.OwnerPath ||
+                    !BodyOwners.TryGetValue((map.Before.Path, old.OwnerPath), out var priorOwner) ||
+                    !candidate.BodyOwners.TryGetValue((map.After.Path, next.OwnerPath), out var currentOwner))
+                    continue;
+                int prior = Definitions[priorOwner], current = candidate.Definitions[currentOwner];
+                if (rows.TryGetValue(current, out var retained) && retained == prior)
+                    retainedStatements.Add(new(map.After.Path, prior, current, before, after));
+            }
+        }
         restartReason = null;
         return new(ModuleVersionId, candidate.ModuleVersionId, rows.ToImmutable(), targets.ToImmutable(), replace.ToImmutable())
         {
             LiteralChanges = literals.ToImmutable(),
+            RetainedStatements = retainedStatements.ToImmutable(),
             RecreateState = resets.ToImmutable(),
             RetiredStateTails = [.. candidate.StateBoundaries.Values.Select(v => v.Method)
                 .Where(m => !resets.ContainsKey(m) && (retiredGroups.Contains(m) ||

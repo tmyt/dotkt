@@ -695,6 +695,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				array(doc.statements) {
 					append('{'); key("path", it.path); append(','); key("ownerPath", it.ownerPath)
 					append(",\"begin\":").append(it.begin).append(",\"end\":").append(it.end)
+					it.span?.let { point ->
+						append(",\"span\":{\"line\":").append(point.line).append(",\"column\":").append(point.column)
+						append(",\"endLine\":").append(point.endLine).append(",\"endColumn\":").append(point.endColumn).append('}')
+					}
 					it.call?.let { call -> append(','); key("call", call) }
 					it.initializer?.let { initializer -> append(','); key("initializer", initializer) }
 					append('}')

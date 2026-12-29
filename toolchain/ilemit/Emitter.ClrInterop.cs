@@ -373,18 +373,6 @@ sealed partial class Emitter
             + "member reference. Every external member arrives named; a node without one is an earlier-layer drop");
     }
 
-    static bool IsPublicOrProtected(MethodBase member) =>
-        member.IsPublic || member.IsFamily || member.IsFamilyOrAssembly;
-
-    static string TypeIdentity(Type declaring)
-    {
-        try { if (declaring.IsGenericType && !declaring.IsGenericTypeDefinition) declaring = declaring.GetGenericTypeDefinition(); }
-        catch { }
-        return declaring.FullName ?? declaring.Name;
-    }
-
-    static Type[] SafeInterfaces(Type t) { try { return t.GetInterfaces(); } catch { return Array.Empty<Type>(); } }
-
     // Use the dispatch selected with the member; the constrained prefix takes the receiver type.
     void EmitClrDispatch(MethodInfo mi, string dispatch, Type recvType)
     {
