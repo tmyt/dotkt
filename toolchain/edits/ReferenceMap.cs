@@ -24,7 +24,7 @@ internal sealed class ReferenceMap
     readonly List<(EntityHandle Target, Row Value)> added = [];
 
     readonly DefinitionLedger definitions;
-    internal bool AppendsRows => added.Count != 0;
+    internal int LiveRowCount(TableIndex table, int other) => counts.GetValueOrDefault(table, other);
     internal ReferenceMap(MetadataReader source, ReferenceMap? previous, DefinitionLedger definitions)
     {
         this.definitions = definitions;

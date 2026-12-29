@@ -57,6 +57,10 @@ public sealed class SourceRevision
         documents.Length == sources.Count && documents.All(d =>
             sources.TryGetValue(Path.GetFullPath(d.Path), out var identity) && identity.LogicalDigest == d.Sha256);
 
+    internal ImmutableDictionary<string, string> CaptureChecksums() =>
+        sources.Where(file => file.Value.ByteDigest != null)
+            .ToImmutableDictionary(file => file.Key, file => file.Value.ByteDigest!, StringComparer.Ordinal);
+
     SourceIdentity Read(string path)
     {
         if (!trackBytes) return new(LogicalDigest(File.ReadAllText(path)), null, null);

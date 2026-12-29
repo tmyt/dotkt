@@ -15,6 +15,13 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
 
     readonly Dictionary<string, string?> prior = new(StringComparer.Ordinal);
     readonly HashSet<string> retired = new(StringComparer.Ordinal);
+    readonly Dictionary<string, string> pairedStatements = new(StringComparer.Ordinal);
+
+    // Previous(path) also resolves inherited positional paths. Only an
+    // explicitly checked member pair can justify a debugger breakpoint
+    // after replacement of the body at that position.
+    internal bool TryGetRetainedStatement(string path, out string previousPath) =>
+        pairedStatements.TryGetValue(path, out previousPath!);
 
     internal string? Previous(string path)
     {
@@ -128,7 +135,9 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 left = first.End;
                 right = second.End;
             }
-            return Fixed(left, a.End, right, b.End);
+            if (!Fixed(left, a.End, right, b.End)) return false;
+            if (a.Member != null && b.Member != null) pairedStatements.Add(b.Path, a.Path);
+            return true;
         }
 
         bool Fixed(int left, int end, int right, int stop)

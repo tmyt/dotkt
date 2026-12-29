@@ -56,10 +56,11 @@ For the [debugger-owned path](../../../../docs/user/debugging.md#opt-in-editing-
 set `DOTKT_COMPOSE_NETCOREDBG` to the absolute path to the supported
 NetCoreDbg executable for the same command. This selects a separate
 fixture and runs only the packaged debugger host, with no watch agent.
-It stops between frames, clicks once, rejects a compilation error and a
-nested handler edit without scheduling work, then accepts two literal edits
-inside an inactive composable. Each resume must drain one queued refresh
-and render the new value on the same node with the same remembered state.
+It stops between frames, clicks once, and rejects a compilation error
+without scheduling work. It then edits an inactive renderer, appends a
+stateful button, and edits the new callback in the next generation.
+Each accepted update queues one refresh. The existing button keeps its
+node and remembered state; the new button renders with the updated handler.
 The MI trace is in `debugger-mi.log` in the output directory.
 
 The app reports the rendered values and real state identities of two

@@ -179,6 +179,38 @@ internal sealed class NetCoreDbg : IDisposable
         breakpoints.Remove(id);
     }
 
+    internal static void RequireSymbolCapabilities(DebuggerSymbolCapabilities required)
+    {
+        if (required.HasFlag(DebuggerSymbolCapabilities.HideRetiredMethodLocations))
+            throw new InvalidOperationException("NetCoreDbg cannot hide the source locations of a retired method.");
+        if (required.HasFlag(DebuggerSymbolCapabilities.MoveConstructorSegments))
+            throw new InvalidOperationException("NetCoreDbg cannot reliably move segmented constructor source locations.");
+        if (required.HasFlag(DebuggerSymbolCapabilities.MoveSecondaryDocumentLocations))
+            throw new InvalidOperationException("NetCoreDbg cannot move unchanged method locations in a secondary source document.");
+        if (required.HasFlag(DebuggerSymbolCapabilities.ResolveDocumentScopedMethodRanges))
+            throw new InvalidOperationException("NetCoreDbg cannot confirm this breakpoint against an overlapping multi-document method range.");
+        if (required != DebuggerSymbolCapabilities.None)
+            throw new InvalidOperationException("This proposal requires an unknown debugger symbol capability.");
+    }
+
+    internal async Task UpdateBreakpoint(DebuggerBreakpointUpdate update, CancellationToken stop)
+    {
+        var request = breakpoints[update.Id];
+        var reply = await Command(FormattableString.Invariant($"-break-update-line {update.Id} {update.Line}"), "done", stop);
+        var entry = reply.Fields.Property("bkpt") ?? throw new FormatException("Missing retargeted breakpoint.");
+        if (Int(entry.String("number")) != update.Id)
+            throw new FormatException("The debugger did not retain the breakpoint identity.");
+        breakpoints[update.Id] = Resolved(request with { RequestedLine = update.Line }, entry);
+    }
+
+    internal void RequireBreakpointBindings(IEnumerable<DebuggerBreakpointUpdate> expected)
+    {
+        foreach (var update in expected)
+            if (!breakpoints.TryGetValue(update.Id, out var binding) || binding.RequestedLine != update.Line ||
+                binding.ResolvedDocument != update.Document || binding.ResolvedLine != update.Line)
+                throw new InvalidOperationException($"The debugger did not confirm the binding of breakpoint {update.Id}.");
+    }
+
     static DebuggerBreakpoint Resolved(DebuggerBreakpoint request, MiValue entry) => request with
     {
         ResolvedDocument = entry.Property("fullname")?.Text,
