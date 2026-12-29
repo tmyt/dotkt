@@ -16,7 +16,6 @@ static partial class FBoundStarProjectionErasure
         internal SourceReferenceContract ReferenceContract { get; set; }
         internal BirFunctionDeclaration EmittedSlot { get; set; }
         internal BirFunctionDeclaration InterfaceForwarder { get; set; }
-        internal DeclarationBinding EmittedBinding { get; set; }
 
         internal SourceSlot(DeclarationBinding original, BirFunctionDeclaration slot, TypeNode[] signature)
         {
@@ -30,15 +29,14 @@ static partial class FBoundStarProjectionErasure
         internal TypeNode.Fqn Owner { get; }
         internal BirFunctionDeclaration Slot { get; }
         internal string Invoke { get; }
-        internal DeclarationBinding SlotBinding { get; }
         internal MethodDefinitionIdentity LocalInvoker { get; }
         internal BirMemberReference ImportedSlot { get; }
         internal BirMemberReference ImportedInvoker { get; }
 
         internal SourceReferenceContract(TypeNode.Fqn owner, BirFunctionDeclaration slot,
-            BirFunctionDeclaration invoker, DeclarationBinding slotBinding)
+            BirFunctionDeclaration invoker)
         {
-            Owner = owner; Slot = slot; SlotBinding = slotBinding;
+            Owner = owner; Slot = slot;
             LocalInvoker = RuntimeMethodDefinitions.IdentityOf(invoker);
             Invoke = invoker.Name.Value;
         }
@@ -63,8 +61,6 @@ static partial class FBoundStarProjectionErasure
         BirFunctionDeclaration Slot, BirFunctionDeclaration Bridge, int[] TypeArgs)
     {
         internal SourceReferenceContract ReferenceContract { get; set; }
-        internal DeclarationBinding SlotBinding { get; set; }
-        internal DeclarationBinding BridgeBinding { get; set; }
     }
 
     internal sealed record InheritedBaseSlot(string DeclaringOwner, BirFunctionDeclaration Source, BirFunctionDeclaration Emitted);

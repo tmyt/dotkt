@@ -65,10 +65,9 @@ static partial class FBoundStarProjectionErasure
         if (referenceResult != null) definition.Vis = "internal";
         else if (visibility != null) definition.Vis = visibility;
         context.AttachType(root, definition);
-        context.Bindings.GetSource(slot);
         var implemented = new TypeNode.Fqn(allocated, indices.Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         source.Interfaces = source.Interfaces.OrEmpty().Append(BirGraphValue.CopyType(implemented)).ToArray();
-        return new(implemented, slot, invoker, context.Bindings.GetCapturedSource(slot));
+        return new(implemented, slot, invoker);
     }
 
     // A constraint on the contract's B may be proved by A in the constructing

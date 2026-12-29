@@ -23,7 +23,7 @@ static partial class FBoundStarProjectionErasure
             .Select(group => BirGraphValue.CopyType(group.First())).ToList();
         var methods = new List<BirFunctionDeclaration>();
         var inheritedMethods = new List<InheritedBaseSlot>();
-        var methodProofSources = new Dictionary<BirFunctionDeclaration, BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
+        var methodProofSources = new List<(BirFunctionDeclaration Slot, BirFunctionDeclaration Source)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         if (definition.Methods.HasValue)
         {
@@ -54,14 +54,13 @@ static partial class FBoundStarProjectionErasure
                     slot, context) is { } reference)
                 {
                     row.ReferenceContract = reference; row.EmittedSlot = slot;
-                    row.EmittedBinding = reference.SlotBinding;
                     context.NativeProofs.TransferIndependentMethodProofs(method, slot);
                     var bridge = BridgeMethodSource(owner, method, slot, context, referenceContract: reference);
                     context.AttachMethod(definition, bridge, method);
                     continue;
                 }
                 methods.Add(slot);
-                methodProofSources.Add(slot, method);
+                methodProofSources.Add((slot, method));
                 row.EmittedSlot = slot;
                 if (requiresBridge)
                 {
@@ -94,7 +93,7 @@ static partial class FBoundStarProjectionErasure
                 var key = SourceMethodKey(slot);
                 if (key == null || !seen.Add(key)) continue;
                 methods.Add(slot);
-                methodProofSources.Add(slot, method);
+                methodProofSources.Add((slot, method));
                 var bridge = BridgeMethodSource(owner, method, slot, context, bridgeName, new TypeNode.Fqn(declaringName));
                 context.AttachMethod(definition, bridge, method);
                 inheritedMethods.Add(new(declaringName, method, slot));
@@ -118,11 +117,9 @@ static partial class FBoundStarProjectionErasure
                         factory.Bridge.ClrInterfaceImpls.Value[0].Owner = BirGraphValue.CopyType(reference.Owner);
                     }
                     else methods.Add(factory.Slot);
-                    factory.SlotBinding = factory.ReferenceContract?.SlotBinding;
                     context.Declarations.Add(owner, factory);
                     RegisterProjectedInnerFactory(owner, inner, constructor, factory, context, methods, seen);
                     context.AttachMethod(definition, factory.Bridge);
-                    factory.BridgeBinding = context.Bindings.GetCapturedSource(factory.Bridge);
                 }
             }
         }
@@ -154,17 +151,10 @@ static partial class FBoundStarProjectionErasure
         context.AttachType(root, erased);
         foreach (var slot in inheritedMethods) context.Declarations.Add(owner, slot);
         AddConstructedDispatchView(owner, definition, erased, context);
-        foreach (var slot in methods)
-        {
-            var binding = context.Bindings.GetCapturedSource(slot);
-            var selected = context.Declarations.Slots(owner).Values.FirstOrDefault(row => ReferenceEquals(row.Slot, slot));
-            if (selected != null) selected.EmittedBinding = binding;
-            var factory = context.Declarations.InnerFactories(owner).Values.FirstOrDefault(row => ReferenceEquals(row.Slot, slot));
-            if (factory != null) factory.SlotBinding = binding;
-            // Inherited slots and constructor factories have no direct source
-            // selection row here; their own declarations still remain actual.
-            if (methodProofSources.TryGetValue(slot, out var source)) context.NativeProofs.TransferIndependentMethodProofs(source, slot);
-        }
+        // AttachType already captures every actual method, including factory slots
+        // with no independent method proofs to transfer.
+        foreach (var (slot, source) in methodProofSources)
+            context.NativeProofs.TransferIndependentMethodProofs(source, slot);
         if (!definition.Interfaces.OrEmpty().Any(type => type is TypeNode.Fqn named && named.Name == owner.ErasedName))
             definition.Interfaces = definition.Interfaces.OrEmpty().Append(new TypeNode.Fqn(owner.ErasedName)).ToArray();
     }

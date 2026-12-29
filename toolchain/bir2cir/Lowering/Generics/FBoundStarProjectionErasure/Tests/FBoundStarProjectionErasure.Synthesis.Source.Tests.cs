@@ -93,6 +93,7 @@ static partial class FBoundStarProjectionErasure
             var emitted = inheritedDefinition.Methods.Value.Single();
             Require(published is { } selectedBase && ReferenceEquals(selectedBase.Slot.Source, plain.Methods.Value[0])
                 && ReferenceEquals(selectedBase.Slot.Emitted, emitted)
+                && ReferenceEquals(plainContext.Bindings.GetCapturedSource(emitted).Source, emitted)
                 && FindInheritedSourceBaseMember(localCarrier, 1, 1, "read", plainDemand, plainContext.Declarations) == null,
                 "inherited dispatch must resolve the actual emitted row by source identity");
             var state = new SourceRewriteState(plainContext, (_, _) => null);
@@ -223,6 +224,8 @@ static partial class FBoundStarProjectionErasure
             var row = context.Declarations.InnerFactories(context.Owners["Outer"]).Values.Single();
             var construction = (BirNew)((BirReturn)row.Bridge.Body.Value.Single()).Value.Value;
             Require(ReferenceEquals(row.Constructor, context.Bindings.GetCapturedSource(constructor))
+                && ReferenceEquals(context.Bindings.GetCapturedSource(row.Slot).Source, row.Slot)
+                && ReferenceEquals(context.Bindings.GetCapturedSource(row.Bridge).Source, row.Bridge)
                 && row.TypeArgs.SequenceEqual(new[] { InnerFactoryBottomTypeArgument }) && !row.Slot.TypeParams.IsPresent
                 && row.Slot.ExistentialInnerConstructorFactory.Value.Declaration.Value == "inner-constructor"
                 && construction.ConstructorDeclarationId.Value == "inner-constructor"
