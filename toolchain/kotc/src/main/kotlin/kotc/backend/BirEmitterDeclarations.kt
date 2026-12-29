@@ -1840,9 +1840,6 @@ private fun BirEmitter.importedEventView(fn: IrSimpleFunction): kotc.bir.BirNati
 private fun isClrAwaitBridge(fn: IrSimpleFunction): Boolean =
 	fn.annotations.any { it.type.classFqName?.asString() == "kotlin.clr.ClrAwaitBridge" }
 
-internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode, ownerApplication: IrType?): BirOverride =
-	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration), ownerApplication)
-
 private data class OverrideSourceEdge(val declaration: IrSimpleFunction, val member: String, val kind: String, val arity: Int)
 
 private fun BirEmitter.methodOverrideSource(declaration: IrSimpleFunction) =
@@ -2426,7 +2423,6 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	// of accessors that OVERRIDE a .NET base-CLASS virtual property (`override val Message` over System.Exception):
 	// sourceAccessor emits the source property identity/role plus the `overrides` marker; bir2cir derives the
 	// `clrOverride` field from that marker (kotc emits no clrOverride — A2 / #73 M4.3).
-	fun ovIface(a: IrSimpleFunction) = a.overriddenSymbols.any { (it.owner.parent as? IrClass)?.kind == ClassKind.INTERFACE }
 	// A FAKE-OVERRIDE property whose implementation is INHERITED FROM A BASE CLASS (`name` in `Sq : Shape("sq")`)
 	// or from a CLR default interface property has accessors with NO body. Emitting such an accessor creates a new,
 	// empty override (returning the CLR default value) and shadows the inherited implementation. An ABSTRACT

@@ -470,11 +470,6 @@ internal fun BirEmitter.containsTv(t: TypeNode): Boolean = when (t) {
 // bir2cir/ilemit resolve it to System.Object. (Replaces the old bare-string `object` shorthand.)
 internal val BirEmitter.OBJ: TypeNode get() = TypeNode.Fqn("kotlin.Any")
 
-/** A type-argument's identity. `birType` now UNIFORMLY wraps any nullable core (incl. a nullable type-PARAMETER
- *  `Iterable<T?>` inner `T?`) as `{t:nullable,of:...}`, so this is just `birType`; kept as a named seam for the
- *  call sites that document the "preserve nullable type-arg" intent. bir2cir erases the marked arg. */
-internal fun BirEmitter.argElemNullable(at: IrType): TypeNode = birType(at)
-
 internal fun BirEmitter.constant(c: IrConst): kotc.bir.BirConstant =
 	kotc.bir.BirConstant(birType(c.type), kotc.bir.BirLiteral.fromValue(c.value)).also { editOrigins?.recordConstant(c, it) }
 
