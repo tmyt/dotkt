@@ -20,6 +20,10 @@ public enum BirDefinitionOriginKind
 /// <summary>A node coordinate in one admitted BIR MessagePack buffer, measured from the first uncompressed root byte.</summary>
 public sealed record BirInputRegion(string InputName, long Offset);
 
+/// <summary>A local inline body consumed during lowering. The two declaration
+/// identities belong to this admitted BIR module only; this is not a complete dependency graph.</summary>
+public sealed record BirInlineBodyUse(string ProducerId, string ConsumerId);
+
 /// <summary>An exact origin, valid only for the corresponding call to <see cref="Bir2Cir.Session.LowerWithOrigins"/>.</summary>
 /// <param name="Definition">The actual CIR definition instance, joined by reference identity.</param>
 /// <param name="Kind">The relationship established by the lowering producer.</param>

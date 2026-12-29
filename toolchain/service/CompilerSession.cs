@@ -3,7 +3,18 @@ using System.Diagnostics;
 
 namespace DotKt.Build;
 
-/// <summary>Serial, full-module application compilation for one SDK plan.
+public sealed record CompilerSessionOptions
+{
+    /// <summary>The host attests that the SDK plan and selected source files cover all compilation inputs,
+    /// including custom preparation, and that it will re-evaluate project and source membership changes.
+    /// A plan with opaque inputs cannot reuse outputs even when enabled here.</summary>
+    public bool ReuseIdenticalOutputs { get; init; }
+
+    /// <summary>Observe invalidation alongside full builds, without authorizing partial reuse.</summary>
+    public bool TraceInvalidation { get; init; }
+}
+
+/// <summary>Serial application compilation for one SDK plan.
 /// Create a new session after SDK re-evaluation. The host must keep the toolchain
 /// and reference inputs fixed and retire this process if the tools change.</summary>
 public sealed class CompilerSession : IAsyncDisposable
@@ -13,9 +24,13 @@ public sealed class CompilerSession : IAsyncDisposable
     readonly HostedBackend.Session backend;
     readonly DirectoryInfo references;
     readonly bool shareWorker;
+    readonly bool reuseOutputs, traceInvalidation;
     readonly Action<string> log;
     readonly SemaphoreSlim gate = new(1, 1);
     KotcWorker? worker;
+    RetainedCompilation? retained;
+    SourceRevision? lastTracedRevision;
+    ImmutableArray<InlineBodyDependency> lastTracedInlineUses = [];
     volatile bool closing, invalid;
 
     /// <param name="planPath">Output of the DotKtWriteCompilationPlan SDK target.</param>
@@ -23,8 +38,17 @@ public sealed class CompilerSession : IAsyncDisposable
     /// plugins support repeated isolated requests in the same JVM.</param>
     /// <param name="log">Optional unstructured JVM/plugin output sink. It is not a diagnostics channel.</param>
     public CompilerSession(string planPath, bool reuseCompilerPlugins = false, Action<string>? log = null)
+        : this(new PlanInputs(planPath), new CompilerSessionOptions(), reuseCompilerPlugins, log) { }
+
+    /// <summary>Open an SDK plan with explicitly enabled output reuse or invalidation observation.</summary>
+    public CompilerSession(string planPath, CompilerSessionOptions options,
+        bool reuseCompilerPlugins = false, Action<string>? log = null)
+        : this(new PlanInputs(planPath), options, reuseCompilerPlugins, log) { }
+
+    CompilerSession(PlanInputs inputs, CompilerSessionOptions options, bool reuseCompilerPlugins, Action<string>? log)
     {
-        inputs = new(planPath);
+        ArgumentNullException.ThrowIfNull(options);
+        this.inputs = inputs;
         plan = inputs.Plan;
         references = Directory.CreateTempSubdirectory("dotkt-references-");
         try
@@ -36,14 +60,16 @@ public sealed class CompilerSession : IAsyncDisposable
             references.Delete(recursive: true);
             throw;
         }
-        shareWorker = plan.CompilerPlugins.Count == 0 || reuseCompilerPlugins;
+        shareWorker = plan.HasSdkCompilerArguments && (plan.CompilerPlugins.Count == 0 || reuseCompilerPlugins);
+        reuseOutputs = options.ReuseIdenticalOutputs && plan.SupportsIdenticalOutputReuse && plan.CompilerPlugins.Count == 0;
+        traceInvalidation = options.TraceInvalidation;
         this.log = log ?? (_ => { });
     }
 
     /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
     public string? DevelopmentStartupHook => plan.DevelopmentStartupHook;
 
-    public SourceRevision Capture(long revision) => new(this, revision, plan.Sources);
+    public SourceRevision Capture(long revision) => new(this, revision, plan.Sources, reuseOutputs || traceInvalidation);
 
     /// <summary>Recheck fixed SDK inputs before consuming a prepared result.
     /// A false result requires a newly evaluated plan and session.</summary>
@@ -72,12 +98,45 @@ public sealed class CompilerSession : IAsyncDisposable
     async Task<CompilationResult> CompileCore(SourceRevision revision, CancellationToken cancellation)
     {
         var diagnostics = ImmutableArray.CreateBuilder<CompilationDiagnostic>();
+        var inlineUses = traceInvalidation ? ImmutableArray.CreateBuilder<InlineBodyDependency>() : null;
         string? owned = null;
+        string? privateCopy = null;
         try
         {
             cancellation.ThrowIfCancellationRequested();
             if (invalid || !inputs.IsCurrent(cancellation)) return Expire();
-            if (!revision.IsCurrent()) return Result(CompilationStatus.Superseded);
+            if (!revision.IsCurrent()) return Supersede();
+
+            if (retained is { } ready && revision.SameFileInputs(ready.Revision))
+            {
+                owned = Directory.CreateTempSubdirectory("dotkt-module-").FullName;
+                var destination = ModuleAt(owned, []);
+                try
+                {
+                    RetainedCompilation.Copy(ready.Directory, owned, ready.Outputs, cancellation);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // A disappearing private snapshot does not make a full compile impossible.
+                    Clean(owned);
+                    owned = null;
+                }
+                if (owned != null)
+                {
+                    if (CheckPublication() is { } rejected) return rejected;
+                    var artifacts = new CompilationArtifacts(owned, plan.Backend.AssemblyName, destination, ready.Image);
+                    owned = null;
+                    return new(revision.Number, CompilationStatus.Success, ready.Diagnostics, artifacts)
+                    {
+                        ReusedIdenticalInputs = true,
+                        Invalidation = traceInvalidation
+                            ? new([], [], [], "Complete plan and source inputs matched the retained success.") : null,
+                    };
+                }
+            }
+            // An attempted edit cannot later hit an earlier generation, even if
+            // the user reverts after an unsuccessful or superseded compile.
+            DropRetained();
 
             owned = Directory.CreateTempSubdirectory("dotkt-module-").FullName;
             var bir = Directory.CreateDirectory(Path.Combine(owned, "bir")).FullName;
@@ -100,44 +159,62 @@ public sealed class CompilerSession : IAsyncDisposable
                         d.Location?.Line ?? 0, d.Location?.Column ?? 0, d.Location?.EndLine ?? 0, d.Location?.EndColumn ?? 0));
                 if (reply.ExitCode != 0)
                 {
-                    if (!inputs.IsCurrent(cancellation)) return Expire();
-                    if (!revision.IsCurrent()) return Result(CompilationStatus.Superseded);
+                    if (CheckPublication() is { } rejected) return rejected;
                     return Result(reply.ExitCode == 1 ? CompilationStatus.CompilationError : CompilationStatus.CompilerFailure);
                 }
             }
 
             cancellation.ThrowIfCancellationRequested();
-            string? Artifact(string? configured, string subdir) =>
-                configured == null ? null : Path.Combine(owned, subdir, Path.GetFileName(configured));
-            var module = plan.Module with
+            var module = ModuleAt(owned,
+                Directory.GetFiles(bir, "*.bir." + plan.BirFormat).Order(StringComparer.Ordinal).ToArray());
+            var image = backend.RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
+                inlineUses == null ? null : inlineUses.Add);
+            if (image == null)
             {
-                BirInputs = Directory.GetFiles(bir, "*.bir." + plan.BirFormat).Order(StringComparer.Ordinal).ToArray(),
-                OutputDirectory = Path.Combine(owned, "out"),
-                ReferenceAssemblyPath = Artifact(plan.Module.ReferenceAssemblyPath, "ref"),
-                PortablePdbPath = Artifact(plan.Module.PortablePdbPath, "out"),
-                CirExportDirectory = plan.Module.CirExportDirectory == null ? null : Path.Combine(owned, "cir"),
-                CirOutputsManifest = Artifact(plan.Module.CirOutputsManifest, "receipts"),
-            };
-            var image = backend.RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation);
-            cancellation.ThrowIfCancellationRequested();
-            if (!inputs.IsCurrent(cancellation)) return Expire();
-            if (!revision.IsCurrent()) return Result(CompilationStatus.Superseded);
-            if (image == null) return Result(CompilationStatus.CompilationError);
-            if (!revision.Matches(image.Documents)) return Result(CompilationStatus.Superseded);
-            var artifacts = new CompilationArtifacts(owned, plan.Backend.AssemblyName, module, image with
+                if (CheckPublication() is { } rejected) return rejected;
+                return Result(CompilationStatus.CompilationError);
+            }
+            image = image with
             {
-                StructuralEdits = plan.GroupedEdits ? StructuralEditPolicy.Grouped :
+                StructuralEdits = !plan.HasSdkCompilerArguments ? StructuralEditPolicy.Unsupported :
+                    plan.GroupedEdits ? StructuralEditPolicy.Grouped :
                     plan.CompilerPlugins.Count == 0 ? StructuralEditPolicy.NoPlugins : StructuralEditPolicy.Unsupported
-            });
+            };
+            if (!revision.Matches(image.Documents))
+                return CheckPublication() ?? Supersede();
+            RetainedCompilation? candidate = null;
+            if (reuseOutputs)
+            {
+                try
+                {
+                    privateCopy = Directory.CreateTempSubdirectory("dotkt-success-").FullName;
+                    var outputs = RetainedCompilation.Inventory(owned, plan.Backend.AssemblyName, module);
+                    RetainedCompilation.Copy(owned, privateCopy, outputs, cancellation);
+                    candidate = new(privateCopy, revision, image, diagnostics.ToImmutable(), outputs);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Retention is optional. Still publish a validated fresh compilation.
+                }
+            }
+            var fresh = new CompilationArtifacts(owned, plan.Backend.AssemblyName, module, image);
+            var acceptedInlineUses = inlineUses?.Distinct().ToImmutableArray() ?? [];
+            var result = Result(CompilationStatus.Success, fresh, acceptedInlineUses);
+            if (CheckPublication() is { } publicationRejected) return publicationRejected;
+            if (traceInvalidation)
+            {
+                lastTracedRevision = revision;
+                lastTracedInlineUses = acceptedInlineUses;
+            }
+            retained = candidate;
+            if (candidate != null) privateCopy = null;
             owned = null;
-            return Result(CompilationStatus.Success, artifacts);
+            return result;
         }
         catch (OperationCanceledException) { throw; }
         catch (IlEmitCompilationException ex)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (!inputs.IsCurrent(cancellation)) return Expire();
-            if (!revision.IsCurrent()) return Result(CompilationStatus.Superseded);
+            if (CheckPublication() is { } rejected) return rejected;
             diagnostics.Add(new("ERROR", ex.Message));
             return Result(CompilationStatus.CompilationError);
         }
@@ -156,28 +233,99 @@ public sealed class CompilerSession : IAsyncDisposable
             }
             finally
             {
-                if (owned != null)
-                {
-                    try { Directory.Delete(owned, recursive: true); }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                    {
-                        log($"Could not clean request directory '{owned}': {ex.Message}");
-                    }
-                }
+                if (owned != null) Clean(owned);
+                if (privateCopy != null) Clean(privateCopy);
             }
         }
 
-        CompilationResult Result(CompilationStatus status, CompilationArtifacts? artifacts = null) =>
-            new(revision.Number, status, diagnostics.ToImmutable(), artifacts);
+        CompilationResult Result(CompilationStatus status, CompilationArtifacts? artifacts = null,
+            ImmutableArray<InlineBodyDependency> current = default)
+        {
+            if (inlineUses == null) return new(revision.Number, status, diagnostics.ToImmutable(), artifacts);
+            var changed = revision.ChangedFiles(lastTracedRevision);
+            var observed = InlineDependents(changed, lastTracedInlineUses.Concat(current.IsDefault ? [] : current));
+            var reason = status switch
+            {
+                CompilationStatus.PlanChanged => "Fixed plan inputs are no longer current.",
+                CompilationStatus.Superseded => "The captured source revision is no longer current.",
+                _ when !plan.HasSdkCompilerArguments => "Compiler arguments may introduce unknown dependencies.",
+                _ when plan.CompilerPlugins.Count != 0 => "Compiler plugin dependencies are unknown.",
+                _ => "Lookup, default-expression and module-synthesis dependencies are incomplete.",
+            };
+            return new(revision.Number, status, diagnostics.ToImmutable(), artifacts)
+            {
+                Invalidation = new(changed, [.. plan.Sources], observed, reason),
+            };
+        }
+
+        CompilationResult? CheckPublication()
+        {
+            cancellation.ThrowIfCancellationRequested();
+            if (invalid || !inputs.IsCurrent(cancellation)) return Expire();
+            var sameRevision = revision.IsCurrent();
+            cancellation.ThrowIfCancellationRequested();
+            if (invalid) return Expire();
+            return sameRevision ? null : Supersede();
+        }
+
+        CompilationResult Supersede()
+        {
+            DropRetained();
+            return Result(CompilationStatus.Superseded);
+        }
 
         CompilationResult Expire()
         {
             invalid = true;
+            DropRetained();
             return Result(CompilationStatus.PlanChanged);
         }
 
         void Report(BackendDiagnostic d) =>
             diagnostics.Add(new(d.Kind.ToString().ToUpperInvariant(), d.Message, d.Code, d.File, d.Line, d.Column));
+    }
+
+    BackendModuleRequest ModuleAt(string owned, IReadOnlyList<string> bir)
+    {
+        string? Artifact(string? configured, string subdir) =>
+            configured == null ? null : Path.Combine(owned, subdir, Path.GetFileName(configured));
+        return plan.Module with
+        {
+            BirInputs = bir,
+            OutputDirectory = Path.Combine(owned, "out"),
+            ReferenceAssemblyPath = Artifact(plan.Module.ReferenceAssemblyPath, "ref"),
+            PortablePdbPath = Artifact(plan.Module.PortablePdbPath, "out"),
+            CirExportDirectory = plan.Module.CirExportDirectory == null ? null : Path.Combine(owned, "cir"),
+            CirOutputsManifest = Artifact(plan.Module.CirOutputsManifest, "receipts"),
+        };
+    }
+
+    static ImmutableArray<string> InlineDependents(ImmutableArray<string> changed, IEnumerable<InlineBodyDependency> uses)
+    {
+        var consumers = uses.ToLookup(use => use.ProducerDocument, use => use.ConsumerDocument, StringComparer.Ordinal);
+        var visited = changed.ToHashSet(StringComparer.Ordinal);
+        var pending = new Queue<string>(changed);
+        while (pending.TryDequeue(out var producer))
+            foreach (var consumer in consumers[producer])
+                if (visited.Add(consumer)) pending.Enqueue(consumer);
+        visited.ExceptWith(changed);
+        return [.. visited.Order(StringComparer.Ordinal)];
+    }
+
+    void DropRetained()
+    {
+        var previous = retained;
+        retained = null;
+        if (previous != null) Clean(previous.Directory);
+    }
+
+    void Clean(string path)
+    {
+        try { Directory.Delete(path, recursive: true); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            log($"Could not clean request directory '{path}': {ex.Message}");
+        }
     }
 
     ProcessStartInfo StartInfo()
@@ -212,8 +360,12 @@ public sealed class CompilerSession : IAsyncDisposable
             try { await RetireWorker().ConfigureAwait(false); }
             finally
             {
-                try { backend.Dispose(); }
-                finally { if (Directory.Exists(references.FullName)) references.Delete(recursive: true); }
+                try { DropRetained(); }
+                finally
+                {
+                    try { backend.Dispose(); }
+                    finally { if (Directory.Exists(references.FullName)) references.Delete(recursive: true); }
+                }
             }
         }
         finally { gate.Release(); }

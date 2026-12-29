@@ -353,6 +353,8 @@ sealed partial class InlineExpansion
             statements.Add(new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(Copy(result)) });
             result = new BirThrowExpression { Value = new BirConstant { Type = new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Nothing")), Value = new BirLiteral.NullLiteral() } };
         }
+        if (selected.SameModule && Pass.Origins?.TracksInlineBodies == true)
+            Pass.Origins.RecordInlineBodyUse(Pass.Bodies.TracedSource(call.DeclarationId.Value), Frame.BodyOwner);
         return new BirValueBlock { Stmts = statements.ToArray(), Result = OptionalField<IBirExpression>.Of(result), SourceScope = body.SourceScope };
     }
 
