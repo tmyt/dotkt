@@ -43,11 +43,7 @@ panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
 if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
-    dotnet build "$here/../Probe.csproj" -c Release --artifacts-path "$out/cache-build" -o "$out/cache-host" \
-        "-p:DotKtToolchainTools=$tools" -m:1 -nr:false -v:q
-    mapfile -t runtime_references < <(jq -er '.Backend.RuntimeReferences[]' "$plan")
-    DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet "$out/cache-host/Probe.dll" --callback-cache "$plan" "$panel" "${runtime_references[@]}"
-    exit 0
+    cp -- "$here/cache/Panel.kt.in" "$panel"
 elif [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
     cp -- "$here/debugger/Panel.kt.in" "$panel"
 elif [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
@@ -84,6 +80,15 @@ adapter="$(jq -er --arg directory "$out/plan/" '.DevelopmentStartupHook as $hook
     select(.GroupedEdits and .InputFiles[$hook]) | $hook | select(startswith($directory))' "$plan")"
 test -f "$adapter"
 test ! -e "$out/plan/run/ComposeWatchProbe.dll"
+
+if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
+    dotnet build "$here/../Probe.csproj" -c Release --artifacts-path "$out/cache-build" -o "$out/cache-host" \
+        "-p:DotKtToolchainTools=$tools" -m:1 -nr:false -v:q
+    runtime_list="$(jq -er '.Backend.RuntimeReferences[]' "$plan")"
+    mapfile -t runtime_references <<< "$runtime_list"
+    DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet "$out/cache-host/Probe.dll" --callback-cache "$plan" "$panel" "${runtime_references[@]}"
+    exit 0
+fi
 
 if [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
     source "$here/debugger/cases.sh"

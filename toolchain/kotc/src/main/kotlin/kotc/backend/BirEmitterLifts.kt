@@ -502,9 +502,12 @@ private fun BirEmitter.capturingClosure(
 		typeParams = typeParameterDeclarations(freeTps).takeIf { freeTps.isNotEmpty() }, semanticOwner = activeSemanticOwner ?: fileClass)
 	if (editOrigins != null) {
 		fun callable(type: TypeNode): Boolean = when (type) {
-			is TypeNode.Fn -> true
+			is TypeNode.Fn, is TypeNode.Star -> true
 			is TypeNode.Nullable -> callable(type.of)
 			is TypeNode.Oblivious -> callable(type.of)
+			is TypeNode.Array -> callable(type.elem)
+			is TypeNode.Projection -> callable(type.of)
+			is TypeNode.Fqn -> type.name == "kotlin.Any" || type.args.orEmpty().any(::callable)
 			else -> false
 		}
 		val storage = capPairs.zip(fields).map { (capture, field) ->

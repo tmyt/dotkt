@@ -4,25 +4,35 @@ namespace DotKt.Build;
 // integer must never decide which Kotlin declaration a method implements.
 internal static class EditAdmission
 {
-    internal static bool AllowsRecreation(EditImage before, EditImage after, SourceMap map, string creator, out string? reason)
+    internal static bool AllowsRecreation(EditImage before, EditImage after,
+        IReadOnlyDictionary<string, SourceMap> maps, EditOccurrence creator, out string? reason)
     {
         reason = null;
         if (before.StructuralEdits == after.StructuralEdits && after.StructuralEdits == StructuralEditPolicy.NoPlugins)
             return true;
-        reason = $"The callback recreation cannot preserve the creator's state groups in {map.After.Path} at {creator}.";
+        reason = $"The callback recreation cannot preserve the creator's state groups in {creator.Document} at {creator.Path}.";
         if (before.StructuralEdits != StructuralEditPolicy.Grouped || after.StructuralEdits != before.StructuralEdits)
             return false;
-        // Structural replacements have already passed Allows. An extra outer
-        // creator needs separate evidence that its live groups stay in place.
-        if (map.Links.Any(l => l.Owner == creator) ||
-            map.Before.Bodies.FirstOrDefault(b => b.OwnerPath == map.Previous(creator))?.GeneratedIntArguments is { } old &&
-            map.After.Bodies.FirstOrDefault(b => b.OwnerPath == creator)?.GeneratedIntArguments is { } next &&
-            old.AsSpan().SequenceEqual(next))
+        if (maps[creator.Document].Previous(creator) is not { } previous ||
+            before.NonUniqueBodies.Values.Any(claims => claims.Contains(previous)) ||
+            after.NonUniqueBodies.Values.Any(claims => claims.Contains(creator))) return false;
+        // Replacing the physical creator also replaces every region spliced
+        // into its body. A structural edit proves only the region it owns.
+        var remaining = before.BodyOwners.Where(p => p.Value == previous).Select(p => p.Key).ToHashSet();
+        foreach (var (site, owner) in after.BodyOwners)
         {
-            reason = null;
-            return true;
+            if (owner != creator) continue;
+            var map = maps[site.Document];
+            if (map.Previous(site.Path) is not { } prior) continue; // Proven insertion by the source map.
+            if (!remaining.Remove((site.Document, prior))) return false;
+            if (map.Links.Any(l => l.Owner == site.Path)) continue; // Already admitted by Allows.
+            if (map.Before.Bodies.FirstOrDefault(b => b.OwnerPath == prior)?.GeneratedIntArguments is not { } old ||
+                map.After.Bodies.FirstOrDefault(b => b.OwnerPath == site.Path)?.GeneratedIntArguments is not { } next ||
+                !old.AsSpan().SequenceEqual(next)) return false;
         }
-        return false;
+        if (remaining.Any(site => !maps[site.Document].Retired(site.Path))) return false;
+        reason = null;
+        return true;
     }
 
     internal static bool Allows(EditImage before, EditImage after, SourceMap map, out string? reason)

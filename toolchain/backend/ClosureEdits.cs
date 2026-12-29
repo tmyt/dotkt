@@ -11,7 +11,7 @@ internal static class ClosureEdits
 {
     internal sealed record Plan(ImmutableHashSet<int> Creators, ImmutableArray<EditDefinitionUse> Uses,
         ImmutableArray<RecreatedCallback> Callbacks, ImmutableHashSet<int> FreshMembers,
-        ImmutableHashSet<int> FrozenBodies, ImmutableHashSet<int> ProtectedBodies);
+        ImmutableHashSet<int> PreviousEscapedBodies, ImmutableHashSet<int> ProtectedBodies);
 
     sealed record Family(EditOccurrence Origin, int Body, int Entry, int Getter, int[] Rows,
         ImmutableArray<string> Captures, ImmutableArray<EditCaptureStorage> Storage, bool Complete);
@@ -67,12 +67,39 @@ internal static class ClosureEdits
         // A previously escaped creator can still construct its old children.
         // Freeze a reachable implementation only when sharing it would expose a
         // changed child body, environment, or downstream construction path.
-        var affected = pairs.Where(p => changed.Contains(Source(p.Value.Origin)) || retired.Contains(p.Key.Entry))
+        var editedBodies = changed.Select(o => candidate.Definitions[candidate.BodyOwners[o]]).ToHashSet();
+        var affected = pairs.Where(p => editedBodies.Contains(p.Value.Body) || retired.Contains(p.Key.Entry))
             .Select(p => p.Key).Concat(before.Sources.Values.Where(f => retired.Contains(f.Entry))).ToHashSet();
-        var usages = before.Sources.Values.SelectMany(parent => parent.Rows.SelectMany(row => before.Outgoing[row])
-            .Select(u => oldMembers.GetValueOrDefault(u.Definition)).OfType<Family>()
-            .Concat(before.Captured(parent)).Distinct().Where(child => child != parent)
+        // Include exact intermediate calls that can reach callback definitions.
+        // A hoisted local function, for example, can create a child even though
+        // it is not itself a closure family. Do not follow unrelated helpers.
+        var incomingCalls = previous.DefinitionUses.Where(IsMethodUse).ToLookup(u => u.Definition, u => u.Body);
+        var pathsToCallbacks = oldMembers.Keys.Where(t => Is(t, HandleKind.MethodDefinition)).ToHashSet();
+        pathsToCallbacks.UnionWith(previous.Definitions.Where(p => Is(p.Value, HandleKind.MethodDefinition) &&
+            (p.Key.Kind == BirDefinitionOriginKind.LocalFunction || p.Key.Role == "callable-reference")).Select(p => p.Value));
+        var methods = new Queue<int>(pathsToCallbacks);
+        while (methods.TryDequeue(out int target))
+            foreach (int caller in incomingCalls[target])
+                if (caller != 0 && pathsToCallbacks.Add(caller)) methods.Enqueue(caller);
+        var helpers = new Dictionary<Family, HashSet<int>>();
+        var usages = before.Sources.Values.SelectMany(parent => FindChildren(parent).Where(child => child != parent)
             .Select(child => (Parent: parent, Child: child))).ToArray();
+
+        IEnumerable<Family> FindChildren(Family parent)
+        {
+            var bridges = new HashSet<int>();
+            helpers.Add(parent, bridges);
+            var pending = new Queue<int>(parent.Rows);
+            var descendants = before.Captured(parent).ToHashSet();
+            while (pending.TryDequeue(out int row))
+                foreach (var use in before.Outgoing[row])
+                {
+                    if (oldMembers.TryGetValue(use.Definition, out var child)) descendants.Add(child);
+                    else if (IsMethodUse(use) && pathsToCallbacks.Contains(use.Definition) && bridges.Add(use.Definition))
+                        pending.Enqueue(use.Definition);
+                }
+            return descendants;
+        }
         var parents = usages.ToLookup(u => u.Child, u => u.Parent);
         var children = usages.ToLookup(u => u.Parent, u => u.Child);
         var queue = new Queue<Family>(affected);
@@ -80,15 +107,17 @@ internal static class ClosureEdits
             foreach (var parent in parents[child])
                 if (affected.Add(parent)) queue.Enqueue(parent);
         var protectedBefore = new HashSet<Family>();
+        var protectedHelpers = new HashSet<int>();
         foreach (int row in previouslyProtected)
         {
-            if (!oldMembers.TryGetValue(row, out var shared))
+            if (oldMembers.TryGetValue(row, out var shared)) protectedBefore.Add(shared);
+            else if (before.Definitions.ContainsKey(row) && Is(row, HandleKind.MethodDefinition)) protectedHelpers.Add(row);
+            else
             {
                 plan = null!;
                 reason = $"An acknowledged escaped callback body (0x{row:x8}) has no source definition link.";
                 return false;
             }
-            protectedBefore.Add(shared);
         }
         foreach (var shared in protectedBefore.Where(f => affected.Contains(f) && !retired.Contains(f.Entry)))
             if (!pairs.TryGetValue(shared, out var next) || !Version(shared, next))
@@ -118,12 +147,36 @@ internal static class ClosureEdits
             foreach (var child in children[parent])
                 if (reachable.Add(child)) queue.Enqueue(child);
         var protectedAfter = ImmutableHashSet.CreateBuilder<int>();
+        foreach (var family in reachable)
+        {
+            if (!before.ProvesEnvironment(family))
+                return Reject(family, "an escaped path has incomplete capture storage or an unproved callable binding", out plan, out reason);
+            protectedHelpers.UnionWith(helpers[family]);
+        }
         foreach (var shared in reachable.Where(f => !retired.Contains(f.Entry)))
         {
             if (!pairs.TryGetValue(shared, out var next))
                 return Reject(shared, "an implementation reachable from an escaped creator has no proved correspondence",
                     out plan, out reason);
             protectedAfter.UnionWith(next.Rows.Where(t => Is(t, HandleKind.MethodDefinition)));
+        }
+        if (protectedHelpers.Count != 0)
+        {
+            var unmatched = protectedHelpers.Where(t => !retired.Contains(t)).ToHashSet();
+            foreach (var (origin, token) in candidate.Definitions)
+            {
+                if (!Is(token, HandleKind.MethodDefinition) || !maps.TryGetValue(origin.Document, out var map) ||
+                    map.Previous(origin) is not { } old || !previous.Definitions.TryGetValue(old, out int row) ||
+                    !unmatched.Remove(row)) continue;
+                if (!added.Contains(token)) protectedAfter.Add(token);
+                else unmatched.Add(row);
+            }
+            if (unmatched.Count != 0)
+            {
+                plan = null!;
+                reason = $"An escaped creation path has no retained link for method 0x{unmatched.Min():x8}.";
+                return false;
+            }
         }
 
         versioned.UnionWith(after.Sources.Values.Where(f => f.Getter != 0 && added.Contains(f.Getter)));
@@ -159,7 +212,8 @@ internal static class ClosureEdits
 
         plan = new(creators.ToImmutable(), uses.ToImmutable(), callbacks.ToImmutable(),
             versioned.SelectMany(f => f.Rows).Where(IsMember).ToImmutableHashSet(),
-            frozen.SelectMany(f => f.Rows).Where(t => Is(t, HandleKind.MethodDefinition)).ToImmutableHashSet(),
+            reachable.SelectMany(f => f.Rows).Where(t => Is(t, HandleKind.MethodDefinition))
+                .Concat(protectedHelpers).ToImmutableHashSet(),
             protectedAfter.ToImmutable());
         reason = null;
         return true;
@@ -213,6 +267,11 @@ internal static class ClosureEdits
                     boundaries.UnionWith(from);
                     continue;
                 }
+                if (protectedAfter.Contains(use.Body))
+                {
+                    failure = "a creator is still shared with an escaped callback";
+                    return null;
+                }
                 if (!after.Definitions.TryGetValue(use.Body, out var creator) || added.Contains(use.Body) ||
                     !maps.TryGetValue(creator.Document, out var map) ||
                     map.Previous(creator) is not { } old || !previous.Definitions.TryGetValue(old, out int row) ||
@@ -236,15 +295,15 @@ internal static class ClosureEdits
         bool IsStableCreator(EditOccurrence creator, EditOccurrence prior, SourceMap map, Family? family)
         {
             if (family == null)
-                return creator.Role == "body" && creator.Kind is BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.LocalFunction &&
+                return creator.Kind is BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.LocalFunction &&
                     candidate.BodyOwners.GetValueOrDefault(Source(creator)) == creator &&
                     previous.BodyOwners.GetValueOrDefault(Source(prior)) == prior;
+            var oldCreator = previous.Creators.GetValueOrDefault(Source(prior));
+            var newCreator = candidate.Creators.GetValueOrDefault(Source(creator));
             return family.Body == candidate.Definitions[creator] && family.Complete &&
                 before.Sources.TryGetValue(Source(prior), out var original) && original.Complete &&
                 map.SameCaptures(original.Captures, family.Captures) && SameStorage(original, family, map) &&
-                previous.Creators.GetValueOrDefault(Source(prior)) is { } oldCreator &&
-                candidate.Creators.GetValueOrDefault(Source(creator)) is { } newCreator &&
-                map.Previous(newCreator) == oldCreator;
+                (newCreator == null ? oldCreator == null : oldCreator != null && map.Previous(newCreator) == oldCreator);
         }
     }
 
@@ -308,6 +367,10 @@ internal static class ClosureEdits
     static bool IsEntryUse(EditDefinitionUse use, Family family) =>
         use.Definition == family.Entry && (family.Origin.Role == "lifted"
             ? use.OpCode == OpCodes.Ldftn.Value : use.OpCode == OpCodes.Newobj.Value);
+
+    static bool IsMethodUse(EditDefinitionUse use) => Is(use.Definition, HandleKind.MethodDefinition) &&
+        (use.OpCode == OpCodes.Call.Value || use.OpCode == OpCodes.Callvirt.Value ||
+            use.OpCode == OpCodes.Ldftn.Value || use.OpCode == OpCodes.Ldvirtftn.Value || use.OpCode == OpCodes.Newobj.Value);
 
     static bool IsBoundaryUse(EditDefinitionUse use, Family family) =>
         IsEntryUse(use, family) ||

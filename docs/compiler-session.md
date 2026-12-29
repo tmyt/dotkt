@@ -128,9 +128,9 @@ Reconcile an unknown result with the runtime before submitting more work.
 An edit must identify the same source and physical implementation in both
 images. Literal substitutions require unique loads, including inside inline
 expansions. A leaf body can also change its expressions, branches, calls and
-locals if its surrounding declarations are unchanged. An existing callback
-must still capture the same original variables in the same order. Editing
-one body does not relax the checks on its siblings.
+locals if its surrounding declarations are unchanged. To reuse an existing
+callback implementation, its original captured bindings and storage must
+still correspond. Editing one body does not relax the checks on its siblings.
 
 The comparison starts at the last acknowledged image, never the last
 attempted build. Within each paired document, compiler-certified scopes

@@ -27,7 +27,7 @@ public static class CallbackGenerations
             }
 
             fun capturedCallback(primary: IntArray, secondary: IntArray, count: IntArray): () -> Int {
-                val child: () -> Int = { ++count[0] + {{(expression == initial ? 5 : 20)}} }
+                val child: () -> Int = { run { ++count[0] + {{(expression == initial ? 5 : 20)}} } }
                 return { child() + {{(expression == initial ? "primary" : "secondary")}}[0] }
             }
             """ + "\n";
@@ -91,6 +91,15 @@ public static class CallbackGenerations
                 var result = session.Prepare(next.AssemblyPath, next.Image);
                 if (result is not PendingUpdate update)
                     throw new InvalidOperationException($"Callback capture edit to '{expression}' was refused: {result}");
+                if (refuseFirst)
+                {
+                    session.Complete(update, applied: false);
+                    var retry = session.Prepare(next.AssemblyPath, next.Image);
+                    Require(session.Generation == 0 && retry is PendingUpdate pending &&
+                        update.RecreatedCallbacks.SequenceEqual(pending.RecreatedCallbacks),
+                        "Discarding a prepared recreation changed the acknowledged callback plan.");
+                    update = (PendingUpdate)retry;
+                }
                 Require(update.Methods.Contains(factoryToken) == (siblingOffset == 0),
                     "Recreation did not stop at the first stable live creator.");
                 using var provider = MetadataReaderProvider.FromMetadataImage(update.Metadata);

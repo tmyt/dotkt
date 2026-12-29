@@ -21,7 +21,7 @@ public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModul
     public ImmutableArray<EditDefinitionUse> ReboundUses { get; init; } = [];
     public ImmutableArray<RecreatedCallback> RecreatedCallbacks { get; init; } = [];
     public ImmutableHashSet<int> FreshCallbackMembers { get; init; } = [];
-    public ImmutableHashSet<int> FrozenCallbackBodies { get; init; } = [];
+    public ImmutableHashSet<int> PreviousEscapedBodies { get; init; } = [];
     /// <summary>Candidate bodies still reachable from an implementation this session has retired.</summary>
     public ImmutableHashSet<int> ProtectedCallbackBodies { get; init; } = [];
 }
@@ -161,7 +161,7 @@ public sealed partial record EditImage
             out var closures, out restartReason))
             return null;
         foreach (var creator in closures.Callbacks.Select(c => c.LiveCreator).Distinct())
-            if (!EditAdmission.AllowsRecreation(this, candidate, maps[creator.Document], creator.Path, out restartReason))
+            if (!EditAdmission.AllowsRecreation(this, candidate, maps, creator, out restartReason))
                 return null;
         // Correspondence can survive even when its generated storage is fresh.
         var storage = ImmutableDictionary.CreateBuilder<int, int>();
@@ -234,7 +234,7 @@ public sealed partial record EditImage
             ReboundUses = closures.Uses,
             RecreatedCallbacks = closures.Callbacks,
             FreshCallbackMembers = closures.FreshMembers,
-            FrozenCallbackBodies = closures.FrozenBodies,
+            PreviousEscapedBodies = closures.PreviousEscapedBodies,
             ProtectedCallbackBodies = closures.ProtectedBodies,
         };
     }

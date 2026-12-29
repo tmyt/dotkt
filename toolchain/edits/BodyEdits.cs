@@ -20,7 +20,7 @@ internal static class BodyEdits
         var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins, match);
         var pendingUses = match.ReboundUses.ToLookup(use => use.Body);
         var provedUses = new HashSet<EditDefinitionUse>();
-        VerifyFrozenBodies();
+        VerifyEscapedPaths();
         foreach (var handle in candidate.Reader.MethodDefinitions)
         {
             int token = MetadataTokens.GetToken(handle);
@@ -126,19 +126,20 @@ internal static class BodyEdits
         if (provedUses.Count != match.ReboundUses.Length)
             throw new UnsupportedEdit("An emitted creator does not bind the selected fresh callback definition.");
         if (result.Keys.Any(h => match.ProtectedCallbackBodies.Contains(MetadataTokens.GetToken(h))))
-            throw new UnsupportedEdit("An update would replace a callback body still reachable from an escaped creator.");
+            throw new UnsupportedEdit("An update would replace code still reachable from an escaped creator.");
         edits.Complete();
         return result;
 
-        void VerifyFrozenBodies()
+        void VerifyEscapedPaths()
         {
-            if (match.FrozenCallbackBodies.Count == 0) return;
+            if (match.PreviousEscapedBodies.Count == 0) return;
             var oldMembers = previous.Origins.Definitions.Where(p => p.Key.Kind is
                     BirDefinitionOriginKind.ClosureInvoke or BirDefinitionOriginKind.ClosureField or
-                    BirDefinitionOriginKind.ClosureConstructor || p.Key.Role is "lifted" or "cache-field" or "cache-getter")
-                .Select(p => p.Value).ToHashSet();
-            var oldUses = previous.Origins.DefinitionUses.Where(u => match.FrozenCallbackBodies.Contains(u.Body)).ToHashSet();
-            foreach (int token in match.FrozenCallbackBodies)
+                    BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.LocalFunction ||
+                    p.Key.Role is "lifted" or "cache-field" or "cache-getter" or "callable-reference")
+                .Select(p => p.Value).Concat(match.PreviousEscapedBodies).ToHashSet();
+            var oldUses = previous.Origins.DefinitionUses.Where(u => match.PreviousEscapedBodies.Contains(u.Body)).ToHashSet();
+            foreach (int token in match.PreviousEscapedBodies)
             {
                 int rva = previous.Reader.GetMethodDefinition((MethodDefinitionHandle)MetadataTokens.EntityHandle(token))
                     .RelativeVirtualAddress;

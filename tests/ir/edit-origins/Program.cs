@@ -74,11 +74,31 @@ var path = document.Literals.Single(l => l.Value == "updated ").OwnerPath;
 var missing = next with { BodyOwners = next.BodyOwners.Remove((document.Path, path)) };
 Require(baseline.Match(missing, out _) == null, "A mixed edit with a missing link must not partially match.");
 CheckOrderedRegions(document);
+CheckGroupedCreator(next, document);
 Require(baseline.Match(next with { HasUnprovedOrderedUses = true }, out _) == null,
     "A candidate with an unproved region must not fall through to otherwise valid edits.");
 Require((baseline with { HasUnprovedOrderedUses = true }).Match(next, out _) == null,
     "An unproved baseline region may get registrations from an otherwise editable document.");
 Console.WriteLine("Edit correspondence: overloads, local, projection, inline argument and sibling closures passed.");
+
+static void CheckGroupedCreator(EditImage image, EditDocument document)
+{
+    var site = document.Literals.Single(l => l.Value == "changed argument").OwnerPath;
+    var creator = image.BodyOwners[(document.Path, site)];
+    Require(creator.Path != site && document.Bodies.Any(b => b.OwnerPath == site),
+        "The fixture must carry a separately authored region in a retained physical creator.");
+    var oldDocument = document with { Bodies = [.. document.Bodies.Select(b => b with { GeneratedIntArguments = [1] })] };
+    var shifted = oldDocument with { Bodies = [.. oldDocument.Bodies.Select(b => b.OwnerPath == site
+        ? b with { GeneratedIntArguments = [2] } : b)] };
+    var before = image with { Documents = [oldDocument], StructuralEdits = StructuralEditPolicy.Grouped };
+    var after = before with { Documents = [shifted] };
+    Require(EditAdmission.AllowsRecreation(before, before,
+        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, oldDocument) }, creator, out _),
+        "The creator and all its inline regions retained their groups.");
+    Require(!EditAdmission.AllowsRecreation(before, after,
+        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, out _),
+        "A creator rewrite ignored a changed group inside its inline region.");
+}
 
 static void CheckOrderedRegions(EditDocument document)
 {

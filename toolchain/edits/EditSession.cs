@@ -11,7 +11,11 @@ public sealed record RestartRequired(string Reason) : EditResult;
 
 public sealed record PendingUpdate(Guid ModuleId, int Generation, Guid EncId,
     ImmutableArray<int> Methods, ImmutableArray<int> ChangedTypes, ImmutableArray<byte> Metadata,
-    ImmutableArray<byte> IL) : EditResult;
+    ImmutableArray<byte> IL) : EditResult
+{
+    /// <summary>Callback recreations selected and validated for this exact proposal.</summary>
+    public ImmutableArray<RecreatedCallback> RecreatedCallbacks { get; init; } = [];
+}
 
 /// <summary>One launched implementation module. Serialized by the owner. Never apply an
 /// unacknowledged edit twice; lost receipts must be reconciled with the runtime first.</summary>
@@ -81,7 +85,10 @@ public sealed partial class EditSession : IDisposable
             var update = new PendingUpdate(ModuleId, bytes.Next.Generation, bytes.Next.EncId,
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Order()],
                 [.. changed.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Distinct().Order()],
-                ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
+                ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL))
+            {
+                RecreatedCallbacks = match.RecreatedCallbacks,
+            };
             pending = (update, candidate, bytes.Next, nextKeys, match.ProtectedCallbackBodies);
             return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
         }

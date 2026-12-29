@@ -116,6 +116,7 @@ try
     await LiveEdits.Check(session, source, original);
     await AddedCallbacks.Check(session, source, original);
     await CallbackGenerations.Check(session, source, original);
+    await CallbackReachability.Check(session, source, original);
 
     // The declared generator input is fixed for a plan even when its timestamp, path and
     // length are unchanged. The existing Generated.kt snapshot hasn't changed yet.
