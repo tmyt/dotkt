@@ -18,7 +18,6 @@ internal sealed partial class MetadataAttributes
     internal const string NotNull = "System.Diagnostics.CodeAnalysis.NotNullAttribute";
     internal const string KotlinBasicEnum = CompilerCarrierCatalog.BasicEnum;
     internal const string KotlinBasicEnumOrdinal = CompilerCarrierCatalog.BasicEnumOrdinal;
-    internal const string KotlinEnumRuntimeApi = CompilerCarrierCatalog.EnumRuntimeApi;
     internal const string KotlinCompanionInstance = CompilerCarrierCatalog.CompanionInstance;
 
     private readonly MetadataReader _md;

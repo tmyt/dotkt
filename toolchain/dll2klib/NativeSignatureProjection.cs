@@ -120,14 +120,8 @@ internal static class ProjectedSignatures
         field.DecodeSignature(decoder.NativeProjectionProvider, context).Surface;
     public static KType DecodeProjectedSignature(this TypeSpecification type, SignatureDecoder decoder, GenericContext context) =>
         type.DecodeSignature(decoder.NativeProjectionProvider, context).Surface;
-    public static MethodSignature<KType> DecodeProjectedMethodSignature(this MemberReference member, SignatureDecoder decoder, GenericContext context) =>
-        Surface(member.DecodeMethodSignature(decoder.NativeProjectionProvider, context));
-
     // Other decoders (raw identity comparisons, constraints) have no Kotlin
     // projection and continue using SRM's unchanged decoding contract.
     public static MethodSignature<T> DecodeProjectedSignature<T, C>(this MethodDefinition value, ISignatureTypeProvider<T, C> provider, C context) => value.DecodeSignature(provider, context);
-    public static MethodSignature<T> DecodeProjectedSignature<T, C>(this PropertyDefinition value, ISignatureTypeProvider<T, C> provider, C context) => value.DecodeSignature(provider, context);
-    public static T DecodeProjectedSignature<T, C>(this FieldDefinition value, ISignatureTypeProvider<T, C> provider, C context) => value.DecodeSignature(provider, context);
-    public static T DecodeProjectedSignature<T, C>(this TypeSpecification value, ISignatureTypeProvider<T, C> provider, C genericContext) => value.DecodeSignature(provider, genericContext);
     public static MethodSignature<T> DecodeProjectedMethodSignature<T, C>(this MemberReference value, ISignatureTypeProvider<T, C> provider, C context) => value.DecodeMethodSignature(provider, context);
 }

@@ -1066,10 +1066,6 @@ internal sealed class CompanionReferenceCatalog
         return relativeOwner.Split('.').Append(carrier.Name).ToArray();
     }
 
-    internal static string? DefinitionSourceName(MetadataReader md, TypeDefinitionHandle handle) =>
-        SignatureDecoderSeeds.Attributes(md).CompanionAssociations.TryGetValue(handle, out var association)
-            ? association.Facts.Owner + "." + association.Facts.Name : null;
-
     internal static TypeDefinitionHandle DefinitionSourceOwner(MetadataReader md, TypeDefinitionHandle handle) =>
         SignatureDecoderSeeds.Attributes(md).CompanionAssociations.GetValueOrDefault(handle)?.Owner ?? default;
 
@@ -1609,8 +1605,8 @@ internal sealed partial class AssemblyScanner : IDisposable
         // its declaring class, while ReadCSharpExtensions separately publishes the namespace-scoped Kotlin
         // extension view. Do not turn this class member into a second extension declaration. DotKt member
         // extensions carry a compiler-owned receiver-role marker and are still restored here.
-        PromoteReceiver(methodHandle, method, function, recognizeClrExtension: false);
-        AddMethodTypeParameters(methodHandle, method, function, names, signatures, context,
+        PromoteReceiver(methodHandle, function, recognizeClrExtension: false);
+        AddMethodTypeParameters(methodHandle, function, names, signatures, context,
             declarationIdentity?.SemanticReifiedTypeParameterIndices);
         if ((method.Attributes & (MethodAttributes.Static | MethodAttributes.SpecialName)) ==
             (MethodAttributes.Static | MethodAttributes.SpecialName) &&
@@ -2069,7 +2065,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ParameterSlot(_md, representative, 1),
                     signature.ReturnType,
                     accessors.Setter,
-                    names,
                     signatures,
                     context);
             var projected = new Property
@@ -2131,7 +2126,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     result.EnumEntry.Add(new EnumEntry { Name = names.String(name) });
                 continue;
             }
-            var fieldType = ProjectType(fieldHandle, field.DecodeProjectedSignature(signatures, typeContext), handle, names, signatures, typeContext);
+            var fieldType = ProjectType(fieldHandle, field.DecodeProjectedSignature(signatures, typeContext), handle, signatures, typeContext);
             var hasCustomAccessors = customFieldAccessors.TryGetValue(name, out var custom);
             var canWrite = hasCustomAccessors && (custom.Access & 2) != 0 ||
                 (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0;
@@ -2207,7 +2202,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 // The Event row owns the native delegate identity; the accessor parameter carries Kotlin's H.
                 var parameter = accessor.GetParameters().FirstOrDefault(parameterHandle =>
                     _md.GetParameter(parameterHandle).SequenceNumber == 1);
-                handler = ProjectType(parameter, physicalHandler, accessorHandle, names, signatures, typeContext);
+                handler = ProjectType(parameter, physicalHandler, accessorHandle, signatures, typeContext);
             }
             var eventType = signatures.NamedType("kotlin.clr.ClrEvent");
             eventType.Argument.Add(new KType.Types.Argument
@@ -3896,7 +3891,6 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void AddMethodTypeParameters(
         MethodDefinitionHandle methodHandle,
-        MethodDefinition method,
         Function function,
         NameTable names,
         SignatureDecoder signatures,
@@ -3965,7 +3959,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             fieldHandle,
             field.DecodeProjectedSignature(signatures, context),
             ownerHandle,
-            names,
             signatures,
             context);
     }
@@ -5025,7 +5018,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             };
             PromoteContextParameters(method, function);
             if (isIndexer) PromoteFirstParameterToReceiver(function);
-            else PromoteReceiver(methodHandle, method, function);
+            else PromoteReceiver(methodHandle, function);
             foreach (var gpHandle in SourceMethodParameters(methodHandle))
             {
                 var gp = _md.GetGenericParameter(gpHandle);
@@ -5101,7 +5094,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ValueParameter = { Parameters(entry.Implementation, method, signature.ParameterTypes, names, signatures, context) },
                 CompanionExtensionReceiverType = CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, names, signatures),
             };
-            AddMethodTypeParameters(entry.Implementation, method, function, names, signatures, context, null);
+            AddMethodTypeParameters(entry.Implementation, function, names, signatures, context, null);
             ExternalMethodBinding(function, names, owner);
             AttachMethodKey(function, names, owner, entry.Implementation);
             function.Flags |= 1;
@@ -5164,7 +5157,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             parameterHandle,
             signature.ParameterTypes.Single(),
             markerOwner,
-            names,
             signatures,
             context);
         return RebindCSharp14BlockParameters(receiver, blockArity);
@@ -5388,7 +5380,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 function.Flags |= 1 << 18;
                 function.CompanionExtensionReceiverType = companion.Receiver;
             }
-            else PromoteReceiver(methodHandle, method, function);
+            else PromoteReceiver(methodHandle, function);
             foreach (var gpHandle in SourceMethodParameters(methodHandle))
             {
                 var gp = _md.GetGenericParameter(gpHandle);
@@ -5437,7 +5429,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ParameterSlot(_md, method, sig.ParameterTypes.Length + 1),
                     sig.ReturnType,
                     methodHandle,
-                    names,
                     signatures,
                     context);
             var canWrite = !accessors.Setter.IsNil && IsPublicOrProtected(_md.GetMethodDefinition(accessors.Setter).Attributes);
@@ -5469,7 +5460,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             else if (!_attrs.IsDotKtAssembly && sig.ParameterTypes.Length != 0)
             {
                 var receiverHandle = ParameterSlot(_md, method, 1);
-                projected.ReceiverType = ProjectType(receiverHandle, sig.ParameterTypes[0], methodHandle, names, signatures, context);
+                projected.ReceiverType = ProjectType(receiverHandle, sig.ParameterTypes[0], methodHandle, signatures, context);
             }
             ApplyAccessorFlags(projected, accessors.Getter, accessors.Setter);
             var getterIdentity = accessors.Getter.IsNil
@@ -5491,7 +5482,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var name = _md.GetString(field.Name);
             if (!IsPublicOrProtected(field.Attributes) || name.StartsWith('<') || propertyNames.Contains(name)) continue;
             var context = new GenericContext(handle, default, typeParameterIds);
-            var type = ProjectType(fieldHandle, field.DecodeProjectedSignature(signatures, context), handle, names, signatures, context);
+            var type = ProjectType(fieldHandle, field.DecodeProjectedSignature(signatures, context), handle, signatures, context);
             var hasCustomAccessors = customFieldAccessors.TryGetValue(name, out var custom);
             var canWrite = hasCustomAccessors && (custom.Access & 2) != 0 ||
                 (field.Attributes & (FieldAttributes.InitOnly | FieldAttributes.Literal)) == 0;
@@ -6021,7 +6012,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                     ? ProjectReturn(getterHandle, representative, propertyTypeSignature,
                         names, signatures, context)
                     : ProjectType(
-                        physical[^1].Handle, propertyTypeSignature, owner, names, signatures, context);
+                        physical[^1].Handle, propertyTypeSignature, owner, signatures, context);
         var property = new Property
         {
             // The CLR Property row may have a different physical name when two Kotlin properties erase to the same
@@ -6050,7 +6041,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             property.ReceiverType = declarationIdentity?.Parameters is { Count: > 0 } receiverSemanticParameters
                 ? ProjectSemanticType(_attrs, propertyPhysical[0].Handle, receiverSemanticParameters[0], signatures)
                 : ProjectType(
-                    propertyPhysical[0].Handle, propertySignature.ParameterTypes[0], owner, names, signatures, context);
+                    propertyPhysical[0].Handle, propertySignature.ParameterTypes[0], owner, signatures, context);
             contextStart = 1;
         }
         for (var i = contextStart; i < propertyPhysical.Count; i++)
@@ -6063,7 +6054,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Type = declarationIdentity?.Parameters is { } contextSemanticParameters
                     ? ProjectSemanticType(_attrs, propertyPhysical[i].Handle, contextSemanticParameters[i], signatures)
                     : ProjectType(
-                        propertyPhysical[i].Handle, propertySignature.ParameterTypes[i], owner, names, signatures, context),
+                        propertyPhysical[i].Handle, propertySignature.ParameterTypes[i], owner, signatures, context),
             });
         }
         foreach (var gpHandle in SourceMethodParameters(representativeHandle))
@@ -6504,7 +6495,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 fieldHandle,
                 field.DecodeProjectedSignature(signatures, context),
                 owner,
-                names,
                 signatures,
                 context);
             var blob = _md.GetBlobReader(field.Signature);
@@ -6531,7 +6521,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ParameterSlot(_md, setter, 1),
                 signature.ReturnType,
                 accessors.Setter,
-                names,
                 signatures,
                 context);
             var blob = _md.GetBlobReader(property.Signature);
@@ -6766,7 +6755,6 @@ internal sealed partial class AssemblyScanner : IDisposable
             returnHandle,
             physical,
             methodHandle,
-            names,
             signatures,
             context,
             flowContract: true, returnMethod: methodHandle);
@@ -6858,7 +6846,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         EntityHandle slot,
         KType physical,
         EntityHandle contextOwner,
-        NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
         bool flowContract = false, MethodDefinitionHandle returnMethod = default)
@@ -6984,7 +6971,6 @@ internal sealed partial class AssemblyScanner : IDisposable
 
     private void PromoteReceiver(
         MethodDefinitionHandle handle,
-        MethodDefinition method,
         Function function,
         bool recognizeClrExtension = true)
     {
@@ -7110,7 +7096,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 {
                     Name = names.String($"arg{i}"),
                     Type = semanticTypes is null
-                        ? ProjectType(default(EntityHandle), types[i], methodHandle, names, signatures, context)
+                        ? ProjectType(default(EntityHandle), types[i], methodHandle, signatures, context)
                         : signatures.FromTypeNode(semanticTypes[i]),
                 };
                 continue;
@@ -7118,7 +7104,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var row = entry.Row;
             var name = row.Name.IsNil ? $"arg{i}" : _md.GetString(row.Name);
             var projected = semanticTypes is null
-                ? ProjectType(entry.Handle, types[i], methodHandle, names, signatures, context)
+                ? ProjectType(entry.Handle, types[i], methodHandle, signatures, context)
                 : ProjectSemanticType(_attrs, entry.Handle, semanticTypes[i], signatures);
             var flags = (row.Attributes & (ParameterAttributes.Optional | ParameterAttributes.HasDefault)) != 0 ||
                 _attrs.Has(entry.Handle, CompilerCarrierCatalog.Body) ? 1 << 1 : 0;
@@ -7133,13 +7119,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 value.VarargElementType = element;
             yield return value;
         }
-    }
-
-    private string FullName(TypeDefinition def, string? simpleName = null)
-    {
-        var ns = _md.GetString(def.Namespace);
-        var name = simpleName ?? _md.GetString(def.Name);
-        return string.IsNullOrEmpty(ns) ? name : ns + "." + name;
     }
 
     private string MetadataTypeName(TypeDefinitionHandle handle)
@@ -8693,9 +8672,6 @@ internal sealed partial class SignatureDecoder : ISignatureTypeProvider<KType, G
         t.Argument.Add(new KType.Types.Argument { Projection = KType.Types.Argument.Types.Projection.Inv, Type = element });
         return t;
     }
-    private static string FullName(string ns, string name) => string.IsNullOrEmpty(ns) ? name : ns + "." + name;
-    private static string StripArity(string name) => name.Contains('`') ? name[..name.IndexOf('`')] : name;
-
     private static string? KotlinCollection(string name) => name switch
     {
         "System.Collections.Generic.IEnumerable`1" => "kotlin.collections.Iterable",
