@@ -101,3 +101,9 @@ if cmp -s "$klib" "$work/reference/previous.klib"; then
 fi
 
 bash "$fixture/watch-probe/run.sh" "$work/watch-agent/DotKt.UpdateAgent.dll"
+
+cp -R "$fixture/project-watch" "$work/graph"
+dotnet msbuild graph/app/App.ktproj -restore -t:DotKtWatchPrepare -p:DotKtWatchProjectReferences=true \
+    "-p:DotKtCompilationPlanPath=$work/graph/plan/watch.json" -v q -nologo
+dotnet host/Probe.dll --project-watch "$work/watch-cli/DotKt.Watch.dll" "$work/watch-agent/DotKt.UpdateAgent.dll" \
+    "$work/graph/plan/watch.json" "$work/graph"

@@ -18,6 +18,34 @@
     <Error Condition="Exists('$(_DotKtWatchDirectory)')" Text="DotKt watch requires a fresh run directory. Prepare the plan in a new private directory." />
   </Target>
 
+  <!-- The inner build reports its actual SDK output slots. Never join projects
+       by assembly name or substitute a reference DLL for a loaded module. -->
+  <Target Name="_DotKtWatchLibraryPlan" DependsOnTargets="DotKtWriteCompilationPlan" Returns="@(_DotKtWatchLibraryResult)">
+    <Error Condition="'$(OutputType)' != 'Library' or '@(ProjectReference)' != '' or '$(_DotKtJitDebugging)' != 'true' or
+                      '$(Configuration)' != 'Debug' or '$(Optimize)' == 'true' or '@(DotKtCompilerPlugin)' != ''"
+           Text="Project watch requires a Debug Kotlin leaf library without plugins." />
+    <ItemGroup>
+      <_DotKtWatchLibraryResult Include="$(TargetPath)">
+        <CompileSlot>$(TargetPath)</CompileSlot>
+        <CompileSlot Condition="'$(ProduceReferenceAssembly)' == 'true'">$(TargetRefPath)</CompileSlot>
+        <PlanPath>$(DotKtCompilationPlanPath)</PlanPath>
+      </_DotKtWatchLibraryResult>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_DotKtWatchResolveLibrary" BeforeTargets="DotKtWriteCompilationPlan"
+          Condition="'$(_DotKtWatchDirectory)' != '' and '$(DotKtWatchProjectReferences)' == 'true'">
+    <Error Condition="'@(_MSBuildProjectReferenceExistent->Count())' != '1' or '@(ProjectReference->Count())' != '1' or
+                      '@(DotKtCompilerPlugin)' != '' or '$(_DotKtFriendPathsArgument)' != '' or '$(DotKtWatchAdapterTargets)' != ''"
+           Text="Project watch requires one direct Kotlin ProjectReference, no friends, adapters or compiler plugins." />
+    <MSBuild Projects="@(_MSBuildProjectReferenceExistent)" Targets="_DotKtWatchLibraryPlan"
+             Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);%(_MSBuildProjectReferenceExistent.SetTargetFramework);DotKtCompilationPlanPath=$(DotKtCompilationPlanPath).library.json;DotKtWatchProjectReferences=false;_DotKtWatchLibrary=true"
+             RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove)">
+      <Output TaskParameter="TargetOutputs" ItemName="_DotKtWatchLibraryOutput" />
+    </MSBuild>
+    <Error Condition="'@(_DotKtWatchLibraryOutput->Count())' != '1'" Text="Expected exactly one resolved watch library." />
+  </Target>
+
   <!-- Resolve project references and generate inputs with the project's real output
        paths. Redirect only the runtime files of this already prepared app. -->
   <Target Name="_DotKtWatchOutput" DependsOnTargets="_DotKtWatchValidate;DotKtWriteCompilationPlan">

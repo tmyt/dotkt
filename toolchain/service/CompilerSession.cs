@@ -23,8 +23,11 @@ public sealed class CompilerSession : IAsyncDisposable
     /// plugins support repeated isolated requests in the same JVM.</param>
     /// <param name="log">Optional unstructured JVM/plugin output sink. It is not a diagnostics channel.</param>
     public CompilerSession(string planPath, bool reuseCompilerPlugins = false, Action<string>? log = null)
+        : this(new PlanInputs(planPath), reuseCompilerPlugins, log) { }
+
+    internal CompilerSession(PlanInputs inputs, bool reuseCompilerPlugins, Action<string>? log)
     {
-        inputs = new(planPath);
+        this.inputs = inputs;
         plan = inputs.Plan;
         references = Directory.CreateTempSubdirectory("dotkt-references-");
         try

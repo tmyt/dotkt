@@ -3,7 +3,7 @@ using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Threading.Channels;
 
-static class WatchApp
+static partial class WatchApp
 {
     public static async Task Check(string watch, string agent, string project, string work)
     {

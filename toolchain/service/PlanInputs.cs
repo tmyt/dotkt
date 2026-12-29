@@ -23,6 +23,53 @@ internal sealed class PlanInputs
         CheckTool(Plan.IlEmitPath, typeof(IlEmit));
     }
 
+    PlanInputs(PlanInputs original, CompilationPlan plan)
+    {
+        path = original.path;
+        hash = original.hash;
+        Plan = plan;
+    }
+
+    internal string ProjectReference(CompilationArtifacts library)
+    {
+        var edge = Plan.WatchProject!;
+        return string.Equals(edge.CompileSlot, edge.RuntimeSlot,
+            OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)
+            ? library.AssemblyPath : library.ReferencePath ?? throw new InvalidDataException("Missing library reference image.");
+    }
+
+    // Preserve the immutable SDK snapshot, including the original binaries and
+    // projection. Bind only the evaluated project slots to the candidate pair.
+    internal PlanInputs WithProjectOutput(CompilationArtifacts library, string projected)
+    {
+        var edge = Plan.WatchProject!;
+        var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var reference = ProjectReference(library);
+        var backend = Plan.Backend with
+        {
+            CompileReferences = Plan.Backend.CompileReferences.Select(p =>
+                comparer.Equals(p, edge.CompileSlot) ? reference : p).ToArray(),
+            RuntimeReferences = Plan.Backend.RuntimeReferences.Select(p =>
+                comparer.Equals(p, edge.RuntimeSlot) ? library.AssemblyPath : p).ToArray()
+        };
+        var projectedPaths = edge.ProjectedKlibs.ToHashSet(comparer);
+        var classpath = edge.Classpath.Select(p => projectedPaths.Contains(p) ?
+            Path.Combine(projected, Path.GetFileName(p)) : p).ToArray();
+        if (classpath.Any(p => p.Contains(Path.PathSeparator)))
+            throw new InvalidDataException("The private projection path contains the classpath separator.");
+        var args = Plan.FrontendArguments.ToArray();
+        // In a watch graph the SDK emits a separate leading classpath pair.
+        args[1] = string.Join(Path.PathSeparator, classpath);
+        var files = new Dictionary<string, PlanFile>(Plan.InputFiles, StringComparer.Ordinal);
+        foreach (var file in classpath.Append(reference).Append(library.AssemblyPath))
+            if (!files.ContainsKey(file)) files.Add(file, new(Hash(file), File.ResolveLinkTarget(file, true)?.FullName));
+        return new(this, Plan with
+        {
+            Backend = backend, FrontendArguments = args,
+            InputFiles = files, PlanInputs = [.. Plan.PlanInputs, .. classpath, reference, library.AssemblyPath]
+        });
+    }
+
     static void CheckTool(string path, Type loaded)
     {
         if (Hash(path) != Hash(loaded.Assembly.Location))

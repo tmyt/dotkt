@@ -32,7 +32,11 @@ public sealed class EditSession : IDisposable
         state = DeltaState.Initial(initial.Reader);
     }
 
-    public EditResult Prepare(string path, EditImage origins)
+    public EditResult Prepare(string path, EditImage origins) => Prepare(path, origins, false);
+
+    // Only the graph host can attest an upstream edit and a rebuild with
+    // freshly projected operands. Do not grant this permission to single-app edits.
+    internal EditResult Prepare(string path, EditImage origins, bool rebuiltDependency)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
@@ -41,6 +45,19 @@ public sealed class EditSession : IDisposable
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
+            if (rebuiltDependency && origins.StructuralEdits == StructuralEditPolicy.NoPlugins &&
+                origins.ModuleVersionId != committed.Origins.ModuleVersionId &&
+                origins.Documents.Select(d => (d.Path, d.Sha256)).SequenceEqual(
+                    committed.Origins.Documents.Select(d => (d.Path, d.Sha256))))
+            {
+                // Invalidate the entire set of uniquely retained ordinary bodies.
+                // The producer edge, not a search through IL, authorizes replacement.
+                var invalidated = origins.BodyOwners.Values.Distinct()
+                    .Where(o => o.Kind == BirDefinitionOriginKind.Declaration && o.Role != "constructor" &&
+                        committed.Origins.Definitions.ContainsKey(o))
+                    .Select(o => origins.Definitions[o]).ToImmutableHashSet();
+                match = match with { ChangedCandidateMethods = invalidated, ReplacementMethods = invalidated };
+            }
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
             var attributes = FixedLayout.RequireSame(committed, candidate, match);

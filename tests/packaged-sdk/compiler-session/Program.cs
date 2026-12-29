@@ -1,5 +1,11 @@
 using DotKt.Build;
 
+if (args is ["--project-watch", var graphHost, var graphHook, var graphPlan, var root])
+{
+    await WatchApp.CheckProjects(graphHost, graphHook, graphPlan, root);
+    return;
+}
+
 if (args is ["--watch-app", var watch, var agent, var project, var scratch])
 {
     await WatchApp.Check(watch, agent, project, scratch);

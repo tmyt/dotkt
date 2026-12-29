@@ -179,6 +179,28 @@ Pass `--reuse-compiler-plugins` **before** the plan only if all selected plugins
 support repeated independent compilations in the same JVM. This opts into
 worker reuse, not incremental compilation. It does not affect normal builds.
 
+### Optional two-project watch
+
+Add `-p:DotKtWatchProjectReferences=true` to the **prepare** command to watch
+one direct, copy-local Kotlin library alongside a .NET 10 Debug executable.
+Use a leaf library without further project references. This mode excludes
+friends, compiler plugins and the Compose adapter. The default watch still
+treats referenced assemblies as fixed inputs.
+
+On a library edit the host compiles the library first, projects the new
+reference image in a private directory and rebuilds the entire consumer
+against the new reference/runtime pair. This includes inline sites in
+unchanged source. An unsupported change such as a changed default argument
+requires restart; the host does not apply just the supported half of an edit.
+
+The agent binds the two launched module instances once and validates all
+deltas before applying any, library first. Each module advances only on a
+change. A confirmed batch reports both generations and notifies once. This
+is not atomic: running code can observe the interval between updates. If
+the runtime fails partway through, the agent records the confirmed prefix,
+marks the failed operation unknown and stops updating. Restart the app;
+there is no rollback or automatic retry.
+
 ### Optional development Compose refresh
 
 The Compose adapter is a separate, opt-in startup hook. It is not part of the

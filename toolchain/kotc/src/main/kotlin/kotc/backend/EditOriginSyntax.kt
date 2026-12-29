@@ -76,6 +76,7 @@ internal fun editOriginSyntax(
 	valueArgumentRead: (KtExpression) -> Boolean = { false },
 	operandAt: (String, KtExpression) -> Unit = { _, _ -> },
 	statementCallsAt: (String, KtCallExpression?, KtCallExpression?) -> Unit = { _, _, _ -> },
+	graphLibrary: Boolean = false,
 	occurrenceAt: (PsiElement, EditSourceOccurrence) -> Unit,
 ): EditSourceDocument {
 	val literals = mutableListOf<EditSourceLiteral>()
@@ -151,7 +152,10 @@ internal fun editOriginSyntax(
 					val inBody = psi is KtDeclarationWithBody && callable != null && child.psi === psi.bodyExpression
 					val childBlocked = blocked || frozenReference || when (psi) {
 						is KtAnnotationEntry -> true
-						is KtNamedFunction -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) || psi.hasModifier(KtTokens.SUSPEND_KEYWORD)
+						// An inline body can affect callers whose source did not change.
+						// Only a producer compiled together with all its consumers may edit it.
+						is KtNamedFunction -> !inBody || (!graphLibrary && psi.hasModifier(KtTokens.INLINE_KEYWORD)) ||
+							psi.hasModifier(KtTokens.SUSPEND_KEYWORD)
 						is KtFunctionLiteral -> !inBody
 						is KtPropertyAccessor -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) ||
 							psi.property.hasModifier(KtTokens.INLINE_KEYWORD)

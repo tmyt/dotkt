@@ -501,7 +501,11 @@
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DotKtCompilationPlanPath)'))" />
     <!-- The host supplies all positional source paths and its own -d per request. -->
     <WriteLinesToFile File="$(_DotKtPlanResponseFile)" Overwrite="true"
+                      Condition="'@(_DotKtWatchLibraryOutput)' == ''"
                       Lines="@(_DotKtKotcClasspathArgument->'%(Value)');@(_DotKtKotcResponseArgument->'%(Value)')" />
+    <!-- In graph mode the classpath is a structured slot, not text for the host to parse. -->
+    <WriteLinesToFile File="$(_DotKtPlanResponseFile)" Overwrite="true" Condition="'@(_DotKtWatchLibraryOutput)' != ''"
+                      Lines="@(_DotKtKotcResponseArgument->'%(Value)')" />
     <DotKt.Build.WriteNativeResources InputFile="$(DotKtEmitOptionsManifest)" OutputFile="$(_DotKtPlanAssemblyOptions)"
                                      ResourceFile="$(_DotKtPlanNativeResources)">
       <Output TaskParameter="ResourceInputs" ItemName="_DotKtPlanResolvedResourceInput" />
@@ -515,6 +519,9 @@
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
         CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
+        GraphLibrary="$(_DotKtWatchLibrary)" WatchDependency="@(_DotKtWatchLibraryOutput)"
+        Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"
+        FrontendClasspath="@(DotKtResolvedFrontendClasspath)"
         PlanInputs="@(DotKtCompilationPlanInput);@(CustomAdditionalCompileInputs);@(_DotKtPlanToolInputs);@(_DotKtBackendToolDependency);@(DotKtResolvedFrontendClasspath);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);@(_DotKtPlanResolvedResourceInput)"
         GraphInputs="@(_DotKtPlanGraphInput);@(EmbeddedResource);@(UpToDateCheckInput)"
         BackendPath="$(_DotKtBackendPath)" Bir2CirPath="$(_DotKtBir2CirPath)" IlEmitPath="$(_DotKtIlEmitPath)"

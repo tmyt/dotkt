@@ -25,7 +25,7 @@ internal sealed class UpdateChannel(Guid session, int timeoutMilliseconds = 30_0
                     return await Send(request, stop).ConfigureAwait(false);
                 return status;
             }
-            return status with { Status = Status.Unknown, Diagnostic = "The runtime could not confirm this update." };
+            return status with { Status = Status.Unknown, Diagnostic = status.Diagnostic ?? "The runtime could not confirm this update." };
         }
     }
 

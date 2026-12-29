@@ -36,7 +36,8 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 		require(it.isNotBlank()) { "Specify a destination for -Xdotkt-edit-origins" }
 		java.io.File(it)
 	}
-	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" }
+	val graphLibrary = "-Xdotkt-edit-graph-library" in cliArgs
+	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" || it == "-Xdotkt-edit-graph-library" }
 	val arguments = parseCommandLineArguments<K2MetadataCompilerArguments>(normalizedArgs)
 	for (file in pluginFiles) {
 		val tokens = readSdkArgumentFile(file.removePrefix(sdkPluginArgs)).iterator()
@@ -63,7 +64,7 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 		it.languageFeature == LanguageFeature.CompanionBlocks || it.languageFeature == LanguageFeature.CompanionExtensions
 	}
 	arguments.multiPlatform = true
-	return ClrCompilerArguments(arguments, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins)
+	return ClrCompilerArguments(arguments, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, graphLibrary)
 }
 
 // The SDK supplies individual items. Tokenize its Kotlin-quoted files without
