@@ -321,8 +321,7 @@ static partial class SuspendColdLowering
                 return (BirGraphValue)EmitCondValue(conditional, output);
             var slots = new List<(string Field, BirGraphSlot Slot)>();
             node.VisitOwnChildSlots((field, _, slot) => slots.Add((field, slot)));
-            // A type test or reference comparison observes the Kotlin value, not
-            // an adapter that might be needed for a later interface invocation.
+            // These operands can use an object placeholder if a lifted block has no result.
             var operandType = node is BirIsInstance || node is BirBinaryOperation op && op.Op.OrDefault() is "===" or "!=="
                 ? AnyTn : null;
             foreach (var (_, slot) in slots.OrderBy(item => SuspendLiveness.OperandRank(item.Field)))
