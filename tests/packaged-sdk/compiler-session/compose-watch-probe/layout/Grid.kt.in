@@ -4,12 +4,12 @@ internal object RowScope
 
 @Composable
 internal fun Grid(rows: List<Int>, rowSpacing: Double, content: @Composable RowScope.() -> Unit) {
-    RowScope.content()
+    RenderGrid(rows, rowSpacing) { RowScope.content() }
 }
 
 @Composable
 internal fun RowScope.Cell(row: Int, value: MutableIntState, onClick: () -> Unit, content: @Composable () -> Int) {
-    LabeledButton(value, onClick, content)
+    RenderCell(value, onClick, content(), row)
 }
 
 private var nextEffect = 0

@@ -124,19 +124,19 @@ static void CheckGroupedCreator(EditImage image, EditDocument document)
         ? b with { GeneratedIntArguments = [2] } : b)] };
     var before = image with { Documents = [oldDocument], StructuralEdits = StructuralEditPolicy.Grouped };
     var after = before with { Documents = [shifted] };
-    var resets = new Dictionary<int, string>();
-    Require(EditAdmission.AllowsRecreation(before, before,
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, oldDocument) }, creator, resets, out _) && resets.Count == 0,
-        "The creator and all its inline regions retained their groups.");
-    Require(!EditAdmission.AllowsRecreation(before, after,
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, resets, out _),
-        "A creator rewrite ignored a changed group inside its inline region.");
+    // Replacing a method installs the whole expansion even if the edit
+    // itself creates no callbacks and the inline source is unchanged.
+    var replacement = shifted with { Sha256 = "saved", Bodies = [.. shifted.Bodies.Select(b =>
+        b.OwnerPath == creator.Path ? b with { Sha256 = "modified body" } : b)] };
+    after = after with { Documents = [replacement] };
+    Require(before.Match(after, out _) == null,
+        "A physical replacement ignored a changed group inside its inline region.");
     var load = image.LiteralLoads[(document.Path, value.Path)];
     var boundaries = image.StateBoundaries.Add((creator.Document, creator.Path), load);
-    Require(EditAdmission.AllowsRecreation(before with { StateBoundaries = boundaries },
-        after with { StateBoundaries = boundaries },
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, resets, out _) &&
-        resets.Keys.Single() == load.Method,
+    var applied = (before with { StateBoundaries = boundaries }).Match(
+        after with { StateBoundaries = boundaries }, out var reason) ?? throw new Exception(reason);
+    Require(applied.RecreatedCallbacks.IsEmpty && applied.ReplacementMethods.Contains(load.Method) &&
+        applied.RecreateState.Keys.Single() == load.Method,
         "An expanded region must recreate only its linked creator's boundary.");
 }
 

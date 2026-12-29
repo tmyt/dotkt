@@ -421,7 +421,7 @@ applying the delta. An explicit pre-apply refusal with the exact last
 generation leaves the session usable. If the agent cannot confirm what was
 applied, watch stops; start a new session instead of replaying the update.
 
-#### Optional: edit a static list of keyed siblings
+#### Edit a static list of keyed siblings
 
 For a group of already declared children, set
 `<DotKtComposeKeyedRegions>true</DotKtComposeKeyedRegions>` in the app

@@ -165,19 +165,24 @@ public sealed partial record EditImage
             out var closures, out restartReason))
             return null;
         var resets = ImmutableDictionary.CreateBuilder<int, string>();
-        foreach (var creator in closures.Callbacks.Select(c => c.LiveCreator).Distinct())
-            if (!EditAdmission.AllowsRecreation(this, candidate, maps, creator, resets, out restartReason))
-                return null;
         var retiredGroups = new HashSet<int>();
         var creators = EditAdmission.MemoizedOwners(candidate, closures.Callbacks);
         foreach (var map in maps.Values)
             if (!EditAdmission.Allows(this, candidate, map, creators[map.After.Path].ToHashSet(),
                 resets, retiredGroups, retiredTails, out restartReason))
                 return null;
+        // Installing a body also installs its in-place expansions, whether
+        // selected by a source edit, callback creation or an epoch change.
+        replace.UnionWith(closures.Creators);
+        replace.UnionWith(resets.Keys);
+        foreach (var (body, token) in candidate.Definitions)
+            if (replace.Contains(token) && !additions.Contains(token) &&
+                (StructuralEdits == StructuralEditPolicy.Grouped || closures.Creators.Contains(token)) &&
+                !EditAdmission.AdmitReplacement(this, candidate, maps, body, resets, out restartReason))
+                return null;
         // An unchanged caller of a changed helper may need only the group
         // epoch updated. Select its linked body just as for an edited scope.
-        targets.UnionWith(resets.Keys);
-        replace.UnionWith(resets.Keys);
+        targets.UnionWith(replace);
         // Correspondence can survive even when its generated storage is fresh.
         var storage = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var (key, getter) in candidate.Definitions)
@@ -190,8 +195,6 @@ public sealed partial record EditImage
                 !additions.Contains(body)) return null;
             storage.Add(getter, field);
         }
-        targets.UnionWith(closures.Creators);
-        replace.UnionWith(closures.Creators);
         replace.UnionWith(additions);
         // A physical replacement already includes the edits of all selected
         // inline bodies it owns. Verify individual loads only for a patch.

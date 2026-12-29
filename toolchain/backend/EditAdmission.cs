@@ -4,14 +4,14 @@ namespace DotKt.Build;
 // integer must never decide which Kotlin declaration a method implements.
 internal static class EditAdmission
 {
-    internal static bool AllowsRecreation(EditImage before, EditImage after,
+    internal static bool AdmitReplacement(EditImage before, EditImage after,
         IReadOnlyDictionary<string, SourceMap> maps, EditOccurrence creator,
         IDictionary<int, string> resets, out string? reason)
     {
         reason = null;
         if (before.StructuralEdits == after.StructuralEdits && after.StructuralEdits == StructuralEditPolicy.NoPlugins)
             return true;
-        reason = $"The callback recreation cannot preserve the creator's state groups in {creator.Document} at {creator.Path}.";
+        reason = $"The body replacement cannot preserve its state groups in {creator.Document} at {creator.Path}.";
         if (before.StructuralEdits != StructuralEditPolicy.Grouped || after.StructuralEdits != before.StructuralEdits)
             return false;
         if (maps[creator.Document].Previous(creator) is not { } previous ||

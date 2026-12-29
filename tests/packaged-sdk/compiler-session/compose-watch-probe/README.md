@@ -78,10 +78,21 @@ keep their own remembered objects by reference.
 
 A subsequent save changes a click handler and a literal in its composable
 content while appending a conditional row. Both handlers remain callable;
-undo keeps the retained states. A content edit with no proven correspondence
-must leave the last applied UI usable. A final edit changes a conditional
+undo keeps the retained states. When a syntax edit has no proven child
+correspondence, the panel is recreated. Its new control must use the new
+state and handler, including after undo. A final edit changes a conditional
 group's position and must recreate its enclosing panel instead of moving
 old state into new slots.
+
+## Opt-in ordinary layout acceptance
+
+Run `DOTKT_COMPOSE_LAYOUT_PROBE=1 bash run-live.sh <config> <seed> <output> 0.1.9`
+with the same paths as the live probe. Edit a normal Grid content lambda,
+without a keyed-region registration. The host reads the applied row sizes,
+spacing and cell positions after each frame. It checks state and node
+identity, captures, conditional effects, consecutive saves before a frame,
+and recovery after a source error or unsupported type change. The outside
+counter, its node and its value 42 must survive in the same process.
 
 ## Opt-in keyed-region acceptance
 

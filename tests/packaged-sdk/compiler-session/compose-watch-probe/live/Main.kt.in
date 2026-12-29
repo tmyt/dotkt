@@ -21,6 +21,9 @@ private class Node {
     var state: MutableIntState? = null
     var rendered = 0
     var click: (() -> Unit)? = null
+    var row = -1
+    var rowDefinitions: List<Int> = emptyList()
+    var rowSpacing = 0.0
 }
 
 private class Applier(root: Node) : AbstractApplier<Node>(root) {
@@ -46,11 +49,25 @@ internal fun LabeledButton(count: MutableIntState, onClick: () -> Unit, content:
 
 @Composable
 internal fun RenderButton(count: MutableIntState, onClick: () -> Unit, rendered: Int) {
+    RenderCell(count, onClick, rendered, -1)
+}
+
+@Composable
+internal fun RenderCell(count: MutableIntState, onClick: () -> Unit, rendered: Int, row: Int) {
     ComposeNode<Node, Applier>(factory = { Node() }, update = {
         set(count) { state = it }
         set(rendered) { this.rendered = it }
         set(onClick) { click = it }
+        set(row) { this.row = it }
     })
+}
+
+@Composable
+internal fun RenderGrid(rows: List<Int>, spacing: Double, content: @Composable () -> Unit) {
+    ComposeNode<Node, Applier>(factory = { Node() }, update = {
+        set(rows) { rowDefinitions = it }
+        set(spacing) { rowSpacing = it }
+    }, content = content)
 }
 
 private var started = 0
@@ -84,6 +101,8 @@ private fun nextAction(actions: Array<String>, index: Int): String? {
 fun main(args: Array<String>) = runBlocking {
     val observeLayout = System.Environment.GetEnvironmentVariable("DOTKT_COMPOSE_LAYOUT_PROBE") == "1"
     val root = Node()
+    fun controls(): List<Node> =
+        if (observeLayout) listOf(root.children[0]) + root.children[1].children else root.children
     val identities = ArrayList<Any>()
     fun id(instance: Any): Int {
         val seen = identities.indexOfFirst { it === instance }
@@ -121,7 +140,7 @@ fun main(args: Array<String>) = runBlocking {
             if (action != "show") {
                 val index = action.takeIf { it.startsWith("click") }?.substring(5)?.toIntOrNull()
                     ?: error("Unknown probe action")
-                checkNotNull(root.children[index].click).invoke()
+                checkNotNull(controls()[index].click).invoke()
             }
             if (args.isNotEmpty()) println("queued:${dispatcher.Pending}")
             dispatcher.Drain()
@@ -132,8 +151,17 @@ fun main(args: Array<String>) = runBlocking {
                 clock.sendFrame(frame)
             }
             check(sibling.size == 1 && other.size == 1 && sibling[0] !== other[0])
-            println(root.children.joinToString(" ", prefix = "OBS ") {
-                "${id(it)}:${id(checkNotNull(it.state))}:${it.rendered}"
+            // Read applied nodes, not composable invocations: a skipped Grid or
+            // Cell still contributes its previously rendered arguments.
+            if (observeLayout) {
+                check(root.children.size == 2)
+                val grid = root.children[1]
+                check(grid.rowSpacing == 12.0) { "Unexpected Grid row spacing: ${grid.rowSpacing}" }
+                println(grid.rowDefinitions.joinToString(" ", prefix = "GRID "))
+            }
+            println(controls().joinToString(" ", prefix = "OBS ") {
+                val observation = "${id(it)}:${id(checkNotNull(it.state))}:${it.rendered}"
+                if (observeLayout) "$observation:${it.row}" else observation
             })
             if (observeLayout) println("layout pid=${System.Environment.ProcessId}")
         }

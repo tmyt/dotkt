@@ -15,8 +15,6 @@ internal static class FixedLayout
         var b = candidate.Reader;
         var oldRefs = previous.References;
         var newRefs = candidate.References;
-        var left = previous.PE.GetMetadata().GetContent().AsSpan();
-        var right = candidate.PE.GetMetadata().GetContent().AsSpan();
         var ledger = candidate.Definitions;
         // Generated implementation types have a producer-owned identity.
         // Their freshly allocated spelling is not the name of the live row.
@@ -53,20 +51,59 @@ internal static class FixedLayout
             }
             if (count != b.GetTableRowCount(table)) throw Changed(table);
             if (count == 0) continue;
-            if (table is TableIndex.ClassLayout or TableIndex.FieldLayout or TableIndex.EventMap)
+            // These rows belong to definitions whose physical RIDs can move.
+            // The equal table counts plus complete matching prevent a layout
+            // from moving between an added and a retired definition.
+            switch (table)
             {
-                // Only scalars and indices into fixed definition tables.
-                int size = a.GetTableRowSize(table);
-                if (size != b.GetTableRowSize(table) ||
-                    !left.Slice(a.GetTableMetadataOffset(table), size * count).SequenceEqual(
-                       right.Slice(b.GetTableMetadataOffset(table), size * count))) throw Changed(table);
-                continue;
+                case TableIndex.ClassLayout:
+                    if (b.TypeDefinitions.Count(RetainsClassLayout) != count) throw Changed(table);
+                    continue;
+                case TableIndex.FieldLayout:
+                    if (b.FieldDefinitions.Count(RetainsFieldLayout) != count) throw Changed(table);
+                    continue;
+                case TableIndex.EventMap:
+                    if (!RetainsEventMap(count)) throw Changed(table);
+                    continue;
             }
             for (int i = 1; i <= count; i++)
                 if (!Equivalent(table, i)) throw Changed(table);
         }
         CheckModule(previous, candidate);
         return changes;
+
+        bool RetainsClassLayout(TypeDefinitionHandle handle)
+        {
+            var layout = b.GetTypeDefinition(handle).GetLayout();
+            // SRM also returns the default for an explicit zero/zero row.
+            // Such a row cannot establish coverage of a known owner.
+            if (layout.IsDefault || ledger.IsNew(handle)) return false;
+            var earlier = a.GetTypeDefinition((TypeDefinitionHandle)ledger.Previous(handle)).GetLayout();
+            return layout.Size == earlier.Size && layout.PackingSize == earlier.PackingSize;
+        }
+
+        bool RetainsFieldLayout(FieldDefinitionHandle handle)
+        {
+            int offset = b.GetFieldDefinition(handle).GetOffset();
+            return offset >= 0 && !ledger.IsNew(handle) &&
+                offset == a.GetFieldDefinition((FieldDefinitionHandle)ledger.Previous(handle)).GetOffset();
+        }
+
+        bool RetainsEventMap(int count)
+        {
+            int owners = 0, events = 0;
+            foreach (var handle in b.TypeDefinitions)
+            {
+                var current = b.GetTypeDefinition(handle).GetEvents();
+                if (current.Count == 0) continue;
+                if (ledger.IsNew(handle) ||
+                    !a.GetTypeDefinition((TypeDefinitionHandle)ledger.Previous(handle)).GetEvents().SequenceEqual(current))
+                    return false;
+                owners++;
+                events += current.Count;
+            }
+            return owners == count && events == b.GetTableRowCount(TableIndex.Event);
+        }
 
         bool Equivalent(TableIndex table, int row)
         {

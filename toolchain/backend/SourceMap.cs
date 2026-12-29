@@ -189,6 +189,7 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
             {
                 // The creator itself needs a new incarnation. Do not retarget
                 // descendants of the old instance based on their field shapes.
+                if (newImage.StructuralEdits == StructuralEditPolicy.Grouped) return false;
                 Unpair(a, b, owner, Evidence.BlockMember, false);
                 return true;
             }

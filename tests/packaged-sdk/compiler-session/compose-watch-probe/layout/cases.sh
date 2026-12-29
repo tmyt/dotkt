@@ -25,7 +25,7 @@ sed 's/LayoutMarker(val width: Int)/LayoutMarker(val width: Long)/' inputs/undo.
 sed 's/spare.intValue += 5/spare.intValue += 7/' inputs/undo.kt > inputs/recovery.kt
 
 layout_cases() {
-    local generation=0 app_pid key reset
+    local generation=0 grid_rows=2 app_pid key reset
     local -A values=([outside]=42 [left]=0 [right]=10 [amber]=30 [spare]=50 [extra]=70)
     local -A ids=() seen_nodes=() seen_states=()
 
@@ -56,22 +56,32 @@ layout_cases() {
         fi
         if [[ "$expect" == reset && "$reset" != true ]]; then die "$edit did not report a boundary reset"; fi
         if [[ "$expect" == keep && "$reset" == true ]]; then die "$edit reset a retained boundary"; fi
+        grid_rows=${3:-$grid_rows}
     }
 
     layout_observe() {
-        local action=$1 control i=0 row node state actual pair
-        local -a rows
+        local action=$1 control i=0 row node state actual placement weight pair
+        local -a definitions rows
         local -A visible=()
         shift
         printf '? %s\n' "$action" >> watch.log
         printf '%s\n' "$action" >&"$writer"
+        receive '^GRID '
+        read -r -a definitions <<< "${line#GRID }"
+        (( ${#definitions[@]} == grid_rows && $# <= grid_rows )) ||
+            die "$action: expected $grid_rows Grid rows for $# visible cells, got $line"
+        for weight in "${definitions[@]}"; do
+            [[ "$weight" == 1 ]] || die "$action: expected Grid row weights of 1, got $line"
+        done
         receive '^OBS '
         read -r -a rows <<< "${line#OBS }"
         (( ${#rows[@]} == $# + 1 )) || die "$action rendered the wrong controls: $line"
         for control in outside "$@"; do
             row=${rows[i]}
-            [[ "$row" =~ ^([0-9]+):([0-9]+):([0-9]+)$ ]] || die "Malformed observation: $row"
+            [[ "$row" =~ ^([0-9]+):([0-9]+):([0-9]+):(-?[0-9]+)$ ]] || die "Malformed observation: $row"
             node=${BASH_REMATCH[1]} state=${BASH_REMATCH[2]} actual=${BASH_REMATCH[3]}
+            placement=${BASH_REMATCH[4]}
+            [[ "$placement" == "$((i - 1))" ]] || die "$action: $control expected row $((i - 1)), got $placement"
             [[ "$actual" == "${values[$control]}" ]] || die "$action: $control expected ${values[$control]}, got $row"
             pair="$node:$state"
             if [[ -n "${ids[$control]:-}" ]]; then
@@ -106,7 +116,7 @@ layout_cases() {
     values[right]=11
     layout_observe click2 left right
 
-    layout_save insert reset
+    layout_save insert reset 3
     layout_observe show left amber right
     values[amber]=31
     layout_observe click2 left amber right
@@ -114,10 +124,10 @@ layout_cases() {
     layout_observe show amber right left
     values[right]=$((values[right] + 1))
     layout_observe click2 amber right left
-    layout_save remove edit
+    layout_save remove edit 2
     layout_observe show right left
 
-    layout_save capture reset
+    layout_save capture reset 3
     layout_observe show right left spare
     values[spare]=55
     layout_observe click2 right left spare
@@ -126,7 +136,7 @@ layout_cases() {
     values[right]=12
     layout_observe click1 right left spare
 
-    layout_save conditional edit
+    layout_save conditional edit 4
     layout_observe show right left spare extra
     layout_effects '+1'
     values[right]=$((values[right] + 1))
@@ -135,13 +145,13 @@ layout_cases() {
     values[right]=$((values[right] + 1))
     layout_observe click1 right left spare extra
     layout_effects '+1 -1 +2'
-    layout_save capture edit
+    layout_save capture edit 3
     layout_observe show right left spare
     layout_effects '+1 -1 +2 -2'
 
     # Neither accepted save drives a frame. Undo adds the branch, but its
     # effect should start only once when we finally observe the final state.
-    layout_save conditional edit
+    layout_save conditional edit 4
     layout_save undo keep
     layout_observe show right left spare extra
     layout_effects '+1 -1 +2 -2 +3'
