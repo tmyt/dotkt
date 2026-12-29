@@ -1,8 +1,9 @@
 # SDK compilation sessions
 
 This is an internal build-host API. The normal SDK build does not start a worker.
-The reusable session compiles the entire Kotlin module on each request. There is
-no incremental FIR cache or machine-wide daemon. See [the worker protocol](kotc-worker.md).
+The reusable session compiles the entire Kotlin module on each request by default.
+Hosts with closed inputs can opt into replay of an identical successful output.
+There is no incremental FIR cache or machine-wide daemon. See [the worker protocol](kotc-worker.md).
 
 ## Preparing a session
 
@@ -63,6 +64,55 @@ for the target framework. These runtimes need not be the same as the host.
   entire session, including its reference index. Re-run the SDK target and
   open a new session; replace the host process if the loaded toolchain changes.
   A plan does not authorize reusing a previous output on a compilation failure.
+
+## Identical-input replay and shadow invalidation
+
+```csharp
+await using var session = new CompilerSession(planPath, new CompilerSessionOptions
+{
+    ReuseIdenticalOutputs = true,
+    TraceInvalidation = true,
+});
+var compiled = await session.CompileAsync(session.Capture(revision), cancellation);
+using var outputs = compiled.Artifacts;
+```
+
+Turn on `ReuseIdenticalOutputs` only when the host knows the complete
+compilation inputs and coordinates graph/source-set changes with plan
+re-evaluation. Declare every external preparation dependency as a plan input;
+if a dependency is opaque, keep replay off. The SDK admits only deterministic
+plans with a tracked JVM/compiler, no compiler plugins, no custom JVM options
+and no custom compiler options other than known scalar switches. Allowing a
+plugin to share the worker does not allow it to share compilation results.
+Raw frontend argument overrides outside the SDK-generated set also force a
+fresh worker and disallow structural edits, even if the host would otherwise
+reuse a declared plugin worker. The watch command leaves result reuse off.
+
+The session may retain **one** verified success in a private directory. It
+rechecks exact source bytes, resolved source links and fixed plan files before
+and after preparing a new, independently writable output lease for the current
+revision. A replay sets `CompilationResult.ReusedIdenticalInputs`. It preserves
+the diagnostics and edit image (the image describes the same PE) and copies
+the DLL, reference DLL, PDB and optional CIR outputs. Caller edits or disposal
+of any lease cannot affect another result. Disposing the session releases its
+private copy, not any outstanding lease. A changed request runs the full
+pipeline and drops the old replay candidate; failed, superseded or cancelled
+requests never replace it. The host must still validate the plan and revision
+when it consumes a result.
+
+`TraceInvalidation` is independent of replay. The result reports changed source
+files relative to the previous verified success, conservative module-wide
+dirty files, and a reason. The lowerer reports local inline bodies it actually
+selected for an authored function or constructor with a known declaration origin.
+The backend joins those request-local
+declaration identities to source documents and the trace observes transitive
+dependents in the old and new witnessed edges. This records some cross-file
+recomputation invisible in a per-file BIR diff. It does **not** claim to cover
+unselected lookup candidates, omitted defaults, untracked plugin dependencies,
+or module-wide synthesis and representation. It also omits consumers without
+an exact authored origin, including field, closure, and suspend-lambda bodies.
+Unknowns keep the full module
+dirty. The trace is never used to skip analysis or lowering.
 
 ## Live module edits
 
@@ -278,3 +328,63 @@ The target checks the capabilities reported by its running CoreCLR before
 applying the delta. An explicit pre-apply refusal with the exact last
 generation leaves the session usable. If the agent cannot confirm what was
 applied, watch stops; start a new session instead of replaying the update.
+
+#### Edit a static list of keyed siblings
+
+For a group of already declared children, import `KeyedEditRegion.targets`
+from the adapter build output in your Kotlin app project. Keep it next to
+`KeyedEditRegion.kt`; you can vendor the pair for ordinary builds. The import
+adds only Kotlin source, not a startup hook or a dependency on its C# DLL.
+To edit this layout live, prepare the app with the matching Compose adapter
+as above. The helper used by the project must match the adapter's helper.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import dotkt.compose.KeyedChild
+import dotkt.compose.KeyedEditRegion
+
+private object SummaryChild : KeyedChild {
+    @Composable override fun Render() { Summary() }
+}
+
+private object DetailsChild : KeyedChild {
+    @Composable override fun Render() { Details() }
+}
+
+@Composable
+fun Panel() {
+    Header()
+    KeyedEditRegion {
+        item("summary", SummaryChild)
+        item("details", DetailsChild)
+    }
+    Footer()
+}
+```
+
+The profile accepts layout-only saves in a file containing a region. Even a
+literal or handler edit outside its registration block requires a restart
+if it is in the same file. Put children in separate files if you want to edit
+their bodies independently. Keep the region in a small, dedicated composable
+if possible: even unchanged surrounding branches or `key` calls can produce
+different parent group code when rows are added or removed, which requires a
+restart.
+
+A registration uses a simple literal string key and a directly referenced,
+already declared top-level `KeyedChild` object. Use each key and object once
+per region. The registration can be a trailing, parenthesized or named
+lambda. If the compiler cannot verify a registration (for example, an
+indirect argument or a delegated registration function), the normal app
+can still run, but watch requires a restart on saves: the registration's
+inputs may be defined in other files.
+
+| Edit | State and lifetime |
+| --- | --- |
+| Insert, reorder or remove `item` statements in one existing keyed region | With unchanged parent code, existing keys retain their Compose state, handlers and effects. Inserted children are fresh. |
+| Undo a removal | If the UI observed removal, the child was disposed and reappears fresh. If saves coalesced before recomposition, the same key and child can remain alive. A removed key cannot be assigned to a different child in that session. |
+| Insert, reorder or remove unkeyed siblings or separate static `key` call sites | Not supported by this region contract. Unkeyed runtime state can follow positions, not logical children. |
+| Edit registrations inside a retained nested host | Not verified by the live layout probe. Ordinary recomposition within an unchanged host is a separate operation. |
+| Move a region or a child to another parent or nested host | Not supported. The adapter does not transfer nodes or state between parent groups. |
+| Change a child capture or effect key along with the layout | Not supported by this layout edit. In ordinary Compose recomposition, a changed effect key disposes and restarts that effect; it does not by itself reset other remembered state. |
+
+Moving or preserving focus and selection is outside this contract.

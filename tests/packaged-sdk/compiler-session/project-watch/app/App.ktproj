@@ -3,6 +3,9 @@
     <TargetFramework>net10.0</TargetFramework>
     <OutputType>Exe</OutputType>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(GraphOverride)' != ''">
+    <DotKtMppFlags>$(GraphOverride)</DotKtMppFlags>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../lib/Library.ktproj" />
   </ItemGroup>

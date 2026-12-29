@@ -20,7 +20,10 @@ public sealed class EditSession : IDisposable
     readonly ModuleSnapshot initial;
     ModuleSnapshot committed;
     DeltaState state;
-    (PendingUpdate Update, ModuleSnapshot Source, DeltaState State)? pending;
+    ImmutableDictionary<(string Document, string Region, string Key), (string Document, string Declaration)> orderedKeys =
+        ImmutableDictionary<(string, string, string), (string, string)>.Empty;
+    (PendingUpdate Update, ModuleSnapshot Source, DeltaState State,
+        ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys)? pending;
     bool disposed;
 
     public Guid ModuleId => initial.Origins.ModuleVersionId;
@@ -30,6 +33,9 @@ public sealed class EditSession : IDisposable
     {
         committed = initial = new ModuleSnapshot(path, origins);
         state = DeltaState.Initial(initial.Reader);
+        // Unproved (including malformed) regions do not grant structural
+        // edits. Their ordinary initial execution is still permitted.
+        orderedKeys = RememberOrderedKeys(origins) ?? orderedKeys;
     }
 
     public EditResult Prepare(string path, EditImage origins) => Prepare(path, origins, false);
@@ -42,6 +48,8 @@ public sealed class EditSession : IDisposable
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
         var match = committed.Origins.Match(origins, out var reason);
         if (match == null) return new RestartRequired(reason!);
+        var nextKeys = RememberOrderedKeys(origins);
+        if (nextKeys is null) return new RestartRequired("An adapter region key was assigned to a different declaration.");
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
@@ -63,7 +71,7 @@ public sealed class EditSession : IDisposable
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Order()],
                 [.. changed.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Distinct().Order()],
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
-            pending = (update, candidate, bytes.Next);
+            pending = (update, candidate, bytes.Next, nextKeys);
             return update;
         }
         catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException)
@@ -128,6 +136,32 @@ public sealed class EditSession : IDisposable
         if (initial != committed) committed.Dispose();
         committed = item.Source;
         state = item.State;
+        orderedKeys = item.OrderedKeys;
+    }
+
+    // An acknowledged update may still be queued for recomposition. A removal
+    // therefore does not free a key for a different declaration in this session.
+    ImmutableDictionary<(string, string, string), (string, string)>? RememberOrderedKeys(EditImage origins)
+    {
+        var known = orderedKeys.ToBuilder();
+        foreach (var document in origins.Documents)
+        {
+            if (document.OrderedRegions is not { } proof) continue;
+            foreach (var region in proof.Regions)
+            {
+                if (region.Members is not { } members ||
+                    members.Select(member => member.Key).Distinct(StringComparer.Ordinal).Count() != members.Length)
+                    continue;
+                foreach (var member in members)
+                {
+                    var key = (document.Path, region.Owner, member.Key);
+                    var target = (member.Document, member.Declaration);
+                    if (known.TryGetValue(key, out var old) && old != target) return null;
+                    known[key] = target;
+                }
+            }
+        }
+        return known.ToImmutable();
     }
 
     public void Dispose()

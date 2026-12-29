@@ -39,7 +39,7 @@
                       '@(DotKtCompilerPlugin)' != '' or '$(_DotKtFriendPathsArgument)' != '' or '$(DotKtWatchAdapterTargets)' != ''"
            Text="Project watch requires one direct Kotlin ProjectReference, no friends, adapters or compiler plugins." />
     <MSBuild Projects="@(_MSBuildProjectReferenceExistent)" Targets="_DotKtWatchLibraryPlan"
-             Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);%(_MSBuildProjectReferenceExistent.SetTargetFramework);DotKtCompilationPlanPath=$(DotKtCompilationPlanPath).library.json;DotKtWatchProjectReferences=false"
+             Properties="%(_MSBuildProjectReferenceExistent.SetConfiguration);%(_MSBuildProjectReferenceExistent.SetPlatform);%(_MSBuildProjectReferenceExistent.SetTargetFramework);DotKtCompilationPlanPath=$(DotKtCompilationPlanPath).library.json;DotKtWatchProjectReferences=false;_DotKtWatchProducer=true"
              RemoveProperties="%(_MSBuildProjectReferenceExistent.GlobalPropertiesToRemove)">
       <Output TaskParameter="TargetOutputs" ItemName="_DotKtWatchLibraryOutput" />
     </MSBuild>

@@ -248,10 +248,12 @@
          module split (-Xmulti-platform) + cross-module expect/actual (-Xexpect-actual-classes) — the exact
          invocation the MPP NUnit producer exercises. All sources still pass POSITIONALLY (in @(KotlinCompile));
          -Xcommon-sources only tags which of them are common. Empty DotKtCommon => empty flags => unchanged compile. -->
-    <PropertyGroup Condition="'@(DotKtCommon)' != ''">
-      <_DotKtCommonSourcePaths>@(DotKtCommon->'%(FullPath)', ',')</_DotKtCommonSourcePaths>
-      <_DotKtEscapedCommonSourcePaths>$(_DotKtCommonSourcePaths.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedCommonSourcePaths>
-      <DotKtMppFlags>-Xmulti-platform -Xexpect-actual-classes -Xcommon-sources=&quot;$(_DotKtEscapedCommonSourcePaths)&quot;</DotKtMppFlags>
+    <PropertyGroup>
+      <_DotKtSdkMppFlags></_DotKtSdkMppFlags>
+      <_DotKtCommonSourcePaths Condition="'@(DotKtCommon)' != ''">@(DotKtCommon->'%(FullPath)', ',')</_DotKtCommonSourcePaths>
+      <_DotKtEscapedCommonSourcePaths Condition="'@(DotKtCommon)' != ''">$(_DotKtCommonSourcePaths.Replace('\', '\\').Replace('&quot;', '\&quot;'))</_DotKtEscapedCommonSourcePaths>
+      <_DotKtSdkMppFlags Condition="'@(DotKtCommon)' != ''">-Xmulti-platform -Xexpect-actual-classes -Xcommon-sources=&quot;$(_DotKtEscapedCommonSourcePaths)&quot;</_DotKtSdkMppFlags>
+      <DotKtMppFlags Condition="'@(DotKtCommon)' != ''">$(_DotKtSdkMppFlags)</DotKtMppFlags>
     </PropertyGroup>
     <PropertyGroup Condition="'@(DotKtCompilerPlugin)' != '' or '@(DotKtCompilerPluginOption)' != ''">
       <_DotKtPluginArgumentsFile>$(IntermediateOutputPath)dotkt-plugins.rsp</_DotKtPluginArgumentsFile>
@@ -280,6 +282,10 @@
          quotes must be escaped with a backslash. Legacy shell-dependent options still use the command line. -->
     <PropertyGroup>
       <_DotKtKlibPathSeparator>$([System.IO.Path]::PathSeparator)</_DotKtKlibPathSeparator>
+      <!-- Classify the arguments at materialization, after frontend preparation
+           hooks. Raw overrides may compile but have untracked dependencies. -->
+      <_DotKtHasSdkResponseArguments>$([System.String]::Equals('$(DotKtMppFlags)', '$(_DotKtSdkMppFlags)'))</_DotKtHasSdkResponseArguments>
+      <_DotKtResponseKlibZipCacheLimit>$(DotKtKlibZipFileAccessorCacheLimit)</_DotKtResponseKlibZipCacheLimit>
     </PropertyGroup>
     <ItemGroup>
       <_DotKtFrontendArgument Include="@(DotKtResolvedFrontendClasspath)">
@@ -297,7 +303,7 @@
       <_DotKtEscapedFriendKlib Include="@(_DotKtFrontendArgument->WithMetadataValue('KotlinFriend', 'true')->'%(Path)'->Replace('\', '\\')->Replace('&quot;', '\&quot;'))" />
       <_DotKtKotcClasspathArgument Include="_classpath_option"><Value>-classpath</Value></_DotKtKotcClasspathArgument>
       <_DotKtKotcClasspathArgument Include="_classpath_value"><Value>&quot;$(_DotKtEscapedFrontendClasspath)&quot;</Value></_DotKtKotcClasspathArgument>
-      <_DotKtKotcResponseArgument Include="_klib_zip_cache"><Value>-Xklib-zip-file-accessor-cache-limit=$(DotKtKlibZipFileAccessorCacheLimit)</Value></_DotKtKotcResponseArgument>
+      <_DotKtKotcResponseArgument Include="_klib_zip_cache"><Value>-Xklib-zip-file-accessor-cache-limit=$(_DotKtResponseKlibZipCacheLimit)</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_bir_format_option"><Value>-P</Value></_DotKtKotcResponseArgument>
       <_DotKtKotcResponseArgument Include="_bir_format_value"><Value>plugin:dotkt:bir-format=$(_DotKtBirFormat)</Value></_DotKtKotcResponseArgument>
       <!-- Keep the manifest and compiler on the same MPP argument source. This is intentionally one argfile line:
@@ -516,12 +522,14 @@
         TargetFramework="$(TargetFramework)" Configuration="$(Configuration)" CompilerPath="$(_DotKtPlanCompilerPath)"
         CompilerFingerprint="$(DotKtCompilerFingerprint)" BirFormat="$(_DotKtBirFormat)" Sources="@(KotlinCompile)" CommonSources="@(DotKtCommon)"
         CompilerOptions="$(DotKtKotcOptions)"
+        HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)" KlibZipCacheLimit="$(_DotKtResponseKlibZipCacheLimit)"
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
         CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
-        WatchDependency="@(_DotKtWatchLibraryOutput)"
+        WatchProducer="$(_DotKtWatchProducer)" WatchDependency="@(_DotKtWatchLibraryOutput)"
         Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"
         FrontendClasspath="@(DotKtResolvedFrontendClasspath)"
+        OrderedEditSource="$(_DotKtOrderedEditSource)" OrderedEditContract="$(_DotKtOrderedEditContract)"
         PlanInputs="@(DotKtCompilationPlanInput);@(CustomAdditionalCompileInputs);@(_DotKtPlanToolInputs);@(_DotKtBackendToolDependency);@(DotKtResolvedFrontendClasspath);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);@(_DotKtPlanResolvedResourceInput)"
         GraphInputs="@(_DotKtPlanGraphInput);@(EmbeddedResource);@(UpToDateCheckInput)"
         BackendPath="$(_DotKtBackendPath)" Bir2CirPath="$(_DotKtBir2CirPath)" IlEmitPath="$(_DotKtIlEmitPath)"

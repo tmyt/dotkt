@@ -34,6 +34,20 @@ public sealed class WriteCompilerOptions : Microsoft.Build.Utilities.Task
 
 internal static class CompilerOptionWords
 {
+    // The general plan parser permits other compiler options. Only these
+    // recognized scalars are known not to add a filesystem or plugin input.
+    internal static bool HasOnlyClosedInputs(IReadOnlyList<string> arguments)
+    {
+        for (var i = 0; i < arguments.Count; i++)
+        {
+            var equals = arguments[i].IndexOf('=');
+            var option = equals < 0 ? arguments[i] : arguments[i][..equals];
+            if (option is not ("-module-name" or "-language-version" or "-api-version" or "-opt-in")) return false;
+            if (equals < 0 && ++i >= arguments.Count) return false;
+        }
+        return true;
+    }
+
     // The intersection of simple cmd.exe and POSIX arguments, not a shell parser.
     // In particular, don't expand variables, escapes, globbing or external @files.
     internal static IReadOnlyList<string>? Parse(string options)

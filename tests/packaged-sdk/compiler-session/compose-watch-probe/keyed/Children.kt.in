@@ -1,0 +1,15 @@
+import androidx.compose.runtime.Composable
+import dotkt.compose.KeyedChild
+
+internal object First : KeyedChild {
+    @Composable override fun Render() { Counter("a", 1) }
+}
+internal object Second : KeyedChild {
+    @Composable override fun Render() { Counter("b", 2) }
+}
+internal object Third : KeyedChild {
+    @Composable override fun Render() { Counter("x", 9) }
+}
+internal object Alternate : KeyedChild {
+    @Composable override fun Render() { Counter("alt", 5) }
+}

@@ -4,6 +4,8 @@ set -euo pipefail
 fixture="$(cd "$(dirname "$0")" && pwd)"
 config="$(realpath "$1")"
 version="$2"
+plugin_probe="${4:-}"
+if [[ -n "$plugin_probe" ]]; then plugin_probe="$(realpath "$plugin_probe")"; fi
 mkdir "$3"
 cd "$3"
 work="$PWD"
@@ -49,6 +51,37 @@ if [[ "$actual" != 'friend/generated/first' ]]; then echo "Unexpected CLI output
 tools="$(dotnet msbuild app/App.ktproj -getProperty:DotKtToolchainDir -nologo)"
 dotnet build "$fixture/Probe.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/host" \
     "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
+env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
+    dotnet msbuild app/App.ktproj -t:DotKtWriteCompilationPlan "-p:DotKtCompilationPlanPath=$work/reuse/plan.json" -v q -nologo
+dotnet host/Probe.dll --reuse-outputs "$work/reuse/plan.json" "$work/plan/plan.json" "$work/app"
+
+# An otherwise equivalent SDK plan without deterministic emission is not admissible.
+env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
+    dotnet msbuild app/App.ktproj -t:DotKtWriteCompilationPlan "-p:DotKtCompilationPlanPath=$work/reuse/nondeterministic.json" \
+    -p:Deterministic=false -p:BuildProjectReferences=false -v q -nologo
+jq -e '.HasSdkCompilerArguments and ( .SupportsIdenticalOutputReuse | not )' "$work/reuse/nondeterministic.json" >/dev/null
+dotnet msbuild app/App.ktproj -t:DotKtWriteCompilationPlan "-p:DotKtCompilationPlanPath=$work/reuse/custom-option.json" \
+    -p:DotKtKotcOptions=-Xallow-kotlin-package -p:BuildProjectReferences=false -v q -nologo
+jq -e '( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not )' "$work/reuse/custom-option.json" >/dev/null
+if [[ -n "$plugin_probe" ]]; then
+    cp -R "$fixture/opaque-app" .
+    cp "$fixture/../compiler-plugin/App.kt" opaque-app/
+    cp "$plugin_probe" opaque-app/probe.jar
+    dotnet restore opaque-app/Opaque.ktproj -v q --nologo
+    env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
+        dotnet msbuild opaque-app/Opaque.ktproj -t:DotKtWriteCompilationPlan \
+        "-p:DotKtCompilationPlanPath=$work/reuse/opaque-response.json" \
+        '-p:DotKtMppFlags=-Xplugin=probe.jar -P plugin:dotkt.fixture:answer=opaque' -v q -nologo
+    jq -e '(.CompilerPlugins == []) and ( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not )' \
+        "$work/reuse/opaque-response.json" >/dev/null
+    env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
+        dotnet msbuild opaque-app/Opaque.ktproj -t:DotKtWriteCompilationPlan \
+        "-p:DotKtCompilationPlanPath=$work/reuse/late-opaque-response.json" \
+        -p:DotKtTestLateOpaqueResponse=true -v q -nologo
+    jq -e '(.CompilerPlugins == []) and ( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not )' \
+        "$work/reuse/late-opaque-response.json" >/dev/null
+    dotnet host/Probe.dll --opaque-response "$work/reuse/late-opaque-response.json"
+fi
 watch_source="$fixture/../../../toolchain/watch"
 dotnet build "$watch_source/cli/watch.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/watch-cli" \
     "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
@@ -107,3 +140,14 @@ dotnet msbuild graph/app/App.ktproj -restore -t:DotKtWatchPrepare -p:DotKtWatchP
     "-p:DotKtCompilationPlanPath=$work/graph/plan/watch.json" -v q -nologo
 dotnet host/Probe.dll --project-watch "$work/watch-cli/DotKt.Watch.dll" "$work/watch-agent/DotKt.UpdateAgent.dll" \
     "$work/graph/plan/watch.json" "$work/graph"
+
+# An opaque response must not override the graph-selected classpath or hide a plugin.
+for flag in -classpath=stale -Xplugin=untracked.jar; do
+    if dotnet msbuild graph/app/App.ktproj -t:DotKtWatchPrepare -p:DotKtWatchProjectReferences=true \
+        "-p:GraphOverride=$flag" "-p:DotKtCompilationPlanPath=$work/graph/rejected/$flag/watch.json" \
+        -v q -nologo > "$work/graph-rejection.log" 2>&1; then
+        echo "Unexpected project watch override: $flag" >&2
+        exit 1
+    fi
+    grep -Fq 'Project watch requires SDK-owned compiler arguments' "$work/graph-rejection.log"
+done
