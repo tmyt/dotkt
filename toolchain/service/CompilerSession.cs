@@ -43,6 +43,11 @@ public sealed class CompilerSession : IAsyncDisposable
     /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
     public string? DevelopmentStartupHook => plan.DevelopmentStartupHook;
 
+    /// <summary>The initial debugger implementation needs an unoptimized net10.0 build and no plugin-managed state.</summary>
+    public bool SupportsDebuggerEdits => plan.TargetFramework == "net10.0" && plan.Configuration == "Debug" &&
+        plan.Backend.JitDebugging == true && plan.Module.PortablePdbPath != null && plan.CompilerPlugins.Count == 0 &&
+        plan.DevelopmentStartupHook == null;
+
     public SourceRevision Capture(long revision) => new(this, revision, plan.Sources);
 
     /// <summary>Recheck fixed SDK inputs before consuming a prepared result.

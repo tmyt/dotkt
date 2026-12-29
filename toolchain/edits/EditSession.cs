@@ -15,7 +15,7 @@ public sealed record PendingUpdate(Guid ModuleId, int Generation, Guid EncId,
 
 /// <summary>One launched implementation module. Serialized by the owner. Never apply an
 /// unacknowledged edit twice; lost receipts must be reconciled with the runtime first.</summary>
-public sealed class EditSession : IDisposable
+public sealed partial class EditSession : IDisposable
 {
     readonly ModuleSnapshot initial;
     ModuleSnapshot committed;
@@ -32,10 +32,14 @@ public sealed class EditSession : IDisposable
         state = DeltaState.Initial(initial.Reader);
     }
 
-    public EditResult Prepare(string path, EditImage origins)
+    public EditResult Prepare(string path, EditImage origins) => PrepareCore(path, origins, null);
+
+    EditResult PrepareCore(string path, EditImage origins, string? pdbPath)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
+        if ((pdbPath != null) != (initial.Symbols != null))
+            throw new InvalidOperationException("Select the edit transport when opening the session.");
         var match = committed.Origins.Match(origins, out var reason);
         if (match == null) return new RestartRequired(reason!);
         var candidate = new ModuleSnapshot(path, origins);
@@ -45,6 +49,8 @@ public sealed class EditSession : IDisposable
             candidate.Relocate(committed, match);
             var attributes = FixedLayout.RequireSame(committed, candidate, match);
             var methods = BodyEdits.Compare(committed, candidate, match);
+            var symbols = pdbPath == null ? default : DebuggerSymbols.Prepare(pdbPath, initial, committed, candidate,
+                match, methods.Keys, attributes.Count);
             if (methods.Count == 0 && attributes.Count == 0 && candidate.Definitions.Added.Count == 0) return new NoChange();
             var bytes = DeltaWriter.Write(initial.Reader, committed.Definitions, state, methods, attributes, candidate);
             var changed = methods.Keys.Select(h => candidate.Reader.GetMethodDefinition(h).GetDeclaringType())
@@ -54,9 +60,10 @@ public sealed class EditSession : IDisposable
                 [.. changed.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Distinct().Order()],
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
             pending = (update, candidate, bytes.Next);
-            return update;
+            return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
         }
-        catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException)
+        catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException ||
+            pdbPath != null && e is BadImageFormatException or IOException)
         {
             return new RestartRequired(e.Message);
         }
@@ -137,6 +144,7 @@ internal sealed class ModuleSnapshot : IDisposable
     internal readonly PEReader PE;
     internal readonly MetadataReader Reader;
     internal readonly EditImage Origins;
+    internal DebugSymbolSnapshot? Symbols { get; set; }
     ReferenceMap? references;
     DefinitionLedger? definitions;
     internal DefinitionLedger Definitions => definitions ??= new(Reader);

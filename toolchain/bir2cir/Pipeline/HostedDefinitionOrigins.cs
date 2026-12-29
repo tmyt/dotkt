@@ -6,7 +6,8 @@ using DotKt.Cir;
 // identity and ends on the actual projected object, never on a spelling or emission slot.
 sealed class HostedDefinitionOrigins
 {
-    internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId, bool OwnsBody = true);
+    internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId, bool OwnsBody = true,
+        bool DirectSynchronous = false);
 
     internal static void Forward(BirFunctionDeclaration method)
     {
@@ -87,7 +88,8 @@ sealed class HostedDefinitionOrigins
                 case BirFunctionDeclaration { DeclarationId.HasValue: true } method:
                     var id = method.DeclarationId.Value;
                     methods.Add(id);
-                    method.HostedSourceOrigin = new(BirDefinitionOriginKind.Declaration, id, id);
+                    method.HostedSourceOrigin = new(BirDefinitionOriginKind.Declaration, id, id,
+                        DirectSynchronous: HasDirectSynchronousBody(method));
                     break;
                 case BirLocalFunction { Id.HasValue: true } local:
                     local.HostedSourceId = local.Id.Value;
@@ -110,6 +112,23 @@ sealed class HostedDefinitionOrigins
                     break;
             }
         });
+    }
+
+    static bool HasDirectSynchronousBody(BirFunctionDeclaration method)
+    {
+        if (!method.Body.HasValue || method.Generated.OrDefault() || method.CompilerSuppliedBody.OrDefault() ||
+            method.SuspendRet.HasValue || method.Mods.OrDefault()?.Suspend.OrDefault() == true ||
+            method.Mods.OrDefault()?.Inline.OrDefault() == true) return false;
+        return method.Body.Value.All(statement => Direct((BirGraphValue)statement));
+
+        static bool Direct(BirGraphValue node)
+        {
+            if (node is BirLocalFunction or BirNewClosure or BirNewDelegate or BirNewBoundDelegate or BirNewSuspendLambda
+                or BirInlineLambda or IBirExecutablePayload) return false;
+            bool direct = true;
+            node.VisitChildren(child => { if (direct) direct = Direct(child); });
+            return direct;
+        }
     }
 
     internal void ConsumeFieldIdentity(BirFieldDeclaration field)
@@ -188,7 +207,15 @@ sealed class HostedDefinitionOrigins
                 // Unlike the consumed declaration, the source body follows a
                 // clone or move, even if that new definition has no stable role.
                 if (method.HostedSourceOrigin is { OwnsBody: true } body)
+                {
                     Add(BirDefinitionOriginKind.ExecutableBody, body.SourceId, sourceKind: body.Kind);
+                    if (body.DirectSynchronous && inlineSplices is not { Count: > 0 } &&
+                        method.HostedGeneratedOrigin == null && method.OverrideAdapterGroup == null &&
+                        method.LocalMethodDefinition?.GeneratedFrom == null &&
+                        method.LocalMethodDefinition?.HostedClosureCaptures == null &&
+                        consumedMethods.GetValueOrDefault(method) == body)
+                        Add(BirDefinitionOriginKind.DirectSynchronousBody, body.SourceId);
+                }
                 if (consumedMethods.TryGetValue(method, out var origin))
                     Add(origin.Kind, origin.SourceId);
                 else if (method.DefinitionKey.OrDefault() is { } methodId && methods.Contains(methodId))

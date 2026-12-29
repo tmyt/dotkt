@@ -1728,6 +1728,11 @@ if bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER
 else
 	fail compiler-session "SDK plan or compiler session regression" "$(tail -50 "$WS/compiler-session.log")"
 fi
+if bash "$ROOT/tests/packaged-sdk/debugger-edits/run.sh" "$NUGET_CONFIG" "$VER" "$WS/debugger-edits" >"$WS/debugger-edits.log" 2>&1; then
+	pass debugger-edits
+else
+	fail debugger-edits "debugger edit admission or Portable PDB delta regression" "$(tail -50 "$WS/debugger-edits.log")"
+fi
 case_portable_pdb
 case_multitarget_klib_references
 case_library

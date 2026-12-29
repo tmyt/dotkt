@@ -15,6 +15,7 @@ public enum BirDefinitionOriginKind
     CompilerCarrierConstructor,
     SharedCell,
     ObjectSingleton,
+    DirectSynchronousBody,
 }
 
 /// <summary>A node coordinate in one admitted BIR MessagePack buffer, measured from the first uncompressed root byte.</summary>
