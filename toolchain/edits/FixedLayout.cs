@@ -18,9 +18,12 @@ internal static class FixedLayout
         var left = previous.PE.GetMetadata().GetContent().AsSpan();
         var right = candidate.PE.GetMetadata().GetContent().AsSpan();
         var ledger = candidate.Definitions;
-        // The closure allocator's counter isn't part of a live type's
-        // contract. The ledger already has the producer's unique source edge.
-        var closures = candidate.Origins.Definitions.Where(p => p.Key.Kind == BirDefinitionOriginKind.ClosureType)
+        // Generated implementation types have a producer-owned identity.
+        // Their freshly allocated spelling is not the name of the live row.
+        // Never extend this exception to a user declaration or an unlinked row.
+        var generatedTypes = candidate.Origins.Definitions.Where(p =>
+                p.Key.Kind == BirDefinitionOriginKind.ClosureType ||
+                p.Key is { Kind: BirDefinitionOriginKind.DelegateAdapter or BirDefinitionOriginKind.SharedCell, GeneratedRole: "type" })
             .Select(p => p.Value).ToHashSet();
         var liftedMethods = candidate.Origins.Definitions.Where(p => p.Key.Role is "lifted" or "callable-reference" &&
             p.Key.Kind == BirDefinitionOriginKind.Declaration).Select(p => p.Value).ToHashSet();
@@ -82,7 +85,7 @@ internal static class FixedLayout
                     var h = MetadataTokens.TypeDefinitionHandle(row);
                     var x = a.GetTypeDefinition((TypeDefinitionHandle)ledger.Previous(h)); var y = b.GetTypeDefinition(h);
                     return x.Attributes == y.Attributes && Text(x.Namespace, y.Namespace)
-                        && (Text(x.Name, y.Name) || ledger.IsSelected(h) && closures.Contains(MetadataTokens.GetToken(h)))
+                        && (Text(x.Name, y.Name) || ledger.IsSelected(h) && generatedTypes.Contains(MetadataTokens.GetToken(h)))
                         && Target(x.BaseType, y.BaseType) && Target(x.GetDeclaringType(), y.GetDeclaringType()) && x.GetInterfaceImplementations().SequenceEqual(y.GetInterfaceImplementations());
                 }
                 case TableIndex.Field:
@@ -146,14 +149,15 @@ internal static class FixedLayout
                 case TableIndex.GenericParam:
                 {
                     var h = MetadataTokens.GenericParameterHandle(row);
-                    var x = a.GetGenericParameter(h); var y = b.GetGenericParameter(h);
+                    var x = a.GetGenericParameter((GenericParameterHandle)ledger.Previous(h)); var y = b.GetGenericParameter(h);
                     return x.Attributes == y.Attributes && Target(x.Parent, y.Parent) && x.Index == y.Index && Text(x.Name, y.Name);
                 }
                 case TableIndex.GenericParamConstraint:
                 {
                     var h = MetadataTokens.GenericParameterConstraintHandle(row);
-                    var x = a.GetGenericParameterConstraint(h); var y = b.GetGenericParameterConstraint(h);
-                    return x.Parameter == y.Parameter && Target(x.Type, y.Type);
+                    var x = a.GetGenericParameterConstraint((GenericParameterConstraintHandle)ledger.Previous(h));
+                    var y = b.GetGenericParameterConstraint(h);
+                    return Target(x.Parameter, y.Parameter) && Target(x.Type, y.Type);
                 }
                 case TableIndex.Constant:
                 {

@@ -8,7 +8,8 @@ namespace DotKt.Build;
 internal sealed class DefinitionLedger
 {
     internal static readonly TableIndex[] Tables =
-        [TableIndex.TypeDef, TableIndex.Field, TableIndex.MethodDef, TableIndex.Param, TableIndex.Property, TableIndex.CustomAttribute];
+        [TableIndex.TypeDef, TableIndex.Field, TableIndex.MethodDef, TableIndex.Param, TableIndex.Property,
+            TableIndex.GenericParam, TableIndex.GenericParamConstraint, TableIndex.CustomAttribute];
 
     readonly Dictionary<EntityHandle, EntityHandle> live = [];
     readonly Dictionary<EntityHandle, EntityHandle> prior = [];
@@ -109,7 +110,18 @@ internal sealed class DefinitionLedger
         // Untouched rows are compared by FixedLayout in order after removing
         // independently identified additions and retirements. These pairs are
         // NOT edit identities: they cannot authorize a replacement operand.
-        foreach (var table in Tables.Take(3)) BindRemaining(table);
+        foreach (var table in new[] { TableIndex.TypeDef, TableIndex.Field, TableIndex.MethodDef }) BindRemaining(table);
+
+        // Generic rows follow their already paired owners, not the order in
+        // which owner definitions happened to be emitted. They are fixed
+        // declarations, even in an edit that adds nongeneric definitions.
+        int genericParameters = reader.GetTableRowCount(TableIndex.GenericParam);
+        int genericConstraints = reader.GetTableRowCount(TableIndex.GenericParamConstraint);
+        if (genericParameters != previous.Reader.GetTableRowCount(TableIndex.GenericParam)) throw Unknown(TableIndex.GenericParam);
+        if (genericConstraints != previous.Reader.GetTableRowCount(TableIndex.GenericParamConstraint)) throw Unknown(TableIndex.GenericParamConstraint);
+        int boundParameters = 0, boundConstraints = 0;
+        foreach (var handle in reader.TypeDefinitions)
+            BindGenericParameters(handle, reader.GetTypeDefinition(handle).GetGenericParameters());
 
         var previousOwners = new HashSet<TypeDefinitionHandle>();
         foreach (var owner in reader.GetTypesWithProperties())
@@ -132,14 +144,18 @@ internal sealed class DefinitionLedger
 
         foreach (var handle in reader.MethodDefinitions)
         {
+            var method = reader.GetMethodDefinition(handle);
+            BindGenericParameters(handle, method.GetGenericParameters());
             if (added.ContainsKey(handle)) continue;
             var before = (MethodDefinitionHandle)prior[handle];
             if (old.methodNames.TryGetValue(before, out string? name)) methodNames.Add(handle, name);
-            var parameters = reader.GetMethodDefinition(handle).GetParameters();
+            var parameters = method.GetParameters();
             var earlier = previous.Reader.GetMethodDefinition(before).GetParameters();
             if (parameters.Count != earlier.Count) throw Unknown(TableIndex.Param);
             foreach (var (x, y) in parameters.Zip(earlier)) Bind(x, y);
         }
+        if (boundParameters != genericParameters) throw Unknown(TableIndex.GenericParam);
+        if (boundConstraints != genericConstraints) throw Unknown(TableIndex.GenericParamConstraint);
 
         var byParent = previous.Reader.CustomAttributes
             .Where(h => !retired.Contains(previous.Reader.GetCustomAttribute(h).Parent))
@@ -155,6 +171,38 @@ internal sealed class DefinitionLedger
             else throw Unknown(TableIndex.CustomAttribute);
         }
         if (byParent.Values.Any(q => q.Count > 0)) throw Unknown(TableIndex.CustomAttribute);
+
+        void BindGenericParameters(EntityHandle owner, GenericParameterHandleCollection parameters)
+        {
+            if (!prior.TryGetValue(owner, out var before))
+            {
+                if (parameters.Count != 0) throw Unknown(TableIndex.GenericParam);
+                return;
+            }
+            var oldParameters = before.Kind == HandleKind.TypeDefinition
+                ? previous.Reader.GetTypeDefinition((TypeDefinitionHandle)before).GetGenericParameters()
+                : previous.Reader.GetMethodDefinition((MethodDefinitionHandle)before).GetGenericParameters();
+            if (oldParameters.Count != parameters.Count) throw Unknown(TableIndex.GenericParam);
+            if (parameters.Count == 0) return;
+            var byIndex = new Dictionary<int, GenericParameterHandle>(oldParameters.Count);
+            foreach (var h in oldParameters)
+                if (!byIndex.TryAdd(previous.Reader.GetGenericParameter(h).Index, h)) throw Unknown(TableIndex.GenericParam);
+            foreach (var h in parameters)
+            {
+                var parameter = reader.GetGenericParameter(h);
+                if (!byIndex.Remove(parameter.Index, out var oldHandle)) throw Unknown(TableIndex.GenericParam);
+                Bind(h, oldHandle);
+                boundParameters++;
+                var constraints = parameter.GetConstraints();
+                var oldConstraints = previous.Reader.GetGenericParameter(oldHandle).GetConstraints();
+                if (constraints.Count != oldConstraints.Count) throw Unknown(TableIndex.GenericParamConstraint);
+                foreach (var (x, y) in constraints.Zip(oldConstraints))
+                {
+                    Bind(x, y);
+                    boundConstraints++;
+                }
+            }
+        }
 
         void BindRemaining(TableIndex table)
         {

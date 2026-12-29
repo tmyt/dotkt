@@ -7,6 +7,7 @@ import androidx.compose.runtime.ControlledComposition
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
@@ -81,6 +82,7 @@ private fun nextAction(actions: Array<String>, index: Int): String? {
 }
 
 fun main(args: Array<String>) = runBlocking {
+    val observeLayout = System.Environment.GetEnvironmentVariable("DOTKT_COMPOSE_LAYOUT_PROBE") == "1"
     val root = Node()
     val identities = ArrayList<Any>()
     fun id(instance: Any): Int {
@@ -106,20 +108,21 @@ fun main(args: Array<String>) = runBlocking {
         independent.setContent { Anchor(other) }
         composition.setContent {
             Anchor(sibling)
+            if (observeLayout) {
+                val outside = remember { mutableIntStateOf(42) }
+                Button(outside) { outside.intValue++ }
+            }
             Panel()
         }
         var step = 0
         while (true) {
-            val action = when (nextAction(args, step++)) {
-                null, "stop" -> break
-                "show" -> null
-                "click0" -> 0
-                "click1" -> 1
-                "click2" -> 2
-                "click3" -> 3
-                else -> error("Unknown probe action")
+            val action = nextAction(args, step++)
+            if (action == null || action == "stop") break
+            if (action != "show") {
+                val index = action.takeIf { it.startsWith("click") }?.substring(5)?.toIntOrNull()
+                    ?: error("Unknown probe action")
+                checkNotNull(root.children[index].click).invoke()
             }
-            if (action != null) checkNotNull(root.children[action].click).invoke()
             if (args.isNotEmpty()) println("queued:${dispatcher.Pending}")
             dispatcher.Drain()
             repeat(12) {
@@ -132,6 +135,7 @@ fun main(args: Array<String>) = runBlocking {
             println(root.children.joinToString(" ", prefix = "OBS ") {
                 "${id(it)}:${id(checkNotNull(it.state))}:${it.rendered}"
             })
+            if (observeLayout) println("layout pid=${System.Environment.ProcessId}")
         }
     } finally {
         composition.dispose()

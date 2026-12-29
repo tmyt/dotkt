@@ -167,20 +167,15 @@ is replayed, and an unproved creator or capture requires restart before
 applying the update. Removing code does not reclaim metadata: undoing a removal
 allocates fresh runtime rows. The runtime must support the actual additions.
 
-The call owning a trailing lambda can extend a row list while appending
-a button in that lambda, including in an expression-bodied function.
-The argument list of the nested call can contain constants and direct
-reads of parameters, non-delegated locals or objects. A nested invocation
-is not a direct read: it can introduce state even without a lambda.
-The call and its content must have explicit origins. Retained statements
-and their nested declarations must still correspond. A retained sibling can
-also contain an independently edited leaf body with no nested declarations
-or callable references. The compiler must identify the same implementation
-and captures. Changing a lambda's
-expression requires the original calling convention; in a transformed body,
-only a direct literal substitution with unchanged syntax is supported.
-These edits must not mask another possible insertion point. A competing
-alignment requires a restart, even if the lambdas differ only in their bodies.
+For a structural edit the compiler first looks for an unambiguous
+correspondence of calls, arguments and nested declarations. A single
+selected callee can occur at several sites: an equal name, label or
+signature is not a way to tell those sites apart. Without a proven
+correspondence, the compiler can replace a block inside a managed state
+boundary. It discards the tentative matches for that block, including
+its nested callbacks and statement locations. The owner must still
+correspond and all physical changes must be expressible as a CLR delta.
+Without either proof the edit requires a restart.
 
 Under the grouped profile, even an unchanged branch can get a different
 state key after an earlier edit. For a tail addition or removal, the compiler
@@ -397,7 +392,15 @@ or a rendered frame. Queue rejection is a notification failure, not a rollback
 of applied code. Other hosts are still notified. The offscreen probe checks
 nested roots, state and node identity, effect keys, input and disposal.
 
-For example, in an existing Grid, extend the list of row sizes and append
+`Grid` content can be edited directly; you do not need to register the
+children or use the keyed-region option. Try inserting a row and a button
+between two existing buttons, moving the new button and removing it.
+If the content cannot be matched safely, its remembered values are created
+again and old effects are disposed. Keep unrelated state outside that
+scope. An ordinary Compose `key` groups content within a composition; it
+does not identify a CLR method across builds or restore a destroyed scope.
+
+For a smaller edit, extend the list of row sizes and append
 a button at the end of its content block. The new button can capture the
 existing counter or use its own new `remember`. Removing that tail and
 adding it back creates **fresh** state for the new button, not a snapshot
@@ -413,7 +416,7 @@ applying the delta. An explicit pre-apply refusal with the exact last
 generation leaves the session usable. If the agent cannot confirm what was
 applied, watch stops; start a new session instead of replaying the update.
 
-#### Edit a static list of keyed siblings
+#### Optional: edit a static list of keyed siblings
 
 For a group of already declared children, set
 `<DotKtComposeKeyedRegions>true</DotKtComposeKeyedRegions>` in the app

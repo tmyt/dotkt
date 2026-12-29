@@ -114,7 +114,8 @@ static void CheckStateBoundaries(EditImage before, EditImage after)
 
 static void CheckGroupedCreator(EditImage image, EditDocument document)
 {
-    var site = document.Literals.Single(l => l.Value == "changed argument").OwnerPath;
+    var value = document.Literals.Single(l => l.Value == "changed argument");
+    var site = value.OwnerPath;
     var creator = image.BodyOwners[(document.Path, site)];
     Require(creator.Path != site && document.Bodies.Any(b => b.OwnerPath == site),
         "The fixture must carry a separately authored region in a retained physical creator.");
@@ -123,12 +124,20 @@ static void CheckGroupedCreator(EditImage image, EditDocument document)
         ? b with { GeneratedIntArguments = [2] } : b)] };
     var before = image with { Documents = [oldDocument], StructuralEdits = StructuralEditPolicy.Grouped };
     var after = before with { Documents = [shifted] };
+    var resets = new Dictionary<int, string>();
     Require(EditAdmission.AllowsRecreation(before, before,
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, oldDocument) }, creator, out _),
+        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, oldDocument) }, creator, resets, out _) && resets.Count == 0,
         "The creator and all its inline regions retained their groups.");
     Require(!EditAdmission.AllowsRecreation(before, after,
-        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, out _),
+        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, resets, out _),
         "A creator rewrite ignored a changed group inside its inline region.");
+    var load = image.LiteralLoads[(document.Path, value.Path)];
+    var boundaries = image.StateBoundaries.Add((creator.Document, creator.Path), load);
+    Require(EditAdmission.AllowsRecreation(before with { StateBoundaries = boundaries },
+        after with { StateBoundaries = boundaries },
+        new Dictionary<string, SourceMap> { [document.Path] = new(oldDocument, shifted) }, creator, resets, out _) &&
+        resets.Keys.Single() == load.Method,
+        "An expanded region must recreate only its linked creator's boundary.");
 }
 
 static void CheckOrderedRegions(EditDocument document)

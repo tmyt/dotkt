@@ -1,0 +1,24 @@
+import androidx.compose.runtime.*
+
+internal object RowScope
+
+@Composable
+internal fun Grid(rows: List<Int>, rowSpacing: Double, content: @Composable RowScope.() -> Unit) {
+    RowScope.content()
+}
+
+@Composable
+internal fun RowScope.Cell(row: Int, value: MutableIntState, onClick: () -> Unit, content: @Composable () -> Int) {
+    LabeledButton(value, onClick, content)
+}
+
+private var nextEffect = 0
+
+@Composable
+internal fun ConditionalLifecycle() {
+    DisposableEffect(Unit) {
+        val id = ++nextEffect
+        println("layout effect +$id")
+        onDispose { println("layout effect -$id") }
+    }
+}

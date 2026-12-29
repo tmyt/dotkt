@@ -108,6 +108,8 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 if (b.Block is not { } next || Previous(next.OwnerPath) != block.OwnerPath) return false;
                 int checkpoint = Links.Count;
                 if (Sequence(a, b)) return true;
+                if (EditAdmission.Scope(oldImage, newImage, this, next.OwnerPath, block.OwnerPath) == null)
+                    return false;
                 // The body is known, but its occupants have no unique history.
                 // Drop every tentative match in it. Never let a partial match
                 // authorize reusing a child of a replaced block.
