@@ -134,3 +134,20 @@ if cmp -s "$klib" "$work/reference/previous.klib"; then
 fi
 
 bash "$fixture/watch-probe/run.sh" "$work/watch-agent/DotKt.UpdateAgent.dll"
+
+cp -R "$fixture/project-watch" "$work/graph"
+dotnet msbuild graph/app/App.ktproj -restore -t:DotKtWatchPrepare -p:DotKtWatchProjectReferences=true \
+    "-p:DotKtCompilationPlanPath=$work/graph/plan/watch.json" -v q -nologo
+dotnet host/Probe.dll --project-watch "$work/watch-cli/DotKt.Watch.dll" "$work/watch-agent/DotKt.UpdateAgent.dll" \
+    "$work/graph/plan/watch.json" "$work/graph"
+
+# An opaque response must not override the graph-selected classpath or hide a plugin.
+for flag in -classpath=stale -Xplugin=untracked.jar; do
+    if dotnet msbuild graph/app/App.ktproj -t:DotKtWatchPrepare -p:DotKtWatchProjectReferences=true \
+        "-p:GraphOverride=$flag" "-p:DotKtCompilationPlanPath=$work/graph/rejected/$flag/watch.json" \
+        -v q -nologo > "$work/graph-rejection.log" 2>&1; then
+        echo "Unexpected project watch override: $flag" >&2
+        exit 1
+    fi
+    grep -Fq 'Project watch requires SDK-owned compiler arguments' "$work/graph-rejection.log"
+done

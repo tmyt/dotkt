@@ -9,6 +9,7 @@
     <DotKtToolchainTools Condition="'$(DotKtToolchainTools)' == ''">$(MSBuildThisFileDirectory)../../build</DotKtToolchainTools>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DotKt.Watch" />
     <Reference Include="DotKt.Build" HintPath="$(DotKtToolchainTools)/msbuild$(_BinSuffix)/DotKt.Build.dll" />
     <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend$(_BinSuffix)/DotKt.Backend.dll" />
     <Reference Include="bir2cir" HintPath="$(DotKtToolchainTools)/bir2cir$(_BinSuffix)/bir2cir.dll" />

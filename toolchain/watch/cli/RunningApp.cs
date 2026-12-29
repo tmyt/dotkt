@@ -3,14 +3,14 @@ using DotKt.Build;
 
 namespace DotKt.Watch;
 
-internal sealed class RunningApp : IDisposable
+internal sealed partial class RunningApp : IDisposable
 {
     readonly Process process;
     readonly UpdateChannel channel;
     readonly EditSession edits;
     Generation running;
 
-    internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args)
+    internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args, CompilationArtifacts? library = null)
     {
         var image = Path.Combine(directory, Path.GetFileName(initial.AssemblyPath));
         var application = Path.Combine(directory, Path.GetFileNameWithoutExtension(initial.AssemblyPath));
@@ -22,7 +22,6 @@ internal sealed class RunningApp : IDisposable
         var session = Guid.NewGuid();
         running = new(session, edits.ModuleId, 0, Guid.Empty);
         channel = new(session);
-
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = directory };
         start.ArgumentList.Add(image);
         foreach (var arg in args) start.ArgumentList.Add(arg);
@@ -32,10 +31,13 @@ internal sealed class RunningApp : IDisposable
         start.Environment["DOTNET_STARTUP_HOOKS"] = start.Environment.TryGetValue("DOTNET_STARTUP_HOOKS", out var hooks) && !string.IsNullOrEmpty(hooks)
             ? hooks + Path.PathSeparator + hook : hook;
         start.Environment[Protocol.SessionKey] = session.ToString("N");
-        try { process = Process.Start(start)!; }
-        catch { edits.Dispose(); channel.Dispose(); throw; }
+        try
+        {
+            if (library != null) StageLibrary(directory, library);
+            process = Process.Start(start)!;
+        }
+        catch { dependency?.Dispose(); edits.Dispose(); channel.Dispose(); throw; }
     }
-
 
     internal async Task<int> WaitForExitAsync()
     {
@@ -45,8 +47,11 @@ internal sealed class RunningApp : IDisposable
 
     internal async Task Connect(CancellationToken stop)
     {
-        var reply = await channel.Exchange(new(Command.Query, running), stop);
-        if (reply.Status != Status.Ready || reply.Current != running)
+        var query = dependency == null ? new Request(Command.Query, running) :
+            new Request(Command.Bind, running, Members: [new(Command.Query, libraryGeneration)], LibraryPath: libraryPath);
+        var reply = await channel.Exchange(query, stop);
+        if (reply.Status != Status.Ready || reply.Current != running ||
+            dependency != null && !Confirmed(reply, libraryGeneration, appGeneration))
             throw new InvalidOperationException(reply.Diagnostic ?? "Unexpected running generation.");
         Console.Error.WriteLine($"watch: ready pid={process.Id}");
     }
@@ -100,6 +105,7 @@ internal sealed class RunningApp : IDisposable
     public void Dispose()
     {
         channel.Dispose();
+        dependency?.Dispose();
         edits.Dispose();
         try
         {

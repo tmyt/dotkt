@@ -68,6 +68,7 @@ import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.IdentityHashMap
 
+internal val editGraphLibraryKey = CompilerConfigurationKey<Boolean>("DotKt development project graph library")
 internal val editOriginsOutputKey = CompilerConfigurationKey<File>("DotKt development edit origins output")
 internal data class EditBirOutput(val name: String, val sha256: String)
 
@@ -77,6 +78,7 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 
 /** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
+	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
 
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
@@ -261,6 +263,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
 				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::contains,
+				graphLibrary = graphLibrary,
 				operandAt = { use, expression -> selectedOperands[expression]?.let { operandUses[path to use] = it } },
 				statementCallsAt = { use, call, initializer ->
 					selectedCalls[call]?.takeIf { it.structural }?.let { statementUses[path to use] = it }

@@ -11,6 +11,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../Protocol.cs" />
+    <Reference Include="DotKt.Build" HintPath="$(DotKtToolchainTools)/msbuild$(_BinSuffix)/DotKt.Build.dll" />
     <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend$(_BinSuffix)/DotKt.Backend.dll" />
     <ProjectReference Include="../../service/service.csproj" />
     <ProjectReference Include="../../edits/edits.csproj" />

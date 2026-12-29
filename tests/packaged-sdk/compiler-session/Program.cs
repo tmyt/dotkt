@@ -1,5 +1,11 @@
 using DotKt.Build;
 
+if (args is ["--project-watch", var graphHost, var graphHook, var graphPlan, var root])
+{
+    await WatchApp.CheckProjects(graphHost, graphHook, graphPlan, root);
+    return;
+}
+
 if (args is ["--opaque-response", var opaqueResponse])
 {
     await ReuseOutputs.CheckOpaqueResponse(opaqueResponse);

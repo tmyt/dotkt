@@ -45,6 +45,9 @@ public sealed class CompilerSession : IAsyncDisposable
         bool reuseCompilerPlugins = false, Action<string>? log = null)
         : this(new PlanInputs(planPath), options, reuseCompilerPlugins, log) { }
 
+    internal CompilerSession(PlanInputs inputs, bool reuseCompilerPlugins, Action<string>? log)
+        : this(inputs, new CompilerSessionOptions(), reuseCompilerPlugins, log) { }
+
     CompilerSession(PlanInputs inputs, CompilerSessionOptions options, bool reuseCompilerPlugins, Action<string>? log)
     {
         ArgumentNullException.ThrowIfNull(options);

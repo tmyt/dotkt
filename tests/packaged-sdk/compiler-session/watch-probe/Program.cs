@@ -104,6 +104,31 @@ using (var app = new Target(release.Image, agent))
     app.Stop();
 }
 
+// The entire vector must pass preflight. If the runtime itself refuses
+// the second member, acknowledge the applied prefix and freeze the session.
+using (var lib = new Updates(Path.Combine(work, "lib"), source, OptimizationLevel.Debug, "ProbeLibrary"))
+using (var exe = new Updates(Path.Combine(work, "exe"), source, OptimizationLevel.Release))
+using (var app = new Target(exe.Image, agent))
+{
+    var entry = new Generation(app.Session, exe.Module, 0, Guid.Empty);
+    var origin = entry with { Module = lib.Module };
+    var bind = new Request(Command.Bind, entry, LibraryPath: Path.GetFullPath(lib.Image), Members: [new(Command.Query, origin)]);
+    Require((await app.Exchange(bind, stop)).Status == Status.Ready, "could not bind dependency");
+    var first = lib.Edit(app.Session, 100002);
+    var second = exe.Edit(app.Session, 100003);
+    var next = entry with { Number = 1, EncId = Guid.NewGuid() };
+    var invalid = second with { Update = second.Update with { EncId = Guid.NewGuid() } };
+    var rejected = await app.Exchange(new(Command.ApplyGraph, next, Members: [first, invalid]), stop);
+    Require(rejected.Status == Status.Rejected && rejected.Members!.SequenceEqual([origin, entry]),
+        "inconsistent consumer delta did not reject the entire batch");
+    var batch = new Request(Command.ApplyGraph, next, Members: [first, second]);
+    var partial = await app.Exchange(batch, stop);
+    Require(partial.Status == Status.Unknown && partial.Members!.SequenceEqual([first.Update, entry]) &&
+        partial.Diagnostic!.Contains("applied") && partial.Diagnostic.Contains("unknown"), $"lost partial result: {partial}");
+    Require((await app.Exchange(batch, stop)).Status == Status.Unknown, "retried a partial update");
+    app.Stop();
+}
+
 // A stalled notification can be retried only if a fresh receipt still
 // shows it outstanding. Synchronize on the host closing the expired pipe.
 {
@@ -166,12 +191,15 @@ sealed class Updates : IDisposable
     internal string Image { get; }
     internal Guid Module { get; }
 
-    internal Updates(string directory, string source, OptimizationLevel optimization)
+    readonly string name;
+
+    internal Updates(string directory, string source, OptimizationLevel optimization, string name = "ProbeApp")
     {
+        this.name = name;
         this.source = source;
         this.optimization = optimization;
         Directory.CreateDirectory(directory);
-        Image = Path.Combine(directory, "ProbeApp.dll");
+        Image = Path.Combine(directory, name + ".dll");
         previous = Compile("=> 100001;");
         using var pe = new MemoryStream();
         using var pdb = new MemoryStream();
@@ -194,7 +222,7 @@ sealed class Updates : IDisposable
         .Where(path => Path.GetDirectoryName(path) == Path.GetDirectoryName(typeof(object).Assembly.Location))
         .Select(path => (MetadataReference)MetadataReference.CreateFromFile(path)).ToImmutableArray();
 
-    CSharpCompilation Compile(string body) => CSharpCompilation.Create("ProbeApp",
+    CSharpCompilation Compile(string body) => CSharpCompilation.Create(name,
         [CSharpSyntaxTree.ParseText(source.Replace("=> 100001;", body),
             encoding: Encoding.UTF8)],
         References, new CSharpCompilationOptions(OutputKind.ConsoleApplication, optimizationLevel: optimization));

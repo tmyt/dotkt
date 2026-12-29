@@ -10,8 +10,12 @@ namespace DotKt.Build;
 internal static class BodyEdits
 {
     internal static Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>> Compare(
-        ModuleSnapshot previous, ModuleSnapshot candidate, EditCorrespondence match)
+        ModuleSnapshot previous, ModuleSnapshot candidate, EditCorrespondence match, bool rebuiltConsumer)
     {
+        var authorized = rebuiltConsumer ? candidate.Origins.BodyOwners.Values
+            .Where(o => o.Kind == BirDefinitionOriginKind.Declaration && o.Role != "constructor" &&
+                previous.Origins.Definitions.ContainsKey(o))
+            .Select(o => candidate.Origins.Definitions[o]).ToHashSet() : null;
         var result = new Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>>();
         var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins, match);
         var constructors = match.RecreatedClosures.ToDictionary();
@@ -26,7 +30,8 @@ internal static class BodyEdits
             int oldRva = added ? 0 : previous.Reader.GetMethodDefinition(
                 (MethodDefinitionHandle)candidate.Definitions.Previous(handle)).RelativeVirtualAddress;
             int newRva = candidate.Reader.GetMethodDefinition(handle).RelativeVirtualAddress;
-            if (selected)
+            if (selected) RequireRuntimeSupport();
+            void RequireRuntimeSupport()
             {
                 var method = candidate.Reader.GetMethodDefinition(handle);
                 if (method.GetGenericParameters().Count != 0 ||
@@ -79,10 +84,16 @@ internal static class BodyEdits
                 if (x.IsHandle && x.Operation != OpCodes.Ldstr.Value ?
                     previous.References.Token((int)x.Value) == candidate.References.Token((int)y.Value) :
                     Equals(x.Value, y.Value)) continue;
-                if (!literal) throw Changed(token);
+                if (!literal)
+                {
+                    if (authorized?.Contains(token) != true || !candidate.Definitions.IsSelected(handle) ||
+                        !LiteralEdits.IsConstant(x.Operation)) throw Changed(token);
+                    RequireRuntimeSupport();
+                }
                 changed = true;
             }
             if (!changed) continue;
+            if (rebuiltConsumer) CheckOperands();
             result.Add(handle, Encode);
             byte[] Encode(MetadataBuilder metadata)
             {

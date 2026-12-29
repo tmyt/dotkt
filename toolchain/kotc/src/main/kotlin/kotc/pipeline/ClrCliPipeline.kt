@@ -5,6 +5,7 @@ package kotc.pipeline
 import kotc.backend.ClrBackendPhase
 import kotc.backend.EditOrigins
 import kotc.backend.declarationModuleKey
+import kotc.backend.editGraphLibraryKey
 import kotc.backend.editOriginsOutputKey
 import kotc.backend.normalizeCallableReferences
 import kotc.backend.orderedEditContractKey
@@ -103,6 +104,7 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
 		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
 		input.arguments.editOrigins?.let { destination ->
+			configuration.put(editGraphLibraryKey, input.arguments.editGraphLibrary)
 			if (input.arguments.metadataCompilation || arguments.stdlibCompilation)
 				configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(
 					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,

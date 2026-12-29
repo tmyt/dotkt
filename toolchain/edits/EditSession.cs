@@ -38,7 +38,11 @@ public sealed class EditSession : IDisposable
         orderedKeys = RememberOrderedKeys(origins) ?? orderedKeys;
     }
 
-    public EditResult Prepare(string path, EditImage origins)
+    public EditResult Prepare(string path, EditImage origins) => Prepare(path, origins, false);
+
+    // Only the graph host can attest an upstream edit and a rebuild with
+    // freshly projected operands. Do not grant this permission to single-app edits.
+    internal EditResult Prepare(string path, EditImage origins, bool rebuiltDependency)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
@@ -49,10 +53,16 @@ public sealed class EditSession : IDisposable
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
+            // A rebuilt consumer can have new constants at existing inline sites,
+            // without any changed source literal in this module. The producer
+            // edge authorizes only unchanged-source, retained implementations.
+            var sameSource = rebuiltDependency && origins.StructuralEdits == StructuralEditPolicy.NoPlugins &&
+                origins.Documents.Select(d => (d.Path, d.Sha256)).SequenceEqual(
+                    committed.Origins.Documents.Select(d => (d.Path, d.Sha256)));
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
             var attributes = FixedLayout.RequireSame(committed, candidate, match);
-            var methods = BodyEdits.Compare(committed, candidate, match);
+            var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             if (methods.Count == 0 && attributes.Count == 0 && candidate.Definitions.Added.Count == 0) return new NoChange();
             var bytes = DeltaWriter.Write(initial.Reader, committed.Definitions, state, methods, attributes, candidate);
             var changed = methods.Keys.Select(h => candidate.Reader.GetMethodDefinition(h).GetDeclaringType())

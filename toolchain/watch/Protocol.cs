@@ -4,14 +4,14 @@ using System.Text.Json.Serialization;
 
 namespace DotKt.Watch;
 
-internal enum Command { Query, Apply, Notify }
+internal enum Command { Query, Apply, Notify, Bind, ApplyGraph }
 internal enum Status { Ready, Applied, Rejected, Unknown, Unsupported }
 internal enum Notification { None, NoHandlers, CacheCleared, Delivered, Failed }
 internal readonly record struct Generation(Guid Session, Guid Module, int Number, Guid EncId);
 internal sealed record Request(Command Command, Generation Update, byte[]? Metadata = null, byte[]? IL = null,
-    int[]? ChangedTypes = null);
+    int[]? ChangedTypes = null, Request[]? Members = null, string? LibraryPath = null);
 internal sealed record Receipt(Generation Current, Status Status, Notification Notification = Notification.None,
-    string? Diagnostic = null);
+    string? Diagnostic = null, Generation[]? Members = null);
 
 [JsonSerializable(typeof(Request))]
 [JsonSerializable(typeof(Receipt))]
