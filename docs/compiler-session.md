@@ -254,3 +254,53 @@ The target checks the capabilities reported by its running CoreCLR before
 applying the delta. An explicit pre-apply refusal with the exact last
 generation leaves the session usable. If the agent cannot confirm what was
 applied, watch stops; start a new session instead of replaying the update.
+
+#### Edit a static list of keyed siblings
+
+For a group of already declared children, import `KeyedEditRegion.targets`
+from the adapter build output in your Kotlin app project. Keep it next to
+`KeyedEditRegion.kt`; you can vendor the pair for ordinary builds. The import
+adds only Kotlin source, not a startup hook or a dependency on its C# DLL.
+To edit this layout live, prepare the app with the matching Compose adapter
+as above. The helper used by the project must match the adapter's helper.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import dotkt.compose.KeyedChild
+import dotkt.compose.KeyedEditRegion
+
+private object SummaryChild : KeyedChild {
+    @Composable override fun Render() { Summary() }
+}
+
+private object DetailsChild : KeyedChild {
+    @Composable override fun Render() { Details() }
+}
+
+@Composable
+fun Panel() {
+    Header()
+    KeyedEditRegion {
+        item("summary", SummaryChild)
+        item("details", DetailsChild)
+    }
+    Footer()
+}
+```
+
+In a layout-only save, you can insert, remove or reorder `item` statements
+inside one existing region. Use a nonempty literal string key and a directly
+referenced, already declared top-level `KeyedChild` object for each item;
+use each key and object once per region. Reuse a key only for its original
+object, even after removal. Keep the region's parent and the rest of that
+source file unchanged in this save. Put children in separate files if you
+want to edit their bodies independently.
+
+All registrations go through a single Compose keyed sibling site in the
+helper. Surviving children keep their normal Compose state and running
+effects. An observed removal disposes the child, and inserting it again
+does not resurrect its remembered objects. Fast saves can be coalesced
+before the UI observes a removal. The adapter does not transfer focus,
+selection, nodes or remembered objects between parents. Moving calls at
+distinct static `key` sites, changing a registration's closure or key
+ownership, and moving the region itself are not part of this contract.

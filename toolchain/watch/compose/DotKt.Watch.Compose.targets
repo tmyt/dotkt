@@ -9,6 +9,25 @@
       <_DotKtPluginArgumentsFile>$(DotKtCompilationPlanPath).compose.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
     <Error Condition="!Exists('$(_DotKtWatchStartupHook)')" Text="Build the Compose watch adapter before preparing the application." />
+    <!-- Only the adapter attests this source contract. The planner consumes
+         declaration occurrences, not Compose names or slot-table details. -->
+    <GetFileHash Files="$(MSBuildThisFileDirectory)KeyedEditRegion.kt"
+                 Condition="'$(DotKtComposeKeyedRegionSource)' != ''">
+      <Output TaskParameter="Hash" PropertyName="_DotKtComposeRegionExpectedHash" />
+    </GetFileHash>
+    <GetFileHash Files="$(DotKtComposeKeyedRegionSource)"
+                 Condition="'$(DotKtComposeKeyedRegionSource)' != ''">
+      <Output TaskParameter="Hash" PropertyName="_DotKtComposeRegionSelectedHash" />
+    </GetFileHash>
+    <Error Condition="'$(DotKtComposeKeyedRegionSource)' != '' and '$(_DotKtComposeRegionSelectedHash)' != '$(_DotKtComposeRegionExpectedHash)'"
+           Text="The selected keyed region source must match the Compose watch adapter's Kotlin contract." />
+    <Error Condition="'$(DotKtComposeKeyedRegionSource)' != '' and
+                      ('@(_DotKtXComposeCompilerPlugin->Count())' != '1' or '@(DotKtCompilerPlugin)' != '@(_DotKtXComposeCompilerPlugin)')"
+           Text="The keyed region contract requires the Compose compiler plugin registered by its package, with no additional compiler plugins." />
+    <PropertyGroup Condition="'$(DotKtComposeKeyedRegionSource)' != ''">
+      <_DotKtOrderedEditSource>$(DotKtComposeKeyedRegionSource)</_DotKtOrderedEditSource>
+      <_DotKtOrderedEditContract>1:dotkt.compose.KeyedEditRegion:dotkt.compose.KeyedChildren.item</_DotKtOrderedEditContract>
+    </PropertyGroup>
     <ItemGroup>
       <DotKtCompilationPlanInput Include="$(MSBuildThisFileFullPath)" />
       <_DotKtComposeWatchOption Include="@(DotKtCompilerPluginOption)"

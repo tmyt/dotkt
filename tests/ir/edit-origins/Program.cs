@@ -71,7 +71,29 @@ Require(output.ToString().Trim() == "echo", "Lost the external call in the bridg
 var path = document.Literals.Single(l => l.Value == "updated ").OwnerPath;
 var missing = next with { BodyOwners = next.BodyOwners.Remove((document.Path, path)) };
 Require(baseline.Match(missing, out _) == null, "A mixed edit with a missing link must not partially match.");
+CheckOrderedRegions(document);
 Console.WriteLine("Edit correspondence: overloads, local, projection, inline argument and sibling closures passed.");
+
+static void CheckOrderedRegions(EditDocument document)
+{
+    var a = new EditOrderedMember("a", "children.kt", "0/1");
+    var b = new EditOrderedMember("b", "children.kt", "0/2");
+    var c = new EditOrderedMember("c", "children.kt", "0/3");
+    EditDocument Layout(string exact, EditOrderedMember[]? members, string parent = "same") =>
+        document with { OrderedRegions = new(parent, [new("owner", exact, members)]) };
+    var old = Layout("old", [a, b]);
+    Require(OrderedRegionEdit.Match(old, Layout("reordered", [b, c, a]), out var selected) && selected == "owner",
+        "One attested registration body should permit insertion and movement.");
+    Require(OrderedRegionEdit.Match(old, Layout("empty", []), out selected) && selected == "owner",
+        "A region can remove all of its registrations.");
+    Require(!OrderedRegionEdit.Match(old, Layout("moved", [a, b], "other"), out _), "Changed parent.");
+    Require(!OrderedRegionEdit.Match(old, Layout("duplicate", [a, b with { Key = "a" }]), out _), "Duplicate key.");
+    Require(!OrderedRegionEdit.Match(old, Layout("rebind", [a with { Declaration = "0/3" }, b]), out _), "Key rebind.");
+    Require(!OrderedRegionEdit.Match(old, Layout("rekey", [a with { Key = "d" }, b]), out _), "Changed key.");
+    Require(!OrderedRegionEdit.Match(old, Layout("unproved", null), out _), "Missing member proof.");
+    Require(!OrderedRegionEdit.Match(old, Layout("old", [a with { Declaration = "0/3" }, b]), out _),
+        "Matching syntax does not excuse changed declaration binding.");
+}
 
 EditImage Compile(string key, bool reverse)
 {

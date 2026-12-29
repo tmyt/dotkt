@@ -54,3 +54,21 @@ and undo brings back the original right state and value. The CLI must
 refuse the click replacement before a later sibling and recover when the
 next save appends an independent button. The untouched first node must
 survive throughout.
+
+## Opt-in keyed-region acceptance
+
+Run the same fixture with `DOTKT_COMPOSE_KEYED_PROBE=1` to exercise explicit
+static sibling layout edits. The fixture imports the plain Kotlin
+`KeyedEditRegion.targets` helper and opts into its declaration contract through
+the Compose watch profile. The same fixture can build without the watch profile.
+
+```sh
+DOTKT_COMPOSE_KEYED_PROBE=1 bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output
+```
+
+The probe inserts, reorders and removes registrations between retained
+siblings, undoes the changes, checks referential state and node identity,
+invokes live handlers, and checks effect lifetimes. A removed child is
+fresh when its removal has already been observed and it is reintroduced.
+It also rejects key reassignment (including a previously removed key),
+duplicate keys, rekeying, a captured registration, and a different parent.

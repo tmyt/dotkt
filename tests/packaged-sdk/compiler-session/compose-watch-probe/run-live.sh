@@ -42,6 +42,12 @@ app="$fixture/ComposeWatchProbe.ktproj"
 panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
+if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
+    for input in Main.kt Panel.kt Children.kt; do
+        cp -- "$here/keyed/$input.in" "$fixture/$input"
+    done
+    opts+=("-p:DotKtKeyedEditRegionTargets=$out/compose/KeyedEditRegion.targets")
+fi
 for project in cli agent compose; do
     name=$project
     if [[ "$project" == cli ]]; then name=watch; fi
@@ -55,17 +61,23 @@ dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug "${opts[@]}" \
     "-p:DotKtCompilationPlanPath=$plan" "-p:DotKtWatchAdapterTargets=$out/compose/DotKt.Watch.Compose.targets" -m:1 -nr:false
 test ! -e "$out/plan/run/ComposeWatchProbe.dll"
 
+if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
+    source "$here/keyed/cases.sh"
+else
 sed 's/onClick = rightClick/onClick = { right.intValue += 3 }/' "$panel" > inputs/terminal.kt
 sed '/^    Button(right, /c\    val extra = remember { mutableIntStateOf(7) }\n    Button(extra, onClick = { extra.intValue++ })' \
     inputs/terminal.kt > inputs/local.kt
 sed 's/onClick = leftClick/onClick = { left.intValue += 9 }/' inputs/terminal.kt > inputs/sibling.kt
 sed '/^}$/i\    val added = remember { mutableIntStateOf(7) }\n    Button(added, onClick = { added.intValue++ })' \
     inputs/terminal.kt > inputs/append.kt
+fi
 
 # The real watch process inherits the probe's stdin. Keep the PID and
 # descriptors of just this invocation; its app exits on the "stop" command.
+watch_timeout=240
+if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then watch_timeout=480; fi
 coproc WATCH {
-    exec timeout --kill-after=5s 240s env -u DOTNET_STARTUP_HOOKS -u DOTNET_MODIFIABLE_ASSEMBLIES TMPDIR=/tmp \
+    exec timeout --kill-after=5s "${watch_timeout}s" env -u DOTNET_STARTUP_HOOKS -u DOTNET_MODIFIABLE_ASSEMBLIES TMPDIR=/tmp \
         dotnet "$out/cli/DotKt.Watch.dll" "$plan" "$out/agent/DotKt.UpdateAgent.dll" 2>&1
 }
 pid=$WATCH_PID
@@ -82,6 +94,15 @@ receive() {
     done
     die "Timed out or watch exited waiting for $expected"
 }
+
+if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
+    keyed_cases
+    printf 'stop\n' >&"$writer"
+    wait "$pid"
+    trap - EXIT
+    echo "Live Compose keyed regions: insertion, removal, movement, undo and refusals passed ($out/watch.log)"
+    exit
+fi
 
 generation=0
 save() {

@@ -63,6 +63,8 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? PluginResponseFile { get; set; }
     public string? DevelopmentStartupHook { get; set; }
     public bool GroupedEdits { get; set; }
+    public string? OrderedEditSource { get; set; }
+    public string? OrderedEditContract { get; set; }
     public string CompilerOptions { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
     public ITaskItem[] CommonSources { get; set; } = [];
@@ -102,6 +104,17 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             AddResponse("@", CompilerResponseFile);
             AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
             AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
+            if (!string.IsNullOrEmpty(OrderedEditSource) || !string.IsNullOrEmpty(OrderedEditContract))
+            {
+                if (!GroupedEdits || startupHook is null || string.IsNullOrEmpty(OrderedEditSource) ||
+                    string.IsNullOrEmpty(OrderedEditContract))
+                    throw new InvalidOperationException("An ordered edit contract requires a selected grouped development adapter.");
+                var orderedEditSource = Path.GetFullPath(OrderedEditSource, directory);
+                if (!sourceSet.Contains(orderedEditSource))
+                    throw new InvalidOperationException("The ordered edit contract source is not in the Kotlin source set.");
+                args.Add("-Xdotkt-ordered-edit-contract=" + OrderedEditContract);
+                AddResponse("-Xdotkt-ordered-edit-source=", orderedEditSource);
+            }
             args.AddRange(CompilerOptionWords.ForPlan(CompilerOptions));
 
             var environment = GetCompilerEnvironment();

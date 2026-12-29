@@ -1,5 +1,6 @@
 package kotc.pipeline
 
+import kotc.backend.OrderedEditContract
 import org.jetbrains.kotlin.cli.common.arguments.CommonCompilerArguments
 import org.jetbrains.kotlin.cli.common.arguments.CommonCompilerArgumentsConfigurator
 import org.jetbrains.kotlin.cli.common.arguments.K2MetadataCompilerArguments
@@ -18,11 +19,13 @@ internal class ClrCompilerArguments private constructor(
 	val declarationModule: String?,
 	val stdlibRowsPath: String?,
 	val editOrigins: File?,
+	val orderedEdit: OrderedEditContract?,
 	source: CommonCompilerArguments,
 ) : CommonCompilerArguments() {
 	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean,
-		declarationModule: String? = null, stdlibRowsPath: String? = null, editOrigins: File? = null) :
-		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, metadata)
+		declarationModule: String? = null, stdlibRowsPath: String? = null, editOrigins: File? = null,
+		orderedEdit: OrderedEditContract? = null) :
+		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, orderedEdit, metadata)
 
 	init {
 		copyCommonCompilerArguments(source, this)
@@ -42,5 +45,5 @@ internal class ClrCompilerArguments private constructor(
 			metadata.configurator.configureLanguageFeatures(metadata, reporter, languageVersion)
 	}
 
-	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, this)
+	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, orderedEdit, this)
 }
