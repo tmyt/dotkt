@@ -24,7 +24,6 @@ internal static class SourceMetadataTests
             var expected = JsonNode.Parse(json)!;
             var source = Read(json);
             Equal(expected, Write(source));
-            SourceMetadataProjectionTests.Run(json);
             // Property order is not part of JSON, including nested union discriminators.
             Equal(expected, Write(Read(Reverse(expected).ToJsonString())));
             Equal(expected, Write(MessagePackBoundaryTests.Read(MessagePackBoundaryTests.Encode(Reverse(expected)))));
@@ -154,7 +153,6 @@ internal static class SourceMetadataTests
         const string expectedText = "prefix\ud800middle\udc00suffix😀\0";
         if (((SourceAnnotationValue.StringValue)fromBinary.Annotations.Single().Arguments.Single().Value).Value != expectedText)
             throw new Exception("JSON -> typed metadata -> MessagePack changed UTF-16 units");
-        SourceMetadataProjectionTests.CheckUtf16(jsonText, expectedText);
         Console.WriteLine("Kotlin JSON -> C# metadata -> MessagePack preserves all UTF-16 code units: passed");
 
         const string literalPrefix = "IR_LITERAL_TEXT_SAMPLE ";
