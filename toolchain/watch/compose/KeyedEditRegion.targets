@@ -1,0 +1,11 @@
+<Project>
+  <!-- Also importable for ordinary builds: this is ordinary Kotlin/Compose
+       source and has no reference to the development startup hook. -->
+  <PropertyGroup>
+    <DotKtComposeKeyedRegionSource>$(MSBuildThisFileDirectory)KeyedEditRegion.kt</DotKtComposeKeyedRegionSource>
+  </PropertyGroup>
+  <ItemGroup>
+    <KotlinCompile Remove="$(DotKtComposeKeyedRegionSource)" />
+    <KotlinCompile Include="$(DotKtComposeKeyedRegionSource)" />
+  </ItemGroup>
+</Project>

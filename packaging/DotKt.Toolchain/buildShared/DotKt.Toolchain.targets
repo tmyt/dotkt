@@ -522,6 +522,7 @@
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
         CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
+        OrderedEditSource="$(_DotKtOrderedEditSource)" OrderedEditContract="$(_DotKtOrderedEditContract)"
         PlanInputs="@(DotKtCompilationPlanInput);@(CustomAdditionalCompileInputs);@(_DotKtPlanToolInputs);@(_DotKtBackendToolDependency);@(DotKtResolvedFrontendClasspath);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);@(_DotKtPlanResolvedResourceInput)"
         GraphInputs="@(_DotKtPlanGraphInput);@(EmbeddedResource);@(UpToDateCheckInput)"
         BackendPath="$(_DotKtBackendPath)" Bir2CirPath="$(_DotKtBir2CirPath)" IlEmitPath="$(_DotKtIlEmitPath)"

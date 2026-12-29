@@ -287,11 +287,70 @@ class EditOriginCompilerTest {
 		}
 	}
 
-	private fun compile(sources: List<File>, target: File, origins: File?) {
+	@Test
+	fun orderedEditUsesFollowFirArgumentsOrFailClosed() {
+		val root = Files.createTempDirectory("kotc-ordered-edit-").toFile()
+		try {
+			val helper = File(root, "Helper.kt").apply {
+				writeText("""
+					package contract
+					interface Child
+					class Collector { fun item(id: String?, child: Child?) {} }
+					fun region(content: (Collector.() -> Unit)?) {}
+				""".trimIndent())
+			}
+			val choices = File(root, "Choices.kt").apply {
+				writeText("""
+					import contract.*
+					object A : Child
+					object B : Child
+					val indirect: Collector.() -> Unit = { item("a", A) }
+					fun Collector?.other() { this?.item("b", B) }
+				""".trimIndent())
+			}
+			val fixture = File(root, "Region.kt")
+			fun run(tag: String, text: String): JsonObject {
+				fixture.writeText("import contract.*\nfun test() { $text }")
+				val origins = File(root, "$tag.json")
+				compile(listOf(helper, choices, fixture), File(root, tag), origins,
+					listOf("-Xdotkt-ordered-edit-source=${helper.path}",
+						"-Xdotkt-ordered-edit-contract=1:contract.region:contract.Collector.item"))
+				return parseJson(origins.readText()) as JsonObject
+			}
+			fun keys(image: JsonObject): List<String> {
+				assertTrue("hasUnprovedOrderedUses" !in image.properties)
+				val doc = image.array("documents").single { it.string("path") == fixture.path }
+				val region = (doc.properties.getValue("orderedRegions") as JsonObject).array("regions").single()
+				val classifiers = image.array("origins").filter {
+					it.string("role") == "classifier" && it.string("document") == choices.path
+				}.map { it.string("path") }.toSet()
+				return region.array("members").map {
+					assertEquals(choices.path, it.string("document"))
+					assertTrue(it.string("declaration") in classifiers)
+					it.string("key")
+				}
+			}
+			val baseline = run("trailing", """region { item("a", A); item("b", B) }""")
+			assertEquals(listOf("a", "b"), keys(baseline))
+			assertEquals(listOf("b", "a"), keys(run("parenthesized", """region({ item("b", B); item("a", A) })""")))
+			assertEquals(listOf("a"), keys(run("named", """contract.region(content = { item("a", A) })""")))
+			for ((tag, shape) in listOf(
+				"indirect" to "region(indirect)",
+				"delegated" to "region { other() }",
+				"reference" to "val register = ::region",
+				"duplicate" to """region { item("a", A); item("a", B) }""",
+			)) assertEquals("true", run(tag, shape).properties["hasUnprovedOrderedUses"].toString(), tag)
+		} finally {
+			root.deleteRecursively()
+		}
+	}
+
+	private fun compile(sources: List<File>, target: File, origins: File?, options: List<String> = emptyList()) {
 		val args = buildList {
 			addAll(sources.map { it.path })
 			addAll(listOf("-d", target.path, "-P", "plugin:dotkt:bir-format=json"))
 			origins?.let { add("-Xdotkt-edit-origins=${it.path}") }
+			addAll(options)
 		}
 		val diagnostic = ByteArrayOutputStream()
 		val printing = PrintingMessageCollector(PrintStream(diagnostic), MessageRenderer.PLAIN_RELATIVE_PATHS, false)

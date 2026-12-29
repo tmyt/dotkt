@@ -304,3 +304,63 @@ The target checks the capabilities reported by its running CoreCLR before
 applying the delta. An explicit pre-apply refusal with the exact last
 generation leaves the session usable. If the agent cannot confirm what was
 applied, watch stops; start a new session instead of replaying the update.
+
+#### Edit a static list of keyed siblings
+
+For a group of already declared children, import `KeyedEditRegion.targets`
+from the adapter build output in your Kotlin app project. Keep it next to
+`KeyedEditRegion.kt`; you can vendor the pair for ordinary builds. The import
+adds only Kotlin source, not a startup hook or a dependency on its C# DLL.
+To edit this layout live, prepare the app with the matching Compose adapter
+as above. The helper used by the project must match the adapter's helper.
+
+```kotlin
+import androidx.compose.runtime.Composable
+import dotkt.compose.KeyedChild
+import dotkt.compose.KeyedEditRegion
+
+private object SummaryChild : KeyedChild {
+    @Composable override fun Render() { Summary() }
+}
+
+private object DetailsChild : KeyedChild {
+    @Composable override fun Render() { Details() }
+}
+
+@Composable
+fun Panel() {
+    Header()
+    KeyedEditRegion {
+        item("summary", SummaryChild)
+        item("details", DetailsChild)
+    }
+    Footer()
+}
+```
+
+The profile accepts layout-only saves in a file containing a region. Even a
+literal or handler edit outside its registration block requires a restart
+if it is in the same file. Put children in separate files if you want to edit
+their bodies independently. Keep the region in a small, dedicated composable
+if possible: even unchanged surrounding branches or `key` calls can produce
+different parent group code when rows are added or removed, which requires a
+restart.
+
+A registration uses a simple literal string key and a directly referenced,
+already declared top-level `KeyedChild` object. Use each key and object once
+per region. The registration can be a trailing, parenthesized or named
+lambda. If the compiler cannot verify a registration (for example, an
+indirect argument or a delegated registration function), the normal app
+can still run, but watch requires a restart on saves: the registration's
+inputs may be defined in other files.
+
+| Edit | State and lifetime |
+| --- | --- |
+| Insert, reorder or remove `item` statements in one existing keyed region | With unchanged parent code, existing keys retain their Compose state, handlers and effects. Inserted children are fresh. |
+| Undo a removal | If the UI observed removal, the child was disposed and reappears fresh. If saves coalesced before recomposition, the same key and child can remain alive. A removed key cannot be assigned to a different child in that session. |
+| Insert, reorder or remove unkeyed siblings or separate static `key` call sites | Not supported by this region contract. Unkeyed runtime state can follow positions, not logical children. |
+| Edit registrations inside a retained nested host | Not verified by the live layout probe. Ordinary recomposition within an unchanged host is a separate operation. |
+| Move a region or a child to another parent or nested host | Not supported. The adapter does not transfer nodes or state between parent groups. |
+| Change a child capture or effect key along with the layout | Not supported by this layout edit. In ordinary Compose recomposition, a changed effect key disposes and restarts that effect; it does not by itself reset other remembered state. |
+
+Moving or preserving focus and selection is outside this contract.

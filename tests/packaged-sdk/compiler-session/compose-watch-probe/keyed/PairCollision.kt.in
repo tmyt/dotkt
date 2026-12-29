@@ -1,0 +1,6 @@
+package dotkt.compose
+
+// This takes precedence over Kotlin's default Pair import. The helper must
+// explicitly bind the real constructor for the key contract to be true.
+internal fun Pair(id: String, child: KeyedChild): kotlin.Pair<String, KeyedChild> =
+    kotlin.Pair("shared", child)

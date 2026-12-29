@@ -29,9 +29,32 @@ public sealed partial record EditImage
         var documents = Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
         restartReason = "The set of source documents changed.";
         if (documents.Count != candidate.Documents.Length) return null;
+        var orderedBodies = new HashSet<(string Document, string Owner)>();
+        var changedDocuments = candidate.Documents.Count(d => documents.GetValueOrDefault(d.Path)?.Sha256 != d.Sha256);
+        // An indirect registration can source its keys in another document.
+        // Without its binding proof, neither a literal nor a general body edit is safe.
+        if (changedDocuments != 0 && (HasUnprovedOrderedUses || candidate.HasUnprovedOrderedUses))
+        {
+            restartReason = "An adapter ordered region has no verified registration.";
+            return null;
+        }
         foreach (var next in candidate.Documents)
         {
             if (!documents.Remove(next.Path, out var previous)) return null;
+            if (previous.Sha256 != next.Sha256 && (previous.OrderedRegions != null || next.OrderedRegions != null))
+            {
+                restartReason = $"The edit does not preserve the adapter's ordered region contract in {next.Path}.";
+                if (StructuralEdits != StructuralEditPolicy.Grouped || candidate.StructuralEdits != StructuralEdits ||
+                    changedDocuments != 1 || !OrderedRegionEdit.Match(previous, next, out var owner))
+                    return null;
+                if (owner != null)
+                {
+                    orderedBodies.Add((next.Path, owner));
+                    replacements.Add((next.Path, owner));
+                    changed.Add((next.Path, owner));
+                }
+                continue;
+            }
             if (previous.SyntaxSha256 != next.SyntaxSha256 || previous.Literals.Length != next.Literals.Length)
             {
                 restartReason = $"The declaration or closure structure changed in {next.Path}.";
@@ -121,6 +144,15 @@ public sealed partial record EditImage
             int token = candidate.Definitions[current];
             if (replacements.Contains(owner))
             {
+                if (orderedBodies.Contains(owner) && (old != current ||
+                    current is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
+                        { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }) ||
+                    !Environments.TryGetValue((old.Document, old.Path), out var oldEnvironment) || !oldEnvironment.IsEmpty ||
+                    !candidate.Environments.TryGetValue((current.Document, current.Path), out var newEnvironment) || !newEnvironment.IsEmpty))
+                {
+                    restartReason = $"The ordered region must retain its separate, capture-free registration body in {owner.Document}.";
+                    return null;
+                }
                 restartReason = $"No stable body and capture contract for {owner.Document} at {owner.Owner}.";
                 // The owner of an inlined region is its unique consuming
                 // implementation, not a method at the region's syntax path.
