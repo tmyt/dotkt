@@ -1593,7 +1593,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ? ProjectSemanticReturn(_md, methodHandle, logicalSuspendReturn, signatures)
                 : declarationIdentity?.ReturnType is TypeNode semanticReturn
                 ? ProjectSemanticReturn(_md, methodHandle, semanticReturn, signatures)
-                : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
+                : ProjectReturn(methodHandle, method, sig.ReturnType, signatures, context),
             ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
                 declarationIdentity?.Parameters,
                 declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0) },
@@ -1739,7 +1739,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 overrideBases, visitsClassSlots, visitsInterfaceSlots ? InterfaceContracts().Contracts : null);
         }
         var attributeNamedArguments = isAnnotation
-            ? ProjectAttributeNamedArguments(handle, def, names, signatures, typeContext)
+            ? ProjectAttributeNamedArguments(handle, def, signatures, typeContext)
             : Array.Empty<AttributeNamedArgument>();
         foreach (var (gpHandle, parameter) in retainedTypeParameters)
         {
@@ -2006,7 +2006,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 Name = names.String(operatorName),
                 Flags = Flags.Operator | (Flags.Callable(method.Attributes, modality: 0) & ~(1 << 18)),
-                ReturnType = ProjectReturn(methodHandle, method, signature.ReturnType, names, signatures, context),
+                ReturnType = ProjectReturn(methodHandle, method, signature.ReturnType, signatures, context),
                 ValueParameter = { parameters.Skip(1) },
             };
             AttachMethodKey(function, names, handle, methodHandle);
@@ -2060,7 +2060,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 continue;
             }
             var propertyType = getter is not null
-                ? ProjectReturn(accessors.Getter, getter.Value, signature.ReturnType, names, signatures, context)
+                ? ProjectReturn(accessors.Getter, getter.Value, signature.ReturnType, signatures, context)
                 : ProjectType(
                     ParameterSlot(_md, representative, 1),
                     signature.ReturnType,
@@ -4062,7 +4062,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 getResult,
                 method,
                 method.DecodeProjectedSignature(awaiterSignatures, methodContext).ReturnType,
-                names,
                 awaiterSignatures,
                 methodContext,
                 reader);
@@ -4643,7 +4642,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                 getterHandle,
                 getter,
                 signature.ReturnType,
-                names,
                 signatures,
                 getterContext,
                 reader);
@@ -5013,7 +5011,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 Name = names.String(operatorName ?? _md.GetString(method.Name)),
                 Flags = (isIndexer ? Flags.Operator : 0) |
                     (Flags.Callable(method.Attributes, CallableModality(method.Attributes)) & ~(1 << 18)),
-                ReturnType = ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
+                ReturnType = ProjectReturn(methodHandle, method, sig.ReturnType, signatures, context),
                 ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context) },
             };
             PromoteContextParameters(method, function);
@@ -5090,9 +5088,9 @@ internal sealed partial class AssemblyScanner : IDisposable
             {
                 Name = names.String(_md.GetString(_md.GetMethodDefinition(entry.Declaration).Name)),
                 Flags = Flags.Callable(method.Attributes, CallableModality(method.Attributes)) | (1 << 18),
-                ReturnType = ProjectReturn(entry.Implementation, method, signature.ReturnType, names, signatures, context),
+                ReturnType = ProjectReturn(entry.Implementation, method, signature.ReturnType, signatures, context),
                 ValueParameter = { Parameters(entry.Implementation, method, signature.ParameterTypes, names, signatures, context) },
-                CompanionExtensionReceiverType = CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, names, signatures),
+                CompanionExtensionReceiverType = CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, signatures),
             };
             AddMethodTypeParameters(entry.Implementation, function, names, signatures, context, null);
             ExternalMethodBinding(function, names, owner);
@@ -5128,7 +5126,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 signatures,
                 typeParameterIds,
                 isStatic: true,
-                companionReceiver: CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, names, signatures));
+                companionReceiver: CSharp14ExtensionReceiver(entry.ReceiverMarker, entry.BlockArity, signatures));
             property.PropertyAnnotation.Add(ScopedExternalAnnotation(names, owner));
             AttachAccessorKey(property, names, owner, _md, entry.GetterImplementation, setter: false);
             if (!setterHandle.IsNil) AttachAccessorKey(property, names, owner, _md, setterHandle, setter: true);
@@ -5140,7 +5138,6 @@ internal sealed partial class AssemblyScanner : IDisposable
     private KType CSharp14ExtensionReceiver(
         MethodDefinitionHandle markerHandle,
         int blockArity,
-        NameTable names,
         SignatureDecoder signatures)
     {
         var marker = _md.GetMethodDefinition(markerHandle);
@@ -5360,10 +5357,10 @@ internal sealed partial class AssemblyScanner : IDisposable
                     kotlinFlags,
                     isInline: _attrs.Has(methodHandle, CompilerCarrierCatalog.Body)) & ~(1 << 18),
                 ReturnType = (kotlinFlags & (int)MemberFlags.Suspend) != 0
-                    ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
+                    ? ProjectReturn(methodHandle, method, sig.ReturnType, signatures, context)
                     : declarationIdentity?.ReturnType is TypeNode semanticReturn
                         ? ProjectSemanticReturn(_md, methodHandle, semanticReturn, signatures)
-                        : ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context),
+                        : ProjectReturn(methodHandle, method, sig.ReturnType, signatures, context),
                 ValueParameter = { Parameters(methodHandle, method, sig.ParameterTypes, names, signatures, context,
                     declarationIdentity?.Parameters,
                     declarationIdentity?.NullableWitnessTypeParameterIndices.Count ?? 0) },
@@ -5424,7 +5421,7 @@ internal sealed partial class AssemblyScanner : IDisposable
             var context = new GenericContext(handle, methodHandle, typeParameterIds);
             var sig = property.DecodeProjectedSignature(signatures, context);
             var type = !accessors.Getter.IsNil
-                ? ProjectReturn(methodHandle, method, sig.ReturnType, names, signatures, context)
+                ? ProjectReturn(methodHandle, method, sig.ReturnType, signatures, context)
                 : ProjectType(
                     ParameterSlot(_md, method, sig.ParameterTypes.Length + 1),
                     sig.ReturnType,
@@ -6010,7 +6007,7 @@ internal sealed partial class AssemblyScanner : IDisposable
                 ? ProjectSemanticType(_attrs, physical[^1].Handle, setterSemanticParameters[^1], signatures)
                 : !getterHandle.IsNil
                     ? ProjectReturn(getterHandle, representative, propertyTypeSignature,
-                        names, signatures, context)
+                        signatures, context)
                     : ProjectType(
                         physical[^1].Handle, propertyTypeSignature, owner, signatures, context);
         var property = new Property
@@ -6475,7 +6472,6 @@ internal sealed partial class AssemblyScanner : IDisposable
     private AttributeNamedArgument[] ProjectAttributeNamedArguments(
         TypeDefinitionHandle owner,
         TypeDefinition definition,
-        NameTable names,
         SignatureDecoder signatures,
         GenericContext context)
     {
@@ -6694,7 +6690,6 @@ internal sealed partial class AssemblyScanner : IDisposable
                         accessors.Getter,
                         getter,
                         sig.ReturnType,
-                        names,
                         signatures,
                         context with { Method = accessors.Getter }),
                     ValueParameter = { Parameters(accessors.Getter, getter, sig.ParameterTypes, names, signatures, context) },
@@ -6726,7 +6721,6 @@ internal sealed partial class AssemblyScanner : IDisposable
         MethodDefinitionHandle methodHandle,
         MethodDefinition method,
         KType physical,
-        NameTable names,
         SignatureDecoder signatures,
         GenericContext context,
         MetadataReader? declarationReader = null)

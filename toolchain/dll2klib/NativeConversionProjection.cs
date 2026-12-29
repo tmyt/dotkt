@@ -26,7 +26,7 @@ internal sealed partial class AssemblyScanner
             var signature = native.Surface();
             var view = new Function {
                 Name = names.String(kind), Flags = Flags.Callable(method.Attributes, 0, 0),
-                ReturnType = ProjectReturn(handle, method, signature.ReturnType, names, signatures, context),
+                ReturnType = ProjectReturn(handle, method, signature.ReturnType, signatures, context),
                 ValueParameter = { Parameters(handle, method, signature.ParameterTypes, names, signatures, context) },
             };
             // The existing static projection lifts the real declaring owner's
