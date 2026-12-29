@@ -172,16 +172,15 @@ sealed class ValueRepresentationSourcePolicy
             || bounds[1].Length != 0 || bounds.ContainsKey(2) || bounds.ContainsKey(3)
             || bounds[4][0] != new TypeNode.Array(union)
             || method.TypeParams.Value[4].Constraints.Value[0] != new TypeNode.Array(union)
-            || ((BirClassDefinition)erased.Types.Value[1]).KotlinSupertypesPre.Value.Bounds[0][0] != union
-            || policy.Hierarchy["GenericOwner"].Arity != 2 || policy.Hierarchy["GenericOwner"].Base != union)
-            throw new InvalidOperationException("Value source policy lost bounds, presence, source hierarchy or input ownership");
+            || ((BirClassDefinition)erased.Types.Value[1]).KotlinSupertypesPre.Value.Bounds[0][0] != union)
+            throw new InvalidOperationException("Value source policy lost bounds, presence or input ownership");
         if (!ReferenceEquals(root, new ValueRepresentationSourcePolicy(new[] { root }, null, true).EraseBounds(root)))
             throw new InvalidOperationException("A reference face erased its source bounds");
-        var originalHierarchy = SupertypeGraph.Collect(new[] { root.ToDom() });
-        foreach (var (name, shape) in policy.Hierarchy)
-            if (shape.Arity != originalHierarchy[name].Arity || shape.Kind != originalHierarchy[name].Kind
-                || shape.Base != originalHierarchy[name].Base || !shape.Interfaces.SequenceEqual(originalHierarchy[name].Interfaces))
-                throw new InvalidOperationException("Typed source hierarchy disagrees with declaration facts");
+        if (policy.Hierarchy.Count != 2
+            || policy.Hierarchy.GetValueOrDefault("Union") is not { Name: "Union", Kind: "interface", Arity: 0, Base: null, Interfaces.Length: 0 }
+            || policy.Hierarchy.GetValueOrDefault("GenericOwner") is not { Name: "GenericOwner", Kind: "class", Arity: 2, Interfaces.Length: 0 } owner
+            || owner.Base != union)
+            throw new InvalidOperationException("Value source policy lost the declared hierarchy shape");
         Console.WriteLine("[value source policy] self-test OK (typed rules, least-erased bounds, empty/null slots, complete arity)");
     }
 }
