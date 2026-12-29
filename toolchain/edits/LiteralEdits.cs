@@ -11,24 +11,15 @@ internal sealed class LiteralEdits
     internal static LiteralEdits Collect(EditImage previous, EditImage candidate, EditCorrespondence match)
     {
         var changes = new LiteralEdits();
-        var old = previous.Documents.ToDictionary(d => d.Path);
-        foreach (var doc in candidate.Documents)
+        foreach (var (document, a, b) in match.LiteralChanges)
         {
-            var prior = old[doc.Path].Literals.ToDictionary(l => l.Path);
-            foreach (var b in doc.Literals)
-            {
-                var a = prior.GetValueOrDefault(b.Path);
-                if (a?.Value == b.Value) continue;
-                if (!candidate.BodyOwners.TryGetValue((doc.Path, b.OwnerPath), out var owner))
-                    throw new UnsupportedEdit("No unique owner for a changed literal.");
-                int method = candidate.Definitions[owner];
-                if (match.ReplacementMethods.Contains(method)) continue;
-                if (a == null || !previous.LiteralLoads.TryGetValue((doc.Path, a.Path), out var before) ||
-                    !candidate.LiteralLoads.TryGetValue((doc.Path, b.Path), out var after) ||
-                    before.Method != previous.Definitions[owner] || after.Method != method ||
-                    !changes.remaining.Add((method, before.Offset, after.Offset)))
-                    throw new UnsupportedEdit("An edited literal has no unique load in the selected implementation.");
-            }
+            int method = candidate.Definitions[candidate.BodyOwners[(document, b.OwnerPath)]];
+            if (!match.CandidateToPrevious.TryGetValue(method, out var prior) ||
+                !previous.LiteralLoads.TryGetValue((document, a.Path), out var before) ||
+                !candidate.LiteralLoads.TryGetValue((document, b.Path), out var after) ||
+                before.Method != prior || after.Method != method ||
+                !changes.remaining.Add((method, before.Offset, after.Offset)))
+                throw new UnsupportedEdit("An edited literal has no unique load in the selected implementation.");
         }
         return changes;
     }

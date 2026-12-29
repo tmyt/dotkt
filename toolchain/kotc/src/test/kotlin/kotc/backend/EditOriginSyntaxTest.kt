@@ -15,6 +15,9 @@ import org.jetbrains.kotlin.psi.KtPsiFactory
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class EditOriginSyntaxTest {
 	@Test
@@ -146,6 +149,10 @@ class EditOriginSyntaxTest {
 		val before = header("layout(rows(1)) { existing() }")
 		checkNotNull(before)
 		assertEquals(before, header("layout(rows(1, 1)) { existing(); add() }"))
+		fun withRead(list: String) = editOriginSyntax(factory.createFile("fun view(n: Int) = layout(rows($list)) { existing() }"),
+			"view.kt", { null }, directRead = { it.text == "n" }, valueArgumentRead = { it.text == "n" }) { _, _ -> }
+		assertEquals(withRead("n").chunks.mapNotNull { it.header }.single(),
+			withRead("n, n").chunks.mapNotNull { it.header }.single())
 		assertEquals(null, header("layout(rows(saved(factory))) { existing() }"))
 		assertEquals(null, header("layout(rows(saved(newFactory), saved(factory))) { existing(); add() }"))
 		assertEquals(null, header("if (enabled(1)) { existing(); add() }"))
@@ -165,24 +172,26 @@ class EditOriginSyntaxTest {
 			assertEquals(null, chunk.header)
 			return chunk
 		}
+		val read = shape(factory, "fun render(n: Int) { register { show(n) } }", valueArgumentRead = { true })
+		assertNotNull(read.document.chunks.single { it.leaf != null }.leaf)
 		val before = body("count++")
 		val structural = body("count += 2", "append()")
 		assertEquals(before.leaf?.ownerPath, structural.leaf?.ownerPath)
-		assertNotEquals(before.leaf?.shape, structural.leaf?.shape)
+		assertNotEquals(before.syntax, structural.syntax)
 		assertEquals(before.leaf, body("/* before */ count++; /* after */", "append()").leaf)
 		val labelA = body("TextBlock(\"A: ${'$'}count\")")
 		val labelB = body("TextBlock(\"B: ${'$'}count\")", "append()")
 		assertEquals(labelA.leaf, labelB.leaf)
-		assertNotEquals(labelA.exact, labelB.exact)
-		assertNotEquals(body("count += 2").leaf, body("count += 2L", numericKind = "kotlin/Long").leaf)
+		assertEquals(labelA.syntax, labelB.syntax)
+		assertNotEquals(body("count += 2").syntax, body("count += 2L", numericKind = "kotlin/Long").syntax)
 	}
 
 	@Test
-	fun compositeLeafRequiresAnEditableWholeSingleStatementLambdaBody() = inEnvironment { factory ->
+	fun compositeLeafRequiresAnEditableCompleteExpression() = inEnvironment { factory ->
 		for (source in listOf(
 			"fun render() { count++ }",
 			"fun render() { val label = TextBlock(\"A\") }",
-			"fun render(block: () -> Unit = { count++ }) = Unit",
+			"fun render(block: () -> Unit = { count++ }) {}",
 			"val callback = { count++ }",
 			"inline fun render() { register { count++ } }",
 			"suspend fun render() { register { count++ } }",
@@ -196,25 +205,21 @@ class EditOriginSyntaxTest {
 	}
 
 	@Test
-	fun directArgumentProofKeepsCallShapeAndExactSurroundingLiterals() = inEnvironment { factory ->
+	fun directArgumentRegionsSeparateTheSelectedSlotFromItsContents() = inEnvironment { factory ->
 		fun proof(expression: String) = shape(factory, "fun view() { $expression }", valueArgumentRead = { it.text == "reuse" })
-			.document.valueOperands
+			.document
 		val source = "board.add(action = reuse, cell = 7) { show(4) }"
-		val changed = source.replace("reuse", "{ state[0] += 3 }")
-		val baseline = checkNotNull(proof(source))
-		val updated = checkNotNull(proof(changed))
-		assertEquals(baseline.surrounding, updated.surrounding)
-		assertEquals(baseline.operands.single().path, updated.operands.single().path)
-		assertEquals(baseline.operands.single().ownerPath, updated.operands.single().ownerPath)
-		assertEquals(null, baseline.operands.single().lambdaPath)
-		checkNotNull(updated.operands.single().lambdaPath)
-		assertNotEquals(baseline.operands.single().exact, updated.operands.single().exact)
-		for ((from, to) in listOf("cell = 7" to "cell = 8", "show(4)" to "show(5)",
-			"board.add" to "board.put", "action =" to "other =")) {
-			assertNotEquals(baseline.surrounding, proof(changed.replace(from, to))?.surrounding)
-		}
-		assertEquals(null, proof(source.replace("reuse", "reuse()")))
-		assertEquals(null, proof(source.replace("reuse", "other.reuse")))
+		val baseline = proof(source)
+		val updated = proof(source.replace("reuse", "{ state[0] += 3 }"))
+		val a = baseline.operands.single()
+		val b = updated.operands.single()
+		assertEquals(a.path, b.path)
+		assertEquals(a.ownerPath, b.ownerPath)
+		assertNull(a.lambdaPath)
+		assertNotNull(b.lambdaPath)
+		assertEquals(baseline.chunks.removing(a.begin, a.end), updated.chunks.removing(b.begin, b.end))
+		assertTrue(proof(source.replace("reuse", "reuse()")).operands.isEmpty())
+		assertTrue(proof(source.replace("reuse", "other.reuse")).operands.isEmpty())
 	}
 
 	private fun List<EditChunk>.removing(begin: Int, end: Int) = take(begin) + drop(end)

@@ -8,22 +8,22 @@ namespace DotKt.Build;
 /// compiler decision, not a textual similarity test performed by the host.</summary>
 public sealed record EditDocument(string Path, string Sha256, string SyntaxSha256, ImmutableArray<EditLiteral> Literals,
     string SurfaceSha256, ImmutableArray<EditBody> Bodies,
-    ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements, EditValueOperands? ValueOperands = null,
+    ImmutableArray<EditChunk> Chunks, ImmutableArray<EditBlock> Blocks, ImmutableArray<EditStatement> Statements, ImmutableArray<EditValueOperand> Operands,
     EditOrderedRegions? OrderedRegions = null);
-public sealed record EditChunk(string Exact, EditCallHeader? Header, EditLeaf? Leaf = null);
-/// <summary>One entire lambda statement, its syntax without literal values, and whether the
+public sealed record EditBlock(string Path, string OwnerPath, int Begin, int End);
+public sealed record EditChunk(string Syntax, EditCallHeader? Header, EditLeaf? Leaf = null);
+/// <summary>One entire lambda statement, with evidence of whether the
 /// selected implementation retained the original callable parameter layout.</summary>
-public sealed record EditLeaf(string OwnerPath, string Shape, bool Direct);
+public sealed record EditLeaf(string OwnerPath, bool Direct);
 public sealed record EditCallHeader(string Shape, string OwnerPath, string ContentPath);
-public sealed record EditValueOperands(string Surrounding, ImmutableArray<EditValueOperand> Operands);
-public sealed record EditValueOperand(string Path, string OwnerPath, string Exact, string? LambdaPath, bool DirectLambda,
-    string? Contract, string? CallPath);
+public sealed record EditValueOperand(string Path, string OwnerPath, string? LambdaPath, bool DirectLambda,
+    string? Contract, string? CallPath, int Begin, int End, string? Read);
 public sealed record EditOrderedRegions(string Surrounding, EditOrderedRegion[] Regions);
 public sealed record EditOrderedRegion(string Owner, string Exact, EditOrderedMember[]? Members);
 public sealed record EditOrderedMember(string Key, string Document, string Declaration);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
     string? Call, string? Initializer);
-public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null);
+public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
 /// <summary>The source occurrence and generated role; does not include a compiler-local id or PE row.</summary>
@@ -38,6 +38,10 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
     ImmutableDictionary<EditOccurrence, int> Definitions,
     ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners)
 {
+    // All claimants are reported; only a single known implementation can
+    // prove a body edit. A null entry records a materialization with no join.
+    public ImmutableDictionary<(string Document, string Path), ImmutableArray<EditOccurrence?>> NonUniqueBodies { get; init; }
+        = ImmutableDictionary<(string, string), ImmutableArray<EditOccurrence?>>.Empty;
     public StructuralEditPolicy StructuralEdits { get; init; }
     public bool HasUnprovedOrderedUses { get; init; }
 

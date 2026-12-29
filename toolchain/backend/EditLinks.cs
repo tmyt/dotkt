@@ -153,7 +153,7 @@ internal sealed class EditLinks
         // In-place arguments are regions of the method that actually consumed
         // them. They do not acquire a second MethodDef. Coalesce multiple
         // expansions only inside that same implementation.
-        var owners = new Dictionary<(string Document, string Path), EditOccurrence?>();
+        var owners = new Dictionary<(string Document, string Path), HashSet<EditOccurrence?>>();
         foreach (var (origin, token) in definitions)
             if (MetadataTokens.EntityHandle(token).Kind == HandleKind.MethodDefinition &&
                 origin.Kind == BirDefinitionOriginKind.ClosureInvoke && origin.Role != "generated")
@@ -177,8 +177,9 @@ internal sealed class EditLinks
                 e.BirKind == "declaration" && e.Role == "lifted")
             .GroupBy(e => (e.Document, e.Path)).Where(g => g.Count() == 1).Select(g => g.Single()).ToArray();
         Image = new(mvid, [.. source.Documents], definitions,
-            owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
+            owners.Where(kv => Unique(kv.Value)).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.Single()!.Value))
         {
+            NonUniqueBodies = owners.Where(kv => kv.Value.Count > 1).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.ToImmutableArray()),
             LiteralLoads = sites.ToImmutable(),
             DirectSynchronousBodies = rows.Where(r => !shared.Contains(r.MetadataToken)
                     && directBodies.GetValueOrDefault(r.Declaration) is { Role: "body" } edge
@@ -195,10 +196,12 @@ internal sealed class EditLinks
                 .ToImmutableDictionary(e => (e.Document, e.Path), e => ImmutableArray.CreateRange(e.Environment!))
         };
 
+        static bool Unique(HashSet<EditOccurrence?> claims) => claims.Count == 1 && !claims.Contains(null);
+
         void Claim((string, string) sourceBody, EditOccurrence? implementation)
         {
-            if (owners.TryGetValue(sourceBody, out var claimed) && claimed != implementation) implementation = null;
-            owners[sourceBody] = implementation;
+            if (!owners.TryGetValue(sourceBody, out var claims)) owners[sourceBody] = claims = [];
+            claims.Add(implementation);
         }
     }
 }

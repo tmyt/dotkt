@@ -132,10 +132,25 @@ locals if its surrounding declarations are unchanged. An existing callback
 must still capture the same original variables in the same order. Editing
 one body does not relax the checks on its siblings.
 
-An unambiguous append or removal of complete statements at the end of
-an existing block can introduce or retire generated definitions. The
-compiler records the links from each expression to its lifted method or
-closure family, including shared storage for a new captured variable.
+The comparison starts at the last acknowledged image, never the last
+attempted build. Within each paired document, compiler-certified scopes
+supply fixed child positions. When a block grows or shrinks, the matcher
+checks whether the original members have a unique ordered correspondence
+inside that block. The selected FIR callee, formal argument, local read
+and proven lexical bindings distinguish sites. A changed capture list is not
+evidence that a callback belongs to another sibling. Literal values do not
+disambiguate competing siblings. A syntax path is local to one snapshot.
+All nested uses, generated roles and captured fields follow the selected
+correspondence. An ambiguous or missing implementation cannot be patched.
+
+For ordinary code this allows inserting or removing statements before a
+retained lambda and editing multiple bodies in the same save. A retained
+implementation keeps its live token even if its candidate row changes.
+New subtrees can introduce lifted methods, closures and shared storage;
+removed subtrees retire their definitions. The compiler checks the complete
+physical diff and the host's capabilities before sending any part of it.
+The grouped and debugger profiles can veto an otherwise valid mapping.
+
 If the enclosing callback gains or loses captures, its retained creator
 must construct the new closure or bind the new static method directly.
 Existing instances keep their original fields and methods. A generated singleton
@@ -152,8 +167,9 @@ reads of parameters, non-delegated locals or objects. A nested invocation
 is not a direct read: it can introduce state even without a lambda.
 The call and its content must have explicit origins. Retained statements
 and their nested declarations must still correspond. A retained sibling can
-also contain an independently edited, single-expression lambda. The compiler
-must identify the same leaf implementation and captures. Changing a lambda's
+also contain an independently edited leaf body with no nested declarations
+or callable references. The compiler must identify the same implementation
+and captures. Changing a lambda's
 expression requires the original calling convention; in a transformed body,
 only a direct literal substitution with unchanged syntax is supported.
 These edits must not mask another possible insertion point. A competing
@@ -162,8 +178,9 @@ alignment requires a restart, even if the lambdas differ only in their bodies.
 Under the grouped profile, even an unchanged branch can get a different
 state key after an earlier edit. For a tail addition or removal, the compiler
 compares the ordered integer constants introduced by plugins as direct call
-arguments in the enclosing bodies. The edited owner may gain or lose a suffix;
-its callers must retain the entire sequence. A difference in the retained
+arguments in the enclosing bodies. An append or removal can change a suffix;
+a terminal handler change can introduce or remove an argument run between
+retained arguments. Enclosing callers must keep their entire sequence. A difference in the retained
 part, or a missing sequence, vetoes the edit. These facts live in the edit
 manifest only and never identify a declaration or pair two bodies.
 
@@ -175,14 +192,13 @@ content, creates the appended subtree normally and disposes it on removal.
 Adding it back creates fresh state. Inserting an unkeyed remembered value
 before an existing slot is not supported, even if both have the same type.
 
-In a separate save you can replace a direct argument such as
+You can replace a direct argument such as
 `onClick = existing` with `onClick = { count += 3 }` and undo it. The read
 must refer to a value parameter or a non-delegated local, and the new
 lambda must have a unique implementation with its original parameter
 count. Both forms must select the same declaration and function-typed
-parameter, without a generic substitution. Keep the surrounding call
-and other arguments unchanged. Existing
-delegates aren't rewritten into new objects: the updated call constructs
+parameter, without a generic substitution. Other argument edits must have
+independent origins. Existing delegates aren't rewritten into new objects: the updated call constructs
 the new handler when it runs again.
 
 The writer relocates references and signatures into the live module, including

@@ -2,12 +2,15 @@ using System.Collections.Immutable;
 
 namespace DotKt.Build;
 
+public sealed record LiteralChange(string Document, EditLiteral Before, EditLiteral After);
+
 /// <summary>Source correspondence only, not permission to apply a patch.
 /// Check selected definitions, operands and the complete physical diff before emission.</summary>
 public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModule,
     ImmutableDictionary<int, int> CandidateToPrevious, ImmutableHashSet<int> ChangedCandidateMethods,
     ImmutableHashSet<int> ReplacementMethods)
 {
+    public ImmutableArray<LiteralChange> LiteralChanges { get; init; } = [];
     public ImmutableHashSet<int> AddedDefinitions { get; init; } = [];
     public ImmutableHashSet<int> RemovedDefinitions { get; init; } = [];
     public ImmutableDictionary<int, int> GeneratedStorage { get; init; } = ImmutableDictionary<int, int>.Empty;
@@ -25,23 +28,26 @@ public sealed partial record EditImage
     {
         var changed = new HashSet<(string Document, string Owner)>();
         var replacements = new HashSet<(string Document, string Owner)>();
-        var regions = new List<StatementEdit>();
+        var maps = new Dictionary<string, SourceMap>(StringComparer.Ordinal);
+        var literals = ImmutableArray.CreateBuilder<LiteralChange>();
         var documents = Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
         restartReason = "The set of source documents changed.";
         if (documents.Count != candidate.Documents.Length) return null;
         var orderedBodies = new HashSet<(string Document, string Owner)>();
         var changedDocuments = candidate.Documents.Count(d => documents.GetValueOrDefault(d.Path)?.Sha256 != d.Sha256);
-        // An indirect registration can source its keys in another document.
-        // Without its binding proof, neither a literal nor a general body edit is safe.
         if (changedDocuments != 0 && (HasUnprovedOrderedUses || candidate.HasUnprovedOrderedUses))
         {
             restartReason = "An adapter ordered region has no verified registration.";
             return null;
         }
+
         foreach (var next in candidate.Documents)
         {
             if (!documents.Remove(next.Path, out var previous)) return null;
-            if (previous.Sha256 != next.Sha256 && (previous.OrderedRegions != null || next.OrderedRegions != null))
+            var map = new SourceMap(previous, next);
+            maps.Add(next.Path, map);
+            if (previous.Sha256 == next.Sha256) continue;
+            if (previous.OrderedRegions != null || next.OrderedRegions != null)
             {
                 restartReason = $"The edit does not preserve the adapter's ordered region contract in {next.Path}.";
                 if (StructuralEdits != StructuralEditPolicy.Grouped || candidate.StructuralEdits != StructuralEdits ||
@@ -51,100 +57,54 @@ public sealed partial record EditImage
                 {
                     orderedBodies.Add((next.Path, owner));
                     replacements.Add((next.Path, owner));
-                    changed.Add((next.Path, owner));
                 }
                 continue;
             }
-            if (previous.SyntaxSha256 != next.SyntaxSha256 || previous.Literals.Length != next.Literals.Length)
+            restartReason = $"No unique correspondence for the declaration or closure structure in {next.Path}.";
+            if (!map.Align(this, candidate)) return null;
+            foreach (var link in map.Links)
+                replacements.Add((next.Path, link.Owner));
+
+            var bodies = previous.Bodies.Where(b => !map.Retired(b.OwnerPath)).ToDictionary(b => b.OwnerPath);
+            foreach (var b in next.Bodies)
             {
-                restartReason = $"The declaration or closure structure changed in {next.Path}.";
-                if (previous.SurfaceSha256 != next.SurfaceSha256 || previous.Bodies.Length != next.Bodies.Length)
-                {
-                    if (StructuralEdits == StructuralEditPolicy.Unsupported || StructuralEdits != candidate.StructuralEdits)
-                    {
-                        restartReason = "Structural edits require a compilation profile that isolates plugin-managed state.";
-                        return null;
-                    }
-                    if (StatementEdit.Match(previous, next, StructuralEdits) is not { } edits) return null;
-                    if (StructuralEdits == StructuralEditPolicy.Grouped && edits is [{ ArgumentLambda: null } append] &&
-                        !append.PreservesGroupArguments(previous, next))
-                    {
-                        restartReason = $"The edit cannot preserve the existing state groups in {next.Path}.";
-                        return null;
-                    }
-                    regions.AddRange(edits);
-                    foreach (var owner in edits.SelectMany(edit => edit.Callers.Append(edit.Owner)))
-                    {
-                        replacements.Add((next.Path, owner));
-                        changed.Add((next.Path, owner));
-                    }
-                    foreach (var leaf in edits.SelectMany(edit => edit.Retained))
-                    {
-                        // Only an independently retained implementation may change alongside
-                        // a structural edit. In particular, do not replace the containing
-                        // method on behalf of a nested inline region.
-                        var key = (next.Path, leaf.Owner);
-                        if (!BodyOwners.TryGetValue(key, out var body) || body.Document != next.Path || body.Path != leaf.Owner ||
-                            body is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
-                                { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }) ||
-                            !candidate.BodyOwners.TryGetValue(key, out var updated) || body != updated) return null;
-                        // A literal update also needs the capture proof. Physical
-                        // field types alone cannot distinguish two captured values.
-                        if (!Environments.TryGetValue(key, out var before) ||
-                            !candidate.Environments.TryGetValue(key, out var after) || !before.SequenceEqual(after))
-                        {
-                            restartReason = $"No stable capture contract for the retained callback in {next.Path} at {leaf.Owner}.";
-                            return null;
-                        }
-                        if (leaf.Replace) replacements.Add(key);
-                        changed.Add(key);
-                    }
-                    continue;
-                }
-                foreach (var (a, b) in previous.Bodies.Zip(next.Bodies))
-                {
-                    if (a.OwnerPath != b.OwnerPath) return null;
-                    if (a.Sha256 == b.Sha256) continue;
-                    replacements.Add((next.Path, b.OwnerPath));
-                    changed.Add((next.Path, b.OwnerPath));
-                }
+                if (map.Previous(b.OwnerPath) is not { } path) continue;
+                if (!bodies.Remove(path, out var a)) return null;
+                if (a.Sha256 != b.Sha256) replacements.Add((next.Path, b.OwnerPath));
             }
-            // Structural paths are comparable only after the compiler has proven
-            // identical syntax (including token kinds and non-editable text).
-            var oldLiterals = previous.Literals.Where(l => !replacements.Contains((next.Path, l.OwnerPath))).ToArray();
-            var newLiterals = next.Literals.Where(l => !replacements.Contains((next.Path, l.OwnerPath))).ToArray();
-            if (oldLiterals.Length != newLiterals.Length) return null;
-            foreach (var (a, b) in oldLiterals.Zip(newLiterals))
+            if (bodies.Count != 0) return null;
+
+            var prior = previous.Literals.Where(l => !map.Retired(l.Path)).ToDictionary(l => l.Path);
+            foreach (var b in next.Literals)
             {
-                if (a.Path != b.Path || a.OwnerPath != b.OwnerPath || a.Kind != b.Kind)
-                {
-                    restartReason = $"Literal origin changed in {next.Path}.";
+                if (map.Previous(b.Path) is not { } path) continue;
+                if (replacements.Contains((next.Path, b.OwnerPath))) continue;
+                if (!prior.Remove(path, out var a) || a.OwnerPath != map.Previous(b.OwnerPath) || a.Kind != b.Kind)
                     return null;
-                }
-                if (a.Value != b.Value) changed.Add((next.Path, b.OwnerPath));
+                if (a.Value == b.Value) continue;
+                changed.Add((next.Path, b.OwnerPath));
+                literals.Add(new(next.Path, a, b));
+            }
+            var replaced = replacements.Where(o => o.Document == next.Path).Select(o => map.Previous(o.Owner)).ToHashSet();
+            if (prior.Values.Any(l => !replaced.Contains(l.OwnerPath))) return null;
+        }
+        changed.UnionWith(replacements);
+        var additions = ImmutableHashSet.CreateBuilder<int>();
+        var removed = ImmutableHashSet.CreateBuilder<int>();
+        foreach (var (image, incoming) in new[] { (this, false), (candidate, true) })
+        {
+            foreach (var (origin, token) in image.Definitions)
+            {
+                if (!maps.TryGetValue(origin.Document, out var map) ||
+                    !(incoming ? map.Previous(origin.Path) == null : map.Retired(origin.Path))) continue;
+                if (origin.Role is "classifier" or "constructor" ||
+                    origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
+                        BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
+                        BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration)) return null;
+                (incoming ? additions : removed).Add(token);
             }
         }
 
-        var additions = ImmutableHashSet.CreateBuilder<int>();
-        var removed = ImmutableHashSet.CreateBuilder<int>();
-        foreach (var edit in regions)
-        {
-            var image = edit.Insertion ? candidate : this;
-            if (edit.ArgumentLambda is { } lambda &&
-                (!image.BodyOwners.TryGetValue((edit.Document, lambda), out var implementation) ||
-                 implementation.Document != edit.Document || implementation.Path != lambda ||
-                 implementation is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
-                     { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }))) return null;
-            foreach (var (origin, token) in image.Definitions)
-            {
-                if (!edit.Contains(origin.Document, origin.Path)) continue;
-                if (origin.Role is "classifier" or "constructor") return null;
-                if (origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
-                    BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
-                    BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration)) return null;
-                (edit.Insertion ? additions : removed).Add(token);
-            }
-        }
         var storage = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var (key, getter) in candidate.Definitions)
         {
@@ -159,66 +119,100 @@ public sealed partial record EditImage
         var replace = ImmutableHashSet.CreateBuilder<int>();
         var recreated = ImmutableDictionary.CreateBuilder<int, int>();
         var recreatedLifted = ImmutableDictionary.CreateBuilder<int, int>();
-        var statementOwners = regions.Select(edit => (edit.Document, edit.Owner)).ToHashSet();
+        var structuralOwners = maps.Values.SelectMany(m => m.Links.Select(l => (m.After.Path, l.Owner))).ToHashSet();
         foreach (var owner in changed)
         {
-            if (!BodyOwners.TryGetValue(owner, out var old) || !candidate.BodyOwners.TryGetValue(owner, out var current)
-                || old != current && !statementOwners.Contains(owner))
+            var map = maps[owner.Document];
+            var prior = map.Previous(owner.Owner);
+            if (prior == null || !BodyOwners.TryGetValue((owner.Document, prior), out var old) ||
+                !candidate.BodyOwners.TryGetValue(owner, out var current))
             {
-                restartReason = $"No unique implementation for the edited body in {owner.Document} at {owner.Owner}.";
+                bool multiple = NonUniqueBodies.ContainsKey((owner.Document, prior ?? "")) || candidate.NonUniqueBodies.ContainsKey(owner);
+                restartReason = $"No unique implementation for the edited body in {owner.Document} at {owner.Owner}" +
+                    (multiple ? " (ambiguous materialization)." : " (missing origin).");
                 return null;
             }
+
             int token = candidate.Definitions[current];
-            if (replacements.Contains(owner))
+            if (orderedBodies.Contains(owner) && (old != current ||
+                current is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
+                    { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }) ||
+                !Environments.TryGetValue((old.Document, old.Path), out var oldEnvironment) || !oldEnvironment.IsEmpty ||
+                !candidate.Environments.TryGetValue((current.Document, current.Path), out var newEnvironment) || !newEnvironment.IsEmpty))
             {
-                if (orderedBodies.Contains(owner) && (old != current ||
-                    current is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
-                        { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }) ||
-                    !Environments.TryGetValue((old.Document, old.Path), out var oldEnvironment) || !oldEnvironment.IsEmpty ||
-                    !candidate.Environments.TryGetValue((current.Document, current.Path), out var newEnvironment) || !newEnvironment.IsEmpty))
-                {
-                    restartReason = $"The ordered region must retain its separate, capture-free registration body in {owner.Document}.";
-                    return null;
-                }
-                restartReason = $"No stable body and capture contract for {owner.Document} at {owner.Owner}.";
-                // The owner of an inlined region is its unique consuming
-                // implementation, not a method at the region's syntax path.
-                if (old != current || current.Kind == BirDefinitionOriginKind.ClosureInvoke)
-                {
-                    if (!Environments.TryGetValue((old.Document, old.Path), out var before) ||
-                        !candidate.Environments.TryGetValue((current.Document, current.Path), out var after)) return null;
-                    if (old != current || !before.SequenceEqual(after))
-                    {
-                        if (!statementOwners.Contains(owner) ||
-                            ClosureEdits.Recreate(this, candidate, old, current, before, after) is not { } closure ||
-                            closure.Before.Any(removed.Contains) || closure.After.Any(additions.Contains) ||
-                            !(closure.Lifted ? recreatedLifted : recreated).TryAdd(closure.Entry, closure.Creator)) return null;
-                        // Existing delegates keep their complete original implementation.
-                        // Route future construction through the retained creator's live slot.
-                        additions.UnionWith(closure.After);
-                        removed.UnionWith(closure.Before);
-                        replace.Add(closure.Creator);
-                        targets.Add(closure.Creator);
-                        continue;
-                    }
-                }
-                replace.Add(token);
+                restartReason = $"The ordered region must retain its separate, capture-free registration body in {owner.Document}.";
+                return null;
             }
+            restartReason = $"No stable body and capture contract for {owner.Document} at {owner.Owner}.";
+            var implementation = maps.GetValueOrDefault(current.Document);
+            var mapped = implementation == null ? current : implementation.Previous(current);
+            if (old != mapped || current.Kind == BirDefinitionOriginKind.ClosureInvoke)
+            {
+                var beforeKey = (old.Document, old.Path);
+                var afterKey = (current.Document, current.Path);
+                if (implementation == null ||
+                    !Environments.TryGetValue(beforeKey, out var before) ||
+                    !candidate.Environments.TryGetValue(afterKey, out var after)) return null;
+                if (old != mapped || !implementation.SameCaptures(before, after))
+                {
+                    if (!structuralOwners.Contains(owner) ||
+                        ClosureEdits.Recreate(this, candidate, old, current, before, after) is not { } closure ||
+                        closure.Before.Any(removed.Contains) || closure.After.Any(additions.Contains) ||
+                        !(closure.Lifted ? recreatedLifted : recreated).TryAdd(closure.Entry, closure.Creator)) return null;
+                    additions.UnionWith(closure.After);
+                    removed.UnionWith(closure.Before);
+                    replace.Add(closure.Creator);
+                    targets.Add(closure.Creator);
+                    continue;
+                }
+            }
+            if (replacements.Contains(owner)) replace.Add(token);
             targets.Add(token);
         }
         replace.UnionWith(additions);
-        // A wholesale body replacement cannot simultaneously attest a
-        // literal-only edit in another region of that implementation.
-        foreach (var owner in changed)
-            if (!replacements.Contains(owner) && replace.Contains(candidate.Definitions[candidate.BodyOwners[owner]]))
-            {
-                restartReason = "A replaced body also contains a separately edited literal region.";
-                return null;
-            }
+        // A physical replacement already includes the edits of all selected
+        // inline bodies it owns. Verify individual loads only for a patch.
+        literals.RemoveAll(l => replace.Contains(candidate.Definitions[
+            candidate.BodyOwners[(l.Document, l.After.OwnerPath)]]));
         var rows = ImmutableDictionary.CreateBuilder<int, int>();
         foreach (var (occurrence, token) in candidate.Definitions)
-            if (!additions.Contains(token) && Definitions.TryGetValue(occurrence, out var old) && !removed.Contains(old))
-                rows.Add(token, old);
+        {
+            if (additions.Contains(token)) continue;
+            var mapped = maps.TryGetValue(occurrence.Document, out var map) ? map.Previous(occurrence) : occurrence;
+            if (mapped is not { } key || !Definitions.TryGetValue(key, out var old) || removed.Contains(old))
+            {
+                restartReason = $"A generated role has no selected predecessor in {occurrence.Document} at {occurrence.Path}.";
+                return null;
+            }
+            if (map?.Structural == true && occurrence.Kind == BirDefinitionOriginKind.ClosureInvoke &&
+                occurrence.Role != "generated")
+            {
+                var a = (key.Document, key.Path);
+                var b = (occurrence.Document, occurrence.Path);
+                var oldCreator = Creators.GetValueOrDefault(a);
+                var newCreator = candidate.Creators.GetValueOrDefault(b);
+                if (newCreator == null ? oldCreator != null : oldCreator == null || map.Previous(newCreator) != oldCreator)
+                {
+                    restartReason = "A retained closure changed creator.";
+                    return null;
+                }
+                if ((key.Path != occurrence.Path || Environments.ContainsKey(a) || candidate.Environments.ContainsKey(b)) &&
+                    (!Environments.TryGetValue(a, out var from) || !candidate.Environments.TryGetValue(b, out var to) ||
+                    !map.SameCaptures(from, to)))
+                {
+                    restartReason = $"No stable capture contract for {occurrence.Document} at {occurrence.Path}.";
+                    return null;
+                }
+            }
+            rows.Add(token, old);
+        }
+        if (rows.Count + removed.Count != Definitions.Count)
+        {
+            restartReason = "A previous definition is neither retained nor retired.";
+            return null;
+        }
+        foreach (var map in maps.Values)
+            if (!EditAdmission.Allows(this, candidate, map, out restartReason)) return null;
         if (recreated.Values.Concat(recreatedLifted.Values).Any(creator => !rows.ContainsKey(creator)))
         {
             restartReason = "The recreated closure has no retained direct creator implementation.";
@@ -227,6 +221,7 @@ public sealed partial record EditImage
         restartReason = null;
         return new(ModuleVersionId, candidate.ModuleVersionId, rows.ToImmutable(), targets.ToImmutable(), replace.ToImmutable())
         {
+            LiteralChanges = literals.ToImmutable(),
             AddedDefinitions = additions.ToImmutable(),
             RemovedDefinitions = removed.ToImmutable(),
             GeneratedStorage = storage.ToImmutable(),
