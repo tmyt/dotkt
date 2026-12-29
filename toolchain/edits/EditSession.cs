@@ -58,7 +58,7 @@ public sealed partial class EditSession : IDisposable
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
         if ((pdbPath != null) != (initial.Symbols != null))
             throw new InvalidOperationException("Select the edit transport when opening the session.");
-        var match = committed.Origins.Match(origins, protectedCallbacks, out var reason);
+        var match = committed.Origins.Match(origins, protectedCallbacks, committed.RetiredStateTails, out var reason);
         if (match == null) return new RestartRequired(reason!);
         if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
             return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
@@ -207,8 +207,10 @@ internal sealed class ModuleSnapshot : IDisposable
     // These versions belong to the physical method in this candidate.
     // Like definition rows, they advance only when this snapshot commits.
     internal readonly Dictionary<int, (int Offset, int Epoch)> StateVersions = [];
+    internal ImmutableHashSet<int> RetiredStateTails { get; private set; } = [];
     internal void PrepareState(ModuleSnapshot previous, EditCorrespondence match, int generation)
     {
+        RetiredStateTails = match.RetiredStateTails;
         foreach (var (method, offset) in Origins.StateBoundaries.Values)
         {
             if (match.RecreateState.ContainsKey(method))

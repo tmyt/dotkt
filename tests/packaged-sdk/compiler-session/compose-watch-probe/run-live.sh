@@ -175,7 +175,7 @@ save() {
             receive "^watch: applied generation=$generation$"
             if [[ "${2:-}" == reset ]]; then
                 receive '^watch: state recreation requested: Panel\.kt:[1-9][0-9]*: .+'
-                prior_state=${original_states[0]}
+                prior_state=${original_states[0]:-${prior_state:-}}
                 first_node=
                 original_states=()
             fi
@@ -274,7 +274,9 @@ save content-syntax
 observe click2 1 13 112
 [[ "${observed_states[2]}" == "$added_state" ]] || die "The refused edit replaced the retained state"
 
-save composite
+# No render acknowledgement: the previous tail could still occupy the
+# same slots when the newly appended controls are composed.
+save composite reset
 save shifted-group reset
 observe show 0 10 207 0 10
 [[ "${observed_states[0]}" != "$prior_state" ]] || die "A displaced group reused an occupied slot"

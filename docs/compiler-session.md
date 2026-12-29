@@ -358,14 +358,11 @@ its own prebuilt adapter can select it via `DotKtWatchAdapterTargets`.
 
 The adapter prepares a private plugin response for the baseline and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
-separate groups. A new group can still displace a later sibling. Switching
-between a value read and a new lambda is therefore restricted to a terminal
-call with the same resolved argument contract. Editing the body of an
-existing callback does not introduce a new argument. A final call can also
-gain an immutable local and a handler together, for example a new
-`val extra = remember { … }`
-just before a button that now uses it. Treat that tail as a replacement:
-do not rely on state inside the edited subtree surviving the change.
+separate groups. A new group can still displace a later sibling. When a
+handler changes its captures, even an unchanged caller may be remembering
+the old delegate. The planner follows selected calls to the nearest linked
+state boundary. A new callback with no predecessor does not by itself
+invalidate the preceding content.
 Trace markers are disabled so that line shifts don't change trace strings in
 unrelated methods. Other plugin options are preserved.
 Do not attach the hook separately to an ordinary build. The plan
@@ -404,10 +401,12 @@ For example, in an existing Grid, extend the list of row sizes and append
 a button at the end of its content block. The new button can capture the
 existing counter or use its own new `remember`. Removing that tail and
 adding it back creates **fresh** state for the new button, not a snapshot
-of its previous count. This is not general slot migration: inserting a
-remember ahead of an existing one, moving siblings or changing an existing
-class layout can require a restart. Revert an unsupported save or correct
-a source error to continue from the last applied version.
+of its previous count. Even after delivery, a host might not have rendered
+the removal yet. Reusing the vacated position therefore requests recreation
+of the affected scope. Inserting a `remember` before an existing one can
+also recreate that scope. This is not slot migration. Losing the boundary
+itself or changing an existing CLR class layout can require a restart.
+Correct an unsupported edit or source error to resume from the last applied version.
 
 The target checks the capabilities reported by its running CoreCLR before
 applying the delta. An explicit pre-apply refusal with the exact last

@@ -90,6 +90,7 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 /** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
 	private val boundary = frontend.configuration.get(editBoundaryKey)
+	private val managedBodies = mutableSetOf<Pair<String, String>>()
 	private val boundaryLines = mutableMapOf<Pair<String, String>, Int>()
 	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
 
@@ -157,6 +158,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
 	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
 	private data class Span(val document: String, val owner: String, val start: Int, val end: Int)
+	private val literalOwners = mutableMapOf<EditSourceOccurrence, String>()
 	private val literalSources = mutableMapOf<Span, EditSourceOccurrence?>()
 	private data class SourceRange(val document: String, val role: String, val start: Int, val end: Int)
 	private val rangeOccurrences = mutableMapOf<SourceRange, EditSourceOccurrence?>()
@@ -433,8 +435,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			val contracts = mutableMapOf<IrFile, EditBoundary>()
 			for ((fn, source) in original) {
 				val contract = contracts.getOrPut(fn.file) { EditBoundary(pluginContext, profile, fn.file) }
-				if (source.fir is FirAnonymousFunction && source.fir.inlineStatus in
-					listOf(InlineStatus.Inline, InlineStatus.CrossInline)) continue
+				if (!contract.manages(fn, source.fir)) continue
+				managedBodies.add(source.occurrence.document to source.occurrence.path)
 				contract.wrap(fn, source.fir, expressions?.get(fn)) { constantSources[it.attributeOwnerId] != null }?.let { epoch ->
 					if (fn.startOffset >= 0)
 						boundaryLines[source.occurrence.document to source.occurrence.path] = fn.file.fileEntry.getLineNumber(fn.startOffset) + 1
@@ -486,6 +488,14 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			// Its own explicit parameter layout must still be the original one.
 			if (occurrence.path !in transformed[occurrence.document].orEmpty())
 				untransformedLambdas.add(occurrence.document to occurrence.path)
+		}
+		// A plugin can expand an in-place lambda before BIR exists. Each
+		// surviving input constant belongs to its actual, unique IR body;
+		// this edge says nothing about the other statements of the lambda.
+		for ((constant, owners) in implementations) {
+			val literal = constantSources[constant] ?: continue
+			val body = owners.singleOrNull()?.let { selected[it] } ?: continue
+			if (literal.document == body.document) literalOwners[literal] = body.path
 		}
 		// A plugin may move an original lambda into a new singleton's getter.
 		// Follow only direct IR owners and the linked property. The default
@@ -644,7 +654,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				append(','); key("syntaxSha256", doc.syntaxSha256); append(",\"literals\":")
 				array(doc.literals) {
 					append('{'); key("path", it.path); append(','); key("kind", it.kind); append(','); key("value", it.value)
-					append(','); key("ownerPath", it.ownerPath); append('}')
+					append(','); key("ownerPath", literalOwners[EditSourceOccurrence(doc.path, it.path, it.kind)] ?: it.ownerPath); append('}')
 				}
 				append(','); key("surfaceSha256", doc.surfaceWithTransformedBodies(transformed[doc.path].orEmpty()))
 				append(",\"bodies\":")
@@ -653,6 +663,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					val owner = doc.path to it.ownerPath
 					if (it.independent && owner in untransformedLambdas && owner !in ineligibleLeafBodies)
 						append(",\"independent\":true")
+					if (owner in managedBodies) append(",\"managedState\":true")
 					boundaryLines[owner]?.let { line -> append(",\"boundaryLine\":").append(line) }
 					generatedIntArguments[owner]?.let { arguments ->
 						append(",\"generatedIntArguments\":"); array(arguments) { argument -> append(argument) }

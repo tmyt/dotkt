@@ -25,6 +25,7 @@ public sealed record EditStatement(string Path, string OwnerPath, int Begin, int
     string? Call, string? Initializer);
 public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false)
 {
+    public bool ManagedState { get; init; }
     public int? BoundaryLine { get; init; }
 }
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);

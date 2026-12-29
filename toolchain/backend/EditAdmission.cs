@@ -4,8 +4,37 @@ namespace DotKt.Build;
 // integer must never decide which Kotlin declaration a method implements.
 internal static class EditAdmission
 {
+    // Replacing a closure in a helper does not change the delegate already
+    // held by remember. Follow selected callers up to the first enclosing
+    // group(s), even in unchanged documents. A newly appended cache has
+    // no predecessor that could be retained.
+    internal static ILookup<string, string> MemoizedOwners(EditImage image, IEnumerable<RecreatedCallback> callbacks)
+    {
+        IEnumerable<(string Document, string Path)> Callers()
+        {
+            if (image.StructuralEdits != StructuralEditPolicy.Grouped) yield break;
+            var pending = new Stack<int>(callbacks.Where(c => c.PreviousPath != null)
+                .Select(c => image.Definitions[c.LiveCreator]));
+            if (pending.Count == 0) yield break;
+            var incoming = image.DefinitionUses.ToLookup(edge => edge.Definition, edge => edge.Body);
+            var groups = image.Documents.SelectMany(d => d.Bodies.Where(b => b.ManagedState)
+                .Select(b => (d.Path, b.OwnerPath))).ToHashSet();
+            var definitions = image.Definitions.ToDictionary(p => p.Value, p => p.Key);
+            var seen = new HashSet<int>();
+            while (pending.TryPop(out int token))
+            {
+                if (!seen.Add(token)) continue;
+                if (definitions.TryGetValue(token, out var body) && groups.Contains((body.Document, body.Path)))
+                    yield return (body.Document, body.Path);
+                else foreach (var caller in incoming[token]) pending.Push(caller);
+            }
+        }
+        return Callers().ToLookup(key => key.Document, key => key.Path);
+    }
+
     internal static bool Allows(EditImage before, EditImage after, SourceMap map,
-        IReadOnlySet<string> creators, IDictionary<int, string> resets, out string? reason)
+        IReadOnlySet<string> creators, IDictionary<int, string> resets,
+        ISet<int> retired, IReadOnlySet<int> priorTails, out string? reason)
     {
         reason = null;
         if (!map.Structural && creators.Count == 0) return true;
@@ -26,9 +55,10 @@ internal static class EditAdmission
             if (map.Previous(owner) is not { } prior) return false;
             // A retained memoized callback can still close over the previous
             // family even when the sequence of generated groups is identical.
-            bool newFamily = creators.Contains(owner) &&
-                after.StateBoundaries.ContainsKey((map.After.Path, owner));
-            if (!newFamily && Preserves(owner, prior)) continue;
+            bool newFamily = creators.Contains(owner);
+            bool grows = false, shrinks = false;
+            bool stable = !newFamily && Preserves(owner, prior, out grows, out shrinks);
+            if (stable && !grows && !shrinks) continue;
             // A body expanded in place has an explicit edge to the method
             // that consumed it. Only that method's own boundary encloses the
             // expansion; an arbitrary lexical parent need not be on its stack.
@@ -36,8 +66,23 @@ internal static class EditAdmission
             if (!before.BodyOwners.TryGetValue((document, prior), out var live) ||
                 !after.BodyOwners.TryGetValue((document, owner), out var body) ||
                 body.Document != document || map.Previous(body) != live ||
-                !Boundary(before, live, out _) || !Boundary(after, body, out var method)) return false;
+                !Boundary(before, live, out var oldMethod) || !Boundary(after, body, out var method))
+            {
+                // A helper without any enclosing adapter group has no
+                // positional state of its own to track.
+                if (stable) continue;
+                return false;
+            }
+            // Applying a delta acknowledges the code, not a frame. If a
+            // suffix was removed since the last epoch change it may still
+            // occupy the live slot table when new content is appended.
+            if (stable && !(grows && (shrinks || priorTails.Contains(oldMethod))))
+            {
+                if (shrinks) retired.Add(method);
+                continue;
+            }
             string cause = newFamily ? "callback storage changed"
+                : stable ? "a removed group may still occupy this position"
                 : body.Path == owner ? "positional group continuity not established"
                 : $"in-place body {owner} has no independent state boundary";
             string location = map.After.Bodies.SingleOrDefault(b => b.OwnerPath == body.Path)?.BoundaryLine is { } line
@@ -51,14 +96,15 @@ internal static class EditAdmission
             image.Definitions.TryGetValue(body, out method) &&
             image.StateBoundaries.TryGetValue((body.Document, body.Path), out var load) && method == load.Method;
 
-        bool Preserves(string owner, string prior)
+        bool Preserves(string owner, string prior, out bool grows, out bool shrinks)
         {
+            grows = shrinks = false;
             if (map.Links.Any(l => l.Owner == owner && !l.Terminal)) return false;
             if (map.Before.Bodies.FirstOrDefault(b => b.OwnerPath == prior)?.GeneratedIntArguments is not { } x ||
                 map.After.Bodies.FirstOrDefault(b => b.OwnerPath == owner)?.GeneratedIntArguments is not { } y) return false;
             bool formal = map.Links.Any(l => l.Owner == owner && l.Reason == SourceMap.Evidence.FormalArgument);
-            bool grows = edits[owner].Any(l => l.Before == null) || formal && x.Length < y.Length;
-            bool shrinks = edits[owner].Any(l => l.After == null) || formal && y.Length < x.Length;
+            grows = edits[owner].Any(l => l.Before == null) || formal && x.Length < y.Length;
+            shrinks = edits[owner].Any(l => l.After == null) || formal && y.Length < x.Length;
             if (!grows && !shrinks) return x.AsSpan().SequenceEqual(y);
             // A replaced suffix can itself contribute arguments on either
             // side of the change. The conserved part must still be intact:

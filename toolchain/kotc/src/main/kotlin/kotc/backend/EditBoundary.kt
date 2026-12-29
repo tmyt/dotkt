@@ -8,6 +8,7 @@ import org.jetbrains.kotlin.backend.common.lower.DeclarationIrBuilder
 import org.jetbrains.kotlin.config.CompilerConfigurationKey
 import org.jetbrains.kotlin.fir.declarations.FirAnonymousFunction
 import org.jetbrains.kotlin.fir.declarations.FirFunction
+import org.jetbrains.kotlin.fir.declarations.InlineStatus
 import org.jetbrains.kotlin.fir.types.FirResolvedTypeRef
 import org.jetbrains.kotlin.fir.types.functionTypeKind
 import org.jetbrains.kotlin.ir.IrElement
@@ -67,13 +68,20 @@ internal class EditBoundary(private val context: IrPluginContext, profile: Strin
 		})
 	}
 
-	fun wrap(fn: IrSimpleFunction, source: FirFunction, expression: IrFunctionExpression?, tracked: (IrConst) -> Boolean): IrConst? {
+	fun manages(fn: IrSimpleFunction, source: FirFunction): Boolean {
 		// Inferred argument lambdas have the plugin's function type kind,
 		// not necessarily an annotation on their function or expression.
 		val kind = ((source as? FirAnonymousFunction)?.typeRef as? FirResolvedTypeRef)
 			?.coneType?.functionTypeKind(source.moduleData.session)
-		if (!fn.hasAnnotation(scope) && kind?.annotationOnInvokeClassId != scopeId) return null
+		return fn.hasAnnotation(scope) || kind?.annotationOnInvokeClassId == scopeId
+	}
+
+	fun wrap(fn: IrSimpleFunction, source: FirFunction, expression: IrFunctionExpression?, tracked: (IrConst) -> Boolean): IrConst? {
 		inputs(fn, tracked)
+		// In-place content has no independent restart frame. Its literals
+		// are still inputs of the caller and must stay observable.
+		if (source is FirAnonymousFunction &&
+			(source.inlineStatus == InlineStatus.Inline || source.inlineStatus == InlineStatus.CrossInline)) return null
 		if (fn.isInline || !fn.returnType.isUnit() ||
 			excluded.any { fn.hasAnnotation(it) || expression?.type?.hasAnnotation(it) == true }) return null
 		val body = fn.body as? IrBlockBody ?: return null
