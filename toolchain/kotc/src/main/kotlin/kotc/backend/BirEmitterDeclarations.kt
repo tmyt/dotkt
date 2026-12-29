@@ -1840,9 +1840,6 @@ private fun BirEmitter.importedEventView(fn: IrSimpleFunction): kotc.bir.BirNati
 private fun isClrAwaitBridge(fn: IrSimpleFunction): Boolean =
 	fn.annotations.any { it.type.classFqName?.asString() == "kotlin.clr.ClrAwaitBridge" }
 
-internal fun BirEmitter.methodOverrideEdge(declaration: IrSimpleFunction, owner: TypeNode, ownerApplication: IrType?): BirOverride =
-	overrideEdge(declaration, owner, declaration.name.asString(), "method", emittedParamCount(declaration), ownerApplication)
-
 private data class OverrideSourceEdge(val declaration: IrSimpleFunction, val member: String, val kind: String, val arity: Int)
 
 private fun BirEmitter.methodOverrideSource(declaration: IrSimpleFunction) =
@@ -2419,14 +2416,6 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		// The method twin of `inheritedStatic` below: a static of a BASE type has nothing to emit here.
 		.filter { !isInheritedStaticFunction(it) }
 		.map { sourceMethod(it, static = isKotlinStaticFunction(it)) }
-	// User custom and frontend-generated delegated accessors become explicit accessor declarations.
-	// A property optimizes to a plain field; but one implementing a Kotlin interface property must emit an accessor
-	// METHOD to bind the interface slot (property-accessor analog of the method-side overridesIface fix; e.g.
-	// ComparableRange.start over ClosedRange.start). See design-clr-property-model.md. This is ALSO the sole producer
-	// of accessors that OVERRIDE a .NET base-CLASS virtual property (`override val Message` over System.Exception):
-	// sourceAccessor emits the source property identity/role plus the `overrides` marker; bir2cir derives the
-	// `clrOverride` field from that marker (kotc emits no clrOverride — A2 / #73 M4.3).
-	fun ovIface(a: IrSimpleFunction) = a.overriddenSymbols.any { (it.owner.parent as? IrClass)?.kind == ClassKind.INTERFACE }
 	// A FAKE-OVERRIDE property whose implementation is INHERITED FROM A BASE CLASS (`name` in `Sq : Shape("sq")`)
 	// or from a CLR default interface property has accessors with NO body. Emitting such an accessor creates a new,
 	// empty override (returning the CLR default value) and shadows the inherited implementation. An ABSTRACT
@@ -2451,6 +2440,8 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 	}
 	val inheritedDefaultMethods = klass.declarations.filterIsInstance<IrSimpleFunction>()
 		.mapNotNull(::sourceInheritedDefaultMethod)
+	// Selected accessors carry their source property identity and override edges.
+	// bir2cir decides their CLR representation.
 	val userAccessors = klass.declarations.filterIsInstance<IrProperty>().flatMap { p ->
 		listOfNotNull(
 			p.getter?.takeIf { emitsGet(p) }?.let { sourceAccessor(it, p.name.asString(), true) },
