@@ -26,6 +26,7 @@ static partial class FBoundStarProjectionErasure
             var referenceType = (BirInterfaceDefinition)root.Types.Value[1];
             var erased = (BirInterfaceDefinition)root.Types.Value[2];
             Require(contract != null && ReferenceEquals(referenceType.Methods.Value[0], selected.Slot)
+                && ReferenceEquals(context.Bindings.GetCapturedSource(selected.Slot).Source, selected.Slot)
                 && referenceType.TypeParams.Value.Length == 1 && !referenceType.TypeParams.Value[0].Variance.IsPresent
                 && referenceType.ManagedReferenceContract.Value.Owner.Value == "RefOwner"
                 && referenceType.ManagedReferenceContract.Value.Declaration.Value == "write-reference"
