@@ -111,15 +111,16 @@ notification and the host processes the queued refresh on its UI thread.
 The existing composition and remembered state stay in place. No extra
 click or state change is needed. A successful `apply` confirms the code
 update, not a rendered frame. Check for `watch: Compose recomposer registered.`
-at startup. Editing a generated callback or changing the layout structure
-requires [watch without a debugger](hot-reload.md).
+at startup. The same path can apply supported layout changes and add or
+edit generated callbacks when the shared edit plan proves their identity,
+direct creation and capture contract.
 
 For example, in a composable taking `onClick` as a parameter, changing
 `Hello` to `World` in `RenderButton(count, onClick, "Hello: ${count.intValue}")`
-can refresh the label. Wrapping the argument in `{ onClick() }` can make
-that same edit ineligible. Constructing a delegate is allowed, but the
-debugger still needs a direct body and refuses overlapping source ranges
-such as a nested lambda with its own executable lines.
+can refresh the label. A generated callback is a separate implementation
+from the body that constructs its delegate. Both follow the same edit-plan
+checks as [watch without a debugger](hot-reload.md) and the debugger may
+additionally refuse an ambiguous breakpoint or symbol move.
 
 `apply` never resumes the application. When a change is refused, the running
 generation is unchanged; stops still describe the live PDB, not unsent source
@@ -136,15 +137,15 @@ this profile only checks mapped, reported frames. Use it for a controlled
 managed debugging session where the edited method is known to be inactive;
 do not use it to establish inactivity through native or unmapped transitions.
 
-NetCoreDbg resolves a retained breakpoint again from its originally requested
-line. An interior breakpoint could otherwise move to a different statement
-when lines are inserted. The CLI refuses line moves when the matching PDBs
-cannot prove that a breakpoint still selects the same method and IL offset.
-Delete that breakpoint before applying the edit, then set it at the new
-location.
+The CLI keeps an existing breakpoint ID when its location moves. It uses
+the two PDBs and, when IL offsets change, the shared edit plan's retained
+source statement. If the current or new location does not have a unique
+binding, delete the breakpoint before applying the edit and set it again at
+the desired location. If NetCoreDbg cannot confirm the corresponding
+binding after submission, the CLI ends the session.
 
 | Supported by this CLI | Refused or not supported |
 | --- | --- |
-| A direct literal substitution in one known-inactive ordinary method with the same IL layout, local signature and scopes | An edited method on any reported stack, including an older version; ambiguous or incomplete stack information |
-| One source document and line movement within only the updated method, with a matching new Portable PDB delta and provably stable breakpoint targets | Changed definitions, generic methods, exceptions in the edited method, generated callback bodies, and methods with inline splices or suspended state |
-| Next invocation uses the updated method and its updated symbols | Remapping an active frame, moving other methods' breakpoints, or migrating captured values and suspended continuations |
+| A batch of supported body changes and generated definitions, with a Portable PDB delta keyed to live method tokens | A replaced or retired method on any reported stack, including an older version; ambiguous or incomplete stack information |
+| Line-only movement in unchanged methods alongside a code update, and unambiguous breakpoint moves | An unchanged body that needs more than a line shift, conflicting line mappings, unresolved breakpoint bindings, or line movement without a code update |
+| Next invocation uses the updated method and its updated symbols | Generic method updates, exception regions in edited methods, remapping an active frame, or migrating captured values and suspended continuations |

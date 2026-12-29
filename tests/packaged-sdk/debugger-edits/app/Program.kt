@@ -23,6 +23,10 @@ fun subject(worker: Boolean): Int {
 }
 
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "structural") {
+        debugStructuralMain()
+        return
+    }
     if (args.isNotEmpty()) {
         val worker = Thread(ThreadStart { println("worker:${subject(true)}") })
         worker.Start()
@@ -41,4 +45,45 @@ fun main(args: Array<String>) {
 
 suspend fun suspended(): Int = 200001
 
+fun protectedCall(): Int = try {
+    anchor()
+} finally {
+    println("old-finally")
+}
+
 fun capturing(seed: Int): () -> Int = { seed + 300001 }
+
+private class DebugCallbackBoard {
+    private val callbacks = mutableListOf<() -> Int>()
+
+    fun add(callback: () -> Int) {
+        callbacks.add(callback)
+    }
+
+    fun invokeLast(): Int = callbacks.last()()
+    fun count(): Int = callbacks.size
+}
+
+private fun batchLeft(): Int = 410001
+private fun batchRight(): Int = 420001
+
+private fun installDebugCallbacks(state: IntArray, board: DebugCallbackBoard) {
+    board.add({ ++state[0] })
+}
+
+private fun shiftedDebugWitness(input: Int): Int {
+    val shiftedOutput = input + 1
+    return shiftedOutput
+}
+
+private fun debugStructuralMain() {
+    val state = intArrayOf(0)
+    for (iteration in 1..3) {
+        val left = batchLeft()
+        val right = batchRight()
+        val board = DebugCallbackBoard()
+        installDebugCallbacks(state, board)
+        val value = shiftedDebugWitness(board.invokeLast())
+        println("structural:$iteration:$left:$right:${board.count()}:$value")
+    }
+}

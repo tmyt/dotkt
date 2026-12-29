@@ -143,22 +143,31 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
         live.RequireNext(proposal);
         debugger.RequireModule(image, live.Module, module);
         var frames = await debugger.Inspect(paused, stop);
-        live.RequireInactive(change, frames);
+        live.RequireInactive(proposal, frames);
         string md = Path.Combine(scratch, "metadata"), il = Path.Combine(scratch, "il"),
             pdb = Path.Combine(scratch, "pdb"), lines = Path.Combine(scratch, "lines");
         File.WriteAllBytes(md, change.Metadata.ToArray());
         File.WriteAllBytes(il, change.IL.ToArray());
         File.WriteAllBytes(pdb, proposal.PortablePdb.ToArray());
-        File.WriteAllBytes(lines, new byte[sizeof(uint)]); // This profile rejects line changes to untouched methods.
+        WriteLineUpdates(lines, proposal.LineUpdates);
         if (!compiler.IsPlanCurrent(stop) || !revision.IsCurrent()) throw new InvalidOperationException("The plan or source changed before application.");
         debugger.RequireStopped(paused);
         debugger.RequireModule(image, live.Module, module);
-        edits.RequireNetCoreDbgBreakpointContinuity(proposal, debugger.Breakpoints);
+        var bindings = edits.PlanBreakpointUpdates(proposal, debugger.Breakpoints);
         var command = "-apply-deltas " + string.Join(' ', new[] { Path.GetFileName(image), md, il, pdb, lines }.Select(MiRecord.Quote));
         sent = true;
         await debugger.Command(command, "done", stop);
+        // Reconfirm every affected request against the installed symbols,
+        // including bindings that should stay at their original line.
+        foreach (var binding in bindings)
+        {
+            debugger.RequireStopped(paused);
+            debugger.RequireModule(image, live.Module, module);
+            await debugger.UpdateBreakpoint(binding, stop);
+        }
         debugger.RequireStopped(paused);
         debugger.RequireModule(image, live.Module, module);
+        debugger.RequireBreakpointBindings(bindings);
         edits.Complete(change, applied: true);
         live.Commit(proposal);
         committed = true;
@@ -182,6 +191,26 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
     }
 }
 
+static void WriteLineUpdates(string path, IEnumerable<DebuggerDocumentLines> updates)
+{
+    using var stream = File.Create(path);
+    using var writer = new BinaryWriter(stream);
+    var documents = updates.ToArray();
+    writer.Write(checked((uint)documents.Length));
+    foreach (var document in documents)
+    {
+        var name = System.Text.Encoding.UTF8.GetBytes(document.Document);
+        writer.Write(checked((uint)name.Length));
+        writer.Write(name);
+        writer.Write(checked((uint)document.Lines.Length));
+        foreach (var line in document.Lines)
+        {
+            writer.Write(checked((uint)(line.NewLine - 1)));
+            writer.Write(checked((uint)(line.OldLine - 1)));
+        }
+    }
+}
+
 internal sealed class LiveImage(Guid session, Guid module)
 {
     readonly Dictionary<int, int> versions = [];
@@ -197,11 +226,12 @@ internal sealed class LiveImage(Guid session, Guid module)
             throw new InvalidOperationException("The proposal does not extend the debugger's acknowledged generation.");
     }
 
-    internal void RequireInactive(PendingUpdate change, ActiveFrame[] frames)
+    internal void RequireInactive(DebuggerUpdate proposal, ActiveFrame[] frames)
     {
         foreach (var frame in frames.Where(frame => frame.Module == Module))
         {
-            if (change.Methods.Contains(frame.Method)) throw new InvalidOperationException($"Edited method 0x{frame.Method:x8} is active.");
+            if (proposal.RequiresInactive.Contains(frame.Method))
+                throw new InvalidOperationException($"Edited method 0x{frame.Method:x8} is active.");
             if (frame.Version != versions.GetValueOrDefault(frame.Method, 1) || !frame.Flags.Split(',').Contains("MethodUpToDate"))
                 throw new InvalidOperationException("The debugger has an unknown or outdated frame in the edited module.");
         }

@@ -25,6 +25,7 @@ internal sealed class DefinitionLedger
     internal EntityHandle Previous(EntityHandle definition) => prior[definition];
     internal bool IsRetired(EntityHandle definition) => retired.Contains(definition);
     internal int Count(TableIndex table) => counts[table];
+    internal int LiveRowCount(TableIndex table, int other) => counts.GetValueOrDefault(table, other);
     internal bool IsSelected(EntityHandle handle) => selected.Contains(handle);
     internal void RememberName(MethodDefinitionHandle method, string name) => methodNames[method] = name;
     internal string MethodName(MetadataReader reader, MethodDefinitionHandle method) =>

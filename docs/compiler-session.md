@@ -255,8 +255,13 @@ sets `DOTNET_STARTUP_HOOKS` to that adapter alone, without the watch agent.
 NetCoreDbg delivers the standard `MetadataUpdateHandler` notification; the
 host must not replay it. The adapter queues work for the existing UI
 dispatcher. Code can be applied at a stop, but the UI must resume to draw.
-The debugger still requires direct source and IL correspondence: constructing
-a delegate in the enclosing method is not an edit to its target.
+The debugger uses the shared edit plan's selected definitions, retained
+source statements and live method tokens for the Portable PDB delta.
+Unchanged bodies can get line-only moves without advancing their method
+versions. Constructing a delegate in the enclosing method is not itself an
+edit to the delegate target. The host checks every reported thread at the
+stop, then confirms the delta and any retained breakpoint bindings before
+acknowledging the shared generation.
 
 The host decides **when** to request a change (save or an editor's Apply
 action), not **which** edits are safe. As with Roslyn's

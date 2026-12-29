@@ -21,8 +21,9 @@ public sealed record EditValueOperand(string Path, string OwnerPath, string? Lam
 public sealed record EditOrderedRegions(string Surrounding, EditOrderedRegion[] Regions);
 public sealed record EditOrderedRegion(string Owner, string Exact, EditOrderedMember[]? Members);
 public sealed record EditOrderedMember(string Key, string Document, string Declaration);
+public sealed record EditSourceSpan(int Line, int Column, int EndLine, int EndColumn);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
-    string? Call, string? Initializer);
+    string? Call, string? Initializer, EditSourceSpan? Span = null);
 public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 

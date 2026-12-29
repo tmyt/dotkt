@@ -179,6 +179,24 @@ internal sealed class NetCoreDbg : IDisposable
         breakpoints.Remove(id);
     }
 
+    internal async Task UpdateBreakpoint(DebuggerBreakpointUpdate update, CancellationToken stop)
+    {
+        var request = breakpoints[update.Id];
+        var reply = await Command(FormattableString.Invariant($"-break-update-line {update.Id} {update.Line}"), "done", stop);
+        var entry = reply.Fields.Property("bkpt") ?? throw new FormatException("Missing retargeted breakpoint.");
+        if (Int(entry.String("number")) != update.Id)
+            throw new FormatException("The debugger did not retain the breakpoint identity.");
+        breakpoints[update.Id] = Resolved(request with { RequestedLine = update.Line }, entry);
+    }
+
+    internal void RequireBreakpointBindings(IEnumerable<DebuggerBreakpointUpdate> expected)
+    {
+        foreach (var update in expected)
+            if (!breakpoints.TryGetValue(update.Id, out var binding) || binding.RequestedLine != update.Line ||
+                binding.ResolvedDocument != update.Document || binding.ResolvedLine != update.Line)
+                throw new InvalidOperationException($"The debugger did not confirm the binding of breakpoint {update.Id}.");
+    }
+
     static DebuggerBreakpoint Resolved(DebuggerBreakpoint request, MiValue entry) => request with
     {
         ResolvedDocument = entry.Property("fullname")?.Text,

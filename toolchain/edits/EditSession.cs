@@ -23,7 +23,8 @@ public sealed partial class EditSession : IDisposable
     ImmutableDictionary<(string Document, string Region, string Key), (string Document, string Declaration)> orderedKeys =
         ImmutableDictionary<(string, string, string), (string, string)>.Empty;
     (PendingUpdate Update, ModuleSnapshot Source, DeltaState State,
-        ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys)? pending;
+        ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys,
+        DebuggerSymbolPlan? Symbols)? pending;
     bool disposed;
 
     public Guid ModuleId => initial.Origins.ModuleVersionId;
@@ -53,8 +54,6 @@ public sealed partial class EditSession : IDisposable
             throw new InvalidOperationException("Select the edit transport when opening the session.");
         var match = committed.Origins.Match(origins, out var reason);
         if (match == null) return new RestartRequired(reason!);
-        if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
-            return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
         var nextKeys = RememberOrderedKeys(origins);
         if (nextKeys is null) return new RestartRequired("An adapter region key was assigned to a different declaration.");
         var candidate = new ModuleSnapshot(path, origins);
@@ -80,8 +79,9 @@ public sealed partial class EditSession : IDisposable
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Order()],
                 [.. changed.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Distinct().Order()],
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
-            pending = (update, candidate, bytes.Next, nextKeys);
-            return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
+            pending = (update, candidate, bytes.Next, nextKeys, symbols);
+            return symbols == null ? update : new DebuggerUpdate(update, state.EncId, symbols.PortablePdb,
+                symbols.LineUpdates, [.. update.Methods.Concat(symbols.RetiredMethods).Distinct().Order()]);
         }
         catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException ||
             pdbPath != null && e is BadImageFormatException or IOException)
