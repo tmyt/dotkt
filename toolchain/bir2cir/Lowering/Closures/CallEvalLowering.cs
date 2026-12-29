@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 
@@ -99,15 +98,8 @@ static partial class CallEvalLowering
     /// be pinned while the location stays in the slot. Anything else producing an address is a call whose invocation
     /// IS the evaluation, and has to move whole.
     ///
-    /// This asks about STORAGE, not about side effects, so its answer is unrelated to the other four questions and
-    /// must not be reconciled with them: `arrayGet` is here because `byref(a[i])` names an element slot, even though
-    /// the same kind is impure for the suspend lowering's Q3 and not droppable for Q2.
-    internal static bool IsLvalueFormer(JsonNode node)
-    {
-        if (node is not JsonObject o) return false;
-        return IsLvalueFormer(Str(o["k"]), Str(o["member"]));
-    }
-
+    /// This asks about STORAGE, not about side effects: `byref(a[i])` names an element slot even though
+    /// an element load can throw and is not droppable (Q2).
     internal static bool IsLvalueFormer(BirGraphValue node) => IsLvalueFormer(
         (node as BirGraphNode)?.Tag, node switch {
             BirFieldGet field => field.Member.OrDefault(),
@@ -129,19 +121,6 @@ static partial class CallEvalLowering
     // planner and the physical operand normalizer. A copied native value receiver would make a member write mutate
     // the copy instead of its source location; a generic receiver additionally needs the physical normalizer's exact
     // runtime type-kind split so reference instantiations snapshot their receiver VALUE before later local writes.
-    internal static bool ReceiverNeedsAddress(JsonObject o, ValueTypeOracle isValue)
-    {
-        var k = Str(o["k"]);
-        var owner = k switch
-        {
-            "setField" or "setFieldExpr" => TypeJson.Read(o["ownerType"]),
-            "clrPropSet" or "clrInstance" or "clrGenericInstance" => TypeJson.Read(o["type"]),
-            _ => null,
-        };
-        return ReceiverNeedsAddress(k, o["recv"] is JsonObject recv ? NodeType.Stamp(recv) : null,
-            owner, isValue);
-    }
-
     internal static bool ReceiverNeedsAddress(BirGraphValue node, ValueTypeOracle isValue)
     {
         IBirExpression receiver = node switch {
@@ -272,6 +251,4 @@ static partial class CallEvalLowering
     };
 
     internal static bool IsEagerKind(string kind) => EagerKinds.Contains(kind);
-
-    static string Str(JsonNode n) => (n as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
 }
