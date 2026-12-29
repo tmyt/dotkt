@@ -143,6 +143,12 @@ disambiguate competing siblings. A syntax path is local to one snapshot.
 All nested uses, generated roles and captured fields follow the selected
 correspondence. An ambiguous or missing implementation cannot be patched.
 
+When lowering materializes an inline argument as a closure, the input
+region identifies its generated type across builds. This permits an
+unchanged type to keep its live token even if another edit changes its
+generated name. The link does not establish a replacement body or a
+capture layout. Multiple materializations cannot share that identity.
+
 For ordinary code this allows inserting or removing statements before a
 retained lambda and editing multiple bodies in the same save. A retained
 implementation keeps its live token even if its candidate row changes.

@@ -20,7 +20,7 @@ internal static class FixedLayout
         // Their freshly allocated spelling is not the name of the live row.
         // Never extend this exception to a user declaration or an unlinked row.
         var generatedTypes = candidate.Origins.Definitions.Where(p =>
-                p.Key.Kind == BirDefinitionOriginKind.ClosureType ||
+                p.Key.Kind is BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.MaterializedClosureType ||
                 p.Key is { Kind: BirDefinitionOriginKind.DelegateAdapter or BirDefinitionOriginKind.SharedCell, GeneratedRole: "type" })
             .Select(p => p.Value).ToHashSet();
         var liftedMethods = candidate.Origins.Definitions.Where(p => p.Key.Role is "lifted" or "callable-reference" &&

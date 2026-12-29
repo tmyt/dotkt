@@ -52,7 +52,9 @@ if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
     cp -- "$here/cache/Panel.kt.in" "$panel"
 elif [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]]; then
     cp -- "$here/layout/Panel.kt.in" "$panel"
-    cp -- "$here/layout/Grid.kt.in" "$fixture/Grid.kt"
+    # Compile the effect helper after the edited panel: inserting a row
+    # renumbers its unchanged, materialized onDispose closure.
+    cp -- "$here/layout/Grid.kt.in" "$fixture/Rows.kt"
 elif [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
     cp -- "$here/debugger/Panel.kt.in" "$panel"
 elif [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
