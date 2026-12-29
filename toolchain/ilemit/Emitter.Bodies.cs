@@ -193,12 +193,6 @@ sealed partial class Emitter
                 if (!_cfgLabels.ContainsKey(label.Id)) _cfgLabels[label.Id] = _il.DefineLabel();
     }
 
-    void EmitLdcI4(int n)
-    {
-        if (n == -1) _il.Emit(OpCodes.Ldc_I4_M1);
-        else _il.Emit(OpCodes.Ldc_I4, n);
-    }
-
     void BeginMethod(MethodBase method, ILGenerator il, CirParameter[] parameters, bool isStatic)
     {
         _sourceMethod = method;
@@ -313,9 +307,6 @@ sealed partial class Emitter
         try { var ps = ParametersOf(setter); return ps.Length > 0 ? ps[^1].ParameterType : null; }
         catch (NotSupportedException) { return null; }
     }
-
-    // An owner slot -> (open name, constructed type).
-    (string open, Type constructed) ParseOwnerSlot(TypeNode type) => ParseOwnerT((TypeNode.Fqn)type);
 
     // The constructed type's GetX helpers return members whose declared types are still the OPEN params (`!0`);
     // substitute a type-level param by position to its concrete arg so callers box value types correctly.
