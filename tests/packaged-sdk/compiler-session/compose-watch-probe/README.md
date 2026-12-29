@@ -30,13 +30,14 @@ recomposer has a distinct queue, drained on the offscreen owner thread.
 ## Live offscreen acceptance
 
 `run-live.sh` is a separate, opt-in Linux test of actual Kotlin saves through
-`DotKtWatchPrepare`, the real watch CLI and update agent, and the Compose
-adapter. It requires local Unix socket IPC, an offline NuGet configuration for
-dependencies, and the SDK and toolchain freshly built from the same checkout,
-installed in a local seed cache. From this directory:
+the SDK's `DotKtGetHotReloadLaunch` target. It launches the packaged watch CLI
+and update agent from that result and uses the automatically built Compose
+adapter. It requires local Unix socket IPC, an offline NuGet configuration
+for dependencies, and the SDK and toolchain freshly packed from the same
+checkout and installed in a local seed cache. From this directory:
 
 ```sh
-bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output
+bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output [Compose-runtime-version]
 ```
 
 The last path must not exist or be inside the seed cache. The test copies
@@ -45,6 +46,16 @@ NuGet cache. It uses Compose Runtime 0.1.9-rc2 by default and keeps its sources,
 build outputs, and `watch.log` in that path. No window is opened and the
 lower-level `run.sh` probe is unchanged.
 
+For the [debugger-owned path](../../../../docs/user/debugging.md#opt-in-editing-under-netcoredbg-development-cli),
+set `DOTKT_COMPOSE_NETCOREDBG` to the absolute path to the supported
+NetCoreDbg executable for the same command. This selects a separate
+fixture and runs only the packaged debugger host, with no watch agent.
+It stops between frames, clicks once, rejects a compilation error and a
+nested handler edit without scheduling work, then accepts two literal edits
+inside an inactive composable. Each resume must drain one queued refresh
+and render the new value on the same node with the same remembered state.
+The MI trace is in `debugger-mi.log` in the output directory.
+
 The app reports the rendered values and real state identities of two
 offscreen buttons and lets the test invoke their current handlers. The CLI
 must apply a terminal variable-to-lambda click replacement, then replace
@@ -52,15 +63,22 @@ that same final button with one that uses a new local remembered counter.
 There must still be two buttons: the new one responds to its own click,
 and undo brings back the original right state and value. The CLI must
 refuse the click replacement before a later sibling and recover when the
-next save appends an independent button. The untouched first node must
-survive throughout.
+next save appends an independent button. A single subsequent save changes
+that button's click handler and a literal in its Compose-transformed content
+while appending a conditional row with its own remembered button. The test
+invokes both live handlers. Lengthening the earlier handler and appending
+another call must require a restart because it would change the conditional
+state group; the branch keeps its state and value. Undo removes the appended
+row and preserves the retained states and values. Changing the transformed
+content's syntax with the same append must also require a restart and leave
+the last applied UI usable. The untouched first node must survive throughout.
 
 ## Opt-in keyed-region acceptance
 
 Run the same fixture with `DOTKT_COMPOSE_KEYED_PROBE=1` to exercise explicit
-static sibling layout edits. The fixture imports the plain Kotlin
-`KeyedEditRegion.targets` helper and opts into its declaration contract through
-the Compose watch profile. The same fixture can build without the watch profile.
+static sibling layout edits. The script sets `DotKtComposeKeyedRegions=true`
+so the SDK imports the packaged Kotlin helper and selects its declaration
+contract for the Compose watch profile.
 
 ```sh
 DOTKT_COMPOSE_KEYED_PROBE=1 bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output

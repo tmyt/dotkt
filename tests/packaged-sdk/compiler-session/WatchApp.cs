@@ -1,11 +1,12 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
+using System.Text.Json;
 using System.Threading.Channels;
 
 static partial class WatchApp
 {
-    public static async Task Check(string watch, string agent, string project, string work)
+    public static async Task Check(string project, string work)
     {
         Directory.CreateDirectory(work);
         var app = Path.GetDirectoryName(project)!;
@@ -52,15 +53,27 @@ static partial class WatchApp
                 !File.Exists(Path.Combine(work, "rejected-deps", "plan.json")), "Global output overrides reached plan preparation.");
             await Prepare(Path.Combine(work, "rejected-content", "plan.json"),
                 "-p:DotKtTestEscapedWatchContent=true", "outside the launch directory");
+            Require(!File.Exists(Path.Combine(work, "rejected-content", "plan.json")), "Invalid content reached plan preparation.");
             Require(!File.Exists(Path.Combine(work, "rejected-content", "escaped.txt")), "Content escaped the launch directory.");
-            await Prepare(plan);
+            var launch = await Prepare(plan);
             foreach (var name in new[] { "App.deps.json", "App.runtimeconfig.json", "Dependency.dll", "WatchContent.txt" })
                 Require(File.Exists(Path.Combine(run, name)), "SDK did not prepare " + name);
             Require(new[] { "App.dll", "App", "App.exe" }.All(name => !File.Exists(Path.Combine(run, name))),
                 "Launch preparation compiled the app or copied the ordinary apphost.");
             VerifyOrdinaryOutputs();
 
-            var start = Dotnet(watch, plan, agent, "watch argument with spaces");
+            // Exercise the IDE launch contract, using only the restored package.
+            using var description = JsonDocument.Parse(launch);
+            var items = description.RootElement.GetProperty("TargetResults").GetProperty("DotKtGetHotReloadLaunch").GetProperty("Items");
+            Require(items.GetArrayLength() == 1, "Expected one IDE launch item.");
+            var item = items[0];
+            var launchPlan = item.GetProperty("Identity").GetString()!;
+            var host = item.GetProperty("Host").GetString()!;
+            var agent = item.GetProperty("UpdateAgent").GetString()!;
+            Require(launchPlan == plan && File.Exists(launchPlan), "SDK returned the wrong IDE launch plan.");
+            Require(File.Exists(host) && File.Exists(agent), "SDK did not return the packaged host and agent.");
+            var start = Dotnet("exec", host, "--sdk", launchPlan, agent, "watch argument with spaces");
+            start.WorkingDirectory = item.GetProperty("WorkingDirectory").GetString()!;
             start.RedirectStandardInput = true;
             foreach (var key in new[] { "TMPDIR", "TMP", "TEMP" }) start.Environment[key] = temp.FullName;
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Watch did not start.");
@@ -161,9 +174,10 @@ static partial class WatchApp
         void VerifyOrdinaryOutputs() => Require(snapshots.All(saved => FileState(saved.Key) == saved.Value),
             "Watch preparation or updates changed an ordinary SDK artifact.");
 
-        async Task Prepare(string path, string? property = null, string? expectedError = null)
+        async Task<string> Prepare(string path, string? property = null, string? expectedError = null)
         {
-            var start = Dotnet("msbuild", project, "-t:DotKtWatchPrepare", "-p:Configuration=Debug",
+            var start = Dotnet("msbuild", project, "-t:DotKtGetHotReloadLaunch", "-getTargetResult:DotKtGetHotReloadLaunch",
+                "-p:Configuration=Debug",
                 "-p:TargetFramework=net10.0", "-p:DotKtCompilationPlanPath=" + path, "-v:q", "-nologo");
             start.WorkingDirectory = app;
             if (property != null) start.ArgumentList.Add(property);
@@ -178,6 +192,7 @@ static partial class WatchApp
                 if (expectedError != null)
                     Require(preparation.ExitCode != 0 && output.Contains(expectedError, StringComparison.Ordinal), output);
                 else Require(preparation.ExitCode == 0, output);
+                return await stdout;
             }
             finally
             {

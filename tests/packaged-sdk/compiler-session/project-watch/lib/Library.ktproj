@@ -3,4 +3,7 @@
     <TargetFramework>net10.0</TargetFramework>
     <ProduceReferenceAssembly>true</ProduceReferenceAssembly>
   </PropertyGroup>
+  <ItemGroup>
+    <KotlinCompile Update="Generated.kt" Watch="false" />
+  </ItemGroup>
 </Project>

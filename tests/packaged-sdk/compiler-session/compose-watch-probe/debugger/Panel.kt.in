@@ -1,0 +1,15 @@
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+
+@Composable
+internal fun Panel() {
+    val count = remember { mutableIntStateOf(0) }
+    Counter(count) { count.intValue += 1 }
+}
+
+@Composable
+private fun Counter(count: MutableIntState, onClick: () -> Unit) {
+    RenderButton(count, onClick, count.intValue + 100001)
+}

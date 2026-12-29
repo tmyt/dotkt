@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Apply supported Kotlin edits to a running .NET 10 Debug app with
+  [Hot Reload](docs/user/hot-reload.md). The SDK includes the watch host,
+  Compose refresh adapter and a launch target for editors and debuggers.
 - Preserve the stdlib's reflection dependencies when ILLink output is passed
   to NativeAOT, so collection operations such as `filter` and `map` keep
   working (#2969).

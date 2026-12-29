@@ -24,8 +24,8 @@ async Task<int> Run(CancellationToken stop)
     var launch = Path.Combine(Path.GetDirectoryName(plan)!, "run");
     if (!Directory.Exists(launch)) throw new InvalidOperationException("Prepare a fresh private launch with DotKtWatchPrepare.");
     await using var compiler = new CompilerSession(plan, log: Console.Error.WriteLine);
-    if (!compiler.SupportsDebuggerEdits)
-        throw new InvalidOperationException("Debugger edits require a single-module, unoptimized .NET 10 Debug plan with Portable PDBs, SDK-managed compiler arguments and no plugins or startup hooks.");
+    if (compiler.DebuggerEditUnsupportedReason is { } reason)
+        throw new InvalidOperationException(reason);
     long revisionNumber = 0;
     var liveRevision = compiler.Capture(revisionNumber);
     using var first = await Build(compiler, liveRevision, stop) ?? throw new InvalidOperationException("Cannot build the initial module.");
@@ -38,7 +38,7 @@ async Task<int> Run(CancellationToken stop)
     var sources = first.Image.Documents.Select(d => Path.GetFullPath(d.Path)).ToHashSet(StringComparer.Ordinal);
     var liveImage = new LiveImage(Guid.NewGuid(), edits.ModuleId);
 
-    using var debugger = await NetCoreDbg.Start(debuggerPath, launch, trace, stop);
+    using var debugger = await NetCoreDbg.Start(debuggerPath, launch, compiler.DevelopmentStartupHook, trace, stop);
     await debugger.Command("-file-exec-and-symbols " + MiRecord.Quote(Environment.ProcessPath!), "done", stop);
     await debugger.Command("-exec-arguments " + string.Join(' ', args[2..].Prepend(image).Select(MiRecord.Quote)), "done", stop);
     await debugger.Command("-gdb-set enable-hot-reload 1", "done", stop);

@@ -150,9 +150,23 @@ a button in that lambda, including in an expression-bodied function.
 The argument list of the nested call can contain constants and direct
 reads of parameters, non-delegated locals or objects. A nested invocation
 is not a direct read: it can introduce state even without a lambda.
-The call and its content must have explicit origins. The retained statements,
-their literals and their nested declarations must still correspond; identical
-siblings that admit more than one insertion point require a restart.
+The call and its content must have explicit origins. Retained statements
+and their nested declarations must still correspond. A retained sibling can
+also contain an independently edited, single-expression lambda. The compiler
+must identify the same leaf implementation and captures. Changing a lambda's
+expression requires the original calling convention; in a transformed body,
+only a direct literal substitution with unchanged syntax is supported.
+These edits must not mask another possible insertion point. A competing
+alignment requires a restart, even if the lambdas differ only in their bodies.
+
+Under the grouped profile, even an unchanged branch can get a different
+state key after an earlier edit. For a tail addition or removal, the compiler
+compares the ordered integer constants introduced by plugins as direct call
+arguments in the enclosing bodies. The edited owner may gain or lose a suffix;
+its callers must retain the entire sequence. A difference in the retained
+part, or a missing sequence, vetoes the edit. These facts live in the edit
+manifest only and never identify a declaration or pair two bodies.
+
 When a plugin changes a function's parameter count, an invocation can
 itself consume hidden state. Structural changes to that body require the
 same correspondence checks even if the edit introduces no new lambda.
@@ -180,26 +194,68 @@ not remapped. Dispose the session when the module is replaced.
 
 ## Development-only watch and run
 
-The checkout contains an experimental watch host and a .NET startup hook. They
-are not installed as an SDK command or included in a published tool package.
-Run the following from the repository root, using a restored SDK app and one
-framework-dependent, unoptimized Debug .NET 10 target, as required by the agent.
-This restriction does not apply to ordinary SDK builds. Give each launch a fresh private
-directory; do not use the project's ordinary `bin` or `obj` output directory.
+For the application workflow, see [Hot Reload](user/hot-reload.md).
+The NuGet toolchain supplies the launcher, edit services, debugger frontend
+and update agent. The `dotnet watch` launcher and the IDE entry point share
+the same command checks and launch preparation. An IDE can request the launch directly:
 
 ```sh
-app=/absolute/path/to/App.ktproj
-tfm=net10.0
-watch_dir=$(mktemp -d)
-dotnet restore "$app"
-tools=$(dotnet msbuild "$app" -p:TargetFramework="$tfm" -getProperty:DotKtToolchainDir -nologo)
-dotnet build toolchain/watch/cli/watch.csproj -c Release -o "$watch_dir/cli" -p:DotKtToolchainTools="$tools"
-dotnet build toolchain/watch/agent/agent.csproj -c Release -o "$watch_dir/agent"
-dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
-    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
-dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+dotnet restore App.ktproj
+dotnet msbuild App.ktproj -t:DotKtGetHotReloadLaunch -p:Configuration=Debug \
+    -p:TargetFramework=net10.0 -getTargetResult:DotKtGetHotReloadLaunch
 ```
 
+For the CLI, the SDK declares the .NET SDK's
+`RuntimeEnvironmentVariableSupport` project capability. During
+`ComputeRunArguments`, only the launch items `DOTNET_WATCH=1` **and**
+`DOTNET_MODIFIABLE_ASSEMBLIES=debug` select the development launcher.
+These items describe the requested child process, not the environment of
+the build. An ordinary run, a restart-only watcher and an SDK that does not
+provide the items retain the project's normal launch. The SDK checks the
+evaluated command before preparing any files: a wrapper, immutable launch
+override, or unsupported compilation profile keeps its normal command and
+arguments together and reports the reason. Editors request the evaluated launch
+directly without simulating a watcher or parsing console output. The same
+rejection fails the IDE query before preparing a launch.
+The SDK registers its launch hook after package targets and
+`Directory.Build.targets`. With explicit SDK imports, keep the final
+`Sdk.targets` import after any targets and other imports. Otherwise the SDK
+cannot see the final launch command, so both entry points decline Hot Reload.
+
+The single returned item's identity is an absolute plan path. Use its
+`WorkingDirectory`, `Arguments`, `Host` and `UpdateAgent` for a normal
+development launch: `dotnet exec "<Host>" --sdk "<Identity>" "<UpdateAgent>"`
+followed by the application arguments. An IDE can instead use the plan
+with `CompilerSession` and own the edit session. A debugger owns its own
+update protocol. Check `SupportsDebuggerEdits` before starting the process.
+The plan's debugger eligibility check supplies either the `DebuggerHost` path
+or `DebuggerEditUnsupportedReason`. This describes the project's capabilities;
+the IDE must still supply a working debugger on a [supported host](user/debugging.md).
+Only one updater can advance a module's generation.
+
+The SDK binds debugger notification support to the actual adapter it built
+and the single plugin registered by the Compose package. The debugger host
+sets `DOTNET_STARTUP_HOOKS` to that adapter alone, without the watch agent.
+NetCoreDbg delivers the standard `MetadataUpdateHandler` notification; the
+host must not replay it. The adapter queues work for the existing UI
+dispatcher. Code can be applied at a stop, but the UI must resume to draw.
+The debugger still requires direct source and IL correspondence: constructing
+a delegate in the enclosing method is not an edit to its target.
+
+The host decides **when** to request a change (save or an editor's Apply
+action), not **which** edits are safe. As with Roslyn's
+[`EmitDifference`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.compilation.emitdifference?view=roslyn-dotnet-4.2.0),
+changes are relative to a baseline. DotKt's `EditSession` owns the Kotlin
+edit policy and the last acknowledged generation. The update agent or
+debugger applies the delta. The Compose adapter schedules a refresh after
+application; the UI host owns registration, dispatch and disposal of its
+recomposer. A failed refresh cannot roll back code that already ran.
+
+Each evaluation stages a fresh launch under the target's intermediate
+directory. SDK runs remove their automatic launch on exit; `dotnet clean`
+removes leftover launches for the target. IDEs that request the launch
+directly own its lifetime. Specify an absolute `DotKtCompilationPlanPath` in an empty
+private directory to own its lifetime instead. The underlying
 `DotKtWatchPrepare` runs the same SDK preparation as `DotKtWriteCompilationPlan`
 and stages the runtime configuration, dependencies and copy-to-output files in
 `run/` next to the plan. Preparation may build project references and refresh
@@ -207,15 +263,21 @@ the normal generated sources and reference caches under `obj`. It does not
 compile or overwrite the normal application DLL, PDB or launch files.
 Invoke the target on the application project, not a solution, and omit global
 output-path overrides. The watch host builds the initial implementation from
-that plan and starts one child with `run/` as its working directory. Additional
+that plan and starts one child. SDK launches preserve the caller's working
+directory; the standalone plan runner defaults to `run/`. Additional
 arguments are forwarded to the child. Only the child gets the development
 environment and startup hook. After it exits (or after Ctrl-C stops the watch
 host), the private directory can be removed.
 On Unix, use a short temporary directory such as `TMPDIR=/tmp` if the
 runtime reports that its local update socket path is too long.
 
-The host observes saved contents of the exact SDK-selected Kotlin files and
-coalesces quick saves. It never discovers newly added files or reruns MSBuild
+The SDK selects save triggers in `WatchSources` separately from the full
+module in `Sources`. A `KotlinCompile` item with `Watch="false"` is still
+compiled and checked for freshness before applying an update. The CLI
+coalesces filesystem notifications, comparing watched contents on wakeup and
+periodically to catch missed events. Set `DOTNET_USE_POLLING_FILE_WATCHER=1`
+for filesystems without reliable notifications. The host never discovers
+newly added files or reruns MSBuild
 in the background. Fixed plan inputs are rechecked on builds and before an
 update can be sent; changing the project graph, generator inputs, references,
 runtime assets, or inputs not listed in the plan requires explicitly stopping
@@ -231,7 +293,7 @@ worker reuse, not incremental compilation. It does not affect normal builds.
 
 ### Optional two-project watch
 
-Add `-p:DotKtWatchProjectReferences=true` to the **prepare** command to watch
+Add `-p:DotKtWatchProjectReferences=true` when obtaining the launch to watch
 one direct, copy-local Kotlin library alongside a .NET 10 Debug executable.
 Use a leaf library without further project references. This mode excludes
 friends, compiler plugins and the Compose adapter. The default watch still
@@ -255,30 +317,20 @@ there is no rollback or automatic retry.
 
 ### Optional development Compose refresh
 
-The Compose adapter is a separate, opt-in startup hook. It is not part of the
-compiler, generic update agent, published tool package, or ordinary app build.
-It needs a host that implements the attachment contract below. An existing
-app using such a host does not need a source change.
-
-Use the commands above through the agent build. Then build the adapter against
-the application's Compose runtime version and select its targets **when
-preparing** the plan. Use a new private directory for each plan.
-
-```sh
-dotnet build toolchain/watch/compose/compose.csproj -c Release \
-    -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
-dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
-    -p:DotKtWatchAdapterTargets="$watch_dir/compose/DotKt.Watch.Compose.targets" \
-    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
-dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
-```
+For a launch with the Compose package's compiler plugin, the SDK builds
+a private startup hook against the same compile references as the app.
+No independent runtime version is selected. Only a host implementing the
+attachment contract below can request recomposition. A host that supplies
+its own prebuilt adapter can select it via `DotKtWatchAdapterTargets`.
 
 The adapter prepares a private plugin response for the baseline and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
-separate groups. A new group can still displace a later sibling. The adapter
-therefore permits a direct callback replacement only on a terminal call with
-the same resolved argument contract. A final call can also gain an immutable
-local and a handler together, for example a new `val extra = remember { … }`
+separate groups. A new group can still displace a later sibling. Switching
+between a value read and a new lambda is therefore restricted to a terminal
+call with the same resolved argument contract. Editing the body of an
+existing callback does not introduce a new argument. A final call can also
+gain an immutable local and a handler together, for example a new
+`val extra = remember { … }`
 just before a button that now uses it. Treat that tail as a replacement:
 do not rely on state inside the edited subtree surviving the change.
 Trace markers are disabled so that line shifts don't change trace strings in
@@ -331,12 +383,10 @@ applied, watch stops; start a new session instead of replaying the update.
 
 #### Edit a static list of keyed siblings
 
-For a group of already declared children, import `KeyedEditRegion.targets`
-from the adapter build output in your Kotlin app project. Keep it next to
-`KeyedEditRegion.kt`; you can vendor the pair for ordinary builds. The import
-adds only Kotlin source, not a startup hook or a dependency on its C# DLL.
-To edit this layout live, prepare the app with the matching Compose adapter
-as above. The helper used by the project must match the adapter's helper.
+For a group of already declared children, set
+`<DotKtComposeKeyedRegions>true</DotKtComposeKeyedRegions>` in the app
+project. This includes the package's Kotlin helper in all builds, without
+a dependency on the development hook.
 
 ```kotlin
 import androidx.compose.runtime.Composable

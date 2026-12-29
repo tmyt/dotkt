@@ -1,3 +1,6 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using androidx.compose.runtime;
 using androidx.compose.runtime.tooling;
@@ -37,6 +40,7 @@ public static class ComposeUpdates
         try
         {
             registration.Start();
+            Console.Error.WriteLine("watch: Compose recomposer registered.");
             return registration;
         }
         catch

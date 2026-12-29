@@ -77,6 +77,19 @@ elif args[0] in ("build", "pack"):
             # A changed deterministic PDB ID also changes the DLL's debug directory, which is part of
             # the backend DLL fingerprint even though its C# implementation sources are unchanged.
             dll.write_text(dll.name + " " + os.environ["DOTKT_TEST_SOURCE_REVISION"])
+    if args[0] == "build" and Path(args[1]).parent.parent.name == "watch":
+        project = Path(args[1])
+        output = Path(args[args.index("-o") + 1])
+        output.mkdir(parents=True, exist_ok=True)
+        assembly = {"watch": "DotKt.Watch", "agent": "DotKt.UpdateAgent", "debugger": "DotKt.Debugger"}[project.stem]
+        (output / (assembly + ".dll")).write_text("fixture " + assembly + "\n")
+        if project.stem != "agent":
+            # Emulate copy-local of the exact tool outputs, including any simulated SourceLink changes.
+            build = project.parents[3] / "build"
+            for relative in ("msbuild-bin/DotKt.Build.dll", "backend-bin/DotKt.Backend.dll",
+                             "bir2cir-bin/DotKt.Ir.dll", "bir2cir-bin/bir2cir.dll", "ilemit-bin/ilemit.dll"):
+                dependency = build / relative
+                (output / dependency.name).write_bytes(dependency.read_bytes())
     sys.exit(0)
 elif args[1] == "--stdlib-ordered-dictionary":
     assert args[2:] == ["--compile-refs", str(expected_ref)]
@@ -148,6 +161,8 @@ class StdlibBuildTests(unittest.TestCase):
         # Pack guards and staging use the repository's current versions/templates, not test duplicates.
         shutil.copytree(ROOT / "packaging", self.root / "packaging",
                         ignore=shutil.ignore_patterns("bin", "obj", "tools", "lib"))
+        shutil.copytree(ROOT / "toolchain/watch/compose", self.root / "toolchain/watch/compose",
+                        ignore=shutil.ignore_patterns("bin", "obj"))
         for name in ("global.json", "README.md", "docs/user/getting-started.md"):
             self.copy(name)
         for name in ("common/src", "clr/common", "src", "unsigned/src"):

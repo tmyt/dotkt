@@ -76,10 +76,20 @@ done
 mapfile -t toolchain_packages < <(find "$ROOT/build/nuget-feed" -maxdepth 1 -type f -name 'DotKt.Toolchain.*.nupkg')
 [[ ${#toolchain_packages[@]} -eq 1 ]] ||
 	die "expected exactly one DotKt.Toolchain nupkg, found ${#toolchain_packages[@]}"
-shipped_klib_entries="$(unzip -Z1 "${toolchain_packages[0]}" | grep '/kotlin-stdlib-clr-frontend\.klib' | LC_ALL=C sort)"
+toolchain_entries="$(unzip -Z1 "${toolchain_packages[0]}")"
+shipped_klib_entries="$(grep '/kotlin-stdlib-clr-frontend\.klib' <<< "$toolchain_entries" | LC_ALL=C sort)"
 expected_klib_entries="$(printf 'tools/stdlib/%s/kotlin-stdlib-clr-frontend.klib\n' "${families[@]}" | LC_ALL=C sort)"
 [[ "$shipped_klib_entries" == "$expected_klib_entries" ]] ||
 	die "DotKt.Toolchain must ship exactly one packed frontend KLIB per family (found: $shipped_klib_entries)"
+for asset in cli/{DotKt.Watch,DotKt.Debugger}.{dll,deps.json,runtimeconfig.json} \
+             agent/DotKt.UpdateAgent.dll \
+             compose/{StartupHook.cs,ComposeUpdates.cs,DotKt.Watch.Compose.targets,KeyedEditRegion.kt.in,KeyedEditRegion.targets}; do
+	grep -Fxq "tools/watch/$asset" <<< "$toolchain_entries" ||
+		die "DotKt.Toolchain is missing tools/watch/$asset"
+done
+if grep -Fxq 'tools/watch/compose/KeyedEditRegion.kt' <<< "$toolchain_entries"; then
+	die 'DotKt.Toolchain must not ship a .kt source that a project-local package cache can expose to KotlinCompile'
+fi
 
 log="$work/prepare-pack.log"
 if ! bash "$ROOT/scripts/pack-nuget.sh" --prepare-only >"$log" 2>&1; then

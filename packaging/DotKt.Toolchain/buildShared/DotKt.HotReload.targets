@@ -1,0 +1,119 @@
+<Project>
+  <UsingTask TaskName="DotKt.Build.ReportWatchDisabled" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET" />
+  <Import Project="$(DotKtToolchainDir)watch/compose/KeyedEditRegion.targets"
+          Condition="'$(DotKtComposeKeyedRegions)' == 'true'" />
+
+  <!-- dotnet watch supplies launch settings via dotnet run -e, not the
+       environment of MSBuild. Request only the SDK's launch-time items.
+       In particular, an inherited DOTNET_WATCH is not an activation signal. -->
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
+    <ProjectCapability Include="RuntimeEnvironmentVariableSupport" />
+  </ItemGroup>
+
+  <!-- The outer watcher owns build retries and relaunch after exit, including
+       when a referenced project fails before an app can start. During a live
+       session Kotlin edits are handled by DotKt, not by Roslyn Compile items. -->
+  <Target Name="_DotKtCollectWatchInputs">
+    <ItemGroup>
+      <Watch Include="@(KotlinCompile->WithoutMetadataValue('Watch','false'))" />
+    </ItemGroup>
+  </Target>
+
+  <!-- An IDE can obtain this launch without entering the CLI's run protocol.
+       Never export the development hooks to an ordinary build or publish. -->
+  <Target Name="_DotKtExplicitLaunch">
+    <PropertyGroup>
+      <_DotKtQueryLaunch>true</_DotKtQueryLaunch>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_DotKtInitializeHotReload" DependsOnTargets="_DotKtHotReloadEligibility">
+    <Error Condition="'$(_DotKtWatchUnsupported)' != ''" Text="$(_DotKtWatchUnsupported)" />
+    <PropertyGroup>
+      <_DotKtSdkHotReload>true</_DotKtSdkHotReload>
+      <_DotKtHotReloadTools>$(DotKtToolchainDir)watch/</_DotKtHotReloadTools>
+      <_DotKtHotReloadHost>$(_DotKtHotReloadTools)cli/DotKt.Watch.dll</_DotKtHotReloadHost>
+      <_DotKtHotReloadAgent>$(_DotKtHotReloadTools)agent/DotKt.UpdateAgent.dll</_DotKtHotReloadAgent>
+      <_DotKtHotReloadDebugger>$(_DotKtHotReloadTools)cli/DotKt.Debugger.dll</_DotKtHotReloadDebugger>
+      <!-- Without an apphost RunArguments includes "exec <ordinary dll>". -->
+      <_DotKtHotReloadArguments>$(StartArguments)</_DotKtHotReloadArguments>
+      <_DotKtHotReloadArguments Condition="'$(UseAppHost)' == 'true'">$(RunArguments)</_DotKtHotReloadArguments>
+      <_DotKtLaunchMode>--sdk</_DotKtLaunchMode>
+      <_DotKtLaunchMode Condition="'$(DotKtCompilationPlanPath)' == ''">--sdk-temporary</_DotKtLaunchMode>
+      <DotKtCompilationPlanPath Condition="'$(DotKtCompilationPlanPath)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'dotkt-watch/$([System.Guid]::NewGuid())/plan.json'))</DotKtCompilationPlanPath>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_DotKtHotReloadHost)') or !Exists('$(_DotKtHotReloadAgent)')"
+           Text="Hot Reload requires a DotKt.Toolchain package containing the watch host and update agent." />
+  </Target>
+
+  <Target Name="DotKtGetHotReloadLaunch"
+          DependsOnTargets="_DotKtExplicitLaunch;ComputeRunArguments;_DotKtInitializeHotReload;DotKtWatchPrepare"
+          Returns="@(DotKtHotReloadLaunch)">
+    <ItemGroup>
+      <DotKtHotReloadLaunch Include="$(DotKtCompilationPlanPath)">
+        <Project>$(MSBuildProjectFullPath)</Project>
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+        <Configuration>$(Configuration)</Configuration>
+        <Host>$(_DotKtHotReloadHost)</Host>
+        <UpdateAgent>$(_DotKtHotReloadAgent)</UpdateAgent>
+        <SupportsDebuggerEdits Condition="'$(_DotKtDebuggerEditUnsupportedReason)' == ''">true</SupportsDebuggerEdits>
+        <SupportsDebuggerEdits Condition="'$(_DotKtDebuggerEditUnsupportedReason)' != ''">false</SupportsDebuggerEdits>
+        <DebuggerEditUnsupportedReason>$(_DotKtDebuggerEditUnsupportedReason)</DebuggerEditUnsupportedReason>
+        <DebuggerHost Condition="'$(_DotKtDebuggerEditUnsupportedReason)' == ''">$(_DotKtHotReloadDebugger)</DebuggerHost>
+        <WorkingDirectory Condition="'$(RunWorkingDirectory)' == ''">$(MSBuildProjectDirectory)</WorkingDirectory>
+        <WorkingDirectory Condition="'$(RunWorkingDirectory)' != ''">$(RunWorkingDirectory)</WorkingDirectory>
+        <Arguments>$(_DotKtHotReloadArguments)</Arguments>
+      </DotKtHotReloadLaunch>
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_DotKtHotReloadEligibility" DependsOnTargets="_DotKtWatchProfile">
+    <!-- Only replace the SDK's own launch. A wrapper can be selected as
+         late as ComputeRunArguments. Without an apphost the command's
+         arguments also select the executable; never reinterpret them. -->
+    <!-- For explicit SDK imports, hooks declared after Sdk.targets would run
+         after our own AfterTargets hook. Leave those projects in control of
+         the whole command. Do not run their launch targets twice to probe them. -->
+    <XmlPeek XmlInputPath="$(MSBuildProjectFullPath)"
+             Query="/*[not(@Sdk)]/*[local-name()='Import' and @Sdk and @Project='Sdk.targets' and following-sibling::*[local-name()='Target' or local-name()='Import' or local-name()='ImportGroup']]/@Sdk">
+      <Output TaskParameter="Result" ItemName="_DotKtNonterminalSdkImport" />
+    </XmlPeek>
+    <PropertyGroup Condition="'@(_DotKtNonterminalSdkImport)' != ''">
+      <_DotKtWatchUnsupported>With explicit SDK imports, place launch hooks before the final Sdk.targets import.</_DotKtWatchUnsupported>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(DesignTimeBuild)' == 'true'">
+      <_DotKtWatchUnsupported>Request Hot Reload from a normal inner build, not a design-time build.</_DotKtWatchUnsupported>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_DotKtWatchUnsupported)' == '' and '$(_DotKtGlobalRunOverrides)' != 'true' and
+                              '$(StartAction)' != 'Program'">
+      <_DotKtDefaultLaunch Condition="'$(UseAppHost)' == 'true' and
+          $([System.String]::Equals('$(RunCommand)', '$(TargetDir)$(AssemblyName)$(_NativeExecutableExtension)'))">true</_DotKtDefaultLaunch>
+      <_DotKtSdkRunArguments>$(_NetCoreRunArguments)</_DotKtSdkRunArguments>
+      <_DotKtSdkRunArguments Condition="'$(StartArguments)' != ''">$(_NetCoreRunArguments) $(StartArguments)</_DotKtSdkRunArguments>
+      <_DotKtDefaultLaunch Condition="'$(UseAppHost)' != 'true' and $([System.String]::Equals('$(RunCommand)', 'dotnet')) and
+          '$(_NetCoreRunArguments)' != '' and
+          $([System.String]::Equals('$(RunArguments)', '$(_DotKtSdkRunArguments)'))">true</_DotKtDefaultLaunch>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(_DotKtWatchUnsupported)' == '' and '$(_DotKtDefaultLaunch)' != 'true'">
+      <_DotKtWatchUnsupported>DotKt requires the SDK launch command; a custom RunCommand, RunArguments or start program cannot be replaced.</_DotKtWatchUnsupported>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_DotKtCheckHotReloadInputs"
+          Condition="'$(_DotKtDefaultLaunch)' == 'true'"
+          DependsOnTargets="_DotKtInitializeHotReload;_DotKtWatchValidateCopies" />
+
+  <Target Name="_DotKtComputeHotReloadCommand" AfterTargets="_DotKtSelectHotReload"
+          Condition="'$(_DotKtDefaultLaunch)' == 'true' and '$(_DotKtWatchUnsupported)' == ''"
+          DependsOnTargets="DotKtWatchPrepare">
+    <PropertyGroup>
+      <RunCommand>dotnet</RunCommand>
+      <RunCommand Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</RunCommand>
+      <RunArguments>exec &quot;$(_DotKtHotReloadHost)&quot; $(_DotKtLaunchMode) &quot;$(DotKtCompilationPlanPath)&quot; &quot;$(_DotKtHotReloadAgent)&quot; $(_DotKtHotReloadArguments)</RunArguments>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_DotKtCleanHotReload" BeforeTargets="DotKtClean">
+    <RemoveDir Directories="$(IntermediateOutputPath)dotkt-watch" Condition="'$(IntermediateOutputPath)' != ''" />
+  </Target>
+</Project>

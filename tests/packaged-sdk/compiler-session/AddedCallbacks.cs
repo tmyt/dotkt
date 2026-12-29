@@ -7,7 +7,8 @@ using System.Runtime.Loader;
 
 public static class AddedCallbacks
 {
-    internal static string Source(string original, int? increment, bool recreateFactory = false) => original + "\n" + $$"""
+    internal static string Source(string original, int? increment, bool recreateFactory = false,
+        string firstLabelExpression = "\"first\"") => original + "\n" + $$"""
         class HotReloadButton(private val action: () -> Int, private val content: () -> String) {
             fun click(): Int = action()
             fun label(): String = content()
@@ -54,7 +55,7 @@ public static class AddedCallbacks
 
         fun installHotReloadButtons(state: IntArray, board: HotReloadButtons) =
             board.layout(intArrayOf({{(increment == null ? "1" : "1, 1")}})) {
-                board.add({ state[0]++; state[0] }, { "first" })
+                board.add({ ++state[0] }, { {{firstLabelExpression}} })
         {{(increment is int step ? "        var clicks = 0\n        board.add({ clicks++; state[0] += " + step + "; state[0] + clicks }, { \"next\" })\n" : "")}}    }
 
         fun buildHotReloadButtons(state: IntArray): Array<HotReloadButton> {
@@ -168,24 +169,54 @@ public static class AddedCallbacks
             int beforeRefusal = edits.Generation;
             // Either of two identical callbacks could have been retained.
             // A semicolon must not turn this into an apparent tail insertion.
-            const string statement = "board.add({ state[0]++; state[0] }, { \"first\" })";
+            const string statement = "board.add({ ++state[0] }, { \"first\" })";
             using (var ambiguous = await Compile(initial.Replace(statement, statement + "\n    state[0]++; " + statement)))
                 Require(edits.Prepare(ambiguous.AssemblyPath, ambiguous.Image) is RestartRequired && edits.Generation == beforeRefusal,
                     "An ambiguous callback edit was accepted.");
+            // A prepended button could be mistaken for the retained button.
+            // Even a different label on each cannot establish which one survived.
+            var lookalikes = initial.Replace("board.layout(intArrayOf(1))", "board.layout(intArrayOf(1, 1))")
+                .Replace(statement, statement.Replace("\"first\"", "\"left\"") + "\n        " +
+                    statement.Replace("\"first\"", "\"right\""));
+            void RefuseBothWays(CompilationArtifacts a, CompilationArtifacts b)
+            {
+                using var forward = new EditSession(a.AssemblyPath, a.Image);
+                using var backward = new EditSession(b.AssemblyPath, b.Image);
+                Require(forward.Prepare(b.AssemblyPath, b.Image) is RestartRequired &&
+                    backward.Prepare(a.AssemblyPath, a.Image) is RestartRequired,
+                    "An ambiguous callback addition or removal was accepted.");
+            }
+            using (var ambiguous = await Compile(lookalikes))
+                RefuseBothWays(baseline, ambiguous);
+            // An unrelated last statement must not hide the old button in the middle.
+            using (var moved = await Compile(lookalikes.Replace("\"right\" })", "\"first\" }); state[0]++")))
+                RefuseBothWays(baseline, moved);
+            // The captured iteration variable has no tracked declaration. A changed
+            // literal alone is not evidence that the callback kept its environment.
+            var loop = initial.Replace(statement, "for (x in state) { board.add({ x + 1 }, { \"first\" }) }");
+            using (var before = await Compile(loop))
+            using (var after = await Compile(loop.Replace("x + 1", "x + 2").Replace("\"first\" }) }", "\"first\" }); state[0]++ }")))
+                RefuseBothWays(before, after);
             using (var hidden = await Compile(Source(original, 2).Replace("intArrayOf(1, 1)", "intArrayOf(rowValue(1), 1)")))
                 Require(edits.Prepare(hidden.AssemblyPath, hidden.Image) is RestartRequired && edits.Generation == beforeRefusal,
                     "The row change masked a new invocation before the retained content.");
             var plainReference = Entry("retainedHotReloadReference").Invoke(null, null);
             var boundReference = Entry("retainedHotReloadBoundReference").Invoke(null, [Build(new[] { 60 }).Single()]);
             var invokeReference = Entry("invokeHotReloadReference");
-            await Apply(2, added: true, replacesInstall: true);
-            Require(Equals(invokeReference.Invoke(null, [plainReference]), 71) &&
+            await Apply(2, added: true, replacesInstall: true,
+                source: Source(original, 2, firstLabelExpression: "\"edited\"").Replace("++state[0]", "state[0]++"));
+            Require(Equals(invokeReference.Invoke(null, [plainReference]), 71),
+                "Earlier callback insertion disturbed an unrelated callable reference.");
+            // The reference still targets the original button and its counter, but
+            // the edited action now increments after reading that counter.
+            Require(Equals(invokeReference.Invoke(null, [boundReference]), 60) &&
                 Equals(invokeReference.Invoke(null, [boundReference]), 61),
-                "Earlier callback insertion disturbed an existing callable reference.");
+                "The bound reference lost its original target or did not use the new action.");
             var afterAddition = Build(existing);
             Require(afterAddition.Length == 2, "Adding a callback did not yield two buttons.");
             var retained = afterAddition[1];
-            Invoke(first, "first", 9);
+            // The same pre-existing button now returns the value before incrementing.
+            Invoke(first, "edited", 8);
             // The new local is a fresh cell per installation, shared by
             // calls to that button and retained through an in-place edit.
             Invoke(retained, "next", 12);
@@ -193,13 +224,15 @@ public static class AddedCallbacks
             Invoke(Build(independent)[1], "next", 43);
             Require(existing[0] == 11 && independent[0] == 42, "Callbacks did not keep independent state.");
 
-            await Apply(3, added: false, replacesInstall: false);
+            await Apply(3, added: false, replacesInstall: false,
+                source: Source(original, 3, firstLabelExpression: "\" revised \".trim()"));
             Invoke(retained, "next", 16);
             Invoke(Build(independent)[1], "next", 46);
-            Invoke(first, "first", 15);
+            Invoke(first, "revised", 15);
 
             await Apply(null, added: false, replacesInstall: true);
             Invoke(Build(existing).Single(), "first", 16);
+            Require(Equals(label.Invoke(first, null), "first"), "Undo did not restore the retained label callback.");
             Invoke(retained, "next", 22);
 
             await Apply(5, added: true, replacesInstall: true);

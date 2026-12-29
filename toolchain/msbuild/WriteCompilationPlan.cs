@@ -21,7 +21,11 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     BackendPlan Backend, BackendModuleRequest Module, IReadOnlyList<string> PlanInputs,
     IReadOnlyDictionary<string, PlanFile> InputFiles)
 {
+    /// <summary>Files whose saves trigger a new build. Every build still consumes all Sources.</summary>
+    public required IReadOnlyList<string> WatchSources { get; init; }
     public string? DevelopmentStartupHook { get; init; }
+    /// <summary>The selected SDK-built hook and its sole compiler plugin support debugger-delivered updates.</summary>
+    public bool DevelopmentStartupHookSupportsDebuggerNotifications { get; init; }
     public bool GroupedEdits { get; init; }
     public WatchProject? WatchProject { get; init; }
     /// <summary>The SDK recognizes the main response arguments and custom compiler scalar options.</summary>
@@ -29,6 +33,15 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     /// <summary>SDK-owned admission for deterministic, closed whole-output replay.
     /// The host must separately attest to project and custom-input completeness.</summary>
     public bool SupportsIdenticalOutputReuse { get; init; }
+
+    // The SDK launch result and an already-open service session must agree.
+    internal string? DebuggerEditUnsupportedReason =>
+        TargetFramework != "net10.0" || Configuration != "Debug" || Backend.JitDebugging != true ||
+        Module.PortablePdbPath == null ? "Debugger edits require an unoptimized .NET 10 Debug plan with Portable PDBs." :
+        WatchProject != null ? "Debugger edits require a single module." :
+        (CompilerPlugins.Count != 0 || DevelopmentStartupHook != null) && !DevelopmentStartupHookSupportsDebuggerNotifications
+            ? "Debugger edits require an SDK-supported notification adapter for compiler plugins and startup hooks." :
+        !HasSdkCompilerArguments ? "Debugger edits require SDK-managed compiler arguments." : null;
 
     // Bind the plan at SDK evaluation, not when a later host first opens it.
     // Directory inputs include their membership (e.g. unpacked KLIBs).
@@ -73,6 +86,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? FriendResponseFile { get; set; }
     public string? PluginResponseFile { get; set; }
     public string? DevelopmentStartupHook { get; set; }
+    public ITaskItem[] DebuggerNotificationAdapters { get; set; } = [];
     public bool GroupedEdits { get; set; }
     public bool WatchProducer { get; set; }
     public ITaskItem[] WatchDependency { get; set; } = [];
@@ -85,8 +99,11 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public bool HasSdkResponseArguments { get; set; }
     public string KlibZipCacheLimit { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
+    public ITaskItem[] WatchSources { get; set; } = [];
+    [Output] public string? DebuggerEditUnsupportedReason { get; private set; }
     public ITaskItem[] CommonSources { get; set; } = [];
     public ITaskItem[] CompilerPlugins { get; set; } = [];
+    public ITaskItem[] DeclaredCompilerPlugins { get; set; } = [];
     public ITaskItem[] EnvironmentOverrides { get; set; } = [];
     public ITaskItem[] PlanInputs { get; set; } = [];
     public ITaskItem[] GraphInputs { get; set; } = [];
@@ -157,6 +174,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             inputs.AddRange(javaInputs);
             var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
             var hasSdkArguments = HasSdkResponseArguments
+                && plugins.SequenceEqual(Paths(DeclaredCompilerPlugins), StringComparer.Ordinal)
                 && int.TryParse(KlibZipCacheLimit, NumberStyles.None, CultureInfo.InvariantCulture, out _)
                 && CompilerOptionWords.HasOnlyClosedInputs(customArguments);
             if ((WatchProducer || watch != null) && !hasSdkArguments)
@@ -165,7 +183,12 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 BirFormat, sources, common, plugins, args, environment, BackendPath, Bir2CirPath, IlEmitPath,
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
+                WatchSources = Paths(WatchSources),
                 DevelopmentStartupHook = startupHook,
+                DevelopmentStartupHookSupportsDebuggerNotifications = startupHook is not null &&
+                    !startupHook.Contains(Path.PathSeparator) && plugins.Length == 1 &&
+                    DebuggerNotificationAdapters is [var adapter] &&
+                    startupHook == adapter.GetMetadata("FullPath") && plugins[0] == adapter.GetMetadata("CompilerPlugin"),
                 GroupedEdits = GroupedEdits,
                 WatchProject = watch,
                 HasSdkCompilerArguments = hasSdkArguments,
@@ -177,6 +200,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                     && SdkAssemblyOptions.Read(assemblyOptions).Deterministic,
             };
 
+            DebuggerEditUnsupportedReason = plan.DebuggerEditUnsupportedReason;
             var temp = Path.Combine(Path.GetDirectoryName(PlanPath)!, $".dotkt-plan-{Guid.NewGuid():N}.tmp");
             try
             {

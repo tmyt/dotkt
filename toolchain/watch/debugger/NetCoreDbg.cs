@@ -29,7 +29,7 @@ internal sealed class NetCoreDbg : IDisposable
     internal IReadOnlyCollection<DebuggerBreakpoint> Breakpoints => breakpoints.Values;
     internal int ExitCode { get; private set; }
 
-    internal static async Task<NetCoreDbg> Start(string debugger, string directory, bool trace, CancellationToken stop)
+    internal static async Task<NetCoreDbg> Start(string debugger, string directory, string? notificationHook, bool trace, CancellationToken stop)
     {
         if (!OperatingSystem.IsLinux() || RuntimeInformation.ProcessArchitecture != Architecture.X64 || !Path.IsPathFullyQualified(debugger))
             throw new InvalidOperationException("Specify the full path to the supported Linux x64 NetCoreDbg executable.");
@@ -52,7 +52,16 @@ internal sealed class NetCoreDbg : IDisposable
         };
         launch.ArgumentList.Add("--interpreter=mi");
         launch.Environment["DOTNET_MODIFIABLE_ASSEMBLIES"] = "debug";
-        launch.Environment.Remove("DOTNET_STARTUP_HOOKS");
+        // NetCoreDbg appends its own startup hook and invokes MetadataUpdateHandler
+        // as part of -apply-deltas. Never start the watch update agent or inherit hooks.
+        if (notificationHook == null)
+            launch.Environment.Remove("DOTNET_STARTUP_HOOKS");
+        else
+        {
+            if (!File.Exists(notificationHook) || notificationHook.Contains(Path.PathSeparator))
+                throw new InvalidOperationException("The debugger requires a single, available development notification hook.");
+            launch.Environment["DOTNET_STARTUP_HOOKS"] = notificationHook;
+        }
         launch.Environment.Remove("DOTKT_WATCH_SESSION");
         return new(Process.Start(launch)!, trace);
     }

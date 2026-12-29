@@ -97,7 +97,9 @@ class EditOriginSyntaxTest {
 		val edited = "fun install() { $call\nstate[0]++; $call }"
 		val after = shape(factory, edited)
 		val (first, middle, last) = after.document.statements.filter { it.ownerPath == after.occurrences.first().path }
-		assertEquals(base.chunks, after.document.chunks.removing(first.begin, middle.end))
+		// The syntactically identical last call has a different occurrence path.
+		assertEquals(base.chunks.map { it.copy(leaf = null) },
+			after.document.chunks.removing(first.begin, middle.end).map { it.copy(leaf = null) })
 		assertEquals(base.chunks, after.document.chunks.removing(middle.begin, last.end))
 		val newline = shape(factory, edited.replace("; ", "\n"))
 		assertEquals(after.copy(document = after.document.copy(sha256 = newline.document.sha256)), newline)
@@ -147,6 +149,50 @@ class EditOriginSyntaxTest {
 		assertEquals(null, header("layout(rows(saved(factory))) { existing() }"))
 		assertEquals(null, header("layout(rows(saved(newFactory), saved(factory))) { existing(); add() }"))
 		assertEquals(null, header("if (enabled(1)) { existing(); add() }"))
+	}
+
+	@Test
+	fun compositeEditIdentifiesTheWholeRetainedLambdaStatement() = inEnvironment { factory ->
+		fun body(statement: String, tail: String = "", numericKind: String = "kotlin/Int"): EditChunk {
+			val source = "fun render() { register { $statement }; $tail }"
+			val (document, occurrences) = shape(factory, source) { numericKind }
+			val owner = occurrences.last().path
+			val (index, chunk) = document.chunks.withIndex().single { it.value.leaf != null }
+			val direct = document.statements.single { it.ownerPath == owner }
+			assertEquals(index, direct.begin)
+			assertEquals(index + 1, direct.end)
+			assertEquals(owner, chunk.leaf?.ownerPath)
+			assertEquals(null, chunk.header)
+			return chunk
+		}
+		val before = body("count++")
+		val structural = body("count += 2", "append()")
+		assertEquals(before.leaf?.ownerPath, structural.leaf?.ownerPath)
+		assertNotEquals(before.leaf?.shape, structural.leaf?.shape)
+		assertEquals(before.leaf, body("/* before */ count++; /* after */", "append()").leaf)
+		val labelA = body("TextBlock(\"A: ${'$'}count\")")
+		val labelB = body("TextBlock(\"B: ${'$'}count\")", "append()")
+		assertEquals(labelA.leaf, labelB.leaf)
+		assertNotEquals(labelA.exact, labelB.exact)
+		assertNotEquals(body("count += 2").leaf, body("count += 2L", numericKind = "kotlin/Long").leaf)
+	}
+
+	@Test
+	fun compositeLeafRequiresAnEditableWholeSingleStatementLambdaBody() = inEnvironment { factory ->
+		for (source in listOf(
+			"fun render() { count++ }",
+			"fun render() { val label = TextBlock(\"A\") }",
+			"fun render(block: () -> Unit = { count++ }) = Unit",
+			"val callback = { count++ }",
+			"inline fun render() { register { count++ } }",
+			"suspend fun render() { register { count++ } }",
+			"fun render() { register { count++; append() } }",
+			"fun render() { register { if (enabled) { count++ } } }",
+			"fun render() { register { use { } } }",
+			"fun render() { register { use(::append) } }",
+			"fun render() { register { use(object {}) } }",
+			"fun render() { register { val local = count++ } }",
+		)) assertEquals(emptyList(), shape(factory, source).document.chunks.mapNotNull { it.leaf }, source)
 	}
 
 	@Test

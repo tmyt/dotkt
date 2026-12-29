@@ -1,0 +1,90 @@
+# Hot Reload
+
+From a DotKt SDK application directory, run:
+
+```console
+dotnet watch
+```
+
+Use .NET SDK 10.0.300 or newer and a framework-dependent, unoptimized .NET 10
+Debug executable. The toolchain NuGet package includes the development tools.
+No additional global tool or compiler checkout is needed. If the machine
+does not have Java, set [`DotKtUseBundledJre`](getting-started.md#build-without-installing-java-dotkt-0943-and-later)
+to `true` so NuGet restores the build JRE too.
+
+No Hot Reload property is needed. Use `dotnet run` to run normally, or
+`dotnet watch --no-hot-reload` to rebuild and restart instead of applying
+updates to the current process. The SDK does not add an update agent to
+normal builds or published applications.
+
+Look for **`watch: ready pid=…`** to confirm that Kotlin edits are active.
+The .NET watch banner alone does not tell you that. If your project runs
+through a custom launcher, requires post-compilation targets, or uses options
+that the [compilation plan](../compiler-session.md) cannot represent,
+DotKt keeps the normal launch command and prints
+`DotKt Hot Reload disabled:` with the reason.
+
+If the directory has more than one project, specify the app. Pass application
+arguments after `--`:
+
+```console
+dotnet watch --project App.ktproj -- --mode demo
+```
+
+During Hot Reload, .NET does not append `commandLineArgs` from
+`launchSettings.json` to the SDK launcher's arguments. Supply them explicitly.
+
+## Edit and recover
+
+Once ready, save a change to an existing Kotlin source file.
+An applied generation changes future calls without re-running
+`main`. Try changing an event handler from `count++` to `count += 2`.
+The compiler checks the whole module, so a large save can take time.
+The .NET watcher may report “No managed code changes to apply” for a
+Kotlin file. Check **`watch: applied generation=…`** for DotKt's result.
+
+To compile a file without triggering updates when it is saved, set
+`<KotlinCompile Update="Generated.kt" Watch="false" />` in an `ItemGroup`.
+The next save of a watched source compiles the current contents of both files.
+
+- **Compilation failed:** the app keeps running the last good version.
+  Fix the source and save again.
+- **Restart required:** the edit could not be applied safely. Undo it or
+  change it to a supported edit and save again. Changes are always compared
+  with the last applied version, not the previous save.
+- **Updates stopped:** exit and start a fresh session. Also restart after
+  adding files, changing dependencies or changing project settings.
+  Starting a new process loses its in-memory state.
+
+## Compose
+
+Use a [host that registers its recomposer](../compiler-session.md#optional-development-compose-refresh)
+and the Compose package's compiler plugin. The SDK builds the refresh hook
+against the app's own references. Look for `watch: Compose recomposer registered.`
+to confirm that the host connected. A notification confirms that handlers ran,
+not that a window rendered. Without a registered host, an update to code
+alone does not schedule a frame.
+
+In an existing composable, try appending a button with its own state at the
+end of a layout. In the same save, you can change an earlier button's
+single-expression click handler (for example, `count++` to `count += 2`)
+and a literal in its content lambda (for example, `{ TextBlock("Count: $count") }`
+to `{ TextBlock("Click: $count") }`). A label passed as an ordinary argument
+needs a separate save. Keep the same captures and make the new row distinct.
+If two rows could both be the previous one, save the edits separately.
+
+Removing the new button disposes its state. Adding it back starts fresh.
+Earlier state is retained when the edit is applied. Inserting a new
+`remember` before an existing one can require a restart. So can editing a
+handler before a conditional row if the change alters that row's state key.
+In either case the last working UI remains available. For insertions or reordering
+among declared siblings, see [keyed regions](../compiler-session.md#edit-a-static-list-of-keyed-siblings).
+
+## Editor integration
+
+Editors can obtain an evaluated [launch and compilation plan](../compiler-session.md#development-only-watch-and-run)
+from MSBuild. Use [debugger-owned updates](debugging.md#opt-in-editing-under-netcoredbg-development-cli)
+for supported debugging sessions. The debugger can refresh a registered
+Compose host after a direct literal edit; the structural edits described
+above are for watch sessions only. Attaching a debugger to a watch app
+disables watch updates; the two update mechanisms cannot own the same process.

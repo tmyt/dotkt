@@ -10,7 +10,8 @@ internal sealed partial class RunningApp : IDisposable
     readonly EditSession edits;
     Generation running;
 
-    internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args, CompilationArtifacts? library = null)
+    internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args,
+        CompilationArtifacts? library, string workingDirectory, string? dotnet)
     {
         var image = Path.Combine(directory, Path.GetFileName(initial.AssemblyPath));
         var application = Path.Combine(directory, Path.GetFileNameWithoutExtension(initial.AssemblyPath));
@@ -22,7 +23,7 @@ internal sealed partial class RunningApp : IDisposable
         var session = Guid.NewGuid();
         running = new(session, edits.ModuleId, 0, Guid.Empty);
         channel = new(session);
-        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = directory };
+        var start = new ProcessStartInfo(dotnet ?? "dotnet") { UseShellExecute = false, WorkingDirectory = workingDirectory };
         start.ArgumentList.Add(image);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         start.Environment[Protocol.PriorModifiable] = Environment.GetEnvironmentVariable("DOTNET_MODIFIABLE_ASSEMBLIES");
@@ -49,14 +50,23 @@ internal sealed partial class RunningApp : IDisposable
     {
         var query = dependency == null ? new Request(Command.Query, running) :
             new Request(Command.Bind, running, Members: [new(Command.Query, libraryGeneration)], LibraryPath: libraryPath);
-        var reply = await channel.Exchange(query, stop);
+        Receipt reply;
+        try { reply = await channel.Exchange(query, stop); }
+        catch (EndOfStreamException) when (query.Command == Command.Query)
+        {
+            // A short-lived app may finish before replying to the initial
+            // read-only query. Reconnect once; process exit cancels the wait.
+            // Never retry a Bind or Apply on this path.
+            reply = await channel.Exchange(query, stop);
+        }
         if (reply.Status != Status.Ready || reply.Current != running ||
             dependency != null && !Confirmed(reply, libraryGeneration, appGeneration))
             throw new InvalidOperationException(reply.Diagnostic ?? "Unexpected running generation.");
         Console.Error.WriteLine($"watch: ready pid={process.Id}");
     }
 
-    internal async Task Update(CompilationArtifacts candidate, SourceRevision revision,
+    // False only when this request was superseded before sending and must be rebuilt.
+    internal async Task<bool> TryUpdate(CompilationArtifacts candidate, SourceRevision revision,
         Func<CancellationToken, bool> isPlanCurrent, CancellationToken stop)
     {
         var result = edits.Prepare(candidate.AssemblyPath, candidate.Image);
@@ -64,7 +74,7 @@ internal sealed partial class RunningApp : IDisposable
         {
             Console.Error.WriteLine(result is RestartRequired restart
                 ? $"watch: restart required: {restart.Reason}" : "watch: unchanged");
-            return;
+            return true;
         }
         var previous = running;
         var next = new Generation(previous.Session, change.ModuleId, change.Generation, change.EncId);
@@ -78,7 +88,7 @@ internal sealed partial class RunningApp : IDisposable
         if (!revision.IsCurrent())
         {
             edits.Complete(change, false);
-            return;
+            return false;
         }
         var receipt = await channel.Exchange(request, stop);
         if (receipt is { Status: Status.Rejected, Notification: Notification.None } && receipt.Current == previous)
@@ -87,7 +97,7 @@ internal sealed partial class RunningApp : IDisposable
             // generation identity still matches our last acknowledgement.
             edits.Complete(change, applied: false);
             Console.Error.WriteLine($"watch: update rejected: {receipt.Diagnostic ?? "The runtime refused the update."}");
-            return;
+            return true;
         }
         if (receipt.Status != Status.Applied || receipt.Current != next)
             throw new InvalidOperationException(receipt.Diagnostic ?? "No positive acknowledgement.");
@@ -100,6 +110,7 @@ internal sealed partial class RunningApp : IDisposable
             notification.Notification == Notification.None)
             throw new InvalidOperationException("Code was applied, but notification status is unknown.");
         Console.Error.WriteLine($"watch: notification={notification.Notification} {notification.Diagnostic}");
+        return true;
     }
 
     public void Dispose()

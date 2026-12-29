@@ -23,6 +23,7 @@
     <!-- Mirror Sdk.props: disable .cs globbing and language inference. Kotlin emits the implementation and,
          when explicitly requested, the reference assembly. -->
     <EnableDefaultCompileItems Condition="'$(EnableDefaultCompileItems)' == ''">false</EnableDefaultCompileItems>
+    <CustomCollectWatchItems>$(CustomCollectWatchItems);_DotKtCollectWatchInputs</CustomCollectWatchItems>
     <LanguageTargets Condition="'$(LanguageTargets)' == ''">$(KotlinClrRoot)/packaging/DotKt.Toolchain/buildShared/DotKt.Language.targets</LanguageTargets>
     <ProduceReferenceAssembly Condition="'$(ProduceReferenceAssembly)' == ''">false</ProduceReferenceAssembly>
   </PropertyGroup>

@@ -1,11 +1,17 @@
 <Project>
   <!-- Also importable for ordinary builds: this is ordinary Kotlin/Compose
        source and has no reference to the development startup hook. -->
-  <PropertyGroup>
-    <DotKtComposeKeyedRegionSource>$(MSBuildThisFileDirectory)KeyedEditRegion.kt</DotKtComposeKeyedRegionSource>
-  </PropertyGroup>
-  <ItemGroup>
-    <KotlinCompile Remove="$(DotKtComposeKeyedRegionSource)" />
-    <KotlinCompile Include="$(DotKtComposeKeyedRegionSource)" />
-  </ItemGroup>
+  <Target Name="_DotKtMaterializeComposeKeyedRegion" BeforeTargets="DotKtComputeCompileOptions"
+          Condition="'$(DotKtComposeKeyedRegions)' == 'true'">
+    <PropertyGroup>
+      <_DotKtComposeKeyedRegionTemplate>$(MSBuildThisFileDirectory)KeyedEditRegion.kt.in</_DotKtComposeKeyedRegionTemplate>
+      <DotKtComposeKeyedRegionSource>$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'dotkt-compose', 'KeyedEditRegion.kt'))</DotKtComposeKeyedRegionSource>
+    </PropertyGroup>
+    <Copy SourceFiles="$(_DotKtComposeKeyedRegionTemplate)" DestinationFiles="$(DotKtComposeKeyedRegionSource)" SkipUnchangedFiles="true" />
+    <ItemGroup>
+      <KotlinCompile Include="$(DotKtComposeKeyedRegionSource)" />
+      <DotKtCompilationPlanInput Include="$(_DotKtComposeKeyedRegionTemplate)" />
+      <FileWrites Include="$(DotKtComposeKeyedRegionSource)" />
+    </ItemGroup>
+  </Target>
 </Project>

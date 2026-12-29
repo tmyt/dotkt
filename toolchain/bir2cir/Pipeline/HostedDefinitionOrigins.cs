@@ -143,8 +143,11 @@ sealed class HostedDefinitionOrigins(bool trackInlineBodies = false)
 
         static bool Direct(BirGraphValue node)
         {
-            if (node is BirLocalFunction or BirNewClosure or BirNewDelegate or BirNewBoundDelegate or BirNewSuspendLambda
-                or BirInlineLambda or IBirExecutablePayload) return false;
+            // Constructing a delegate does not transfer ownership of the
+            // enclosing method's instructions to the delegate's target. Keep
+            // checking the subtree, including any embedded synthetic class.
+            if (node is BirLocalFunction or BirNewSuspendLambda or BirInlineLambda or IBirExecutablePayload)
+                return false;
             bool direct = true;
             node.VisitChildren(child => { if (direct) direct = Direct(child); });
             return direct;

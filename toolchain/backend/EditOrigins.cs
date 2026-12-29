@@ -10,7 +10,10 @@ public sealed record EditDocument(string Path, string Sha256, string SyntaxSha25
     string SurfaceSha256, ImmutableArray<EditBody> Bodies,
     ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements, EditValueOperands? ValueOperands = null,
     EditOrderedRegions? OrderedRegions = null);
-public sealed record EditChunk(string Exact, EditCallHeader? Header);
+public sealed record EditChunk(string Exact, EditCallHeader? Header, EditLeaf? Leaf = null);
+/// <summary>One entire lambda statement, its syntax without literal values, and whether the
+/// selected implementation retained the original callable parameter layout.</summary>
+public sealed record EditLeaf(string OwnerPath, string Shape, bool Direct);
 public sealed record EditCallHeader(string Shape, string OwnerPath, string ContentPath);
 public sealed record EditValueOperands(string Surrounding, ImmutableArray<EditValueOperand> Operands);
 public sealed record EditValueOperand(string Path, string OwnerPath, string Exact, string? LambdaPath, bool DirectLambda,
@@ -20,7 +23,7 @@ public sealed record EditOrderedRegion(string Owner, string Exact, EditOrderedMe
 public sealed record EditOrderedMember(string Key, string Document, string Declaration);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
     string? Call, string? Initializer);
-public sealed record EditBody(string OwnerPath, string Sha256);
+public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null);
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
 /// <summary>The source occurrence and generated role; does not include a compiler-local id or PE row.</summary>

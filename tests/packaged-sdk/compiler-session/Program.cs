@@ -18,9 +18,9 @@ if (args is ["--reuse-outputs", var reusablePlan, var opaquePlan, var reuseApp])
     return;
 }
 
-if (args is ["--watch-app", var watch, var agent, var project, var scratch])
+if (args is ["--watch-app", var project, var scratch])
 {
-    await WatchApp.Check(watch, agent, project, scratch);
+    await WatchApp.Check(project, scratch);
     return;
 }
 

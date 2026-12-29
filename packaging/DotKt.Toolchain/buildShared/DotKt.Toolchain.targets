@@ -255,12 +255,17 @@
       <_DotKtSdkMppFlags Condition="'@(DotKtCommon)' != ''">-Xmulti-platform -Xexpect-actual-classes -Xcommon-sources=&quot;$(_DotKtEscapedCommonSourcePaths)&quot;</_DotKtSdkMppFlags>
       <DotKtMppFlags Condition="'@(DotKtCommon)' != ''">$(_DotKtSdkMppFlags)</DotKtMppFlags>
     </PropertyGroup>
-    <PropertyGroup Condition="'@(DotKtCompilerPlugin)' != '' or '@(DotKtCompilerPluginOption)' != ''">
+    <!-- Select once. A watch profile changes options, not the plugin list
+         passed to kotc and recorded in the compilation plan. -->
+    <ItemGroup>
+      <_DotKtResolvedCompilerPlugin Include="@(DotKtCompilerPlugin)" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_DotKtResolvedCompilerPlugin)' != '' or '@(DotKtCompilerPluginOption)' != ''">
       <_DotKtPluginArgumentsFile>$(IntermediateOutputPath)dotkt-plugins.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
     <WriteCompilerPluginArguments Condition="'$(_DotKtPluginArgumentsFile)' != ''"
                                   OutputFile="$(_DotKtPluginArgumentsFile)"
-                                  Plugins="@(DotKtCompilerPlugin)" Options="@(DotKtCompilerPluginOption)">
+                                  Plugins="@(_DotKtResolvedCompilerPlugin)" Options="@(DotKtCompilerPluginOption)">
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
@@ -326,7 +331,7 @@
        older file invalidates the stamp. Also track file timestamps and the previous BIR inventory: a missing output
        must not silently turn into a smaller module. -->
   <Target Name="KotlinCompile" BeforeTargets="CoreCompile"
-          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true'"
+          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true' and '$(SkipCompilerExecution)' != 'true'"
           DependsOnTargets="DotKtResolveFrontendArguments;DotKtReadBirOutputs"
           Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);$(DotKtBuildTasks);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
           Outputs="$(DotKtIntermediateBirPath)/.stamp">
@@ -485,8 +490,9 @@
   <!-- Enter the SDK's empty CoreCompile to run the same preparation hooks and build dependencies.
        The KotlinCompile/DotKtIlEmit conditions suppress compiler bodies, not BeforeTargets hooks.
        Compute frontend arguments after the hooks (KotlinCompile's dependencies were skipped). -->
-  <Target Name="DotKtWriteCompilationPlan"
-          DependsOnTargets="DotKtValidateCompilationPlan;BeforeBuild;BuildOnlySettings;PrepareForBuild;PreBuildEvent;ResolveReferences;PrepareResources;ResolveKeySource;BeforeCompile;CoreCompile;DotKtResolveFrontendArguments;DotKtResolveBackendOptions">
+  <Target Name="_DotKtPrepareCompilationPlanInputs"
+          DependsOnTargets="DotKtValidateCompilationPlan;BeforeBuild;BuildOnlySettings;PrepareForBuild;PreBuildEvent;ResolveReferences;PrepareResources;ResolveKeySource;BeforeCompile;CoreCompile;DotKtResolveFrontendArguments;DotKtResolveBackendOptions" />
+  <Target Name="DotKtWriteCompilationPlan" DependsOnTargets="_DotKtPrepareCompilationPlanInputs">
     <Error Condition="'$(TargetsTriggeredByCompilation)' != ''"
            Text="DotKtWriteCompilationPlan cannot run TargetsTriggeredByCompilation. Use the normal build for required post-compilation hooks." />
     <PropertyGroup>
@@ -517,15 +523,19 @@
       <Output TaskParameter="ResourceInputs" ItemName="_DotKtPlanResolvedResourceInput" />
     </DotKt.Build.WriteNativeResources>
     <!-- Preparation extensions can declare additional generated or plugin dependency files that the SDK
-         doesn't otherwise consume. Source bodies remain request inputs, not fixed plan inputs. -->
+         doesn't otherwise consume. Source bodies remain request inputs, not fixed plan inputs.
+         Read both source lists after all BeforeTargets hooks have run. -->
     <DotKt.Build.WriteCompilationPlan PlanPath="$(DotKtCompilationPlanPath)" ProjectPath="$(MSBuildProjectFullPath)"
         TargetFramework="$(TargetFramework)" Configuration="$(Configuration)" CompilerPath="$(_DotKtPlanCompilerPath)"
-        CompilerFingerprint="$(DotKtCompilerFingerprint)" BirFormat="$(_DotKtBirFormat)" Sources="@(KotlinCompile)" CommonSources="@(DotKtCommon)"
+        CompilerFingerprint="$(DotKtCompilerFingerprint)" BirFormat="$(_DotKtBirFormat)" Sources="@(KotlinCompile)"
+        WatchSources="@(KotlinCompile->WithoutMetadataValue('Watch','false'))" CommonSources="@(DotKtCommon)"
         CompilerOptions="$(DotKtKotcOptions)"
         HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)" KlibZipCacheLimit="$(_DotKtResponseKlibZipCacheLimit)"
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
-        CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
+        CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" DeclaredCompilerPlugins="@(DotKtCompilerPlugin)"
+        EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
+        DebuggerNotificationAdapters="@(_DotKtDebuggerNotificationAdapter)"
         WatchProducer="$(_DotKtWatchProducer)" WatchDependency="@(_DotKtWatchLibraryOutput)"
         Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"
         FrontendClasspath="@(DotKtResolvedFrontendClasspath)"
@@ -539,14 +549,16 @@
         TargetFrameworkMoniker="$(TargetFrameworkMoniker)" TargetPlatform="$(_DotKtTargetPlatformAttributeValue)"
         SupportedOsPlatform="$(_DotKtSupportedOSPlatformAttributeValue)" TargetRid="$(RuntimeIdentifier)" RidGraphPath="$(_DotKtRidGraphPath)"
         Release="$(_DotKtBackendRelease)" ReflectionRestricted="$(_DotKtReflectionRestricted)"
-        CirFormat="$(_DotKtCirFormat)" CirExportDirectory="$(_DotKtCirExportDirectory)" CirOutputsManifest="$(_DotKtCirExportReceipt)" />
+        CirFormat="$(_DotKtCirFormat)" CirExportDirectory="$(_DotKtCirExportDirectory)" CirOutputsManifest="$(_DotKtCirExportReceipt)">
+      <Output TaskParameter="DebuggerEditUnsupportedReason" PropertyName="_DotKtDebuggerEditUnsupportedReason" />
+    </DotKt.Build.WriteCompilationPlan>
   </Target>
 
   <!-- A missing or externally changed output invalidates completion. The
        stamp is written after emission and its hook, so we do not compare
        the implementation DLL timestamp with the later reference/PDB write. -->
   <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtPrepareBackend"
-          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true'"
+          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true' and '$(SkipCompilerExecution)' != 'true'"
           Inputs="$(DotKtIntermediateBirPath)/.stamp;$(_DotKtBackendInputsManifest);$(_DotKtBackendPath);$(_DotKtBir2CirPath);$(_DotKtIlEmitPath);$(DotKtBuildTasks);@(_DotKtBackendToolDependency);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(_DotKtRidGraphPath);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(_DotKtCirExportReceipt);@(_DotKtPreviousCirOutput)"
           Outputs="$(_DotKtBackendStamp)">
     <Delete Files="$(_DotKtBackendStamp)" />

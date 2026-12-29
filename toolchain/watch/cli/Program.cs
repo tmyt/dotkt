@@ -2,11 +2,14 @@ using DotKt.Build;
 using DotKt.Watch;
 using System.Runtime.InteropServices;
 
+var temporary = args is ["--sdk-temporary", ..];
+var sdk = temporary || args is ["--sdk", ..];
+if (sdk) args = args[1..];
 var reusePlugins = args is ["--reuse-compiler-plugins", ..];
 if (reusePlugins) args = args[1..];
 if (args.Length < 2 || args[0].StartsWith("--", StringComparison.Ordinal))
 {
-    Console.Error.WriteLine("Usage: DotKt.Watch [--reuse-compiler-plugins] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
+    Console.Error.WriteLine("Usage: DotKt.Watch [--sdk] [--reuse-compiler-plugins] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
     return 2;
 }
 using var shutdown = new CancellationTokenSource();
@@ -26,6 +29,21 @@ catch (Exception error)
     Console.Error.WriteLine($"watch: {error.Message}");
     return 1;
 }
+finally
+{
+    // Only the run protocol transfers ownership of a fresh SDK launch.
+    // IDE launches and caller-supplied plan directories remain caller-owned.
+    var directory = new FileInfo(plan).Directory!;
+    if (temporary && directory.Parent?.Name == "dotkt-watch" &&
+        Guid.TryParseExact(directory.Name, "D", out _) && Path.GetFileName(plan) == "plan.json")
+    {
+        try { directory.Delete(recursive: true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Console.Error.WriteLine($"watch: cannot remove temporary launch; run dotnet clean after exit: {e.Message}");
+        }
+    }
+}
 
 async Task<int> Run(CancellationToken stop)
 {
@@ -37,6 +55,7 @@ async Task<int> Run(CancellationToken stop)
     var template = new PlanInputs(plan);
     await using var compiler = template.Plan.WatchProject == null ? new CompilerSession(template, reusePlugins, Console.Error.WriteLine) : null;
     await using var graph = compiler == null ? new ProjectCompiler(template) : null;
+    using var watcher = new SourceWatcher(template.Plan.WatchSources.Concat(graph?.LibraryTriggers ?? []));
     var developmentHook = template.Plan.DevelopmentStartupHook;
     if (developmentHook is not null &&
         (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) ||
@@ -44,7 +63,8 @@ async Task<int> Run(CancellationToken stop)
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var first = await Next(null, stop);
     var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
-    using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..], graph?.Library);
+    using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..], graph?.Library,
+        sdk ? Environment.CurrentDirectory : launch, sdk ? Environment.ProcessPath : null);
     var exit = app.WaitForExitAsync();
     var updates = Watch(first.Revision, lifetime.Token);
     await Task.WhenAny(exit, updates);
@@ -66,27 +86,27 @@ async Task<int> Run(CancellationToken stop)
 
     async Task<Build> Next(SourceRevision? previous, CancellationToken token)
     {
-        if (graph == null) return await NextBuild(compiler!, previous, token);
-        var (output, source) = await graph.Next(token);
+        if (graph == null) return await NextBuild(compiler!, watcher, previous, token);
+        var (output, source) = await graph.Next(watcher, token);
         return new(source, output);
     }
 
-    async Task Watch(SourceRevision previous, CancellationToken token)
+    async Task Watch(SourceRevision? previous, CancellationToken token)
     {
         await app.Connect(token);
         while (true)
         {
             using var built = await Next(previous, token);
             previous = built.Revision;
-            if (graph == null)
-                await app.Update(built.Artifacts, previous, compiler!.IsPlanCurrent, token);
-            else
+            if (graph != null)
                 await app.UpdateProjects(graph, built.Artifacts, token);
+            else if (!await app.TryUpdate(built.Artifacts, previous, compiler!.IsPlanCurrent, token))
+                previous = null; // The save still needs a fresh candidate, even if only an excluded input raced it.
         }
     }
 }
 
-static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? previous, CancellationToken stop)
+static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watcher, SourceRevision? previous, CancellationToken stop)
 {
     // Watch contents, not timestamps or editor rename events. Only SDK-selected files
     // participate. One serialized build at a time; a newer save supersedes its output.
@@ -95,14 +115,12 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceRevision? pre
     while (true)
     {
         stop.ThrowIfCancellationRequested();
+        if (previous != null)
+            await watcher.WaitForChange(previous.WatchSourcesCurrent, stop);
+        previous = null;
         SourceRevision snapshot;
         try
         {
-            if (previous != null)
-            {
-                await Task.Delay(100, stop);
-                if (previous.IsCurrent()) continue;
-            }
             snapshot = compiler.Capture(revision++);
             unavailableSince = null;
             await Task.Delay(80, stop);

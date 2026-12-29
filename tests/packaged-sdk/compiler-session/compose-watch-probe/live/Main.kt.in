@@ -32,7 +32,16 @@ private class Applier(root: Node) : AbstractApplier<Node>(root) {
 
 @Composable
 internal fun Button(count: MutableIntState, onClick: () -> Unit) {
-    val rendered = count.intValue
+    RenderButton(count, onClick, count.intValue)
+}
+
+@Composable
+internal fun LabeledButton(count: MutableIntState, onClick: () -> Unit, content: @Composable () -> Int) {
+    RenderButton(count, onClick, content())
+}
+
+@Composable
+internal fun RenderButton(count: MutableIntState, onClick: () -> Unit, rendered: Int) {
     ComposeNode<Node, Applier>(factory = { Node() }, update = {
         set(count) { state = it }
         set(rendered) { this.rendered = it }
@@ -40,7 +49,14 @@ internal fun Button(count: MutableIntState, onClick: () -> Unit) {
     })
 }
 
-fun main() = runBlocking {
+// The debugger owns stdin. Its scripted actions pause here between frames.
+private fun nextAction(actions: Array<String>, index: Int): String? {
+    if (actions.isEmpty()) return readlnOrNull()
+    println("debug-frame:$index")
+    return actions[index]
+}
+
+fun main(args: Array<String>) = runBlocking {
     val root = Node()
     val identities = ArrayList<Any>()
     fun id(instance: Any): Int {
@@ -58,16 +74,19 @@ fun main() = runBlocking {
     var frame = 0L
     try {
         composition.setContent { Panel() }
+        var step = 0
         while (true) {
-            val action = when (readlnOrNull()) {
+            val action = when (nextAction(args, step++)) {
                 null, "stop" -> break
                 "show" -> null
                 "click0" -> 0
                 "click1" -> 1
                 "click2" -> 2
+                "click3" -> 3
                 else -> error("Unknown probe action")
             }
             if (action != null) checkNotNull(root.children[action].click).invoke()
+            if (args.isNotEmpty()) println("queued:${dispatcher.Pending}")
             dispatcher.Drain()
             repeat(12) {
                 Snapshot.sendApplyNotifications()
