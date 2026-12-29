@@ -21,13 +21,14 @@ internal class ClrCompilerArguments private constructor(
 	val editOrigins: File?,
 	val editGraphLibrary: Boolean,
 	val orderedEdit: OrderedEditContract?,
+	val editBoundary: String?,
 	source: CommonCompilerArguments,
 ) : CommonCompilerArguments() {
 	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean,
 		declarationModule: String? = null, stdlibRowsPath: String? = null, editOrigins: File? = null,
 		editGraphLibrary: Boolean = false,
-		orderedEdit: OrderedEditContract? = null) :
-		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, editGraphLibrary, orderedEdit, metadata)
+		orderedEdit: OrderedEditContract? = null, editBoundary: String? = null) :
+		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, editGraphLibrary, orderedEdit, editBoundary, metadata)
 
 	init {
 		copyCommonCompilerArguments(source, this)
@@ -47,5 +48,5 @@ internal class ClrCompilerArguments private constructor(
 			metadata.configurator.configureLanguageFeatures(metadata, reporter, languageVersion)
 	}
 
-	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, editGraphLibrary, orderedEdit, this)
+	override fun copyOf() = ClrCompilerArguments(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, editGraphLibrary, orderedEdit, editBoundary, this)
 }

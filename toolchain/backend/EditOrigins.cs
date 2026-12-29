@@ -23,7 +23,11 @@ public sealed record EditOrderedRegion(string Owner, string Exact, EditOrderedMe
 public sealed record EditOrderedMember(string Key, string Document, string Declaration);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
     string? Call, string? Initializer);
-public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false);
+public sealed record EditBody(string OwnerPath, string Sha256, int[]? GeneratedIntArguments = null, bool Independent = false)
+{
+    public bool ManagedState { get; init; }
+    public int? BoundaryLine { get; init; }
+}
 public sealed record EditLiteral(string Path, string Kind, string Value, string OwnerPath);
 
 /// <summary>The source occurrence and generated role; does not include a compiler-local id or PE row.</summary>
@@ -50,6 +54,10 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
         = ImmutableDictionary<(string, string), ImmutableArray<EditOccurrence?>>.Empty;
     public StructuralEditPolicy StructuralEdits { get; init; }
     public bool HasUnprovedOrderedUses { get; init; }
+
+    /// <summary>Adapter-owned replacement boundary, as an explicitly selected compiler literal.</summary>
+    public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> StateBoundaries { get; init; }
+        = ImmutableDictionary<(string, string), (int, int)>.Empty;
 
     /// <summary>Unambiguous source literal loads, in this implementation image only.</summary>
     public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> LiteralLoads { get; init; }

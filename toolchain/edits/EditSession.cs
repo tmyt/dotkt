@@ -15,6 +15,7 @@ public sealed record PendingUpdate(Guid ModuleId, int Generation, Guid EncId,
 {
     /// <summary>Callback recreations selected and validated for this exact proposal.</summary>
     public ImmutableArray<RecreatedCallback> RecreatedCallbacks { get; init; } = [];
+    public ImmutableArray<string> RecreatedState { get; init; } = [];
 }
 
 /// <summary>One launched implementation module. Serialized by the owner. Never apply an
@@ -57,7 +58,7 @@ public sealed partial class EditSession : IDisposable
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
         if ((pdbPath != null) != (initial.Symbols != null))
             throw new InvalidOperationException("Select the edit transport when opening the session.");
-        var match = committed.Origins.Match(origins, protectedCallbacks, out var reason);
+        var match = committed.Origins.Match(origins, protectedCallbacks, committed.RetiredStateTails, out var reason);
         if (match == null) return new RestartRequired(reason!);
         if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
             return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
@@ -75,6 +76,7 @@ public sealed partial class EditSession : IDisposable
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
             var attributes = FixedLayout.RequireSame(committed, candidate);
+            candidate.PrepareState(committed, match, checked(state.Generation + 1));
             var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             var symbols = pdbPath == null ? default : DebuggerSymbols.Prepare(pdbPath, initial, committed, candidate,
                 match, methods.Keys, attributes.Count);
@@ -88,6 +90,7 @@ public sealed partial class EditSession : IDisposable
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL))
             {
                 RecreatedCallbacks = match.RecreatedCallbacks,
+                RecreatedState = [.. match.RecreateState.Values]
             };
             pending = (update, candidate, bytes.Next, nextKeys, match.ProtectedCallbackBodies);
             return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
@@ -201,6 +204,27 @@ internal sealed class ModuleSnapshot : IDisposable
     internal readonly PEReader PE;
     internal readonly MetadataReader Reader;
     internal readonly EditImage Origins;
+    // These versions belong to the physical method in this candidate.
+    // Like definition rows, they advance only when this snapshot commits.
+    internal readonly Dictionary<int, (int Offset, int Epoch)> StateVersions = [];
+    internal ImmutableHashSet<int> RetiredStateTails { get; private set; } = [];
+    internal void PrepareState(ModuleSnapshot previous, EditCorrespondence match, int generation)
+    {
+        RetiredStateTails = match.RetiredStateTails;
+        foreach (var (method, offset) in Origins.StateBoundaries.Values)
+        {
+            if (match.RecreateState.ContainsKey(method))
+            {
+                if (!match.ReplacementMethods.Contains(method))
+                    throw new UnsupportedEdit("The state boundary was not selected for replacement.");
+                StateVersions.Add(method, (offset, checked(int.MinValue + generation)));
+            }
+            else if (match.CandidateToPrevious.TryGetValue(method, out int prior) &&
+                previous.StateVersions.TryGetValue(prior, out var state))
+                StateVersions.Add(method, (offset, state.Epoch));
+        }
+    }
+
     internal DebugSymbolSnapshot? Symbols { get; set; }
     ReferenceMap? references;
     DefinitionLedger? definitions;

@@ -119,6 +119,13 @@ internal static class BodyEdits
                         : candidate.References.Token((int)operand.Value);
                     BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(header + operand.Offset), mapped);
                 }
+                if (candidate.StateVersions.TryGetValue(token, out var state))
+                {
+                    var load = after.Single(op => op.Offset == state.Offset + 1);
+                    if (load.Operation != OpCodes.Ldc_I4.Value)
+                        throw new UnsupportedEdit("The scoped state version requires a full-width integer load.");
+                    BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(header + load.Offset), state.Epoch);
+                }
                 RelocateCatches(bytes, header, newBody, candidate.References);
                 return bytes;
             }

@@ -75,11 +75,42 @@ var missing = next with { BodyOwners = next.BodyOwners.Remove((document.Path, pa
 Require(baseline.Match(missing, out _) == null, "A mixed edit with a missing link must not partially match.");
 CheckOrderedRegions(document);
 CheckGroupedCreator(next, document);
+CheckStateBoundaries(baseline, next);
 Require(baseline.Match(next with { HasUnprovedOrderedUses = true }, out _) == null,
     "A candidate with an unproved region must not fall through to otherwise valid edits.");
 Require((baseline with { HasUnprovedOrderedUses = true }).Match(next, out _) == null,
     "An unproved baseline region may get registrations from an otherwise editable document.");
 Console.WriteLine("Edit correspondence: overloads, local, projection, inline argument and sibling closures passed.");
+
+static void CheckStateBoundaries(EditImage before, EditImage after)
+{
+    before = before with { StructuralEdits = StructuralEditPolicy.Grouped };
+    after = after with { StructuralEdits = StructuralEditPolicy.Grouped };
+    var oldBoundary = WithBoundary(before, out int oldMethod);
+    var newBoundary = WithBoundary(after, out int newMethod);
+    Require(oldMethod != newMethod, "The retained boundary body must move to another physical row.");
+    var preserved = oldBoundary.Match(newBoundary, out var reason) ?? throw new Exception(reason);
+    Require(preserved.CandidateToPrevious[newMethod] == oldMethod && preserved.RecreateState.IsEmpty,
+        "The retained boundary should follow its body without requiring recreation.");
+    const string mismatch = "An existing body gained or lost its state boundary.";
+    Require(oldBoundary.Match(after, out reason) is null && reason == mismatch,
+        $"A retained body lost its boundary: expected the boundary mismatch, got {reason ?? "success"}.");
+    Require(before.Match(newBoundary, out reason) is null && reason == mismatch,
+        $"A retained body gained a boundary: expected the boundary mismatch, got {reason ?? "success"}.");
+
+    static EditImage WithBoundary(EditImage image, out int method)
+    {
+        var doc = image.Documents.Single();
+        var literal = doc.Literals.Single(l => l.Value == "1");
+        var owner = image.BodyOwners[(doc.Path, literal.OwnerPath)];
+        var load = image.LiteralLoads[(doc.Path, literal.Path)];
+        method = image.Definitions[owner];
+        Require(load.Method == method, "The test boundary must be an emitted load in the selected body.");
+        // Project only the adapter's boundary assertion. The method, source
+        // correspondence and physical load all come from the compiled fixture.
+        return image with { StateBoundaries = image.StateBoundaries.Add((owner.Document, owner.Path), load) };
+    }
+}
 
 static void CheckGroupedCreator(EditImage image, EditDocument document)
 {
@@ -138,6 +169,7 @@ EditImage Compile(string key, bool reverse)
         RuntimeReferences = runtime, TargetFrameworkMoniker = args[3], Library = true, JitDebugging = true,
         ReferenceAssemblyPath = Path.Combine(directory, "ref", module + ".dll"),
         ImplementationDefinitions = links.Emitted,
+        ImplementationConstant = links.Constant,
     });
     return links.Image ?? throw new Exception("Missing implementation report.");
 }
