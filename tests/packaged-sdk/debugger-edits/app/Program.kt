@@ -15,7 +15,8 @@ fun subject(worker: Boolean): Int {
         workerEntered = true
         while (workerRunning) { }
     }
-    println("active:$number")
+    val readAnchor = ::anchor
+    println("active:$number:${readAnchor()}")
     return number
 
 

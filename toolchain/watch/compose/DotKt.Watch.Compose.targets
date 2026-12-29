@@ -11,7 +11,7 @@
     <ItemGroup Condition="'$(_DotKtRegisteredComposePlugin)' != ''">
       <!-- Transform each FullPath independently: MSBuild metadata batching
            would group case variants before the ordinal comparison. -->
-      <_DotKtComposePluginMatch Include="@(DotKtCompilerPlugin->'%(FullPath)'->Equals('$(_DotKtRegisteredComposePlugin)'))"
+      <_DotKtComposePluginMatch Include="@(_DotKtResolvedCompilerPlugin->'%(FullPath)'->Equals('$(_DotKtRegisteredComposePlugin)'))"
                                 Exclude="False" />
     </ItemGroup>
     <PropertyGroup Condition="'$(DotKtWatchAdapterTargets)' != ''">
@@ -34,6 +34,13 @@
          NoConfig="true" NoStandardLib="true" LangVersion="14.0" Nullable="enable" Deterministic="true"
          DisabledWarnings="1701;1702" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)"
          UseSharedCompilation="$(UseSharedCompilation)" />
+    <!-- Only the SDK-built hook attests to handling debugger-delivered updates.
+         Bind this capability to the registered plugin and the actual hook. -->
+    <ItemGroup Condition="'$(DotKtWatchAdapterTargets)' == '' and '$(_DotKtComposeWatchAdapterDirectory)' != ''">
+      <_DotKtDebuggerNotificationAdapter Include="$(_DotKtWatchStartupHook)">
+        <CompilerPlugin>$(_DotKtRegisteredComposePlugin)</CompilerPlugin>
+      </_DotKtDebuggerNotificationAdapter>
+    </ItemGroup>
   </Target>
 
   <!-- Prepare a separate plugin response; do not change ordinary build options. -->
@@ -57,7 +64,7 @@
     <Error Condition="'$(DotKtComposeKeyedRegionSource)' != '' and '$(_DotKtComposeRegionSelectedHash)' != '$(_DotKtComposeRegionExpectedHash)'"
            Text="The selected keyed region source must match the Compose watch adapter's Kotlin contract." />
     <Error Condition="'$(DotKtComposeKeyedRegionSource)' != '' and
-                      ('@(DotKtCompilerPlugin->Count())' != '1' or '@(_DotKtComposePluginMatch->Count())' != '1')"
+                      ('@(_DotKtResolvedCompilerPlugin->Count())' != '1' or '@(_DotKtComposePluginMatch->Count())' != '1')"
            Text="The keyed region contract requires the Compose compiler plugin registered by its package, with no additional compiler plugins." />
     <PropertyGroup Condition="'$(DotKtComposeKeyedRegionSource)' != ''">
       <_DotKtOrderedEditSource>$(DotKtComposeKeyedRegionSource)</_DotKtOrderedEditSource>
@@ -77,6 +84,6 @@
     </ItemGroup>
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DotKtCompilationPlanPath)'))" />
     <WriteCompilerPluginArguments OutputFile="$(_DotKtPluginArgumentsFile)"
-                                  Plugins="@(DotKtCompilerPlugin)" Options="@(_DotKtComposeWatchOption)" />
+                                  Plugins="@(_DotKtResolvedCompilerPlugin)" Options="@(_DotKtComposeWatchOption)" />
   </Target>
 </Project>

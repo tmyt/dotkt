@@ -38,7 +38,7 @@ async Task<int> Run(CancellationToken stop)
     var sources = first.Image.Documents.Select(d => Path.GetFullPath(d.Path)).ToHashSet(StringComparer.Ordinal);
     var liveImage = new LiveImage(Guid.NewGuid(), edits.ModuleId);
 
-    using var debugger = await NetCoreDbg.Start(debuggerPath, launch, trace, stop);
+    using var debugger = await NetCoreDbg.Start(debuggerPath, launch, compiler.DevelopmentStartupHook, trace, stop);
     await debugger.Command("-file-exec-and-symbols " + MiRecord.Quote(Environment.ProcessPath!), "done", stop);
     await debugger.Command("-exec-arguments " + string.Join(' ', args[2..].Prepend(image).Select(MiRecord.Quote)), "done", stop);
     await debugger.Command("-gdb-set enable-hot-reload 1", "done", stop);

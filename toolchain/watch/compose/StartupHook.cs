@@ -20,7 +20,7 @@ internal static class StartupHook
 
 internal static class ComposeUpdateHandler
 {
-    // The generic update agent only sees the conventional metadata handler. A
-    // successful invocation does not guarantee a host was present or a frame rendered.
+    // The watch agent or the debugger invokes this standard handler, never
+    // both. Dispatch is asynchronous; notification does not confirm a frame.
     internal static void UpdateApplication(Type[]? _) => ComposeUpdates.ScheduleRefresh();
 }

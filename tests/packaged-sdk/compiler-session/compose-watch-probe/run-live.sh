@@ -42,7 +42,9 @@ app="$fixture/ComposeWatchProbe.ktproj"
 panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
-if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
+if [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
+    cp -- "$here/debugger/Panel.kt.in" "$panel"
+elif [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
     for input in Main.kt Panel.kt Children.kt PairCollision.kt; do
         cp -- "$here/keyed/$input.in" "$fixture/$input"
     done
@@ -63,18 +65,24 @@ plan="$out/plan/watch.json"
 dotnet msbuild "$app" -getTargetResult:DotKtGetHotReloadLaunch -p:Configuration=Debug "${opts[@]}" \
     "-p:DotKtCompilationPlanPath=$plan" -m:1 -nr:false -nologo -v:q > launch.json
 launch="$(jq -er --arg plan "$plan" '.TargetResults.DotKtGetHotReloadLaunch.Items | select(length == 1) | .[0] |
-    select(.Identity == $plan and .TargetFramework == "net10.0" and .SupportsDebuggerEdits == "false"
-        and (.DebuggerEditUnsupportedReason | contains("plugins")) and .DebuggerHost == null)' launch.json)"
+    select(.Identity == $plan and .TargetFramework == "net10.0" and .SupportsDebuggerEdits == "true"
+        and (.DebuggerEditUnsupportedReason // "") == "")' launch.json)"
 host="$(jq -er '.Host' <<< "$launch")"
 agent="$(jq -er '.UpdateAgent' <<< "$launch")"
 working_directory="$(jq -er '.WorkingDirectory' <<< "$launch")"
 test -f "$host"
 test -f "$agent"
+test -f "$(jq -er '.DebuggerHost' <<< "$launch")"
 test -d "$working_directory"
 adapter="$(jq -er --arg directory "$out/plan/" '.DevelopmentStartupHook as $hook |
     select(.GroupedEdits and .InputFiles[$hook]) | $hook | select(startswith($directory))' "$plan")"
 test -f "$adapter"
 test ! -e "$out/plan/run/ComposeWatchProbe.dll"
+
+if [[ -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]]; then
+    source "$here/debugger/cases.sh"
+    exit 0
+fi
 
 if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
     source "$here/keyed/cases.sh"

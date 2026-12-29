@@ -25,7 +25,8 @@ dotnet msbuild "$here/ComposeWatchProbe.ktproj" -t:DotKtWatchPrepare -p:Configur
     "-p:DotKtWatchAdapterTargets=$out/hooks/DotKt.Watch.Compose.targets" -nologo -v:q
 jq -e --arg hook "$out/hooks/DotKt.Watch.Compose.dll" --arg response "$plan.compose.rsp" \
     --arg profile "$out/hooks/DotKt.Watch.Compose.targets" \
-    '.GroupedEdits and .DevelopmentStartupHook == $hook and .InputFiles[$hook] and .InputFiles[$profile] and .InputFiles[$response]
+    '.GroupedEdits and .DevelopmentStartupHook == $hook and .DevelopmentStartupHookSupportsDebuggerNotifications == false
+     and .InputFiles[$hook] and .InputFiles[$profile] and .InputFiles[$response]
      and (.FrontendArguments | index("-Xdotkt-plugin-arguments=" + $response))' "$plan" >/dev/null
 grep -Fxq '"plugin:androidx.compose.compiler.plugins.kotlin:featureFlag=-OptimizeNonSkippingGroups"' "$plan.compose.rsp"
 grep -Fxq '"plugin:androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled=false"' "$plan.compose.rsp"

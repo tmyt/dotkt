@@ -4,4 +4,14 @@
     <TargetFramework>net10.0</TargetFramework>
     <DebugType>portable</DebugType>
   </PropertyGroup>
+  <ItemGroup Condition="'$(DotKtTestUnregisteredPlugin)' == 'true'">
+    <!-- Launch preparation fingerprints this file but never loads it as a plugin. -->
+    <DotKtCompilerPlugin Include="$(MSBuildProjectFullPath)" />
+  </ItemGroup>
+  <Target Name="RemoveTestPluginAfterResponse" AfterTargets="DotKtComputeCompileOptions"
+          Condition="'$(DotKtTestUnregisteredPlugin)' == 'true'">
+    <ItemGroup>
+      <DotKtCompilerPlugin Remove="$(MSBuildProjectFullPath)" />
+    </ItemGroup>
+  </Target>
 </Project>

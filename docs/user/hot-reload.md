@@ -84,5 +84,7 @@ among declared siblings, see [keyed regions](../compiler-session.md#edit-a-stati
 
 Editors can obtain an evaluated [launch and compilation plan](../compiler-session.md#development-only-watch-and-run)
 from MSBuild. Use [debugger-owned updates](debugging.md#opt-in-editing-under-netcoredbg-development-cli)
-for supported debugging sessions. Attaching a debugger to a watch app
+for supported debugging sessions. The debugger can refresh a registered
+Compose host after a direct literal edit; the structural edits described
+above are for watch sessions only. Attaching a debugger to a watch app
 disables watch updates; the two update mechanisms cannot own the same process.

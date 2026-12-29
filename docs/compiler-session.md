@@ -233,6 +233,15 @@ or `DebuggerEditUnsupportedReason`. This describes the project's capabilities;
 the IDE must still supply a working debugger on a [supported host](user/debugging.md).
 Only one updater can advance a module's generation.
 
+The SDK binds debugger notification support to the actual adapter it built
+and the single plugin registered by the Compose package. The debugger host
+sets `DOTNET_STARTUP_HOOKS` to that adapter alone, without the watch agent.
+NetCoreDbg delivers the standard `MetadataUpdateHandler` notification; the
+host must not replay it. The adapter queues work for the existing UI
+dispatcher. Code can be applied at a stop, but the UI must resume to draw.
+The debugger still requires direct source and IL correspondence: constructing
+a delegate in the enclosing method is not an edit to its target.
+
 The host decides **when** to request a change (save or an editor's Apply
 action), not **which** edits are safe. As with Roslyn's
 [`EmitDifference`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.compilation.emitdifference?view=roslyn-dotnet-4.2.0),

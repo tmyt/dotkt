@@ -46,6 +46,16 @@ NuGet cache. It uses Compose Runtime 0.1.9-rc2 by default and keeps its sources,
 build outputs, and `watch.log` in that path. No window is opened and the
 lower-level `run.sh` probe is unchanged.
 
+For the [debugger-owned path](../../../../docs/user/debugging.md#opt-in-editing-under-netcoredbg-development-cli),
+set `DOTKT_COMPOSE_NETCOREDBG` to the absolute path to the supported
+NetCoreDbg executable for the same command. This selects a separate
+fixture and runs only the packaged debugger host, with no watch agent.
+It stops between frames, clicks once, rejects a compilation error and a
+nested handler edit without scheduling work, then accepts two literal edits
+inside an inactive composable. Each resume must drain one queued refresh
+and render the new value on the same node with the same remembered state.
+The MI trace is in `debugger-mi.log` in the output directory.
+
 The app reports the rendered values and real state identities of two
 offscreen buttons and lets the test invoke their current handlers. The CLI
 must apply a terminal variable-to-lambda click replacement, then replace

@@ -255,12 +255,17 @@
       <_DotKtSdkMppFlags Condition="'@(DotKtCommon)' != ''">-Xmulti-platform -Xexpect-actual-classes -Xcommon-sources=&quot;$(_DotKtEscapedCommonSourcePaths)&quot;</_DotKtSdkMppFlags>
       <DotKtMppFlags Condition="'@(DotKtCommon)' != ''">$(_DotKtSdkMppFlags)</DotKtMppFlags>
     </PropertyGroup>
-    <PropertyGroup Condition="'@(DotKtCompilerPlugin)' != '' or '@(DotKtCompilerPluginOption)' != ''">
+    <!-- Select once. A watch profile changes options, not the plugin list
+         passed to kotc and recorded in the compilation plan. -->
+    <ItemGroup>
+      <_DotKtResolvedCompilerPlugin Include="@(DotKtCompilerPlugin)" />
+    </ItemGroup>
+    <PropertyGroup Condition="'@(_DotKtResolvedCompilerPlugin)' != '' or '@(DotKtCompilerPluginOption)' != ''">
       <_DotKtPluginArgumentsFile>$(IntermediateOutputPath)dotkt-plugins.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
     <WriteCompilerPluginArguments Condition="'$(_DotKtPluginArgumentsFile)' != ''"
                                   OutputFile="$(_DotKtPluginArgumentsFile)"
-                                  Plugins="@(DotKtCompilerPlugin)" Options="@(DotKtCompilerPluginOption)">
+                                  Plugins="@(_DotKtResolvedCompilerPlugin)" Options="@(DotKtCompilerPluginOption)">
       <Output TaskParameter="Fingerprint" PropertyName="_DotKtPluginFingerprint" />
     </WriteCompilerPluginArguments>
     <WriteLinesToFile File="$(DotKtCompileOptionsManifest)" Overwrite="true" WriteOnlyWhenDifferent="true"
@@ -527,8 +532,10 @@
         CompilerOptions="$(DotKtKotcOptions)"
         HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)" KlibZipCacheLimit="$(_DotKtResponseKlibZipCacheLimit)"
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
-        CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
+        CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" DeclaredCompilerPlugins="@(DotKtCompilerPlugin)"
+        EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
+        DebuggerNotificationAdapters="@(_DotKtDebuggerNotificationAdapter)"
         WatchProducer="$(_DotKtWatchProducer)" WatchDependency="@(_DotKtWatchLibraryOutput)"
         Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"
         FrontendClasspath="@(DotKtResolvedFrontendClasspath)"

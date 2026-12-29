@@ -73,8 +73,9 @@ For a Release build with JIT optimizations suppressed, use
 This requires Linux x64, .NET 10 CoreCLR, and the official
 [NetCoreDbg 3.2.0-1092 release](https://github.com/Samsung/netcoredbg/releases/tag/3.2.0-1092).
 Use an unoptimized, framework-dependent Debug application with Portable PDBs
-and SDK-managed compiler arguments. Do not enable compiler plugins, watch
-startup hooks or multi-project watch. The CLI launches and owns a
+and SDK-managed compiler arguments. Use either no plugins or just the Compose
+plugin registered by its package with the SDK-built adapter. Custom startup
+hooks, other plugins and multi-project watch are not supported. The CLI owns a
 fresh process; attaching to an existing process is not supported. It enables
 debugger Hot Reload and `DOTNET_MODIFIABLE_ASSEMBLIES=debug` at launch. It does
 not run the ordinary watch update agent; that agent still refuses updates with
@@ -102,6 +103,24 @@ line before the call you want to edit), then `continue`. Save the source file
 and run `apply` while stopped. `next`, `step`, `stack` and `locals` are also
 available. `delete <breakpoint-id>` removes a breakpoint; `quit` or EOF ends
 the session. Prepare a fresh plan directory to restart.
+
+For [Compose](hot-reload.md#compose), stop between frames, outside the
+composable you are editing. Try changing an integer literal in a direct call
+in its body. Run `apply`, then `continue`: the debugger delivers the update
+notification and the host processes the queued refresh on its UI thread.
+The existing composition and remembered state stay in place. No extra
+click or state change is needed. A successful `apply` confirms the code
+update, not a rendered frame. Check for `watch: Compose recomposer registered.`
+at startup. Editing a generated callback or changing the layout structure
+requires [watch without a debugger](hot-reload.md).
+
+For example, in a composable taking `onClick` as a parameter, changing
+`Hello` to `World` in `RenderButton(count, onClick, "Hello: ${count.intValue}")`
+can refresh the label. Wrapping the argument in `{ onClick() }` can make
+that same edit ineligible. Constructing a delegate is allowed, but the
+debugger still needs a direct body and refuses overlapping source ranges
+such as a nested lambda with its own executable lines.
+
 `apply` never resumes the application. When a change is refused, the running
 generation is unchanged; stops still describe the live PDB, not unsent source
 on disk. If the debugger cannot confirm a submitted change in full, the CLI
@@ -127,5 +146,5 @@ location.
 | Supported by this CLI | Refused or not supported |
 | --- | --- |
 | A direct literal substitution in one known-inactive ordinary method with the same IL layout, local signature and scopes | An edited method on any reported stack, including an older version; ambiguous or incomplete stack information |
-| One source document and line movement within only the updated method, with a matching new Portable PDB delta and provably stable breakpoint targets | Changed definitions, generic methods, exceptions in the edited method, and methods with inline splices, generated closures, or suspended state |
+| One source document and line movement within only the updated method, with a matching new Portable PDB delta and provably stable breakpoint targets | Changed definitions, generic methods, exceptions in the edited method, generated callback bodies, and methods with inline splices or suspended state |
 | Next invocation uses the updated method and its updated symbols | Remapping an active frame, moving other methods' breakpoints, or migrating captured values and suspended continuations |
