@@ -534,7 +534,7 @@
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
         CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" DeclaredCompilerPlugins="@(DotKtCompilerPlugin)"
         EnvironmentOverrides="@(_DotKtKotcEnvironment)"
-        DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
+        DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)" EditBoundary="$(_DotKtEditBoundary)"
         DebuggerNotificationAdapters="@(_DotKtDebuggerNotificationAdapter)"
         WatchProducer="$(_DotKtWatchProducer)" WatchDependency="@(_DotKtWatchLibraryOutput)"
         Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"

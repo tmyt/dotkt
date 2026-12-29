@@ -51,11 +51,13 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
 import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstKind
 import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.util.file
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
 import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
@@ -87,6 +89,8 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 
 /** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
+	private val boundary = frontend.configuration.get(editBoundaryKey)
+	private val boundaryLines = mutableMapOf<Pair<String, String>, Int>()
 	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
 
 	private data class Capture(val kind: String, val callable: Boolean, val initializer: String?)
@@ -393,6 +397,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		// original FIR2IR source spans exactly once, in the original file, to
 		// join the IR object to its unique parsed occurrence. After this point
 		// only explicit IR ancestry can carry the link, never offsets or names.
+		val expressions = boundary?.let { IdentityHashMap<IrSimpleFunction, IrFunctionExpression>() }
 		for (file in moduleFragment.files) {
 			val document = File(file.fileEntry.name).absoluteFile.normalize().invariantSeparatorsPath
 			fun at(element: IrElement, role: String) =
@@ -400,6 +405,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			file.acceptChildrenVoid(object : IrVisitorVoid() {
 				override fun visitElement(element: IrElement) {
 					when (element) {
+						is IrFunctionExpression -> expressions?.put(element.function, element)
 						is IrConst -> {
 							inputConstants.add(element)
 							inputConstants.add(element.attributeOwnerId)
@@ -422,6 +428,20 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					element.acceptChildrenVoid(this)
 				}
 			})
+		}
+		boundary?.let { profile ->
+			val contracts = mutableMapOf<IrFile, EditBoundary>()
+			for ((fn, source) in original) {
+				val contract = contracts.getOrPut(fn.file) { EditBoundary(pluginContext, profile, fn.file) }
+				if (source.fir is FirAnonymousFunction && source.fir.inlineStatus in
+					listOf(InlineStatus.Inline, InlineStatus.CrossInline)) continue
+				contract.wrap(fn, source.fir, expressions?.get(fn)) { constantSources[it.attributeOwnerId] != null }?.let { epoch ->
+					if (fn.startOffset >= 0)
+						boundaryLines[source.occurrence.document to source.occurrence.path] = fn.file.fileEntry.getLineNumber(fn.startOffset) + 1
+					constantSources[epoch] = source.occurrence.copy(role = "boundary")
+					inputConstants.add(epoch)
+				}
+			}
 		}
 	}
 
@@ -633,6 +653,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					val owner = doc.path to it.ownerPath
 					if (it.independent && owner in untransformedLambdas && owner !in ineligibleLeafBodies)
 						append(",\"independent\":true")
+					boundaryLines[owner]?.let { line -> append(",\"boundaryLine\":").append(line) }
 					generatedIntArguments[owner]?.let { arguments ->
 						append(",\"generatedIntArguments\":"); array(arguments) { argument -> append(argument) }
 					}

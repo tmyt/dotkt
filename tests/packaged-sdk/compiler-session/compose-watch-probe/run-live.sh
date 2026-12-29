@@ -111,6 +111,9 @@ sed -e 's/added.intValue += 3/added.intValue += 300/' \
     -e '/^}$/i\    Button(count = right, onClick = { right.intValue *= 2 })' \
     inputs/composite.kt > inputs/shifted-group.kt
 sed 's/200 + added.intValue/200 + added.intValue + 1/' inputs/composite.kt > inputs/content-syntax.kt
+sed -e '/^    val left =/i\    val earlier = remember { mutableIntStateOf(42) }' \
+    -e '/^}$/i\    RenderButton(earlier, leftClick, earlier.intValue)' inputs/terminal.kt > inputs/insert.kt
+sed 's/Lifecycle(1)/Lifecycle(2)/' inputs/insert.kt > inputs/effect.kt
 fi
 
 # The real watch process inherits the probe's stdin. Keep the PID and
@@ -127,7 +130,10 @@ exec {reader}<&"${WATCH[0]}" {writer}>&"${WATCH[1]}"
 trap 'kill "$pid" 2>/dev/null || :; wait "$pid" 2>/dev/null || :' EXIT
 die() { echo "$*; see $out/watch.log" >&2; exit 1; }
 
-compose_registered=false
+registrations=0
+effect=
+expected_hosts=2
+if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then expected_hosts=1; fi
 receive() {
     local expected=$1 deadline=$((SECONDS + 90))
     while (( SECONDS < deadline )) && IFS= read -r -t "$((deadline - SECONDS))" -u "$reader" line; do
@@ -135,11 +141,11 @@ receive() {
         # The child can attach before or after the watch host reports ready.
         case "$line" in
             'watch: Compose recomposer registered.')
-                [[ "$compose_registered" == false ]] || die "Duplicate Compose registration log"
-                compose_registered=true
+                registrations=$((registrations + 1))
                 continue;;
+            'effect started:'*) effect=${line#*:}; continue;;
             'OBS '*)
-                [[ "$compose_registered" == true ]] || die "No Compose registration log before first observation";;
+                (( registrations == expected_hosts )) || die "Unexpected number of registered recomposers";;
         esac
         if [[ "$line" =~ $expected ]]; then return; fi
         case "$line" in 'watch: '*|'OBS '*) die "Expected $expected, got $line";; esac
@@ -162,13 +168,17 @@ save() {
     cp -- "inputs/$1.kt" "${panel}.saving"
     mv -f -- "${panel}.saving" "$panel"
     case "$1" in
-        sibling|content-syntax)
+        content-syntax)
             receive '^watch: restart required: .+';;
-        shifted-group)
-            receive '^watch: restart required: The edit cannot preserve the existing state groups in .+\.$';;
         *)
             generation=$((generation + 1))
             receive "^watch: applied generation=$generation$"
+            if [[ "${2:-}" == reset ]]; then
+                receive '^watch: state recreation requested: Panel\.kt:[1-9][0-9]*: .+'
+                prior_state=${original_states[0]}
+                first_node=
+                original_states=()
+            fi
             receive '^watch: notification=Delivered[[:space:]]*$';;
     esac
 }
@@ -221,32 +231,54 @@ observe click1 0 8
 save terminal
 local_replacement=false
 observe show 0 14
-save sibling
-observe show 0 14
-observe click0 1 14
+save sibling reset
+observe show 0 10
+[[ "${observed_states[0]}" != "$prior_state" ]] || die "Sibling reset did not recreate its state"
+observe click0 9 10
+save terminal reset
+observe show 0 10
+observe click1 0 13
+# The UI does not pump its queue until "show". The old state must not
+# move into the new slot, and only the final effect is started.
+before=${effect%:*}
+save insert reset
+save effect
+observe show 0 10 42
+[[ "$effect" == "$((before + 1)):2" ]] || die "Expected one disposal and a fresh effect"
+save insert
+observe show 0 10 42
+[[ "$effect" == "$((before + 2)):1" ]] || die "Effect key did not change"
+save terminal reset
+observe show 0 10
+[[ "$effect" == "$((before + 3)):1" ]] || die "Undo did not start a fresh effect"
+
+observe click1 0 13
+observe click0 1 13
 save append
-observe show 1 14 107
+observe show 1 13 107
 added_state=${observed_states[2]}
-observe click2 1 14 108
+observe click2 1 13 108
 [[ "${observed_states[2]}" == "$added_state" ]] || die "The appended state was recreated on click"
 
 save composite
-observe show 1 14 208 20
+observe show 1 13 208 20
 extra_state=${observed_states[3]}
-observe click2 1 14 211 20
-observe click3 1 14 211 21
+observe click2 1 13 211 20
+observe click3 1 13 211 21
 [[ "${observed_states[2]}" == "$added_state" && "${observed_states[3]}" == "$extra_state" ]] ||
     die "The composite edit did not preserve the remembered states"
-save shifted-group
-observe show 1 14 211 21
-[[ "${observed_states[2]}" == "$added_state" && "${observed_states[3]}" == "$extra_state" ]] ||
-    die "The refused edit replaced a retained state"
 save append
-observe show 1 14 111
+observe show 1 13 111
 [[ "${observed_states[2]}" == "$added_state" ]] || die "Undo replaced the retained state"
 save content-syntax
-observe click2 1 14 112
+observe click2 1 13 112
 [[ "${observed_states[2]}" == "$added_state" ]] || die "The refused edit replaced the retained state"
+
+save composite
+save shifted-group reset
+observe show 0 10 207 0 10
+[[ "${observed_states[0]}" != "$prior_state" ]] || die "A displaced group reused an occupied slot"
+observe click2 0 10 507 0 10
 
 printf 'stop\n' >&"$writer"
 wait "$pid"

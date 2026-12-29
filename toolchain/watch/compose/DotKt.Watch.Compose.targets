@@ -48,6 +48,9 @@
           Condition="'$(_DotKtWatchStartupHook)' != ''">
     <PropertyGroup>
       <_DotKtWatchGroupedEdits>true</_DotKtWatchGroupedEdits>
+      <!-- The adapter owns the source-level grouping API. Its paired calls
+           are emitted only into a managed development session. -->
+      <_DotKtEditBoundary Condition="'@(_DotKtResolvedCompilerPlugin->Count())' == '1' and '@(_DotKtComposePluginMatch->Count())' == '1'">androidx.compose.runtime.Composable:androidx.compose.runtime.ExplicitGroupsComposable:androidx.compose.runtime.ReadOnlyComposable:androidx.compose.runtime.currentComposer:androidx.compose.runtime.Composer:startReplaceGroup:endReplaceGroup</_DotKtEditBoundary>
       <_DotKtPluginArgumentsFile>$(DotKtCompilationPlanPath).compose.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
     <Error Condition="!Exists('$(_DotKtWatchStartupHook)')" Text="The selected Compose watch adapter '$(_DotKtWatchStartupHook)' is missing." />

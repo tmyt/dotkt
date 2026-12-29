@@ -4,7 +4,10 @@ import androidx.compose.runtime.BroadcastFrameClock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ComposeNode
 import androidx.compose.runtime.ControlledComposition
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.MutableIntState
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.Recomposer
 import androidx.compose.runtime.snapshots.Snapshot
 import kotlinx.coroutines.CoroutineStart
@@ -49,6 +52,27 @@ internal fun RenderButton(count: MutableIntState, onClick: () -> Unit, rendered:
     })
 }
 
+private var started = 0
+private var stopped = 0
+
+@Composable
+internal fun Lifecycle(key: Int) {
+    DisposableEffect(key) {
+        check(started == stopped)
+        println("effect started:${++started}:$key")
+        onDispose { check(++stopped == started) }
+    }
+}
+
+@Composable
+private fun Anchor(tokens: ArrayList<Any>) {
+    val token = remember { Any() }
+    SideEffect {
+        if (tokens.isEmpty()) tokens.add(token)
+        check(tokens[0] === token)
+    }
+}
+
 // The debugger owns stdin. Its scripted actions pause here between frames.
 private fun nextAction(actions: Array<String>, index: Int): String? {
     if (actions.isEmpty()) return readlnOrNull()
@@ -71,9 +95,19 @@ fun main(args: Array<String>) = runBlocking {
     val registration = dispatcher.Attach(recomposer)
     val runner = launch(clock, start = CoroutineStart.UNDISPATCHED) { recomposer.runRecomposeAndApplyChanges() }
     val composition = ControlledComposition(Applier(root), recomposer)
+    val sibling = ArrayList<Any>()
+    val other = ArrayList<Any>()
+    val second = Recomposer(coroutineContext + clock)
+    val secondRunner = launch(clock, start = CoroutineStart.UNDISPATCHED) { second.runRecomposeAndApplyChanges() }
+    val independent = ControlledComposition(Applier(Node()), second)
+    val otherRegistration = if (args.isEmpty()) dispatcher.Attach(second) else null
     var frame = 0L
     try {
-        composition.setContent { Panel() }
+        independent.setContent { Anchor(other) }
+        composition.setContent {
+            Anchor(sibling)
+            Panel()
+        }
         var step = 0
         while (true) {
             val action = when (nextAction(args, step++)) {
@@ -94,12 +128,18 @@ fun main(args: Array<String>) = runBlocking {
                 frame += 16_666_667L
                 clock.sendFrame(frame)
             }
+            check(sibling.size == 1 && other.size == 1 && sibling[0] !== other[0])
             println(root.children.joinToString(" ", prefix = "OBS ") {
                 "${id(it)}:${id(checkNotNull(it.state))}:${it.rendered}"
             })
         }
     } finally {
         composition.dispose()
+        check(started == stopped)
+        independent.dispose()
+        otherRegistration?.Dispose()
+        second.cancel()
+        secondRunner.join()
         registration.Dispose()
         recomposer.cancel()
         runner.join()

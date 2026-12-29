@@ -13,6 +13,7 @@ public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModul
     ImmutableDictionary<int, int> CandidateToPrevious, ImmutableHashSet<int> ChangedCandidateMethods,
     ImmutableHashSet<int> ReplacementMethods)
 {
+    public ImmutableDictionary<int, string> RecreateState { get; init; } = ImmutableDictionary<int, string>.Empty;
     public ImmutableArray<LiteralChange> LiteralChanges { get; init; } = [];
     public ImmutableHashSet<int> AddedDefinitions { get; init; } = [];
     public ImmutableHashSet<int> RemovedDefinitions { get; init; } = [];
@@ -155,13 +156,13 @@ public sealed partial record EditImage
             if (replacements.Contains(owner)) replace.Add(token);
             targets.Add(token);
         }
-        foreach (var map in maps.Values)
-            if (!EditAdmission.Allows(this, candidate, map, out restartReason)) return null;
         if (!ClosureEdits.TryPlan(this, candidate, maps, changed, protectedCallbacks, additions, removed,
             out var closures, out restartReason))
             return null;
-        foreach (var creator in closures.Callbacks.Select(c => c.LiveCreator).Distinct())
-            if (!EditAdmission.AllowsRecreation(this, candidate, maps, creator, out restartReason))
+        var resets = ImmutableDictionary.CreateBuilder<int, string>();
+        var creators = closures.Callbacks.Select(c => c.LiveCreator).Distinct().ToLookup(c => c.Document, c => c.Path);
+        foreach (var map in maps.Values)
+            if (!EditAdmission.Allows(this, candidate, map, creators[map.After.Path].ToHashSet(), resets, out restartReason))
                 return null;
         // Correspondence can survive even when its generated storage is fresh.
         var storage = ImmutableDictionary.CreateBuilder<int, int>();
@@ -228,6 +229,7 @@ public sealed partial record EditImage
         return new(ModuleVersionId, candidate.ModuleVersionId, rows.ToImmutable(), targets.ToImmutable(), replace.ToImmutable())
         {
             LiteralChanges = literals.ToImmutable(),
+            RecreateState = resets.ToImmutable(),
             AddedDefinitions = additions.ToImmutable(),
             RemovedDefinitions = removed.ToImmutable(),
             GeneratedStorage = storage.ToImmutable(),

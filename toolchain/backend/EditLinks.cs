@@ -176,6 +176,7 @@ internal sealed class EditLinks
             Claim((edge.Document, edge.Path), owner is { } value && definitions.ContainsKey(value) ? value : null);
         }
         var sites = ImmutableDictionary.CreateBuilder<(string, string), (int, int)>();
+        var boundaries = ImmutableDictionary.CreateBuilder<(string, string), (int, int)>();
         foreach (var group in loads.GroupBy(load => (load.Source.Document, load.Source.Path)))
         {
             // A second materialization is ambiguous even if one copy belongs
@@ -183,7 +184,7 @@ internal sealed class EditLinks
             if (group.Count() != 1) continue;
             var load = group.Single();
             if (physical.GetValueOrDefault(load.Method) is { } key && definitions.TryGetValue(key, out int token))
-                sites.Add(group.Key, (token, load.Offset));
+                (load.Source.Role == "boundary" ? boundaries : sites).Add(group.Key, (token, load.Offset));
         }
         var closureEdges = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated" ||
                 e.BirKind == "declaration" && e.Role == "lifted")
@@ -193,6 +194,7 @@ internal sealed class EditLinks
         {
             NonUniqueBodies = owners.Where(kv => kv.Value.Count > 1).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.ToImmutableArray()),
             LiteralLoads = sites.ToImmutable(),
+            StateBoundaries = boundaries.ToImmutable(),
             DirectSynchronousBodies = rows.Where(r => !shared.Contains(r.MetadataToken)
                     && directBodies.GetValueOrDefault(r.Declaration) is { Role: "body" } edge
                     && physical.GetValueOrDefault(r.Declaration) is { Kind: BirDefinitionOriginKind.Declaration, Role: "body" } owner

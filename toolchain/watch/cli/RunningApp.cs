@@ -105,6 +105,7 @@ internal sealed partial class RunningApp : IDisposable
         edits.Complete(change, true);
         running = next;
         Console.Error.WriteLine($"watch: applied generation={change.Generation}");
+        foreach (string scope in change.RecreatedState) Console.Error.WriteLine($"watch: state recreation requested: {scope}");
         var notification = await channel.Exchange(new(Command.Notify, next), stop);
         if (notification.Current != next || notification.Status != Status.Applied ||
             notification.Notification == Notification.None)

@@ -34,7 +34,13 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 	val (friendFiles, nonFriendArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
 	val (editOriginsArgs, otherArgs) = nonFriendArgs.partition { it.startsWith(editOriginsArg) }
 	val (orderedSources, remaining) = otherArgs.partition { it.startsWith(orderedSourceArg) }
-	val (orderedContracts, cliArgs) = remaining.partition { it.startsWith(orderedContractArg) }
+	val (orderedContracts, pending) = remaining.partition { it.startsWith(orderedContractArg) }
+	val boundaryArg = "-Xdotkt-edit-boundary="
+	val (boundaries, cliArgs) = pending.partition { it.startsWith(boundaryArg) }
+	require(boundaries.size <= 1 && (boundaries.isEmpty() || editOriginsArgs.isNotEmpty())) {
+		"An edit boundary requires development edit origins"
+	}
+	val boundary = boundaries.singleOrNull()?.removePrefix(boundaryArg)
 	require(editOriginsArgs.size <= 1) { "Specify -Xdotkt-edit-origins at most once" }
 	val editOrigins = editOriginsArgs.singleOrNull()?.removePrefix(editOriginsArg)?.let {
 		require(it.isNotBlank()) { "Specify a destination for -Xdotkt-edit-origins" }
@@ -76,7 +82,7 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 		it.languageFeature == LanguageFeature.CompanionBlocks || it.languageFeature == LanguageFeature.CompanionExtensions
 	}
 	arguments.multiPlatform = true
-	return ClrCompilerArguments(arguments, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, graphLibrary, orderedEdit)
+	return ClrCompilerArguments(arguments, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, graphLibrary, orderedEdit, boundary)
 }
 
 // The SDK supplies individual items. Tokenize its Kotlin-quoted files without
