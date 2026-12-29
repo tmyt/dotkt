@@ -93,6 +93,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string Projector { get; set; } = "";
     public ITaskItem[] ProjectionInputs { get; set; } = [];
     public ITaskItem[] FrontendClasspath { get; set; } = [];
+    public string? EditBoundary { get; set; }
     public string? OrderedEditSource { get; set; }
     public string? OrderedEditContract { get; set; }
     public string CompilerOptions { get; set; } = "";
@@ -155,6 +156,8 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             AddResponse("@", CompilerResponseFile);
             AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
             AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
+            if (GroupedEdits && startupHook != null && !string.IsNullOrEmpty(EditBoundary))
+                args.Add("-Xdotkt-edit-boundary=" + EditBoundary);
             if (!string.IsNullOrEmpty(OrderedEditSource) || !string.IsNullOrEmpty(OrderedEditContract))
             {
                 if (!GroupedEdits || startupHook is null || string.IsNullOrEmpty(OrderedEditSource) ||

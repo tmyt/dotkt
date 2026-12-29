@@ -112,6 +112,7 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 				)
 			else configuration.put(editOriginsOutputKey, destination)
 		}
+		input.arguments.editBoundary?.let { configuration.put(kotc.backend.editBoundaryKey, it) }
 		input.arguments.orderedEdit?.let { configuration.put(orderedEditContractKey, it) }
 		configuration.putIfNotNull(stdlibRowsPathKey, input.arguments.stdlibRowsPath)
 		if (!arguments.stdlibCompilation) {

@@ -6,28 +6,40 @@ public sealed record LiteralChange(string Document, EditLiteral Before, EditLite
 public sealed record RetainedSourceStatement(string Document, int PreviousMethod, int CandidateMethod,
     EditSourceSpan Before, EditSourceSpan After);
 
+/// <summary>A new callback incarnation and the selected live source creator that must be rerun.</summary>
+public sealed record RecreatedCallback(string Document, string Path, string? PreviousPath, EditOccurrence LiveCreator);
+
 /// <summary>Source correspondence only, not permission to apply a patch.
 /// Check selected definitions, operands and the complete physical diff before emission.</summary>
 public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModule,
     ImmutableDictionary<int, int> CandidateToPrevious, ImmutableHashSet<int> ChangedCandidateMethods,
     ImmutableHashSet<int> ReplacementMethods)
 {
+    public ImmutableHashSet<int> RetiredStateTails { get; init; } = [];
+    public ImmutableDictionary<int, string> RecreateState { get; init; } = ImmutableDictionary<int, string>.Empty;
     public ImmutableArray<LiteralChange> LiteralChanges { get; init; } = [];
     public ImmutableArray<RetainedSourceStatement> RetainedStatements { get; init; } = [];
     public ImmutableHashSet<int> AddedDefinitions { get; init; } = [];
     public ImmutableHashSet<int> RemovedDefinitions { get; init; } = [];
     public ImmutableDictionary<int, int> GeneratedStorage { get; init; } = ImmutableDictionary<int, int>.Empty;
 
-    /// <summary>Candidate closure constructor to the retained candidate body that must construct it directly.</summary>
-    public ImmutableDictionary<int, int> RecreatedClosures { get; init; } = ImmutableDictionary<int, int>.Empty;
-    /// <summary>Candidate lifted method to the retained candidate body that must load its address directly.</summary>
-    public ImmutableDictionary<int, int> RecreatedLiftedMethods { get; init; } = ImmutableDictionary<int, int>.Empty;
+    public ImmutableArray<EditDefinitionUse> ReboundUses { get; init; } = [];
+    public ImmutableArray<RecreatedCallback> RecreatedCallbacks { get; init; } = [];
+    public ImmutableHashSet<int> FreshCallbackMembers { get; init; } = [];
+    public ImmutableHashSet<int> PreviousEscapedBodies { get; init; } = [];
+    /// <summary>Candidate bodies still reachable from an implementation this session has retired.</summary>
+    public ImmutableHashSet<int> ProtectedCallbackBodies { get; init; } = [];
 }
 
 public sealed partial record EditImage
 {
     /// <summary>Match complete body edits within one compilation plan. An unsupported edit has no partial result.</summary>
-    public EditCorrespondence? Match(EditImage candidate, out string? restartReason)
+    public EditCorrespondence? Match(EditImage candidate, out string? restartReason) =>
+        Match(candidate, ImmutableHashSet<int>.Empty, ImmutableHashSet<int>.Empty, out restartReason);
+
+    /// <summary>Match using the callback bodies protected by the last acknowledged update.</summary>
+    public EditCorrespondence? Match(EditImage candidate, IReadOnlySet<int> protectedCallbacks,
+        IReadOnlySet<int> retiredTails, out string? restartReason)
     {
         var changed = new HashSet<(string Document, string Owner)>();
         var replacements = new HashSet<(string Document, string Owner)>();
@@ -108,21 +120,8 @@ public sealed partial record EditImage
             }
         }
 
-        var storage = ImmutableDictionary.CreateBuilder<int, int>();
-        foreach (var (key, getter) in candidate.Definitions)
-        {
-            if (key.Role != "cache-getter" || !additions.Contains(getter)) continue;
-            if (!candidate.Definitions.TryGetValue(key with { Role = "cache-field" }, out int field) ||
-                !additions.Contains(field) ||
-                !candidate.Definitions.TryGetValue(key with { Role = "lifted" }, out int body) ||
-                !additions.Contains(body)) return null;
-            storage.Add(getter, field);
-        }
         var targets = ImmutableHashSet.CreateBuilder<int>();
         var replace = ImmutableHashSet.CreateBuilder<int>();
-        var recreated = ImmutableDictionary.CreateBuilder<int, int>();
-        var recreatedLifted = ImmutableDictionary.CreateBuilder<int, int>();
-        var structuralOwners = maps.Values.SelectMany(m => m.Links.Select(l => (m.After.Path, l.Owner))).ToHashSet();
         foreach (var owner in changed)
         {
             var map = maps[owner.Document];
@@ -153,25 +152,46 @@ public sealed partial record EditImage
             {
                 var beforeKey = (old.Document, old.Path);
                 var afterKey = (current.Document, current.Path);
-                if (implementation == null ||
-                    !Environments.TryGetValue(beforeKey, out var before) ||
-                    !candidate.Environments.TryGetValue(afterKey, out var after)) return null;
-                if (old != mapped || !implementation.SameCaptures(before, after))
-                {
-                    if (!structuralOwners.Contains(owner) ||
-                        ClosureEdits.Recreate(this, candidate, old, current, before, after) is not { } closure ||
-                        closure.Before.Any(removed.Contains) || closure.After.Any(additions.Contains) ||
-                        !(closure.Lifted ? recreatedLifted : recreated).TryAdd(closure.Entry, closure.Creator)) return null;
-                    additions.UnionWith(closure.After);
-                    removed.UnionWith(closure.Before);
-                    replace.Add(closure.Creator);
-                    targets.Add(closure.Creator);
-                    continue;
-                }
+                if (implementation == null || !Environments.ContainsKey(beforeKey) ||
+                    !candidate.Environments.ContainsKey(afterKey)) return null;
+                if (old != mapped && (old.Document != current.Document ||
+                    implementation.Previous(current.Path) != old.Path ||
+                    !ClosureEdits.IsLambda(old) || !ClosureEdits.IsLambda(current))) return null;
             }
             if (replacements.Contains(owner)) replace.Add(token);
             targets.Add(token);
         }
+        if (!ClosureEdits.TryPlan(this, candidate, maps, changed, protectedCallbacks, additions, removed,
+            out var closures, out restartReason))
+            return null;
+        foreach (var creator in closures.Callbacks.Select(c => c.LiveCreator).Distinct())
+            if (!EditAdmission.AllowsRecreation(this, candidate, maps, creator, out restartReason))
+                return null;
+        var resets = ImmutableDictionary.CreateBuilder<int, string>();
+        var retiredGroups = new HashSet<int>();
+        var creators = EditAdmission.MemoizedOwners(candidate, closures.Callbacks);
+        foreach (var map in maps.Values)
+            if (!EditAdmission.Allows(this, candidate, map, creators[map.After.Path].ToHashSet(),
+                resets, retiredGroups, retiredTails, out restartReason))
+                return null;
+        // An unchanged caller of a changed helper may need only the group
+        // epoch updated. Select its linked body just as for an edited scope.
+        targets.UnionWith(resets.Keys);
+        replace.UnionWith(resets.Keys);
+        // Correspondence can survive even when its generated storage is fresh.
+        var storage = ImmutableDictionary.CreateBuilder<int, int>();
+        foreach (var (key, getter) in candidate.Definitions)
+        {
+            if (key.Role != "cache-getter" || !additions.Contains(getter)) continue;
+            restartReason = "A generated callback cache has no complete getter, storage and delegate body.";
+            if (!candidate.Definitions.TryGetValue(key with { Role = "cache-field" }, out int field) ||
+                !additions.Contains(field) ||
+                !candidate.Definitions.TryGetValue(key with { Role = "lifted" }, out int body) ||
+                !additions.Contains(body)) return null;
+            storage.Add(getter, field);
+        }
+        targets.UnionWith(closures.Creators);
+        replace.UnionWith(closures.Creators);
         replace.UnionWith(additions);
         // A physical replacement already includes the edits of all selected
         // inline bodies it owns. Verify individual loads only for a patch.
@@ -214,11 +234,16 @@ public sealed partial record EditImage
             restartReason = "A previous definition is neither retained nor retired.";
             return null;
         }
-        foreach (var map in maps.Values)
-            if (!EditAdmission.Allows(this, candidate, map, out restartReason)) return null;
-        if (recreated.Values.Concat(recreatedLifted.Values).Any(creator => !rows.ContainsKey(creator)))
+        var liveGroups = StateBoundaries.Values.Select(g => g.Method).ToHashSet();
+        var nextGroups = candidate.StateBoundaries.Values.Select(g => g.Method).ToHashSet();
+        if (rows.Any(p => nextGroups.Contains(p.Key) != liveGroups.Contains(p.Value)))
         {
-            restartReason = "The recreated closure has no retained direct creator implementation.";
+            restartReason = "An existing body gained or lost its state boundary.";
+            return null;
+        }
+        if (closures.Creators.Any(creator => !rows.ContainsKey(creator)))
+        {
+            restartReason = "The recreated closure has an unselected live creator.";
             return null;
         }
         var retainedStatements = ImmutableArray.CreateBuilder<RetainedSourceStatement>();
@@ -244,11 +269,18 @@ public sealed partial record EditImage
         {
             LiteralChanges = literals.ToImmutable(),
             RetainedStatements = retainedStatements.ToImmutable(),
+            RecreateState = resets.ToImmutable(),
+            RetiredStateTails = [.. candidate.StateBoundaries.Values.Select(v => v.Method)
+                .Where(m => !resets.ContainsKey(m) && (retiredGroups.Contains(m) ||
+                    rows.TryGetValue(m, out var old) && retiredTails.Contains(old)))],
             AddedDefinitions = additions.ToImmutable(),
             RemovedDefinitions = removed.ToImmutable(),
             GeneratedStorage = storage.ToImmutable(),
-            RecreatedClosures = recreated.ToImmutable(),
-            RecreatedLiftedMethods = recreatedLifted.ToImmutable(),
+            ReboundUses = closures.Uses,
+            RecreatedCallbacks = closures.Callbacks,
+            FreshCallbackMembers = closures.FreshMembers,
+            PreviousEscapedBodies = closures.PreviousEscapedBodies,
+            ProtectedCallbackBodies = closures.ProtectedBodies,
         };
     }
 }

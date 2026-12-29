@@ -128,9 +128,9 @@ Reconcile an unknown result with the runtime before submitting more work.
 An edit must identify the same source and physical implementation in both
 images. Literal substitutions require unique loads, including inside inline
 expansions. A leaf body can also change its expressions, branches, calls and
-locals if its surrounding declarations are unchanged. An existing callback
-must still capture the same original variables in the same order. Editing
-one body does not relax the checks on its siblings.
+locals if its surrounding declarations are unchanged. To reuse an existing
+callback implementation, its original captured bindings and storage must
+still correspond. Editing one body does not relax the checks on its siblings.
 
 The comparison starts at the last acknowledged image, never the last
 attempted build. Within each paired document, compiler-certified scopes
@@ -151,14 +151,21 @@ removed subtrees retire their definitions. The compiler checks the complete
 physical diff and the host's capabilities before sending any part of it.
 The grouped and debugger profiles can veto an otherwise valid mapping.
 
-If the enclosing callback gains or loses captures, its retained creator
-must construct the new closure or bind the new static method directly.
-Existing instances keep their original fields and methods. A generated singleton
-can acquire an initially empty slot with its own read-only property when
-the compiler explicitly links that storage and getter to the new lambda.
-Initializers are not replayed. Removing code does not reclaim metadata:
-re-adding it allocates new runtime rows. This requires an editable runtime
-with support for adding the relevant definitions.
+If a callback changes the source bindings or storage it captures, the next
+generation receives fresh definitions. Every emitted construction or delegate
+binding must reach a proven live creator. A compatible creator can be updated
+in place; an incompatible creator is versioned too. Escaped instances keep
+their original fields and the affected callback implementations they can still
+reach. Compatible callbacks may share an implementation, and callbacks that
+capture the same mutable local continue to share its cell. If a later save
+changes a child still shared with an escaped creator, it is separated at
+that save; the acknowledged session keeps the old reachability in force.
+
+A generated singleton can receive a fresh, initially empty slot and read-only
+property when the compiler links the field, getter and callback. No initializer
+is replayed, and an unproved creator or capture requires restart before
+applying the update. Removing code does not reclaim metadata: undoing a removal
+allocates fresh runtime rows. The runtime must support the actual additions.
 
 The call owning a trailing lambda can extend a row list while appending
 a button in that lambda, including in an expression-bodied function.
@@ -180,17 +187,27 @@ state key after an earlier edit. For a tail addition or removal, the compiler
 compares the ordered integer constants introduced by plugins as direct call
 arguments in the enclosing bodies. An append or removal can change a suffix;
 a terminal handler change can introduce or remove an argument run between
-retained arguments. Enclosing callers must keep their entire sequence. A difference in the retained
-part, or a missing sequence, vetoes the edit. These facts live in the edit
-manifest only and never identify a declaration or pair two bodies.
+retained arguments. The compiler uses these facts only to decide
+whether positional state can be retained. They never select a declaration.
 
-When a plugin changes a function's parameter count, an invocation can
-itself consume hidden state. Structural changes to that body require the
-same correspondence checks even if the edit introduces no new lambda.
-The compiler does not transfer UI state. The host recomposes the retained
-content, creates the appended subtree normally and disposes it on removal.
-Adding it back creates fresh state. Inserting an unkeyed remembered value
-before an existing slot is not supported, even if both have the same type.
+In a Compose development session the adapter supplies the Kotlin grouping
+API. Before plugin lowering, the compiler brackets eligible composable
+bodies with a replace group. The plugin still owns restart and skip logic.
+Inline functions, explicit or read-only groups, non-Unit bodies and exits
+that could bypass the closing call do not receive such a boundary.
+
+When continuity is unclear, the code edit must still pass every CLR check.
+The plan selects the corresponding live and candidate body and the exact
+load of its group version. An in-place expansion uses the boundary of its
+proven implementation. Without that evidence the edit cannot proceed.
+A new version is emitted into that method, retained on later edits and
+committed only after successful apply. No process-wide group key is used
+for invalidation. The adapter schedules ordinary recomposition on each
+registered dispatcher. Only instances executing the changed boundary see
+a new version: Compose disposes their old content and creates fresh state,
+without transferring slots by position. Saves queued before the next frame
+can coalesce: the frame sees the latest version even after an undo.
+Notification does not mean that the frame has rendered.
 
 You can replace a direct argument such as
 `onClick = existing` with `onClick = { count += 3 }` and undo it. The read
@@ -346,14 +363,11 @@ its own prebuilt adapter can select it via `DotKtWatchAdapterTargets`.
 
 The adapter prepares a private plugin response for the baseline and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
-separate groups. A new group can still displace a later sibling. Switching
-between a value read and a new lambda is therefore restricted to a terminal
-call with the same resolved argument contract. Editing the body of an
-existing callback does not introduce a new argument. A final call can also
-gain an immutable local and a handler together, for example a new
-`val extra = remember { … }`
-just before a button that now uses it. Treat that tail as a replacement:
-do not rely on state inside the edited subtree surviving the change.
+separate groups. A new group can still displace a later sibling. When a
+handler changes its captures, even an unchanged caller may be remembering
+the old delegate. The planner follows selected calls to the nearest linked
+state boundary. A new callback with no predecessor does not by itself
+invalidate the preceding content.
 Trace markers are disabled so that line shifts don't change trace strings in
 unrelated methods. Other plugin options are preserved.
 Do not attach the hook separately to an ordinary build. The plan
@@ -392,10 +406,12 @@ For example, in an existing Grid, extend the list of row sizes and append
 a button at the end of its content block. The new button can capture the
 existing counter or use its own new `remember`. Removing that tail and
 adding it back creates **fresh** state for the new button, not a snapshot
-of its previous count. This is not general slot migration: inserting a
-remember ahead of an existing one, moving siblings or changing an existing
-class layout can require a restart. Revert an unsupported save or correct
-a source error to continue from the last applied version.
+of its previous count. Even after delivery, a host might not have rendered
+the removal yet. Reusing the vacated position therefore requests recreation
+of the affected scope. Inserting a `remember` before an existing one can
+also recreate that scope. This is not slot migration. Losing the boundary
+itself or changing an existing CLR class layout can require a restart.
+Correct an unsupported edit or source error to resume from the last applied version.
 
 The target checks the capabilities reported by its running CoreCLR before
 applying the delta. An explicit pre-apply refusal with the exact last

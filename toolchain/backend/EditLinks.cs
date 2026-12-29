@@ -1,6 +1,8 @@
 using System.Collections.Immutable;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
+using DotKt.Bir;
+using DotKt.Cir;
 
 namespace DotKt.Build;
 
@@ -18,6 +20,8 @@ internal sealed class EditLinks
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
     readonly HashSet<object> singletonFields = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<object, KotcEditOrigins.Edge?> directBodies = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<object, EditCaptureStorage> storage = new(ReferenceEqualityComparer.Instance);
+    ImmutableArray<EditDefinitionUse> definitionUses = [];
 
     internal EditLinks(KotcEditOrigins batch)
     {
@@ -111,6 +115,11 @@ internal sealed class EditLinks
             int index = Array.IndexOf(ids, fact.SourceId);
             if (index < 0) return;
             role = sources[index];
+            if (edge.Storage is { } slots && slots.Length == ids.Length && fact.Definition is CirField field)
+            {
+                var slot = slots[index];
+                storage.TryAdd(field, new(slot.Kind, TypeNode.Write(field.Type).ToJsonString(), slot.Callable, slot.Initializer));
+            }
         }
         var occurrence = new EditOccurrence(edge.Document, edge.Path, edge.Role, fact.Kind, role);
         if (!physical.TryAdd(fact.Definition, occurrence)) physical[fact.Definition] = null;
@@ -134,6 +143,9 @@ internal sealed class EditLinks
     {
         if (constants.GetValueOrDefault(constant) is { } source) loads.Add((method, offset, source));
     }
+
+    internal void Uses(IReadOnlyList<IlEmitDefinitionUse> uses) =>
+        definitionUses = [.. uses.Select(u => new EditDefinitionUse(u.Body, u.Definition, u.OpCode, u.Offset))];
 
     internal void Emitted(Guid mvid, IReadOnlyList<(object Declaration, int MetadataToken)> rows)
     {
@@ -164,6 +176,7 @@ internal sealed class EditLinks
             Claim((edge.Document, edge.Path), owner is { } value && definitions.ContainsKey(value) ? value : null);
         }
         var sites = ImmutableDictionary.CreateBuilder<(string, string), (int, int)>();
+        var boundaries = ImmutableDictionary.CreateBuilder<(string, string), (int, int)>();
         foreach (var group in loads.GroupBy(load => (load.Source.Document, load.Source.Path)))
         {
             // A second materialization is ambiguous even if one copy belongs
@@ -171,7 +184,7 @@ internal sealed class EditLinks
             if (group.Count() != 1) continue;
             var load = group.Single();
             if (physical.GetValueOrDefault(load.Method) is { } key && definitions.TryGetValue(key, out int token))
-                sites.Add(group.Key, (token, load.Offset));
+                (load.Source.Role == "boundary" ? boundaries : sites).Add(group.Key, (token, load.Offset));
         }
         var closureEdges = source.Origins.Where(e => e.BirKind == "closure" && e.Role != "generated" ||
                 e.BirKind == "declaration" && e.Role == "lifted")
@@ -181,6 +194,7 @@ internal sealed class EditLinks
         {
             NonUniqueBodies = owners.Where(kv => kv.Value.Count > 1).ToImmutableDictionary(kv => kv.Key, kv => kv.Value.ToImmutableArray()),
             LiteralLoads = sites.ToImmutable(),
+            StateBoundaries = boundaries.ToImmutable(),
             DirectSynchronousBodies = rows.Where(r => !shared.Contains(r.MetadataToken)
                     && directBodies.GetValueOrDefault(r.Declaration) is { Role: "body" } edge
                     && physical.GetValueOrDefault(r.Declaration) is { Kind: BirDefinitionOriginKind.Declaration, Role: "body" } owner
@@ -188,6 +202,10 @@ internal sealed class EditLinks
                     && definitions.ContainsKey(owner))
                 .Select(r => physical[r.Declaration]!.Value).ToImmutableHashSet(),
             HasUnprovedOrderedUses = source.HasUnprovedOrderedUses,
+            DefinitionUses = definitionUses,
+            CaptureStorage = rows.Where(r => !shared.Contains(r.MetadataToken) && storage.ContainsKey(r.Declaration) &&
+                    physical.GetValueOrDefault(r.Declaration) is { } origin && definitions.ContainsKey(origin))
+                .ToImmutableDictionary(r => r.MetadataToken, r => storage[r.Declaration]),
             SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
                 .Select(r => r.MetadataToken).ToImmutableHashSet(),
             Creators = closureEdges.Where(e => e.CreatorPath != null)

@@ -46,6 +46,12 @@ NuGet cache. It uses Compose Runtime 0.1.9-rc2 by default and keeps its sources,
 build outputs, and `watch.log` in that path. No window is opened and the
 lower-level `run.sh` probe is unchanged.
 
+Set `DOTKT_COMPOSE_CACHE_PROBE=1` to run the generated-cache fixture with
+the SDK's grouped edit profile. It applies actual deltas to an existing
+compiler-generated singleton, checks that old cache instances stay intact,
+and verifies that removing and re-adding the callback allocates fresh storage.
+This mode tests the cache directly without starting the watch CLI.
+
 For the [debugger-owned path](../../../../docs/user/debugging.md#opt-in-editing-under-netcoredbg-development-cli),
 set `DOTKT_COMPOSE_NETCOREDBG` to the absolute path to the supported
 NetCoreDbg executable for the same command. This selects a separate
@@ -62,17 +68,20 @@ offscreen buttons and lets the test invoke their current handlers. The CLI
 must apply a terminal variable-to-lambda click replacement, then replace
 that same final button with one that uses a new local remembered counter.
 There must still be two buttons: the new one responds to its own click,
-and undo brings back the original right state and value. The CLI must
-refuse the click replacement before a later sibling and recover when the
-next save appends an independent button. A single subsequent save changes
-that button's click handler and a literal in its Compose-transformed content
-while appending a conditional row with its own remembered button. The test
-invokes both live handlers. Lengthening the earlier handler and appending
-another call must require a restart because it would change the conditional
-state group; the branch keeps its state and value. Undo removes the appended
-row and preserves the retained states and values. Changing the transformed
-content's syntax with the same append must also require a restart and leave
-the last applied UI usable. The untouched first node must survive throughout.
+and undo brings back the original right state and value. The CLI recreates the affected panel
+when a replacement would shift later groups, and reports its source line.
+The probe inserts a same-type slot before occupied slots and changes the
+effect key in a second save before dispatch. The first frame must start
+only the final effect. Changing its key again and undoing the insertion
+must dispose each old effect once. An outside sibling and a second host
+keep their own remembered objects by reference.
+
+A subsequent save changes a click handler and a literal in its composable
+content while appending a conditional row. Both handlers remain callable;
+undo keeps the retained states. A content edit with no proven correspondence
+must leave the last applied UI usable. A final edit changes a conditional
+group's position and must recreate its enclosing panel instead of moving
+old state into new slots.
 
 ## Opt-in keyed-region acceptance
 

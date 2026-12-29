@@ -51,12 +51,18 @@ import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
 import org.jetbrains.kotlin.ir.declarations.IrVariable
+import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.expressions.IrCall
 import org.jetbrains.kotlin.ir.expressions.IrConst
 import org.jetbrains.kotlin.ir.expressions.IrConstKind
+import org.jetbrains.kotlin.ir.expressions.IrExpression
+import org.jetbrains.kotlin.ir.util.file
 import org.jetbrains.kotlin.ir.expressions.IrFunctionReference
+import org.jetbrains.kotlin.ir.expressions.IrFunctionExpression
 import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
+import org.jetbrains.kotlin.ir.expressions.IrTypeOperator
+import org.jetbrains.kotlin.ir.expressions.IrTypeOperatorCall
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.psi.KtConstantExpression
@@ -83,11 +89,15 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 
 /** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
+	private val boundary = frontend.configuration.get(editBoundaryKey)
+	private val managedBodies = mutableSetOf<Pair<String, String>>()
+	private val boundaryLines = mutableMapOf<Pair<String, String>, Int>()
 	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
 
+	private data class Capture(val kind: String, val callable: Boolean, val initializer: String?)
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
-		val environment: List<String>? = null, val creatorPath: String? = null)
+		val environment: List<String>? = null, val creatorPath: String? = null, val storage: List<Capture>? = null)
 	private data class Original(val occurrence: EditSourceOccurrence, val fir: FirFunction, val constants: List<IrElement>,
 		val parameterCount: Int)
 	private data class SelectedCall(val declaration: FirNamedFunction, val structural: Boolean)
@@ -148,6 +158,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	private val nodes = IdentityHashMap<BirValue, EditSourceOccurrence>()
 	private val constantSources = IdentityHashMap<IrElement, EditSourceOccurrence?>()
 	private data class Span(val document: String, val owner: String, val start: Int, val end: Int)
+	private val literalOwners = mutableMapOf<EditSourceOccurrence, String>()
 	private val literalSources = mutableMapOf<Span, EditSourceOccurrence?>()
 	private data class SourceRange(val document: String, val role: String, val start: Int, val end: Int)
 	private val rangeOccurrences = mutableMapOf<SourceRange, EditSourceOccurrence?>()
@@ -388,6 +399,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		// original FIR2IR source spans exactly once, in the original file, to
 		// join the IR object to its unique parsed occurrence. After this point
 		// only explicit IR ancestry can carry the link, never offsets or names.
+		val expressions = boundary?.let { IdentityHashMap<IrSimpleFunction, IrFunctionExpression>() }
 		for (file in moduleFragment.files) {
 			val document = File(file.fileEntry.name).absoluteFile.normalize().invariantSeparatorsPath
 			fun at(element: IrElement, role: String) =
@@ -395,6 +407,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			file.acceptChildrenVoid(object : IrVisitorVoid() {
 				override fun visitElement(element: IrElement) {
 					when (element) {
+						is IrFunctionExpression -> expressions?.put(element.function, element)
 						is IrConst -> {
 							inputConstants.add(element)
 							inputConstants.add(element.attributeOwnerId)
@@ -417,6 +430,20 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					element.acceptChildrenVoid(this)
 				}
 			})
+		}
+		boundary?.let { profile ->
+			val contracts = mutableMapOf<IrFile, EditBoundary>()
+			for ((fn, source) in original) {
+				val contract = contracts.getOrPut(fn.file) { EditBoundary(pluginContext, profile, fn.file) }
+				if (!contract.manages(fn, source.fir)) continue
+				managedBodies.add(source.occurrence.document to source.occurrence.path)
+				contract.wrap(fn, source.fir, expressions?.get(fn)) { constantSources[it.attributeOwnerId] != null }?.let { epoch ->
+					if (fn.startOffset >= 0)
+						boundaryLines[source.occurrence.document to source.occurrence.path] = fn.file.fileEntry.getLineNumber(fn.startOffset) + 1
+					constantSources[epoch] = source.occurrence.copy(role = "boundary")
+					inputConstants.add(epoch)
+				}
+			}
 		}
 	}
 
@@ -461,6 +488,14 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			// Its own explicit parameter layout must still be the original one.
 			if (occurrence.path !in transformed[occurrence.document].orEmpty())
 				untransformedLambdas.add(occurrence.document to occurrence.path)
+		}
+		// A plugin can expand an in-place lambda before BIR exists. Each
+		// surviving input constant belongs to its actual, unique IR body;
+		// this edge says nothing about the other statements of the lambda.
+		for ((constant, owners) in implementations) {
+			val literal = constantSources[constant] ?: continue
+			val body = owners.singleOrNull()?.let { selected[it] } ?: continue
+			if (literal.document == body.document) literalOwners[literal] = body.path
 		}
 		// A plugin may move an original lambda into a new singleton's getter.
 		// Follow only direct IR owners and the linked property. The default
@@ -512,7 +547,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		selected[fn]?.let { edges += Edge(it, kind, birId = id) }
 	}
 
-	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>) {
+	internal fun recordClosure(fn: IrSimpleFunction, captureIds: List<String?>, values: List<IrValueDeclaration>,
+		storage: List<String>, callables: List<Boolean>) {
 		val creator = (fn.parent as? IrSimpleFunction)?.let { selected[it] }
 		val occurrence: EditSourceOccurrence
 		val environment: List<String>
@@ -529,10 +565,27 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		}
 		val captures = captureIds.filterNotNull()
 		if (captures.isNotEmpty() && captures.size == captureIds.size && captures.toSet().size == captures.size) {
+			val descriptors = values.mapIndexed { index, value ->
+				// An implicit upcast does not hide a directly selected callback.
+				// A mutable binding still cannot prove which callback is stored now.
+				val variable = value as? IrVariable
+				val initializer = directLambda(variable?.initializer)
+				Capture(storage[index], callables[index] || initializer != null,
+					initializer?.takeIf { variable?.isVar == false }?.let { selected[it.function] }
+					?.takeIf { it.document == occurrence.document }?.path)
+			}
 			edges += Edge(occurrence, "closure", captures = captures,
 				creatorPath = creator?.takeIf { it.document == occurrence.document }?.path,
-				environment = environment.takeIf { it.size == captures.size && it.toSet().size == it.size })
+				environment = environment.takeIf { it.size == captures.size && it.toSet().size == it.size },
+				storage = descriptors)
 		}
+	}
+
+	private tailrec fun directLambda(initializer: IrExpression?): IrFunctionExpression? = when (initializer) {
+		is IrFunctionExpression -> initializer
+		is IrTypeOperatorCall -> if (initializer.operator == IrTypeOperator.IMPLICIT_CAST)
+			directLambda(initializer.argument) else null
+		else -> null
 	}
 
 	// A plugin can attach a callback directly to a surviving callable using
@@ -557,7 +610,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val source = normalizedReferences[reference] ?: referenceOrigins[reference] ?: return
 		if (storage == null) return
 		referenceAdapters.getOrPut(source) { mutableListOf() }.add(Edge(source, "closure",
-			captures = listOf(storage), environment = listOf("${source.path}/receiver")))
+			captures = listOf(storage), environment = listOf("${source.path}/receiver"),
+			storage = listOf(Capture("receiver", false, null))))
 	}
 
 	internal fun normalizeReference(original: IrRichFunctionReference, normalized: IrFunctionReference) {
@@ -592,7 +646,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				append(']')
 			}
 			var provedOrderedUses = 0
-			append("{\"version\":1,\"birFiles\":")
+			append("{\"version\":2,\"birFiles\":")
 			array(bir) { file -> append('{'); key("name", file.name); append(','); key("sha256", file.sha256); append('}') }
 			append(",\"documents\":")
 			array(documents) { doc ->
@@ -600,7 +654,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				append(','); key("syntaxSha256", doc.syntaxSha256); append(",\"literals\":")
 				array(doc.literals) {
 					append('{'); key("path", it.path); append(','); key("kind", it.kind); append(','); key("value", it.value)
-					append(','); key("ownerPath", it.ownerPath); append('}')
+					append(','); key("ownerPath", literalOwners[EditSourceOccurrence(doc.path, it.path, it.kind)] ?: it.ownerPath); append('}')
 				}
 				append(','); key("surfaceSha256", doc.surfaceWithTransformedBodies(transformed[doc.path].orEmpty()))
 				append(",\"bodies\":")
@@ -609,6 +663,8 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					val owner = doc.path to it.ownerPath
 					if (it.independent && owner in untransformedLambdas && owner !in ineligibleLeafBodies)
 						append(",\"independent\":true")
+					if (owner in managedBodies) append(",\"managedState\":true")
+					boundaryLines[owner]?.let { line -> append(",\"boundaryLine\":").append(line) }
 					generatedIntArguments[owner]?.let { arguments ->
 						append(",\"generatedIntArguments\":"); array(arguments) { argument -> append(argument) }
 					}
@@ -693,6 +749,14 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				edge.creatorPath?.let { append(','); key("creatorPath", it) }
 				edge.captures?.let { append(",\"captures\":"); array(it, ::quoted) }
 				edge.environment?.let { append(",\"environment\":"); array(it, ::quoted) }
+				edge.storage?.let {
+					append(",\"storage\":"); array(it) { capture ->
+						append('{'); key("kind", capture.kind)
+						if (capture.callable) append(",\"callable\":true")
+						capture.initializer?.let { value -> append(','); key("initializer", value) }
+						append('}')
+					}
+				}
 				edge.birFile?.let { append(','); key("birFile", it) }
 				edge.birOffset?.let { append(",\"birOffset\":").append(it) }
 				append('}')

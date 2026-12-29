@@ -74,10 +74,14 @@ needs a separate save. Keep the same captures and make the new row distinct.
 If two rows could both be the previous one, save the edits separately.
 
 Removing the new button disposes its state. Adding it back starts fresh.
-Earlier state is retained when the edit is applied. Inserting a new
-`remember` before an existing one can require a restart. So can editing a
-handler before a conditional row if the change alters that row's state key.
-In either case the last working UI remains available. For insertions or reordering
+For an edit that could shift an existing `remember` slot, watch can print
+`watch: state recreation requested:` after the code update. On the next
+recomposition the affected composable starts fresh, including its effects.
+State outside it stays in place. Put independently edited sections in
+separate composables to keep their lifetimes independent.
+
+If the compiler cannot identify the code or a safe boundary for the edit,
+the last working UI remains available. For explicit control of identity
 among declared siblings, see [keyed regions](../compiler-session.md#edit-a-static-list-of-keyed-siblings).
 
 ## Editor integration

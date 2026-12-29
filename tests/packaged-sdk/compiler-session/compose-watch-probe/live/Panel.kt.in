@@ -4,6 +4,7 @@ import androidx.compose.runtime.remember
 
 @Composable
 internal fun Panel() {
+    Lifecycle(1)
     val left = remember { mutableIntStateOf(0) }
     val right = remember { mutableIntStateOf(10) }
     val leftClick: () -> Unit = { left.intValue++ }

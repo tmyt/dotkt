@@ -133,9 +133,9 @@ static class LiveEdits
         if (!Equals(click.DynamicInvoke(), 42) || !Equals(Call("caption", 42), "count=42"))
             throw new Exception("Unexpected callback baseline.");
         using (var swapped = await Build(changedCode.Replace("a[0]", "b[0]")))
-            if (edits.Prepare(swapped.AssemblyPath, swapped.Image) is not RestartRequired refusal ||
-                !refusal.Reason.Contains("capture contract", StringComparison.Ordinal) || edits.Generation != expected)
-                throw new Exception("Accepted a different capture with the same physical type.");
+            if (edits.Prepare(swapped.AssemblyPath, swapped.Image with { DefinitionUses = [] }) is not RestartRequired ||
+                edits.Generation != expected)
+                throw new Exception("Accepted a different capture without proof of its live creator.");
         if ((await Compile("fun broken(")).Status != CompilationStatus.CompilationError)
             throw new Exception("Expected a failed edit before repairing the callback.");
         foreach (var (source, value, prefix) in new[] { (changedCode, 44, "total="), (originalCode, 45, "count="), (changedCode, 47, "total=") })

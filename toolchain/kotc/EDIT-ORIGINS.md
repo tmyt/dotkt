@@ -23,7 +23,12 @@ The sidecar separates three kinds of information:
   BIR declaration to the unique reference expression that produced it.
   `captures` contains BIR source storage IDs in emission order, paired with
   the original lexical declaration occurrences in `environment`. If a capture
-  has no unique source occurrence, no environment is reported. The
+  has no unique source occurrence, no environment is reported. In version 2,
+  the parallel `storage` entries distinguish values, shared cells, and
+  receivers. A `callable` entry may contain a callback, even through a
+  widened type or container. `initializer` links a proven directly initialized
+  immutable binding to its selected callback occurrence; no link is implied
+  when it is absent. The
   MessagePack writer identifies inline carriers by `(birFile, birOffset)`, the
   address of the carrier map in the uncompressed payload. JSON BIR does not
   supply this kind of edge. The backend, not kotc, records where an actual

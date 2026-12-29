@@ -113,6 +113,7 @@ public static class HostedBackend
                     JitDebugging = plan.JitDebugging,
                     ImplementationDefinitions = links == null ? null : links.Emitted,
                     ImplementationConstant = links == null ? null : links.Constant,
+                    ImplementationUses = links == null ? null : links.Uses,
                     Diagnostic = d =>
                     {
                         // Progress reports include a private staging path and
