@@ -263,13 +263,13 @@ class EditOriginCompilerTest {
 			val after = run("after", source.replace("first = reuse, marker", "first = { 9 }, marker"))
 			val statements = before.array("statements")
 			val calls = statements.filter { it.maybeString("call") != null }
-			assertEquals(2, calls.size)
+			assertEquals(3, calls.size)
 			val first = calls[0].string("call")
 			val second = calls[1].string("call")
 			assertNotEquals(first, second)
 			val initializer = statements.single { it.maybeString("initializer") != null }.string("initializer")
 			assertTrue(initializer !in listOf(first, second)) // Generic val initializers only prove the distinct callee.
-			fun operands(doc: JsonObject) = (doc.properties.getValue("valueOperands") as JsonObject).array("operands")
+			fun operands(doc: JsonObject) = doc.array("operands")
 			val a = operands(before)
 			val b = operands(after)
 			assertEquals(a.map { it.maybeString("contract") }, b.map { it.maybeString("contract") })
@@ -278,10 +278,12 @@ class EditOriginCompilerTest {
 			assertEquals(listOf(calls[0].string("path"), calls[1].string("path")),
 				a.take(4).map { it.string("callPath") }.distinct())
 			assertNull(a[1].maybeString("lambdaPath"))
+			assertEquals(a[1].string("read"), a[8].string("read"))
 			assertNotNull(b[1].maybeString("lambdaPath"))
 			assertTrue(a.slice(4..5).all { it.maybeString("callPath") == null })
 			assertEquals(listOf(null, null), a.slice(6..7).map { it.maybeString("contract") })
-			assertNotNull(a[8].maybeString("contract"))
+			assertEquals("${calls[2].string("call")}:0", a[8].string("contract"))
+			assertEquals(calls[2].string("path"), a[8].string("callPath"))
 		} finally {
 			root.deleteRecursively()
 		}

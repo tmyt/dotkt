@@ -74,6 +74,17 @@ public static class AddedCallbacks
             return board.snapshot()
         }
 
+        private fun bind(board: HotReloadButtons, slot: Boolean, callback: () -> Int) =
+            board.add(callback, { "boolean" })
+        private fun bind(board: HotReloadButtons, slot: Int, callback: () -> Int) =
+            board.add(callback, { "integer" })
+
+        fun shiftedCallbacks(state: IntArray): Array<HotReloadButton> {
+            val board = HotReloadButtons()
+            bind(board, 1, { state[0] += 1; state[0] })
+            return board.snapshot()
+        }
+
         fun hotReloadReferenceTarget(): Int = 71
         fun retainedHotReloadReference(): () -> Int = ::hotReloadReferenceTarget
         fun retainedHotReloadBoundReference(button: HotReloadButton): () -> Int = button::click
@@ -137,6 +148,29 @@ public static class AddedCallbacks
             }
 
             Invoke(first, "first", 8);
+            var shifted = Entry("shiftedCallbacks");
+            var shiftState = new[] { 0 };
+            object[] Shifted() => (object[])shifted.Invoke(null, [shiftState])!;
+            var survivor = Shifted().Single();
+            var independentMethod = Entry("hotReloadReferenceTarget");
+            const string anchor = "bind(board, 1, { state[0] += 1; state[0] })";
+            string Insert(int amount) => initial.Replace(anchor,
+                "bind(board, true, { state[0] += 100; state[0] })\n    " +
+                anchor.Replace("+= 1", $"+= {amount}")).Replace("Int = 71", $"Int = {amount + 71}");
+            await Apply(null, added: true, replacesInstall: false, source: Insert(2));
+            var pair = Shifted();
+            Invoke(survivor, "integer", 2);
+            Invoke(pair[0], "boolean", 102);
+            Invoke(pair[1], "integer", 104);
+            Require(Equals(independentMethod.Invoke(null, null), 73), "The independent edit was lost.");
+            await Apply(null, added: false, replacesInstall: false, source: initial);
+            Invoke(survivor, "integer", 105);
+            Require(Equals(independentMethod.Invoke(null, null), 71), "Undo left a method on the wrong generation.");
+            await Apply(null, added: true, replacesInstall: false, source: Insert(3));
+            Invoke(pair[1], "integer", 108);
+            Invoke(pair[0], "boolean", 208);
+            await Apply(null, added: false, replacesInstall: false, source: initial);
+
             var buttonWithAction = Entry("buttonWithAction");
             int[] count = [42];
             object CurrentButton() => buttonWithAction.Invoke(null, [count])!;
@@ -156,13 +190,11 @@ public static class AddedCallbacks
             using (var changedType = await Compile(initial.Replace("keepValue(seed)", "keepValue({ seed })")))
                 Require(edits.Prepare(changedType.AssemblyPath, changedType.Image) is RestartRequired,
                     "Changing the type of a generic argument was treated as a handler replacement.");
-            using (var mixed = await Compile(direct.Replace("\"click\"", "\"changed\"")))
-                Require(edits.Prepare(mixed.AssemblyPath, mixed.Image) is RestartRequired && edits.Generation == 0,
-                    "A handler replacement masked a change to the other argument.");
-            await Apply(null, added: true, replacesInstall: false, source: direct);
+            // Both changes have distinct, selected implementations.
+            await Apply(null, added: true, replacesInstall: false, source: direct.Replace("\"click\"", "\"changed\""));
             var newButton = CurrentButton();
-            Invoke(newButton, "click", 45);
-            Invoke(originalButton, "click", 46);
+            Invoke(newButton, "changed", 45);
+            Invoke(originalButton, "changed", 46);
             await Apply(null, added: false, replacesInstall: false);
             Invoke(CurrentButton(), "click", 47);
             Invoke(newButton, "click", 50);

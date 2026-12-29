@@ -48,6 +48,8 @@ var document = next.Documents.Single();
 string Owner(string value) => document.Literals.Single(l => l.Value == value).OwnerPath;
 foreach (var text in new[] { "duplicate", "storage copy" })
     Require(!next.BodyOwners.ContainsKey((document.Path, Owner(text))), $"Only part of {text} would be edited.");
+Require(next.NonUniqueBodies.TryGetValue((document.Path, Owner("duplicate")), out var placements) &&
+    placements.Length > 1, "The source must retain all the materializations, not pick the first one.");
 var moved = next.BodyOwners[(document.Path, Owner("moved body"))];
 Require(moved.GeneratedRole == "ConstraintEntry", "Selected the facade instead of the moved body.");
 Selected("moved body");

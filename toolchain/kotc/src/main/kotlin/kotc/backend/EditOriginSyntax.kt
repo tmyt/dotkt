@@ -12,12 +12,14 @@ import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtConstructor
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
+import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtValueArgument
@@ -27,14 +29,14 @@ import java.security.MessageDigest
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
 internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String)
+internal data class EditBlock(val path: String, val ownerPath: String, val begin: Int, val end: Int)
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int,
 	val call: String? = null, val initializer: String? = null)
 internal data class EditCallHeader(val shape: String, val ownerPath: String, val contentPath: String)
-internal data class EditLeaf(val ownerPath: String, val shape: String)
-internal data class EditChunk(val exact: String, val header: EditCallHeader?, val leaf: EditLeaf? = null)
-internal data class EditValueOperand(val path: String, val ownerPath: String, val exact: String, val lambdaPath: String?,
-	val callPath: String?, val contract: String? = null)
-internal data class EditValueOperands(val surrounding: String, val operands: List<EditValueOperand>)
+internal data class EditLeaf(val ownerPath: String)
+internal data class EditChunk(val syntax: String, val header: EditCallHeader?, val leaf: EditLeaf? = null)
+internal data class EditValueOperand(val path: String, val ownerPath: String, val lambdaPath: String?,
+	val callPath: String?, val begin: Int, val end: Int, val contract: String? = null, val read: String? = null)
 private data class ArgumentList(val range: IntRange, val owner: String, val content: KtFunctionLiteral)
 private data class OperandRange(val begin: Int, val path: String, val owner: String, val lambda: KtFunctionLiteral?,
 	val callPath: String?) {
@@ -42,7 +44,7 @@ private data class OperandRange(val begin: Int, val path: String, val owner: Str
 }
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
 	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>,
-	val chunks: List<EditChunk>, val statements: List<EditStatement>, val valueOperands: EditValueOperands?,
+	val chunks: List<EditChunk>, val blocks: List<EditBlock>, val statements: List<EditStatement>, val operands: List<EditValueOperand>,
 	val orderedRegions: EditOrderedRegionsSyntax? = null)
 internal data class EditOrderedRegionsSyntax(val surrounding: String, val regions: List<EditOrderedRegionSyntax>)
 internal data class EditOrderedRegionSyntax(val owner: String, val exact: String, val members: List<OrderedEditMemberSyntax>?)
@@ -78,6 +80,7 @@ internal fun editOriginSyntax(
 	literalAt: (PsiElement, EditSourceLiteral) -> Unit = { _, _ -> },
 	directRead: (KtExpression) -> Boolean = { false },
 	valueArgumentRead: (KtExpression) -> Boolean = { false },
+	parameterAt: (KtParameter, EditSourceOccurrence) -> Unit = { _, _ -> },
 	operandAt: (String, KtExpression) -> Unit = { _, _ -> },
 	statementCallsAt: (String, KtCallExpression?, KtCallExpression?) -> Unit = { _, _, _ -> },
 	graphLibrary: Boolean = false,
@@ -97,7 +100,7 @@ internal fun editOriginSyntax(
 	val statements = mutableListOf<EditStatement>()
 	val regionBodies = mutableListOf<Pair<EditBodyRange, OrderedEditRegistration>>()
 	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
-	val blockInteriors = mutableSetOf<Int>()
+	val blocks = mutableListOf<EditBlock>()
 	val leafInteriors = mutableMapOf<IntRange, String>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
@@ -126,6 +129,7 @@ internal fun editOriginSyntax(
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "classifier"))
 			if (psi is KtConstructor<*>)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "constructor"))
+			if (psi is KtParameter) parameterAt(psi, EditSourceOccurrence(path, occurrencePath, "parameter"))
 			if (psi is KtProperty && psi.isLocal)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "local"))
 			if (reference != null)
@@ -187,7 +191,8 @@ internal fun editOriginSyntax(
 					if (statementBlock && ownBody) {
 						// These links belong only to this body's immediate statements, not
 						// a call in an argument, loop, or branch of a statement.
-						val call = child.psi as? KtCallExpression
+						val call = (child.psi as? KtDotQualifiedExpression)?.selectorExpression as? KtCallExpression
+							?: child.psi as? KtCallExpression
 						val initializer = (child.psi as? KtProperty)
 							?.takeIf { it.isLocal && !it.isVar && !it.hasDelegate() }?.initializer as? KtCallExpression
 						if (call != null) statementCalls[call] = childPath
@@ -246,9 +251,8 @@ internal fun editOriginSyntax(
 				// Preserve the interior cut even if a block has no statements.
 				// A lambda's block can be empty and leave both braces to its parent.
 				if (statementBlock) {
-					blockInteriors += interiorStart
 					val end = interiorEnd ?: length
-					blockInteriors += end
+					blocks += EditBlock(occurrencePath, checkNotNull(owner).path, interiorStart, end)
 					val interior = interiorStart until end
 					if (leafRange == interior) leafInteriors[interior] = checkNotNull(owner).path
 				}
@@ -284,58 +288,25 @@ internal fun editOriginSyntax(
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
 	// Partition the syntax once at block-interior and statement boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
-	val cuts = java.util.TreeSet(listOf(0, shape.length)).apply { addAll(blockInteriors) }
+	val cuts = java.util.TreeSet(listOf(0, shape.length))
+	blocks.forEach { cuts.add(it.begin); cuts.add(it.end) }
+	operands.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	statements.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	val ordinals = cuts.withIndex().associate { it.value to it.index }
-	// Unlike the surface digest, the statement proof includes literal values.
-	// A second digest binds only arguments of this call to its own trailing lambda.
+	// String/number values are compared only through the selected literal
+	// origins. Structural boundaries do not depend on value equality.
 	val byChunk = arguments.groupBy { cuts.floor(it.range.first) }
-	val chunkValues = values.entries.groupBy { cuts.floor(it.key) }
 	val chunks = cuts.zipWithNext { a, b ->
-		fun digest(ranges: List<IntRange>, includeValues: Boolean = true) = sha256(buildString {
-			val syntax = mask(a, b, ranges)
-			append(syntax.length).append(':').append(syntax)
-			if (includeValues) for ((offset, value) in chunkValues[a].orEmpty())
-				if (ranges.none { offset in it }) append(value.length).append(':').append(value)
-		})
 		val lists = byChunk[a].orEmpty().filter { it.range.last < b }
 		val header = lists.map { it.content }.distinct().singleOrNull()?.let { content ->
-			functionPaths[content]?.let { EditCallHeader(digest(lists.map { it.range }), lists.first().owner, it) }
+			functionPaths[content]?.let { EditCallHeader(sha256(mask(a, b, lists.map { it.range })), lists.first().owner, it) }
 		}
-		// An interior with any nested block or statement cut spans multiple chunks.
-		val leaf = leafInteriors[a until b]?.let { EditLeaf(it, digest(emptyList(), includeValues = false)) }
-		EditChunk(digest(emptyList()), header, leaf)
+		val syntax = sha256(shape.substring(a, b))
+		EditChunk(syntax, header, leafInteriors[a until b]?.let { EditLeaf(it) })
 	}
-	// The operand frontier is collected in source order, without overlapping
-	// ranges. Hash the exact outside syntax and literal text once; no operand
-	// may hide a second change, including in another eligible operand.
-	val valueOperands = if (operands.isEmpty()) null else {
-		val surrounding = StringBuilder()
-		val surroundingValues = StringBuilder()
-		val literalIterator = values.entries.iterator()
-		var next = if (literalIterator.hasNext()) literalIterator.next() else null
-		fun appendValuesBefore(limit: Int, into: StringBuilder) {
-			while (true) {
-				val value = next ?: break
-				if (value.key >= limit) break
-				into.append(value.value.length).append(':').append(value.value)
-				next = if (literalIterator.hasNext()) literalIterator.next() else null
-			}
-		}
-		var previous = 0
-		val entries = operands.map { operand ->
-			surrounding.append(shape, previous, operand.begin).append("<operand>")
-			appendValuesBefore(operand.begin, surroundingValues)
-			val exact = sha256(buildString {
-				append(operand.end - operand.begin).append(':').append(shape, operand.begin, operand.end)
-				appendValuesBefore(operand.end, this)
-			})
-			previous = operand.end
-			EditValueOperand(operand.path, operand.owner, exact, operand.lambda?.let(functionPaths::getValue), operand.callPath)
-		}
-		surrounding.append(shape, previous, shape.length)
-		appendValuesBefore(shape.length, surroundingValues)
-		EditValueOperands(sha256("${surrounding.length}:$surrounding$surroundingValues"), entries)
+	val valueOperands = operands.map { operand ->
+		EditValueOperand(operand.path, operand.owner, operand.lambda?.let(functionPaths::getValue), operand.callPath,
+			ordinals.getValue(operand.begin), ordinals.getValue(operand.end))
 	}
 	fun exact(begin: Int, end: Int, exclude: List<IntRange>) = sha256(buildString {
 		val syntax = mask(begin, end, exclude)
@@ -350,7 +321,9 @@ internal fun editOriginSyntax(
 			EditOrderedRegionSyntax(body.owner, exact(body.start, body.end, emptyList()), registration.members)
 		})
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
-		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, statements.map {
+		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, blocks.map {
+			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
+		}, statements.map {
 			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
 		}, valueOperands, orderedRegions)
 }

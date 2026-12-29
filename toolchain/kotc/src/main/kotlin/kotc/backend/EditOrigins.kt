@@ -61,6 +61,7 @@ import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtCallExpression
+import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtLambdaExpression
@@ -210,7 +211,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	init {
 		val files = frontend.frontendOutput.outputs.flatMap { it.fir }
 		val reads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
-		val argumentReads = java.util.Collections.newSetFromMap(IdentityHashMap<PsiElement, Boolean>())
+		val argumentReads = IdentityHashMap<PsiElement, PsiElement?>()
 		val numericKinds = IdentityHashMap<KtConstantExpression, MutableSet<String>>()
 		val selectedCalls = IdentityHashMap<PsiElement, SelectedCall?>()
 		val selectedOperands = IdentityHashMap<PsiElement, SelectedOperand?>()
@@ -229,15 +230,21 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				if (element is FirFunctionCall) {
 					// Look at the actual resolved argument root, not a read nested
 					// under a coercion or invocation supplied as an argument.
-					val site = (element.source as? KtRealPsiSourceElement)?.psi
-					if (ordered != null && site is KtCallExpression) orderedCalls.bindOnce(site, element)
+					val expression = (element.source as? KtRealPsiSourceElement)?.psi
+					if (ordered != null && expression is KtCallExpression) orderedCalls.bindOnce(expression, element)
+					// FIR can report the entire qualified expression; its selector
+					// owns the written call and the actual value argument list.
+					val site = (expression as? KtDotQualifiedExpression)?.selectorExpression as? KtCallExpression ?: expression
 					val call = site?.let { selectedCall(element) }
 					if (site != null) selectedCalls.bindOnce(site, call)
 					val arguments = element.argumentList as? FirResolvedArgumentList
 					for ((argument, formal) in arguments?.mapping.orEmpty()) {
 						val value = (argument as? FirNamedArgumentExpression)?.expression ?: argument
 						val psi = (value.source as? KtRealPsiSourceElement)?.psi ?: continue
-						if (localValueRead(value)) argumentReads.add(psi)
+						if (localValueRead(value)) {
+							val reference = (value as FirPropertyAccessExpression).calleeReference as FirResolvedNamedReference
+							argumentReads.bindOnce(psi, (reference.resolvedSymbol.source as? KtRealPsiSourceElement)?.psi)
+						}
 						val declaration = call?.takeIf { it.structural }?.declaration
 						val type = (formal.returnTypeRef as? FirResolvedTypeRef)?.coneType
 						val ordinal = if (declaration != null && !formal.isVararg &&
@@ -270,15 +277,20 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		} else orderedUseCount = 0
 		// Bind uses only after every file's declaration occurrences are known,
 		// including forward and cross-file references.
+		val dependencies = mutableMapOf<Pair<String, String>, PsiElement>()
 		val operandUses = mutableMapOf<Pair<String, String>, SelectedOperand>()
 		val statementUses = mutableMapOf<Pair<String, String>, SelectedCall>()
 		val initializerUses = mutableMapOf<Pair<String, String>, SelectedCall>()
 		val syntax = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
-				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::contains,
+				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::containsKey,
 				graphLibrary = graphLibrary,
-				operandAt = { use, expression -> selectedOperands[expression]?.let { operandUses[path to use] = it } },
+				parameterAt = { parameter, occurrence -> localOccurrences[parameter] = occurrence },
+				operandAt = { use, expression ->
+					selectedOperands[expression]?.let { operandUses[path to use] = it }
+					argumentReads[expression]?.let { dependencies[path to use] = it }
+				},
 				statementCallsAt = { use, call, initializer ->
 					selectedCalls[call]?.takeIf { it.structural }?.let { statementUses[path to use] = it }
 					selectedCalls[initializer]?.let { initializerUses[path to use] = it }
@@ -315,15 +327,14 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				val use = document.path to statement.path
 				statement.copy(call = key(statementUses[use]), initializer = key(initializerUses[use]))
 			}
-			val operands = document.valueOperands?.let { proof ->
-				proof.copy(operands = proof.operands.map { operand ->
-					val contract = operandUses[document.path to operand.path]?.let { selected ->
-						key(selectedCalls[selected.site])?.let { "$it:${selected.ordinal}" }
-					}
-					operand.copy(contract = contract)
-				})
+			val operands = document.operands.map { operand ->
+				val contract = operandUses[document.path to operand.path]?.let { selected ->
+					key(selectedCalls[selected.site])?.let { "$it:${selected.ordinal}" }
+				}
+				val target = dependencies[document.path to operand.path]?.let(localOccurrences::get)
+				operand.copy(contract = contract, read = target?.takeIf { it.document == document.path }?.path)
 			}
-			document.copy(statements = statements, valueOperands = operands)
+			document.copy(statements = statements, operands = operands)
 		}
 		require(documents.map { it.path }.distinct().size == documents.size) { "Duplicate Kotlin edit source documents" }
 	}
@@ -601,7 +612,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					append('}')
 				}
 				append(",\"chunks\":"); array(doc.chunks) {
-					append('{'); key("exact", it.exact)
+					append('{'); key("syntax", it.syntax)
 					it.header?.let { header ->
 						append(",\"header\":{"); key("shape", header.shape)
 						append(','); key("ownerPath", header.ownerPath)
@@ -611,11 +622,15 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 						val owner = doc.path to leaf.ownerPath
 						if (owner !in ineligibleLeafBodies) {
 							append(",\"leaf\":{"); key("ownerPath", leaf.ownerPath)
-							append(','); key("shape", leaf.shape)
 							append(",\"direct\":").append(owner in untransformedLambdas).append('}')
 						}
 					}
 					append('}')
+				}
+				append(",\"blocks\":")
+				array(doc.blocks) {
+					append('{'); key("path", it.path); append(','); key("ownerPath", it.ownerPath)
+					append(",\"begin\":").append(it.begin).append(",\"end\":").append(it.end).append('}')
 				}
 				append(",\"statements\":")
 				array(doc.statements) {
@@ -625,19 +640,16 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 					it.initializer?.let { initializer -> append(','); key("initializer", initializer) }
 					append('}')
 				}
-				doc.valueOperands?.let { proof ->
-					append(",\"valueOperands\":{"); key("surrounding", proof.surrounding)
-					append(",\"operands\":"); array(proof.operands) { operand ->
-						append('{'); key("path", operand.path); append(','); key("ownerPath", operand.ownerPath)
-						append(','); key("exact", operand.exact)
-						append(",\"contract\":")
-						if (operand.contract == null) append("null") else quoted(operand.contract)
-						operand.callPath?.let { callPath -> append(','); key("callPath", callPath) }
-						operand.lambdaPath?.let { lambda ->
-							append(','); key("lambdaPath", lambda)
-							if ((doc.path to lambda) in untransformedLambdas) append(",\"directLambda\":true")
-						}
-						append('}')
+				append(",\"operands\":"); array(doc.operands) { operand ->
+					append('{'); key("path", operand.path); append(','); key("ownerPath", operand.ownerPath)
+					append(",\"begin\":").append(operand.begin).append(",\"end\":").append(operand.end)
+					append(",\"contract\":")
+					if (operand.contract == null) append("null") else quoted(operand.contract)
+					operand.read?.let { read -> append(','); key("read", read) }
+					operand.callPath?.let { callPath -> append(','); key("callPath", callPath) }
+					operand.lambdaPath?.let { lambda ->
+						append(','); key("lambdaPath", lambda)
+						if ((doc.path to lambda) in untransformedLambdas) append(",\"directLambda\":true")
 					}
 					append('}')
 				}
