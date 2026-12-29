@@ -1,0 +1,11 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <Target Name="SetOpaqueFixtureResponseArguments" BeforeTargets="DotKtResolveFrontendArguments"
+          Condition="'$(DotKtTestLateOpaqueResponse)' == 'true'">
+    <PropertyGroup>
+      <DotKtMppFlags>-Xplugin=probe.jar -P plugin:dotkt.fixture:answer=opaque</DotKtMppFlags>
+    </PropertyGroup>
+  </Target>
+</Project>

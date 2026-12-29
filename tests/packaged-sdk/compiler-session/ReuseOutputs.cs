@@ -1,0 +1,164 @@
+using DotKt.Build;
+
+static class ReuseOutputs
+{
+    internal static async Task Check(string plan, string opaquePlan, string application)
+    {
+        var app = Path.GetFullPath(application);
+        var appSource = Path.Combine(app, "App.kt");
+        var inlineSource = Path.Combine(app, "common", "Greeting.kt");
+        var constructorSource = Path.Combine(app, "Constructor.kt");
+        var fixedInput = Path.Combine(app, "Generated.kt.in");
+        var originalApp = File.ReadAllBytes(appSource);
+        var originalInline = File.ReadAllBytes(inlineSource);
+        var originalFixed = File.ReadAllBytes(fixedInput);
+        var inputStamp = File.GetLastWriteTimeUtc(fixedInput);
+        var intermediate = Path.Combine(app, "obj", "Debug", "net10.0");
+        using var cancelled = new CancellationTokenSource();
+        CompilationArtifacts? survivingLease = null;
+        long revision = 0;
+        try
+        {
+            var options = new CompilerSessionOptions { ReuseIdenticalOutputs = true, TraceInvalidation = true };
+            await using (var session = new CompilerSession(plan, options))
+            {
+                var first = await Compile(session, CompilationStatus.Success, reuse: false);
+                using var firstLease = first.Artifacts!;
+                EqualFile(firstLease.AssemblyPath, Path.Combine(intermediate, "App.dll"));
+                EqualFile(firstLease.ReferencePath!, Path.Combine(intermediate, "refint", "App.dll"));
+                EqualFile(firstLease.PdbPath!, Path.Combine(intermediate, "App.pdb"));
+                var originalCir = Cir(firstLease);
+
+                // Caller-owned files are writable, and losing the original lease is
+                // not a valid reason to publish its damaged or deleted outputs.
+                File.WriteAllText(firstLease.AssemblyPath, "modified by consumer");
+                File.Delete(Directory.GetFiles(firstLease.CirDirectory!).First());
+
+                var repeated = await Compile(session, CompilationStatus.Success, reuse: true);
+                using var repeatedLease = repeated.Artifacts!;
+                Require(firstLease.AssemblyPath != repeatedLease.AssemblyPath, "A hit aliased the caller's lease.");
+                Require(File.ReadAllText(firstLease.AssemblyPath) == "modified by consumer", "Cache rewrote a previous lease.");
+                Require(first.Diagnostics.SequenceEqual(repeated.Diagnostics), "A hit changed compiler diagnostics.");
+                Require(firstLease.Image.ModuleVersionId == repeatedLease.Image.ModuleVersionId, "A hit lost edit provenance.");
+                EqualFile(repeatedLease.AssemblyPath, Path.Combine(intermediate, "App.dll"));
+                EqualFile(repeatedLease.ReferencePath!, Path.Combine(intermediate, "refint", "App.dll"));
+                EqualFile(repeatedLease.PdbPath!, Path.Combine(intermediate, "App.pdb"));
+                Require(Cir(repeatedLease).SequenceEqual(originalCir), "A hit lost or changed CIR exports.");
+                Require(repeated.Invalidation?.DirtySources.IsEmpty == true, "An identical result had dirty sources.");
+
+                var stale = session.Capture(++revision);
+                var sourceStamp = File.GetLastWriteTimeUtc(appSource);
+                var sourceText = System.Text.Encoding.UTF8.GetString(originalApp);
+                File.WriteAllText(appSource, sourceText.Contains("\r\n", StringComparison.Ordinal)
+                    ? sourceText.Replace("\r\n", "\n") : sourceText.Replace("\n", "\r\n"));
+                File.SetLastWriteTimeUtc(appSource, sourceStamp);
+                // Submit directly against the populated cache. A stale request
+                // would already evict it and mask a logical-text-only key.
+                var byteEdit = await Compile(session, CompilationStatus.Success, reuse: false);
+                using (byteEdit.Artifacts)
+                    Require(byteEdit.Invalidation?.ChangedSources.SequenceEqual([appSource]) == true,
+                        "The trace lost a byte-only source edit.");
+                var superseded = await session.CompileAsync(stale);
+                Require(superseded.Status == CompilationStatus.Superseded && superseded.Artifacts == null &&
+                    !superseded.ReusedIdenticalInputs, "A stale source snapshot yielded an output.");
+                var inlineText = System.Text.Encoding.UTF8.GetString(originalInline);
+                File.WriteAllText(inlineSource, inlineText.Replace("n + 2", "n + 4", StringComparison.Ordinal));
+                var edited = await Compile(session, CompilationStatus.Success, reuse: false);
+                using (var editedLease = edited.Artifacts!)
+                {
+                    var trace = edited.Invalidation ?? throw new InvalidOperationException("The full build has no trace.");
+                    Require(trace.DirtySources.Length == 4 && trace.ObservedInlineDependents.Contains(appSource)
+                        && trace.ObservedInlineDependents.Contains(constructorSource),
+                        $"A selected inline body did not report its cross-file consumer; changed: " +
+                        $"{string.Join(", ", trace.ChangedSources)}; observed: {string.Join(", ", trace.ObservedInlineDependents)}.");
+                    Require(!File.ReadAllBytes(editedLease.AssemblyPath).SequenceEqual(File.ReadAllBytes(repeatedLease.AssemblyPath)),
+                        "An inline body edit left the old module in place.");
+                }
+                File.AppendAllText(appSource, "\nfun invalidReuse(): String = 42\n");
+                var failure = await Compile(session, CompilationStatus.CompilationError, reuse: false);
+                Require(failure.Diagnostics.Any(d => d.Code == "RETURN_TYPE_MISMATCH"), "Expected a Kotlin diagnostic.");
+                File.WriteAllBytes(appSource, originalApp);
+                File.WriteAllBytes(inlineSource, originalInline);
+                var recovered = await Compile(session, CompilationStatus.Success, reuse: false);
+                using (recovered.Artifacts)
+                    EqualFile(recovered.Artifacts!.AssemblyPath, repeatedLease.AssemblyPath);
+
+                cancelled.Cancel();
+                try
+                {
+                    using var unexpected = (await session.CompileAsync(session.Capture(++revision), cancelled.Token)).Artifacts;
+                    throw new InvalidOperationException("A cancelled identical request returned an output.");
+                }
+                catch (OperationCanceledException) when (cancelled.IsCancellationRequested) { }
+
+                survivingLease = (await Compile(session, CompilationStatus.Success, reuse: true)).Artifacts!;
+                var replacement = System.Text.Encoding.UTF8.GetBytes(
+                    System.Text.Encoding.UTF8.GetString(originalFixed).Replace("/generated", "/different", StringComparison.Ordinal));
+                Require(replacement.Length == originalFixed.Length, "Fixture must preserve the fixed input's length.");
+                File.WriteAllBytes(fixedInput, replacement);
+                File.SetLastWriteTimeUtc(fixedInput, inputStamp);
+                await Compile(session, CompilationStatus.PlanChanged, reuse: false);
+                File.WriteAllBytes(fixedInput, originalFixed);
+                File.SetLastWriteTimeUtc(fixedInput, inputStamp);
+                await Compile(session, CompilationStatus.PlanChanged, reuse: false);
+            }
+
+            EqualFile(survivingLease.AssemblyPath, Path.Combine(intermediate, "App.dll"));
+            await using var opaque = new CompilerSession(opaquePlan, options);
+            using var ignored1 = (await Compile(opaque, CompilationStatus.Success, reuse: false)).Artifacts!;
+            using var ignored2 = (await Compile(opaque, CompilationStatus.Success, reuse: false)).Artifacts!;
+        }
+        finally
+        {
+            survivingLease?.Dispose();
+            File.WriteAllBytes(appSource, originalApp);
+            File.WriteAllBytes(inlineSource, originalInline);
+            File.WriteAllBytes(fixedInput, originalFixed);
+            File.SetLastWriteTimeUtc(fixedInput, inputStamp);
+        }
+
+        Console.WriteLine("Identical-output reuse, generation, private leases, diagnostics and shadow invalidation: PASS");
+
+        async Task<CompilationResult> Compile(CompilerSession session, CompilationStatus status, bool reuse)
+        {
+            var result = await session.CompileAsync(session.Capture(++revision));
+            if (result.Revision == revision && result.Status == status && result.ReusedIdenticalInputs == reuse &&
+                (result.Artifacts != null) == (status == CompilationStatus.Success))
+                return result;
+            result.Artifacts?.Dispose();
+            throw new InvalidOperationException($"Revision {revision}: wanted {status}, reuse {reuse}; " +
+                $"got {result.Status}, reuse {result.ReusedIdenticalInputs}.\n{string.Join('\n', result.Diagnostics)}");
+        }
+    }
+
+    internal static async Task CheckOpaqueResponse(string plan)
+    {
+        const string marker = "dotkt fixture IR pass pid=";
+        var processes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        await using var session = new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true },
+            reuseCompilerPlugins: true, log: line =>
+            {
+                if (line.StartsWith(marker, StringComparison.Ordinal)) processes.Enqueue(line[marker.Length..]);
+            });
+        for (var revision = 1; revision <= 2; revision++)
+        {
+            var result = await session.CompileAsync(session.Capture(revision));
+            using var artifacts = result.Artifacts;
+            Require(result.Status == CompilationStatus.Success && !result.ReusedIdenticalInputs
+                && artifacts?.Image.StructuralEdits == StructuralEditPolicy.Unsupported,
+                $"Opaque response request {revision} was not freshly compiled and isolated: {string.Join('\n', result.Diagnostics)}");
+        }
+        Require(processes.Count == 2 && processes.Distinct().Count() == 2,
+            "The compiler plugin in the main response file did not run in a fresh JVM for each request.");
+        Console.WriteLine("Opaque compiler response: output replay and worker reuse refused: PASS");
+    }
+
+    static string[] Cir(CompilationArtifacts artifacts) => Directory.GetFiles(artifacts.CirDirectory!)
+        .Order(StringComparer.Ordinal).Select(File.ReadAllText).ToArray();
+    static void EqualFile(string a, string b) =>
+        Require(File.ReadAllBytes(a).SequenceEqual(File.ReadAllBytes(b)), $"Outputs differ: '{a}', '{b}'.");
+    static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+}

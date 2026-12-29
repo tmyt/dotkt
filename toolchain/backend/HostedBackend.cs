@@ -3,6 +3,9 @@ using DotKt.Toolchain;
 
 namespace DotKt.Build;
 
+/// <summary>A witnessed local inline-body dependency between two authored documents.</summary>
+public sealed record InlineBodyDependency(string ProducerDocument, string ConsumerDocument);
+
 public static class HostedBackend
 {
     public static void Run(BackendRequest request, Action<BackendDiagnostic> report, CancellationToken cancellation)
@@ -47,16 +50,18 @@ public static class HostedBackend
         /// a reported lowering error. Null denotes a source-free module (no kotc
         /// invocation). A session never retains these links.</summary>
         public EditImage? RunWithOrigins(BackendModuleRequest request, string? originsPath,
-            Action<BackendDiagnostic> report, CancellationToken cancellation)
+            Action<BackendDiagnostic> report, CancellationToken cancellation,
+            Action<InlineBodyDependency>? reportInlineDependency = null)
         {
             if (originsPath == null && request.BirInputs.Count != 0)
                 throw new ArgumentException("Non-empty edit requests require the kotc sidecar.", nameof(originsPath));
             return RunCore(request, buffers => new EditLinks(originsPath == null
-                ? new KotcEditOrigins(1, [], [], []) : KotcEditOrigins.Bind(originsPath, buffers)), report, cancellation);
+                ? new KotcEditOrigins(1, [], [], []) : KotcEditOrigins.Bind(originsPath, buffers)), report, cancellation,
+                reportInlineDependency);
         }
 
         EditImage? RunCore(BackendModuleRequest request, Func<BirBuffer[], EditLinks>? track, Action<BackendDiagnostic> report,
-            CancellationToken cancellation)
+            CancellationToken cancellation, Action<InlineBodyDependency>? reportInlineDependency = null)
         {
             if (Monitor.IsEntered(gate) || !Monitor.TryEnter(gate))
                 throw new InvalidOperationException("A backend session already has a request in progress.");
@@ -77,7 +82,8 @@ public static class HostedBackend
                         inputs = buffers;
                     }
                     // With no sources there is no BIR module to lower. Emission must still replace the old image.
-                    cir = request.BirInputs.Count == 0 ? [] : Lower(inputs, links, ReportLoweringDiagnostic, cancellation);
+                    cir = request.BirInputs.Count == 0 ? [] : Lower(inputs, links, ReportLoweringDiagnostic, cancellation,
+                        reportInlineDependency);
                 }
                 catch (BirLoweringException ex) when (!reporterFailed)
                 {
@@ -107,8 +113,14 @@ public static class HostedBackend
                     JitDebugging = plan.JitDebugging,
                     ImplementationDefinitions = links == null ? null : links.Emitted,
                     ImplementationConstant = links == null ? null : links.Constant,
-                    Diagnostic = d => report(new(d.Kind == IlEmitDiagnosticKind.Warning
-                        ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message)),
+                    Diagnostic = d =>
+                    {
+                        // Progress reports include a private staging path and
+                        // are not diagnostics of the compiled source.
+                        if (track == null || d.Kind != IlEmitDiagnosticKind.Progress)
+                            report(new(d.Kind == IlEmitDiagnosticKind.Warning
+                                ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message));
+                    },
                 });
                 cancellation.ThrowIfCancellationRequested();
                 if (request.CirFormat != null) Export(files, request, cancellation);
@@ -137,7 +149,8 @@ public static class HostedBackend
         }
 
         IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
-            IEnumerable<BirBuffer> inputs, EditLinks? links, Action<BackendDiagnostic> report, CancellationToken cancellation)
+            IEnumerable<BirBuffer> inputs, EditLinks? links, Action<BackendDiagnostic> report,
+            CancellationToken cancellation, Action<InlineBodyDependency>? reportInlineDependency)
         {
             // The snapshot can also discover reference diagnostics lazily. Store only their values;
             // replay notices for each module, without ever giving the snapshot a request callback.
@@ -159,7 +172,10 @@ public static class HostedBackend
                 ReportReferences();
                 cancellation.ThrowIfCancellationRequested();
                 cir = links == null ? lowering.Lower(inputs, Report)
-                    : lowering.LowerWithOrigins(inputs, links.Lowered, Report);
+                    : lowering.LowerWithOrigins(inputs, links.Lowered, Report, reportInlineDependency == null ? null : use =>
+                    {
+                        if (links.InlineDependency(use) is { } dependency) reportInlineDependency(dependency);
+                    });
 
                 void Report(BirLoweringDiagnostic diagnostic)
                 {
