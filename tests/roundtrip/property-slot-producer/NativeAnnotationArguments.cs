@@ -28,10 +28,11 @@ public abstract class NativeClassSlotsBaseAttribute : Attribute
 }
 
 [AttributeUsage(AttributeTargets.Class)]
-public sealed class NativeClassSlotsAttribute(Type fixedType, int mode = 1) : NativeClassSlotsBaseAttribute
+public sealed class NativeClassSlotsAttribute(Type fixedType, AnnotationChoice choice, int mode = 1) : NativeClassSlotsBaseAttribute
 {
-    public NativeClassSlotsAttribute(AnnotationChoice choice, int mode = 2) : this(typeof(AnnotationChoice), mode) { }
+    public NativeClassSlotsAttribute(AnnotationChoice choice, int mode = 2) : this(typeof(AnnotationChoice), choice, mode) { }
     public Type FixedType { get; } = fixedType;
+    public AnnotationChoice Choice { get; } = choice;
     public int Mode { get; } = mode;
     public Type? Field;
     public new Type[] Types { get; set; } = [];

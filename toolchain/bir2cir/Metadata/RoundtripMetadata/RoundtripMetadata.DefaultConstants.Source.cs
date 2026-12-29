@@ -57,7 +57,7 @@ static partial class RoundtripMetadata
                 // The reader refuses a primitive value whose metadata kind
                 // does not match its CLR slot. Match that same rule here.
                 return Equals(physical, recovered) &&
-                    NativeAnnotationValues.Scalar(NativeAnnotationValues.PhysicalSlot(slot, static _ => null).Element,
+                    NativeAnnotationValues.Scalar(NativeAnnotationValues.PhysicalSlot(slot).Element,
                         ScalarAttributeValue(physical)) != null;
             }
             if (slot is not TypeNode.Fqn { Args: null or { Length: 0 } } nominal ||
@@ -130,7 +130,7 @@ static partial class RoundtripMetadata
         if (canonical is not TypeNode.Fqn selected) return canonical;
         return selected with {
             Assembly = NativeAnnotationValues.IsPrimitiveAssembly(nominal.Assembly) &&
-                NativeAnnotationValues.PhysicalSlot(selected, static _ => null).Supported ? null : nominal.Assembly,
+                NativeAnnotationValues.PhysicalSlot(selected).Supported ? null : nominal.Assembly,
         };
     }
 

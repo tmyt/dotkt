@@ -14,41 +14,6 @@ data class SourceTypeAlias(
     override fun writeJson(output: StringBuilder) = SourceMetadataJson.write(this, output)
 }
 
-data class SourceDeclarationAnnotations(
-    val classifier: SourceClassifier? = null,
-    val declarationId: String? = null,
-    val fieldProperty: SourceClassifier? = null,
-    val sites: List<SourceAnnotationSite>,
-    val annotationDependencyVisibility: String? = null
-) : BirValue {
-    override fun writeJson(output: StringBuilder) = SourceMetadataJson.write(this, output)
-}
-
-data class SourceAnnotationSite(
-    val site: String,
-    val index: Int? = null,
-    val name: String? = null,
-    val annotations: List<SourceAnnotation>,
-    val nativeOrder: List<Int>? = null,
-    val nativeField: String? = null,
-    val nativeExternal: List<SourceExternalAnnotationRow>? = null,
-    val nativeArgumentOrders: List<SourceAnnotationArgumentOrder>? = null
-)
-
-data class SourceAnnotationArgumentOrder(
-    val position: Int,
-    val indices: List<Int>
-)
-
-data class SourceExternalAnnotationRow(
-    val assembly: String,
-    val type: String,
-    val occurrence: Int,
-    val pseudoParameterless: Boolean? = null,
-    val pseudoArgumentOrder: List<String>? = null,
-    val pseudoResidualArgument: SourceAnnotationArgument? = null
-)
-
 data class SourceCallable(
     val declarationId: String,
     val name: String,

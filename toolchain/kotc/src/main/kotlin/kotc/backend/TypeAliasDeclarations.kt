@@ -2,8 +2,6 @@
 
 package kotc.backend
 
-import kotc.bir.SourceAnnotationSite
-import kotc.bir.SourceDeclarationAnnotations
 import kotc.bir.SourceAnnotation
 import kotc.bir.SourceAnnotationArgument
 import kotc.bir.SourceAnnotationValue
@@ -58,53 +56,6 @@ internal object TypeAliasDeclarations {
     class Projection(private val names: NameResolverImpl,
         private val classifierIdentity: (ClassId) -> kotc.pipeline.ClrFirClassifierIds.Identity? = { null },
     ) {
-        private fun MutableList<SourceAnnotationSite>.addSite(site: String, annotations: List<ProtoBuf.Annotation>,
-            index: Int? = null, name: String? = null) {
-            if (annotations.isNotEmpty()) add(SourceAnnotationSite(site, index, name, annotations.map(::annotation)))
-        }
-
-        private fun MutableList<SourceAnnotationSite>.parameters(site: String, parameters: List<ProtoBuf.ValueParameter>) {
-            parameters.forEachIndexed { index, parameter ->
-                addSite(site, parameter.annotationList, index)
-            }
-        }
-
-        private fun MutableList<SourceAnnotationSite>.typeParameters(parameters: List<ProtoBuf.TypeParameter>) {
-            parameters.forEachIndexed { index, parameter ->
-                addSite("typeParameter", parameter.annotationList, index)
-            }
-        }
-
-        fun classSites(source: ProtoBuf.Class): List<SourceAnnotationSite> = buildList {
-            addSite("declaration", source.annotationList)
-            typeParameters(source.typeParameterList)
-            for (entry in source.enumEntryList)
-                addSite("enumEntry", entry.annotationList, name = names.getString(entry.name))
-        }
-
-        fun functionSites(source: ProtoBuf.Function): List<SourceAnnotationSite> = buildList {
-            addSite("declaration", source.annotationList)
-            addSite("receiver", source.extensionReceiverAnnotationList)
-            parameters("valueParameter", source.valueParameterList)
-            parameters("contextParameter", source.contextParameterList)
-            typeParameters(source.typeParameterList)
-        }
-
-        fun propertySites(source: ProtoBuf.Property): List<SourceAnnotationSite> = buildList {
-            addSite("declaration", source.annotationList)
-            addSite("receiver", source.extensionReceiverAnnotationList)
-            addSite("getter", source.getterAnnotationList)
-            addSite("setter", source.setterAnnotationList)
-            addSite("field", source.backingFieldAnnotationList)
-            addSite("delegate", source.delegateFieldAnnotationList)
-            if (source.hasSetterValueParameter()) {
-                val setter = source.setterValueParameter
-                addSite("setterParameter", setter.annotationList)
-            }
-            parameters("contextParameter", source.contextParameterList)
-            typeParameters(source.typeParameterList)
-        }
-
         private var parameterIds: Map<String, Int> = emptyMap()
         fun classifier(index: Int, reference: Boolean = true): SourceClassifier {
             check(!names.isLocalClassName(index)) { "local classifier in typealias declaration metadata" }

@@ -17,62 +17,6 @@
     "annotations": {"$ref": "#/$defs/annotations"}
   },
   "$defs": {
-    "declarationAnnotations": {
-      "x-dotkt-model": {"name": "SourceDeclarationAnnotations", "interfaces": ["BirValue"], "jsonWriter": "SourceMetadataJson.write"},
-      "type": "object", "additionalProperties": false, "required": ["sites"],
-      "properties": {
-        "classifier": {"$ref": "#/$defs/classifier"},
-        "declarationId": {"type": "string", "minLength": 1},
-        "fieldProperty": {"$ref": "#/$defs/classifier"},
-        "sites": {"type": "array", "items": {"$ref": "#/$defs/annotationSite"}},
-        "annotationDependencyVisibility": {"enum": ["public", "protected", "internal", "private", "private_to_this", "local"]}}
-    },
-    "annotationSite": {
-      "x-dotkt-model": {"name": "SourceAnnotationSite"},
-      "type": "object", "additionalProperties": false, "required": ["site", "annotations"],
-      "properties": {
-        "site": {"enum": ["declaration", "receiver", "getter", "setter", "setterParameter", "field", "delegate", "valueParameter", "contextParameter", "typeParameter", "enumEntry"]},
-        "index": {"type": "integer", "minimum": 0},
-        "name": {"type": "string", "minLength": 1},
-        "annotations": {"$ref": "#/$defs/annotations"},
-        "nativeOrder": {
-          "description": "Output order: a nonnegative index selects a decoded local CLR application; -1 consumes the next source-only application and -2 consumes the next explicit CLR row.",
-          "type": "array", "minItems": 1, "items": {"type": "integer", "minimum": -2}
-        },
-        "nativeField": {"type": "string", "minLength": 1,
-          "description": "The exact CLR field name for a backing or delegate site on the property's declaring type. A declaration-ID field site with nativeOrder and no nativeField instead follows the getter's storage association."},
-        "nativeExternal": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/externalAnnotationRow"}},
-        "nativeArgumentOrders": {
-          "description": "Non-identity argument selections in source order for ordinary native applications, indexed by output position in nativeOrder. Omitted CLR constructor defaults are not explicit source operands.",
-          "type": "array", "minItems": 1, "items": {"$ref": "#/$defs/annotationArgumentOrder"}
-        }
-      }
-    },
-    "annotationArgumentOrder": {
-      "x-dotkt-model": {"name": "SourceAnnotationArgumentOrder"},
-      "type": "object", "additionalProperties": false, "required": ["position", "indices"],
-      "properties": {
-        "position": {"type": "integer", "minimum": 0},
-        "indices": {"type": "array", "uniqueItems": true, "items": {"type": "integer", "minimum": 0}}
-      }
-    },
-    "externalAnnotationRow": {
-      "x-dotkt-model": {"name": "SourceExternalAnnotationRow"},
-      "type": "object", "additionalProperties": false, "required": ["assembly", "type", "occurrence"],
-      "properties": {
-        "assembly": {"type": "string", "minLength": 1},
-        "type": {"type": "string", "minLength": 1},
-        "occurrence": {"type": "integer", "minimum": 0,
-          "description": "Occurrence of this exact scoped external TypeRef among CustomAttribute rows on the selected owner, or zero for a CLR pseudo-attribute selected from its flags or metadata table."},
-        "pseudoParameterless": {"type": "boolean",
-          "description": "The source chose a parameterless pseudo-attribute constructor rather than explicitly passing the default native value."},
-        "pseudoArgumentOrder": {"type": "array", "minItems": 2, "uniqueItems": true,
-          "items": {"type": "string", "minLength": 1},
-          "description": "When named operands are supplied, the constructor operand and explicit named operands in source order. Default descriptor operands are not implicit source arguments."},
-        "pseudoResidualArgument": {"$ref": "#/$defs/annotationArgument",
-          "description": "A source operand lost by the CLR pseudo-attribute representation, currently MarshalTypeRef when MarshalType wins. Other operands are read directly from the selected CLR row."}
-      }
-    },
     "callable": {
       "x-dotkt-model": {"name": "SourceCallable", "interfaces": ["BirValue"], "jsonWriter": "SourceMetadataJson.write"},
       "type": "object", "additionalProperties": false,

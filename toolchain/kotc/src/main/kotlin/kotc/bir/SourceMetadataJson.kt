@@ -5,7 +5,6 @@ internal object SourceMetadataJson {
     fun encode(value: SourceTypeAlias): String = buildString { write(value, this) }
     fun write(value: SourceTypeAlias, output: StringBuilder) = writeSourceTypeAlias(value, output)
     fun write(value: SourceCallable, output: StringBuilder) = writeSourceCallable(value, output)
-    fun write(value: SourceDeclarationAnnotations, output: StringBuilder) = writeSourceDeclarationAnnotations(value, output)
 
     private fun writeSourceTypeAlias(value: SourceTypeAlias, sb: StringBuilder) {
         sb.append('{')
@@ -40,129 +39,6 @@ internal object SourceMetadataJson {
             writeSourceAnnotation(item, sb)
         }
         sb.append(']')
-        sb.append('}')
-    }
-
-    private fun writeSourceDeclarationAnnotations(value: SourceDeclarationAnnotations, sb: StringBuilder) {
-        sb.append('{')
-        sb.append("\"sites\":")
-        sb.append('[')
-        value.sites.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotationSite(item, sb)
-        }
-        sb.append(']')
-        value.classifier?.let { child ->
-            sb.append(",\"classifier\":")
-            writeSourceClassifier(child, sb)
-        }
-        value.declarationId?.let { child ->
-            sb.append(",\"declarationId\":")
-            TypeNodeJson.writeString(child, sb)
-        }
-        value.fieldProperty?.let { child ->
-            sb.append(",\"fieldProperty\":")
-            writeSourceClassifier(child, sb)
-        }
-        value.annotationDependencyVisibility?.let { child ->
-            sb.append(",\"annotationDependencyVisibility\":")
-            TypeNodeJson.writeString(child, sb)
-        }
-        sb.append('}')
-    }
-
-    private fun writeSourceAnnotationSite(value: SourceAnnotationSite, sb: StringBuilder) {
-        sb.append('{')
-        sb.append("\"site\":")
-        TypeNodeJson.writeString(value.site, sb)
-        sb.append(",\"annotations\":")
-        sb.append('[')
-        value.annotations.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            writeSourceAnnotation(item, sb)
-        }
-        sb.append(']')
-        value.index?.let { child ->
-            sb.append(",\"index\":")
-            sb.append(child)
-        }
-        value.name?.let { child ->
-            sb.append(",\"name\":")
-            TypeNodeJson.writeString(child, sb)
-        }
-        value.nativeOrder?.let { child ->
-            sb.append(",\"nativeOrder\":")
-            sb.append('[')
-            child.forEachIndexed { index, item ->
-                if (index > 0) sb.append(',')
-                sb.append(item)
-            }
-            sb.append(']')
-        }
-        value.nativeField?.let { child ->
-            sb.append(",\"nativeField\":")
-            TypeNodeJson.writeString(child, sb)
-        }
-        value.nativeExternal?.let { child ->
-            sb.append(",\"nativeExternal\":")
-            sb.append('[')
-            child.forEachIndexed { index, item ->
-                if (index > 0) sb.append(',')
-                writeSourceExternalAnnotationRow(item, sb)
-            }
-            sb.append(']')
-        }
-        value.nativeArgumentOrders?.let { child ->
-            sb.append(",\"nativeArgumentOrders\":")
-            sb.append('[')
-            child.forEachIndexed { index, item ->
-                if (index > 0) sb.append(',')
-                writeSourceAnnotationArgumentOrder(item, sb)
-            }
-            sb.append(']')
-        }
-        sb.append('}')
-    }
-
-    private fun writeSourceAnnotationArgumentOrder(value: SourceAnnotationArgumentOrder, sb: StringBuilder) {
-        sb.append('{')
-        sb.append("\"position\":")
-        sb.append(value.position)
-        sb.append(",\"indices\":")
-        sb.append('[')
-        value.indices.forEachIndexed { index, item ->
-            if (index > 0) sb.append(',')
-            sb.append(item)
-        }
-        sb.append(']')
-        sb.append('}')
-    }
-
-    private fun writeSourceExternalAnnotationRow(value: SourceExternalAnnotationRow, sb: StringBuilder) {
-        sb.append('{')
-        sb.append("\"assembly\":")
-        TypeNodeJson.writeString(value.assembly, sb)
-        sb.append(",\"type\":")
-        TypeNodeJson.writeString(value.type, sb)
-        sb.append(",\"occurrence\":")
-        sb.append(value.occurrence)
-        value.pseudoParameterless?.let { child ->
-            sb.append(",\"pseudoParameterless\":")
-            sb.append(child)
-        }
-        value.pseudoArgumentOrder?.let { child ->
-            sb.append(",\"pseudoArgumentOrder\":")
-            sb.append('[')
-            child.forEachIndexed { index, item ->
-                if (index > 0) sb.append(',')
-                TypeNodeJson.writeString(item, sb)
-            }
-            sb.append(']')
-        }
-        value.pseudoResidualArgument?.let { child ->
-            sb.append(",\"pseudoResidualArgument\":")
-            writeSourceAnnotationArgument(child, sb)
-        }
         sb.append('}')
     }
 
