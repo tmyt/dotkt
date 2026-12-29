@@ -14,6 +14,7 @@ public enum DebuggerSymbolCapabilities
     HideRetiredMethodLocations = 1,
     MoveConstructorSegments = 2,
     MoveSecondaryDocumentLocations = 4,
+    ResolveDocumentScopedMethodRanges = 8,
 }
 
 /// <summary>Source coordinates in the previously acknowledged and proposed generations (both one-based).</summary>
@@ -22,7 +23,8 @@ public sealed record DebuggerDocumentLines(string Document, ImmutableArray<Debug
 
 /// <summary>A line-only breakpoint request and its latest debugger-reported binding.</summary>
 public sealed record DebuggerBreakpoint(int Id, string Document, int RequestedLine, string? ResolvedDocument, int? ResolvedLine);
-public sealed record DebuggerBreakpointUpdate(int Id, string Document, int Line);
+public sealed record DebuggerBreakpointUpdate(int Id, string Document, int Line,
+    DebuggerSymbolCapabilities RequiredSymbolCapabilities);
 
 public sealed partial class EditSession
 {

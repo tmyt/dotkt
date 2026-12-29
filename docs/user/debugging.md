@@ -140,7 +140,8 @@ do not use it to establish inactivity through native or unmapped transitions.
 The CLI keeps an existing breakpoint ID when its location moves. It uses
 the two PDBs and, when IL offsets change, the shared edit plan's retained
 source statement. If the current or new location does not have a unique
-binding, delete the breakpoint before applying the edit and set it again at
+binding, including when inlined code makes method ranges overlap across
+documents, delete the breakpoint before applying the edit and set it again at
 the desired location. If NetCoreDbg cannot confirm the corresponding
 binding after submission, the CLI ends the session.
 

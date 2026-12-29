@@ -48,7 +48,10 @@ internal static class DebuggerBreakpointPlan
             if (mapped is not { } target || UniqueLine(after, target.Document, target.Line) is not { } binding ||
                 binding.Method != selected.Candidate || binding.Point != target)
                 throw Refuse(breakpoint);
-            result.Add(new(breakpoint.Id, target.Document, target.Line));
+            var required = RequiresPerDocumentRanges(before, old.Method, old.Point) ||
+                RequiresPerDocumentRanges(after, selected.Candidate, target)
+                ? DebuggerSymbolCapabilities.ResolveDocumentScopedMethodRanges : DebuggerSymbolCapabilities.None;
+            result.Add(new(breakpoint.Id, target.Document, target.Line, required));
         }
         return result.ToImmutable();
     }
@@ -58,6 +61,26 @@ internal static class DebuggerBreakpointPlan
 
     static DebugSymbolSnapshot.Point? Single(IEnumerable<DebugSymbolSnapshot.Point> points) =>
         points.Take(2).ToArray() is [var point] ? point : null;
+
+    static bool RequiresPerDocumentRanges(DebugSymbolSnapshot symbols, MethodDefinitionHandle selected,
+        DebugSymbolSnapshot.Point binding)
+    {
+        foreach (var (method, info) in symbols.Methods)
+        {
+            if (method == selected || info.Points.IsEmpty) continue;
+            var points = info.Points.Where(point => !point.Hidden).ToArray();
+            if (points.Length == 0 || points[0].Document != binding.Document ||
+                !points.Any(point => point.Document != binding.Document)) continue;
+            var primary = points.Where(point => point.Document == binding.Document);
+            // An adapter that indexes all of another method's coordinates
+            // under the primary document can give this line to that method,
+            // despite its own source in this document not reaching here.
+            if (points.Min(point => point.Line) <= binding.Line && binding.Line <= points.Max(point => point.EndLine) &&
+                (binding.Line < primary.Min(point => point.Line) || binding.Line > primary.Max(point => point.EndLine)))
+                return true;
+        }
+        return false;
+    }
 
     static (MethodDefinitionHandle Method, DebugSymbolSnapshot.Point Point)? UniqueLine(DebugSymbolSnapshot symbols,
         string document, int line)

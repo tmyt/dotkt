@@ -58,14 +58,6 @@ private class DebugConstructor {
     val second = anchor() + 1
 }
 
-fun readSecondaryDocument(): Int {
-    val seed = 1
-    val result = documentWitness { input ->
-        input + seed
-    }
-    return result
-}
-
 private class DebugCallbackBoard {
     private val callbacks = mutableListOf<() -> Int>()
 

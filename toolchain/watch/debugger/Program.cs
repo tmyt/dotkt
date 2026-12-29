@@ -155,6 +155,7 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
         debugger.RequireStopped(paused);
         debugger.RequireModule(image, live.Module, module);
         var bindings = edits.PlanBreakpointUpdates(proposal, debugger.Breakpoints);
+        foreach (var binding in bindings) NetCoreDbg.RequireSymbolCapabilities(binding.RequiredSymbolCapabilities);
         var command = "-apply-deltas " + string.Join(' ', new[] { Path.GetFileName(image), md, il, pdb, lines }.Select(MiRecord.Quote));
         sent = true;
         await debugger.Command(command, "done", stop);

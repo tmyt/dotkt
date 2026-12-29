@@ -187,6 +187,8 @@ internal sealed class NetCoreDbg : IDisposable
             throw new InvalidOperationException("NetCoreDbg cannot reliably move segmented constructor source locations.");
         if (required.HasFlag(DebuggerSymbolCapabilities.MoveSecondaryDocumentLocations))
             throw new InvalidOperationException("NetCoreDbg cannot move unchanged method locations in a secondary source document.");
+        if (required.HasFlag(DebuggerSymbolCapabilities.ResolveDocumentScopedMethodRanges))
+            throw new InvalidOperationException("NetCoreDbg cannot confirm this breakpoint against an overlapping multi-document method range.");
         if (required != DebuggerSymbolCapabilities.None)
             throw new InvalidOperationException("This proposal requires an unknown debugger symbol capability.");
     }

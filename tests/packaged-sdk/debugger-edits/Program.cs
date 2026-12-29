@@ -11,6 +11,8 @@ var (plan, source) = (args[0], args[1]);
 var original = File.ReadAllText(source).Replace("\r\n", "\n");
 var inlineSource = Path.Combine(Path.GetDirectoryName(source)!, "Inline.kt");
 var inlineOriginal = File.ReadAllText(inlineSource);
+var witnessSource = Path.Combine(Path.GetDirectoryName(source)!, "Witness.kt");
+var witnessOriginal = File.ReadAllText(witnessSource);
 int subjectLine = Line("    val number = 100001");
 int stepLine = Line("    if (worker) {");
 int callerLine = Line("        val value = subject(false)");
@@ -32,7 +34,12 @@ try
         await Live(cli, debugger, structuralPlan, structuralTrace, otherThread: false, structural: true);
     }
 }
-finally { File.WriteAllText(source, original); File.WriteAllText(inlineSource, inlineOriginal); }
+finally
+{
+    File.WriteAllText(source, original);
+    File.WriteAllText(inlineSource, inlineOriginal);
+    File.WriteAllText(witnessSource, witnessOriginal);
+}
 
 async Task Symbols()
 {
@@ -48,7 +55,7 @@ async Task Symbols()
             metadata.StringComparer.Equals(metadata.GetMethodDefinition(handle).Name, "readSecondaryDocument"));
         var documents = symbols.GetMethodDebugInformation(method).GetSequencePoints().Where(point => !point.IsHidden)
             .Select(point => symbols.GetString(symbols.GetDocument(point.Document).Name)).Distinct().ToArray();
-        Require(documents.SequenceEqual([source, inlineSource]), "fixture does not have an inline secondary document");
+        Require(documents.SequenceEqual([witnessSource, inlineSource]), "fixture does not have an inline secondary document");
     }
     using var edits = new EditSession(first.AssemblyPath, first.Image, first.PdbPath!);
     string physicalText = "\ufeff" + At(1).Replace("\n", "\r\n", StringComparison.Ordinal);
@@ -264,6 +271,18 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
                 await WaitFor("NetCoreDbg cannot move unchanged method locations in a secondary source document.");
             }
             finally { File.WriteAllText(inlineSource, inlineOriginal); }
+            int independent = LineIn(witnessOriginal, "    val independent = input + 1");
+            await Send($"break {witnessSource}:{independent}");
+            await WaitFor("^done,bkpt={number=\"3\"");
+            try
+            {
+                File.WriteAllText(witnessSource, witnessOriginal + "\n// Move through the host's affected-document preflight.\n");
+                await Send("apply");
+                await WaitFor("NetCoreDbg cannot confirm this breakpoint against an overlapping multi-document method range.");
+            }
+            finally { File.WriteAllText(witnessSource, witnessOriginal); }
+            await Send("delete 3");
+            await WaitFor("deleted breakpoint 3");
         }
         if (generation > 0)
             {
