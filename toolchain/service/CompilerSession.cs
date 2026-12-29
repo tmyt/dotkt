@@ -60,7 +60,7 @@ public sealed class CompilerSession : IAsyncDisposable
             references.Delete(recursive: true);
             throw;
         }
-        shareWorker = plan.CompilerPlugins.Count == 0 || reuseCompilerPlugins;
+        shareWorker = plan.HasSdkCompilerArguments && (plan.CompilerPlugins.Count == 0 || reuseCompilerPlugins);
         reuseOutputs = options.ReuseIdenticalOutputs && plan.SupportsIdenticalOutputReuse && plan.CompilerPlugins.Count == 0;
         traceInvalidation = options.TraceInvalidation;
         this.log = log ?? (_ => { });
@@ -176,7 +176,8 @@ public sealed class CompilerSession : IAsyncDisposable
             }
             image = image with
             {
-                StructuralEdits = plan.GroupedEdits ? StructuralEditPolicy.Grouped :
+                StructuralEdits = !plan.HasSdkCompilerArguments ? StructuralEditPolicy.Unsupported :
+                    plan.GroupedEdits ? StructuralEditPolicy.Grouped :
                     plan.CompilerPlugins.Count == 0 ? StructuralEditPolicy.NoPlugins : StructuralEditPolicy.Unsupported
             };
             if (!revision.Matches(image.Documents))
@@ -247,6 +248,7 @@ public sealed class CompilerSession : IAsyncDisposable
             {
                 CompilationStatus.PlanChanged => "Fixed plan inputs are no longer current.",
                 CompilationStatus.Superseded => "The captured source revision is no longer current.",
+                _ when !plan.HasSdkCompilerArguments => "Compiler arguments may introduce unknown dependencies.",
                 _ when plan.CompilerPlugins.Count != 0 => "Compiler plugin dependencies are unknown.",
                 _ => "Lookup, default-expression and module-synthesis dependencies are incomplete.",
             };

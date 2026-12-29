@@ -111,10 +111,17 @@ internal sealed class EditLinks
 
     internal EditImage? Image { get; private set; }
 
-    internal InlineBodyDependency? InlineDependency(BirInlineBodyUse use) =>
-        declarations.GetValueOrDefault(("declaration", use.ProducerId)) is { } producer &&
-        declarations.GetValueOrDefault(("declaration", use.ConsumerId)) is { } consumer &&
-        producer.Document != consumer.Document ? new(producer.Document, consumer.Document) : null;
+    internal InlineBodyDependency? InlineDependency(BirInlineBodyUse use)
+    {
+        if (declarations.GetValueOrDefault(("declaration", use.ProducerId)) is not { } producer ||
+            declarations.GetValueOrDefault(("declaration", use.ConsumerId)) is not { } consumer)
+            return null;
+        // Kotlin records invariant separators. Join only the already-selected
+        // occurrences, then use native filesystem paths for source comparison.
+        var source = Path.GetFullPath(producer.Document);
+        var target = Path.GetFullPath(consumer.Document);
+        return source != target ? new(source, target) : null;
+    }
 
     internal void Constant(object method, object constant, int offset)
     {

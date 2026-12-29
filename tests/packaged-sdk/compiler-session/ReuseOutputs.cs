@@ -7,6 +7,7 @@ static class ReuseOutputs
         var app = Path.GetFullPath(application);
         var appSource = Path.Combine(app, "App.kt");
         var inlineSource = Path.Combine(app, "common", "Greeting.kt");
+        var constructorSource = Path.Combine(app, "Constructor.kt");
         var fixedInput = Path.Combine(app, "Generated.kt.in");
         var originalApp = File.ReadAllBytes(appSource);
         var originalInline = File.ReadAllBytes(inlineSource);
@@ -51,20 +52,23 @@ static class ReuseOutputs
                 File.WriteAllText(appSource, sourceText.Contains("\r\n", StringComparison.Ordinal)
                     ? sourceText.Replace("\r\n", "\n") : sourceText.Replace("\n", "\r\n"));
                 File.SetLastWriteTimeUtc(appSource, sourceStamp);
-                var superseded = await session.CompileAsync(stale);
-                Require(superseded.Status == CompilationStatus.Superseded && superseded.Artifacts == null &&
-                    !superseded.ReusedIdenticalInputs, "A byte-different source with identical logical text yielded the old result.");
+                // Submit directly against the populated cache. A stale request
+                // would already evict it and mask a logical-text-only key.
                 var byteEdit = await Compile(session, CompilationStatus.Success, reuse: false);
                 using (byteEdit.Artifacts)
                     Require(byteEdit.Invalidation?.ChangedSources.SequenceEqual([appSource]) == true,
                         "The trace lost a byte-only source edit.");
+                var superseded = await session.CompileAsync(stale);
+                Require(superseded.Status == CompilationStatus.Superseded && superseded.Artifacts == null &&
+                    !superseded.ReusedIdenticalInputs, "A stale source snapshot yielded an output.");
                 var inlineText = System.Text.Encoding.UTF8.GetString(originalInline);
                 File.WriteAllText(inlineSource, inlineText.Replace("n + 2", "n + 4", StringComparison.Ordinal));
                 var edited = await Compile(session, CompilationStatus.Success, reuse: false);
                 using (var editedLease = edited.Artifacts!)
                 {
                     var trace = edited.Invalidation ?? throw new InvalidOperationException("The full build has no trace.");
-                    Require(trace.DirtySources.Length == 3 && trace.ObservedInlineDependents.Contains(appSource),
+                    Require(trace.DirtySources.Length == 4 && trace.ObservedInlineDependents.Contains(appSource)
+                        && trace.ObservedInlineDependents.Contains(constructorSource),
                         $"A selected inline body did not report its cross-file consumer; changed: " +
                         $"{string.Join(", ", trace.ChangedSources)}; observed: {string.Join(", ", trace.ObservedInlineDependents)}.");
                     Require(!File.ReadAllBytes(editedLease.AssemblyPath).SequenceEqual(File.ReadAllBytes(repeatedLease.AssemblyPath)),
@@ -125,6 +129,28 @@ static class ReuseOutputs
             throw new InvalidOperationException($"Revision {revision}: wanted {status}, reuse {reuse}; " +
                 $"got {result.Status}, reuse {result.ReusedIdenticalInputs}.\n{string.Join('\n', result.Diagnostics)}");
         }
+    }
+
+    internal static async Task CheckOpaqueResponse(string plan)
+    {
+        const string marker = "dotkt fixture IR pass pid=";
+        var processes = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        await using var session = new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true },
+            reuseCompilerPlugins: true, log: line =>
+            {
+                if (line.StartsWith(marker, StringComparison.Ordinal)) processes.Enqueue(line[marker.Length..]);
+            });
+        for (var revision = 1; revision <= 2; revision++)
+        {
+            var result = await session.CompileAsync(session.Capture(revision));
+            using var artifacts = result.Artifacts;
+            Require(result.Status == CompilationStatus.Success && !result.ReusedIdenticalInputs
+                && artifacts?.Image.StructuralEdits == StructuralEditPolicy.Unsupported,
+                $"Opaque response request {revision} was not freshly compiled and isolated: {string.Join('\n', result.Diagnostics)}");
+        }
+        Require(processes.Count == 2 && processes.Distinct().Count() == 2,
+            "The compiler plugin in the main response file did not run in a fresh JVM for each request.");
+        Console.WriteLine("Opaque compiler response: output replay and worker reuse refused: PASS");
     }
 
     static string[] Cir(CompilationArtifacts artifacts) => Directory.GetFiles(artifacts.CirDirectory!)

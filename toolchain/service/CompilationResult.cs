@@ -21,8 +21,9 @@ public sealed record CompilationResult(long Revision, CompilationStatus Status,
 
 /// <param name="ChangedSources">Byte or resolved-link changes since the previous validated success.</param>
 /// <param name="DirtySources">Sources conservatively invalidated for this request.</param>
-/// <param name="ObservedInlineDependents">Source files reached by recorded local inline body uses.
-/// The observation does not cover lookup sets, defaults or module-wide synthesis.</param>
+/// <param name="ObservedInlineDependents">Source files reached by witnessed local inline body uses
+/// with exact authored function or constructor origins. This subset omits unresolved consumers,
+/// field/closure/suspend-lambda bodies, lookup sets, defaults and module-wide synthesis.</param>
 /// <param name="Reason">Why the module was invalidated or an identical result could be leased.</param>
 public sealed record CompilationInvalidationTrace(ImmutableArray<string> ChangedSources,
     ImmutableArray<string> DirtySources, ImmutableArray<string> ObservedInlineDependents, string Reason);

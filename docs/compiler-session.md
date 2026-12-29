@@ -84,7 +84,9 @@ if a dependency is opaque, keep replay off. The SDK admits only deterministic
 plans with a tracked JVM/compiler, no compiler plugins, no custom JVM options
 and no custom compiler options other than known scalar switches. Allowing a
 plugin to share the worker does not allow it to share compilation results.
-The watch command leaves result reuse off.
+Raw frontend argument overrides outside the SDK-generated set also force a
+fresh worker and disallow structural edits, even if the host would otherwise
+reuse a declared plugin worker. The watch command leaves result reuse off.
 
 The session may retain **one** verified success in a private directory. It
 rechecks exact source bytes, resolved source links and fixed plan files before
@@ -101,12 +103,15 @@ when it consumes a result.
 `TraceInvalidation` is independent of replay. The result reports changed source
 files relative to the previous verified success, conservative module-wide
 dirty files, and a reason. The lowerer reports local inline bodies it actually
-selected for an authored consumer. The backend joins those request-local
+selected for an authored function or constructor with a known declaration origin.
+The backend joins those request-local
 declaration identities to source documents and the trace observes transitive
 dependents in the old and new witnessed edges. This records some cross-file
 recomputation invisible in a per-file BIR diff. It does **not** claim to cover
 unselected lookup candidates, omitted defaults, untracked plugin dependencies,
-or module-wide synthesis and representation. Unknowns keep the full module
+or module-wide synthesis and representation. It also omits consumers without
+an exact authored origin, including field, closure, and suspend-lambda bodies.
+Unknowns keep the full module
 dirty. The trace is never used to skip analysis or lowering.
 
 ## Live module edits

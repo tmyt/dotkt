@@ -14,9 +14,16 @@ sealed class HostedDefinitionOrigins(bool trackInlineBodies = false)
 
     internal void RecordInlineBodyUse(string producer, BirGraphValue consumer)
     {
-        if (producer != null && consumer is BirFunctionDeclaration
-            { HostedSourceOrigin: { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin })
-            inlineBodyUses?.Add(new(producer, origin.SourceId));
+        if (producer == null || inlineBodyUses == null) return;
+        var consumerId = consumer switch
+        {
+            BirFunctionDeclaration { HostedSourceOrigin: { Kind: BirDefinitionOriginKind.Declaration, OwnsBody: true } origin }
+                => origin.SourceId,
+            BirConstructor { DeclarationId.HasValue: true } constructor when constructors.Contains(constructor.DeclarationId.Value)
+                => constructor.DeclarationId.Value,
+            _ => null,
+        };
+        if (consumerId != null) inlineBodyUses.Add(new(producer, consumerId));
     }
 
     internal sealed record Callable(BirDefinitionOriginKind Kind, string SourceId, string CurrentId, bool OwnsBody = true);
