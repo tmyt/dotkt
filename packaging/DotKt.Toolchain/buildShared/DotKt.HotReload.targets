@@ -2,6 +2,13 @@
   <Import Project="$(DotKtToolchainDir)watch/compose/KeyedEditRegion.targets"
           Condition="'$(DotKtComposeKeyedRegions)' == 'true'" />
 
+  <!-- dotnet watch supplies launch settings via dotnet run -e, not the
+       environment of MSBuild. Request only the SDK's launch-time items.
+       In particular, an inherited DOTNET_WATCH is not an activation signal. -->
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe'">
+    <ProjectCapability Include="RuntimeEnvironmentVariableSupport" />
+  </ItemGroup>
+
   <!-- The outer watcher owns build retries and relaunch after exit, including
        when a referenced project fails before an app can start. During a live
        session Kotlin edits are handled by DotKt, not by Roslyn Compile items. -->
@@ -51,10 +58,30 @@
     </ItemGroup>
   </Target>
 
-  <!-- Use the SDK's run protocol, not a replacement for the Run or Build targets.
-       The outer watcher controls process restarts. The session owns Kotlin saves. -->
-  <Target Name="_DotKtComputeHotReloadCommand" AfterTargets="ComputeRunArguments"
-          Condition="'$(DotKtHotReload)' == 'true' and '$(DesignTimeBuild)' != 'true'"
+  <!-- Inspect this launch only. In restart-only mode
+       watch does not request a modifiable process. Never replace an ordinary
+       run, a custom start program, or a launch for an unsupported target. -->
+  <Target Name="_DotKtSelectHotReload" AfterTargets="ComputeRunArguments"
+          Condition="'$(DesignTimeBuild)' != 'true' and '$(StartAction)' != 'Program' and
+                     '@(RuntimeEnvironmentVariable->WithMetadataValue('Identity', 'DOTNET_WATCH')->AnyHaveMetadataValue('Value', '1'))' == 'true' and
+                     '@(RuntimeEnvironmentVariable->WithMetadataValue('Identity', 'DOTNET_MODIFIABLE_ASSEMBLIES')->AnyHaveMetadataValue('Value', 'debug'))' == 'true'"
+          DependsOnTargets="_DotKtWatchProfile">
+    <!-- Only replace the SDK's own launch. A wrapper can be selected as
+         late as ComputeRunArguments. Without an apphost the command's
+         arguments also select the executable; never reinterpret them. -->
+    <PropertyGroup Condition="'$(_DotKtWatchUnsupported)' == '' and '$(_DotKtGlobalRunOverrides)' != 'true'">
+      <_DotKtAutoLaunch Condition="'$(UseAppHost)' == 'true' and
+          $([System.String]::Equals('$(RunCommand)', '$(TargetDir)$(AssemblyName)$(_NativeExecutableExtension)'))">true</_DotKtAutoLaunch>
+      <_DotKtSdkRunArguments>$(_NetCoreRunArguments)</_DotKtSdkRunArguments>
+      <_DotKtSdkRunArguments Condition="'$(StartArguments)' != ''">$(_NetCoreRunArguments) $(StartArguments)</_DotKtSdkRunArguments>
+      <_DotKtAutoLaunch Condition="'$(UseAppHost)' != 'true' and $([System.String]::Equals('$(RunCommand)', 'dotnet')) and
+          '$(_NetCoreRunArguments)' != '' and
+          $([System.String]::Equals('$(RunArguments)', '$(_DotKtSdkRunArguments)'))">true</_DotKtAutoLaunch>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_DotKtComputeHotReloadCommand" AfterTargets="_DotKtSelectHotReload"
+          Condition="'$(_DotKtAutoLaunch)' == 'true'"
           DependsOnTargets="DotKtGetHotReloadLaunch">
     <PropertyGroup>
       <RunCommand>dotnet</RunCommand>

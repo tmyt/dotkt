@@ -4,7 +4,7 @@
        adapters still supply their own precompiled startup hook. -->
   <Target Name="_DotKtSelectComposeWatchAdapter" BeforeTargets="DotKtWriteCompilationPlan"
           Condition="'$(_DotKtWatchDirectory)' != '' and
-                     ('$(DotKtWatchAdapterTargets)' != '' or '$(_DotKtSdkHotReload)' == 'true' or '$(DotKtHotReload)' == 'true')">
+                     ('$(DotKtWatchAdapterTargets)' != '' or '$(_DotKtSdkHotReload)' == 'true')">
     <PropertyGroup Condition="'@(_DotKtXComposeCompilerPlugin->Count())' == '1'">
       <_DotKtRegisteredComposePlugin>@(_DotKtXComposeCompilerPlugin->'%(FullPath)')</_DotKtRegisteredComposePlugin>
     </PropertyGroup>

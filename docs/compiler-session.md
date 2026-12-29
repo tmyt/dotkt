@@ -182,13 +182,27 @@ not remapped. Dispose the session when the module is replaced.
 
 For the application workflow, see [Hot Reload](user/hot-reload.md).
 The NuGet toolchain supplies the launcher, edit services, debugger frontend
-and update agent. Both an IDE and `dotnet watch` can use the same launch:
+and update agent. A supported `dotnet watch` launch requests the same
+`DotKtGetHotReloadLaunch` target that an IDE can invoke directly:
 
 ```sh
 dotnet restore App.ktproj
 dotnet msbuild App.ktproj -t:DotKtGetHotReloadLaunch -p:Configuration=Debug \
     -p:TargetFramework=net10.0 -getTargetResult:DotKtGetHotReloadLaunch
 ```
+
+For the CLI, the SDK declares the .NET SDK's
+`RuntimeEnvironmentVariableSupport` project capability. During
+`ComputeRunArguments`, only the launch items `DOTNET_WATCH=1` **and**
+`DOTNET_MODIFIABLE_ASSEMBLIES=debug` select the development launcher.
+These items describe the requested child process, not the environment of
+the build. An ordinary run, a restart-only watcher and an SDK that does not
+provide the items retain the project's normal launch. The SDK checks the
+evaluated command before preparing any files: a wrapper, immutable launch
+override, or unsupported compilation profile keeps its normal command and
+arguments together. Editors request the target explicitly, without
+simulating a watcher or parsing console output. An unsupported build
+profile then produces a diagnostic instead of a different launch.
 
 The single returned item's identity is an absolute plan path. Use its
 `WorkingDirectory`, `Arguments`, `Host` and `UpdateAgent` for a normal
@@ -197,6 +211,15 @@ followed by the application arguments. An IDE can instead use the plan
 with `CompilerSession` and own the edit session. A debugger owns its own
 update protocol; see [debugging](user/debugging.md) for `DebuggerHost`.
 Only one updater can advance a module's generation.
+
+The host decides **when** to request a change (save or an editor's Apply
+action), not **which** edits are safe. As with Roslyn's
+[`EmitDifference`](https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.compilation.emitdifference?view=roslyn-dotnet-4.2.0),
+changes are relative to a baseline. DotKt's `EditSession` owns the Kotlin
+edit policy and the last acknowledged generation. The update agent or
+debugger applies the delta. The Compose adapter schedules a refresh after
+application; the UI host owns registration, dispatch and disposal of its
+recomposer. A failed refresh cannot roll back code that already ran.
 
 Each evaluation stages a fresh launch under the target's intermediate
 directory. SDK runs remove their automatic launch on exit; `dotnet clean`

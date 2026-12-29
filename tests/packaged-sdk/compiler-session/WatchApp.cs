@@ -61,13 +61,18 @@ static partial class WatchApp
                 "Launch preparation compiled the app or copied the ordinary apphost.");
             VerifyOrdinaryOutputs();
 
-            // Exercise the SDK run protocol, using only the restored package.
+            // Exercise the IDE launch contract, using only the restored package.
             using var description = JsonDocument.Parse(launch);
-            var properties = description.RootElement.GetProperty("Properties");
-            var start = Dotnet();
-            start.FileName = properties.GetProperty("RunCommand").GetString()!;
-            start.Arguments = properties.GetProperty("RunArguments").GetString() + " \"watch argument with spaces\"";
-            start.WorkingDirectory = app;
+            var items = description.RootElement.GetProperty("TargetResults").GetProperty("DotKtGetHotReloadLaunch").GetProperty("Items");
+            Require(items.GetArrayLength() == 1, "Expected one IDE launch item.");
+            var item = items[0];
+            var launchPlan = item.GetProperty("Identity").GetString()!;
+            var host = item.GetProperty("Host").GetString()!;
+            var agent = item.GetProperty("UpdateAgent").GetString()!;
+            Require(launchPlan == plan && File.Exists(launchPlan), "SDK returned the wrong IDE launch plan.");
+            Require(File.Exists(host) && File.Exists(agent), "SDK did not return the packaged host and agent.");
+            var start = Dotnet("exec", host, "--sdk", launchPlan, agent, "watch argument with spaces");
+            start.WorkingDirectory = item.GetProperty("WorkingDirectory").GetString()!;
             start.RedirectStandardInput = true;
             foreach (var key in new[] { "TMPDIR", "TMP", "TEMP" }) start.Environment[key] = temp.FullName;
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Watch did not start.");
@@ -170,8 +175,8 @@ static partial class WatchApp
 
         async Task<string> Prepare(string path, string? property = null, string? expectedError = null)
         {
-            var start = Dotnet("msbuild", project, "-t:ComputeRunArguments", "-p:DotKtHotReload=true",
-                "-getProperty:RunCommand,RunArguments", "-p:Configuration=Debug",
+            var start = Dotnet("msbuild", project, "-t:DotKtGetHotReloadLaunch", "-getTargetResult:DotKtGetHotReloadLaunch",
+                "-p:Configuration=Debug",
                 "-p:TargetFramework=net10.0", "-p:DotKtCompilationPlanPath=" + path, "-v:q", "-nologo");
             start.WorkingDirectory = app;
             if (property != null) start.ArgumentList.Add(property);

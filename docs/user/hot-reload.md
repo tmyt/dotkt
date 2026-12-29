@@ -3,36 +3,44 @@
 From a DotKt SDK application directory, run:
 
 ```console
-dotnet watch --project App.ktproj --property:DotKtHotReload=true
+dotnet watch
 ```
 
-Use the .NET 10 SDK and a framework-dependent, unoptimized .NET 10 Debug
-executable. The toolchain NuGet package includes the development tools.
+Use .NET SDK 10.0.300 or newer and a framework-dependent, unoptimized .NET 10
+Debug executable. The toolchain NuGet package includes the development tools.
 No additional global tool or compiler checkout is needed. If the machine
 does not have Java, set [`DotKtUseBundledJre`](getting-started.md#build-without-installing-java-dotkt-0943-and-later)
 to `true` so NuGet restores the build JRE too.
 
-To opt in for all local Debug runs, set this in the application project
-and run `dotnet watch`:
+No Hot Reload property is needed. Use `dotnet run` to run normally, or
+`dotnet watch --no-hot-reload` to rebuild and restart instead of applying
+updates to the current process. The SDK does not add an update agent to
+normal builds or published applications.
 
-```xml
-<PropertyGroup Condition="'$(Configuration)' == 'Debug'">
-  <DotKtHotReload>true</DotKtHotReload>
-</PropertyGroup>
+Look for **`watch: ready pid=…`** to confirm that Kotlin edits are active.
+The .NET watch banner alone does not tell you that. If your project runs
+through a custom launcher, requires post-compilation targets, or uses options
+that the [compilation plan](../compiler-session.md) cannot represent,
+DotKt keeps the normal launch command.
+
+If the directory has more than one project, specify the app. Pass application
+arguments after `--`:
+
+```console
+dotnet watch --project App.ktproj -- --mode demo
 ```
 
-This also changes `dotnet run` for those runs. It does not add an update
-agent to your published app. Pass application arguments after `--`.
-With the SDK launcher, .NET does not append `commandLineArgs` from
-`launchSettings.json`. Supply those arguments explicitly, for example
-`dotnet watch --project App.ktproj -- --mode demo` with project opt-in.
+During Hot Reload, .NET does not append `commandLineArgs` from
+`launchSettings.json` to the SDK launcher's arguments. Supply them explicitly.
 
 ## Edit and recover
 
-Wait for `watch: ready pid=…`, then save a change to an existing Kotlin
-source file. An applied generation changes future calls without re-running
+Once ready, save a change to an existing Kotlin source file.
+An applied generation changes future calls without re-running
 `main`. Try changing an event handler from `count++` to `count += 2`.
 The compiler checks the whole module, so a large save can take time.
+The .NET watcher may report “No managed code changes to apply” for a
+Kotlin file. Check **`watch: applied generation=…`** for DotKt's result.
 
 - **Compilation failed:** the app keeps running the last good version.
   Fix the source and save again.
