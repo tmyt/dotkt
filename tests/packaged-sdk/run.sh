@@ -1723,7 +1723,8 @@ if bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/co
 else
 	fail compiler-plugin "JVM plugin package, execution or invalidation failed" "$(tail -30 "$WS/compiler-plugin.log")"
 fi
-if bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER" "$WS/compiler-session" >"$WS/compiler-session.log" 2>&1; then
+if bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER" "$WS/compiler-session" \
+    "$WS/compiler-plugin/fixture/probe.jar" >"$WS/compiler-session.log" 2>&1; then
 	pass compiler-session
 else
 	fail compiler-session "SDK plan or compiler session regression" "$(tail -50 "$WS/compiler-session.log")"

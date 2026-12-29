@@ -5,8 +5,10 @@ package kotc.pipeline
 import kotc.backend.ClrBackendPhase
 import kotc.backend.EditOrigins
 import kotc.backend.declarationModuleKey
+import kotc.backend.editGraphLibraryKey
 import kotc.backend.editOriginsOutputKey
 import kotc.backend.normalizeCallableReferences
+import kotc.backend.orderedEditContractKey
 import org.jetbrains.kotlin.backend.common.phaser.then
 import org.jetbrains.kotlin.backend.common.extensions.IrGenerationExtension
 import org.jetbrains.kotlin.builtins.DefaultBuiltIns
@@ -102,6 +104,7 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 		configuration.moduleName = arguments.moduleName ?: JvmProtoBufUtil.DEFAULT_MODULE_NAME
 		configuration.put(compilerStdlibKlibKey, arguments.stdlibCompilation)
 		input.arguments.editOrigins?.let { destination ->
+			configuration.put(editGraphLibraryKey, input.arguments.editGraphLibrary)
 			if (input.arguments.metadataCompilation || arguments.stdlibCompilation)
 				configuration.getNotNull(CommonConfigurationKeys.MESSAGE_COLLECTOR_KEY).report(
 					org.jetbrains.kotlin.cli.common.messages.CompilerMessageSeverity.ERROR,
@@ -109,6 +112,7 @@ internal object ClrMetadataConfigurationUpdater : ConfigurationUpdater<ClrCompil
 				)
 			else configuration.put(editOriginsOutputKey, destination)
 		}
+		input.arguments.orderedEdit?.let { configuration.put(orderedEditContractKey, it) }
 		configuration.putIfNotNull(stdlibRowsPathKey, input.arguments.stdlibRowsPath)
 		if (!arguments.stdlibCompilation) {
 			// Build-owned scalar, independent of the caller's Kotlin module
@@ -188,7 +192,9 @@ class ClrCommonFir2IrPipelinePhase(private val publishDeclarations: Boolean) :
 	override fun executePhase(input: MetadataFrontendPipelineArtifact): ClrFir2IrPipelineArtifact {
 		val extensions = input.configuration.getCompilerExtensions(IrGenerationExtension)
 		val sourceCapture = if (publishDeclarations) kotc.backend.PluginCallableSources(input) else null
-		val editOrigins = input.configuration.get(editOriginsOutputKey)?.let { EditOrigins(input) }
+		val editOrigins = input.configuration.get(editOriginsOutputKey)?.let {
+			EditOrigins(input, input.configuration.get(orderedEditContractKey))
+		}
 		val fir2IrResult = input.frontendOutput.convertToIrAndActualize(
 			Fir2IrExtensions.Default,
 			Fir2IrConfiguration.forKlibCompilation(input.configuration, input.configuration.diagnosticsCollector),

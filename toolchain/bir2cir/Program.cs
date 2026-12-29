@@ -97,14 +97,16 @@ public static class Bir2Cir
         /// emitted into BIR, CIR, or metadata. An unavailable origin produces no report.</remarks>
         public IReadOnlyList<(string OutputName, CirFileDeclaration Model)> LowerWithOrigins(
             IEnumerable<BirBuffer> inputs, Action<BirDefinitionOrigin> reportOrigin,
-            Action<BirLoweringDiagnostic> diagnostic = null)
+            Action<BirLoweringDiagnostic> diagnostic = null, Action<BirInlineBodyUse> reportInlineUse = null)
         {
             ArgumentNullException.ThrowIfNull(inputs);
             ArgumentNullException.ThrowIfNull(reportOrigin);
-            var origins = new HostedDefinitionOrigins();
+            var origins = new HostedDefinitionOrigins(reportInlineUse != null);
             var request = diagnostic == null ? options : options with { Diagnostic = diagnostic };
             var files = LowerModule(RequireInputs(inputs), request, this, origins).CirFiles;
             foreach (var origin in origins.Finish(files)) reportOrigin(origin);
+            if (reportInlineUse != null)
+                foreach (var use in origins.InlineBodyUses) reportInlineUse(use);
             return files.Select(file => (file.OutputName, file.Model)).ToArray();
         }
 
@@ -785,7 +787,7 @@ sealed class Pipeline
         // the explicit opaque-carrier binder still owns classifier binding.
         foreach (var source in captured) LocalCallableOwnership.AnchorShared(source);
         InlineBirStash.Reset();
-        InlineBirStash.Stash(captured);
+        InlineBirStash.Stash(captured, origins?.TracksInlineBodies == true);
         var appLocalStaticMethodIds = InlineSplice.CollectAppLocalMethodIds(captured);
         // Expand original files in order against the complete frozen stash;
         // each file drains generated helpers before later owning passes.

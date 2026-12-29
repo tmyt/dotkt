@@ -25,7 +25,7 @@ async Task<int> Run(CancellationToken stop)
     if (!Directory.Exists(launch)) throw new InvalidOperationException("Prepare a fresh private launch with DotKtWatchPrepare.");
     await using var compiler = new CompilerSession(plan, log: Console.Error.WriteLine);
     if (!compiler.SupportsDebuggerEdits)
-        throw new InvalidOperationException("Debugger edits require a plugin-free, unoptimized .NET 10 Debug plan with Portable PDBs.");
+        throw new InvalidOperationException("Debugger edits require a single-module, unoptimized .NET 10 Debug plan with Portable PDBs, SDK-managed compiler arguments and no plugins or startup hooks.");
     long revisionNumber = 0;
     var liveRevision = compiler.Capture(revisionNumber);
     using var first = await Build(compiler, liveRevision, stop) ?? throw new InvalidOperationException("Cannot build the initial module.");

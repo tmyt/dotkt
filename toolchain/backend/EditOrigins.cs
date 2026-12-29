@@ -8,12 +8,16 @@ namespace DotKt.Build;
 /// compiler decision, not a textual similarity test performed by the host.</summary>
 public sealed record EditDocument(string Path, string Sha256, string SyntaxSha256, ImmutableArray<EditLiteral> Literals,
     string SurfaceSha256, ImmutableArray<EditBody> Bodies,
-    ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements, EditValueOperands? ValueOperands = null);
+    ImmutableArray<EditChunk> Chunks, ImmutableArray<EditStatement> Statements, EditValueOperands? ValueOperands = null,
+    EditOrderedRegions? OrderedRegions = null);
 public sealed record EditChunk(string Exact, EditCallHeader? Header);
 public sealed record EditCallHeader(string Shape, string OwnerPath, string ContentPath);
 public sealed record EditValueOperands(string Surrounding, ImmutableArray<EditValueOperand> Operands);
 public sealed record EditValueOperand(string Path, string OwnerPath, string Exact, string? LambdaPath, bool DirectLambda,
     string? Contract, string? CallPath);
+public sealed record EditOrderedRegions(string Surrounding, EditOrderedRegion[] Regions);
+public sealed record EditOrderedRegion(string Owner, string Exact, EditOrderedMember[]? Members);
+public sealed record EditOrderedMember(string Key, string Document, string Declaration);
 public sealed record EditStatement(string Path, string OwnerPath, int Begin, int End,
     string? Call, string? Initializer);
 public sealed record EditBody(string OwnerPath, string Sha256);
@@ -32,6 +36,7 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
     ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners)
 {
     public StructuralEditPolicy StructuralEdits { get; init; }
+    public bool HasUnprovedOrderedUses { get; init; }
 
     /// <summary>Unambiguous source literal loads, in this implementation image only.</summary>
     public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> LiteralLoads { get; init; }
@@ -49,7 +54,7 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
 // Private interchange with the matching kotc distribution. File digests bind the
 // manifest to the exact buffers passed to lowering, not a later read of their paths.
 internal sealed record KotcEditOrigins(int Version, KotcEditOrigins.Input[] BirFiles, EditDocument[] Documents,
-    KotcEditOrigins.Edge[] Origins)
+    KotcEditOrigins.Edge[] Origins, bool HasUnprovedOrderedUses = false)
 {
     internal sealed record Input(string Name, string Sha256);
     internal sealed record Edge(string Document, string Path, string Role, string BirKind, string? BirId,

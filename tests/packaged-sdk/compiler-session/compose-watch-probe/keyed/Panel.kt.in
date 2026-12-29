@@ -1,0 +1,13 @@
+import androidx.compose.runtime.Composable
+import dotkt.compose.KeyedEditRegion
+
+@Composable
+internal fun Panel() {
+    Counter("left", 7)
+    val captured = First
+    KeyedEditRegion {
+        item("a", First)
+        item("b", Second)
+    }
+    Counter("right", 11)
+}

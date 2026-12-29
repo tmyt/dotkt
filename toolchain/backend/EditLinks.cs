@@ -118,6 +118,18 @@ internal sealed class EditLinks
 
     internal EditImage? Image { get; private set; }
 
+    internal InlineBodyDependency? InlineDependency(BirInlineBodyUse use)
+    {
+        if (declarations.GetValueOrDefault(("declaration", use.ProducerId)) is not { } producer ||
+            declarations.GetValueOrDefault(("declaration", use.ConsumerId)) is not { } consumer)
+            return null;
+        // Kotlin records invariant separators. Join only the already-selected
+        // occurrences, then use native filesystem paths for source comparison.
+        var source = Path.GetFullPath(producer.Document);
+        var target = Path.GetFullPath(consumer.Document);
+        return source != target ? new(source, target) : null;
+    }
+
     internal void Constant(object method, object constant, int offset)
     {
         if (constants.GetValueOrDefault(constant) is { } source) loads.Add((method, offset, source));
@@ -174,6 +186,7 @@ internal sealed class EditLinks
                     && owner.Document == edge.Document && owner.Path == edge.Path
                     && definitions.ContainsKey(owner))
                 .Select(r => physical[r.Declaration]!.Value).ToImmutableHashSet(),
+            HasUnprovedOrderedUses = source.HasUnprovedOrderedUses,
             SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
                 .Select(r => r.MetadataToken).ToImmutableHashSet(),
             Creators = closureEdges.Where(e => e.CreatorPath != null)

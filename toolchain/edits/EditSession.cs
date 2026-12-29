@@ -20,7 +20,10 @@ public sealed partial class EditSession : IDisposable
     readonly ModuleSnapshot initial;
     ModuleSnapshot committed;
     DeltaState state;
-    (PendingUpdate Update, ModuleSnapshot Source, DeltaState State)? pending;
+    ImmutableDictionary<(string Document, string Region, string Key), (string Document, string Declaration)> orderedKeys =
+        ImmutableDictionary<(string, string, string), (string, string)>.Empty;
+    (PendingUpdate Update, ModuleSnapshot Source, DeltaState State,
+        ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys)? pending;
     bool disposed;
 
     public Guid ModuleId => initial.Origins.ModuleVersionId;
@@ -30,11 +33,19 @@ public sealed partial class EditSession : IDisposable
     {
         committed = initial = new ModuleSnapshot(path, origins);
         state = DeltaState.Initial(initial.Reader);
+        // Unproved (including malformed) regions do not grant structural
+        // edits. Their ordinary initial execution is still permitted.
+        orderedKeys = RememberOrderedKeys(origins) ?? orderedKeys;
     }
 
-    public EditResult Prepare(string path, EditImage origins) => PrepareCore(path, origins, null);
+    public EditResult Prepare(string path, EditImage origins) => Prepare(path, origins, false);
 
-    EditResult PrepareCore(string path, EditImage origins, string? pdbPath)
+    // Only the graph host can attest an upstream edit and a rebuild with
+    // freshly projected operands. Do not grant this permission to single-app edits.
+    internal EditResult Prepare(string path, EditImage origins, bool rebuiltDependency) =>
+        PrepareCore(path, origins, null, rebuiltDependency);
+
+    EditResult PrepareCore(string path, EditImage origins, string? pdbPath, bool rebuiltDependency = false)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
@@ -44,13 +55,21 @@ public sealed partial class EditSession : IDisposable
         if (match == null) return new RestartRequired(reason!);
         if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
             return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
+        var nextKeys = RememberOrderedKeys(origins);
+        if (nextKeys is null) return new RestartRequired("An adapter region key was assigned to a different declaration.");
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
+            // A rebuilt consumer can have new constants at existing inline sites,
+            // without any changed source literal in this module. The producer
+            // edge authorizes only unchanged-source, retained implementations.
+            var sameSource = rebuiltDependency && origins.StructuralEdits == StructuralEditPolicy.NoPlugins &&
+                origins.Documents.Select(d => (d.Path, d.Sha256)).SequenceEqual(
+                    committed.Origins.Documents.Select(d => (d.Path, d.Sha256)));
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
             var attributes = FixedLayout.RequireSame(committed, candidate, match);
-            var methods = BodyEdits.Compare(committed, candidate, match);
+            var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             var symbols = pdbPath == null ? default : DebuggerSymbols.Prepare(pdbPath, initial, committed, candidate,
                 match, methods.Keys, attributes.Count);
             if (methods.Count == 0 && attributes.Count == 0 && candidate.Definitions.Added.Count == 0) return new NoChange();
@@ -61,7 +80,7 @@ public sealed partial class EditSession : IDisposable
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Order()],
                 [.. changed.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Distinct().Order()],
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
-            pending = (update, candidate, bytes.Next);
+            pending = (update, candidate, bytes.Next, nextKeys);
             return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
         }
         catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException ||
@@ -127,6 +146,32 @@ public sealed partial class EditSession : IDisposable
         if (initial != committed) committed.Dispose();
         committed = item.Source;
         state = item.State;
+        orderedKeys = item.OrderedKeys;
+    }
+
+    // An acknowledged update may still be queued for recomposition. A removal
+    // therefore does not free a key for a different declaration in this session.
+    ImmutableDictionary<(string, string, string), (string, string)>? RememberOrderedKeys(EditImage origins)
+    {
+        var known = orderedKeys.ToBuilder();
+        foreach (var document in origins.Documents)
+        {
+            if (document.OrderedRegions is not { } proof) continue;
+            foreach (var region in proof.Regions)
+            {
+                if (region.Members is not { } members ||
+                    members.Select(member => member.Key).Distinct(StringComparer.Ordinal).Count() != members.Length)
+                    continue;
+                foreach (var member in members)
+                {
+                    var key = (document.Path, region.Owner, member.Key);
+                    var target = (member.Document, member.Declaration);
+                    if (known.TryGetValue(key, out var old) && old != target) return null;
+                    known[key] = target;
+                }
+            }
+        }
+        return known.ToImmutable();
     }
 
     public void Dispose()

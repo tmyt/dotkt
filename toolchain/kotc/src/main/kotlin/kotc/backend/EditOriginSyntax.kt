@@ -41,7 +41,10 @@ private data class OperandRange(val begin: Int, val path: String, val owner: Str
 }
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
 	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>,
-	val chunks: List<EditChunk>, val statements: List<EditStatement>, val valueOperands: EditValueOperands?)
+	val chunks: List<EditChunk>, val statements: List<EditStatement>, val valueOperands: EditValueOperands?,
+	val orderedRegions: EditOrderedRegionsSyntax? = null)
+internal data class EditOrderedRegionsSyntax(val surrounding: String, val regions: List<EditOrderedRegionSyntax>)
+internal data class EditOrderedRegionSyntax(val owner: String, val exact: String, val members: List<OrderedEditMemberSyntax>?)
 
 private class EditBodyRange(val owner: String, val start: Int) {
 	var end = start
@@ -76,6 +79,8 @@ internal fun editOriginSyntax(
 	valueArgumentRead: (KtExpression) -> Boolean = { false },
 	operandAt: (String, KtExpression) -> Unit = { _, _ -> },
 	statementCallsAt: (String, KtCallExpression?, KtCallExpression?) -> Unit = { _, _, _ -> },
+	graphLibrary: Boolean = false,
+	orderedRegionAt: (KtFunctionLiteral) -> OrderedEditRegistration? = { null },
 	occurrenceAt: (PsiElement, EditSourceOccurrence) -> Unit,
 ): EditSourceDocument {
 	val literals = mutableListOf<EditSourceLiteral>()
@@ -88,6 +93,7 @@ internal fun editOriginSyntax(
 	var boundaries = 0
 	var nestedDeclarations = 0
 	val statements = mutableListOf<EditStatement>()
+	val regionBodies = mutableListOf<Pair<EditBodyRange, OrderedEditRegistration>>()
 	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
 	val blockInteriors = mutableSetOf<Int>()
 	val shape = buildString {
@@ -151,7 +157,10 @@ internal fun editOriginSyntax(
 					val inBody = psi is KtDeclarationWithBody && callable != null && child.psi === psi.bodyExpression
 					val childBlocked = blocked || frozenReference || when (psi) {
 						is KtAnnotationEntry -> true
-						is KtNamedFunction -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) || psi.hasModifier(KtTokens.SUSPEND_KEYWORD)
+						// An inline body can affect callers whose source did not change.
+						// Only a producer compiled together with all its consumers may edit it.
+						is KtNamedFunction -> !inBody || (!graphLibrary && psi.hasModifier(KtTokens.INLINE_KEYWORD)) ||
+							psi.hasModifier(KtTokens.SUSPEND_KEYWORD)
 						is KtFunctionLiteral -> !inBody
 						is KtPropertyAccessor -> !inBody || psi.hasModifier(KtTokens.INLINE_KEYWORD) ||
 							psi.property.hasModifier(KtTokens.INLINE_KEYWORD)
@@ -220,6 +229,7 @@ internal fun editOriginSyntax(
 						nestedBody.end = length
 						enclosingBody?.nestedBodies?.add(nestedBody.range)
 						if (childEditable) bodyRanges += nestedBody
+						if (psi is KtFunctionLiteral) orderedRegionAt(psi)?.let { regionBodies += nestedBody to it }
 					}
 				}
 				// Preserve the interior cut even if a block has no statements.
@@ -311,8 +321,20 @@ internal fun editOriginSyntax(
 		appendValuesBefore(shape.length, surroundingValues)
 		EditValueOperands(sha256("${surrounding.length}:$surrounding$surroundingValues"), entries)
 	}
+	fun exact(begin: Int, end: Int, exclude: List<IntRange>) = sha256(buildString {
+		val syntax = mask(begin, end, exclude)
+		append(syntax.length).append(':').append(syntax)
+		for ((offset, value) in values.entries.sortedBy { it.key })
+			if (offset in begin until end && exclude.none { offset in it })
+				append(value.length).append(':').append(value)
+	})
+	val orderedRegions = if (regionBodies.isEmpty()) null else EditOrderedRegionsSyntax(
+		exact(0, shape.length, regionBodies.map { it.first.range }),
+		regionBodies.sortedBy { it.first.start }.map { (body, registration) ->
+			EditOrderedRegionSyntax(body.owner, exact(body.start, body.end, emptyList()), registration.members)
+		})
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
 		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, statements.map {
 			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
-		}, valueOperands)
+		}, valueOperands, orderedRegions)
 }

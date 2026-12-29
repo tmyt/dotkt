@@ -34,17 +34,19 @@ async Task<int> Run(CancellationToken stop)
     if (hook.Contains(Path.PathSeparator))
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-    await using var compiler = new CompilerSession(plan, reuseCompilerPlugins: reusePlugins, log: Console.Error.WriteLine);
-    var developmentHook = compiler.DevelopmentStartupHook;
+    var template = new PlanInputs(plan);
+    await using var compiler = template.Plan.WatchProject == null ? new CompilerSession(template, reusePlugins, Console.Error.WriteLine) : null;
+    await using var graph = compiler == null ? new ProjectCompiler(template) : null;
+    var developmentHook = template.Plan.DevelopmentStartupHook;
     if (developmentHook is not null &&
         (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) ||
          string.Equals(developmentHook, hook, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
-    using var first = await NextBuild(compiler, null, stop);
+    using var first = await Next(null, stop);
     var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
-    using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..]);
+    using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..], graph?.Library);
     var exit = app.WaitForExitAsync();
-    var updates = Watch(compiler, app, first.Revision, lifetime.Token);
+    var updates = Watch(first.Revision, lifetime.Token);
     await Task.WhenAny(exit, updates);
     if (exit.IsCompleted)
     {
@@ -61,16 +63,26 @@ async Task<int> Run(CancellationToken stop)
         }
     }
     return await exit.WaitAsync(stop);
-}
 
-static async Task Watch(CompilerSession compiler, RunningApp app, SourceRevision previous, CancellationToken stop)
-{
-    await app.Connect(stop);
-    while (true)
+    async Task<Build> Next(SourceRevision? previous, CancellationToken token)
     {
-        using var built = await NextBuild(compiler, previous, stop);
-        previous = built.Revision;
-        await app.Update(built.Artifacts, previous, compiler.IsPlanCurrent, stop);
+        if (graph == null) return await NextBuild(compiler!, previous, token);
+        var (output, source) = await graph.Next(token);
+        return new(source, output);
+    }
+
+    async Task Watch(SourceRevision previous, CancellationToken token)
+    {
+        await app.Connect(token);
+        while (true)
+        {
+            using var built = await Next(previous, token);
+            previous = built.Revision;
+            if (graph == null)
+                await app.Update(built.Artifacts, previous, compiler!.IsPlanCurrent, token);
+            else
+                await app.UpdateProjects(graph, built.Artifacts, token);
+        }
     }
 }
 

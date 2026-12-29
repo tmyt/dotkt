@@ -28,15 +28,28 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 	val sdkPluginArgs = "-Xdotkt-plugin-arguments="
 	val sdkFriendPaths = "-Xdotkt-friend-paths="
 	val editOriginsArg = "-Xdotkt-edit-origins="
+	val orderedSourceArg = "-Xdotkt-ordered-edit-source="
+	val orderedContractArg = "-Xdotkt-ordered-edit-contract="
 	val (pluginFiles, remainingArgs) = args.partition { it.startsWith(sdkPluginArgs) }
 	val (friendFiles, nonFriendArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
-	val (editOriginsArgs, cliArgs) = nonFriendArgs.partition { it.startsWith(editOriginsArg) }
+	val (editOriginsArgs, otherArgs) = nonFriendArgs.partition { it.startsWith(editOriginsArg) }
+	val (orderedSources, remaining) = otherArgs.partition { it.startsWith(orderedSourceArg) }
+	val (orderedContracts, cliArgs) = remaining.partition { it.startsWith(orderedContractArg) }
 	require(editOriginsArgs.size <= 1) { "Specify -Xdotkt-edit-origins at most once" }
 	val editOrigins = editOriginsArgs.singleOrNull()?.removePrefix(editOriginsArg)?.let {
 		require(it.isNotBlank()) { "Specify a destination for -Xdotkt-edit-origins" }
 		java.io.File(it)
 	}
-	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" }
+	require(orderedSources.size == orderedContracts.size && orderedSources.size <= 1) {
+		"Specify at most one paired ordered edit contract and source"
+	}
+	val orderedEdit = orderedSources.singleOrNull()?.let {
+		require(editOrigins != null) { "An ordered edit contract requires development edit origins" }
+		kotc.backend.OrderedEditContract.parse(
+			java.io.File(it.removePrefix(orderedSourceArg)), orderedContracts.single().removePrefix(orderedContractArg))
+	}
+	val graphLibrary = "-Xdotkt-edit-graph-library" in cliArgs
+	val normalizedArgs = cliArgs.filterNot { it == "-no-stdlib" || it == "-Xdotkt-edit-graph-library" }
 	val arguments = parseCommandLineArguments<K2MetadataCompilerArguments>(normalizedArgs)
 	for (file in pluginFiles) {
 		val tokens = readSdkArgumentFile(file.removePrefix(sdkPluginArgs)).iterator()
@@ -63,7 +76,7 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 		it.languageFeature == LanguageFeature.CompanionBlocks || it.languageFeature == LanguageFeature.CompanionExtensions
 	}
 	arguments.multiPlatform = true
-	return ClrCompilerArguments(arguments, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins)
+	return ClrCompilerArguments(arguments, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, graphLibrary, orderedEdit)
 }
 
 // The SDK supplies individual items. Tokenize its Kotlin-quoted files without

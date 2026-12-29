@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.declarations.utils.compilerPluginMetadata
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
@@ -55,7 +56,9 @@ import org.jetbrains.kotlin.ir.expressions.IrRichFunctionReference
 import org.jetbrains.kotlin.ir.visitors.IrVisitorVoid
 import org.jetbrains.kotlin.ir.visitors.acceptChildrenVoid
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
+import org.jetbrains.kotlin.psi.KtFunctionLiteral
 import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
@@ -65,6 +68,7 @@ import java.nio.file.StandardCopyOption
 import java.util.Base64
 import java.util.IdentityHashMap
 
+internal val editGraphLibraryKey = CompilerConfigurationKey<Boolean>("DotKt development project graph library")
 internal val editOriginsOutputKey = CompilerConfigurationKey<File>("DotKt development edit origins output")
 internal data class EditBirOutput(val name: String, val sha256: String)
 
@@ -73,7 +77,8 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 		Files.isSameFile(destination.toPath(), path.toPath())
 
 /** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
-internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGenerationExtension {
+internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
+	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
 
 	private data class Edge(val occurrence: EditSourceOccurrence, val birKind: String, val birId: String? = null,
 		val captures: List<String>? = null, val birFile: String? = null, val birOffset: Long? = null,
@@ -147,6 +152,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 	}
 	private val edges = mutableListOf<Edge>()
 	private val documents: List<EditSourceDocument>
+	private val orderedUseCount: Int
 
 	@OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
 	private fun directRead(element: FirElement): Boolean = when (element) {
@@ -194,17 +200,23 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 		val numericKinds = IdentityHashMap<KtConstantExpression, MutableSet<String>>()
 		val selectedCalls = IdentityHashMap<PsiElement, SelectedCall?>()
 		val selectedOperands = IdentityHashMap<PsiElement, SelectedOperand?>()
+		val orderedDeclarations = mutableListOf<FirNamedFunction>()
+		val orderedCalls = IdentityHashMap<KtCallExpression, FirFunctionCall?>()
+		val orderedAccesses = mutableListOf<FirQualifiedAccessExpression>()
 		val ordinals = IdentityHashMap<FirNamedFunction, IdentityHashMap<FirValueParameter, Int>>()
-		fun <T> IdentityHashMap<PsiElement, T?>.bindOnce(psi: PsiElement, proof: T?) {
+		fun <P : PsiElement, T> IdentityHashMap<P, T?>.bindOnce(psi: P, proof: T?) {
 			this[psi] = if (containsKey(psi)) null else proof
 		}
 		val visitor = object : FirVisitorVoid() {
 			override fun visitElement(element: FirElement) {
+				if (ordered != null && element is FirNamedFunction) orderedDeclarations += element
+				if (ordered != null && element is FirQualifiedAccessExpression) orderedAccesses += element
 				if (directRead(element)) (element.source as? KtRealPsiSourceElement)?.psi?.let { reads.add(it) }
 				if (element is FirFunctionCall) {
 					// Look at the actual resolved argument root, not a read nested
 					// under a coercion or invocation supplied as an argument.
 					val site = (element.source as? KtRealPsiSourceElement)?.psi
+					if (ordered != null && site is KtCallExpression) orderedCalls.bindOnce(site, element)
 					val call = site?.let { selectedCall(element) }
 					if (site != null) selectedCalls.bindOnce(site, call)
 					val arguments = element.argumentList as? FirResolvedArgumentList
@@ -233,6 +245,15 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			}
 		}
 		files.forEach { it.accept(visitor, null) }
+		val orderedRegions = IdentityHashMap<KtFunctionLiteral, OrderedEditRegistration?>()
+		if (ordered != null) {
+			val bindings = OrderedEditBindings(ordered, orderedDeclarations)
+			val regionUses = orderedAccesses.filter(bindings::usesRegion)
+			orderedUseCount = regionUses.size
+			for (call in regionUses.filterIsInstance<FirFunctionCall>()) {
+				bindings.registration(call, orderedCalls)?.let { orderedRegions.bindOnce(it.lambda, it) }
+			}
+		} else orderedUseCount = 0
 		// Bind uses only after every file's declaration occurrences are known,
 		// including forward and cross-file references.
 		val operandUses = mutableMapOf<Pair<String, String>, SelectedOperand>()
@@ -242,11 +263,12 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
 				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::contains,
+				graphLibrary = graphLibrary,
 				operandAt = { use, expression -> selectedOperands[expression]?.let { operandUses[path to use] = it } },
 				statementCallsAt = { use, call, initializer ->
 					selectedCalls[call]?.takeIf { it.structural }?.let { statementUses[path to use] = it }
 					selectedCalls[initializer]?.let { initializerUses[path to use] = it }
-				}) { element, occurrence ->
+				}, orderedRegionAt = { orderedRegions[it] }) { element, occurrence ->
 				when (occurrence.role) {
 					"local", "callable-reference" -> {
 						if (occurrence.role == "local") localOccurrences[element] = occurrence
@@ -529,6 +551,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 				values.forEachIndexed { index, value -> if (index > 0) append(','); item(value) }
 				append(']')
 			}
+			var provedOrderedUses = 0
 			append("{\"version\":1,\"birFiles\":")
 			array(bir) { file -> append('{'); key("name", file.name); append(','); key("sha256", file.sha256); append('}') }
 			append(",\"documents\":")
@@ -575,8 +598,30 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact) : IrGener
 					}
 					append('}')
 				}
+				doc.orderedRegions?.let { proof ->
+					append(",\"orderedRegions\":{"); key("surrounding", proof.surrounding)
+					append(",\"regions\":"); array(proof.regions) { region ->
+						append('{'); key("owner", region.owner); append(','); key("exact", region.exact)
+						val members = region.members?.mapNotNull { member ->
+							callableOccurrences[member.target]?.takeIf { it.role == "classifier" }?.let { member.key to it }
+						}
+						if (members != null && members.size == region.members?.size &&
+							members.map { it.first }.toSet().size == members.size &&
+							members.map { it.second }.toSet().size == members.size &&
+							(doc.path to region.owner) in untransformedLambdas) {
+							provedOrderedUses++
+							append(",\"members\":"); array(members) { (item, target) ->
+								append('{'); key("key", item); append(','); key("document", target.document)
+								append(','); key("declaration", target.path); append('}')
+							}
+						}
+						append('}')
+					}
+					append('}')
+				}
 				append('}')
 			}
+			if (provedOrderedUses != orderedUseCount) append(",\"hasUnprovedOrderedUses\":true")
 			append(",\"origins\":")
 			val uniqueEdges = edges + referenceAdapters.values.mapNotNull { it.singleOrNull() }
 			array(uniqueEdges.sortedWith(edgeOrder)) { edge ->

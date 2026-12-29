@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Build.Framework;
@@ -5,6 +6,10 @@ using Microsoft.Build.Framework;
 namespace DotKt.Build;
 
 public sealed record PlanFile(string Sha256, string? LinkTarget);
+
+/// <summary>SDK-selected slots for one watched library and its complete projection universe.</summary>
+public sealed record WatchProject(string LibraryPlan, string CompileSlot, string RuntimeSlot,
+    string Projector, string[] ProjectionInputs, string[] ProjectedKlibs, string[] Classpath);
 
 /// <summary>Resolved, file-backed inputs and output policy for one SDK inner build.</summary>
 /// <remarks>Source paths are the complete ordered module; their contents can change between requests.
@@ -18,6 +23,12 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
 {
     public string? DevelopmentStartupHook { get; init; }
     public bool GroupedEdits { get; init; }
+    public WatchProject? WatchProject { get; init; }
+    /// <summary>The SDK recognizes the main response arguments and custom compiler scalar options.</summary>
+    public bool HasSdkCompilerArguments { get; init; }
+    /// <summary>SDK-owned admission for deterministic, closed whole-output replay.
+    /// The host must separately attest to project and custom-input completeness.</summary>
+    public bool SupportsIdenticalOutputReuse { get; init; }
 
     // Bind the plan at SDK evaluation, not when a later host first opens it.
     // Directory inputs include their membership (e.g. unpacked KLIBs).
@@ -63,7 +74,16 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? PluginResponseFile { get; set; }
     public string? DevelopmentStartupHook { get; set; }
     public bool GroupedEdits { get; set; }
+    public bool WatchProducer { get; set; }
+    public ITaskItem[] WatchDependency { get; set; } = [];
+    public string Projector { get; set; } = "";
+    public ITaskItem[] ProjectionInputs { get; set; } = [];
+    public ITaskItem[] FrontendClasspath { get; set; } = [];
+    public string? OrderedEditSource { get; set; }
+    public string? OrderedEditContract { get; set; }
     public string CompilerOptions { get; set; } = "";
+    public bool HasSdkResponseArguments { get; set; }
+    public string KlibZipCacheLimit { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
     public ITaskItem[] CommonSources { get; set; } = [];
     public ITaskItem[] CompilerPlugins { get; set; } = [];
@@ -99,20 +119,62 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 // Kotlin source contents deliberately don't invalidate the fixed compiler plan.
                 if (!sourceSet.Contains(graphInput) && File.Exists(graphInput)) inputs.Add(graphInput);
             }
+            WatchProject? watch = null;
+            if (WatchDependency.SingleOrDefault() is { } library)
+            {
+                var runtime = library.GetMetadata("FullPath");
+                var reference = library.GetMetadata("CompileSlot");
+                var classpath = Paths(FrontendClasspath);
+                var projections = Paths(FrontendClasspath.Where(i => i.GetMetadata("Kind") == "Reference").ToArray());
+                if (!backend.CompileReferences.Contains(reference, comparer) || !backend.RuntimeReferences.Contains(runtime, comparer) ||
+                    !FrontendClasspath.Any(i => comparer.Equals(i.GetMetadata("SourceAssembly"), reference)) ||
+                    classpath.Any(p => p.Contains(Path.PathSeparator)))
+                    throw new InvalidDataException("Project watch requires the selected compile, projection and copy-local slots of the same library.");
+                watch = new(library.GetMetadata("PlanPath"), reference, runtime, Projector, Paths(ProjectionInputs), projections, classpath);
+                args.Add("-classpath");
+                args.Add(string.Join(Path.PathSeparator, classpath));
+                AddInput(watch.LibraryPlan);
+            }
             AddResponse("@", CompilerResponseFile);
             AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
             AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
-            args.AddRange(CompilerOptionWords.ForPlan(CompilerOptions));
+            if (!string.IsNullOrEmpty(OrderedEditSource) || !string.IsNullOrEmpty(OrderedEditContract))
+            {
+                if (!GroupedEdits || startupHook is null || string.IsNullOrEmpty(OrderedEditSource) ||
+                    string.IsNullOrEmpty(OrderedEditContract))
+                    throw new InvalidOperationException("An ordered edit contract requires a selected grouped development adapter.");
+                var orderedEditSource = Path.GetFullPath(OrderedEditSource, directory);
+                if (!sourceSet.Contains(orderedEditSource))
+                    throw new InvalidOperationException("The ordered edit contract source is not in the Kotlin source set.");
+                args.Add("-Xdotkt-ordered-edit-contract=" + OrderedEditContract);
+                AddResponse("-Xdotkt-ordered-edit-source=", orderedEditSource);
+            }
+            var customArguments = CompilerOptionWords.ForPlan(CompilerOptions);
+            args.AddRange(customArguments);
 
             var environment = GetCompilerEnvironment();
-            inputs.AddRange(JavaRuntimeInputs(environment, directory));
+            var javaInputs = JavaRuntimeInputs(environment, directory).ToArray();
+            inputs.AddRange(javaInputs);
             var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
+            var hasSdkArguments = HasSdkResponseArguments
+                && int.TryParse(KlibZipCacheLimit, NumberStyles.None, CultureInfo.InvariantCulture, out _)
+                && CompilerOptionWords.HasOnlyClosedInputs(customArguments);
+            if ((WatchProducer || watch != null) && !hasSdkArguments)
+                throw new InvalidDataException("Project watch requires SDK-owned compiler arguments in both projects.");
             var plan = new CompilationPlan(ProjectPath, directory, TargetFramework, Configuration, CompilerPath,
                 BirFormat, sources, common, plugins, args, environment, BackendPath, Bir2CirPath, IlEmitPath,
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
                 DevelopmentStartupHook = startupHook,
-                GroupedEdits = GroupedEdits
+                GroupedEdits = GroupedEdits,
+                WatchProject = watch,
+                HasSdkCompilerArguments = hasSdkArguments,
+                SupportsIdenticalOutputReuse = hasSdkArguments && plugins.Length == 0 && string.IsNullOrEmpty(PluginResponseFile)
+                    && !string.IsNullOrEmpty(CompilerFingerprint)
+                    && javaInputs.Any(file => Path.GetFileName(file) == "modules")
+                    && environment.All(pair => pair.Key is "PATH" or "JAVA_HOME" || pair.Value.Length == 0)
+                    && backend.AssemblyOptionsPath is { } assemblyOptions
+                    && SdkAssemblyOptions.Read(assemblyOptions).Deterministic,
             };
 
             var temp = Path.Combine(Path.GetDirectoryName(PlanPath)!, $".dotkt-plan-{Guid.NewGuid():N}.tmp");

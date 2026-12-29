@@ -1,0 +1,6 @@
+import dotkt.compose.KeyedChildren
+
+internal val registrations: KeyedChildren.() -> Unit = {
+    item("a", First)
+    item("b", Second)
+}

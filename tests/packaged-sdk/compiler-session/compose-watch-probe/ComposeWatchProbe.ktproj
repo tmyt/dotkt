@@ -10,4 +10,5 @@
                       Condition="'$(DotKtComposeRuntimeVersion)' != ''" />
     <ProjectReference Include="driver/Driver.csproj" />
   </ItemGroup>
+  <Import Project="$(DotKtKeyedEditRegionTargets)" Condition="'$(DotKtKeyedEditRegionTargets)' != ''" />
 </Project>

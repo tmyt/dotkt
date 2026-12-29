@@ -105,7 +105,7 @@ class Registrar : CompilerPluginRegistrar() {
                         return
                     }
                 }
-                println("dotkt fixture IR pass")
+                println("dotkt fixture IR pass pid=${ProcessHandle.current().pid()}")
                 lowerHiddenArgument(moduleFragment, pluginContext)
                 for (file in moduleFragment.files) for (klass in file.declarations.filterIsInstance<IrClass>())
                     for (fn in klass.declarations.filterIsInstance<IrSimpleFunction>()) {

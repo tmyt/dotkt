@@ -8,30 +8,50 @@ namespace DotKt.Build;
 /// change requires a new SDK plan. Unsaved editor buffers are not inputs.</summary>
 public sealed class SourceRevision
 {
-    readonly Dictionary<string, string> sources;
+    readonly record struct SourceIdentity(string LogicalDigest, string? ByteDigest, string? LinkTarget);
+    readonly Dictionary<string, SourceIdentity> sources;
+    readonly bool trackBytes;
     internal CompilerSession Owner { get; }
     public long Number { get; }
 
-    internal SourceRevision(CompilerSession owner, long number, IReadOnlyList<string> paths)
+    internal SourceRevision(CompilerSession owner, long number, IReadOnlyList<string> paths, bool trackBytes)
     {
         Owner = owner;
         Number = number;
+        this.trackBytes = trackBytes;
         sources = paths.Select(Path.GetFullPath).Distinct(StringComparer.Ordinal)
-            .ToDictionary(path => path, Digest, StringComparer.Ordinal);
+            .ToDictionary(path => path, Read, StringComparer.Ordinal);
     }
 
     public bool IsCurrent()
     {
-        try { return sources.All(file => Digest(file.Key) == file.Value); }
+        try { return sources.All(file => Read(file.Key) == file.Value); }
         catch (IOException) { return false; } // replace-on-save or an exclusive editor lock
     }
+
+    internal bool SameFileInputs(SourceRevision other) =>
+        trackBytes && other.trackBytes && sources.Count == other.sources.Count &&
+        sources.All(file => other.sources.TryGetValue(file.Key, out var prior) && file.Value == prior);
+
+    internal ImmutableArray<string> ChangedFiles(SourceRevision? previous) =>
+        [.. sources.Where(file => previous == null ||
+            !previous.sources.TryGetValue(file.Key, out var prior) || prior != file.Value).Select(file => file.Key)];
 
     // PSI reads normalized logical text. Checking the actual snapshot as well as
     // the files detects even a save and revert while the JVM was reading them.
     internal bool Matches(ImmutableArray<EditDocument> documents) =>
         documents.Length == sources.Count && documents.All(d =>
-            sources.TryGetValue(Path.GetFullPath(d.Path), out var digest) && digest == d.Sha256);
+            sources.TryGetValue(Path.GetFullPath(d.Path), out var identity) && identity.LogicalDigest == d.Sha256);
 
-    static string Digest(string path) =>
-        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(File.ReadAllText(path).Replace("\r\n", "\n").Replace('\r', '\n'))));
+    SourceIdentity Read(string path)
+    {
+        if (!trackBytes) return new(LogicalDigest(File.ReadAllText(path)), null, null);
+        var bytes = File.ReadAllBytes(path);
+        using var reader = new StreamReader(new MemoryStream(bytes, writable: false), Encoding.UTF8);
+        return new(LogicalDigest(reader.ReadToEnd()), Convert.ToHexString(SHA256.HashData(bytes)),
+            File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName);
+    }
+
+    static string LogicalDigest(string text) =>
+        Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n").Replace('\r', '\n'))));
 }
