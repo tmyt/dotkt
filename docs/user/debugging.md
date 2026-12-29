@@ -54,8 +54,8 @@ The Kotlin editor's JVM Run/Debug action does not launch the CLR debugger.
   coroutine state, or locals eliminated by compilation.
 - **Debugger features:** DotKt does not provide Kotlin expression evaluation
   (including Kotlin expressions in watches), logical stepping across coroutine
-  suspension, or SourceLink. The separate development CLI described below can
-  apply a limited set of edits; it does not enable edits in VS Code or in watch.
+  suspension, or SourceLink. The debugger path below is separate from
+  [Hot Reload without a debugger](hot-reload.md). Neither adds an editor command to VS Code.
 
 ## Symbols and optimization
 
@@ -80,18 +80,19 @@ debugger Hot Reload and `DOTNET_MODIFIABLE_ASSEMBLIES=debug` at launch. It does
 not run the ordinary watch update agent; that agent still refuses updates with
 a debugger attached. Do not use another updater in the same debuggee.
 
-Build the development CLI from the same checkout as the toolchain used by the
-project. For a project already restored from that toolchain, run from the
-project directory (replace the paths and project name):
+Restore the project and request a private launch from the installed SDK:
 
 ```sh
-tools=$(dotnet msbuild App.ktproj -getProperty:DotKtToolchainDir -nologo)
-dotnet build /path/to/dotkt/toolchain/watch/debugger/debugger.csproj -c Release \
-  -p:DotKtToolchainTools="$tools" -o /absolute/path/debugger-cli
-dotnet msbuild App.ktproj -t:DotKtWatchPrepare -p:Configuration=Debug \
-  -p:DotKtCompilationPlanPath=/absolute/fresh/directory/plan.json
-dotnet /absolute/path/debugger-cli/DotKt.Debugger.dll \
-  /absolute/fresh/directory/plan.json /path/to/netcoredbg
+dotnet restore App.ktproj
+dotnet msbuild App.ktproj -p:Configuration=Debug -p:TargetFramework=net10.0 \
+  -getTargetResult:DotKtGetHotReloadLaunch
+```
+
+Use the `DebuggerHost` and `Identity` paths from the single item in
+`TargetResults.DotKtGetHotReloadLaunch.Items`:
+
+```sh
+dotnet "<DebuggerHost>" "<Identity>" /path/to/netcoredbg
 ```
 
 At the initial stop, run `break /absolute/path/Program.kt:12` (choose the

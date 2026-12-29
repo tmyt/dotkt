@@ -30,13 +30,14 @@ recomposer has a distinct queue, drained on the offscreen owner thread.
 ## Live offscreen acceptance
 
 `run-live.sh` is a separate, opt-in Linux test of actual Kotlin saves through
-`DotKtWatchPrepare`, the real watch CLI and update agent, and the Compose
-adapter. It requires local Unix socket IPC, an offline NuGet configuration for
-dependencies, and the SDK and toolchain freshly built from the same checkout,
-installed in a local seed cache. From this directory:
+the SDK's `DotKtGetHotReloadLaunch` target. It launches the packaged watch CLI
+and update agent from that result and uses the automatically built Compose
+adapter. It requires local Unix socket IPC, an offline NuGet configuration
+for dependencies, and the SDK and toolchain freshly packed from the same
+checkout and installed in a local seed cache. From this directory:
 
 ```sh
-bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output
+bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output [Compose-runtime-version]
 ```
 
 The last path must not exist or be inside the seed cache. The test copies
@@ -58,9 +59,9 @@ survive throughout.
 ## Opt-in keyed-region acceptance
 
 Run the same fixture with `DOTKT_COMPOSE_KEYED_PROBE=1` to exercise explicit
-static sibling layout edits. The fixture imports the plain Kotlin
-`KeyedEditRegion.targets` helper and opts into its declaration contract through
-the Compose watch profile. The same fixture can build without the watch profile.
+static sibling layout edits. The script sets `DotKtComposeKeyedRegions=true`
+so the SDK imports the packaged Kotlin helper and selects its declaration
+contract for the Compose watch profile.
 
 ```sh
 DOTKT_COMPOSE_KEYED_PROBE=1 bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output

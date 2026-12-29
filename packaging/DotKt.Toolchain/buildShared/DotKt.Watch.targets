@@ -1,10 +1,13 @@
 <Project>
   <Import Project="$(DotKtWatchAdapterTargets)" Condition="'$(DotKtWatchAdapterTargets)' != ''" />
+  <Import Project="$(DotKtToolchainDir)watch/compose/DotKt.Watch.Compose.targets"
+          Condition="'$(DotKtWatchAdapterTargets)' == '' and Exists('$(DotKtToolchainDir)watch/compose/DotKt.Watch.Compose.targets')" />
+  <Import Project="$(MSBuildThisFileDirectory)DotKt.HotReload.targets" />
   <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
-  <!-- Repository development entry point; do not invoke for a solution or outer build. -->
+  <!-- Both the SDK and explicit plan hosts prepare one inner application build. -->
   <Target Name="_DotKtWatchValidate" DependsOnTargets="DotKtValidateCompilationPlan">
     <DotKt.Build.ValidateWatchInvocation />
     <Error Condition="'$(OutputType)' != 'Exe' and '$(OutputType)' != 'WinExe'" Text="DotKt watch requires an executable application." />

@@ -56,19 +56,23 @@ if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
             cp -- "$here/keyed/IndirectRegistration.kt.in" "$panel";;
         *) echo 'Unknown registration syntax for the keyed Compose probe.' >&2; exit 2;;
     esac
-    opts+=("-p:DotKtKeyedEditRegionTargets=$out/compose/KeyedEditRegion.targets")
+    opts+=(-p:DotKtComposeKeyedRegions=true)
 fi
-for project in cli agent compose; do
-    name=$project
-    if [[ "$project" == cli ]]; then name=watch; fi
-    dotnet build "$root/toolchain/watch/$project/$name.csproj" \
-        -c Release --configfile "$config" "${opts[@]}" "-p:DotKtToolchainTools=$tools" \
-        --artifacts-path "$out/artifacts" --disable-build-servers -m:1 -o "$out/$project"
-done
 dotnet restore "$app" --configfile "$config" "${opts[@]}" --disable-build-servers -m:1
 plan="$out/plan/watch.json"
-dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug "${opts[@]}" \
-    "-p:DotKtCompilationPlanPath=$plan" "-p:DotKtWatchAdapterTargets=$out/compose/DotKt.Watch.Compose.targets" -m:1 -nr:false
+dotnet msbuild "$app" -getTargetResult:DotKtGetHotReloadLaunch -p:Configuration=Debug "${opts[@]}" \
+    "-p:DotKtCompilationPlanPath=$plan" -m:1 -nr:false -nologo -v:q > launch.json
+launch="$(jq -er --arg plan "$plan" '.TargetResults.DotKtGetHotReloadLaunch.Items | select(length == 1) | .[0] |
+    select(.Identity == $plan and .TargetFramework == "net10.0")' launch.json)"
+host="$(jq -er '.Host' <<< "$launch")"
+agent="$(jq -er '.UpdateAgent' <<< "$launch")"
+working_directory="$(jq -er '.WorkingDirectory' <<< "$launch")"
+test -f "$host"
+test -f "$agent"
+test -d "$working_directory"
+adapter="$(jq -er --arg directory "$out/plan/" '.DevelopmentStartupHook as $hook |
+    select(.GroupedEdits and .InputFiles[$hook]) | $hook | select(startswith($directory))' "$plan")"
+test -f "$adapter"
 test ! -e "$out/plan/run/ComposeWatchProbe.dll"
 
 if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
@@ -87,8 +91,9 @@ fi
 watch_timeout=240
 if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then watch_timeout=480; fi
 coproc WATCH {
+    cd "$working_directory"
     exec timeout --kill-after=5s "${watch_timeout}s" env -u DOTNET_STARTUP_HOOKS -u DOTNET_MODIFIABLE_ASSEMBLIES TMPDIR=/tmp \
-        dotnet "$out/cli/DotKt.Watch.dll" "$plan" "$out/agent/DotKt.UpdateAgent.dll" 2>&1
+        dotnet exec "$host" --sdk "$plan" "$agent" 2>&1
 }
 pid=$WATCH_PID
 exec {reader}<&"${WATCH[0]}" {writer}>&"${WATCH[1]}"

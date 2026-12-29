@@ -10,7 +10,8 @@ internal sealed partial class RunningApp : IDisposable
     readonly EditSession edits;
     Generation running;
 
-    internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args, CompilationArtifacts? library = null)
+    internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args,
+        CompilationArtifacts? library, string workingDirectory, string? dotnet)
     {
         var image = Path.Combine(directory, Path.GetFileName(initial.AssemblyPath));
         var application = Path.Combine(directory, Path.GetFileNameWithoutExtension(initial.AssemblyPath));
@@ -22,7 +23,7 @@ internal sealed partial class RunningApp : IDisposable
         var session = Guid.NewGuid();
         running = new(session, edits.ModuleId, 0, Guid.Empty);
         channel = new(session);
-        var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = directory };
+        var start = new ProcessStartInfo(dotnet ?? "dotnet") { UseShellExecute = false, WorkingDirectory = workingDirectory };
         start.ArgumentList.Add(image);
         foreach (var arg in args) start.ArgumentList.Add(arg);
         start.Environment[Protocol.PriorModifiable] = Environment.GetEnvironmentVariable("DOTNET_MODIFIABLE_ASSEMBLIES");
@@ -49,7 +50,15 @@ internal sealed partial class RunningApp : IDisposable
     {
         var query = dependency == null ? new Request(Command.Query, running) :
             new Request(Command.Bind, running, Members: [new(Command.Query, libraryGeneration)], LibraryPath: libraryPath);
-        var reply = await channel.Exchange(query, stop);
+        Receipt reply;
+        try { reply = await channel.Exchange(query, stop); }
+        catch (EndOfStreamException) when (query.Command == Command.Query)
+        {
+            // A short-lived app may finish before replying to the initial
+            // read-only query. Reconnect once; process exit cancels the wait.
+            // Never retry a Bind or Apply on this path.
+            reply = await channel.Exchange(query, stop);
+        }
         if (reply.Status != Status.Ready || reply.Current != running ||
             dependency != null && !Confirmed(reply, libraryGeneration, appGeneration))
             throw new InvalidOperationException(reply.Diagnostic ?? "Unexpected running generation.");

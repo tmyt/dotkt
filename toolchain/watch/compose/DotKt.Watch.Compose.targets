@@ -1,17 +1,52 @@
 <Project>
-  <!-- Imported only for an explicitly selected development adapter. Prepare
-       a separate plugin response; do not alter the regular project's options. -->
-  <Target Name="_DotKtComposeWatchProfile" BeforeTargets="DotKtWriteCompilationPlan"
-          Condition="'$(_DotKtWatchDirectory)' != ''">
-    <PropertyGroup>
+  <!-- The packaged adapter is built against the app's selected references. It
+       has no independent restore or copy-local graph. Explicit development
+       adapters still supply their own precompiled startup hook. -->
+  <Target Name="_DotKtSelectComposeWatchAdapter" BeforeTargets="DotKtWriteCompilationPlan"
+          Condition="'$(_DotKtWatchDirectory)' != '' and
+                     ('$(DotKtWatchAdapterTargets)' != '' or '$(_DotKtSdkHotReload)' == 'true' or '$(DotKtHotReload)' == 'true')">
+    <PropertyGroup Condition="'@(_DotKtXComposeCompilerPlugin->Count())' == '1'">
+      <_DotKtRegisteredComposePlugin>@(_DotKtXComposeCompilerPlugin->'%(FullPath)')</_DotKtRegisteredComposePlugin>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_DotKtRegisteredComposePlugin)' != ''">
+      <!-- Transform each FullPath independently: MSBuild metadata batching
+           would group case variants before the ordinal comparison. -->
+      <_DotKtComposePluginMatch Include="@(DotKtCompilerPlugin->'%(FullPath)'->Equals('$(_DotKtRegisteredComposePlugin)'))"
+                                Exclude="False" />
+    </ItemGroup>
+    <PropertyGroup Condition="'$(DotKtWatchAdapterTargets)' != ''">
       <_DotKtWatchStartupHook>$(MSBuildThisFileDirectory)DotKt.Watch.Compose.dll</_DotKtWatchStartupHook>
+    </PropertyGroup>
+    <PropertyGroup Condition="'$(DotKtWatchAdapterTargets)' == '' and '@(_DotKtComposePluginMatch)' != ''">
+      <_DotKtComposeWatchAdapterDirectory>$(DotKtCompilationPlanPath).compose</_DotKtComposeWatchAdapterDirectory>
+      <_DotKtWatchStartupHook>$([MSBuild]::NormalizePath('$(_DotKtComposeWatchAdapterDirectory)', 'DotKt.Watch.Compose.dll'))</_DotKtWatchStartupHook>
+    </PropertyGroup>
+    <ItemGroup Condition="'$(_DotKtComposeWatchAdapterDirectory)' != ''">
+      <_DotKtComposeWatchAdapterSource Include="$(MSBuildThisFileDirectory)StartupHook.cs;$(MSBuildThisFileDirectory)ComposeUpdates.cs" />
+      <DotKtCompilationPlanInput Include="@(_DotKtComposeWatchAdapterSource)" />
+    </ItemGroup>
+    <MakeDir Condition="'$(_DotKtComposeWatchAdapterDirectory)' != ''" Directories="$(_DotKtComposeWatchAdapterDirectory)" />
+    <!-- Like the SDK C# target, allow a dependency built against an older
+         framework reference to use the selected app framework. -->
+    <Csc Condition="'$(_DotKtComposeWatchAdapterDirectory)' != ''"
+         Sources="@(_DotKtComposeWatchAdapterSource)" References="@(_DotKtCompileReference)"
+         OutputAssembly="$(_DotKtWatchStartupHook)" TargetType="Library"
+         NoConfig="true" NoStandardLib="true" LangVersion="14.0" Nullable="enable" Deterministic="true"
+         DisabledWarnings="1701;1702" ToolExe="$(CscToolExe)" ToolPath="$(CscToolPath)"
+         UseSharedCompilation="$(UseSharedCompilation)" />
+  </Target>
+
+  <!-- Prepare a separate plugin response; do not change ordinary build options. -->
+  <Target Name="_DotKtComposeWatchProfile" AfterTargets="_DotKtSelectComposeWatchAdapter"
+          Condition="'$(_DotKtWatchStartupHook)' != ''">
+    <PropertyGroup>
       <_DotKtWatchGroupedEdits>true</_DotKtWatchGroupedEdits>
       <_DotKtPluginArgumentsFile>$(DotKtCompilationPlanPath).compose.rsp</_DotKtPluginArgumentsFile>
     </PropertyGroup>
-    <Error Condition="!Exists('$(_DotKtWatchStartupHook)')" Text="Build the Compose watch adapter before preparing the application." />
+    <Error Condition="!Exists('$(_DotKtWatchStartupHook)')" Text="The selected Compose watch adapter '$(_DotKtWatchStartupHook)' is missing." />
     <!-- Only the adapter attests this source contract. The planner consumes
          declaration occurrences, not Compose names or slot-table details. -->
-    <GetFileHash Files="$(MSBuildThisFileDirectory)KeyedEditRegion.kt"
+    <GetFileHash Files="$(MSBuildThisFileDirectory)KeyedEditRegion.kt.in"
                  Condition="'$(DotKtComposeKeyedRegionSource)' != ''">
       <Output TaskParameter="Hash" PropertyName="_DotKtComposeRegionExpectedHash" />
     </GetFileHash>
@@ -22,7 +57,7 @@
     <Error Condition="'$(DotKtComposeKeyedRegionSource)' != '' and '$(_DotKtComposeRegionSelectedHash)' != '$(_DotKtComposeRegionExpectedHash)'"
            Text="The selected keyed region source must match the Compose watch adapter's Kotlin contract." />
     <Error Condition="'$(DotKtComposeKeyedRegionSource)' != '' and
-                      ('@(_DotKtXComposeCompilerPlugin->Count())' != '1' or '@(DotKtCompilerPlugin)' != '@(_DotKtXComposeCompilerPlugin)')"
+                      ('@(DotKtCompilerPlugin->Count())' != '1' or '@(_DotKtComposePluginMatch->Count())' != '1')"
            Text="The keyed region contract requires the Compose compiler plugin registered by its package, with no additional compiler plugins." />
     <PropertyGroup Condition="'$(DotKtComposeKeyedRegionSource)' != ''">
       <_DotKtOrderedEditSource>$(DotKtComposeKeyedRegionSource)</_DotKtOrderedEditSource>

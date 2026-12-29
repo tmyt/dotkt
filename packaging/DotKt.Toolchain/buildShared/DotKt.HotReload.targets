@@ -1,0 +1,69 @@
+<Project>
+  <Import Project="$(DotKtToolchainDir)watch/compose/KeyedEditRegion.targets"
+          Condition="'$(DotKtComposeKeyedRegions)' == 'true'" />
+
+  <!-- The outer watcher owns build retries and relaunch after exit, including
+       when a referenced project fails before an app can start. During a live
+       session Kotlin edits are handled by DotKt, not by Roslyn Compile items. -->
+  <PropertyGroup>
+    <CustomCollectWatchItems>$(CustomCollectWatchItems);_DotKtCollectWatchInputs</CustomCollectWatchItems>
+  </PropertyGroup>
+  <Target Name="_DotKtCollectWatchInputs">
+    <ItemGroup>
+      <Watch Include="@(KotlinCompile)" Condition="'%(KotlinCompile.Watch)' != 'false'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- An IDE can obtain this launch without entering the CLI's run protocol.
+       Never export the development hooks to an ordinary build or publish. -->
+  <Target Name="_DotKtInitializeHotReload">
+    <PropertyGroup>
+      <_DotKtSdkHotReload>true</_DotKtSdkHotReload>
+      <_DotKtHotReloadTools>$(DotKtToolchainDir)watch/</_DotKtHotReloadTools>
+      <_DotKtHotReloadHost>$(_DotKtHotReloadTools)cli/DotKt.Watch.dll</_DotKtHotReloadHost>
+      <_DotKtHotReloadAgent>$(_DotKtHotReloadTools)agent/DotKt.UpdateAgent.dll</_DotKtHotReloadAgent>
+      <_DotKtHotReloadDebugger>$(_DotKtHotReloadTools)cli/DotKt.Debugger.dll</_DotKtHotReloadDebugger>
+      <!-- Without an apphost RunArguments includes "exec <ordinary dll>". -->
+      <_DotKtHotReloadArguments>$(StartArguments)</_DotKtHotReloadArguments>
+      <_DotKtHotReloadArguments Condition="'$(UseAppHost)' == 'true'">$(RunArguments)</_DotKtHotReloadArguments>
+      <_DotKtLaunchMode>--sdk</_DotKtLaunchMode>
+      <_DotKtLaunchMode Condition="'$(DotKtCompilationPlanPath)' == ''">--sdk-temporary</_DotKtLaunchMode>
+      <DotKtCompilationPlanPath Condition="'$(DotKtCompilationPlanPath)' == ''">$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'dotkt-watch/$([System.Guid]::NewGuid())/plan.json'))</DotKtCompilationPlanPath>
+    </PropertyGroup>
+    <Error Condition="!Exists('$(_DotKtHotReloadHost)') or !Exists('$(_DotKtHotReloadAgent)')"
+           Text="Hot Reload requires a DotKt.Toolchain package containing the watch host and update agent." />
+  </Target>
+
+  <Target Name="DotKtGetHotReloadLaunch" DependsOnTargets="_DotKtInitializeHotReload;DotKtWatchPrepare"
+          Returns="@(DotKtHotReloadLaunch)">
+    <ItemGroup>
+      <DotKtHotReloadLaunch Include="$(DotKtCompilationPlanPath)">
+        <Project>$(MSBuildProjectFullPath)</Project>
+        <TargetFramework>$(TargetFramework)</TargetFramework>
+        <Configuration>$(Configuration)</Configuration>
+        <Host>$(_DotKtHotReloadHost)</Host>
+        <UpdateAgent>$(_DotKtHotReloadAgent)</UpdateAgent>
+        <DebuggerHost>$(_DotKtHotReloadDebugger)</DebuggerHost>
+        <WorkingDirectory Condition="'$(RunWorkingDirectory)' == ''">$(MSBuildProjectDirectory)</WorkingDirectory>
+        <WorkingDirectory Condition="'$(RunWorkingDirectory)' != ''">$(RunWorkingDirectory)</WorkingDirectory>
+        <Arguments>$(_DotKtHotReloadArguments)</Arguments>
+      </DotKtHotReloadLaunch>
+    </ItemGroup>
+  </Target>
+
+  <!-- Use the SDK's run protocol, not a replacement for the Run or Build targets.
+       The outer watcher controls process restarts. The session owns Kotlin saves. -->
+  <Target Name="_DotKtComputeHotReloadCommand" AfterTargets="ComputeRunArguments"
+          Condition="'$(DotKtHotReload)' == 'true' and '$(DesignTimeBuild)' != 'true'"
+          DependsOnTargets="DotKtGetHotReloadLaunch">
+    <PropertyGroup>
+      <RunCommand>dotnet</RunCommand>
+      <RunCommand Condition="'$(DOTNET_HOST_PATH)' != ''">$(DOTNET_HOST_PATH)</RunCommand>
+      <RunArguments>exec &quot;$(_DotKtHotReloadHost)&quot; $(_DotKtLaunchMode) &quot;$(DotKtCompilationPlanPath)&quot; &quot;$(_DotKtHotReloadAgent)&quot; $(_DotKtHotReloadArguments)</RunArguments>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="_DotKtCleanHotReload" BeforeTargets="DotKtClean">
+    <RemoveDir Directories="$(IntermediateOutputPath)dotkt-watch" Condition="'$(IntermediateOutputPath)' != ''" />
+  </Target>
+</Project>

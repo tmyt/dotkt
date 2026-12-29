@@ -58,6 +58,7 @@ The generated `.csproj` uses the Kotlin SDK (for example,
 | Choose a .NET version or target several | [Target frameworks](docs/user/targeting.md) |
 | Call .NET APIs from Kotlin | [Interop](docs/user/using-dotnet-from-kotlin.md) · [Coroutines and tasks](docs/coroutine-abi.md) |
 | Set breakpoints and inspect locals | [Debug Kotlin](docs/user/debugging.md) |
+| Apply Kotlin edits to a running Debug app | [Hot Reload](docs/user/hot-reload.md) |
 | Share code between projects or distribute a NuGet package | [Build a library](docs/user/libraries.md) |
 | Read the compiler classpath from MSBuild | [Editor integration](docs/user/editor-integration.md) |
 | Check language support | [Supported features](docs/user/supported-features.md) · [Differences from Kotlin/JVM](docs/user/kotlin-on-clr-differences.md) |

@@ -326,7 +326,7 @@
        older file invalidates the stamp. Also track file timestamps and the previous BIR inventory: a missing output
        must not silently turn into a smaller module. -->
   <Target Name="KotlinCompile" BeforeTargets="CoreCompile"
-          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true'"
+          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true' and '$(SkipCompilerExecution)' != 'true'"
           DependsOnTargets="DotKtResolveFrontendArguments;DotKtReadBirOutputs"
           Inputs="@(KotlinCompile);$(DotKtCompiler);$(DotKtCompilerFingerprint);$(DotKtBuildTasks);@(_DotKtFrontendMetadataInput);$(DotKtCompileOptionsManifest);@(_DotKtCompileReference);$(_DotKtBirOutputsManifest);@(_DotKtPreviousBirOutput)"
           Outputs="$(DotKtIntermediateBirPath)/.stamp">
@@ -546,7 +546,7 @@
        stamp is written after emission and its hook, so we do not compare
        the implementation DLL timestamp with the later reference/PDB write. -->
   <Target Name="DotKtIlEmit" AfterTargets="CoreCompile" DependsOnTargets="DotKtPrepareBackend"
-          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true'"
+          Condition="'$(_DotKtPreparingCompilationPlan)' != 'true' and '$(SkipCompilerExecution)' != 'true'"
           Inputs="$(DotKtIntermediateBirPath)/.stamp;$(_DotKtBackendInputsManifest);$(_DotKtBackendPath);$(_DotKtBir2CirPath);$(_DotKtIlEmitPath);$(DotKtBuildTasks);@(_DotKtBackendToolDependency);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtCompileReference);@(_DotKtRuntimeReference);$(_DotKtRidGraphPath);$(DotKtEmitOptionsManifest);@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);$(IntermediateOutputPath)$(TargetName)$(TargetExt);@(_DotKtIntermediateRefAssembly);@(_DotKtPortablePdb);$(_DotKtCirExportReceipt);@(_DotKtPreviousCirOutput)"
           Outputs="$(_DotKtBackendStamp)">
     <Delete Files="$(_DotKtBackendStamp)" />

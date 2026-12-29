@@ -180,26 +180,29 @@ not remapped. Dispose the session when the module is replaced.
 
 ## Development-only watch and run
 
-The checkout contains an experimental watch host and a .NET startup hook. They
-are not installed as an SDK command or included in a published tool package.
-Run the following from the repository root, using a restored SDK app and one
-framework-dependent, unoptimized Debug .NET 10 target, as required by the agent.
-This restriction does not apply to ordinary SDK builds. Give each launch a fresh private
-directory; do not use the project's ordinary `bin` or `obj` output directory.
+For the application workflow, see [Hot Reload](user/hot-reload.md).
+The NuGet toolchain supplies the launcher, edit services, debugger frontend
+and update agent. Both an IDE and `dotnet watch` can use the same launch:
 
 ```sh
-app=/absolute/path/to/App.ktproj
-tfm=net10.0
-watch_dir=$(mktemp -d)
-dotnet restore "$app"
-tools=$(dotnet msbuild "$app" -p:TargetFramework="$tfm" -getProperty:DotKtToolchainDir -nologo)
-dotnet build toolchain/watch/cli/watch.csproj -c Release -o "$watch_dir/cli" -p:DotKtToolchainTools="$tools"
-dotnet build toolchain/watch/agent/agent.csproj -c Release -o "$watch_dir/agent"
-dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
-    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
-dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
+dotnet restore App.ktproj
+dotnet msbuild App.ktproj -t:DotKtGetHotReloadLaunch -p:Configuration=Debug \
+    -p:TargetFramework=net10.0 -getTargetResult:DotKtGetHotReloadLaunch
 ```
 
+The single returned item's identity is an absolute plan path. Use its
+`WorkingDirectory`, `Arguments`, `Host` and `UpdateAgent` for a normal
+development launch: `dotnet exec "<Host>" --sdk "<Identity>" "<UpdateAgent>"`
+followed by the application arguments. An IDE can instead use the plan
+with `CompilerSession` and own the edit session. A debugger owns its own
+update protocol; see [debugging](user/debugging.md) for `DebuggerHost`.
+Only one updater can advance a module's generation.
+
+Each evaluation stages a fresh launch under the target's intermediate
+directory. SDK runs remove their automatic launch on exit; `dotnet clean`
+removes leftover launches for the target. IDEs that request the launch
+directly own its lifetime. Specify an absolute `DotKtCompilationPlanPath` in an empty
+private directory to own its lifetime instead. The underlying
 `DotKtWatchPrepare` runs the same SDK preparation as `DotKtWriteCompilationPlan`
 and stages the runtime configuration, dependencies and copy-to-output files in
 `run/` next to the plan. Preparation may build project references and refresh
@@ -207,7 +210,8 @@ the normal generated sources and reference caches under `obj`. It does not
 compile or overwrite the normal application DLL, PDB or launch files.
 Invoke the target on the application project, not a solution, and omit global
 output-path overrides. The watch host builds the initial implementation from
-that plan and starts one child with `run/` as its working directory. Additional
+that plan and starts one child. SDK launches preserve the caller's working
+directory; the standalone plan runner defaults to `run/`. Additional
 arguments are forwarded to the child. Only the child gets the development
 environment and startup hook. After it exits (or after Ctrl-C stops the watch
 host), the private directory can be removed.
@@ -231,7 +235,7 @@ worker reuse, not incremental compilation. It does not affect normal builds.
 
 ### Optional two-project watch
 
-Add `-p:DotKtWatchProjectReferences=true` to the **prepare** command to watch
+Add `-p:DotKtWatchProjectReferences=true` when obtaining the launch to watch
 one direct, copy-local Kotlin library alongside a .NET 10 Debug executable.
 Use a leaf library without further project references. This mode excludes
 friends, compiler plugins and the Compose adapter. The default watch still
@@ -255,23 +259,11 @@ there is no rollback or automatic retry.
 
 ### Optional development Compose refresh
 
-The Compose adapter is a separate, opt-in startup hook. It is not part of the
-compiler, generic update agent, published tool package, or ordinary app build.
-It needs a host that implements the attachment contract below. An existing
-app using such a host does not need a source change.
-
-Use the commands above through the agent build. Then build the adapter against
-the application's Compose runtime version and select its targets **when
-preparing** the plan. Use a new private directory for each plan.
-
-```sh
-dotnet build toolchain/watch/compose/compose.csproj -c Release \
-    -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
-dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
-    -p:DotKtWatchAdapterTargets="$watch_dir/compose/DotKt.Watch.Compose.targets" \
-    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
-dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
-```
+For a launch with the Compose package's compiler plugin, the SDK builds
+a private startup hook against the same compile references as the app.
+No independent runtime version is selected. Only a host implementing the
+attachment contract below can request recomposition. A host that supplies
+its own prebuilt adapter can select it via `DotKtWatchAdapterTargets`.
 
 The adapter prepares a private plugin response for the baseline and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
@@ -331,12 +323,10 @@ applied, watch stops; start a new session instead of replaying the update.
 
 #### Edit a static list of keyed siblings
 
-For a group of already declared children, import `KeyedEditRegion.targets`
-from the adapter build output in your Kotlin app project. Keep it next to
-`KeyedEditRegion.kt`; you can vendor the pair for ordinary builds. The import
-adds only Kotlin source, not a startup hook or a dependency on its C# DLL.
-To edit this layout live, prepare the app with the matching Compose adapter
-as above. The helper used by the project must match the adapter's helper.
+For a group of already declared children, set
+`<DotKtComposeKeyedRegions>true</DotKtComposeKeyedRegions>` in the app
+project. This includes the package's Kotlin helper in all builds, without
+a dependency on the development hook.
 
 ```kotlin
 import androidx.compose.runtime.Composable

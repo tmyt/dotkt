@@ -82,13 +82,10 @@ if [[ -n "$plugin_probe" ]]; then
         "$work/reuse/late-opaque-response.json" >/dev/null
     dotnet host/Probe.dll --opaque-response "$work/reuse/late-opaque-response.json"
 fi
-watch_source="$fixture/../../../toolchain/watch"
-dotnet build "$watch_source/cli/watch.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/watch-cli" \
-    "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
-dotnet build "$watch_source/agent/agent.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/watch-agent" \
-    "-p:RestoreConfigFile=$work/nuget.config" -v q --nologo
-dotnet host/Probe.dll --watch-app "$work/watch-cli/DotKt.Watch.dll" "$work/watch-agent/DotKt.UpdateAgent.dll" \
-    "$work/app/App.ktproj" "$work/watch"
+watch="$tools/watch/cli/DotKt.Watch.dll"
+agent="$tools/watch/agent/DotKt.UpdateAgent.dll"
+dotnet host/Probe.dll --watch-app "$work/app/App.ktproj" "$work/watch"
+bash "$fixture/watch-launch.sh" "$work/watch launch"
 DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet host/Probe.dll "$work/plan/plan.json" "$work/app"
 
 # A normal build can trust timestamp-based incrementality; an exported replacement plan
@@ -133,12 +130,12 @@ if cmp -s "$klib" "$work/reference/previous.klib"; then
     exit 1
 fi
 
-bash "$fixture/watch-probe/run.sh" "$work/watch-agent/DotKt.UpdateAgent.dll"
+bash "$fixture/watch-probe/run.sh" "$agent"
 
 cp -R "$fixture/project-watch" "$work/graph"
 dotnet msbuild graph/app/App.ktproj -restore -t:DotKtWatchPrepare -p:DotKtWatchProjectReferences=true \
     "-p:DotKtCompilationPlanPath=$work/graph/plan/watch.json" -v q -nologo
-dotnet host/Probe.dll --project-watch "$work/watch-cli/DotKt.Watch.dll" "$work/watch-agent/DotKt.UpdateAgent.dll" \
+dotnet host/Probe.dll --project-watch "$watch" "$agent" \
     "$work/graph/plan/watch.json" "$work/graph"
 
 # An opaque response must not override the graph-selected classpath or hide a plugin.

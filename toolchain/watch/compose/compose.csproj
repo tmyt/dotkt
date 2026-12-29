@@ -9,7 +9,7 @@
   <ItemGroup>
     <None Update="DotKt.Watch.Compose.targets" CopyToOutputDirectory="PreserveNewest" />
     <None Update="KeyedEditRegion.targets" CopyToOutputDirectory="PreserveNewest" />
-    <None Update="KeyedEditRegion.kt" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="KeyedEditRegion.kt.in" CopyToOutputDirectory="PreserveNewest" />
     <PackageReference Include="DotKtX.AndroidX.Compose.Runtime" Version="[$(DotKtComposeRuntimeVersion)]"
                       Condition="'$(DotKtComposeRuntimeVersion)' != ''" />
   </ItemGroup>
