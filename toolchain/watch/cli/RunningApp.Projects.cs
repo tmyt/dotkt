@@ -33,7 +33,7 @@ internal sealed partial class RunningApp
         receipt.Members is [var x, var y] && x == library && y == app;
 
     internal async Task UpdateProjects(ProjectCompiler graph, CompilationArtifacts candidate,
-        SourceRevision source, CancellationToken stop)
+        CancellationToken stop)
     {
         var upstream = dependency!.Prepare(graph.Library.AssemblyPath, graph.Library.Image);
         var downstream = edits.Prepare(candidate.AssemblyPath, candidate.Image, upstream is PendingUpdate);
@@ -54,7 +54,7 @@ internal sealed partial class RunningApp
 
         var next = running with { Number = running.Number + 1, EncId = Guid.NewGuid() };
         var request = new Request(Command.ApplyGraph, next, Members: [.. changes]);
-        if (!graph.Current(stop) || !source.IsCurrent())
+        if (!graph.Current(stop))
         {
             Complete(false);
             return;

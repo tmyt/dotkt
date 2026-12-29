@@ -45,23 +45,16 @@ public sealed class EditSession : IDisposable
         var candidate = new ModuleSnapshot(path, origins);
         try
         {
-            if (rebuiltDependency && origins.StructuralEdits == StructuralEditPolicy.NoPlugins &&
-                origins.ModuleVersionId != committed.Origins.ModuleVersionId &&
+            // A rebuilt consumer can have new constants at existing inline sites,
+            // without any changed source literal in this module. The producer
+            // edge authorizes only unchanged-source, retained implementations.
+            var sameSource = rebuiltDependency && origins.StructuralEdits == StructuralEditPolicy.NoPlugins &&
                 origins.Documents.Select(d => (d.Path, d.Sha256)).SequenceEqual(
-                    committed.Origins.Documents.Select(d => (d.Path, d.Sha256))))
-            {
-                // Invalidate the entire set of uniquely retained ordinary bodies.
-                // The producer edge, not a search through IL, authorizes replacement.
-                var invalidated = origins.BodyOwners.Values.Distinct()
-                    .Where(o => o.Kind == BirDefinitionOriginKind.Declaration && o.Role != "constructor" &&
-                        committed.Origins.Definitions.ContainsKey(o))
-                    .Select(o => origins.Definitions[o]).ToImmutableHashSet();
-                match = match with { ChangedCandidateMethods = invalidated, ReplacementMethods = invalidated };
-            }
+                    committed.Origins.Documents.Select(d => (d.Path, d.Sha256)));
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
             var attributes = FixedLayout.RequireSame(committed, candidate, match);
-            var methods = BodyEdits.Compare(committed, candidate, match);
+            var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             if (methods.Count == 0 && attributes.Count == 0 && candidate.Definitions.Added.Count == 0) return new NoChange();
             var bytes = DeltaWriter.Write(initial.Reader, committed.Definitions, state, methods, attributes, candidate);
             var changed = methods.Keys.Select(h => candidate.Reader.GetMethodDefinition(h).GetDeclaringType())

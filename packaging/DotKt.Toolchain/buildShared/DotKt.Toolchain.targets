@@ -519,7 +519,7 @@
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
         CompilerPlugins="@(DotKtCompilerPlugin)" EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)"
-        GraphLibrary="$(_DotKtWatchLibrary)" WatchDependency="@(_DotKtWatchLibraryOutput)"
+        WatchDependency="@(_DotKtWatchLibraryOutput)"
         Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"
         FrontendClasspath="@(DotKtResolvedFrontendClasspath)"
         PlanInputs="@(DotKtCompilationPlanInput);@(CustomAdditionalCompileInputs);@(_DotKtPlanToolInputs);@(_DotKtBackendToolDependency);@(DotKtResolvedFrontendClasspath);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);@(_DotKtPlanResolvedResourceInput)"

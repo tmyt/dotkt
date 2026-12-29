@@ -190,7 +190,9 @@ treats referenced assemblies as fixed inputs.
 On a library edit the host compiles the library first, projects the new
 reference image in a private directory and rebuilds the entire consumer
 against the new reference/runtime pair. This includes inline sites in
-unchanged source. An unsupported change such as a changed default argument
+unchanged source when the expansion changes only constant loads in a
+retained ordinary non-generic method. Constructors and lambdas that would
+need new expansions require a restart. A changed default argument
 requires restart; the host does not apply just the supported half of an edit.
 
 The agent binds the two launched module instances once and validates all

@@ -30,6 +30,13 @@ internal sealed class PlanInputs
         Plan = plan;
     }
 
+    // Never persist inline-edit authority in the standalone SDK plan. Only
+    // the watch coordinator opens a producer with its consumer attached.
+    internal PlanInputs OpenProducer() => new(this, Plan with
+    {
+        FrontendArguments = [.. Plan.FrontendArguments, "-Xdotkt-edit-graph-library"]
+    });
+
     internal string ProjectReference(CompilationArtifacts library)
     {
         var edge = Plan.WatchProject!;
@@ -61,12 +68,13 @@ internal sealed class PlanInputs
         // In a watch graph the SDK emits a separate leading classpath pair.
         args[1] = string.Join(Path.PathSeparator, classpath);
         var files = new Dictionary<string, PlanFile>(Plan.InputFiles, StringComparer.Ordinal);
-        foreach (var file in classpath.Append(reference).Append(library.AssemblyPath))
-            if (!files.ContainsKey(file)) files.Add(file, new(Hash(file), File.ResolveLinkTarget(file, true)?.FullName));
+        var generated = classpath.Where(p => !edge.Classpath.Contains(p, comparer))
+            .Append(reference).Append(library.AssemblyPath).ToArray();
+        foreach (var pair in CompilationPlan.Snapshot(generated)) files.Add(pair.Key, pair.Value);
         return new(this, Plan with
         {
             Backend = backend, FrontendArguments = args,
-            InputFiles = files, PlanInputs = [.. Plan.PlanInputs, .. classpath, reference, library.AssemblyPath]
+            InputFiles = files, PlanInputs = [.. Plan.PlanInputs, .. generated]
         });
     }
 

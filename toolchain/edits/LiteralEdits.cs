@@ -33,10 +33,13 @@ internal sealed class LiteralEdits
         return changes;
     }
 
+    internal static bool IsConstant(short op) =>
+        op == OpCodes.Ldstr.Value || op == OpCodes.Ldc_I4.Value || op == OpCodes.Ldc_I8.Value ||
+        op == OpCodes.Ldc_R4.Value || op == OpCodes.Ldc_R8.Value;
+
     internal bool Consume(int token, short op, int oldOperand, int newOperand)
     {
-        if (op != OpCodes.Ldstr.Value && op != OpCodes.Ldc_I4.Value && op != OpCodes.Ldc_I8.Value &&
-            op != OpCodes.Ldc_R4.Value && op != OpCodes.Ldc_R8.Value) return false;
+        if (!IsConstant(op)) return false;
         // All five load families use one-byte opcodes, including short integer loads.
         return remaining.Remove((token, oldOperand - 1, newOperand - 1));
     }

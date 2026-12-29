@@ -81,7 +81,7 @@ async Task<int> Run(CancellationToken stop)
             if (graph == null)
                 await app.Update(built.Artifacts, previous, compiler!.IsPlanCurrent, token);
             else
-                await app.UpdateProjects(graph, built.Artifacts, previous, token);
+                await app.UpdateProjects(graph, built.Artifacts, token);
         }
     }
 }

@@ -17,4 +17,7 @@
     <Compile Include="../bir-common/CompilerResources.cs" Link="CompilerResources.cs" />
     <Compile Include="../ilemit/AssemblyVersions.cs" Link="AssemblyVersions.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="DotKt.Service" />
+  </ItemGroup>
 </Project>

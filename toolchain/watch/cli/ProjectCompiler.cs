@@ -19,13 +19,21 @@ internal sealed class ProjectCompiler : IAsyncDisposable
     {
         this.template = template;
         edge = template.Plan.WatchProject!;
-        library = new CompilerSession(edge.LibraryPlan, log: Console.Error.WriteLine);
+        library = new CompilerSession(new PlanInputs(edge.LibraryPlan).OpenProducer(), false, Console.Error.WriteLine);
         projections = Directory.CreateTempSubdirectory("dotkt-watch-klibs-");
     }
 
     internal CompilationArtifacts Library => upstream!;
-    internal bool Current(CancellationToken stop) =>
-        library.IsPlanCurrent(stop) && app!.IsPlanCurrent(stop) && selected!.IsCurrent();
+    internal bool Current(CancellationToken stop)
+    {
+        if (!library.IsPlanCurrent(stop) || !app!.IsPlanCurrent(stop))
+            throw new InvalidOperationException("PlanChanged");
+        if (selected!.IsCurrent() && observed!.IsCurrent()) return true;
+        // Include transient save/rename locks. Do not idle on a result that was
+        // discarded just before sending it to the agent.
+        observed = null;
+        return false;
+    }
 
     internal async Task<(CompilationArtifacts Output, SourceRevision Source)> Next(CancellationToken stop)
     {
@@ -63,9 +71,16 @@ internal sealed class ProjectCompiler : IAsyncDisposable
             if (built.Status == CompilationStatus.Superseded) continue;
             observed = snapshot;
             if (!Succeeded(built)) continue;
-            if (Current(stop) && snapshot.IsCurrent()) return (built.Artifacts!, snapshot);
+            try
+            {
+                if (Current(stop)) return (built.Artifacts!, snapshot);
+            }
+            catch
+            {
+                built.Artifacts!.Dispose();
+                throw;
+            }
             built.Artifacts!.Dispose();
-            observed = null;
         }
     }
 

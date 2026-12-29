@@ -68,7 +68,6 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? PluginResponseFile { get; set; }
     public string? DevelopmentStartupHook { get; set; }
     public bool GroupedEdits { get; set; }
-    public bool GraphLibrary { get; set; }
     public ITaskItem[] WatchDependency { get; set; } = [];
     public string Projector { get; set; } = "";
     public ITaskItem[] ProjectionInputs { get; set; } = [];
@@ -110,7 +109,6 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 if (!sourceSet.Contains(graphInput) && File.Exists(graphInput)) inputs.Add(graphInput);
             }
             WatchProject? watch = null;
-            if (GraphLibrary) args.Add("-Xdotkt-edit-graph-library");
             if (WatchDependency.SingleOrDefault() is { } library)
             {
                 var runtime = library.GetMetadata("FullPath");

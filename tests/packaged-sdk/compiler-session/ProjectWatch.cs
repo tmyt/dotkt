@@ -8,8 +8,13 @@ static partial class WatchApp
         var app = Path.Combine(root, "app/App.kt");
         var original = File.ReadAllText(source);
         var consumer = File.ReadAllText(app);
-        var outputs = new[] { "lib/bin/Debug/net10.0/Library.dll", "lib/obj/Debug/net10.0/ref/Library.dll" }
-            .Select(p => Path.Combine(root, p)).ToDictionary(p => p, FileState);
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(plan));
+        var edge = manifest.RootElement.GetProperty("WatchProject");
+        using var library = System.Text.Json.JsonDocument.Parse(File.ReadAllBytes(edge.GetProperty("LibraryPlan").GetString()!));
+        Require(!library.RootElement.GetProperty("FrontendArguments").EnumerateArray()
+            .Any(a => a.GetString() == "-Xdotkt-edit-graph-library"), "Standalone plan gained inline edit authority.");
+        var outputs = new[] { "CompileSlot", "RuntimeSlot" }
+            .Select(slot => edge.GetProperty(slot).GetString()!).Distinct().ToDictionary(p => p, FileState);
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         var temp = Directory.CreateTempSubdirectory("dotkt-watch-");
         var start = Dotnet(watch, plan, agent);
@@ -40,21 +45,21 @@ static partial class WatchApp
             }
 
             await Read("1/110/20");
-            Save(source, original.Replace("= 1\n", "= 2\n"));
-            await Notice("applied generation=1 library=1");
+            Save(source, original.Replace("helper(): Int = 1", "helper(): Int = 2"));
+            await Notice("applied generation=1 library=1 application=0");
             await Read("2/110/20");
-            var changed = original.Replace("= 1\n", "= 3\n").Replace("+ 10", "+ 13");
+            var changed = original.Replace("helper(): Int = 1", "helper(): Int = 3").Replace("+ 10", "+ 13");
             Save(source, changed);
-            await Notice("applied generation=2 library=2");
+            await Notice("applied generation=2 library=2 application=1");
             await Read("3/113/20");
-            Save(source, changed.Replace("= 3\n", "= 4\n").Replace("= 20", "= 30"));
+            Save(source, changed.Replace("helper(): Int = 3", "helper(): Int = 4").Replace("= 20", "= 30"));
             await Notice("restart required");
             await Read("3/113/20");
             Save(source, original);
-            await Notice("applied generation=3 library=3");
+            await Notice("applied generation=3 library=3 application=2");
             await Read("1/110/20");
             Save(app, consumer.Replace("{ 100 }", "{ 200 }"));
-            await Notice("applied generation=4 library=3");
+            await Notice("applied generation=4 library=3 application=3");
             await Read("1/210/20");
             process.StandardInput.Close();
             await process.WaitForExitAsync(timeout.Token);

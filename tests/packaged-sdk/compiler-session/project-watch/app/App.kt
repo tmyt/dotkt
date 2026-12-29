@@ -1,5 +1,7 @@
 import graph.*
 
+fun <T> unrelated(value: T): T = value
+
 fun render() = helper().toString() + "/" + expanded { 100 } + "/" + withDefault()
 
 fun main() {
