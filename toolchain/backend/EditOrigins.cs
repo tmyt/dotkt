@@ -47,6 +47,8 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
     public ImmutableDictionary<(string Document, string Path), string> Creators { get; init; }
         = ImmutableDictionary<(string, string), string>.Empty;
     public ImmutableHashSet<int> SingletonFields { get; init; } = [];
+    /// <summary>Direct non-suspending bodies identified by lowering and joined to their authored occurrence.</summary>
+    public ImmutableHashSet<EditOccurrence> DirectSynchronousBodies { get; init; } = [];
 }
 
 // Private interchange with the matching kotc distribution. File digests bind the

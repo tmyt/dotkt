@@ -54,7 +54,8 @@ The Kotlin editor's JVM Run/Debug action does not launch the CLR debugger.
   coroutine state, or locals eliminated by compilation.
 - **Debugger features:** DotKt does not provide Kotlin expression evaluation
   (including Kotlin expressions in watches), logical stepping across coroutine
-  suspension, SourceLink, or Edit and Continue.
+  suspension, or SourceLink. The separate development CLI described below can
+  apply a limited set of edits; it does not enable edits in VS Code or in watch.
 
 ## Symbols and optimization
 
@@ -66,3 +67,62 @@ PDB and works with optimized builds. Embedded PDBs are not supported.
 Release. Optimized code can step differently and some values may be unavailable.
 For a Release build with JIT optimizations suppressed, use
 `dotnet build -c Release -p:Optimize=false`.
+
+## Opt-in editing under NetCoreDbg (development CLI)
+
+This requires Linux x64, .NET 10 CoreCLR, and the official
+[NetCoreDbg 3.2.0-1092 release](https://github.com/Samsung/netcoredbg/releases/tag/3.2.0-1092).
+Use an unoptimized, framework-dependent Debug application with Portable PDBs
+and SDK-managed compiler arguments. Do not enable compiler plugins, watch
+startup hooks or multi-project watch. The CLI launches and owns a
+fresh process; attaching to an existing process is not supported. It enables
+debugger Hot Reload and `DOTNET_MODIFIABLE_ASSEMBLIES=debug` at launch. It does
+not run the ordinary watch update agent; that agent still refuses updates with
+a debugger attached. Do not use another updater in the same debuggee.
+
+Build the development CLI from the same checkout as the toolchain used by the
+project. For a project already restored from that toolchain, run from the
+project directory (replace the paths and project name):
+
+```sh
+tools=$(dotnet msbuild App.ktproj -getProperty:DotKtToolchainDir -nologo)
+dotnet build /path/to/dotkt/toolchain/watch/debugger/debugger.csproj -c Release \
+  -p:DotKtToolchainTools="$tools" -o /absolute/path/debugger-cli
+dotnet msbuild App.ktproj -t:DotKtWatchPrepare -p:Configuration=Debug \
+  -p:DotKtCompilationPlanPath=/absolute/fresh/directory/plan.json
+dotnet /absolute/path/debugger-cli/DotKt.Debugger.dll \
+  /absolute/fresh/directory/plan.json /path/to/netcoredbg
+```
+
+At the initial stop, run `break /absolute/path/Program.kt:12` (choose the
+line before the call you want to edit), then `continue`. Save the source file
+and run `apply` while stopped. `next`, `step`, `stack` and `locals` are also
+available. `delete <breakpoint-id>` removes a breakpoint; `quit` or EOF ends
+the session. Prepare a fresh plan directory to restart.
+`apply` never resumes the application. When a change is refused, the running
+generation is unchanged; stops still describe the live PDB, not unsent source
+on disk. If the debugger cannot confirm a submitted change in full, the CLI
+ends the session and requires a restart rather than retrying. An inspection
+timeout also ends the session: an outstanding MI response must not be mistaken
+for the next command's response.
+
+The CLI disables NetCoreDbg's Just My Code mode and inspects every reported
+stopped thread. It refuses empty, saturated, or unidentified stacks (which
+can also prevent updates when background threads are waiting). NetCoreDbg MI
+can omit native or unmapped managed frames even with Just My Code disabled;
+this profile only checks mapped, reported frames. Use it for a controlled
+managed debugging session where the edited method is known to be inactive;
+do not use it to establish inactivity through native or unmapped transitions.
+
+NetCoreDbg resolves a retained breakpoint again from its originally requested
+line. An interior breakpoint could otherwise move to a different statement
+when lines are inserted. The CLI refuses line moves when the matching PDBs
+cannot prove that a breakpoint still selects the same method and IL offset.
+Delete that breakpoint before applying the edit, then set it at the new
+location.
+
+| Supported by this CLI | Refused or not supported |
+| --- | --- |
+| A direct literal substitution in one known-inactive ordinary method with the same IL layout, local signature and scopes | An edited method on any reported stack, including an older version; ambiguous or incomplete stack information |
+| One source document and line movement within only the updated method, with a matching new Portable PDB delta and provably stable breakpoint targets | Changed definitions, generic methods, exceptions in the edited method, and methods with inline splices, generated closures, or suspended state |
+| Next invocation uses the updated method and its updated symbols | Remapping an active frame, moving other methods' breakpoints, or migrating captured values and suspended continuations |

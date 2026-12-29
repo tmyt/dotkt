@@ -17,6 +17,7 @@ internal sealed class EditLinks
     readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
     readonly HashSet<object> singletonFields = new(ReferenceEqualityComparer.Instance);
+    readonly Dictionary<object, KotcEditOrigins.Edge?> directBodies = new(ReferenceEqualityComparer.Instance);
 
     internal EditLinks(KotcEditOrigins batch)
     {
@@ -79,7 +80,8 @@ internal sealed class EditLinks
         var edge = fact.Kind switch
         {
             BirDefinitionOriginKind.SharedCell => declarations.GetValueOrDefault(("cell", fact.SourceId)),
-            BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod or BirDefinitionOriginKind.ExecutableBody =>
+            BirDefinitionOriginKind.Declaration or BirDefinitionOriginKind.GeneratedMethod or BirDefinitionOriginKind.ExecutableBody
+                or BirDefinitionOriginKind.DirectSynchronousBody =>
                 declarations.GetValueOrDefault((fact.SourceKind == BirDefinitionOriginKind.LocalFunction ?
                     "local-function" : "declaration", fact.SourceId)),
             BirDefinitionOriginKind.LocalFunction => declarations.GetValueOrDefault(("local-function", fact.SourceId)),
@@ -88,6 +90,11 @@ internal sealed class EditLinks
             _ => null,
         };
         if (edge == null) return;
+        if (fact.Kind == BirDefinitionOriginKind.DirectSynchronousBody)
+        {
+            BindOnce(directBodies, fact.Definition, edge);
+            return;
+        }
         if (fact.Kind == BirDefinitionOriginKind.ExecutableBody)
         {
             if (edge.Role != "cache-getter") bodies.Add((fact.Definition, edge));
@@ -173,6 +180,12 @@ internal sealed class EditLinks
             owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
         {
             LiteralLoads = sites.ToImmutable(),
+            DirectSynchronousBodies = rows.Where(r => !shared.Contains(r.MetadataToken)
+                    && directBodies.GetValueOrDefault(r.Declaration) is { Role: "body" } edge
+                    && physical.GetValueOrDefault(r.Declaration) is { Kind: BirDefinitionOriginKind.Declaration, Role: "body" } owner
+                    && owner.Document == edge.Document && owner.Path == edge.Path
+                    && definitions.ContainsKey(owner))
+                .Select(r => physical[r.Declaration]!.Value).ToImmutableHashSet(),
             HasUnprovedOrderedUses = source.HasUnprovedOrderedUses,
             SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
                 .Select(r => r.MetadataToken).ToImmutableHashSet(),
