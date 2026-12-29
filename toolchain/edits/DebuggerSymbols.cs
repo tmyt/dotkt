@@ -65,7 +65,7 @@ internal sealed record DebugSymbolSnapshot(
 internal sealed record DebuggerSymbolPlan(ImmutableArray<byte> PortablePdb,
     ImmutableArray<DebuggerDocumentLines> LineUpdates, ImmutableArray<int> RetiredMethods,
     ImmutableArray<DebuggerMethodPair> Pairs, ImmutableHashSet<string> AffectedDocuments,
-    ImmutableArray<RetainedSourceStatement> RetainedStatements);
+    ImmutableArray<RetainedSourceStatement> RetainedStatements, DebuggerSymbolCapabilities RequiredCapabilities);
 
 internal readonly record struct DebuggerMethodPair(MethodDefinitionHandle Previous, MethodDefinitionHandle Candidate,
     bool StableOffsets);
@@ -75,7 +75,8 @@ internal static class DebuggerSymbols
     static readonly Guid Sha256 = new("8829d00f-11b8-4213-878b-770e8597ac16");
 
     internal static DebuggerSymbolPlan Prepare(string path, ModuleSnapshot baseline, ModuleSnapshot previous,
-        ModuleSnapshot candidate, EditCorrespondence match, ICollection<MethodDefinitionHandle> changed, int attributes)
+        ModuleSnapshot candidate, EditCorrespondence match, ICollection<MethodDefinitionHandle> changed, int attributes,
+        IReadOnlyDictionary<string, string> sourceChecksums)
     {
         var before = previous.Symbols!;
         var after = candidate.Symbols = DebugSymbolSnapshot.Read(candidate, path);
@@ -94,6 +95,7 @@ internal static class DebuggerSymbols
 
         var pairs = ImmutableArray.CreateBuilder<DebuggerMethodPair>();
         var lineRanges = new List<LineRange>();
+        var required = DebuggerSymbolCapabilities.None;
         foreach (var (handle, info) in after.Methods)
         {
             bool added = candidate.Definitions.IsNew(handle);
@@ -132,6 +134,9 @@ internal static class DebuggerSymbols
                     // exact live slot and its unchanged IL, including
                     // non-editable helpers. This can move symbol lines, but
                     // must never select a replacement or a new code version.
+                    string? primaryDocument = old.Points.FirstOrDefault(point => !point.Hidden).Document;
+                    bool segmentedConstructor = old.Points.Count(point => !point.Hidden) > 1 &&
+                        IsConstructor(candidate.Reader, handle);
                     for (int i = 0; i < old.Points.Length; i++)
                     {
                         var a = old.Points[i];
@@ -140,6 +145,11 @@ internal static class DebuggerSymbols
                         if (a.Column != b.Column || a.EndColumn != b.EndColumn ||
                             a.EndLine - a.Line != b.EndLine - b.Line)
                             throw new UnsupportedEdit("An unchanged method has a non-line symbol move.");
+                        if (a.Line != b.Line)
+                        {
+                            if (a.Document != primaryDocument) required |= DebuggerSymbolCapabilities.MoveSecondaryDocumentLocations;
+                            if (segmentedConstructor) required |= DebuggerSymbolCapabilities.MoveConstructorSegments;
+                        }
                         lineRanges.Add(new(a.Document, a.Line, a.EndLine, checked(b.Line - a.Line)));
                     }
                     affected.UnionWith(VisibleDocuments(info));
@@ -153,13 +163,18 @@ internal static class DebuggerSymbols
 
         var retired = match.RemovedDefinitions.Select(MetadataTokens.EntityHandle)
             .Where(handle => handle.Kind == HandleKind.MethodDefinition).Select(handle => (MethodDefinitionHandle)handle).ToArray();
-        foreach (var method in retired) affected.UnionWith(VisibleDocuments(before.Methods[method]));
+        foreach (var method in retired)
+        {
+            var retiredDocuments = VisibleDocuments(before.Methods[method]).ToArray();
+            if (retiredDocuments.Length != 0) required |= DebuggerSymbolCapabilities.HideRetiredMethodLocations;
+            affected.UnionWith(retiredDocuments);
+        }
         var lines = PlanLines(lineRanges);
         if (changed.Count == 0)
         {
             if (lines.Length != 0)
                 throw new UnsupportedEdit("This debugger transport needs a code change to apply line updates.");
-            return new([], [], [], pairs.ToImmutable(), affected.ToImmutable(), match.RetainedStatements);
+            return new([], [], [], pairs.ToImmutable(), affected.ToImmutable(), match.RetainedStatements, required);
         }
 
         var symbols = new MetadataBuilder();
@@ -168,17 +183,17 @@ internal static class DebuggerSymbols
         {
             if (documentHandles.TryGetValue(name, out var result)) return result;
             var document = after.Documents[name];
-            // The compilation already identified the exact source bytes. Do
-            // not read a working file when constructing a generation's PDB.
+            // A captured file hash is distinct from the normalized PSI
+            // digest used to establish source correspondence.
             var algorithm = document.Algorithm;
             var checksum = document.Checksum;
-            if (newSources.TryGetValue(name, out var source))
+            if (sourceChecksums.TryGetValue(name, out var captured))
             {
                 if (algorithm == Sha256 && checksum.Length != 0 &&
-                    !string.Equals(checksum, source.Sha256, StringComparison.OrdinalIgnoreCase))
+                    !string.Equals(checksum, captured, StringComparison.OrdinalIgnoreCase))
                     throw new UnsupportedEdit("Portable PDB checksum does not match the compiled source.");
                 algorithm = Sha256;
-                checksum = source.Sha256;
+                checksum = captured;
             }
             result = symbols.AddDocument(symbols.GetOrAddDocumentName(name), symbols.GetOrAddGuid(algorithm),
                 symbols.GetOrAddBlob(Convert.FromHexString(checksum)), symbols.GetOrAddGuid(document.Language));
@@ -224,11 +239,17 @@ internal static class DebuggerSymbols
         new PortablePdbBuilder(symbols, rows, default).Serialize(result);
         return new(ImmutableArray.Create(result.ToArray()), lines,
             [.. retired.Select(handle => MetadataTokens.GetToken(previous.References.Translate(handle))).Order()],
-            pairs.ToImmutable(), affected.ToImmutable(), match.RetainedStatements);
+            pairs.ToImmutable(), affected.ToImmutable(), match.RetainedStatements, required);
     }
 
     static MethodBodyBlock Body(ModuleSnapshot module, MethodDefinitionHandle method) =>
         module.PE.GetMethodBody(module.Reader.GetMethodDefinition(method).RelativeVirtualAddress);
+
+    static bool IsConstructor(MetadataReader reader, MethodDefinitionHandle method)
+    {
+        var name = reader.GetMethodDefinition(method).Name;
+        return reader.StringComparer.Equals(name, ".ctor") || reader.StringComparer.Equals(name, ".cctor");
+    }
 
     static IEnumerable<string> VisibleDocuments(DebugSymbolSnapshot.MethodInfo method) =>
         method.Points.Where(point => !point.Hidden).Select(point => point.Document);

@@ -53,6 +53,19 @@ fun protectedCall(): Int = try {
 
 fun capturing(seed: Int): () -> Int = { seed + 300001 }
 
+private class DebugConstructor {
+    val first = anchor()
+    val second = anchor() + 1
+}
+
+fun readSecondaryDocument(): Int {
+    val seed = 1
+    val result = documentWitness { input ->
+        input + seed
+    }
+    return result
+}
+
 private class DebugCallbackBoard {
     private val callbacks = mutableListOf<() -> Int>()
 
@@ -68,7 +81,8 @@ private fun batchLeft(): Int = 410001
 private fun batchRight(): Int = 420001
 
 private fun installDebugCallbacks(state: IntArray, board: DebugCallbackBoard) {
-    board.add({ ++state[0] })
+    val preserved = state
+    board.add({ ++preserved[0] })
 }
 
 private fun shiftedDebugWitness(input: Int): Int {

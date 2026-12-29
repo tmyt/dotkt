@@ -2,11 +2,15 @@ using System.Diagnostics;
 using System.Reflection.Metadata;
 using System.Reflection.Metadata.Ecma335;
 using System.Reflection.PortableExecutable;
+using System.Security.Cryptography;
+using System.Text;
 using DotKt.Build;
 using DotKt.Debugger;
 
 var (plan, source) = (args[0], args[1]);
 var original = File.ReadAllText(source).Replace("\r\n", "\n");
+var inlineSource = Path.Combine(Path.GetDirectoryName(source)!, "Inline.kt");
+var inlineOriginal = File.ReadAllText(inlineSource);
 int subjectLine = Line("    val number = 100001");
 int stepLine = Line("    if (worker) {");
 int callerLine = Line("        val value = subject(false)");
@@ -28,15 +32,27 @@ try
         await Live(cli, debugger, structuralPlan, structuralTrace, otherThread: false, structural: true);
     }
 }
-finally { File.WriteAllText(source, original); }
+finally { File.WriteAllText(source, original); File.WriteAllText(inlineSource, inlineOriginal); }
 
 async Task Symbols()
 {
     await using var compiler = new CompilerSession(plan);
     int revision = 0;
     using var first = await Compile();
+    using (var inlineImage = new PEReader(File.OpenRead(first.AssemblyPath)))
+    using (var pdb = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(first.PdbPath!)))
+    {
+        var metadata = inlineImage.GetMetadataReader();
+        var symbols = pdb.GetMetadataReader();
+        var method = metadata.MethodDefinitions.Single(handle =>
+            metadata.StringComparer.Equals(metadata.GetMethodDefinition(handle).Name, "readSecondaryDocument"));
+        var documents = symbols.GetMethodDebugInformation(method).GetSequencePoints().Where(point => !point.IsHidden)
+            .Select(point => symbols.GetString(symbols.GetDocument(point.Document).Name)).Distinct().ToArray();
+        Require(documents.SequenceEqual([source, inlineSource]), "fixture does not have an inline secondary document");
+    }
     using var edits = new EditSession(first.AssemblyPath, first.Image, first.PdbPath!);
-    using var second = await Compile(At(1));
+    string physicalText = "\ufeff" + At(1).Replace("\n", "\r\n", StringComparison.Ordinal);
+    using var second = await Compile(physicalText);
     try
     {
         using var mismatched = new EditSession(first.AssemblyPath, first.Image, second.PdbPath!);
@@ -44,7 +60,7 @@ async Task Symbols()
     }
     catch (Exception e) when (e.Message.Contains("Portable PDB identity", StringComparison.Ordinal)) { }
 
-    Require(edits.PrepareForDebugger(second.AssemblyPath, second.Image, first.PdbPath!) is RestartRequired,
+    Require(edits.PrepareForDebugger(second.AssemblyPath, second.Image, first.PdbPath!, second.SourceChecksums) is RestartRequired,
         "mismatched edited PDB was accepted");
     var refused = Prepare(second, 1, Guid.Empty);
     using (var pe = new PEReader(File.OpenRead(first.AssemblyPath)))
@@ -64,6 +80,14 @@ async Task Symbols()
     Require(edits.Generation == 0, "refusal advanced the generation");
     var applied = Prepare(second, 1, Guid.Empty);
     Require(applied.Code.EncId != refused.Code.EncId, "new proposal reused an EncId");
+    using (var delta = MetadataReaderProvider.FromPortablePdbImage(applied.PortablePdb))
+    {
+        var pdb = delta.GetMetadataReader();
+        var document = pdb.Documents.Select(pdb.GetDocument).Single(d => pdb.GetString(d.Name) == source);
+        Require(pdb.GetGuid(document.HashAlgorithm) == Guid.Parse("8829d00f-11b8-4213-878b-770e8597ac16") &&
+            pdb.GetBlobBytes(document.Hash).SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(physicalText))),
+            "PDB checksum did not describe the captured CRLF and BOM bytes.");
+    }
     edits.Complete(applied.Code, true);
 
     using var moved = await Compile(At(2).Replace("fun main(", "\nfun main(", StringComparison.Ordinal));
@@ -83,9 +107,23 @@ async Task Symbols()
     Require(applied.Code.Methods.SequenceEqual(appliedAgain.Code.Methods), "successor changed the live method identity");
     edits.Complete(appliedAgain.Code, true);
 
+    const string originalStatement = "    val shiftedOutput = input + 1";
+    using var replaced = await Compile(At(2).Replace(originalStatement,
+        "    val introduced = input\n    val shiftedOutput = introduced + 1", StringComparison.Ordinal));
+    var replacement = edits.PrepareForDebugger(replaced.AssemblyPath, replaced.Image, replaced.PdbPath!, replaced.SourceChecksums);
+    Require(replacement is DebuggerUpdate, $"fixture did not replace the independent method body: {replacement}");
+    int previousLocation = Line(originalStatement);
+    try
+    {
+        edits.PlanBreakpointUpdates((DebuggerUpdate)replacement, [new(1, source, previousLocation, source, previousLocation)]);
+        throw new Exception("An unproved positional statement inherited the previous breakpoint.");
+    }
+    catch (InvalidOperationException ex) when (ex.Message.Contains("Cannot preserve breakpoint", StringComparison.Ordinal)) { }
+    edits.Complete(((DebuggerUpdate)replacement).Code, false);
+
     using var structural = new EditSession(first.AssemblyPath, first.Image, first.PdbPath!);
     using var expanded = await Compile(Expanded(1));
-    var expandedUpdate = structural.PrepareForDebugger(expanded.AssemblyPath, expanded.Image, expanded.PdbPath!);
+    var expandedUpdate = structural.PrepareForDebugger(expanded.AssemblyPath, expanded.Image, expanded.PdbPath!, expanded.SourceChecksums);
     Require(expandedUpdate is DebuggerUpdate, $"structural debugger proposal was refused: {expandedUpdate}");
     var generationOne = (DebuggerUpdate)expandedUpdate;
     using var image = new PEReader(File.OpenRead(first.AssemblyPath));
@@ -98,9 +136,13 @@ async Task Symbols()
     int callback = MethodAt(generationOne, callbackLine);
     Require(MetadataTokens.GetRowNumber(MetadataTokens.EntityHandle(callback)) > unchangedCount,
         "the new callback PDB row did not name an appended live MethodDef");
+    int retainedStatement = Line("    val preserved = state");
+    var inReplacement = structural.PlanBreakpointUpdates(generationOne, [new(1, source, retainedStatement, source, retainedStatement)]);
+    Require(inReplacement is [{ Id: 1 }] && inReplacement[0].Line == retainedStatement,
+        "a positively paired statement lost its breakpoint within a replaced body");
     structural.Complete(generationOne.Code, true);
     using var editedCallback = await Compile(Expanded(2));
-    var next = structural.PrepareForDebugger(editedCallback.AssemblyPath, editedCallback.Image, editedCallback.PdbPath!);
+    var next = structural.PrepareForDebugger(editedCallback.AssemblyPath, editedCallback.Image, editedCallback.PdbPath!, editedCallback.SourceChecksums);
     Require(next is DebuggerUpdate, $"an edit to the added callback was refused: {next}");
     var generationTwo = (DebuggerUpdate)next;
     int movedCallbackLine = LineIn(Expanded(2), "        val newAmount = 800002");
@@ -115,14 +157,14 @@ async Task Symbols()
 
     void Refused(CompilationArtifacts artifacts, params string[] reasons)
     {
-        var result = edits.PrepareForDebugger(artifacts.AssemblyPath, artifacts.Image, artifacts.PdbPath!);
+        var result = edits.PrepareForDebugger(artifacts.AssemblyPath, artifacts.Image, artifacts.PdbPath!, artifacts.SourceChecksums);
         Require(result is RestartRequired failure && reasons.Any(reason => failure.Reason.Contains(reason, StringComparison.Ordinal)),
             $"expected an applicability refusal ({string.Join(", ", reasons)}), got {result}");
     }
 
     DebuggerUpdate Prepare(CompilationArtifacts artifacts, int generation, Guid previous)
     {
-        var result = edits.PrepareForDebugger(artifacts.AssemblyPath, artifacts.Image, artifacts.PdbPath!);
+        var result = edits.PrepareForDebugger(artifacts.AssemblyPath, artifacts.Image, artifacts.PdbPath!, artifacts.SourceChecksums);
         Require(result is DebuggerUpdate d && d.Code.Generation == generation && d.BaseEncId == previous,
             $"expected matching debugger update, got {result}");
         var delta = (DebuggerUpdate)result;
@@ -142,7 +184,7 @@ async Task Symbols()
     async Task<CompilationArtifacts> Compile(string? text = null)
     {
         if (text != null) File.WriteAllText(source, text);
-        var result = await compiler.CompileAsync(compiler.Capture(++revision), stop);
+        var result = await compiler.CompileAsync(compiler.Capture(++revision, includeSourceChecksums: true), stop);
         return result.Artifacts ?? throw new InvalidOperationException($"{result.Status}: {string.Join('\n', result.Diagnostics)}");
     }
 
@@ -209,7 +251,21 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
         for (int generation = 0; generation <= 2; ++generation)
         {
             await WaitFor($"stopped breakpoint-hit {source}:{callerLine}");
-            if (generation > 0)
+        if (generation == 1)
+        {
+            File.WriteAllText(source, At(1).Replace("private class DebugConstructor", "\nprivate class DebugConstructor", StringComparison.Ordinal));
+            await Send("apply");
+            await WaitFor("NetCoreDbg cannot reliably move segmented constructor source locations.");
+            File.WriteAllText(source, At(1));
+            try
+            {
+                File.WriteAllText(inlineSource, "\n" + inlineOriginal);
+                await Send("apply");
+                await WaitFor("NetCoreDbg cannot move unchanged method locations in a secondary source document.");
+            }
+            finally { File.WriteAllText(inlineSource, inlineOriginal); }
+        }
+        if (generation > 0)
             {
                 await Send("apply");
                 await WaitFor($"applied generation={generation}");
@@ -253,7 +309,7 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
     {
         const string caller = "        val left = batchLeft()";
         const string witness = "    val shiftedOutput = input + 1";
-        const string retained = "    board.add({ ++state[0] })";
+        const string retained = "    board.add({ ++preserved[0] })";
 
         await Send($"break {source}:{Line(caller)}");
         await WaitFor("^done,bkpt={number=\"1\"");
@@ -264,9 +320,15 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
         var ambiguous = original.Replace(retained, retained + "\n" + retained, StringComparison.Ordinal);
         File.WriteAllText(source, ambiguous);
         await Send("apply");
-        await WaitFor("edit refused:");
+        await WaitFor("edit refused: No unique correspondence for the declaration or closure structure");
         for (int generation = 1; generation <= 2; ++generation)
         {
+            if (generation == 2)
+            {
+                File.WriteAllText(source, BatchLiterals(original));
+                await Send("apply");
+                await WaitFor("NetCoreDbg cannot hide the source locations of a retired method.");
+            }
             string candidate = Expanded(generation);
             // A request on the first line of the nested function can bind
             // the enclosing call. Use the next unambiguous statement.
@@ -328,6 +390,7 @@ async Task Live(string cli, string debugger, string launchPlan, string traceFile
             Console.WriteLine(line);
             if (line.Contains(expected, StringComparison.Ordinal)) return;
             if (line.StartsWith("edit refused:", StringComparison.Ordinal) ||
+                line.StartsWith("applied generation=", StringComparison.Ordinal) ||
                 expected.StartsWith("stopped ", StringComparison.Ordinal) && line.StartsWith("stopped ", StringComparison.Ordinal))
                 throw new InvalidOperationException($"Waiting for {expected}: {line}");
         }
@@ -340,14 +403,16 @@ string At(int revision) => original.Replace("    val number = 100001", new strin
 
 string Expanded(int generation)
 {
-    const string retained = "    board.add({ ++state[0] })";
+    const string retained = "    board.add({ ++preserved[0] })";
     string gap = new string('\n', generation - 1);
-    return original.Replace("410001", "410002", StringComparison.Ordinal)
-        .Replace("420001", "420002", StringComparison.Ordinal)
+    return BatchLiterals(original)
         .Replace(retained, retained + "\n    val addedState = state\n" + gap +
             $"    board.add({{\n        val newAmount = {800000 + generation}" +
             "\n        val actual = newAmount\n        addedState[0] += actual\n        addedState[0]\n    })", StringComparison.Ordinal);
 }
+
+static string BatchLiterals(string text) => text.Replace("410001", "410002", StringComparison.Ordinal)
+    .Replace("420001", "420002", StringComparison.Ordinal);
 
 int Line(string line) => LineIn(original, line);
 static int LineIn(string source, string line) =>
@@ -376,7 +441,7 @@ static void Policy()
     Console.WriteLine("Debugger generation, activity and MI parsing policy: PASS");
 
     DebuggerUpdate At(int generation, int method, Guid previous) =>
-        new(new(module, generation, Guid.NewGuid(), [method], [], [], []), previous, [], [], [method]);
+        new(new(module, generation, Guid.NewGuid(), [method], [], [], []), previous, [], [], [method], DebuggerSymbolCapabilities.None);
 
     static void Reject(Action action, string reason)
     {

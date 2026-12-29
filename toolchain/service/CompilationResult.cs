@@ -37,9 +37,10 @@ public sealed class CompilationArtifacts : IDisposable
     public string? PdbPath { get; }
     public string? CirDirectory { get; }
     public EditImage Image { get; }
+    public ImmutableDictionary<string, string> SourceChecksums { get; }
     bool disposed;
 
-    internal CompilationArtifacts(string directory, string name, BackendModuleRequest module, EditImage image)
+    internal CompilationArtifacts(string directory, string name, BackendModuleRequest module, EditImage image, SourceRevision revision)
     {
         this.directory = directory;
         AssemblyPath = Path.Combine(module.OutputDirectory, name + ".dll");
@@ -47,6 +48,7 @@ public sealed class CompilationArtifacts : IDisposable
         PdbPath = module.PortablePdbPath;
         CirDirectory = module.CirExportDirectory;
         Image = image;
+        SourceChecksums = revision.CaptureChecksums();
     }
 
     public void Dispose()

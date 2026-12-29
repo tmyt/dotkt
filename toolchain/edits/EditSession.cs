@@ -46,7 +46,8 @@ public sealed partial class EditSession : IDisposable
     internal EditResult Prepare(string path, EditImage origins, bool rebuiltDependency) =>
         PrepareCore(path, origins, null, rebuiltDependency);
 
-    EditResult PrepareCore(string path, EditImage origins, string? pdbPath, bool rebuiltDependency = false)
+    EditResult PrepareCore(string path, EditImage origins, string? pdbPath, bool rebuiltDependency = false,
+        IReadOnlyDictionary<string, string>? sourceChecksums = null)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
@@ -70,7 +71,7 @@ public sealed partial class EditSession : IDisposable
             var attributes = FixedLayout.RequireSame(committed, candidate, match);
             var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             var symbols = pdbPath == null ? default : DebuggerSymbols.Prepare(pdbPath, initial, committed, candidate,
-                match, methods.Keys, attributes.Count);
+                match, methods.Keys, attributes.Count, sourceChecksums!);
             if (methods.Count == 0 && attributes.Count == 0 && candidate.Definitions.Added.Count == 0) return new NoChange();
             var bytes = DeltaWriter.Write(initial.Reader, committed.Definitions, state, methods, attributes, candidate);
             var changed = methods.Keys.Select(h => candidate.Reader.GetMethodDefinition(h).GetDeclaringType())
@@ -81,7 +82,8 @@ public sealed partial class EditSession : IDisposable
                 ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
             pending = (update, candidate, bytes.Next, nextKeys, symbols);
             return symbols == null ? update : new DebuggerUpdate(update, state.EncId, symbols.PortablePdb,
-                symbols.LineUpdates, [.. update.Methods.Concat(symbols.RetiredMethods).Distinct().Order()]);
+                symbols.LineUpdates, [.. update.Methods.Concat(symbols.RetiredMethods).Distinct().Order()],
+                symbols.RequiredCapabilities);
         }
         catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException ||
             pdbPath != null && e is BadImageFormatException or IOException)

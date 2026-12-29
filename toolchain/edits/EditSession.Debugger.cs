@@ -4,7 +4,17 @@ namespace DotKt.Build;
 
 /// <summary>One pending, inseparable code and symbol change. The debugger must confirm both before completion.</summary>
 public sealed record DebuggerUpdate(PendingUpdate Code, Guid BaseEncId, ImmutableArray<byte> PortablePdb,
-    ImmutableArray<DebuggerDocumentLines> LineUpdates, ImmutableArray<int> RequiresInactive) : EditResult;
+    ImmutableArray<DebuggerDocumentLines> LineUpdates, ImmutableArray<int> RequiresInactive,
+    DebuggerSymbolCapabilities RequiredSymbolCapabilities) : EditResult;
+
+[Flags]
+public enum DebuggerSymbolCapabilities
+{
+    None = 0,
+    HideRetiredMethodLocations = 1,
+    MoveConstructorSegments = 2,
+    MoveSecondaryDocumentLocations = 4,
+}
 
 /// <summary>Source coordinates in the previously acknowledged and proposed generations (both one-based).</summary>
 public readonly record struct DebuggerSourceLine(int OldLine, int NewLine);
@@ -24,8 +34,10 @@ public sealed partial class EditSession
     }
 
     /// <summary>Prepare code and symbol changes. Only the debugger can establish inactivity and acknowledge application.</summary>
-    public EditResult PrepareForDebugger(string path, EditImage origins, string portablePdbPath) =>
-        PrepareCore(path, origins, portablePdbPath ?? throw new ArgumentNullException(nameof(portablePdbPath)));
+    public EditResult PrepareForDebugger(string path, EditImage origins, string portablePdbPath,
+        IReadOnlyDictionary<string, string> sourceChecksums) =>
+        PrepareCore(path, origins, portablePdbPath ?? throw new ArgumentNullException(nameof(portablePdbPath)),
+            sourceChecksums: sourceChecksums ?? throw new ArgumentNullException(nameof(sourceChecksums)));
 
     /// <summary>Require provable continuity for the host's observed line bindings before any code is sent.</summary>
     public ImmutableArray<DebuggerBreakpointUpdate> PlanBreakpointUpdates(DebuggerUpdate proposal,

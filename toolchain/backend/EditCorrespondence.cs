@@ -227,7 +227,8 @@ public sealed partial record EditImage
             var previousStatements = map.Before.Statements.ToDictionary(s => s.Path, StringComparer.Ordinal);
             foreach (var next in map.After.Statements)
             {
-                if (next.Span is not { } after || map.Previous(next.Path) is not { } path ||
+                if (next.Span is not { } after || !map.TryGetRetainedStatement(next.Path, out var path) ||
+                    map.Previous(next.Path) != path || map.Retired(path) ||
                     !previousStatements.TryGetValue(path, out var old) || old.Span is not { } before ||
                     map.Previous(next.OwnerPath) != old.OwnerPath ||
                     !BodyOwners.TryGetValue((map.Before.Path, old.OwnerPath), out var priorOwner) ||

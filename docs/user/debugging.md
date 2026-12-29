@@ -146,6 +146,6 @@ binding after submission, the CLI ends the session.
 
 | Supported by this CLI | Refused or not supported |
 | --- | --- |
-| A batch of supported body changes and generated definitions, with a Portable PDB delta keyed to live method tokens | A replaced or retired method on any reported stack, including an older version; ambiguous or incomplete stack information |
-| Line-only movement in unchanged methods alongside a code update, and unambiguous breakpoint moves | An unchanged body that needs more than a line shift, conflicting line mappings, unresolved breakpoint bindings, or line movement without a code update |
+| A batch of supported body changes and generated definitions, with a Portable PDB delta keyed to live method tokens | A replaced or retired method on any reported stack, including an older version; ambiguous or incomplete stack information; retirement of methods with visible source locations |
+| Line-only movement in unchanged methods alongside a code update, and unambiguous breakpoint moves | An unchanged body that needs more than a line shift, a segmented constructor or secondary inline document that needs line changes, conflicting line mappings, unresolved breakpoint bindings, or line movement without a code update |
 | Next invocation uses the updated method and its updated symbols | Generic method updates, exception regions in edited methods, remapping an active frame, or migrating captured values and suspended continuations |

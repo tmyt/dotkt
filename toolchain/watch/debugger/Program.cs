@@ -27,7 +27,7 @@ async Task<int> Run(CancellationToken stop)
     if (compiler.DebuggerEditUnsupportedReason is { } reason)
         throw new InvalidOperationException(reason);
     long revisionNumber = 0;
-    var liveRevision = compiler.Capture(revisionNumber);
+    var liveRevision = compiler.Capture(revisionNumber, includeSourceChecksums: true);
     using var first = await Build(compiler, liveRevision, stop) ?? throw new InvalidOperationException("Cannot build the initial module.");
     string image = Path.Combine(launch, Path.GetFileName(first.AssemblyPath));
     if (!File.Exists(Path.ChangeExtension(image, ".deps.json")) || !File.Exists(Path.ChangeExtension(image, ".runtimeconfig.json")))
@@ -69,7 +69,7 @@ async Task<int> Run(CancellationToken stop)
                 break;
             case "apply":
                 SourceRevision revision;
-                try { revision = compiler.Capture(++revisionNumber); }
+                try { revision = compiler.Capture(++revisionNumber, includeSourceChecksums: true); }
                 catch (IOException error) { Console.WriteLine($"edit refused: {error.Message}"); break; }
                 if (await Apply(debugger, current, module, image, compiler, edits, revision, liveImage, stop)) liveRevision = revision;
                 break;
@@ -129,7 +129,7 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
 {
     using var candidate = await Build(compiler, revision, stop);
     if (candidate == null) return false;
-    var result = edits.PrepareForDebugger(candidate.AssemblyPath, candidate.Image, candidate.PdbPath!);
+    var result = edits.PrepareForDebugger(candidate.AssemblyPath, candidate.Image, candidate.PdbPath!, candidate.SourceChecksums);
     if (result is not DebuggerUpdate proposal)
     {
         Console.WriteLine(result is RestartRequired restart ? $"edit refused: {restart.Reason}" : "unchanged");
@@ -141,6 +141,7 @@ static async Task<bool> Apply(NetCoreDbg debugger, DebuggerStop paused, LoadedMo
     try
     {
         live.RequireNext(proposal);
+        NetCoreDbg.RequireSymbolCapabilities(proposal.RequiredSymbolCapabilities);
         debugger.RequireModule(image, live.Module, module);
         var frames = await debugger.Inspect(paused, stop);
         live.RequireInactive(proposal, frames);

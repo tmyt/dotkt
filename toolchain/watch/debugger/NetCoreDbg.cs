@@ -179,6 +179,18 @@ internal sealed class NetCoreDbg : IDisposable
         breakpoints.Remove(id);
     }
 
+    internal static void RequireSymbolCapabilities(DebuggerSymbolCapabilities required)
+    {
+        if (required.HasFlag(DebuggerSymbolCapabilities.HideRetiredMethodLocations))
+            throw new InvalidOperationException("NetCoreDbg cannot hide the source locations of a retired method.");
+        if (required.HasFlag(DebuggerSymbolCapabilities.MoveConstructorSegments))
+            throw new InvalidOperationException("NetCoreDbg cannot reliably move segmented constructor source locations.");
+        if (required.HasFlag(DebuggerSymbolCapabilities.MoveSecondaryDocumentLocations))
+            throw new InvalidOperationException("NetCoreDbg cannot move unchanged method locations in a secondary source document.");
+        if (required != DebuggerSymbolCapabilities.None)
+            throw new InvalidOperationException("This proposal requires an unknown debugger symbol capability.");
+    }
+
     internal async Task UpdateBreakpoint(DebuggerBreakpointUpdate update, CancellationToken stop)
     {
         var request = breakpoints[update.Id];

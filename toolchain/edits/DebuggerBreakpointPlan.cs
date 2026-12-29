@@ -34,7 +34,11 @@ internal static class DebuggerBreakpointPlan
                 var statements = plan.RetainedStatements.Where(statement =>
                     statement.PreviousMethod == MetadataTokens.GetToken(selected.Previous) &&
                     statement.CandidateMethod == MetadataTokens.GetToken(selected.Candidate) &&
-                    statement.Document == old.Point.Document && Contains(statement.Before, old.Point)).Take(2).ToArray();
+                    statement.Document == old.Point.Document &&
+                    statement.Before.Line == old.Point.Line && statement.Before.Column == old.Point.Column &&
+                    Single(before.Methods[selected.Previous].Points.Where(point => !point.Hidden &&
+                        point.Document == statement.Document && Contains(statement.Before, point))) == old.Point)
+                    .Take(2).ToArray();
                 mapped = statements is [var statement]
                     ? Single(points.Where(point => !point.Hidden && point.Document == statement.Document &&
                         Contains(statement.After, point)))
