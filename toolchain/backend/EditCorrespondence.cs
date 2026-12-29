@@ -6,7 +6,17 @@ namespace DotKt.Build;
 /// Check selected definitions, operands and the complete physical diff before emission.</summary>
 public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModule,
     ImmutableDictionary<int, int> CandidateToPrevious, ImmutableHashSet<int> ChangedCandidateMethods,
-    ImmutableHashSet<int> ReplacementMethods);
+    ImmutableHashSet<int> ReplacementMethods)
+{
+    public ImmutableHashSet<int> AddedDefinitions { get; init; } = [];
+    public ImmutableHashSet<int> RemovedDefinitions { get; init; } = [];
+    public ImmutableDictionary<int, int> GeneratedStorage { get; init; } = ImmutableDictionary<int, int>.Empty;
+
+    /// <summary>Candidate closure constructor to the retained candidate body that must construct it directly.</summary>
+    public ImmutableDictionary<int, int> RecreatedClosures { get; init; } = ImmutableDictionary<int, int>.Empty;
+    /// <summary>Candidate lifted method to the retained candidate body that must load its address directly.</summary>
+    public ImmutableDictionary<int, int> RecreatedLiftedMethods { get; init; } = ImmutableDictionary<int, int>.Empty;
+}
 
 public sealed partial record EditImage
 {
@@ -15,6 +25,7 @@ public sealed partial record EditImage
     {
         var changed = new HashSet<(string Document, string Owner)>();
         var replacements = new HashSet<(string Document, string Owner)>();
+        var regions = new List<StatementEdit>();
         var documents = Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
         restartReason = "The set of source documents changed.";
         if (documents.Count != candidate.Documents.Length) return null;
@@ -25,7 +36,13 @@ public sealed partial record EditImage
             {
                 restartReason = $"The declaration or closure structure changed in {next.Path}.";
                 if (previous.SurfaceSha256 != next.SurfaceSha256 || previous.Bodies.Length != next.Bodies.Length)
-                    return null;
+                {
+                    if (StatementEdit.Match(previous, next) is not { } edit) return null;
+                    regions.Add(edit);
+                    replacements.Add((next.Path, edit.Owner));
+                    changed.Add((next.Path, edit.Owner));
+                    continue;
+                }
                 foreach (var (a, b) in previous.Bodies.Zip(next.Bodies))
                 {
                     if (a.OwnerPath != b.OwnerPath) return null;
@@ -50,16 +67,40 @@ public sealed partial record EditImage
             }
         }
 
-        var rows = ImmutableDictionary.CreateBuilder<int, int>();
-        foreach (var (occurrence, token) in candidate.Definitions)
-            if (Definitions.TryGetValue(occurrence, out var old)) rows.Add(token, old);
-
+        var additions = ImmutableHashSet.CreateBuilder<int>();
+        var removed = ImmutableHashSet.CreateBuilder<int>();
+        foreach (var edit in regions)
+        {
+            var image = edit.Insertion ? candidate : this;
+            foreach (var (origin, token) in image.Definitions)
+            {
+                if (!edit.Contains(origin.Document, origin.Path)) continue;
+                if (origin.Role == "classifier") return null;
+                if (origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
+                    BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
+                    BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration)) return null;
+                (edit.Insertion ? additions : removed).Add(token);
+            }
+        }
+        var storage = ImmutableDictionary.CreateBuilder<int, int>();
+        foreach (var (key, getter) in candidate.Definitions)
+        {
+            if (key.Role != "cache-getter" || !additions.Contains(getter)) continue;
+            if (!candidate.Definitions.TryGetValue(key with { Role = "cache-field" }, out int field) ||
+                !additions.Contains(field) ||
+                !candidate.Definitions.TryGetValue(key with { Role = "lifted" }, out int body) ||
+                !additions.Contains(body)) return null;
+            storage.Add(getter, field);
+        }
         var targets = ImmutableHashSet.CreateBuilder<int>();
         var replace = ImmutableHashSet.CreateBuilder<int>();
+        var recreated = ImmutableDictionary.CreateBuilder<int, int>();
+        var recreatedLifted = ImmutableDictionary.CreateBuilder<int, int>();
+        var statementOwners = regions.Select(edit => (edit.Document, edit.Owner)).ToHashSet();
         foreach (var owner in changed)
         {
             if (!BodyOwners.TryGetValue(owner, out var old) || !candidate.BodyOwners.TryGetValue(owner, out var current)
-                || old != current)
+                || old != current && !statementOwners.Contains(owner))
             {
                 restartReason = $"No unique implementation for the edited body in {owner.Document} at {owner.Owner}.";
                 return null;
@@ -70,15 +111,30 @@ public sealed partial record EditImage
                 restartReason = $"No stable body and capture contract for {owner.Document} at {owner.Owner}.";
                 // The owner of an inlined region is its unique consuming
                 // implementation, not a method at the region's syntax path.
-                var implementation = (current.Document, current.Path);
-                if (current.Kind == BirDefinitionOriginKind.ClosureInvoke &&
-                    (!Environments.TryGetValue(implementation, out var before) ||
-                     !candidate.Environments.TryGetValue(implementation, out var after) ||
-                     !before.SequenceEqual(after))) return null;
+                if (old != current || current.Kind == BirDefinitionOriginKind.ClosureInvoke)
+                {
+                    if (!Environments.TryGetValue((old.Document, old.Path), out var before) ||
+                        !candidate.Environments.TryGetValue((current.Document, current.Path), out var after)) return null;
+                    if (old != current || !before.SequenceEqual(after))
+                    {
+                        if (!statementOwners.Contains(owner) ||
+                            ClosureEdits.Recreate(this, candidate, old, current, before, after) is not { } closure ||
+                            closure.Before.Any(removed.Contains) || closure.After.Any(additions.Contains) ||
+                            !(closure.Lifted ? recreatedLifted : recreated).TryAdd(closure.Entry, closure.Creator)) return null;
+                        // Existing delegates keep their complete original implementation.
+                        // Route future construction through the retained creator's live slot.
+                        additions.UnionWith(closure.After);
+                        removed.UnionWith(closure.Before);
+                        replace.Add(closure.Creator);
+                        targets.Add(closure.Creator);
+                        continue;
+                    }
+                }
                 replace.Add(token);
             }
             targets.Add(token);
         }
+        replace.UnionWith(additions);
         // A wholesale body replacement cannot simultaneously attest a
         // literal-only edit in another region of that implementation.
         foreach (var owner in changed)
@@ -87,7 +143,23 @@ public sealed partial record EditImage
                 restartReason = "A replaced body also contains a separately edited literal region.";
                 return null;
             }
+        var rows = ImmutableDictionary.CreateBuilder<int, int>();
+        foreach (var (occurrence, token) in candidate.Definitions)
+            if (!additions.Contains(token) && Definitions.TryGetValue(occurrence, out var old) && !removed.Contains(old))
+                rows.Add(token, old);
+        if (recreated.Values.Concat(recreatedLifted.Values).Any(creator => !rows.ContainsKey(creator)))
+        {
+            restartReason = "The recreated closure has no retained direct creator implementation.";
+            return null;
+        }
         restartReason = null;
-        return new(ModuleVersionId, candidate.ModuleVersionId, rows.ToImmutable(), targets.ToImmutable(), replace.ToImmutable());
+        return new(ModuleVersionId, candidate.ModuleVersionId, rows.ToImmutable(), targets.ToImmutable(), replace.ToImmutable())
+        {
+            AddedDefinitions = additions.ToImmutable(),
+            RemovedDefinitions = removed.ToImmutable(),
+            GeneratedStorage = storage.ToImmutable(),
+            RecreatedClosures = recreated.ToImmutable(),
+            RecreatedLiftedMethods = recreatedLifted.ToImmutable(),
+        };
     }
 }

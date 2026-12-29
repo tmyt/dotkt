@@ -453,7 +453,7 @@ internal fun BirEmitter.lambda(node: IrFunctionExpression): BirExpression {
 				birType(fn.returnType), body, semanticOwner)
 		} }
 		liftedMethods.add(declaration)
-		recordEditDeclaration(fn, declaration.declarationId)
+		editOrigins?.recordLifted(fn, declaration.declarationId)
 		return liftedDelegate(lift, ftype, typeArgs, semanticUseSiteOwnerSpec())
 	}
 	return capturingClosure(fn, ftype, captures, fn.parameters)
@@ -560,7 +560,7 @@ internal fun BirEmitter.samConversion(node: IrTypeOperatorCall): BirExpression {
 	}
 	val ret = birType(fn.returnType)
 	val captures = capturedVars(fn)
-	val cname = "dotkt\$${synthScope}\$Sam${closureCounter++}"
+	val cname = "dotkt\$${synthScope}\$Sam${samCounter++}"
 	val capPairs = uniqueCaptureNames(captures)
 	val freeTps = freeTypeParams(listOf(funIface) + capPairs.map { it.first.type } + fn.parameters.map { it.type } + listOf(fn.returnType) + bodyTypeOperands(fn))
 	val tArgs = liftedTypeArguments(freeTps)
@@ -598,7 +598,7 @@ private fun BirEmitter.forwardingSam(target: IrSimpleType, owner: IrClass, sam: 
 	val types = orderedLambdaParams(sam).map { birType(close.substitute(it.type)) }
 	val slots = types.indices.map { BirLocalSlot("arg$it") }
 	val ret = birType(close.substitute(sam.returnType))
-	val name = "dotkt\$${synthScope}\$Sam${closureCounter++}"
+	val name = "dotkt\$${synthScope}\$Sam${samCounter++}"
 	val free = freeTypeParams(listOf(target, operandType))
 	val field = BirFieldDeclaration("function", function, sourceFieldId = allocateSourceStorageId())
 	val receiver = BirFieldGet(TypeNode.Fqn(name, liftedTypeArguments(free)), BirThis(), field.name,
@@ -1133,6 +1133,7 @@ private fun BirEmitter.functionReferenceInvocation(
 		val freeTps = freeTypeParams(listOf(sourceReceiver.type) + nodeTypeArgs)
 		val typeArgs = liftedTypeArguments(freeTps)
 		val receiverStorage = closureCaptureStorage("__recv", selfT)
+		editOrigins?.recordBoundReference(node, receiverStorage.sourceFieldId)
 		val recv = receiverStorage.readClosureCapture(TypeNode.Fqn(cname, typeArgs), sty = selfT)
 		val declaration = physicalIdentityDeclaration
 		val declarationOwner = declaration.parent as IrClass
@@ -1510,6 +1511,7 @@ private fun BirEmitter.boundExtFnRef(node: IrFunctionReference, fn: IrSimpleFunc
 	val bindings = regTypes.indices.map { BirLocalSlot("__a${it + 1}") }
 	val invokeParams = bindings.lambdaParameters(regTypes)
 	val receiverStorage = closureCaptureStorage("__recv", selfT)
+	editOrigins?.recordBoundReference(node, receiverStorage.sourceFieldId)
 	// The closure must be GENERIC over any enclosing type params referenced by the captured receiver or the invoke
 	// signature (reified CLR generics) — mirrors `lambda()`'s freeTps over capture+param+ret types.
 	val nodeTypeArgs = (node.type as? IrSimpleType)?.arguments?.mapNotNull { (it as? IrTypeProjection)?.type }.orEmpty()
@@ -1720,7 +1722,7 @@ internal fun BirEmitter.propertyRef(node: IrPropertyReference): BirExpression {
 	// A top-level NON-ext property (`::x`) is neither — it stays the plain static-field/get_ path below.
 	val bound = arity0 && capturedRecv != null && (declClass != null || hasExtRecv)
 	val unbound = !arity0 && (declClass != null || hasExtRecv)
-	val cname = "dotkt\$${synthScope}\$PropRef${closureCounter++}"
+	val cname = "dotkt\$${synthScope}\$PropRef${propertyReferenceCounter++}"
 	val captureOwner = TypeNode.Fqn(cname, liftedTypeArguments(freeTps))
 
 	val receiverStorage = capturedRecv?.takeIf { bound }?.let {

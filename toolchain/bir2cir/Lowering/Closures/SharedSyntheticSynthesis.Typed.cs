@@ -8,7 +8,8 @@ static partial class SharedSyntheticSynthesis
     // appends representation declarations and consumes the explicit cell registry.
     public static void Apply(BirFileDeclaration file, ReferenceMetadataIndex refs,
         ICollection<CellStorage> sharedCells = null,
-        Action<BirRefTypeDeclaration, BirFieldDeclaration> materializedStorage = null)
+        Action<BirRefTypeDeclaration, BirFieldDeclaration> materializedStorage = null,
+        HostedDefinitionOrigins origins = null)
     {
         if (!file.Types.HasValue) file.Types = Array.Empty<IBirTypeDeclaration>();
         var present = file.Types.Value.Where(type => type.Name.HasValue)
@@ -33,6 +34,7 @@ static partial class SharedSyntheticSynthesis
                     continue;
                 if (!present.Add(spec.Name)) continue;
                 var cell = BuildRefCell(spec, out var storageField);
+                origins?.MaterializeCell(spec.Declaration, cell, storageField, cell.Ctors.Value.Single());
                 materializedStorage?.Invoke(spec.Declaration, storageField);
                 var position = file.Pos.OrDefault();
                 ClosureSynthesis.RecordCaptureLegality(spec.Name,

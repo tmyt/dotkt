@@ -89,6 +89,46 @@ class EditOriginSyntaxTest {
 		assertEquals(a.document.surfaceSha256, shape(factory, newLocal).document.surfaceSha256)
 	}
 
+	@Test
+	fun blockSeparatorsDoNotHideEitherPossibleStatementInsertion() = inEnvironment { factory ->
+		val call = "register { state[0] += 2 }"
+		val base = shape(factory, "fun install() { $call }").document
+		val edited = "fun install() { $call\nstate[0]++; $call }"
+		val after = shape(factory, edited)
+		val (first, middle, last) = after.document.statements.filter { it.ownerPath == after.occurrences.first().path }
+		assertEquals(base.chunks, after.document.chunks.removing(first.begin, middle.end))
+		assertEquals(base.chunks, after.document.chunks.removing(middle.begin, last.end))
+		val newline = shape(factory, edited.replace("; ", "\n"))
+		assertEquals(after.copy(document = after.document.copy(sha256 = newline.document.sha256)), newline)
+		val whenExpression = "fun install() = when (0) { 0 -> Unit; else -> Unit }"
+		assertNotEquals(shape(factory, whenExpression).document.syntaxSha256,
+			shape(factory, whenExpression.replace("; ", "\n")).document.syntaxSha256)
+	}
+
+	@Test
+	fun firstStatementDoesNotSplitAnEmptyBlocksRetainedSyntax() = inEnvironment { factory ->
+		for (source in listOf("fun install() { /* end */ }", "fun install() { val local = { /* end */ } }")) {
+			val before = shape(factory, source).document
+			val after = shape(factory, source.replace("/* end */", "register { state[0] += 2 }")).document
+			val inserted = after.statements.last { statement -> before.statements.none { it.path == statement.path } }
+			assertEquals(before.chunks, after.chunks.removing(inserted.begin, inserted.end), source)
+		}
+	}
+
+	@Test
+	fun qualifiedCallableReferencesRetainTheirOccurrenceWithoutEditingTheReceiver() = inEnvironment { factory ->
+		val source = "fun read() = box(7)::value"
+		val base = shape(factory, source)
+		assertEquals(1, base.occurrences.count { it.role == "callable-reference" })
+		assertEquals(emptyList(), base.document.literals)
+		for (changed in listOf(source.replace("box", "other"), source.replace("7", "8"), source.replace("value", "otherValue"))) {
+			assertEquals(base.occurrences, shape(factory, changed).occurrences)
+			assertNotEquals(base.document.surfaceSha256, shape(factory, changed).document.surfaceSha256)
+		}
+	}
+
+	private fun List<String>.removing(begin: Int, end: Int) = take(begin) + drop(end)
+
 	private data class Snapshot(val document: EditSourceDocument, val occurrences: List<EditSourceOccurrence>)
 
 	private fun shape(factory: KtPsiFactory, source: String, numericType: (KtConstantExpression) -> String? = { "kotlin/Int" }): Snapshot {

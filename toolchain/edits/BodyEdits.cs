@@ -14,15 +14,17 @@ internal static class BodyEdits
     {
         var result = new Dictionary<MethodDefinitionHandle, Func<MetadataBuilder, byte[]>>();
         var edits = LiteralEdits.Collect(previous.Origins, candidate.Origins, match);
+        var constructors = match.RecreatedClosures.ToDictionary();
+        var liftedMethods = match.RecreatedLiftedMethods.ToDictionary();
         foreach (var handle in candidate.Reader.MethodDefinitions)
         {
             int token = MetadataTokens.GetToken(handle);
-            bool selected = match.ChangedCandidateMethods.Contains(token);
-            // We can check an unchanged row without giving it an edit identity.
-            // Never substitute an equal RID for a missing or relocated live definition.
-            if (selected && (!match.CandidateToPrevious.TryGetValue(token, out var mapped) || mapped != token))
-                throw new UnsupportedEdit("An edited implementation changed physical location.");
-            int oldRva = previous.Reader.GetMethodDefinition(handle).RelativeVirtualAddress;
+            bool added = candidate.Definitions.IsNew(handle);
+            bool selected = added || match.ChangedCandidateMethods.Contains(token);
+            if (selected && !candidate.Definitions.IsSelected(handle))
+                throw new UnsupportedEdit("No corresponding edited implementation.");
+            int oldRva = added ? 0 : previous.Reader.GetMethodDefinition(
+                (MethodDefinitionHandle)candidate.Definitions.Previous(handle)).RelativeVirtualAddress;
             int newRva = candidate.Reader.GetMethodDefinition(handle).RelativeVirtualAddress;
             if (selected)
             {
@@ -31,32 +33,44 @@ internal static class BodyEdits
                     candidate.Reader.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count != 0)
                     throw new UnsupportedEdit("Generic method updates require additional runtime capabilities.");
             }
-            if (oldRva == 0 && newRva == 0) continue;
-            if (oldRva == 0 || newRva == 0) throw Changed(token);
-            var oldBody = previous.PE.GetMethodBody(oldRva);
+            if (!added && oldRva == 0 && newRva == 0) continue;
+            if ((!added && oldRva == 0) || newRva == 0) throw Changed(token);
+            var oldBody = added ? null : previous.PE.GetMethodBody(oldRva);
             var newBody = candidate.PE.GetMethodBody(newRva);
-            bool replacement = match.ReplacementMethods.Contains(token);
-            if (!replacement && (oldBody.MaxStack != newBody.MaxStack ||
+            bool replacement = added || match.ReplacementMethods.Contains(token);
+            if (!replacement && (oldBody!.MaxStack != newBody.MaxStack ||
                 previous.References.Translate(oldBody.LocalSignature) != candidate.References.Translate(newBody.LocalSignature) ||
                 oldBody.LocalVariablesInitialized != newBody.LocalVariablesInitialized) &&
                 !EquivalentHeaderTransition(previous, oldRva, oldBody, candidate, newRva, newBody)) throw Changed(token);
-            var (before, oldPositions) = Instructions(oldBody, previous.Reader);
             var (after, newPositions) = Instructions(newBody, candidate.Reader);
             if (replacement)
             {
-                candidate.References.RequireOperand(newBody.LocalSignature, match);
+                CheckOperands();
+                result.Add(handle, Encode);
+                continue;
+            }
+            var (before, oldPositions) = Instructions(oldBody!, previous.Reader);
+            void CheckOperands()
+            {
+                candidate.References.RequireOperand(newBody.LocalSignature);
                 foreach (var region in newBody.ExceptionRegions)
                     if (region.Kind == ExceptionRegionKind.Catch)
-                        candidate.References.RequireOperand(region.CatchType, match);
+                        candidate.References.RequireOperand(region.CatchType);
                 foreach (var op in after)
+                {
                     if (op.IsHandle && op.Operation != OpCodes.Ldstr.Value)
-                        candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value), match);
+                        candidate.References.RequireOperand(MetadataTokens.EntityHandle((int)op.Value));
+                    var creation = op.Operation == OpCodes.Newobj.Value ? constructors :
+                        op.Operation == OpCodes.Ldftn.Value ? liftedMethods : null;
+                    if (creation != null && creation.TryGetValue((int)op.Value, out int creator) && creator == token)
+                        creation.Remove((int)op.Value);
+                }
             }
-            if (!replacement && (before.Count != after.Count ||
-                !SameExceptionRegions(oldBody.ExceptionRegions, oldPositions, previous.References,
-                    newBody.ExceptionRegions, newPositions, candidate.References))) throw Changed(token);
-            bool changed = replacement;
-            for (int i = 0; !replacement && i < before.Count; i++)
+            if (before.Count != after.Count ||
+                !SameExceptionRegions(oldBody!.ExceptionRegions, oldPositions, previous.References,
+                    newBody.ExceptionRegions, newPositions, candidate.References)) throw Changed(token);
+            bool changed = false;
+            for (int i = 0; i < before.Count; i++)
             {
                 var x = before[i];
                 var y = after[i];
@@ -69,8 +83,7 @@ internal static class BodyEdits
                 changed = true;
             }
             if (!changed) continue;
-            var live = (MethodDefinitionHandle)MetadataTokens.EntityHandle(match.CandidateToPrevious[token]);
-            result.Add(live, Encode);
+            result.Add(handle, Encode);
             byte[] Encode(MetadataBuilder metadata)
             {
                 // Use the complete candidate body, including its new size, branch
@@ -93,6 +106,11 @@ internal static class BodyEdits
                 return bytes;
             }
         }
+        // Lexical ownership alone cannot establish creation after inlining
+        // or hoisting. The selected parent must bind the fresh implementation
+        // directly; it may never install a field into an already-live closure.
+        if (constructors.Count != 0 || liftedMethods.Count != 0)
+            throw new UnsupportedEdit("No direct creation site for a changed capture environment.");
         edits.Complete();
         return result;
     }

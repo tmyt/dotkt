@@ -240,7 +240,9 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	// Exact source storage is independent of the published identity of a property's CLR surface.
 	internal fun sourceFieldId(field: IrField?): String? {
 		if (field == null || field.getPackageFragment() !in sourceFragments) return null
-		return sourceFieldIds.getOrPut(field, ::allocateSourceStorageId)
+		return sourceFieldIds.getOrPut(field) {
+			allocateSourceStorageId().also { editOrigins?.recordStorage(field, it) }
+		}
 	}
 
 	internal fun enumEntryStorageId(entry: IrEnumEntry): String? =
@@ -481,10 +483,15 @@ class BirEmitter(internal val messageCollector: MessageCollector? = null, intern
 	}
 	private var liftSource = ""
 	private var liftOrdinal = 0
+	private val liftedNameOrdinals = mutableMapOf<String, Int>()
 	internal data class LiftedCallable(val name: String, val declarationId: String)
 	// `:` cannot appear in a Kotlin identifier, so the spelling only has to separate CLR helpers.
-	internal fun allocateLiftedCallable(kind: String): LiftedCallable =
-		LiftedCallable("dotkt:$kind:${lambdaCounter++}", allocateLiftedDeclarationId())
+	// Unrelated helper kinds do not consume one another's names. These ordinals do not bind references.
+	internal fun allocateLiftedCallable(kind: String): LiftedCallable {
+		val ordinal = liftedNameOrdinals.getOrDefault(kind, 0)
+		liftedNameOrdinals[kind] = ordinal + 1
+		return LiftedCallable("dotkt:$kind:$ordinal", allocateLiftedDeclarationId())
+	}
 
 	internal fun allocateLiftedDeclarationId(): String = liftedDeclarationIdentity(liftSource, liftOrdinal++)
 
@@ -671,8 +678,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	// Building the stdlib ITSELF: emit kotlin.* REFERENCE types (List/Set/Map/Iterable/Iterator/Map.Entry) as their real
 	// kotlin.* types, NOT lowered to the BCL — the BCL substitution is the consuming APP's emit-time job (driven by the
 	// @Clr metadata). Value-type primitives (Int/Bool/Char/Unit/Nothing/String) stay compiler-intrinsic either way.
-	internal var lambdaCounter = 0
 	internal var closureCounter = 0
+	internal var samCounter = 0
+	internal var propertyReferenceCounter = 0
 	// CFG block-IR (E-0.5): file-global unique label ids (never reset) so ids never collide across methods/lambdas.
 	internal var cfgLabelN = 0
 	internal fun cfgFresh(): Int = cfgLabelN++
@@ -1171,6 +1179,7 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 			typeArgSubst.putAll(savedSubst)
 		}
 		refTypes[key] = fact
+		editOrigins?.recordCell(d, fact.storageId)
 		refTypeByVariable[d] = fact
 		return name
 	}

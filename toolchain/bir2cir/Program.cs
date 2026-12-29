@@ -624,6 +624,7 @@ sealed class Pipeline
         }
         var captured = DeclarationSignatureIdentity.Capture(TakeSources());
         var bindLocalDefaultFields = LocalFieldDefinitions.BindSource(captured, out var publishExecutableField);
+        origins?.BindCells(captured);
         FBoundStarProjectionErasure.CaptureCanonicalSourceFieldGetters(captured);
         for (var index = 0; index < captured.Length; index++)
         {
@@ -845,7 +846,7 @@ sealed class Pipeline
                 SupertypeGraph.AdmitSyntheticSlotOwner(type, authoredSlotHierarchy, declarationSlotEdges);
             }
             SharedSyntheticSynthesis.Apply(source, refs, sharedCells,
-                genericRepresentations.RegisterNativeStorageMaterialization);
+                genericRepresentations.RegisterNativeStorageMaterialization, origins);
         }
         inventory.EmittedTypeFqns.UnionWith(sharedCells.Select(cell => cell.Owner));
         SharedSyntheticSynthesis.MaterializeCharSequence(captured, publishSharedDefinitions: !appBuild, references: refs);
@@ -1600,7 +1601,10 @@ sealed class Pipeline
         // The remaining type/slot/suspend owners consume this module-wide set.
         var staged = new List<(BirFileDeclaration Root, string OutputName)>();
         foreach (var bir in birFiles)
+        {
+            origins?.PhysicalInput(bir.Root, bir.Path);
             staged.Add((bir.Root, OutputNameFor(bir.Path)));
+        }
 
         // Continue the owning prefix's selected carrier facts;
         // do not reselect them after source custody completes.
@@ -1723,7 +1727,7 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
-        var delegateDeclarations = new PhysicalDelegateDeclarations();
+        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.
@@ -1903,7 +1907,7 @@ sealed class Pipeline
             // and every Kotlin stamp would then silently vanish (its attr class absent -> BuildCab skips).
             if (pendingOutput.Any(f => f.OutputName == synthName) || physicalDefinitions.Any(file => file.OutputName == synthName))
                 throw new InvalidOperationException($"bir2cir: reserved synthetic CIR name '{synthName}' collides with an input file");
-            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode);
+            var attributeDefinitions = RoundtripMetadata.SynthDefsFile(refs, _options.StdlibMode, origins);
             if (module.Preparation.EmbedExtensionMarker)
                 attributeDefinitions = attributeDefinitions with {
                     Types = [.. attributeDefinitions.Types, RoundtripMetadata.ExtensionMarkerDefinition(

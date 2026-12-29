@@ -11,18 +11,20 @@ sealed class TypedPhysicalDelegateAdapter
     readonly IReadOnlySet<string> localTypes;
     readonly Func<IBirExpression> unitValue;
     readonly PhysicalDelegateDeclarations declarations;
+    readonly bool valueFlow;
     readonly Dictionary<string, BirClassDefinition> adapters = new(StringComparer.Ordinal);
     readonly RecursiveDelegateMaps recursiveMaps;
     BirFileDeclaration document;
     string scope;
 
     internal TypedPhysicalDelegateAdapter(IReadOnlySet<string> localTypes, ReferenceMetadataIndex references, Func<IBirExpression> unitValue,
-        PhysicalDelegateDeclarations declarations)
+        PhysicalDelegateDeclarations declarations, bool valueFlow = false)
     {
         this.references = references;
         this.localTypes = localTypes;
         this.unitValue = unitValue;
         this.declarations = declarations;
+        this.valueFlow = valueFlow;
         recursiveMaps = new(localTypes, references, scope => declarations.FreshAdapterName(scope, "DelegateMap"));
     }
 
@@ -154,7 +156,7 @@ sealed class TypedPhysicalDelegateAdapter
                 result.Source != null ? value : FunctionValueRepresentation.RuntimeViewCall(
                     new BirCast { Type = new TypeNode.Fqn("System.Object"), E = OptionalField<IBirExpression>.Of(value) },
                     result.Selected.DelegateParams.Length, !references.OwnsStdlibRuntimeDeclaration(FunctionValueRepresentation.FunctionRuntime)),
-                result.Selected, result.Slot, result.Source, result.NativeSource));
+                result.Selected, result.Slot, result.Source, result.NativeSource), document, valueFlow, key);
         document.Types = document.Types.OrEmpty().Append(declaration).ToArray();
         references?.RegisterLocalEmittedType(declaration.Name.Value);
         adapters[key] = declaration;

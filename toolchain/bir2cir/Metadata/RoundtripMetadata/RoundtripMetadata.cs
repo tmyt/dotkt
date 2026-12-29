@@ -232,7 +232,8 @@ static partial class RoundtripMetadata
     // The catalog emits each carrier with exactly its one authored constructor.
     internal const int CompilerCarrierConstructorIndex = 0;
 
-    public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, BuildStdlibMode build)
+    public static CirFileDeclaration SynthDefsFile(ReferenceMetadataIndex refs, BuildStdlibMode build,
+        HostedDefinitionOrigins origins = null)
     {
         // Resolve the shared base delegation BEFORE any ctor is built, so every synthesized class states the
         // member it delegates to rather than describing it.
@@ -269,6 +270,7 @@ static partial class RoundtripMetadata
             if (definition.Retain is { } keep)
                 parameters[keep.Slot] = parameters[keep.Slot] with { Attrs = new[] { Retain(keep.Members) } };
             var constructor = Ctor(parameters);
+            origins?.MaterializeCarrier(definition, constructor);
             return definition.Sites == CarrierSite.Assembly
                 ? SourceAttributeDefinition(definition, refs, constructor)
                 : AttrClass(definition.Name, refs, constructor);

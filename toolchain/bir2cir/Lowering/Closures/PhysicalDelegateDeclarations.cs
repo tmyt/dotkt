@@ -7,6 +7,7 @@ using DotKt.Cir;
 sealed partial class PhysicalDelegateDeclarations
 {
     int nextAdapter;
+    internal HostedDefinitionOrigins Origins { get; init; }
     readonly HashSet<string> nativeResultTargets = new(StringComparer.Ordinal);
     internal bool PublishesResult(string name) => nativeResultTargets.Contains(name);
 
@@ -14,7 +15,8 @@ sealed partial class PhysicalDelegateDeclarations
 
     internal BirClassDefinition CreateAdapter(IReadOnlySet<string> localTypes, string scope, ClrMemberResolution.DelegateAdapterPlan plan,
         ReferenceMetadataIndex references, Func<IBirExpression> unitValue,
-        Func<IBirExpression, ClrMemberResolution.ReturnedFunction, IBirExpression> adaptResult)
+        Func<IBirExpression, ClrMemberResolution.ReturnedFunction, IBirExpression> adaptResult,
+        BirFileDeclaration document, bool valueFlow, string key)
     {
         var name = FreshAdapterName(scope, "UnitDelegateAdapter");
         var arity = plan.GenericArity ?? plan.Arity;
@@ -83,17 +85,19 @@ sealed partial class PhysicalDelegateDeclarations
             Params = parameters,
             Ret = plan.Return, Body = body, BodyTerminates = true, SourceClrBoundary = plan.PublishReturn,
         };
+        var constructor = new BirConstructor {
+            Params = new[] { capture },
+            BaseArgs = OptionalField<IBirExpression[]>.Null,
+            Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
+                OwnerType = self, Recv = new BirThis(), Name = storage.Name, Value = new BirLocal { Binding = capture.Binding },
+            }, storage) },
+        };
+        BirFunctionDeclaration entry = null;
         var declaration = new BirClassDefinition {
             Name = name, Kind = "class", Generated = true,
             Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
             Fields = new[] { storage },
-            Ctors = new[] { new BirConstructor {
-                Params = new[] { capture },
-                BaseArgs = OptionalField<IBirExpression[]>.Null,
-                Body = new IBirStatement[] { LocalFieldDefinitions.Select(new BirSetField {
-                    OwnerType = self, Recv = new BirThis(), Name = storage.Name, Value = new BirLocal { Binding = capture.Binding },
-                }, storage) },
-            } },
+            Ctors = new[] { constructor },
             Methods = new[] { invoke },
             ClosureInvokeDefinition = RuntimeMethodDefinitions.IdentityOf(invoke),
         };
@@ -102,16 +106,18 @@ sealed partial class PhysicalDelegateDeclarations
             nativeResultTargets.Add(name);
             declaration.Interfaces = new TypeNode[] { references.CompilerRuntimePhysicalDeclaration(
                 "DotKt.Runtime.CompilerServices.KotlinCallbackEntry") };
-            declaration.Methods = new[] { invoke, new BirFunctionDeclaration {
+            entry = new BirFunctionDeclaration {
                 Name = "dotktKotlinEntry", Vis = "public", Virtual = true, ClrFinal = true,
                 Params = Array.Empty<BirParameter>(), Ret = new TypeNode.Fqn("System.Object"),
                 Body = new IBirStatement[] { new BirReturn { Value = (BirFieldGet)receiver.DeepClone() } }, BodyTerminates = true,
-            } };
+            };
+            declaration.Methods = new[] { invoke, entry };
         }
         if (arity != 0)
             declaration.TypeParams = plan.LexicalFrame ?? Enumerable.Range(0, arity).Select(i => new BirTypeParameter {
                 Name = "T" + i, SpecialConstraints = new[] { "allowsRefStruct" },
             }).ToArray();
+        Origins?.MaterializeAdapter(document, valueFlow, key, declaration, storage, constructor, invoke, entry);
         return declaration;
     }
 
