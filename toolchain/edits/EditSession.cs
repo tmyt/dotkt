@@ -68,7 +68,7 @@ public sealed partial class EditSession : IDisposable
                     committed.Origins.Documents.Select(d => (d.Path, d.Sha256)));
             match = BindOwners(committed, candidate, match);
             candidate.Relocate(committed, match);
-            var attributes = FixedLayout.RequireSame(committed, candidate, match);
+            var attributes = FixedLayout.RequireSame(committed, candidate);
             var methods = BodyEdits.Compare(committed, candidate, match, sameSource);
             var symbols = pdbPath == null ? default : DebuggerSymbols.Prepare(pdbPath, initial, committed, candidate,
                 match, methods.Keys, attributes.Count);
