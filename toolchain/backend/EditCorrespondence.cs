@@ -161,6 +161,9 @@ public sealed partial record EditImage
         if (!ClosureEdits.TryPlan(this, candidate, maps, changed, protectedCallbacks, additions, removed,
             out var closures, out restartReason))
             return null;
+        foreach (var creator in closures.Callbacks.Select(c => c.LiveCreator).Distinct())
+            if (!EditAdmission.AllowsRecreation(this, candidate, maps, creator, out restartReason))
+                return null;
         var resets = ImmutableDictionary.CreateBuilder<int, string>();
         var retiredGroups = new HashSet<int>();
         var creators = EditAdmission.MemoizedOwners(candidate, closures.Callbacks);
