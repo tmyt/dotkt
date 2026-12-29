@@ -156,7 +156,7 @@ static partial class MemberCallSubstitution
             }
             var propertyKind = node.Prop.OrDefault();
             var exactFactory = call.DeclarationReferencedFactory.OrDefault();
-            if (TryFactorySubst(call, refs, context) is { } factory) return (BirGraphValue)factory;
+            if (TryFactorySubst(call, refs) is { } factory) return (BirGraphValue)factory;
             if (exactFactory) return null;
             var args = node.Args.OrEmpty();
             var signature = node.Sig.OrEmpty().ToList();

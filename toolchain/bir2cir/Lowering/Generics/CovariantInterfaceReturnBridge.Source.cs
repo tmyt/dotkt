@@ -65,7 +65,7 @@ static partial class CovariantInterfaceReturnBridge
         if (!owner.Declaration.Methods.HasValue) return;
         var bridges = new Dictionary<SourceBridgedSlot, BirFunctionDeclaration>(new SourceSlotComparer());
         var ordinal = 0;
-        var mapping = new Lazy<NullableRepresentationTypes>(() => SourceNativeSlotMapping(owner, definitions, refs, isValue, representations));
+        var mapping = new Lazy<NullableRepresentationTypes>(() => SourceNativeSlotMapping(owner, definitions, refs, representations));
         bool RepresentsSelectedApplication(TypeNode selected, TypeNode physical)
         {
             if (selectedInterfaceProjection?.Invoke(selected, physical) == true) return true;
@@ -350,15 +350,14 @@ static partial class CovariantInterfaceReturnBridge
     }
 
     static NullableRepresentationTypes SourceNativeSlotMapping(SourceDefinition owner,
-        IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs,
-        ValueTypeOracle isValue, GenericRepresentationPolicy representations)
+        IReadOnlyDictionary<string, SourceDefinition> definitions, ReferenceMetadataIndex refs, GenericRepresentationPolicy representations)
     {
         var frames = new SpellingOverlay<NullableRepresentationFrame>(refs.Vocabulary.NullableFrames);
         foreach (var declaration in definitions.Values)
             if (NullableRepresentationViews.TypeFacts((BirGraphValue)declaration.Declaration)?.NullableFrame is { } frame)
                 frames[declaration.Name] = frame;
         return new NullableRepresentationTypes(NullableRepresentationViews.TypeFacts((BirGraphValue)owner.Declaration)?.NullableFrame,
-            null, frames, isValue, policy: representations);
+            null, frames, policy: representations);
     }
 
     static SourceBridgedSlot SourceBridgeKey(BirFunctionDeclaration implementation, int arity, string constraints, TypeNode[] parameters,

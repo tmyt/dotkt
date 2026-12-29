@@ -196,7 +196,7 @@ sealed partial class ReferenceMetadataIndex
                     };
                     var file = new BirFileDeclaration { FileClass = "AccessorProbe", Types = new IBirTypeDeclaration[] { source } };
                     var selection = KotlinOverrideSlotBridge.SelectedInheritedImplementationsSource(source,
-                        KotlinOverrideSlotBridge.CreateSourceSelection([file]), index, _ => false, (_, _) => true).Single();
+                        KotlinOverrideSlotBridge.CreateSourceSelection([file]), index, (_, _) => true).Single();
                     var bridge = KotlinOverrideSlotBridge.BuildBridgeSource(source, selection, [argumentType],
                         selection.Method.Ret.Value, "accessor-forwarder", _ => false, index, physicalImplementation: true);
                     if (((BirReturn)bridge.Body.Value.Single()).Value.Value is not BirCallInstance call

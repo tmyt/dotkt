@@ -12,7 +12,7 @@ static partial class RoundtripMetadata
             if (runtimeMode) file.Attrs = RuntimeAttributes(file.Attrs);
             else
             {
-                var context = NrtMarker(ANullableCtx, HeaderMarker(ANullableCtx, "System.Byte", 1));
+                var context = NrtMarker(HeaderMarker(ANullableCtx, "System.Byte", 1));
                 file.Attrs = Add(file.Attrs, context, prepend: true);
             }
         }
@@ -476,13 +476,13 @@ static partial class RoundtripMetadata
         => attribute == null ? attributes : OptionalField<BirAttribute[]>.Of(prepend
             ? new[] { attribute }.Concat(attributes.OrEmpty()).ToArray() : attributes.OrEmpty().Append(attribute).ToArray());
 
-    static BirAttribute NrtMarker(string name, BirAttribute attribute)
+    static BirAttribute NrtMarker(BirAttribute attribute)
     { attribute.AttrExternal = true; attribute.AttrAssembly = "System.Runtime"; return attribute; }
     static BirAttribute NullableAttribute(OptionalField<int[]> flags)
     {
         if (!flags.HasValue || flags.Value.Length == 0) return null;
-        if (flags.Value.Length == 1) return NrtMarker(ANullable, HeaderMarker(ANullable, "System.Byte", flags.Value[0]));
-        return NrtMarker(ANullable, new BirAttribute {
+        if (flags.Value.Length == 1) return NrtMarker(HeaderMarker(ANullable, "System.Byte", flags.Value[0]));
+        return NrtMarker(new BirAttribute {
             Attr = new TypeNode.Fqn(ANullable), ArgTypes = new TypeNode[] { new TypeNode.Array(new TypeNode.Fqn("System.Byte")) },
             Args = new IBirAttributeValue[] { new BirOpaqueBytes { Bytes = flags.Value.Select(value => (byte)value).ToArray() } },
         });

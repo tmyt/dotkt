@@ -57,7 +57,7 @@ static partial class NullableRepresentationMaterialization
         var applicationTypes = applications.Project(types);
         var dispatchTypes = applications.Project(types, retainPhysicalOrder: true);
         NullableRepresentationTypes Mapping(NullableRepresentationFrame owner, NullableRepresentationFrame method, string name = null) =>
-            new(owner, method, applicationTypes, isValue, argumentHead, policy,
+            new(owner, method, applicationTypes, argumentHead, policy,
                 name == null ? owner : dispatchTypes.GetValueOrDefault(name) ?? owner,
                 name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner,
                 name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true, witnesses: witnesses);
@@ -71,7 +71,7 @@ static partial class NullableRepresentationMaterialization
             NullableRepresentationFrame method, bool constructor = false)
         {
             if (owner.DeclarationAssembly == null) return Mapping(frame, method, owner.Name);
-            return new(frame, method, applicationTypes, isValue, argumentHead, policy,
+            return new(frame, method, applicationTypes, argumentHead, policy,
                 references?.ScopedApplicationFrame(owner, retainPhysicalOrder: true, constructor: constructor) ?? frame,
                 references?.ScopedApplicationFrame(owner, constructor: constructor) ?? frame,
                 policy?.UsesNativeOwnerSlots(owner) == true);

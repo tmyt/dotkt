@@ -46,7 +46,7 @@ sealed partial class ReferenceMetadataIndex
     {
         var policy = new GenericRepresentationPolicy(Vocabulary.Aliases, this);
         return new NullableRepresentationTypes(SourceHierarchyFrame(binding), binding.NullableFrame,
-            frames, IsValueType, policy: policy, nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)),
+            frames, policy: policy, nativeOwnerSlots: policy.UsesNativeOwnerSlots(BindingOwner(binding)),
             retainPhysicalOrder: true);
     }
 

@@ -147,8 +147,7 @@ static partial class MemberCallSubstitution
         }
     }
 
-    internal static IBirExpression TryFactorySubst(BirCallStatic node, ReferenceMetadataIndex refs,
-        CollectionHelperBinding.CollectionSourceContext context)
+    internal static IBirExpression TryFactorySubst(BirCallStatic node, ReferenceMetadataIndex refs)
     {
         var arguments = node.Args.OrEmpty();
         var typeArguments = node.TypeArgs.OrDefault();

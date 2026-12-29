@@ -210,8 +210,7 @@ static partial class ExternalGenericConstraintValidation
             parameter.Constraints.OrEmpty())).ToArray();
 
     static ParameterFacts[] ReadParameterFacts(IReadOnlyList<ConstraintFacts> parameters, ReferenceMetadataIndex refs,
-        ValueTypeOracle isValueFqn, IReadOnlySet<string> localEnums,
-        IReadOnlyDictionary<string, LocalTypeFacts> localTypes)
+        ValueTypeOracle isValueFqn, IReadOnlyDictionary<string, LocalTypeFacts> localTypes)
     {
         if (parameters == null) return Array.Empty<ParameterFacts>();
         var result = new ParameterFacts[parameters.Count];

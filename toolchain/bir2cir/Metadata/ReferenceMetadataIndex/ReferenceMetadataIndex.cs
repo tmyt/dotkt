@@ -2988,7 +2988,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
             member.SemanticMethodTypeParams?.Select((parameter, boundIndex) => (boundIndex, parameter.Constraints.OrEmpty()))
                 .ToDictionary(row => row.boundIndex, row => row.Item2));
         return KotlinCollectionSlotSynthesis.GenericQueryBound(parameters[index], method, ownerBounds,
-            type => type is TypeNode.Fqn named && IsInterfaceType(named), Vocabulary.NullableFrames, IsValueType);
+            type => type is TypeNode.Fqn named && IsInterfaceType(named), Vocabulary.NullableFrames);
     }
 
     // Resolve the declaration selected by the frontend, including the generic-parameter constraint vector that is

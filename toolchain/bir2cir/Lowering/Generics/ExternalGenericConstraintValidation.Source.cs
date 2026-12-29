@@ -61,7 +61,7 @@ static partial class ExternalGenericConstraintValidation
 
         ParameterFacts[] ReadSourceParameterFacts(IEnumerable<BirTypeParameter> parameters) =>
             ReadParameterFacts(parameters.Select(SourceConstraintDeclaration).ToArray(),
-                _refs, _isValueFqn, _localEnums, _localTypes);
+                _refs, _isValueFqn, _localTypes);
     }
 
     static ConstraintFacts SourceConstraintDeclaration(BirTypeParameter declaration) =>

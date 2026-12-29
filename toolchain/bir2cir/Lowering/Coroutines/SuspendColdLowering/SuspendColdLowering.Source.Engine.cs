@@ -316,9 +316,9 @@ static partial class SuspendColdLowering
             }
             if (IsAwaitMarkerSource(node)) return (BirGraphValue)EmitAwaitPoint(node, output);
             if (node is BirCallStatic or BirCallInstance or BirFunctionInvoke or BirNativeStatic or BirNativeInstance or BirGenericStatic or BirGenericInstance
-                && TrySourceSuspension(node, out _)) return (BirGraphValue)EmitSuspensionPoint(node, output, expectedType);
+                && TrySourceSuspension(node, out _)) return (BirGraphValue)EmitSuspensionPoint(node, output);
             if (node is BirConditional conditional && HasOwnSuspensionSource(conditional))
-                return (BirGraphValue)EmitCondValue(conditional, output, expectedType);
+                return (BirGraphValue)EmitCondValue(conditional, output);
             var slots = new List<(string Field, BirGraphSlot Slot)>();
             node.VisitOwnChildSlots((field, _, slot) => slots.Add((field, slot)));
             // A type test or reference comparison observes the Kotlin value, not
@@ -330,7 +330,7 @@ static partial class SuspendColdLowering
             return node;
         }
 
-        IBirExpression EmitCondValue(BirConditional conditional, List<IBirStatement> output, TypeNode destination)
+        IBirExpression EmitCondValue(BirConditional conditional, List<IBirStatement> output)
         {
             var type = FrameType((BirGraphValue)conditional) ?? throw new NotSupportedException(
                 $"bir2cir: suspend-lowering: a conditional expression in `{(_ownerClass ?? _fileClass)}.{_name}` carries no result type of its own "

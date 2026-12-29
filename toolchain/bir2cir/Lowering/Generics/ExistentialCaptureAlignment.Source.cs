@@ -39,7 +39,7 @@ static partial class ExistentialCaptureAlignment
         GenericRepresentationPolicy policy, Action<string, FieldDefinitionIdentity, int, int, TypeNode> recordStorage)
     {
         var uses = new Dictionary<(string Closure, int Position), List<CaptureUse>>();
-        void PrepareSuspend(BirNewSuspendLambda lambda) => ErasedElementValues.ApplySuspendBody(lambda, refs, definitions, frames, isValue, policy);
+        void PrepareSuspend(BirNewSuspendLambda lambda) => ErasedElementValues.ApplySuspendBody(lambda, refs, definitions, frames, policy);
         foreach (var method in file.Methods.OrEmpty()) VisitDeclaration(method, null, uses, semanticByPhysical, refs, PrepareSuspend);
         foreach (var type in file.Types.OrEmpty())
         {
@@ -113,7 +113,7 @@ static partial class ExistentialCaptureAlignment
                         use.Replace(new BirCast { Type = carrier, E = OptionalField<IBirExpression>.Of((IBirExpression)use.Expression) });
                 }
                 else RetypeCaptureBoundary(use.Expression, semanticOwner, carrier);
-            if (raw) ErasedElementValues.ApplyType(closure, refs, definitions, frames, isValue, policy);
+            if (raw) ErasedElementValues.ApplyType(closure, refs, definitions, frames, policy);
             if (dependents.TryGetValue(closureName, out var affected))
                 foreach (var consumer in affected)
                     if (pending.Add(consumer)) queue.Enqueue(consumer);

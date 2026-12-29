@@ -56,8 +56,8 @@ sealed partial class GenericRepresentationPolicy
         var sourceApplication = new TypeNode.Fqn("SourceFrame", new TypeNode[] { text });
         var generatedApplication = new TypeNode.Fqn("GeneratedFrame", new TypeNode[] { text });
         if (!policy.OwnsValueSlots(new TypeNode.Fqn("SourceFrame")) || !policy.OwnsValueSlots(new TypeNode.Fqn("SourceCell"))
-            || policy.ProjectArgumentHead(sourceApplication, true, null) is not TypeNode.Fqn { Args: [TypeNode.Star] }
-            || policy.ProjectArgumentHead(generatedApplication, true, null) != generatedApplication)
+            || policy.ProjectArgumentHead(sourceApplication, true) is not TypeNode.Fqn { Args: [TypeNode.Star] }
+            || policy.ProjectArgumentHead(generatedApplication, true) != generatedApplication)
             throw new InvalidOperationException("Owning source policy changed original generic eligibility");
         policy.PrepareSourceLocations(new[] { root });
         // The selected source cell becomes real storage before the same owning
@@ -92,7 +92,7 @@ sealed partial class GenericRepresentationPolicy
             || !ReferenceEquals(actualCell.Fields.Value[0], materializedCell)
             || !policy.IsNativeField(materializedCell) || !materializedCell._nativeLocation.OrDefault()
             || !policy.IsNativeField(addressed) || !policy.IsNativeField(lateField)
-            || !policy.OwnsValueSlots(new TypeNode.Fqn("LatePhysical")) || policy.ProjectArgumentHead(lateApplication, true, null) != lateApplication)
+            || !policy.OwnsValueSlots(new TypeNode.Fqn("LatePhysical")) || policy.ProjectArgumentHead(lateApplication, true) != lateApplication)
             throw new InvalidOperationException("Native storage completion lost an actual materialized field or changed fixed source eligibility");
         var refused = false;
         try { policy.CompleteSourceContinuation(new[] { root }, null, custody); }
@@ -146,9 +146,9 @@ sealed partial class GenericRepresentationPolicy
         if (!policy.IsNativeField(field) || !policy.IsNativeField(use)
             || !policy.IsNativeField(use with { OwnerType = new TypeNode.Fqn("PhysicalStorage"), Name = "physicalValue" })
             || policy.IsNativeField(new BirStaticFieldGet { OwnerType = use.OwnerType, Name = use.Name })
-            || policy.ProjectArgumentHead(new TypeNode.Fqn("Source", new[] { text }), true, null)
+            || policy.ProjectArgumentHead(new TypeNode.Fqn("Source", new[] { text }), true)
                 is not TypeNode.Fqn { Args: [TypeNode.Star] }
-            || policy.ProjectArgumentHead(new TypeNode.Fqn("PhysicalStorage", new[] { text }), true, null)
+            || policy.ProjectArgumentHead(new TypeNode.Fqn("PhysicalStorage", new[] { text }), true)
                 is not TypeNode.Fqn { Args: [TypeNode.Fqn { Name: "kotlin.String" }] })
             throw new InvalidOperationException("Native physical placement lost selected identity or recomputed source eligibility");
         _ = FBoundStarProjectionErasure.CompleteRealization(realization);

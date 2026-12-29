@@ -75,7 +75,7 @@ static partial class KotlinOverrideSlotBridge
         }
 
         internal NullableRepresentationTypes Mapping(Def definition, NullableRepresentationFrame method = null) => new(Views.Owner(definition).Frame,
-            method, applications, IsValue, policy: Representations);
+            method, applications, policy: Representations);
         internal TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type, SlotProjection, typeArg: false);
         internal TypeNode InterfaceApplicationKey(TypeNode type) => ClrMemberResolution.SelectedPhysicalSlotKey(Physical(type), References);
         internal Func<TypeNode, TypeNode, bool> SelectedInterfaceProjection(Def definition) =>
@@ -182,11 +182,11 @@ static partial class KotlinOverrideSlotBridge
         var selectedInterfaceApplication = context.SelectedReferencedViewProjection(definition);
         var inheritedInterfaceApplication = context.SelectedInheritedInterfaceApplication(definition);
         var inherited = new Dictionary<OverrideMethod, SelectedInheritedSourceMethod>();
-        foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,
+        foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs,
                      SourceInheritedFacts(declaration, false), false, false, false, inheritedInterfaceApplication))
             inherited.Add(context.Views.Method(selected.Method), selected);
         if (definition.Kind == "class")
-            foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs, isValue,
+            foreach (var selected in SelectInheritedMethods(owner, defs, context.Views, refs,
                          SourceInheritedFacts(declaration, true).Where(fact =>
                              fact.ImplementationOwner is TypeNode.Fqn body && fact.Header.Overrides.OrEmpty().Any(edge =>
                                  edge.Owner.OrDefault() is TypeNode.Fqn target
@@ -340,7 +340,7 @@ static partial class KotlinOverrideSlotBridge
                 if (declared is TypeNode.Tv variable)
                     declared = ErasedElementValues.ErasedBound(variable, null, OwnerBounds(owner),
                         type => type is TypeNode.Fqn named && (named.DeclarationAssembly == null && defs.TryGetValue(named.Name, out var local)
-                            ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames, isValue);
+                            ? local.Kind == "interface" : refs?.IsInterfaceType(named) == true), refs?.Vocabulary.NullableFrames);
                 return declared is TypeNode.Fqn classifier ? classifier.Name != "object" && !isValue(classifier) : declared is TypeNode.Array or TypeNode.Fn;
             }
             var rejectNullQuery = slot.IsInterface && slot.Parameters.Length == 1

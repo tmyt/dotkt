@@ -59,7 +59,7 @@ static partial class KotlinCollectionSlotSynthesis
             Carrier(ListSlots, boolean, "dotktAddAllAt") } };
         var types = file.Types.Value;
         var publications = 0;
-        ApplyAll(new[] { file }, refs, _ => false, null, (owner, appended) => {
+        ApplyAll(new[] { file }, refs, null, (owner, appended) => {
             publications++;
             Require(ReferenceEquals(owner, queryOwner) && appended.Count == 3
                 && owner.Methods.Value.Skip(originals.Length).SequenceEqual(appended, ReferenceEqualityComparer.Instance),
@@ -96,7 +96,7 @@ static partial class KotlinCollectionSlotSynthesis
             "opaque collection values or the exact leading index acquired an unnecessary cast");
         var methods = queryOwner.Methods.Value;
         queryBridge.Name = "allocatedQueryBridge";
-        ApplyAll(new[] { file }, refs, _ => false, null, (_, _) => publications++);
+        ApplyAll(new[] { file }, refs, null, (_, _) => publications++);
         Require(publications == 1 && ReferenceEquals(queryOwner.Methods.Value, methods) && ReferenceEquals(file.Types.Value, types)
             && queryOwner.Methods.Value.Take(originals.Length).SequenceEqual(originals, ReferenceEqualityComparer.Instance)
             && omitted.Methods.IsNull && queryOwner.Interfaces.Value.Length == 2,
@@ -105,7 +105,7 @@ static partial class KotlinCollectionSlotSynthesis
         var never = new BirClassDefinition { Name = "NeverIndex", Kind = "class", Methods = new[] {
             Method(List, "indexOf", "indexOf", "method", T("kotlin.Nothing"), Parameter(text)) } };
         ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] {
-            never, Carrier(ListDefaultSlots, integer, "dotktIndexOf") } } }, refs, _ => false, null);
+            never, Carrier(ListDefaultSlots, integer, "dotktIndexOf") } } }, refs, null);
         var index = Bridge(never, "dotkt$slot$indexOf");
         Require(index.Ret.Value == integer && index.ClrInterfaceImpls.Value.Single().Ret.Value == integer
             && index.Body.Value is [BirReturn { Value.Value: BirConditional {
@@ -121,7 +121,7 @@ static partial class KotlinCollectionSlotSynthesis
         var get = Method(Map, "get", "selectedGet", "method", text, Parameter(text));
         var getDefault = Method(Map, "getOrDefault", "selectedDefault", "method", text, Parameter(text), Parameter(text));
         var maps = new BirInterfaceDefinition { Name = "MapDefaults", Kind = "interface", Methods = new[] { merge, getter, get, getDefault } };
-        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { maps } } }, refs, _ => false, null);
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { maps } } }, refs, null);
         var mergeBridge = Bridge(maps, "dotkt$slot$dotktMapMerge");
         Require(mergeBridge.ClrInterfaceSlotBridge.Value && TypeNodeDataEquality.Equal(mergeBridge.Params.Value[2].FunctionSignatureType.Value, remapping)
             && mergeBridge.ClrInterfaceImpls.Value.Single().Params.Value[2] is TypeNode.Mod { Req: false }
@@ -159,7 +159,7 @@ static partial class KotlinCollectionSlotSynthesis
         ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { sourceReads, sameNames,
             new BirInterfaceDefinition { Name = "DotKt.Runtime.CompilerServices.KotlinListReadSlots", Kind = "interface", Methods = new[] {
                 SlotMethod("DotKt.Runtime.CompilerServices.KotlinListReadSlots", "dotktSourceSize", integer),
-                SlotMethod("DotKt.Runtime.CompilerServices.KotlinListReadSlots", "dotktSourceIterator", any) } } } } }, refs, _ => false, null);
+                SlotMethod("DotKt.Runtime.CompilerServices.KotlinListReadSlots", "dotktSourceIterator", any) } } } } }, refs, null);
         var sizeCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceSize"));
         var iteratorCall = Forward(Bridge(sourceReads, "dotkt$slot$sourceIterator"));
         Require(sizeCall.PropertyName.Value == "size" && sizeCall.Prop.Value == "get"
@@ -222,7 +222,7 @@ static partial class KotlinCollectionSlotSynthesis
                 new BirTypeParameter { Name = "Outer" }, new BirTypeParameter { Name = "Element" } }, Methods = new[] { inheritedMethod } };
         var child = new BirClassDefinition { Name = "Child", Kind = "class", Base = new TypeNode.Fqn("Parent", new[] { text, integer }),
             Methods = Array.Empty<BirFunctionDeclaration>() };
-        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { child, baseType, collectionCarrier } } }, refs, _ => false, null);
+        ApplyAll(new[] { new BirFileDeclaration { Types = new IBirTypeDeclaration[] { child, baseType, collectionCarrier } } }, refs, null);
         Require(child.Methods.Value.Length == 0 && baseType.Methods.Value.Length == 2,
             "a not-yet-visited local base no longer supplies its exact inherited slot");
 

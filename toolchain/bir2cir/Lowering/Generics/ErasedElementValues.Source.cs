@@ -22,7 +22,7 @@ static partial class ErasedElementValues
     // iterator element pass. Its local type/frame overlay is one file's current
     // declarations, matching the lifetime of the original early caller.
     internal static void ApplyScalarCalls(BirFileDeclaration file, ReferenceMetadataIndex references,
-        ValueTypeOracle isValue, GenericRepresentationPolicy policy, Func<BirGraphValue, TypeNode.Tv> scalarResults)
+        GenericRepresentationPolicy policy, Func<BirGraphValue, TypeNode.Tv> scalarResults)
     {
         var interfaces = new Dictionary<string, bool>(StringComparer.Ordinal);
         var frames = new SpellingOverlay<NullableRepresentationFrame>(references?.Vocabulary.NullableFrames);
@@ -35,18 +35,18 @@ static partial class ErasedElementValues
         }
         bool IsInterface(TypeNode type) => type is TypeNode.Fqn named
             && (interfaces.TryGetLocalOwner(named, out var local) ? local : references?.IsInterfaceType(named) == true);
-        foreach (var method in file.Methods.OrEmpty()) ProjectSource(method, null, IsInterface, frames, isValue, policy, scalarResults);
+        foreach (var method in file.Methods.OrEmpty()) ProjectSource(method, null, IsInterface, frames, policy, scalarResults);
         foreach (var type in file.Types.OrEmpty())
         {
-            foreach (var method in type.Methods.OrEmpty()) ProjectSource(method, type, IsInterface, frames, isValue, policy, scalarResults);
-            foreach (var constructor in type.Ctors.OrEmpty()) ProjectSource(constructor, type, IsInterface, frames, isValue, policy, scalarResults);
+            foreach (var method in type.Methods.OrEmpty()) ProjectSource(method, type, IsInterface, frames, policy, scalarResults);
+            foreach (var constructor in type.Ctors.OrEmpty()) ProjectSource(constructor, type, IsInterface, frames, policy, scalarResults);
         }
     }
 
     // Array/iterator value flow runs once over the current complete module,
     // unlike the earlier file-local scalar/capture-storage capability.
     internal static void ApplyAll(IReadOnlyList<BirFileDeclaration> files, ReferenceMetadataIndex references,
-        ValueTypeOracle isValue = null, GenericRepresentationPolicy policy = null)
+        GenericRepresentationPolicy policy = null)
     {
         var interfaces = new Dictionary<string, bool>(StringComparer.Ordinal);
         var frames = new SpellingOverlay<NullableRepresentationFrame>(references?.Vocabulary.NullableFrames);
@@ -63,19 +63,19 @@ static partial class ErasedElementValues
         foreach (var file in files)
         {
             foreach (var method in file.Methods.OrEmpty())
-                ProjectSource(method, null, IsInterface, frames, isValue ?? (_ => false), policy, null, iterators);
+                ProjectSource(method, null, IsInterface, frames, policy, null, iterators);
             foreach (var owner in file.Types.OrEmpty())
             {
                 foreach (var method in owner.Methods.OrEmpty())
-                    ProjectSource(method, owner, IsInterface, frames, isValue ?? (_ => false), policy, null, iterators);
+                    ProjectSource(method, owner, IsInterface, frames, policy, null, iterators);
                 foreach (var constructor in owner.Ctors.OrEmpty())
-                    ProjectSource(constructor, owner, IsInterface, frames, isValue ?? (_ => false), policy, null, iterators);
+                    ProjectSource(constructor, owner, IsInterface, frames, policy, null, iterators);
             }
         }
     }
 
     static void ProjectSource(BirGraphValue declaration, IBirTypeDeclaration owner, Func<TypeNode, bool> isInterface,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> frames, ValueTypeOracle isValue,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> frames,
         GenericRepresentationPolicy policy, Func<BirGraphValue, TypeNode.Tv> scalarResults,
         KotlinIteratorValueBinding iteratorValues = null, bool preserveOwnership = false)
     {
@@ -137,7 +137,7 @@ static partial class ErasedElementValues
         var parameterOrigins = new Dictionary<SourceSlot, TypeNode.Tv>(ReferenceEqualityComparer.Instance);
         var borrowedOrigins = new Dictionary<SourceSlot, TypeNode.Tv>(ReferenceEqualityComparer.Instance);
         var loopSlots = new Dictionary<BirForArray, SourceSlot>(ReferenceEqualityComparer.Instance);
-        var mapping = new NullableRepresentationTypes(ownerFacts?.NullableFrame, methodFrame, frames, isValue, policy: policy);
+        var mapping = new NullableRepresentationTypes(ownerFacts?.NullableFrame, methodFrame, frames, policy: policy);
         TypeNode.Tv SourceVariable(TypeNode source) => source is TypeNode.Tv variable ? Variable(mapping.Slot(variable)) : null;
         var erasedFields = (owner?.Fields.OrEmpty() ?? []).Where(field => IsObject(field.Type.OrDefault())
             && SourceVariable(field.KotlinType.OrDefault()) != null).ToDictionary(field => field.Name.OrDefault(),
@@ -303,7 +303,7 @@ static partial class ErasedElementValues
                 node.ErasedValueVariableFact = sourceVariable;
             if (node is BirCast { ReifiedTypeOperand.HasValue: true, ReifiedTypeOperand.Value: false, Type.HasValue: true } cast
                 && cast.Type.Value is TypeNode.Tv target && Origin(cast.E.OrDefault() as BirGraphValue) == target)
-                casts[cast] = ErasedBound(target, methodBounds, ownerBounds, isInterface, frames, isValue, policy);
+                casts[cast] = ErasedBound(target, methodBounds, ownerBounds, isInterface, frames, policy);
             if (node is BirConstrainedCall call && Origin(call.Recv.OrDefault() as BirGraphValue) != null) constrained.Add(call);
             if (valueResults.Contains(node) && Origin(node) != null)
             {

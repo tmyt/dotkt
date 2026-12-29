@@ -24,7 +24,6 @@ static partial class FBoundStarProjectionErasure
         var carriers = context.Owners.Values.Where(owner => owner.Needed)
             .ToDictionary(owner => owner.Name, owner => owner.ErasedName, StringComparer.Ordinal);
         var foreign = ForeignStarProjectionBinding.ApplyAll(roots, carriers, context.References,
-            context.Preparation.LocalClrAliases,
             (type, shape) => context.Projection.Rewrite(type, preserveArrayShape: shape),
             context.Projection.MaterialNativeMethodArgument,
             types => {

@@ -87,7 +87,7 @@ static partial class ContinuationErasure
         var ownerMethods = owner.Methods.Value;
         var fields = owner.Fields.Value;
         var parameters = signature.Params.Value;
-        var eligibility = generic.ProjectArgumentHead(ownerType, true, null);
+        var eligibility = generic.ProjectArgumentHead(ownerType, true);
         Need(generic.IsNativeField(native) && !generic.IsNativeField(ordinary)
             && proofs.ExactTypeArgument(owner.Name.Value, 0)
             && eligibility is TypeNode.Fqn { Args: [TypeNode.Star] },
@@ -112,7 +112,7 @@ static partial class ContinuationErasure
             && ReferenceEquals(methods[(owner.Name.Value, signature.DeclarationId.Value)], signatureBinding)
             && ReferenceEquals(pending.SourceDeclarations, uncheckedIndex)
             && uncheckedIndex.ByIdentity[uncheckedMethod.DeclarationId.Value].Return == methodVariable
-            && generic.ProjectArgumentHead(ownerType, true, null) == eligibility
+            && generic.ProjectArgumentHead(ownerType, true) == eligibility
             && generic.IsNativeField(native) && !generic.IsNativeField(ordinary) && proofs.ExactTypeArgument(owner.Name.Value, 0),
             "physical erasure rebuilt source/proof catalogs, changed frozen signatures or widened native eligibility");
 
@@ -136,7 +136,7 @@ static partial class ContinuationErasure
             && native.KotlinType.Value == ownerContinuation
             && signature.RetKotlinType.Value == methodContinuation
             && ReferenceEquals(signatures.GetSourceSignature(signatureBinding), originalSignature)
-            && generic.ProjectArgumentHead(ownerType, true, null) == eligibility
+            && generic.ProjectArgumentHead(ownerType, true) == eligibility
             && generic.IsNativeField(native) && !generic.IsNativeField(ordinary)
             && proofs.ExactTypeArgument(owner.Name.Value, 0)
             && uncheckedIndex.ByIdentity[uncheckedMethod.DeclarationId.Value].Return == methodVariable,

@@ -127,7 +127,7 @@ static partial class LocalFunctionLowering
         TypeNode Storage(TypeNode type) => type switch {
             TypeNode.Nullable n => new TypeNode.Nullable(Storage(n.Of)),
             TypeNode.Oblivious o => new TypeNode.Oblivious(Storage(o.Of)),
-            TypeNode.Fqn head => representations.ProjectArgumentHead(head, true, null),
+            TypeNode.Fqn head => representations.ProjectArgumentHead(head, true),
             _ => type,
         };
         if (slots.Count == 0) return Array.Empty<int>();

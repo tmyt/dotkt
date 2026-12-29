@@ -190,7 +190,7 @@ static partial class KotlinOverrideSlotBridge
             var owner = views.Owner(definition);
             if (!owner.HasMethods) continue;
             var ownArguments = ClassOwnArgs(definition);
-            var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, isValue, policy: representations);
+            var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, policy: representations);
             var selectedApplication = SupertypeGraph.SelectedNullableInterfaceProjection(definition.Name, authoredHierarchy, references,
                 materializedEdges, OverrideLineageType, definitions, includeBaseClasses: true, physicalOwnFirstOrder: applicationOrder);
             TypeNode Physical(TypeNode type) => BirTypeLowering.LowerPhysicalType(type,

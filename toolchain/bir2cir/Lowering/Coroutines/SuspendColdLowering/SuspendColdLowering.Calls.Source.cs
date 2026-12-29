@@ -29,7 +29,7 @@ static partial class SuspendColdLowering
             Type = type, E = SourceOperandField(value),
         };
 
-        IBirExpression EmitSuspensionPoint(BirGraphValue callNode, List<IBirStatement> output, TypeNode destination)
+        IBirExpression EmitSuspensionPoint(BirGraphValue callNode, List<IBirStatement> output)
         {
             var method = SourceOperandMethod(callNode);
             var resultType = TypedCallEvalLowering.StaticTypeOf(callNode)
@@ -44,7 +44,7 @@ static partial class SuspendColdLowering
             output.Add(new BirSetLocal { Binding = _resumeResult, Value = SourceOperandField(ColdCall(callNode, output)) });
             EmitSuspensionMerge(output, resume);
             output.Add(new BirExpressionStatement { Expr = ThrowOnFailure() });
-            output.Add(SetField(field, ProjectColdResult(Local(_resumeResult), resultType, _refs)));
+            output.Add(SetField(field, ProjectColdResult(Local(_resumeResult), resultType)));
             return FieldOf(field, resultType);
         }
 

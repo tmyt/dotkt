@@ -78,7 +78,7 @@ static partial class ErasedElementValues
         var sourceCapture = closure.Captures.Value[0];
         var signature = constrained.Sig.Value;
         var arguments = constrained.Args.Value;
-        ApplyScalarCalls(root, refs, _ => false, null, call => projection.Result(call, refs));
+        ApplyScalarCalls(root, refs, null, call => projection.Result(call, refs));
         if (!ReferenceEquals(root.Methods.Value[0], method) || !ReferenceEquals(method.Params.Value, parameters)
             || method.Body.Value.Length != 16
             || method.Body.Value[0] is not BirVariable { Type.Value: TypeNode.Tv,
@@ -130,7 +130,7 @@ static partial class ErasedElementValues
         var owner = new BirClassDefinition { Name = "Storage", Kind = "class", Fields = new[] { field },
             TypeParams = new[] { new BirTypeParameter { Name = "T" } }, Ctors = new[] { constructor } };
         root = new BirFileDeclaration { Types = new IBirTypeDeclaration[] { owner } };
-        ApplyScalarCalls(root, refs, _ => false, null, call => projection.Result(call, refs));
+        ApplyScalarCalls(root, refs, null, call => projection.Result(call, refs));
         if (!ReferenceEquals(owner.Fields.Value[0], field) || field.Type.Value != ObjectType
             || fieldRead.Sty.Value != ObjectType || constructor.PreStmts.IsPresent
             || field.KotlinType.Value != ownerVariable || fieldRead.ErasedValueVariableFact.OrDefault() != ownerVariable

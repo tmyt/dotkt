@@ -944,7 +944,7 @@ sealed class Pipeline
             captured[sourceIndexInModule] = (BirFileDeclaration)FunctionValueRepresentation.Apply(source, refs.IsByRefLikeFqn,
                 referenceBuild ? null : refs);
             if (!referenceBuild)
-                ErasedElementValues.ApplyScalarCalls(captured[sourceIndexInModule], refs, isValueFqn,
+                ErasedElementValues.ApplyScalarCalls(captured[sourceIndexInModule], refs,
                     genericRepresentations, call => scalarSlots.Result(call, refs));
         }
         var files = new List<BirFile>();
@@ -1083,7 +1083,7 @@ sealed class Pipeline
         NullableTvErasureCallRealign.ProjectDeclarationApplications(nullableDeclarations);
         // Native raise slots use the newly flattened declaring-owner frame.
         if (!referenceBuild) ClrEventImplBinding.BindRaisesAll(captured, refs);
-        if (!referenceBuild) ErasedElementValues.ApplyAll(captured, refs, isValueFqn, genericRepresentations);
+        if (!referenceBuild) ErasedElementValues.ApplyAll(captured, refs, genericRepresentations);
         CapturedGenericInvocation.CaptureParameterWitnesses(captured);
         // Late physical locations are distinct from original source eligibility.
         // Close bound-owned receivers and normalize repeated variance before
@@ -1136,7 +1136,7 @@ sealed class Pipeline
         ExistentialCaptureAlignment.ApplyAll(captured, localExistentialOwners, refs, isValueFqn, genericRepresentations,
             (owner, field, position, constructorSlot, storage) => NullableTvErasureCallRealign.RebindGeneratedCapture(
                 nullableDeclarations, owner, field, position, constructorSlot, storage));
-        void BindBridgeMethods(IBirTypeDeclaration owner, IReadOnlyList<BirFunctionDeclaration> appended)
+        void BindBridgeMethods(IBirTypeDeclaration _, IReadOnlyList<BirFunctionDeclaration> appended)
         {
             foreach (var method in appended)
             {
@@ -1175,7 +1175,7 @@ sealed class Pipeline
             }, aliases: aliasTransitions, originalHierarchy: authoredSlotHierarchy, localViewEdges: bridgeSlotEdges);
         pendingOverrideParameters.Complete();
         if (!referenceBuild)
-            KotlinCollectionSlotSynthesis.ApplyAll(captured, refs, isValueFqn, valueRepresentations, BindBridgeMethods, aliasTransitions);
+            KotlinCollectionSlotSynthesis.ApplyAll(captured, refs, valueRepresentations, BindBridgeMethods, aliasTransitions);
         valueRepresentations.SynthesizeSlots(captured, isValueFqn, (owner, methods, properties) => {
             currentDeclarations.RetireSourceMembers(owner, methods, properties);
             foreach (var method in methods) RetireDeclaration(method);

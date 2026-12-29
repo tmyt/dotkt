@@ -14,7 +14,7 @@ static partial class SuspendColdLowering
 
     // A cold success has CLR type object on both completion paths. Materialize the
     // selected destination view only after checking for suspension and failure.
-    static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target, ReferenceMetadataIndex refs) =>
+    static IBirExpression ProjectColdResult(IBirExpression value, TypeNode target) =>
         IsAnyTn(target) ? value : new BirCast { Type = target, E = OptionalField<IBirExpression>.Of(value) };
 
     static BirClassDefinition BuildRootContinuationSource(SuspendModuleContext module)
@@ -56,7 +56,7 @@ static partial class SuspendColdLowering
                 Branch(new BirBinaryOperation { Op = "===", Lhs = Exception(),
                     Rhs = new BirConstant { Type = nullableThrowable, Value = new BirLiteral.NullLiteral() } }, failure),
                 Expr(SinkCall("TrySetResult", new TypeNode[] { variable }, ProjectColdResult(
-                    resultValue.Call(Result(), [], [], AnyTn, [variable], virtualDispatch: false), variable, module.References))),
+                    resultValue.Call(Result(), [], [], AnyTn, [variable], virtualDispatch: false), variable))),
                 new BirGoto { Id = done }, new BirLabel { Id = failure },
                 Branch(new BirIsInstance { Type = cancellation, E = Exception() }, kotlinCancellation),
                 Expr(SinkCall("TrySetCanceled", new TypeNode[] { token }, ClrMemberResolution.Authored(module.References, new BirPropertyGet {

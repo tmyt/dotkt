@@ -34,8 +34,8 @@ static partial class KotlinOverrideSlotBridge
             var declaration = index.Declarations[definition.Name];
             if (!owner.HasMethods) continue;
             var ownArguments = ClassOwnArgs(definition);
-            var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, isValue, policy: representations);
-            var selectedInherited = SelectInheritedMethods(owner, index.Definitions, views, refs, isValue,
+            var mapping = new NullableRepresentationTypes(owner.Frame, null, applications, policy: representations);
+            var selectedInherited = SelectInheritedMethods(owner, index.Definitions, views, refs,
                 SourceInheritedFacts(declaration, false), suspendValues: true, defaults: false, collectionQueries: false);
             var inherited = new Dictionary<OverrideMethod, SelectedInheritedSourceMethod>();
             foreach (var selected in selectedInherited) inherited.Add(views.Method(selected.Method), selected);
