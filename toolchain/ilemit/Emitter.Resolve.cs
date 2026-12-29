@@ -55,42 +55,6 @@ sealed partial class Emitter
     static bool IsBuilderTypeArgument(Type t) =>
         t is TypeBuilder or GenericTypeParameterBuilder || (t.IsGenericType && IsTbInstantiation(t));
 
-    // True when `t` is (or transitively contains) a generic PARAMETER — a GenericTypeParameterBuilder of the enclosing
-    // emitting context. Distinguishes a concrete owner instantiation (`Holder<int>`) from an erased-context one
-    // (`Holder<E>` referenced from inside another generic). Recursive, NOT Type.ContainsGenericParameters (unreliable
-    // on un-baked builder instantiations); GenericTypeParameterBuilder reports IsGenericParameter reliably.
-    static bool ContainsGenericParam(Type t) =>
-        t.IsGenericParameter || (t.IsGenericType && t.GetGenericArguments().Any(ContainsGenericParam))
-        || t.HasElementType && ContainsGenericParam(t.GetElementType())
-        || t.IsFunctionPointer && (ContainsGenericParam(t.GetFunctionPointerReturnType())
-            || t.GetFunctionPointerParameterTypes().Any(ContainsGenericParam));
-
-    // Substitute an open TYPE's own generic parameters (positionally = `typeArgs`) throughout a member reference as
-    // declared on that open def — including CONSTRUCTED args (`ICollection<KeyValuePair<K,V>>` with
-    // K:=string,V:=int -> `ICollection<KeyValuePair<string,int>>`). Re-anchoring is onto the OWNER's instantiation and
-    // nothing else, so only an owner-declared parameter is a position in `typeArgs`.
-    // A METHOD's own type parameters are `IsGenericParameter` too (`DeclaringMethod != null`) and number from zero in
-    // their OWN scope, so substituting them positionally would rewrite `<U, V> put(x: T, u: U, v: V)`'s `U` with the
-    // owner's first type argument and index past the end at `V`. They are already correct against the method being
-    // matched — the method is still open there — so they are returned unchanged.
-    // An ELEMENT-wrapped position (`T[]`, `T&`, `T*`, and their nesting) is neither a generic parameter nor a generic
-    // type, so it used to fall through as the OPEN `T[]` — a signature the instantiation never has. It is rebuilt
-    // structurally here, exactly as `SubstituteMethodArgs` does on the method axis.
-    static Type SubstituteIfaceArgs(Type t, Type[] typeArgs)
-    {
-        if (t.IsGenericParameter) return t.DeclaringMethod == null ? typeArgs[t.GenericParameterPosition] : t;
-        if (t.IsFunctionPointer) return RemapFunctionPointer(t, child => SubstituteIfaceArgs(child, typeArgs));
-        if (t.HasElementType)
-        {
-            var e = SubstituteIfaceArgs(t.GetElementType(), typeArgs);
-            if (ReferenceEquals(e, t.GetElementType())) return t;
-            return RebuildSignatureElement(t, e);
-        }
-        if (!t.IsGenericType) return t;
-        var args = t.GetGenericArguments().Select(a => SubstituteIfaceArgs(a, typeArgs)).ToArray();
-        return ConstructedType(t.GetGenericTypeDefinition(), args);
-    }
-
     // Recursively replace the generic-parameter references in `from` (a method's OPEN type params) with the concrete
     // `to` (its call-site type args), reaching NESTED positions (a `Func<T,R>` param -> `Func<Res,int>`). Matches by
     // reference identity (reliable for a reflected method's own params) AND by method-scoped position (a
