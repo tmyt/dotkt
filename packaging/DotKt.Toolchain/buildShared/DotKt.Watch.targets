@@ -1,4 +1,5 @@
 <Project>
+  <Import Project="$(DotKtWatchAdapterTargets)" Condition="'$(DotKtWatchAdapterTargets)' != ''" />
   <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"

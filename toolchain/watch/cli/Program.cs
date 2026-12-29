@@ -2,14 +2,13 @@ using DotKt.Build;
 using DotKt.Watch;
 using System.Runtime.InteropServices;
 
-bool hasHook = args.Length > 0 && args[0] == "--startup-hook";
-if (args.Length < (hasHook ? 4 : 2))
+var reusePlugins = args is ["--reuse-compiler-plugins", ..];
+if (reusePlugins) args = args[1..];
+if (args.Length < 2 || args[0].StartsWith("--", StringComparison.Ordinal))
 {
-    Console.Error.WriteLine("Usage: DotKt.Watch [--startup-hook <path>] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
+    Console.Error.WriteLine("Usage: DotKt.Watch [--reuse-compiler-plugins] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
     return 2;
 }
-var developmentHook = hasHook ? Path.GetFullPath(args[1]) : null;
-if (hasHook) args = args[2..];
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; shutdown.Cancel(); };
 using var terminate = OperatingSystem.IsWindows() ? null :
@@ -32,11 +31,15 @@ async Task<int> Run(CancellationToken stop)
 {
     if (!Directory.Exists(launch) || !File.Exists(hook))
         throw new InvalidOperationException("Prepare a private launch with DotKtWatchPrepare and supply the built update agent.");
-    if (hook.Contains(Path.PathSeparator) || developmentHook is not null &&
-        (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) || developmentHook == hook))
+    if (hook.Contains(Path.PathSeparator))
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-    await using var compiler = new CompilerSession(plan, log: Console.Error.WriteLine);
+    await using var compiler = new CompilerSession(plan, reuseCompilerPlugins: reusePlugins, log: Console.Error.WriteLine);
+    var developmentHook = compiler.DevelopmentStartupHook;
+    if (developmentHook is not null &&
+        (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) ||
+         string.Equals(developmentHook, hook, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
+        throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var first = await NextBuild(compiler, null, stop);
     var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
     using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..]);

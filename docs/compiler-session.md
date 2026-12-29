@@ -111,6 +111,16 @@ content, creates the appended subtree normally and disposes it on removal.
 Adding it back creates fresh state. Inserting an unkeyed remembered value
 before an existing slot is not supported, even if both have the same type.
 
+In a separate save you can replace a direct argument such as
+`onClick = existing` with `onClick = { count += 3 }` and undo it. The read
+must refer to a value parameter or a non-delegated local, and the new
+lambda must have a unique implementation with its original parameter
+count. Both forms must select the same declaration and function-typed
+parameter, without a generic substitution. Keep the surrounding call
+and other arguments unchanged. Existing
+delegates aren't rewritten into new objects: the updated call constructs
+the new handler when it runs again.
+
 The writer relocates references and signatures into the live module, including
 new reference rows and catch types. It can update the payload of an unambiguous
 existing method or type attribute on a matched declaration. It does not infer a definition from a generated
@@ -164,27 +174,47 @@ leaves the running program and its last confirmed code intact. There is no
 automatic restart, process attach, debugger frame remapping, or guarantee of UI
 refresh. The host reports applied code separately from notification delivery.
 
+With compiler plugins, watch uses a fresh JVM for each save by default.
+Pass `--reuse-compiler-plugins` **before** the plan only if all selected plugins
+support repeated independent compilations in the same JVM. This opts into
+worker reuse, not incremental compilation. It does not affect normal builds.
+
 ### Optional development Compose refresh
 
 The Compose adapter is a separate, opt-in startup hook. It is not part of the
 compiler, generic update agent, published tool package, or ordinary app build.
-Build it against the Compose runtime version used by the application:
+It needs a host that implements the attachment contract below. An existing
+app using such a host does not need a source change.
+
+Use the commands above through the agent build. Then build the adapter against
+the application's Compose runtime version and select its targets **when
+preparing** the plan. Use a new private directory for each plan.
 
 ```sh
 dotnet build toolchain/watch/compose/compose.csproj -c Release \
     -p:DotKtComposeRuntimeVersion="$compose_runtime_version" -o "$watch_dir/compose"
+dotnet msbuild "$app" -t:DotKtWatchPrepare -p:Configuration=Debug -p:TargetFramework="$tfm" \
+    -p:DotKtWatchAdapterTargets="$watch_dir/compose/DotKt.Watch.Compose.targets" \
+    -p:DotKtCompilationPlanPath="$watch_dir/app.json"
+dotnet "$watch_dir/cli/DotKt.Watch.dll" "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
 ```
 
-Launch with the optional hook before the plan argument. Only the watched
-process receives this hook; the CLI does not change the app's runtime
-configuration, replace existing startup hooks or copy development files into
-ordinary build or publish output.
-
-```sh
-dotnet "$watch_dir/cli/DotKt.Watch.dll" \
-    --startup-hook "$watch_dir/compose/DotKt.Watch.Compose.dll" \
-    "$watch_dir/app.json" "$watch_dir/agent/DotKt.UpdateAgent.dll"
-```
+The adapter prepares a private plugin response for the baseline and every save.
+It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
+separate groups. A new group can still displace a later sibling. The adapter
+therefore permits a direct callback replacement only on a terminal call with
+the same resolved argument contract. A final call can also gain an immutable
+local and a handler together, for example a new `val extra = remember { … }`
+just before a button that now uses it. Treat that tail as a replacement:
+do not rely on state inside the edited subtree surviving the change.
+Trace markers are disabled so that line shifts don't change trace strings in
+unrelated methods. Other plugin options are preserved.
+Do not attach the hook separately to an ordinary build. The plan
+pins the hook and its settings; only the watched app receives it. Editing a
+handler can recreate its native control and move focus even when the enclosing
+state survives. Undoing a subtree removal creates fresh local state. With
+compiler plugins, structural edits require an adapter that establishes these
+state boundaries. A generic watch plan cannot opt in merely by loading a hook.
 
 A supporting **host** must opt in once per recomposer, on its dispatcher
 before initial composition. The hook publishes this callback through
@@ -210,3 +240,17 @@ live roots, or work may already be queued. It does not confirm a new dispatch
 or a rendered frame. Queue rejection is a notification failure, not a rollback
 of applied code. Other hosts are still notified. The offscreen probe checks
 nested roots, state and node identity, effect keys, input and disposal.
+
+For example, in an existing Grid, extend the list of row sizes and append
+a button at the end of its content block. The new button can capture the
+existing counter or use its own new `remember`. Removing that tail and
+adding it back creates **fresh** state for the new button, not a snapshot
+of its previous count. This is not general slot migration: inserting a
+remember ahead of an existing one, moving siblings or changing an existing
+class layout can require a restart. Revert an unsupported save or correct
+a source error to continue from the last applied version.
+
+The target checks the capabilities reported by its running CoreCLR before
+applying the delta. An explicit pre-apply refusal with the exact last
+generation leaves the session usable. If the agent cannot confirm what was
+applied, watch stops; start a new session instead of replaying the update.

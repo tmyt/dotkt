@@ -16,6 +16,9 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     BackendPlan Backend, BackendModuleRequest Module, IReadOnlyList<string> PlanInputs,
     IReadOnlyDictionary<string, PlanFile> InputFiles)
 {
+    public string? DevelopmentStartupHook { get; init; }
+    public bool GroupedEdits { get; init; }
+
     // Bind the plan at SDK evaluation, not when a later host first opens it.
     // Directory inputs include their membership (e.g. unpacked KLIBs).
     internal static IEnumerable<string> Files(IEnumerable<string> paths) =>
@@ -58,6 +61,8 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? CompilerFingerprint { get; set; }
     public string? FriendResponseFile { get; set; }
     public string? PluginResponseFile { get; set; }
+    public string? DevelopmentStartupHook { get; set; }
+    public bool GroupedEdits { get; set; }
     public string CompilerOptions { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
     public ITaskItem[] CommonSources { get; set; } = [];
@@ -79,9 +84,12 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             var sourceSet = sources.ToHashSet(comparer);
             var args = new List<string>();
             var inputs = new List<string>(Paths(PlanInputs));
+            var startupHook = string.IsNullOrEmpty(DevelopmentStartupHook)
+                ? null : Path.GetFullPath(DevelopmentStartupHook, directory);
             inputs.AddRange(backend.CompileReferences);
             inputs.AddRange(backend.RuntimeReferences);
             inputs.AddRange(plugins);
+            if (startupHook is not null) inputs.Add(startupHook);
             inputs.AddRange([ProjectPath, CompilerPath, BackendPath, Bir2CirPath, IlEmitPath, GetType().Assembly.Location]);
             AddInput(CompilerFingerprint);
             AddInput(backend.AssemblyOptionsPath);
@@ -101,7 +109,11 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
             var plan = new CompilationPlan(ProjectPath, directory, TargetFramework, Configuration, CompilerPath,
                 BirFormat, sources, common, plugins, args, environment, BackendPath, Bir2CirPath, IlEmitPath,
-                backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths));
+                backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
+            {
+                DevelopmentStartupHook = startupHook,
+                GroupedEdits = GroupedEdits
+            };
 
             var temp = Path.Combine(Path.GetDirectoryName(PlanPath)!, $".dotkt-plan-{Guid.NewGuid():N}.tmp");
             try

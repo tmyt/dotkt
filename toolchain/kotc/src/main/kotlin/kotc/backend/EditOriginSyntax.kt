@@ -9,27 +9,39 @@ import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtCallableReferenceExpression
 import org.jetbrains.kotlin.psi.KtClassOrObject
 import org.jetbrains.kotlin.psi.KtConstantExpression
+import org.jetbrains.kotlin.psi.KtConstructor
 import org.jetbrains.kotlin.psi.KtDeclaration
 import org.jetbrains.kotlin.psi.KtDeclarationWithBody
 import org.jetbrains.kotlin.psi.KtExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtLambdaExpression
+import org.jetbrains.kotlin.psi.KtNameReferenceExpression
 import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
 import org.jetbrains.kotlin.psi.KtValueArgument
+import org.jetbrains.kotlin.psi.KtValueArgumentList
 import java.security.MessageDigest
 
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
 internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String)
-internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int)
+internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int,
+	val call: String? = null, val initializer: String? = null)
 internal data class EditCallHeader(val shape: String, val ownerPath: String, val contentPath: String)
 internal data class EditChunk(val exact: String, val header: EditCallHeader?)
+internal data class EditValueOperand(val path: String, val ownerPath: String, val exact: String, val lambdaPath: String?,
+	val callPath: String?, val contract: String? = null)
+internal data class EditValueOperands(val surrounding: String, val operands: List<EditValueOperand>)
 private data class ArgumentList(val range: IntRange, val owner: String, val content: KtFunctionLiteral)
+private data class OperandRange(val begin: Int, val path: String, val owner: String, val lambda: KtFunctionLiteral?,
+	val callPath: String?) {
+	var end = begin
+}
 internal data class EditSourceDocument(val path: String, val sha256: String, val syntaxSha256: String,
 	val literals: List<EditSourceLiteral>, val surfaceSha256: String, val bodies: List<EditSourceBody>,
-	val chunks: List<EditChunk>, val statements: List<EditStatement>)
+	val chunks: List<EditChunk>, val statements: List<EditStatement>, val valueOperands: EditValueOperands?)
 
 private class EditBodyRange(val owner: String, val start: Int) {
 	var end = start
@@ -61,6 +73,9 @@ internal fun editOriginSyntax(
 	numericType: (KtConstantExpression) -> String?,
 	literalAt: (PsiElement, EditSourceLiteral) -> Unit = { _, _ -> },
 	directRead: (KtExpression) -> Boolean = { false },
+	valueArgumentRead: (KtExpression) -> Boolean = { false },
+	operandAt: (String, KtExpression) -> Unit = { _, _ -> },
+	statementCallsAt: (String, KtCallExpression?, KtCallExpression?) -> Unit = { _, _, _ -> },
 	occurrenceAt: (PsiElement, EditSourceOccurrence) -> Unit,
 ): EditSourceDocument {
 	val literals = mutableListOf<EditSourceLiteral>()
@@ -68,16 +83,18 @@ internal fun editOriginSyntax(
 	val editableRanges = mutableListOf<IntRange>()
 	val arguments = mutableListOf<ArgumentList>()
 	val functionPaths = mutableMapOf<KtFunctionLiteral, String>()
+	val operands = mutableListOf<OperandRange>()
 	val values = mutableMapOf<Int, String>()
 	var boundaries = 0
 	var nestedDeclarations = 0
 	val statements = mutableListOf<EditStatement>()
+	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
 	val blockInteriors = mutableSetOf<Int>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
 		fun visit(node: ASTNode, occurrencePath: String, owner: EditSourceOccurrence?, blocked: Boolean,
-			editable: Boolean, enclosingBody: EditBodyRange?) {
+			editable: Boolean, enclosingBody: EditBodyRange?, insideOperand: Boolean = false, ownBody: Boolean = false) {
 			val psi = node.psi
 			val role = when (psi) {
 				is KtNamedFunction, is KtFunctionLiteral -> "body"
@@ -97,6 +114,8 @@ internal fun editOriginSyntax(
 			if (psi is KtFunctionLiteral) functionPaths[psi] = occurrencePath
 			if (psi is KtClassOrObject)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "classifier"))
+			if (psi is KtConstructor<*>)
+				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "constructor"))
 			if (psi is KtProperty && psi.isLocal)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "local"))
 			if (reference != null)
@@ -146,8 +165,29 @@ internal fun editOriginSyntax(
 					val declarations = nestedDeclarations
 					val childEditable = !childBlocked && if (inBody) !(psi is KtNamedFunction && psi.isLocal) else editable
 					val nestedBody = if (inBody) EditBodyRange(occurrencePath, start) else null
-					visit(child, "$occurrencePath/$index", if (inBody) callable else owner, childBlocked,
-						childEditable, nestedBody ?: enclosingBody)
+					val childPath = "$occurrencePath/$index"
+					if (statementBlock && ownBody) {
+						// These links belong only to this body's immediate statements, not
+						// a call in an argument, loop, or branch of a statement.
+						val call = child.psi as? KtCallExpression
+						val initializer = (child.psi as? KtProperty)
+							?.takeIf { it.isLocal && !it.isVar && !it.hasDelegate() }?.initializer as? KtCallExpression
+						if (call != null) statementCalls[call] = childPath
+						if (call != null || initializer != null) statementCallsAt(childPath, call, initializer)
+					}
+					val argumentCall = (psi as? KtValueArgument)?.let { (it.parent as? KtValueArgumentList)?.parent as? KtCallExpression }
+					val operand = if (!insideOperand && childEditable && owner != null && psi is KtValueArgument && argumentCall != null &&
+							psi.getSpreadElement() == null && child.psi === psi.getArgumentExpression()) {
+						val expression = psi.getArgumentExpression()!!
+						val lambda = (expression as? KtLambdaExpression)?.functionLiteral
+						if (lambda != null || expression is KtNameReferenceExpression && valueArgumentRead(expression)) {
+							operandAt(childPath, expression)
+							OperandRange(start, childPath, owner.path, lambda, statementCalls[argumentCall]).also { operands += it }
+						} else null
+					} else null
+					visit(child, childPath, if (inBody) callable else owner, childBlocked,
+						childEditable, nestedBody ?: enclosingBody, insideOperand || operand != null, ownBody = inBody)
+					if (operand != null) operand.end = length
 					if (statementBlock) {
 						when (child.elementType) {
 							KtTokens.LBRACE -> interiorStart = length
@@ -240,8 +280,39 @@ internal fun editOriginSyntax(
 		}
 		EditChunk(digest(emptyList()), header)
 	}
+	// The operand frontier is collected in source order, without overlapping
+	// ranges. Hash the exact outside syntax and literal text once; no operand
+	// may hide a second change, including in another eligible operand.
+	val valueOperands = if (operands.isEmpty()) null else {
+		val surrounding = StringBuilder()
+		val surroundingValues = StringBuilder()
+		val literalIterator = values.entries.iterator()
+		var next = if (literalIterator.hasNext()) literalIterator.next() else null
+		fun appendValuesBefore(limit: Int, into: StringBuilder) {
+			while (true) {
+				val value = next ?: break
+				if (value.key >= limit) break
+				into.append(value.value.length).append(':').append(value.value)
+				next = if (literalIterator.hasNext()) literalIterator.next() else null
+			}
+		}
+		var previous = 0
+		val entries = operands.map { operand ->
+			surrounding.append(shape, previous, operand.begin).append("<operand>")
+			appendValuesBefore(operand.begin, surroundingValues)
+			val exact = sha256(buildString {
+				append(operand.end - operand.begin).append(':').append(shape, operand.begin, operand.end)
+				appendValuesBefore(operand.end, this)
+			})
+			previous = operand.end
+			EditValueOperand(operand.path, operand.owner, exact, operand.lambda?.let(functionPaths::getValue), operand.callPath)
+		}
+		surrounding.append(shape, previous, shape.length)
+		appendValuesBefore(shape.length, surroundingValues)
+		EditValueOperands(sha256("${surrounding.length}:$surrounding$surroundingValues"), entries)
+	}
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
 		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, statements.map {
 			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
-		})
+		}, valueOperands)
 }

@@ -6,9 +6,9 @@ namespace DotKt.Watch;
 internal sealed class RunningApp : IDisposable
 {
     readonly Process process;
-    readonly Guid session;
     readonly UpdateChannel channel;
     readonly EditSession edits;
+    Generation running;
 
     internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args)
     {
@@ -19,7 +19,8 @@ internal sealed class RunningApp : IDisposable
         File.Copy(initial.AssemblyPath, image);
         if (initial.PdbPath is { } pdb) File.Copy(pdb, Path.Combine(directory, Path.GetFileName(pdb)));
         edits = new(image, initial.Image);
-        session = Guid.NewGuid();
+        var session = Guid.NewGuid();
+        running = new(session, edits.ModuleId, 0, Guid.Empty);
         channel = new(session);
 
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, WorkingDirectory = directory };
@@ -44,9 +45,8 @@ internal sealed class RunningApp : IDisposable
 
     internal async Task Connect(CancellationToken stop)
     {
-        var generation = new Generation(session, edits.ModuleId, 0, Guid.Empty);
-        var reply = await channel.Exchange(new(Command.Query, generation), stop);
-        if (reply.Status != Status.Ready || reply.Current != generation)
+        var reply = await channel.Exchange(new(Command.Query, running), stop);
+        if (reply.Status != Status.Ready || reply.Current != running)
             throw new InvalidOperationException(reply.Diagnostic ?? "Unexpected running generation.");
         Console.Error.WriteLine($"watch: ready pid={process.Id}");
     }
@@ -61,7 +61,8 @@ internal sealed class RunningApp : IDisposable
                 ? $"watch: restart required: {restart.Reason}" : "watch: unchanged");
             return;
         }
-        var next = new Generation(session, change.ModuleId, change.Generation, change.EncId);
+        var previous = running;
+        var next = new Generation(previous.Session, change.ModuleId, change.Generation, change.EncId);
         var request = new Request(Command.Apply, next, change.Metadata.ToArray(), change.IL.ToArray(),
             change.ChangedTypes.ToArray());
         if (!isPlanCurrent(stop))
@@ -75,10 +76,19 @@ internal sealed class RunningApp : IDisposable
             return;
         }
         var receipt = await channel.Exchange(request, stop);
+        if (receipt is { Status: Status.Rejected, Notification: Notification.None } && receipt.Current == previous)
+        {
+            // The agent explicitly refused before Apply, and its complete
+            // generation identity still matches our last acknowledgement.
+            edits.Complete(change, applied: false);
+            Console.Error.WriteLine($"watch: update rejected: {receipt.Diagnostic ?? "The runtime refused the update."}");
+            return;
+        }
         if (receipt.Status != Status.Applied || receipt.Current != next)
             throw new InvalidOperationException(receipt.Diagnostic ?? "No positive acknowledgement.");
 
         edits.Complete(change, true);
+        running = next;
         Console.Error.WriteLine($"watch: applied generation={change.Generation}");
         var notification = await channel.Exchange(new(Command.Notify, next), stop);
         if (notification.Current != next || notification.Status != Status.Applied ||

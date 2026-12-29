@@ -40,6 +40,18 @@ public static class AddedCallbacks
 
         private fun rowValue(value: Int): Int = value
 
+        private fun <T> keepValue(value: T): T = value
+        fun callKeep(seed: Int) {
+            keepValue(seed)
+        }
+
+        fun buttonWithAction(state: IntArray): HotReloadButton {
+            val reuse: () -> Int = { state[0]++; state[0] }
+            val board = HotReloadButtons()
+            board.add(action = reuse, content = { "click" })
+            return board.snapshot().single()
+        }
+
         fun installHotReloadButtons(state: IntArray, board: HotReloadButtons) =
             board.layout(intArrayOf({{(increment == null ? "1" : "1, 1")}})) {
                 board.add({ state[0]++; state[0] }, { "first" })
@@ -107,9 +119,10 @@ public static class AddedCallbacks
                     $"Generation {edits.Generation}: expected '{text}' callback to return {value}.");
             }
 
-            async Task Apply(int? increment, bool added, bool replacesInstall, bool recreateFactory = false)
+            async Task Apply(int? increment, bool added, bool replacesInstall, bool recreateFactory = false,
+                string? source = null)
             {
-                using var output = await Compile(Source(original, increment, recreateFactory));
+                using var output = await Compile(source ?? Source(original, increment, recreateFactory));
                 var preparation = edits.Prepare(output.AssemblyPath, output.Image);
                 if (preparation is not PendingUpdate update)
                     throw new InvalidOperationException($"Callback edit after generation {edits.Generation}: {preparation}.");
@@ -123,14 +136,44 @@ public static class AddedCallbacks
             }
 
             Invoke(first, "first", 8);
+            var buttonWithAction = Entry("buttonWithAction");
+            int[] count = [42];
+            object CurrentButton() => buttonWithAction.Invoke(null, [count])!;
+            var originalButton = CurrentButton();
+            var direct = initial.Replace("action = reuse", "action = { state[0] += 3; state[0] }");
+            using (var replacement = await Compile(direct))
+            {
+                // The call is followed by another statement. The plain compiler may
+                // replace its handler, but a plugin can retain positional state.
+                foreach (var policy in new[] { StructuralEditPolicy.Unsupported, StructuralEditPolicy.Grouped })
+                {
+                    using var session = new EditSession(baseline.AssemblyPath, baseline.Image with { StructuralEdits = policy });
+                    Require(session.Prepare(replacement.AssemblyPath, replacement.Image with { StructuralEdits = policy })
+                        is RestartRequired, $"A non-terminal handler was accepted under {policy}.");
+                }
+            }
+            using (var changedType = await Compile(initial.Replace("keepValue(seed)", "keepValue({ seed })")))
+                Require(edits.Prepare(changedType.AssemblyPath, changedType.Image) is RestartRequired,
+                    "Changing the type of a generic argument was treated as a handler replacement.");
+            using (var mixed = await Compile(direct.Replace("\"click\"", "\"changed\"")))
+                Require(edits.Prepare(mixed.AssemblyPath, mixed.Image) is RestartRequired && edits.Generation == 0,
+                    "A handler replacement masked a change to the other argument.");
+            await Apply(null, added: true, replacesInstall: false, source: direct);
+            var newButton = CurrentButton();
+            Invoke(newButton, "click", 45);
+            Invoke(originalButton, "click", 46);
+            await Apply(null, added: false, replacesInstall: false);
+            Invoke(CurrentButton(), "click", 47);
+            Invoke(newButton, "click", 50);
+            int beforeRefusal = edits.Generation;
             // Either of two identical callbacks could have been retained.
             // A semicolon must not turn this into an apparent tail insertion.
             const string statement = "board.add({ state[0]++; state[0] }, { \"first\" })";
             using (var ambiguous = await Compile(initial.Replace(statement, statement + "\n    state[0]++; " + statement)))
-                Require(edits.Prepare(ambiguous.AssemblyPath, ambiguous.Image) is RestartRequired && edits.Generation == 0,
+                Require(edits.Prepare(ambiguous.AssemblyPath, ambiguous.Image) is RestartRequired && edits.Generation == beforeRefusal,
                     "An ambiguous callback edit was accepted.");
             using (var hidden = await Compile(Source(original, 2).Replace("intArrayOf(1, 1)", "intArrayOf(rowValue(1), 1)")))
-                Require(edits.Prepare(hidden.AssemblyPath, hidden.Image) is RestartRequired && edits.Generation == 0,
+                Require(edits.Prepare(hidden.AssemblyPath, hidden.Image) is RestartRequired && edits.Generation == beforeRefusal,
                     "The row change masked a new invocation before the retained content.");
             var plainReference = Entry("retainedHotReloadReference").Invoke(null, null);
             var boundReference = Entry("retainedHotReloadBoundReference").Invoke(null, [Build(new[] { 60 }).Single()]);

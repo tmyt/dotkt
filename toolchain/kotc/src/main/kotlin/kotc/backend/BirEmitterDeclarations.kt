@@ -987,7 +987,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 	}
 	val baseAbstract = absMethods.isNotEmpty() || hasAbstractAccessor
 	// base ctor must be callable from the entry subclasses -> protected (was private for the flat form).
-	val ctor = BirConstructor(ctorParams, null, ctorBody, declarationId = declarationIdForPhysicalAllocation(primaryCtor),
+	val ctor = BirConstructor(ctorParams, null, ctorBody, declarationId = emittedConstructorDeclarationId(primaryCtor),
 		declarationSourceName = ".ctor", thisArgs = BirField.Null, vis = if (hasPerEntry) "protected" else "private", primary = primaryCtor.isPrimary)
 	// Every secondary enum constructor remains a real constructor on the rich class. Prefix the same synthesized
 	// metadata parameters, then preserve the frontend-selected `this(...)` target and its complete argument plan.
@@ -1022,7 +1022,7 @@ internal fun BirEmitter.sourceRichEnumDefinitions(ec: IrClass): List<BirClassDef
 		val emittedBody = preconditionChecks(c) + sourceScopeStatements(ownStatements, sourceLocalScopes.scope(body))
 		val bindings = plan.bindingFacts().takeIf { !plan.isEmpty }
 		val targetIdentity = declarationIdForPhysicalAllocation(delegating.symbol.owner)
-		BirConstructor(params, null, emittedBody, declarationId = declarationIdForPhysicalAllocation(c),
+		BirConstructor(params, null, emittedBody, declarationId = emittedConstructorDeclarationId(c),
 			declarationSourceName = ".ctor", thisArgs = BirField.Value(thisArgs), delegationSig = delegationSig,
 			delegationDeclarationId = targetIdentity, delegationBindings = bindings, vis = if (hasPerEntry) "protected" else "private", primary = c.isPrimary)
 	}
@@ -2596,6 +2596,9 @@ private fun <T> BirEmitter.withDelegationPlan(site: DelegationSite, emit: () -> 
 		}
 	}
 
+private fun BirEmitter.emittedConstructorDeclarationId(ctor: IrConstructor): String? =
+	declarationIdForPhysicalAllocation(ctor).also { editOrigins?.recordConstructor(ctor, it) }
+
 internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, captures: List<Pair<IrValueDeclaration, String>> = emptyList()): BirConstructor = withLocalBindingFrame {
 	val savedSemanticOwner = activeSemanticOwner
 	val savedSemanticDeclaration = activeSemanticOwnerDeclaration
@@ -2730,7 +2733,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// Constructor annotations are declaration metadata just like method annotations. In particular, trusted CLR
 	// binding annotations on an alias constructor must reach bir2cir before the alias TypeDef is hoisted away; omitting
 	// this slot makes a consumer unable to distinguish a Kotlin copy contract from the physical CLR constructor shape.
-	BirConstructor(params = params, declarationId = declarationIdForPhysicalAllocation(ctor), declarationSourceName = ".ctor",
+	BirConstructor(params = params, declarationId = emittedConstructorDeclarationId(ctor), declarationSourceName = ".ctor",
 		versionOverload = true.takeIf { ctor.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
 		preStmts = beforeDelegation.takeIf { it.isNotEmpty() },
 		baseArgs = baseArgs, thisArgs = thisArgs?.let { BirField.Value(it) } ?: BirField.Null,

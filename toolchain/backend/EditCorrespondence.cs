@@ -37,9 +37,14 @@ public sealed partial record EditImage
                 restartReason = $"The declaration or closure structure changed in {next.Path}.";
                 if (previous.SurfaceSha256 != next.SurfaceSha256 || previous.Bodies.Length != next.Bodies.Length)
                 {
-                    if (StatementEdit.Match(previous, next) is not { } edit) return null;
-                    regions.Add(edit);
-                    foreach (var owner in edit.Callers.Append(edit.Owner))
+                    if (StructuralEdits == StructuralEditPolicy.Unsupported || StructuralEdits != candidate.StructuralEdits)
+                    {
+                        restartReason = "Structural edits require a compilation profile that isolates plugin-managed state.";
+                        return null;
+                    }
+                    if (StatementEdit.Match(previous, next, StructuralEdits) is not { } edits) return null;
+                    regions.AddRange(edits);
+                    foreach (var owner in edits.SelectMany(edit => edit.Callers.Append(edit.Owner)))
                     {
                         replacements.Add((next.Path, owner));
                         changed.Add((next.Path, owner));
@@ -75,10 +80,15 @@ public sealed partial record EditImage
         foreach (var edit in regions)
         {
             var image = edit.Insertion ? candidate : this;
+            if (edit.ArgumentLambda is { } lambda &&
+                (!image.BodyOwners.TryGetValue((edit.Document, lambda), out var implementation) ||
+                 implementation.Document != edit.Document || implementation.Path != lambda ||
+                 implementation is not ({ Kind: BirDefinitionOriginKind.ClosureInvoke, Role: "body" } or
+                     { Kind: BirDefinitionOriginKind.Declaration, Role: "lifted" }))) return null;
             foreach (var (origin, token) in image.Definitions)
             {
                 if (!edit.Contains(origin.Document, origin.Path)) continue;
-                if (origin.Role == "classifier") return null;
+                if (origin.Role is "classifier" or "constructor") return null;
                 if (origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
                     BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
                     BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration)) return null;

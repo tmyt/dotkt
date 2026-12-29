@@ -10,6 +10,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="../../../../toolchain/watch/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../../../../toolchain/watch/agent/RuntimeCapabilities.cs" Link="RuntimeCapabilities.cs" />
     <Compile Include="../../../../toolchain/watch/cli/UpdateChannel.cs" Link="UpdateChannel.cs" />
     <Content Include="ProbeApp.cs" CopyToOutputDirectory="PreserveNewest" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildToolsPath)/Roslyn/bincore/Microsoft.CodeAnalysis.dll" />

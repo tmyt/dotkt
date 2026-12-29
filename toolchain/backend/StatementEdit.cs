@@ -1,13 +1,20 @@
 namespace DotKt.Build;
 
-// Only a unique run of complete statements at the end of an existing
-// block. Nothing outside it may shift to a different declaration path.
-internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion, string[] Callers)
+// Only a unique run of complete tail statements or one direct value argument.
+// Nothing outside the selected roots may shift to a different declaration path.
+internal sealed record StatementEdit(string Document, string Owner, string[] Roots, bool Insertion, string[] Callers,
+    string? ArgumentLambda = null)
 {
     internal bool Contains(string document, string path) => document == Document &&
         Roots.Any(root => root == path || path.StartsWith(root + "/", StringComparison.Ordinal));
 
-    internal static StatementEdit? Match(EditDocument before, EditDocument after)
+    internal static StatementEdit[]? Match(EditDocument before, EditDocument after, StructuralEditPolicy policy)
+    {
+        if ((MatchOperand(before, after, policy) ?? MatchAppend(before, after)) is { } single) return [single];
+        return MatchLocal(before, after, true) ?? MatchLocal(after, before, false);
+    }
+
+    static StatementEdit? MatchAppend(EditDocument before, EditDocument after)
     {
         bool insertion = before.Chunks.Length < after.Chunks.Length;
         var longer = insertion ? after : before;
@@ -57,6 +64,67 @@ internal sealed record StatementEdit(string Document, string Owner, string[] Roo
         bool Keep(EditLiteral l) => !selected.Callers.Contains(l.OwnerPath);
         var retained = longer.Literals.Where(l => Keep(l) && !selected.Contains(longer.Path, l.Path));
         if (!shorter.Literals.Where(Keep).SequenceEqual(retained)) return null;
+        return selected;
+    }
+
+    // One final callback-bearing call can acquire a fresh local in front of
+    // it. Retire both affected regions as a unit on undo: the old handler
+    // must never occupy the new local's structural path.
+    static StatementEdit[]? MatchLocal(EditDocument bare, EditDocument withLocal, bool adding)
+    {
+        if (bare.ValueOperands is not { } old || withLocal.ValueOperands is not { } next) return null;
+        var previous = bare.Statements.ToDictionary(s => s.Path);
+        StatementEdit[]? selected = null;
+        foreach (var block in withLocal.Statements.GroupBy(s => s.Path[..s.Path.LastIndexOf('/')]))
+        {
+            var tail = block.OrderBy(s => s.Begin).TakeLast(2).ToArray();
+            if (tail is not [var local, var call] || local.Initializer == null || call.Call == null ||
+                local.Initializer == call.Call || local.End != call.Begin || previous.ContainsKey(call.Path) ||
+                !previous.TryGetValue(local.Path, out var original) || original.Call != call.Call ||
+                original.OwnerPath != call.OwnerPath || original.Begin != local.Begin) continue;
+            if (!bare.Chunks.AsSpan(..original.Begin).SequenceEqual(withLocal.Chunks.AsSpan(..local.Begin)) ||
+                !bare.Chunks.AsSpan(original.End..).SequenceEqual(withLocal.Chunks.AsSpan(call.End..))) continue;
+            var previousHandlers = old.Operands.Where(a => a.CallPath == original.Path && a.Contract != null).ToArray();
+            var handlers = next.Operands.Where(a => a.CallPath == call.Path && a.Contract != null).ToArray();
+            if (previousHandlers is not [{ DirectLambda: true, LambdaPath: { } before }] ||
+                handlers is not [{ DirectLambda: true, LambdaPath: { } after }] ||
+                previousHandlers[0].Contract != handlers[0].Contract ||
+                previousHandlers[0].Exact == handlers[0].Exact) continue;
+            if (selected != null) return null;
+            selected = [
+                new(bare.Path, original.OwnerPath, [original.Path], !adding, [], before),
+                new(withLocal.Path, call.OwnerPath, [local.Path, call.Path], adding, [], after)
+            ];
+        }
+        return selected;
+    }
+
+    static bool Terminal(EditDocument document, EditValueOperand operand)
+    {
+        if (operand.CallPath is not { } call) return false;
+        var last = document.Statements.LastOrDefault(s => s.OwnerPath == operand.OwnerPath);
+        return last?.Call != null && last.Path == call;
+    }
+
+    static StatementEdit? MatchOperand(EditDocument before, EditDocument after, StructuralEditPolicy policy)
+    {
+        if (before.ValueOperands is not { } old || after.ValueOperands is not { } next ||
+            old.Surrounding != next.Surrounding || old.Operands.Length != next.Operands.Length) return null;
+
+        StatementEdit? selected = null;
+        foreach (var (a, b) in old.Operands.Zip(next.Operands))
+        {
+            if (a == b) continue;
+            if (selected != null || a.Path != b.Path || a.OwnerPath != b.OwnerPath || a.Exact == b.Exact ||
+                a.Contract == null || a.Contract != b.Contract) return null;
+            // A grouped cache still occupies a position. An insertion
+            // before a later sibling can make it take the wrong group.
+            if (policy == StructuralEditPolicy.Grouped && (!Terminal(before, a) || !Terminal(after, b))) return null;
+            bool insertion = a.LambdaPath == null;
+            var (read, lambda) = insertion ? (a, b) : (b, a);
+            if (read.LambdaPath != null || !lambda.DirectLambda || lambda.LambdaPath is not { } implementation) return null;
+            selected = new(after.Path, lambda.OwnerPath, [lambda.Path], insertion, [], implementation);
+        }
         return selected;
     }
 }

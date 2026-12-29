@@ -1,0 +1,13 @@
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+
+@Composable
+internal fun Panel() {
+    val left = remember { mutableIntStateOf(0) }
+    val right = remember { mutableIntStateOf(10) }
+    val leftClick: () -> Unit = { left.intValue++ }
+    val rightClick: () -> Unit = { right.intValue++ }
+    Button(left, onClick = leftClick)
+    Button(right, onClick = rightClick)
+}
