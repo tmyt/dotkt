@@ -272,9 +272,10 @@ sealed partial class Emitter
     {
         AuditExternal(method, "a call operand");
         var target = PersistableMethod(method);
-        var start = _orderedDeclarations.Count == 0 ? -1 : il.ILOffset;
+        var start = il.ILOffset;
         il.Emit(opcode, target);
-        if (start >= 0) TrackOrderedInstruction(target, il, opcode, start);
+        TrackDefinitionUse(target, il, opcode, start);
+        if (_orderedDeclarations.Count != 0) TrackOrderedInstruction(target, il, opcode, start);
     }
 
     static ConstructorInfo PersistableConstructor(ConstructorInfo constructor)
@@ -294,14 +295,16 @@ sealed partial class Emitter
     {
         AuditExternal(constructor, "a newobj operand");
         var target = PersistableConstructor(constructor);
-        var start = _orderedDeclarations.Count == 0 ? -1 : il.ILOffset;
+        var start = il.ILOffset;
         il.Emit(opcode, target);
-        if (start >= 0) TrackOrderedInstruction(target, il, opcode, start);
+        TrackDefinitionUse(target, il, opcode, start);
+        if (_orderedDeclarations.Count != 0) TrackOrderedInstruction(target, il, opcode, start);
     }
 
     void EmitConstructorToken(ConstructorInfo constructor)
     {
         AuditExternal(constructor, "a constructor token operand");
+        var start = _il.ILOffset;
         // Persisted ILGenerator's ConstructorInfo overload is call-only. For a
         // local constructor the exact backing MethodBuilder requests the same
         // token and lets the generator perform its normal forward fixup.
@@ -312,13 +315,14 @@ sealed partial class Emitter
                 ?.GetValue(builder) as MethodBuilder
                 ?? throw new NotSupportedException("The persisted constructor has no token-emitting MethodBuilder");
             _il.Emit(OpCodes.Ldtoken, method);
+            TrackDefinitionUse(builder, _il, OpCodes.Ldtoken, start);
         }
         else
         {
             var target = PersistableConstructor(constructor);
-            var start = _orderedDeclarations.Count == 0 ? -1 : _il.ILOffset;
             _il.Emit(OpCodes.Ldtoken, _mod.GetMethodMetadataToken(target));
-            if (start >= 0) TrackOrderedInstruction(target, _il, OpCodes.Ldtoken, start);
+            TrackDefinitionUse(target, _il, OpCodes.Ldtoken, start);
+            if (_orderedDeclarations.Count != 0) TrackOrderedInstruction(target, _il, OpCodes.Ldtoken, start);
         }
     }
 

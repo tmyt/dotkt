@@ -11,7 +11,11 @@ public sealed record RestartRequired(string Reason) : EditResult;
 
 public sealed record PendingUpdate(Guid ModuleId, int Generation, Guid EncId,
     ImmutableArray<int> Methods, ImmutableArray<int> ChangedTypes, ImmutableArray<byte> Metadata,
-    ImmutableArray<byte> IL) : EditResult;
+    ImmutableArray<byte> IL) : EditResult
+{
+    /// <summary>Callback recreations selected and validated for this exact proposal.</summary>
+    public ImmutableArray<RecreatedCallback> RecreatedCallbacks { get; init; } = [];
+}
 
 /// <summary>One launched implementation module. Serialized by the owner. Never apply an
 /// unacknowledged edit twice; lost receipts must be reconciled with the runtime first.</summary>
@@ -22,8 +26,10 @@ public sealed partial class EditSession : IDisposable
     DeltaState state;
     ImmutableDictionary<(string Document, string Region, string Key), (string Document, string Declaration)> orderedKeys =
         ImmutableDictionary<(string, string, string), (string, string)>.Empty;
+    ImmutableHashSet<int> protectedCallbacks = [];
     (PendingUpdate Update, ModuleSnapshot Source, DeltaState State,
-        ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys)? pending;
+        ImmutableDictionary<(string, string, string), (string, string)> OrderedKeys,
+        ImmutableHashSet<int> ProtectedCallbacks)? pending;
     bool disposed;
 
     public Guid ModuleId => initial.Origins.ModuleVersionId;
@@ -51,7 +57,7 @@ public sealed partial class EditSession : IDisposable
         if (pending != null) throw new InvalidOperationException("An edit is awaiting acknowledgement.");
         if ((pdbPath != null) != (initial.Symbols != null))
             throw new InvalidOperationException("Select the edit transport when opening the session.");
-        var match = committed.Origins.Match(origins, out var reason);
+        var match = committed.Origins.Match(origins, protectedCallbacks, out var reason);
         if (match == null) return new RestartRequired(reason!);
         if (pdbPath != null && (match.ReplacementMethods.Count != 0 || match.AddedDefinitions.Count != 0 || match.RemovedDefinitions.Count != 0))
             return new RestartRequired("Debugger edits require fixed definitions and a direct literal substitution.");
@@ -79,8 +85,11 @@ public sealed partial class EditSession : IDisposable
             var update = new PendingUpdate(ModuleId, bytes.Next.Generation, bytes.Next.EncId,
                 [.. methods.Keys.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Order()],
                 [.. changed.Select(handle => MetadataTokens.GetToken(candidate.References.Translate(handle))).Distinct().Order()],
-                ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL));
-            pending = (update, candidate, bytes.Next, nextKeys);
+                ImmutableArray.Create(bytes.Metadata), ImmutableArray.Create(bytes.IL))
+            {
+                RecreatedCallbacks = match.RecreatedCallbacks,
+            };
+            pending = (update, candidate, bytes.Next, nextKeys, match.ProtectedCallbackBodies);
             return pdbPath == null ? update : new DebuggerUpdate(update, state.EncId, symbols);
         }
         catch (Exception e) when (e is UnsupportedEdit or ImageFormatLimitationException or OverflowException ||
@@ -147,6 +156,7 @@ public sealed partial class EditSession : IDisposable
         committed = item.Source;
         state = item.State;
         orderedKeys = item.OrderedKeys;
+        protectedCallbacks = item.ProtectedCallbacks;
     }
 
     // An acknowledged update may still be queued for recomposition. A removal

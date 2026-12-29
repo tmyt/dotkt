@@ -128,9 +128,9 @@ Reconcile an unknown result with the runtime before submitting more work.
 An edit must identify the same source and physical implementation in both
 images. Literal substitutions require unique loads, including inside inline
 expansions. A leaf body can also change its expressions, branches, calls and
-locals if its surrounding declarations are unchanged. An existing callback
-must still capture the same original variables in the same order. Editing
-one body does not relax the checks on its siblings.
+locals if its surrounding declarations are unchanged. To reuse an existing
+callback implementation, its original captured bindings and storage must
+still correspond. Editing one body does not relax the checks on its siblings.
 
 The comparison starts at the last acknowledged image, never the last
 attempted build. Within each paired document, compiler-certified scopes
@@ -151,14 +151,21 @@ removed subtrees retire their definitions. The compiler checks the complete
 physical diff and the host's capabilities before sending any part of it.
 The grouped and debugger profiles can veto an otherwise valid mapping.
 
-If the enclosing callback gains or loses captures, its retained creator
-must construct the new closure or bind the new static method directly.
-Existing instances keep their original fields and methods. A generated singleton
-can acquire an initially empty slot with its own read-only property when
-the compiler explicitly links that storage and getter to the new lambda.
-Initializers are not replayed. Removing code does not reclaim metadata:
-re-adding it allocates new runtime rows. This requires an editable runtime
-with support for adding the relevant definitions.
+If a callback changes the source bindings or storage it captures, the next
+generation receives fresh definitions. Every emitted construction or delegate
+binding must reach a proven live creator. A compatible creator can be updated
+in place; an incompatible creator is versioned too. Escaped instances keep
+their original fields and the affected callback implementations they can still
+reach. Compatible callbacks may share an implementation, and callbacks that
+capture the same mutable local continue to share its cell. If a later save
+changes a child still shared with an escaped creator, it is separated at
+that save; the acknowledged session keeps the old reachability in force.
+
+A generated singleton can receive a fresh, initially empty slot and read-only
+property when the compiler links the field, getter and callback. No initializer
+is replayed, and an unproved creator or capture requires restart before
+applying the update. Removing code does not reclaim metadata: undoing a removal
+allocates fresh runtime rows. The runtime must support the actual additions.
 
 The call owning a trailing lambda can extend a row list while appending
 a button in that lambda, including in an expression-bodied function.

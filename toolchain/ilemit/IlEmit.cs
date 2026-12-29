@@ -37,7 +37,14 @@ public sealed record IlEmitOptions
 
     /// <summary>Reports the implemented method, CIR constant and instruction offset for actual loads.</summary>
     public Action<object, object, int>? ImplementationConstant { get; init; }
+
+    /// <summary>Reports actual IL member operands linked to definitions in this implementation.</summary>
+    public Action<IReadOnlyList<IlEmitDefinitionUse>>? ImplementationUses { get; init; }
 }
+
+/// <summary>A same-module definition used by an emitted IL instruction. A zero body token
+/// indicates an emitter-owned site without a tracked body.</summary>
+public readonly record struct IlEmitDefinitionUse(int Body, int Definition, short OpCode, int Offset);
 
 /// <summary>A source-dependent emission diagnostic. A corrected module may be submitted again.</summary>
 public sealed class IlEmitCompilationException(string message) : InvalidOperationException(message);
@@ -109,7 +116,8 @@ public static partial class IlEmit
             deterministic: deterministic, managedResources: assemblyOptions?.ManagedResources,
             assemblyMetadata: assemblyOptions?.AssemblyMetadata, diagnostic: options.Diagnostic, trace: options.Trace,
             friendAssemblies: friendAssemblies)
-            .EmitAssembly(files, library, options.ImplementationDefinitions, options.ImplementationConstant);
+            .EmitAssembly(files, library, options.ImplementationDefinitions, options.ImplementationConstant,
+                options.ImplementationUses);
 
         // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
         if (referenceAssemblyPath != null)

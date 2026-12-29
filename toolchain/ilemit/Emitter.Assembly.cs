@@ -16,9 +16,11 @@ sealed partial class Emitter
 
     public void EmitAssembly(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> inputs, bool library,
         Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions = null,
-        Action<object, object, int> implementationConstant = null)
+        Action<object, object, int> implementationConstant = null,
+        Action<IReadOnlyList<IlEmitDefinitionUse>> implementationUses = null)
     {
         _implementationConstant = implementationConstant;
+        _implementationUses = implementationUses;
         _inputs = inputs;
         var documents = inputs.Select(file => file.Model).ToList();
         var mergedFrom = implementationDefinitions == null ? null
@@ -959,6 +961,7 @@ sealed partial class Emitter
         AtomicFile.Write(dllPath, writeImage);
         if (_stdlibAssembly)
             AtomicFile.Write(dllPath + ".definitions", stream => DefinitionRows.Write(stream, dllPath, EmittedRows()));
+        ReportDefinitionUses();
         if (implementationDefinitions != null)
             implementationDefinitions(implementationMvid, ImplementationRows(mergedFrom).ToArray());
         _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Progress,

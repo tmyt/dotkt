@@ -151,6 +151,7 @@ sealed partial class Emitter
     {
         var start = il.ILOffset;
         il.Emit(opcode, target);
+        TrackDefinitionUse(target, il, opcode, start);
         if (_orderedFieldDeclarations.Count == 0 || il.ILOffset == start || target is not SignatureField view) return;
         var definition = FieldDeclaration(view.Declaration);
         if (!_orderedFieldDeclarations.TryGetValue((definition.Module, definition.MetadataToken), out var shape)) return;

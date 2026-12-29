@@ -24,6 +24,15 @@ if (args is ["--watch-app", var project, var scratch])
     return;
 }
 
+if (args is ["--callback-cache", var cachePlan, var cacheSource, .. var dependencies])
+{
+    foreach (var dependency in dependencies)
+        System.Runtime.Loader.AssemblyLoadContext.Default.LoadFromAssemblyPath(dependency);
+    await using var cacheSession = new CompilerSession(cachePlan);
+    await CallbackCaches.Check(cacheSession, cacheSource);
+    return;
+}
+
 var (planPath, application) = (args[0], args[1]);
 var intermediate = Path.Combine(application, "obj", "Debug", "net10.0");
 var source = Path.Combine(application, "App.kt");
@@ -106,6 +115,8 @@ try
         Path.Combine(application, "bin", "Debug", "net10.0", "DotKt.Stdlib.dll"));
     await LiveEdits.Check(session, source, original);
     await AddedCallbacks.Check(session, source, original);
+    await CallbackGenerations.Check(session, source, original);
+    await CallbackReachability.Check(session, source, original);
 
     // The declared generator input is fixed for a plan even when its timestamp, path and
     // length are unchanged. The existing Generated.kt snapshot hasn't changed yet.
