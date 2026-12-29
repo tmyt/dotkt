@@ -2,6 +2,10 @@ package dotkt.compose
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import kotlin.Pair
+import kotlin.String
+import kotlin.Unit
+import kotlin.collections.ArrayList
 
 /** Implemented by a declared singleton for each statically registered child. */
 public interface KeyedChild {
@@ -24,7 +28,7 @@ public class KeyedChildren internal constructor() {
 @Composable
 public fun KeyedEditRegion(content: KeyedChildren.() -> Unit) {
     val children = KeyedChildren()
-    children.content()
+    content(children)
     for (entry in children.entries) {
         key(entry.first) { entry.second.Render() }
     }

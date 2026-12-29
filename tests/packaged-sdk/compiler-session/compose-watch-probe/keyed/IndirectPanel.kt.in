@@ -1,0 +1,9 @@
+import androidx.compose.runtime.Composable
+import dotkt.compose.KeyedEditRegion
+
+@Composable
+internal fun Panel() {
+    Counter("left", 7)
+    KeyedEditRegion(registrations)
+    Counter("right", 11)
+}

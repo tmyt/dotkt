@@ -71,4 +71,13 @@ siblings, undoes the changes, checks referential state and node identity,
 invokes live handlers, and checks effect lifetimes. A removed child is
 fresh when its removal has already been observed and it is reintroduced.
 It also rejects key reassignment (including a previously removed key),
-duplicate keys, rekeying, a captured registration, and a different parent.
+duplicate keys, rekeying, a captured registration, unkeyed edits outside
+the region, and a different parent. Between two undrained updates it checks
+the retired key even though Compose has not observed the removal. The
+same-package `Pair` collision must not change the helper's keys.
+
+Set `DOTKT_COMPOSE_KEYED_SYNTAX` separately to `parenthesized`, `named`
+(a qualified call), or `indirect` to check the argument forms. The direct
+lambda cases reject a duplicate key and still allow an isolated insertion
+and undo. The indirect case rejects editing an unproved registration in
+another file.

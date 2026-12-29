@@ -36,6 +36,7 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
     ImmutableDictionary<(string Document, string Path), EditOccurrence> BodyOwners)
 {
     public StructuralEditPolicy StructuralEdits { get; init; }
+    public bool HasUnprovedOrderedUses { get; init; }
 
     /// <summary>Unambiguous source literal loads, in this implementation image only.</summary>
     public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> LiteralLoads { get; init; }
@@ -51,7 +52,7 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
 // Private interchange with the matching kotc distribution. File digests bind the
 // manifest to the exact buffers passed to lowering, not a later read of their paths.
 internal sealed record KotcEditOrigins(int Version, KotcEditOrigins.Input[] BirFiles, EditDocument[] Documents,
-    KotcEditOrigins.Edge[] Origins)
+    KotcEditOrigins.Edge[] Origins, bool HasUnprovedOrderedUses = false)
 {
     internal sealed record Input(string Name, string Sha256);
     internal sealed record Edge(string Document, string Path, string Role, string BirKind, string? BirId,

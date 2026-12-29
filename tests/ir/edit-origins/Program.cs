@@ -72,6 +72,10 @@ var path = document.Literals.Single(l => l.Value == "updated ").OwnerPath;
 var missing = next with { BodyOwners = next.BodyOwners.Remove((document.Path, path)) };
 Require(baseline.Match(missing, out _) == null, "A mixed edit with a missing link must not partially match.");
 CheckOrderedRegions(document);
+Require(baseline.Match(next with { HasUnprovedOrderedUses = true }, out _) == null,
+    "A candidate with an unproved region must not fall through to otherwise valid edits.");
+Require((baseline with { HasUnprovedOrderedUses = true }).Match(next, out _) == null,
+    "An unproved baseline region may get registrations from an otherwise editable document.");
 Console.WriteLine("Edit correspondence: overloads, local, projection, inline argument and sibling closures passed.");
 
 static void CheckOrderedRegions(EditDocument document)

@@ -12,6 +12,7 @@ sed 's/item("a", First)/item("z", First)/' inputs/base.kt > inputs/rekey.kt
 sed 's/KeyedEditRegion {/if (System.Environment.ProcessorCount > 0) KeyedEditRegion {/' \
     inputs/base.kt > inputs/move.kt
 sed 's/item("a", First)/item("a", captured)/' inputs/base.kt > inputs/capture.kt
+sed '/Counter("left"/a\    Counter("other", 3)' inputs/base.kt > inputs/unkeyed.kt
 
 keyed_cases() {
     local generation=0 event expected value row label ids rendered pair effect_list
@@ -73,6 +74,20 @@ keyed_cases() {
     keyed_observe show initial left:0 a:0 b:0 right:0
     keyed_observe a '' left:0 a:1 b:0 right:0
     keyed_observe b '' left:0 a:1 b:2 right:0
+    case "${DOTKT_COMPOSE_KEYED_SYNTAX:-trailing}" in
+        parenthesized|named)
+            keyed_save duplicate refuse
+            keyed_observe show '' left:0 a:1 b:2 right:0
+            keyed_save insert apply
+            keyed_observe show '+x:{x}' left:0 a:1 x:0 b:2 right:0
+            keyed_save base apply
+            keyed_observe show '-x:{x}' left:0 a:1 b:2 right:0
+            return;;
+        indirect)
+            keyed_save duplicate refuse
+            keyed_observe show '' left:0 a:1 b:2 right:0
+            return;;
+    esac
     keyed_save insert apply
     keyed_observe show '+x:{x}' left:0 a:1 x:0 b:2 right:0
     keyed_observe x '' left:0 a:1 x:9 b:2 right:0
@@ -80,10 +95,15 @@ keyed_cases() {
     keyed_observe show '' left:0 x:9 b:2 a:1 right:0
     keyed_observe b '' left:0 x:9 b:4 a:1 right:0
     keyed_observe a '' left:0 x:9 b:4 a:2 right:0
+    # Do not drain between the accepted updates. The retired assignment is
+    # already protected even though the UI has not observed removal.
+    keyed_save remove apply
+    keyed_save retired refuse
+    keyed_save reorder apply
+    keyed_observe show '' left:0 x:9 b:4 a:2 right:0
+
     keyed_save remove apply
     keyed_observe show '-x:{x}' left:0 b:4 a:2 right:0
-    keyed_save retired refuse
-    keyed_observe show '' left:0 b:4 a:2 right:0
     identities[x]=-${identities[x]}
     keyed_save reorder apply
     keyed_observe show '+x:{x}' left:0 x:0 b:4 a:2 right:0
@@ -91,7 +111,7 @@ keyed_cases() {
     keyed_observe show '' left:0 a:2 x:0 b:4 right:0
     keyed_save base apply
     keyed_observe show '-x:{x}' left:0 a:2 b:4 right:0
-    for event in rebind rekey duplicate capture move; do
+    for event in rebind rekey duplicate capture move unkeyed; do
         keyed_save "$event" refuse
         keyed_observe show '' left:0 a:2 b:4 right:0
         keyed_save base unchanged

@@ -31,6 +31,13 @@ public sealed partial record EditImage
         if (documents.Count != candidate.Documents.Length) return null;
         var orderedBodies = new HashSet<(string Document, string Owner)>();
         var changedDocuments = candidate.Documents.Count(d => documents.GetValueOrDefault(d.Path)?.Sha256 != d.Sha256);
+        // An indirect registration can source its keys in another document.
+        // Without its binding proof, neither a literal nor a general body edit is safe.
+        if (changedDocuments != 0 && (HasUnprovedOrderedUses || candidate.HasUnprovedOrderedUses))
+        {
+            restartReason = "An adapter ordered region has no verified registration.";
+            return null;
+        }
         foreach (var next in candidate.Documents)
         {
             if (!documents.Remove(next.Path, out var previous)) return null;

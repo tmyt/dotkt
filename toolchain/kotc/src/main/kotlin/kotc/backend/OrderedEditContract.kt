@@ -6,6 +6,8 @@ import org.jetbrains.kotlin.fir.declarations.FirNamedFunction
 import org.jetbrains.kotlin.fir.expressions.FirAnonymousFunctionExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
+import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
+import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
 import org.jetbrains.kotlin.fir.expressions.FirThisReceiverExpression
 import org.jetbrains.kotlin.fir.expressions.impl.FirResolvedArgumentList
@@ -15,6 +17,7 @@ import org.jetbrains.kotlin.fir.symbols.impl.FirRegularClassSymbol
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtFunctionLiteral
+import org.jetbrains.kotlin.psi.KtLambdaExpression
 import org.jetbrains.kotlin.psi.KtLiteralStringTemplateEntry
 import org.jetbrains.kotlin.psi.KtObjectDeclaration
 import org.jetbrains.kotlin.psi.KtStringTemplateExpression
@@ -63,21 +66,29 @@ internal class OrderedEditBindings(contract: OrderedEditContract, declarations: 
 		}
 	}
 
-	private fun selected(call: FirFunctionCall) =
+	private fun selected(call: FirQualifiedAccessExpression) =
 		(call.calleeReference as? FirResolvedNamedReference)?.resolvedSymbol
 
-	fun registration(site: KtCallExpression, call: FirFunctionCall,
+	fun usesRegion(access: FirQualifiedAccessExpression) = selected(access) === region.symbol
+
+	fun registration(call: FirFunctionCall,
 		calls: Map<KtCallExpression, FirFunctionCall?>): OrderedEditRegistration? {
-		if (selected(call) !== region.symbol) return null
-		val lambda = site.lambdaArguments.singleOrNull()?.getLambdaExpression()?.functionLiteral ?: return null
+		if (!usesRegion(call)) return null
 		val arguments = (call.argumentList as? FirResolvedArgumentList)?.mapping
-		val block = arguments?.keys?.singleOrNull() as? FirAnonymousFunctionExpression
+		val argument = arguments?.entries?.singleOrNull()?.takeIf { it.value === region.valueParameters.single() }?.key
+		val block = ((argument as? FirNamedArgumentExpression)?.expression ?: argument)
+			as? FirAnonymousFunctionExpression ?: return null
+		val lambda = when (val psi = (block.anonymousFunction.source as? KtRealPsiSourceElement)?.psi) {
+			is KtLambdaExpression -> psi.functionLiteral
+			is KtFunctionLiteral -> psi
+			else -> return null
+		}
 		val statements = lambda.bodyExpression?.statements
 		fun member(statement: KtCallExpression): OrderedEditMemberSyntax? {
 			val selectedCall = calls[statement] ?: return null
 			if (selected(selectedCall) !== entry.symbol) return null
 			val receiver = selectedCall.dispatchReceiver as? FirThisReceiverExpression ?: return null
-			if (receiver.calleeReference.boundSymbol !== block?.anonymousFunction?.receiverParameter?.symbol) return null
+			if (receiver.calleeReference.boundSymbol !== block.anonymousFunction.receiverParameter?.symbol) return null
 			if (statement.lambdaArguments.isNotEmpty() || statement.valueArguments.size != 2 ||
 				statement.valueArguments.any { it.isNamed() || it.getSpreadElement() != null }) return null
 			val literal = statement.valueArguments.first().getArgumentExpression() as? KtStringTemplateExpression ?: return null
@@ -91,8 +102,8 @@ internal class OrderedEditBindings(contract: OrderedEditContract, declarations: 
 			if (objectPsi.parent !is KtFile) return null
 			return OrderedEditMemberSyntax(text, objectPsi)
 		}
-		val entries = if (block == null || statements == null || site.valueArguments.size != 1) null else
-			statements.mapNotNull { (it as? KtCallExpression)?.let(::member) }.takeIf { it.size == statements.size }
+		val entries = statements?.mapNotNull { (it as? KtCallExpression)?.let(::member) }
+			?.takeIf { it.size == statements.size }
 		return OrderedEditRegistration(lambda, entries)
 	}
 }

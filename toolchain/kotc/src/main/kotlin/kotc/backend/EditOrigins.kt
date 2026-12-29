@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.fir.declarations.FirValueParameter
 import org.jetbrains.kotlin.fir.declarations.utils.compilerPluginMetadata
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirFunctionCall
+import org.jetbrains.kotlin.fir.expressions.FirQualifiedAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
 import org.jetbrains.kotlin.fir.expressions.FirPropertyAccessExpression
 import org.jetbrains.kotlin.fir.expressions.FirResolvedQualifier
@@ -149,6 +150,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	}
 	private val edges = mutableListOf<Edge>()
 	private val documents: List<EditSourceDocument>
+	private val orderedUseCount: Int
 
 	@OptIn(org.jetbrains.kotlin.fir.symbols.SymbolInternals::class)
 	private fun directRead(element: FirElement): Boolean = when (element) {
@@ -198,6 +200,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val selectedOperands = IdentityHashMap<PsiElement, SelectedOperand?>()
 		val orderedDeclarations = mutableListOf<FirNamedFunction>()
 		val orderedCalls = IdentityHashMap<KtCallExpression, FirFunctionCall?>()
+		val orderedAccesses = mutableListOf<FirQualifiedAccessExpression>()
 		val ordinals = IdentityHashMap<FirNamedFunction, IdentityHashMap<FirValueParameter, Int>>()
 		fun <P : PsiElement, T> IdentityHashMap<P, T?>.bindOnce(psi: P, proof: T?) {
 			this[psi] = if (containsKey(psi)) null else proof
@@ -205,6 +208,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val visitor = object : FirVisitorVoid() {
 			override fun visitElement(element: FirElement) {
 				if (ordered != null && element is FirNamedFunction) orderedDeclarations += element
+				if (ordered != null && element is FirQualifiedAccessExpression) orderedAccesses += element
 				if (directRead(element)) (element.source as? KtRealPsiSourceElement)?.psi?.let { reads.add(it) }
 				if (element is FirFunctionCall) {
 					// Look at the actual resolved argument root, not a read nested
@@ -242,10 +246,12 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val orderedRegions = IdentityHashMap<KtFunctionLiteral, OrderedEditRegistration?>()
 		if (ordered != null) {
 			val bindings = OrderedEditBindings(ordered, orderedDeclarations)
-			for ((site, call) in orderedCalls) if (call != null) {
-				bindings.registration(site, call, orderedCalls)?.let { orderedRegions.bindOnce(it.lambda, it) }
+			val regionUses = orderedAccesses.filter(bindings::usesRegion)
+			orderedUseCount = regionUses.size
+			for (call in regionUses.filterIsInstance<FirFunctionCall>()) {
+				bindings.registration(call, orderedCalls)?.let { orderedRegions.bindOnce(it.lambda, it) }
 			}
-		}
+		} else orderedUseCount = 0
 		// Bind uses only after every file's declaration occurrences are known,
 		// including forward and cross-file references.
 		val operandUses = mutableMapOf<Pair<String, String>, SelectedOperand>()
@@ -542,6 +548,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				values.forEachIndexed { index, value -> if (index > 0) append(','); item(value) }
 				append(']')
 			}
+			var provedOrderedUses = 0
 			append("{\"version\":1,\"birFiles\":")
 			array(bir) { file -> append('{'); key("name", file.name); append(','); key("sha256", file.sha256); append('}') }
 			append(",\"documents\":")
@@ -596,7 +603,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 							callableOccurrences[member.target]?.takeIf { it.role == "classifier" }?.let { member.key to it }
 						}
 						if (members != null && members.size == region.members?.size &&
+							members.map { it.first }.toSet().size == members.size &&
+							members.map { it.second }.toSet().size == members.size &&
 							(doc.path to region.owner) in untransformedLambdas) {
+							provedOrderedUses++
 							append(",\"members\":"); array(members) { (item, target) ->
 								append('{'); key("key", item); append(','); key("document", target.document)
 								append(','); key("declaration", target.path); append('}')
@@ -608,6 +618,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				}
 				append('}')
 			}
+			if (provedOrderedUses != orderedUseCount) append(",\"hasUnprovedOrderedUses\":true")
 			append(",\"origins\":")
 			val uniqueEdges = edges + referenceAdapters.values.mapNotNull { it.singleOrNull() }
 			array(uniqueEdges.sortedWith(edgeOrder)) { edge ->

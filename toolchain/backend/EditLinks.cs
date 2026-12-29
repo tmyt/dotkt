@@ -161,6 +161,7 @@ internal sealed class EditLinks
             owners.Where(kv => kv.Value.HasValue).ToImmutableDictionary(kv => kv.Key, kv => kv.Value!.Value))
         {
             LiteralLoads = sites.ToImmutable(),
+            HasUnprovedOrderedUses = source.HasUnprovedOrderedUses,
             SingletonFields = rows.Where(r => singletonFields.Contains(r.Declaration) && !shared.Contains(r.MetadataToken))
                 .Select(r => r.MetadataToken).ToImmutableHashSet(),
             Creators = closureEdges.Where(e => e.CreatorPath != null)

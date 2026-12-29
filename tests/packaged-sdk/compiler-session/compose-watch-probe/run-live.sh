@@ -43,9 +43,19 @@ panel="$fixture/Panel.kt"
 tools="$NUGET_PACKAGES/dotkt.toolchain/$version/tools"
 opts=("-p:DotKtVersion=$version" "-p:DotKtComposeRuntimeVersion=$runtime")
 if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then
-    for input in Main.kt Panel.kt Children.kt; do
+    for input in Main.kt Panel.kt Children.kt PairCollision.kt; do
         cp -- "$here/keyed/$input.in" "$fixture/$input"
     done
+    case "${DOTKT_COMPOSE_KEYED_SYNTAX:-trailing}" in
+        trailing) ;;
+        parenthesized) sed -i -e 's/KeyedEditRegion {/KeyedEditRegion({/' -e '/^    }$/s/$/)/' "$panel";;
+        named) sed -i -e 's/KeyedEditRegion {/dotkt.compose.KeyedEditRegion(content = {/' -e '/^    }$/s/$/)/' "$panel";;
+        indirect)
+            cp -- "$here/keyed/IndirectPanel.kt.in" "$panel"
+            panel="$fixture/IndirectRegistration.kt"
+            cp -- "$here/keyed/IndirectRegistration.kt.in" "$panel";;
+        *) echo 'Unknown registration syntax for the keyed Compose probe.' >&2; exit 2;;
+    esac
     opts+=("-p:DotKtKeyedEditRegionTargets=$out/compose/KeyedEditRegion.targets")
 fi
 for project in cli agent compose; do
