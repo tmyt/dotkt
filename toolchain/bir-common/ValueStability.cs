@@ -31,10 +31,9 @@
 // is bound and evaluated left of it, whatever it is made of — so Q1 below is the only exemption left. The number
 // Q3 is retired with it rather than reused: a future question numbered 3 would read as this one coming back.
 //
-// ONE MORE question lives in CallEvalLowering alone and is deliberately NOT here: `StaysInLocation` asks whether a
-// node is a link of an addressable LOCATION's own path (so pinning it into a local would copy the storage away)
-// rather than a value computed for it. That is about storage identity, not about side effects, and it is asked only
-// of the operands of a by-reference argument — see its own doc comment there.
+// ONE MORE question lives with the call evaluation plan: a link in an addressable location's own path must
+// remain in the slot (pinning it would copy the storage away), unlike a value used to compute that location.
+// That is about storage identity, not about side effects — see CallEvalLowering.IsStoragePathOperand.
 //
 // WORKED EXAMPLE, because these look like disagreements and are not. `arrayGet` and `arrayLen`:
 //   * Q2: NEITHER is droppable — an element load and a length load both dereference, so both can throw
@@ -58,7 +57,6 @@
 // one local, answering "yes" wrongly duplicates an evaluation or moves it past a side effect.
 
 #nullable enable
-using System.Text.Json.Nodes;
 
 namespace DotKt.Bir;
 
@@ -77,17 +75,8 @@ public static class ValueStability
     /// are not in competition: kotc's IR-precise answer is recorded on the binding and consumed as-is, and this
     /// one is only reached where kotc had nothing to judge yet.
     /// </remarks>
-    public static bool IsReReadable(JsonNode? n)
-    {
-        if (n is not JsonObject o) return false;
-        var kind = Str(o["k"]);
-        return IsReReadable(kind,
-            // The physical CIR enum form is an underlying literal in a declared enum slot. Do not classify a semantic
-            // BIR enum entry here: a referenced rich enum may still lower to a static singleton-field read.
-            kind == "enumValue" && Str(o["underlying"]) != null && Str(o["physicalValue"]) != null);
-    }
-
     public static bool IsReReadable(string? kind, bool physicalEnum = false) =>
+        // Only the physical enum literal may be re-read; a semantic enum entry can still read a static field.
         kind is "const" or "this" or "bindRef" || kind == "enumValue" && physicalEnum;
 
     /// <summary>
@@ -105,13 +94,9 @@ public static class ValueStability
     /// one because the emitted shape has no slot for its value would delete a Kotlin side effect. The cost of being
     /// wrong the other way is one local nobody reads.
     /// </remarks>
-    public static bool IsDroppable(JsonNode? n) => n is JsonObject o && IsDroppable(Str(o["k"]));
-
     public static bool IsDroppable(string? kind) => kind switch
     {
         "const" or "this" or "local" or "bindRef" or "default" or "classRef" => true,
         _ => false,
     };
-
-    static string? Str(JsonNode? n) => (n as JsonValue)?.TryGetValue<string>(out var s) == true ? s : null;
 }

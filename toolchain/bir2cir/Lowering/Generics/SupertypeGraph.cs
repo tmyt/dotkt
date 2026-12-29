@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -27,9 +26,7 @@ using DotKt.Cir;
 // the descriptor resolvable; a pass that only needs the NAME simply ignores the arguments.
 static class SupertypeGraph
 {
-    // A type DECLARED IN THIS COMPILATION, indexed by its BIR name. Collect supplies
-    // live Node/Methods for mutable DOM consumers; CollectSource supplies only the
-    // typed declaration shape used by source reachability, with no DOM pointers.
+    // Declaration-owned type shape for a local BIR type, indexed by its name.
     public sealed class Def
     {
         public string Name;
@@ -37,21 +34,10 @@ static class SupertypeGraph
         public int Arity;
         public TypeNode.Fqn Base;
         public TypeNode.Fqn[] Interfaces = Array.Empty<TypeNode.Fqn>();
-        public JsonObject Node;
-        public JsonArray Methods;
     }
 
-    // Every type declared across the given roots, nested types included. Later roots win on a name collision, which
-    // cannot happen in a well-formed compilation and is not a decision this walk gets to make.
-    public static Dictionary<string, Def> Collect(IEnumerable<JsonNode> roots)
-    {
-        var result = new Dictionary<string, Def>(StringComparer.Ordinal);
-        foreach (var root in roots) CollectFrom(root, result);
-        return result;
-    }
-
-    // Reachability needs only the declaration-owned type shape, not mutable
-    // declaration addresses. This reader leaves Node/Methods unset.
+    // Reachability needs only the type shape, not mutable declaration addresses.
+    // When an inventory repeats a name, the last declaration supplies the shape.
     internal static Dictionary<string, Def> CollectSource(IEnumerable<BirFileDeclaration> roots)
     {
         var result = new Dictionary<string, Def>(StringComparer.Ordinal);
@@ -91,27 +77,6 @@ static class SupertypeGraph
         if (!hierarchy.TryAdd(name, new Def { Name = name, Kind = type.Kind.OrDefault(),
             Arity = type.TypeParams.OrEmpty().Length, Interfaces = [source] })) return;
         if (projections.Physical(name, source) != physical) projections.Record(name, source, physical);
-    }
-
-    static void CollectFrom(JsonNode node, Dictionary<string, Def> result)
-    {
-        if (node is not JsonObject obj || obj["types"] is not JsonArray types) return;
-        foreach (var type in types.OfType<JsonObject>())
-        {
-            if (Str(type["name"]) is not string name) continue;
-            result[name] = new Def
-            {
-                Name = name,
-                Kind = Str(type["kind"]),
-                Arity = TypeParameterFrame.Count(type),
-                Base = TypeJson.Read(type["base"]) as TypeNode.Fqn,
-                Interfaces = (type["interfaces"] as JsonArray)?.Select(TypeJson.Read)
-                    .OfType<TypeNode.Fqn>().ToArray() ?? Array.Empty<TypeNode.Fqn>(),
-                Node = type,
-                Methods = type["methods"] as JsonArray ?? new JsonArray(),
-            };
-            CollectFrom(type, result);
-        }
     }
 
     // Every supertype this type reaches, as a CONSTRUCTED spec in its own type-parameter frame: the interface graph
@@ -498,6 +463,4 @@ static class SupertypeGraph
     };
 
     public static string TypeKey(TypeNode t) => TypeJson.Write(t).ToJsonString();
-
-    static string Str(JsonNode n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 }

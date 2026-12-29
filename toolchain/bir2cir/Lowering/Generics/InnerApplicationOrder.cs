@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
@@ -28,12 +27,6 @@ sealed class InnerApplicationOrder
     // adds a scalar history link; no dictionary or declaration is cloned.
     internal InnerApplicationOrder CaptureView() => new(this);
 
-    public InnerApplicationOrder(IEnumerable<JsonNode> roots, ReferenceMetadataIndex references)
-    {
-        _references = references;
-        foreach (var root in roots) Add(root);
-    }
-
     internal InnerApplicationOrder(IEnumerable<BirFileDeclaration> roots, ReferenceMetadataIndex references)
     {
         _references = references;
@@ -48,16 +41,6 @@ sealed class InnerApplicationOrder
     internal void Add(IEnumerable<DeclarationFact> declarations)
     {
         foreach (var fact in declarations) Add(fact.Name, fact.Inner, fact.CapturedCount, fact.SemanticOwner);
-    }
-
-    public void Add(JsonNode node)
-    {
-        if (node is JsonObject owner)
-        {
-            Add(owner["name"]?.GetValue<string>(), owner["mods"]?["inner"]?.GetValue<bool>() == true,
-                owner["outerTypeParamCount"]?.GetValue<int>() ?? 0, owner["semanticOwner"]?.GetValue<string>());
-            foreach (var child in (owner["types"] as JsonArray ?? new JsonArray()).OfType<JsonObject>()) Add(child);
-        }
     }
 
     void Add(string name, bool inner, int count, string semanticOwner)

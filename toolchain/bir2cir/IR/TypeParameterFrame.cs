@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Json.Nodes;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
@@ -13,12 +12,8 @@ static class TypeParameterFrame
     internal static IEnumerable<BirTypeParameter> Declarations(IBirTypeDeclaration type) =>
         type.CapturedTypeParams.OrEmpty().Concat(type.TypeParams.OrEmpty());
 
-    public static int Count(JsonObject type) => Count((type?["capturedTypeParams"] as JsonArray)?.Count ?? 0,
-        (type?["typeParams"] as JsonArray)?.Count ?? 0);
-
-    internal static int Count(IBirTypeDeclaration type) => Count(type.CapturedTypeParams.OrEmpty().Length, type.TypeParams.OrEmpty().Length);
-
-    static int Count(int captured, int declared) => captured + declared;
+    internal static int Count(IBirTypeDeclaration type) =>
+        type.CapturedTypeParams.OrEmpty().Length + type.TypeParams.OrEmpty().Length;
 
     internal static BirTypeParameter[] CloneDeclarations(IBirTypeDeclaration type) =>
         Declarations(type).Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
