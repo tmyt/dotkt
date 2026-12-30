@@ -10,6 +10,7 @@ public static class AddedCallbacks
     internal static string Source(string original, int? increment, bool recreateFactory = false,
         string firstLabelExpression = "\"first\"") => original + "\n" + $$"""
         private val labelState = intArrayOf(0)
+        private var labelEdits = 0
         fun readLabelState(): IntArray = labelState
 
         class HotReloadButton(private val action: () -> Int, private val content: () -> String) {
@@ -286,7 +287,8 @@ public static class AddedCallbacks
             var invokeReference = Entry("invokeHotReloadReference");
             // The new label body must address the storage allocated before any edit.
             await Apply(2, added: true, replacesInstall: true,
-                source: Source(original, 2, firstLabelExpression: "\"edited:\" + ++labelState[0]").Replace("++state[0]", "state[0]++"));
+                source: Source(original, 2, firstLabelExpression: "labelState[0] = ++labelEdits; \"edited:\" + labelState[0]")
+                    .Replace("++state[0]", "state[0]++"));
             Require(Equals(invokeReference.Invoke(null, [plainReference]), 71),
                 "Earlier callback insertion disturbed an unrelated callable reference.");
             // The reference still targets the original button and its counter, but
@@ -309,7 +311,7 @@ public static class AddedCallbacks
             Require(existing[0] == 11 && independent[0] == 42, "Callbacks did not keep independent state.");
 
             await Apply(3, added: false, replacesInstall: false,
-                source: Source(original, 3, firstLabelExpression: "\" revised: \".trim() + ++labelState[0]"));
+                source: Source(original, 3, firstLabelExpression: "labelState[0] = ++labelEdits; \" revised: \".trim() + labelState[0]"));
             Invoke(retained, "next", 16);
             Invoke(Build(independent)[1], "next", 46);
             Invoke(first, "revised:2", 15);
