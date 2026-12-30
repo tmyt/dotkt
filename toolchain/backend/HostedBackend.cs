@@ -64,11 +64,27 @@ public static class HostedBackend
                 reportInlineDependency);
         }
 
-        EditImage? RunCore(BackendModuleRequest request, Func<BirBuffer[], EditLinks>? track, Action<BackendDiagnostic> report,
-            CancellationToken cancellation, Action<InlineBodyDependency>? reportInlineDependency = null)
+        void Enter()
         {
             if (Monitor.IsEntered(gate) || !Monitor.TryEnter(gate))
                 throw new InvalidOperationException("A backend session already has a request in progress.");
+        }
+
+        internal void PrepareReferences(CancellationToken cancellation)
+        {
+            Enter();
+            try
+            {
+                ObjectDisposedException.ThrowIf(closed, this);
+                EnsureLowering(referenceDiagnostics ?? [], cancellation);
+            }
+            finally { Monitor.Exit(gate); }
+        }
+
+        EditImage? RunCore(BackendModuleRequest request, Func<BirBuffer[], EditLinks>? track, Action<BackendDiagnostic> report,
+            CancellationToken cancellation, Action<InlineBodyDependency>? reportInlineDependency = null)
+        {
+            Enter();
             try
             {
                 ObjectDisposedException.ThrowIf(closed, this);
@@ -162,6 +178,21 @@ public static class HostedBackend
             finally { Monitor.Exit(gate); }
         }
 
+        Bir2Cir.Session EnsureLowering(List<BirLoweringDiagnostic> diagnostics, CancellationToken cancellation)
+        {
+            lowering ??= Bir2Cir.CreateSession(new BirLoweringOptions
+            {
+                CompileReferences = plan.CompileReferences,
+                AssemblyName = plan.AssemblyName,
+                TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(plan.TargetFrameworkMoniker),
+                Release = plan.Release,
+                ReflectionRestricted = plan.ReflectionRestricted,
+                Diagnostic = diagnostics.Add,
+            }, cancellation);
+            referenceDiagnostics = diagnostics;
+            return lowering;
+        }
+
         IReadOnlyList<(string OutputName, CirFileDeclaration Model)> Lower(
             IEnumerable<BirBuffer> inputs, EditLinks? links, Action<BackendDiagnostic> report,
             CancellationToken cancellation, Action<InlineBodyDependency>? reportInlineDependency)
@@ -173,20 +204,11 @@ public static class HostedBackend
             IReadOnlyList<(string OutputName, CirFileDeclaration Model)> cir;
             try
             {
-                lowering ??= Bir2Cir.CreateSession(new BirLoweringOptions
-                {
-                    CompileReferences = plan.CompileReferences,
-                    AssemblyName = plan.AssemblyName,
-                    TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(plan.TargetFrameworkMoniker),
-                    Release = plan.Release,
-                    ReflectionRestricted = plan.ReflectionRestricted,
-                    Diagnostic = diagnostics.Add,
-                });
-                referenceDiagnostics = diagnostics;
+                var session = EnsureLowering(diagnostics, cancellation);
                 ReportReferences();
                 cancellation.ThrowIfCancellationRequested();
-                cir = links == null ? lowering.Lower(inputs, Report)
-                    : lowering.LowerWithOrigins(inputs, links.Lowered, Report, reportInlineDependency == null ? null : use =>
+                cir = links == null ? session.Lower(inputs, Report)
+                    : session.LowerWithOrigins(inputs, links.Lowered, Report, reportInlineDependency == null ? null : use =>
                     {
                         if (links.InlineDependency(use) is { } dependency) reportInlineDependency(dependency);
                     });

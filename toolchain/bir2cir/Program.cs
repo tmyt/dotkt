@@ -59,10 +59,17 @@ public static class Bir2Cir
     /// <summary>Share a reference snapshot across independent application modules.</summary>
     /// <remarks>Keep the referenced images and their sidecars unchanged until disposal.
     /// Create a new session when the references, target runtime or compilation policy change.</remarks>
-    public static Session CreateSession(BirLoweringOptions options)
+    public static Session CreateSession(BirLoweringOptions options) => CreateSession(options, default);
+
+    /// <summary>Open a shared reference snapshot. Cancellation applies to construction only.</summary>
+    public static Session CreateSession(BirLoweringOptions options, CancellationToken cancellation)
     {
         var application = ApplicationOptions(options);
-        lock (Gate()) return new Session(application with { CompileReferences = application.CompileReferences.ToArray() });
+        lock (Gate())
+        {
+            cancellation.ThrowIfCancellationRequested();
+            return new Session(application with { CompileReferences = application.CompileReferences.ToArray() }, cancellation);
+        }
     }
 
     /// <summary>Owns a fixed reference set. Calls serialize with all other lowering calls.</summary>
@@ -71,11 +78,11 @@ public static class Bir2Cir
         readonly LoweringOptions options;
         ReferenceMetadataIndex.Snapshot references;
 
-        internal Session(LoweringOptions options)
+        internal Session(LoweringOptions options, CancellationToken cancellation)
         {
             this.options = options;
             references = ReferenceMetadataIndex.BuildSnapshot(options.CompileReferences,
-                diagnostic: options.Diagnostic, targetRuntime: options.TargetRuntime);
+                diagnostic: options.Diagnostic, targetRuntime: options.TargetRuntime, cancellation: cancellation);
         }
 
         /// <summary>Lower one module. No input declarations carry over from earlier calls.</summary>

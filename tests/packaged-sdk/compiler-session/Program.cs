@@ -6,12 +6,16 @@ if (args is ["--project-watch", var graphHost, var graphHook, var graphPlan, var
     return;
 }
 
-if (args is ["--adapter", var adapterPlan, var destination])
+if (args is ["--adapter", var adapterPlan, var destination, var pluginSource, var pluginInput])
 {
-    await using var compiler = new CompilerSession(adapterPlan);
-    using var image = compiler.OpenInitialGeneration(compiler.Capture(1, includeSourceChecksums: true))
-        ?? throw new InvalidOperationException("The adapter's ordinary Debug generation was not available.");
-    File.Copy(image.AssemblyPath, destination);
+    await using (var compiler = new CompilerSession(adapterPlan))
+    {
+        using var image = compiler.OpenInitialGeneration(compiler.Capture(1, includeSourceChecksums: true))
+            ?? throw new InvalidOperationException("The adapter's ordinary Debug generation was not available.");
+        File.Copy(image.AssemblyPath, destination);
+        compiler.StartPreparingReferences(); // Close a restored launch before its first edit.
+    }
+    await ReuseOutputs.CheckDeclaredPlugin(adapterPlan, pluginSource, pluginInput);
     return;
 }
 

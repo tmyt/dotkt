@@ -48,6 +48,7 @@ async Task<int> Run(CancellationToken stop)
     if (current == null) return debugger.ExitCode;
     debugger.RequireStopped(current);
     var module = debugger.RequireModule(image, edits.ModuleId);
+    compiler.StartPreparingReferences(stop);
     Console.WriteLine($"debugger ready session={liveImage.Session} module={liveImage.Module} generation=0");
     Console.WriteLine("Commands: break <absolute-source-path>:<line>, delete <breakpoint-id>, continue, next, step, stack, locals, apply, quit");
 

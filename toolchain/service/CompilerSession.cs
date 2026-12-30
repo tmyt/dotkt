@@ -14,7 +14,9 @@ public sealed record CompilerSessionOptions
     public bool TraceInvalidation { get; init; }
 }
 
-/// <summary>Serial application compilation for one SDK plan.
+/// <summary>Serial application compilation for one SDK plan. SDK-described
+/// compiler arguments allow a healthy JVM to be reused by default, including
+/// for declared plugins. Opaque arguments always require a fresh JVM.
 /// Create a new session after SDK re-evaluation. The host must keep the toolchain
 /// and reference inputs fixed and retire this process if the tools change.</summary>
 public sealed partial class CompilerSession : IAsyncDisposable
@@ -22,6 +24,8 @@ public sealed partial class CompilerSession : IAsyncDisposable
     readonly PlanInputs inputs;
     readonly CompilationPlan plan;
     HostedBackend.Session? backend;
+    Task preparation = Task.CompletedTask;
+    CancellationTokenSource? stopPreparation;
     readonly DirectoryInfo references;
     readonly bool shareWorker;
     readonly bool reuseOutputs, traceInvalidation;
@@ -34,18 +38,21 @@ public sealed partial class CompilerSession : IAsyncDisposable
     volatile bool closing, invalid;
 
     /// <param name="planPath">Output of the DotKtWriteCompilationPlan SDK target.</param>
-    /// <param name="reuseCompilerPlugins">The caller has established that all selected
-    /// plugins support repeated isolated requests in the same JVM.</param>
+    /// <param name="reuseCompilerPlugins">Pass false to isolate each request with declared plugins in a fresh JVM.</param>
     /// <param name="log">Optional unstructured JVM/plugin output sink. It is not a diagnostics channel.</param>
-    public CompilerSession(string planPath, bool reuseCompilerPlugins = false, Action<string>? log = null)
+    public CompilerSession(string planPath, bool reuseCompilerPlugins = true, Action<string>? log = null)
         : this(new PlanInputs(planPath), new CompilerSessionOptions(), reuseCompilerPlugins, log) { }
 
     /// <summary>Open an SDK plan with explicitly enabled output reuse or invalidation observation.</summary>
+    /// <param name="planPath">Output of the DotKtWriteCompilationPlan SDK target.</param>
+    /// <param name="options">Controls compilation output reuse and invalidation observation.</param>
+    /// <param name="reuseCompilerPlugins">Pass false to isolate each request with declared plugins in a fresh JVM.</param>
+    /// <param name="log">Optional unstructured JVM/plugin output sink. It is not a diagnostics channel.</param>
     public CompilerSession(string planPath, CompilerSessionOptions options,
-        bool reuseCompilerPlugins = false, Action<string>? log = null)
+        bool reuseCompilerPlugins = true, Action<string>? log = null)
         : this(new PlanInputs(planPath), options, reuseCompilerPlugins, log) { }
 
-    internal CompilerSession(PlanInputs inputs, bool reuseCompilerPlugins, Action<string>? log)
+    internal CompilerSession(PlanInputs inputs, bool reuseCompilerPlugins = true, Action<string>? log = null)
         : this(inputs, new CompilerSessionOptions(), reuseCompilerPlugins, log) { }
 
     CompilerSession(PlanInputs inputs, CompilerSessionOptions options, bool reuseCompilerPlugins, Action<string>? log)
@@ -56,7 +63,7 @@ public sealed partial class CompilerSession : IAsyncDisposable
         references = Directory.CreateTempSubdirectory("dotkt-references-");
         try
         {
-            if (plan.InitialAssembly == null) OpenBackend();
+            if (plan.InitialAssembly == null) OpenBackend(default);
         }
         catch
         {
@@ -69,9 +76,40 @@ public sealed partial class CompilerSession : IAsyncDisposable
         this.log = log ?? (_ => { });
     }
 
-    // A restored watch launch may never compile. Pin on the first actual
-    // request, under the session gate and the same SDK content checks.
-    HostedBackend.Session OpenBackend() => backend ??= HostedBackend.OpenSession(inputs.PinReferences(references));
+    HostedBackend.Session OpenBackend(CancellationToken cancellation) =>
+        backend ??= HostedBackend.OpenSession(inputs.PinReferences(references, cancellation));
+
+    /// <summary>After launching a restored generation, begin preparing the plan's fixed
+    /// references. Does not compile sources or run plugins. Disposal drains this work.</summary>
+    public void StartPreparingReferences(CancellationToken lifetime = default)
+    {
+        ObjectDisposedException.ThrowIf(closing, this);
+        if (!gate.Wait(0)) return; // A real request already owns initialization.
+        try
+        {
+            ObjectDisposedException.ThrowIf(closing, this);
+            if (stopPreparation != null || backend != null || invalid || lifetime.IsCancellationRequested) return;
+            stopPreparation = CancellationTokenSource.CreateLinkedTokenSource(lifetime);
+            var token = stopPreparation.Token;
+            preparation = Task.Run(() => Prepare(token));
+        }
+        finally { gate.Release(); }
+
+        void Prepare(CancellationToken token)
+        {
+            try
+            {
+                if (!closing && IsPlanCurrent(token)) OpenBackend(token).PrepareReferences(token);
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                // The request path still owns diagnostics. A failed pin or snapshot
+                // publishes no partial result; retry on demand under the same checks.
+                if (!closing) log($"Reference preparation deferred: {ex.Message}");
+            }
+        }
+    }
 
     /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
     public string? DevelopmentStartupHook => plan.Adapter?.StartupHook;
@@ -164,7 +202,7 @@ public sealed partial class CompilerSession : IAsyncDisposable
                     [.. plan.Sources, .. plan.FrontendArguments, .. plan.Adapter?.CompilerArguments() ?? [],
                      "-d", bir, "-Xdotkt-edit-origins=" + origins],
                     cancellation).ConfigureAwait(false);
-                // Retire per-request plugin workers before the final cancellation,
+                // Retire isolated or unhealthy workers before the final cancellation,
                 // input checks and transfer of artifact ownership.
                 if (!shareWorker || !worker.IsReusable)
                     await RetireWorker(cancellation).ConfigureAwait(false);
@@ -182,7 +220,10 @@ public sealed partial class CompilerSession : IAsyncDisposable
             cancellation.ThrowIfCancellationRequested();
             var module = ModuleAt(owned,
                 Directory.GetFiles(bir, "*.bir." + plan.BirFormat).Order(StringComparer.Ordinal).ToArray());
-            var image = OpenBackend().RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
+            // The frontend can run during preparation. Join only at the first backend use;
+            // a single edit's cancellation must not abandon the session's shared snapshot.
+            await preparation.WaitAsync(cancellation).ConfigureAwait(false);
+            var image = OpenBackend(cancellation).RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
                 inlineUses == null ? null : inlineUses.Add);
             if (image == null)
             {
@@ -361,23 +402,36 @@ public sealed partial class CompilerSession : IAsyncDisposable
         if (current != null) await current.RetireAsync(cancellation).ConfigureAwait(false);
     }
 
+    async Task StopPreparation()
+    {
+        if (stopPreparation == null) return;
+        using var stop = stopPreparation;
+        stopPreparation = null;
+        stop.Cancel();
+        await preparation.ConfigureAwait(false);
+    }
+
     public async ValueTask DisposeAsync()
     {
         closing = true;
         await gate.WaitAsync().ConfigureAwait(false);
         try
         {
-            try { await RetireWorker().ConfigureAwait(false); }
+            try { await StopPreparation().ConfigureAwait(false); }
+            finally { await RetireWorker().ConfigureAwait(false); }
+        }
+        finally
+        {
+            try { DropRetained(); }
             finally
             {
-                try { DropRetained(); }
+                try { backend?.Dispose(); }
                 finally
                 {
-                    try { backend?.Dispose(); }
-                    finally { if (Directory.Exists(references.FullName)) references.Delete(recursive: true); }
+                    try { if (Directory.Exists(references.FullName)) references.Delete(recursive: true); }
+                    finally { gate.Release(); }
                 }
             }
         }
-        finally { gate.Release(); }
     }
 }

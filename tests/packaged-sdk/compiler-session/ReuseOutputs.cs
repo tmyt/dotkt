@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Text;
 using DotKt.Build;
 
 static class ReuseOutputs
@@ -131,26 +133,91 @@ static class ReuseOutputs
         }
     }
 
+    internal static async Task CheckDeclaredPlugin(string plan, string source, string fixedInput)
+    {
+        var original = File.ReadAllBytes(source);
+        var input = File.ReadAllBytes(fixedInput);
+        var sourceStamp = File.GetLastWriteTimeUtc(source);
+        var inputStamp = File.GetLastWriteTimeUtc(fixedInput);
+        var (processes, log) = TrackPluginProcesses();
+        try
+        {
+            await using var session = new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true }, log: log);
+            // Start a save without waiting for restored-launch preparation. Only actual
+            // requests may run the plugin, and they must compile the new revision.
+            session.StartPreparingReferences();
+            File.AppendAllText(source, "\nfun firstSave() = 1\n");
+            using var first = (await CompilePlugin(session, 1, CompilationStatus.Success)).Artifacts!;
+            using var repeated = (await CompilePlugin(session, 2, CompilationStatus.Success)).Artifacts!;
+
+            File.AppendAllText(source, "\nfun workerReuseProbe(): String = 42\n");
+            var failure = await CompilePlugin(session, 3, CompilationStatus.CompilationError);
+            Require(failure.Diagnostics.Any(d => d.Code == "RETURN_TYPE_MISMATCH"), "Expected a Kotlin diagnostic with the plugin present.");
+            File.WriteAllText(source, Encoding.UTF8.GetString(original) + "\nfun workerReuseProbe(): String = \"edited\"\n");
+            using var edited = (await CompilePlugin(session, 4, CompilationStatus.Success)).Artifacts!;
+            Require(!File.ReadAllBytes(first.AssemblyPath).SequenceEqual(File.ReadAllBytes(edited.AssemblyPath)),
+                "The recovered compile produced the old plugin output after a source edit.");
+
+            File.AppendAllText(fixedInput, "different plugin configuration\n");
+            await CompilePlugin(session, 5, CompilationStatus.PlanChanged);
+        }
+        finally
+        {
+            File.WriteAllBytes(source, original);
+            File.SetLastWriteTimeUtc(source, sourceStamp);
+            File.WriteAllBytes(fixedInput, input);
+            File.SetLastWriteTimeUtc(fixedInput, inputStamp);
+        }
+        Require(processes.Count == 3 && processes.Distinct().Count() == 1,
+            $"Declared plugin did not run in the same JVM for all successful requests: {string.Join(", ", processes)}.");
+
+        await CheckIsolatedPlugin(plan, opaque: false);
+        Console.WriteLine("Declared compiler plugin: worker reuse, diagnostic recovery, tracked inputs and explicit isolation: PASS");
+    }
+
     internal static async Task CheckOpaqueResponse(string plan)
     {
-        const string marker = "dotkt fixture IR pass pid=";
-        var processes = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        await using var session = new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true },
-            reuseCompilerPlugins: true, log: line =>
-            {
-                if (line.StartsWith(marker, StringComparison.Ordinal)) processes.Enqueue(line[marker.Length..]);
-            });
-        for (var revision = 1; revision <= 2; revision++)
+        await CheckIsolatedPlugin(plan, opaque: true);
+        Console.WriteLine("Opaque compiler response: output replay and worker reuse refused: PASS");
+    }
+
+    static async Task CheckIsolatedPlugin(string plan, bool opaque)
+    {
+        var (processes, log) = TrackPluginProcesses();
+        await using (var session = opaque
+            ? new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true }, reuseCompilerPlugins: true, log: log)
+            : new CompilerSession(plan, reuseCompilerPlugins: false, log: log))
         {
-            var result = await session.CompileAsync(session.Capture(revision));
-            using var artifacts = result.Artifacts;
-            Require(result.Status == CompilationStatus.Success && !result.ReusedIdenticalInputs
-                && artifacts?.Image.StructuralEdits == StructuralEditPolicy.Unsupported,
-                $"Opaque response request {revision} was not freshly compiled and isolated: {string.Join('\n', result.Diagnostics)}");
+            for (var revision = 1; revision <= 2; revision++)
+            {
+                using var artifacts = (await CompilePlugin(session, revision, CompilationStatus.Success)).Artifacts!;
+                if (opaque)
+                    Require(artifacts.Image.StructuralEdits == StructuralEditPolicy.Unsupported,
+                        "The opaque response allowed structural edits.");
+            }
         }
         Require(processes.Count == 2 && processes.Distinct().Count() == 2,
-            "The compiler plugin in the main response file did not run in a fresh JVM for each request.");
-        Console.WriteLine("Opaque compiler response: output replay and worker reuse refused: PASS");
+            $"{(opaque ? "Opaque" : "Explicitly isolated")} plugin requests did not run in fresh JVMs: {string.Join(", ", processes)}.");
+    }
+
+    static async Task<CompilationResult> CompilePlugin(CompilerSession session, int revision, CompilationStatus status)
+    {
+        var result = await session.CompileAsync(session.Capture(revision));
+        if (result.Status == status && !result.ReusedIdenticalInputs &&
+            (result.Artifacts != null) == (status == CompilationStatus.Success)) return result;
+        result.Artifacts?.Dispose();
+        throw new InvalidOperationException($"Plugin request {revision}: expected {status} without output replay, got " +
+            $"{result.Status}, reuse {result.ReusedIdenticalInputs}.\n{string.Join('\n', result.Diagnostics)}");
+    }
+
+    static (ConcurrentQueue<string> Processes, Action<string> Log) TrackPluginProcesses()
+    {
+        const string marker = "dotkt fixture IR pass pid=";
+        var processes = new ConcurrentQueue<string>();
+        return (processes, line =>
+        {
+            if (line.StartsWith(marker, StringComparison.Ordinal)) processes.Enqueue(line[marker.Length..]);
+        });
     }
 
     static string[] Cir(CompilationArtifacts artifacts) => Directory.GetFiles(artifacts.CirDirectory!)

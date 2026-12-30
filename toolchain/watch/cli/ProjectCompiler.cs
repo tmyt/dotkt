@@ -11,15 +11,17 @@ internal sealed class ProjectCompiler : IAsyncDisposable
     readonly WatchProject edge;
     readonly CompilerSession library;
     readonly DirectoryInfo projections;
+    readonly bool reuseCompilerPlugins;
     CompilerSession? app;
     CompilationArtifacts? upstream;
     SourceRevision? selected;
 
-    internal ProjectCompiler(PlanInputs template)
+    internal ProjectCompiler(PlanInputs template, bool reuseCompilerPlugins)
     {
         this.template = template;
+        this.reuseCompilerPlugins = reuseCompilerPlugins;
         edge = template.Plan.WatchProject!;
-        library = new CompilerSession(new PlanInputs(edge.LibraryPlan).OpenProducer(), false, Console.Error.WriteLine);
+        library = new CompilerSession(new PlanInputs(edge.LibraryPlan).OpenProducer(), reuseCompilerPlugins, log: Console.Error.WriteLine);
         projections = Directory.CreateTempSubdirectory("dotkt-watch-klibs-");
     }
 
@@ -144,7 +146,7 @@ internal sealed class ProjectCompiler : IAsyncDisposable
             throw;
         }
         if (process.ExitCode != 0) throw new InvalidDataException("Could not project the candidate library.");
-        app = new CompilerSession(template.WithProjectOutput(candidate, projections.FullName), false, Console.Error.WriteLine);
+        app = new CompilerSession(template.WithProjectOutput(candidate, projections.FullName), reuseCompilerPlugins, log: Console.Error.WriteLine);
     }
 
     public async ValueTask DisposeAsync()
