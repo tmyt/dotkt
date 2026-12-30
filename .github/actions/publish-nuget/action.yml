@@ -7,6 +7,9 @@ inputs:
   packages:
     description: Space-separated package IDs in publication order, all at the tagged version
     required: true
+  version:
+    description: Exact nuspec version, including build metadata, when specified by the build
+    required: false
   tag-prefix:
     description: Prefix before the NuGet version in the Git tag
     default: v
@@ -33,10 +36,12 @@ runs:
       shell: bash
       env:
         IDS: ${{ inputs.packages }}
+        VERSION: ${{ inputs.version }}
         PREFIX: ${{ inputs.tag-prefix }}
         ANNOTATED: ${{ inputs.require-annotated-tag }}
       run: |
         options=()
+        if [[ -n "$VERSION" ]]; then options+=(--version "$VERSION"); fi
         if [[ "$ANNOTATED" == true ]]; then options+=(--require-annotated-tag); fi
         python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" "${options[@]}" --plan build/batch.txt
         # Only the original run can resume its own accepted uploads.
