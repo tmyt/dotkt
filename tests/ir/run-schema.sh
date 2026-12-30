@@ -37,7 +37,8 @@ PY="${PYTHON:-python3}"
 "$PY" tests/ir/test-valueblock-schema.py || exit 1
 ./gradlew -q :kotc:test --tests kotc.bir.TypeNodeTest --tests kotc.bir.SourceMetadataTest \
     --tests kotc.bir.TypeParameterDeclarationTest --tests kotc.pipeline.BirFileConfigurationTest \
-    --tests kotc.backend.EditOriginCompilerTest.extensionReceiverNamesStayStableAcrossUnrelatedFrames || exit 1
+    --tests kotc.backend.EditOriginCompilerTest.extensionReceiverNamesStayStableAcrossUnrelatedFrames \
+    --tests kotc.backend.EditOriginCompilerTest.compilationRecordsExactBIRDeclarationsWithoutChangingThePayload || exit 1
 "$PY" tests/ir/check-type-model-coverage.py || exit 1
 "$PY" tests/ir/check-source-metadata-coverage.py || exit 1
 

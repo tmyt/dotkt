@@ -135,6 +135,12 @@ locals if its surrounding declarations are unchanged. To reuse an existing
 callback implementation, its original captured bindings and storage must
 still correspond. Editing one body does not relax the checks on its siblings.
 
+A replacement can refer to an existing Kotlin property's backing field when
+both generations link the source property to the same storage declaration.
+The link follows the compiler's field identity into the implementation and
+the initial PDB. It lets updated code use the live value; it does not permit
+adding a field, changing its layout or replaying its initializer.
+
 The comparison starts at the last acknowledged image, never the last
 attempted build. Within each paired document, compiler-certified scopes
 supply fixed child positions. When a block grows or shrinks, the matcher

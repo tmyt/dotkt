@@ -9,6 +9,9 @@ public static class AddedCallbacks
 {
     internal static string Source(string original, int? increment, bool recreateFactory = false,
         string firstLabelExpression = "\"first\"") => original + "\n" + $$"""
+        private val labelState = intArrayOf(0)
+        fun readLabelState(): IntArray = labelState
+
         class HotReloadButton(private val action: () -> Int, private val content: () -> String) {
             fun click(): Int = action()
             fun label(): String = content()
@@ -138,6 +141,8 @@ public static class AddedCallbacks
             var first = Build(existing).Single();
             var click = first.GetType().GetMethod("click")!;
             var label = first.GetType().GetMethod("label")!;
+            var readLabelState = Entry("readLabelState");
+            var labelState = (int[])readLabelState.Invoke(null, null)!;
             void Invoke(object button, string text, int value)
             {
                 Require(Equals(label.Invoke(button, null), text) && Equals(click.Invoke(button, null), value),
@@ -279,8 +284,9 @@ public static class AddedCallbacks
             var plainReference = Entry("retainedHotReloadReference").Invoke(null, null);
             var boundReference = Entry("retainedHotReloadBoundReference").Invoke(null, [Build(new[] { 60 }).Single()]);
             var invokeReference = Entry("invokeHotReloadReference");
+            // The new label body must address the storage allocated before any edit.
             await Apply(2, added: true, replacesInstall: true,
-                source: Source(original, 2, firstLabelExpression: "\"edited\"").Replace("++state[0]", "state[0]++"));
+                source: Source(original, 2, firstLabelExpression: "\"edited:\" + ++labelState[0]").Replace("++state[0]", "state[0]++"));
             Require(Equals(invokeReference.Invoke(null, [plainReference]), 71),
                 "Earlier callback insertion disturbed an unrelated callable reference.");
             // The reference still targets the original button and its counter, but
@@ -292,7 +298,9 @@ public static class AddedCallbacks
             Require(afterAddition.Length == 2, "Adding a callback did not yield two buttons.");
             var retained = afterAddition[1];
             // The same pre-existing button now returns the value before incrementing.
-            Invoke(first, "edited", 8);
+            Invoke(first, "edited:1", 8);
+            Require(ReferenceEquals(readLabelState.Invoke(null, null), labelState) && labelState[0] == 1,
+                "A replaced callback did not update the original top-level storage.");
             // The new local is a fresh cell per installation, shared by
             // calls to that button and retained through an in-place edit.
             Invoke(retained, "next", 12);
@@ -301,10 +309,11 @@ public static class AddedCallbacks
             Require(existing[0] == 11 && independent[0] == 42, "Callbacks did not keep independent state.");
 
             await Apply(3, added: false, replacesInstall: false,
-                source: Source(original, 3, firstLabelExpression: "\" revised \".trim()"));
+                source: Source(original, 3, firstLabelExpression: "\" revised: \".trim() + ++labelState[0]"));
             Invoke(retained, "next", 16);
             Invoke(Build(independent)[1], "next", 46);
-            Invoke(first, "revised", 15);
+            Invoke(first, "revised:2", 15);
+            Require(labelState[0] == 2, "A later callback save did not keep the updated storage.");
 
             await Apply(null, added: false, replacesInstall: true);
             Invoke(Build(existing).Single(), "first", 16);

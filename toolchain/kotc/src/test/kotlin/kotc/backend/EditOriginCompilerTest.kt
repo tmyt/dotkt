@@ -100,9 +100,14 @@ class EditOriginCompilerTest {
 			val second = File(root, "Second.kt")
 			val module = listOf(first, second)
 			val source = """
+				private var state = 1
+				fun readState(): Int = state
+				val computed: Int get() = 2
+				class ConstructorState(val state: Int)
 				private fun helper(n: Int): String? = "private int"
 				private fun helper(n: String?): String? = "private string"
 				fun ordinary(n: Int): String? {
+				    val state = n
 				    fun local(): String? = "local first"
 				    val a = { "capturing one: ${'$'}n" }
 				    val b = { "capturing two: ${'$'}n" }
@@ -157,6 +162,21 @@ class EditOriginCompilerTest {
 			assertNotEquals(assertEdge("capturing one: ", "closure").strings("captures"), assertEdge("capturing two: ", "closure").strings("captures"))
 			assertNotEquals(assertEdge("lifted one", "declaration").string("birId"), assertEdge("lifted two", "declaration").string("birId"))
 
+			val birFile = parseJson(File(output, "First.bir.json").readText()) as JsonObject
+			val owner = birFile.array("types").single { it.string("name") == "ConstructorState" }
+			val fields = edges.filter { it.string("role") == "property-field" }
+			assertEquals(2, fields.size) // The computed property and the shadowing local own no backing fields.
+			fun storageOccurrence(container: JsonObject): JsonObject {
+				val id = container.array("fields").single { it.string("name") == "state" }.string("sourceFieldId")
+				return fields.single { it.string("birId") == id }.also { assertEquals("declaration", it.string("birKind")) }
+			}
+			val topLevel = storageOccurrence(birFile)
+			val constructorProperty = storageOccurrence(owner)
+			val read = birFile.array("methods").single { it.maybeString("name") == "readState" }
+			assertEquals(topLevel.string("birId"), objects(read).single { it.maybeString("k") == "staticField" }.string("sourceFieldId"))
+			val ctor = edges.single { it.string("role") == "constructor" }
+			assertTrue(constructorProperty.string("path").startsWith(ctor.string("path") + "/"))
+			assertNotEquals(topLevel.string("path"), constructorProperty.string("path"))
 			first.writeText("// Different source offsets\n" + source.replace("capturing one: ", "edited one: "))
 			val edited = File(root, "edited.json")
 			compile(module, File(root, "edit"), edited)

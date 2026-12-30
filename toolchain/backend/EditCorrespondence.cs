@@ -124,7 +124,9 @@ public sealed partial record EditImage
                 }
                 if (!maps.TryGetValue(origin.Document, out var map) ||
                     !(incoming ? map.Previous(origin.Path) == null : map.Retired(origin.Path))) continue;
-                if (origin.Role is "classifier" or "constructor" ||
+                // Source storage can be a retained operand. Unlike a new callback cache, it cannot be
+                // introduced or retired by replacing a body: that would require initializing live state.
+                if (origin.Role is "classifier" or "constructor" or "property-field" ||
                     origin.Kind is not (BirDefinitionOriginKind.ClosureType or BirDefinitionOriginKind.ClosureInvoke or
                         BirDefinitionOriginKind.ClosureConstructor or BirDefinitionOriginKind.ClosureField or
                         BirDefinitionOriginKind.SharedCell or BirDefinitionOriginKind.Declaration))

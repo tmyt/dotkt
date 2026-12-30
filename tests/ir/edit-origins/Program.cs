@@ -45,6 +45,12 @@ Require((string)live.ResolveMethod(inlined)!.Invoke(null, [])! == "inline argume
 CheckMaterializedCarrier(baseline, next, changes);
 Require(changes.CandidateToPrevious.Any(pair => pair.Value == first && pair.Key != first &&
     baseline.Definitions.Values.Contains(pair.Key)), "Fixture must move the selected method to another definition's old row.");
+// Both classes have a field with the same name and type. Reversing the emitted types moves their rows.
+var fields = next.Definitions.Where(p => p.Key.Role == "property-field" && p.Key.Kind == BirDefinitionOriginKind.Declaration);
+Require(fields.Count(p => changes.CandidateToPrevious[p.Value] != p.Value &&
+    changes.CandidateToPrevious[p.Value] == baseline.Definitions[p.Key] &&
+    live.ResolveField(baseline.Definitions[p.Key])!.DeclaringType!.Name is "Root" or "Moving") == 2,
+    "Both property fields must follow their source declarations across PDB reload and row movement.");
 Require(baseline.Definitions.Keys.Any(e => e.Kind == BirDefinitionOriginKind.LocalFunction), "No local function.");
 Require(baseline.Definitions.Keys.Any(e => e.Kind == BirDefinitionOriginKind.GeneratedMethod &&
     e.GeneratedRole == "ExistentialSlot"), "No selected generic projection.");

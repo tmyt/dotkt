@@ -12,6 +12,8 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Adding a receiver lambda, for example to wrap a button in a Grid, no
   longer renumbers unrelated receiver parameters and forces a Hot Reload
   restart (#3075).
+- Hot Reload can retain a Kotlin property's backing field when replacing
+  a callback that reads or writes it, keeping the live value (#3078).
 
 ## 0.9.45-rc1 (2026-12-30)
 
