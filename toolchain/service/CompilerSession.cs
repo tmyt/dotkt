@@ -70,7 +70,8 @@ public sealed partial class CompilerSession : IAsyncDisposable
             references.Delete(recursive: true);
             throw;
         }
-        shareWorker = plan.HasSdkCompilerArguments && (plan.CompilerPlugins.Count == 0 || reuseCompilerPlugins);
+        shareWorker = plan.HasSdkCompilerArguments &&
+            (plan.CompilerPlugins.Count == 0 || (reuseCompilerPlugins && !plan.IsolateCompilerPlugins));
         reuseOutputs = options.ReuseIdenticalOutputs && plan.SupportsIdenticalOutputReuse && plan.CompilerPlugins.Count == 0;
         traceInvalidation = options.TraceInvalidation;
         this.log = log ?? (_ => { });
@@ -106,7 +107,9 @@ public sealed partial class CompilerSession : IAsyncDisposable
             {
                 // The request path still owns diagnostics. A failed pin or snapshot
                 // publishes no partial result; retry on demand under the same checks.
-                if (!closing) log($"Reference preparation deferred: {ex.Message}");
+                if (closing) return;
+                try { log($"Reference preparation deferred: {ex.Message}"); }
+                catch (Exception) { /* A log sink cannot poison subsequent requests. */ }
             }
         }
     }
@@ -223,7 +226,12 @@ public sealed partial class CompilerSession : IAsyncDisposable
             // The frontend can run during preparation. Join only at the first backend use;
             // a single edit's cancellation must not abandon the session's shared snapshot.
             await preparation.WaitAsync(cancellation).ConfigureAwait(false);
-            var image = OpenBackend(cancellation).RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
+            cancellation.ThrowIfCancellationRequested();
+            if (invalid) return Expire();
+            HostedBackend.Session current;
+            try { current = OpenBackend(cancellation); }
+            catch (IOException) when (!inputs.IsCurrent(cancellation)) { return Expire(); }
+            var image = current.RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
                 inlineUses == null ? null : inlineUses.Add);
             if (image == null)
             {

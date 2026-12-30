@@ -22,7 +22,8 @@ public static class HostedBackend
     /// <summary>Open the application backend for one fixed compilation plan.</summary>
     /// <remarks>The ordered reference lists are copied. Supply absolute paths and keep their contents,
     /// including sidecars, and all other plan inputs unchanged until disposal. Reopen when the plan
-    /// changes. The lowering snapshot is initialized by the first nonempty request.</remarks>
+    /// changes. The first nonempty request initializes the lowering snapshot unless
+    /// the compiler service has already prepared it.</remarks>
     public static Session OpenSession(BackendPlan plan) => new(plan);
 
     public sealed class Session : IDisposable

@@ -609,6 +609,7 @@
         HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)" KlibZipCacheLimit="$(_DotKtResponseKlibZipCacheLimit)"
         CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
         CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" DeclaredCompilerPlugins="@(DotKtCompilerPlugin)"
+        IsolateCompilerPlugins="$(DotKtHotReloadIsolateCompilerPlugins)"
         EnvironmentOverrides="@(_DotKtKotcEnvironment)"
         SelectedAdapter="@(_DotKtSelectedAdapter)"
         WatchProducer="$(_DotKtWatchProducer)" WatchDependency="@(_DotKtWatchLibraryOutput)"

@@ -104,7 +104,10 @@ if [[ -n "$plugin_probe" ]]; then
         .CompilerPlugins == [.Adapter.CompilerPlugin] and .InputFiles[.Adapter.StartupHook] and
         .InputFiles[.Adapter.CompilerPlugin] and .InputFiles[$config] and .Adapter.Boundary.ExcludeAnnotations == []' "$plan" >/dev/null
     grep -Fq 'dotkt.fixture:answer=private' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
-    dotnet host/Probe.dll --adapter "$plan" "$work/grouped/run/Adapter.dll" "$work/adapter/App.kt" "$work/adapter/plugin.config"
+    dotnet msbuild adapter/Adapter.ktproj -t:DotKtWatchPrepare -p:DotKtHotReloadIsolateCompilerPlugins=true \
+        "-p:DotKtCompilationPlanPath=$work/isolated/plan.json" -nologo -v q
+    dotnet host/Probe.dll --adapter "$plan" "$work/grouped/run/Adapter.dll" "$work/adapter/App.kt" \
+        "$work/adapter/plugin.config" "$work/isolated/plan.json"
     test "$(dotnet grouped/run/Adapter.dll)" = $'private\nend'
     touch adapter/plugin.config
     dotnet msbuild adapter/Adapter.ktproj -t:DotKtWatchPrepare \

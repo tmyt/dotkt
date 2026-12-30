@@ -6,7 +6,7 @@ if (args is ["--project-watch", var graphHost, var graphHook, var graphPlan, var
     return;
 }
 
-if (args is ["--adapter", var adapterPlan, var destination, var pluginSource, var pluginInput])
+if (args is ["--adapter", var adapterPlan, var destination, var pluginSource, var pluginInput, var isolatedPlan])
 {
     await using (var compiler = new CompilerSession(adapterPlan))
     {
@@ -15,7 +15,7 @@ if (args is ["--adapter", var adapterPlan, var destination, var pluginSource, va
         File.Copy(image.AssemblyPath, destination);
         compiler.StartPreparingReferences(); // Close a restored launch before its first edit.
     }
-    await ReuseOutputs.CheckDeclaredPlugin(adapterPlan, pluginSource, pluginInput);
+    await ReuseOutputs.CheckDeclaredPlugin(adapterPlan, pluginSource, pluginInput, isolatedPlan);
     return;
 }
 

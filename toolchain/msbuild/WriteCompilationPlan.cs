@@ -29,6 +29,8 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     public WatchProject? WatchProject { get; init; }
     /// <summary>The SDK recognizes the main response arguments and custom compiler scalar options.</summary>
     public bool HasSdkCompilerArguments { get; init; }
+    /// <summary>Use a separate JVM per request when this plan has declared plugins.</summary>
+    public bool IsolateCompilerPlugins { get; init; }
     /// <summary>SDK-owned admission for deterministic, closed whole-output replay.
     /// The host must separately attest to project and custom-input completeness.</summary>
     public bool SupportsIdenticalOutputReuse { get; init; }
@@ -98,6 +100,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public ITaskItem[] FrontendClasspath { get; set; } = [];
     public string CompilerOptions { get; set; } = "";
     public bool HasSdkResponseArguments { get; set; }
+    public bool IsolateCompilerPlugins { get; set; }
     public string KlibZipCacheLimit { get; set; } = "";
     public ITaskItem[] Sources { get; set; } = [];
     public ITaskItem[] WatchSources { get; set; } = [];
@@ -188,6 +191,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 Adapter = adapter,
                 WatchProject = watch,
                 HasSdkCompilerArguments = hasSdkArguments,
+                IsolateCompilerPlugins = IsolateCompilerPlugins,
                 SupportsIdenticalOutputReuse = hasSdkArguments && plugins.Length == 0 && string.IsNullOrEmpty(PluginResponseFile)
                     && !string.IsNullOrEmpty(CompilerFingerprint)
                     && javaInputs.Any(file => Path.GetFileName(file) == "modules")

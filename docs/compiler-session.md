@@ -365,8 +365,13 @@ automatic restart, process attach, debugger frame remapping, or guarantee of UI
 refresh. The host reports applied code separately from notification delivery.
 
 With SDK-managed compiler arguments, watch reuses a healthy JVM across saves,
-including with declared compiler plugins. Pass `--no-reuse-compiler-plugins`
-**before** the plan to use a fresh JVM for each compilation with plugins.
+including with declared compiler plugins. Set
+`<DotKtHotReloadIsolateCompilerPlugins>true</DotKtHotReloadIsolateCompilerPlugins>`
+in the project if a plugin needs its own JVM per compilation. The SDK records
+that decision in the plan for watch, debugger and service hosts. For a direct
+watch invocation, `--no-reuse-compiler-plugins` **before** the plan can also
+request isolation. The existing `--reuse-compiler-plugins` selects the default
+behavior; it cannot override project isolation.
 Opaque compiler arguments always require a fresh JVM. This setting controls
 worker lifetime, not incremental compilation or ordinary builds.
 

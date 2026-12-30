@@ -133,7 +133,7 @@ static class ReuseOutputs
         }
     }
 
-    internal static async Task CheckDeclaredPlugin(string plan, string source, string fixedInput)
+    internal static async Task CheckDeclaredPlugin(string plan, string source, string fixedInput, string isolatedPlan)
     {
         var original = File.ReadAllBytes(source);
         var input = File.ReadAllBytes(fixedInput);
@@ -171,23 +171,39 @@ static class ReuseOutputs
         Require(processes.Count == 3 && processes.Distinct().Count() == 1,
             $"Declared plugin did not run in the same JVM for all successful requests: {string.Join(", ", processes)}.");
 
-        await CheckIsolatedPlugin(plan, opaque: false);
+        await CheckIsolatedPlugin(isolatedPlan, fixedInput);
         Console.WriteLine("Declared compiler plugin: worker reuse, diagnostic recovery, tracked inputs and explicit isolation: PASS");
     }
 
     internal static async Task CheckOpaqueResponse(string plan)
     {
-        await CheckIsolatedPlugin(plan, opaque: true);
+        await CheckIsolatedPlugin(plan, null);
         Console.WriteLine("Opaque compiler response: output replay and worker reuse refused: PASS");
     }
 
-    static async Task CheckIsolatedPlugin(string plan, bool opaque)
+    static async Task CheckIsolatedPlugin(string plan, string? fixedInput)
     {
+        var opaque = fixedInput == null;
         var (processes, log) = TrackPluginProcesses();
-        await using (var session = opaque
-            ? new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true }, reuseCompilerPlugins: true, log: log)
-            : new CompilerSession(plan, reuseCompilerPlugins: false, log: log))
+        var deferred = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using (var session = new CompilerSession(plan, new CompilerSessionOptions { ReuseIdenticalOutputs = true }, log: line =>
         {
+            if (line.StartsWith("Reference preparation deferred:", StringComparison.Ordinal))
+            {
+                deferred.TrySetResult();
+                throw new IOException("The host closed its log.");
+            }
+            log(line);
+        }))
+        {
+            if (fixedInput != null)
+            {
+                // Observe real background work without racing a timer. A transient read
+                // failure and even a broken log sink must leave foreground retry usable.
+                using var locked = File.Open(fixedInput, FileMode.Open, FileAccess.Read, FileShare.None);
+                session.StartPreparingReferences();
+                await deferred.Task.WaitAsync(TimeSpan.FromMinutes(1));
+            }
             for (var revision = 1; revision <= 2; revision++)
             {
                 using var artifacts = (await CompilePlugin(session, revision, CompilationStatus.Success)).Artifacts!;
