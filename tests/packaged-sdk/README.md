@@ -6,6 +6,18 @@ restore, build, and execution. [`run.sh`](run.sh) packs the checkout into
 checkout. Unlike the [in-repo MSBuild tests](../msbuild/README.md), the projects
 under test resolve the SDK and toolchain from the feed.
 
+The local command runs all groups in sequence. CI runs the same groups on
+separate runners; retry the failed job rather than the entire workflow.
+List groups with `bash tests/packaged-sdk/run.sh --list-shards`. To replay
+one group with the same commit's `ci-nuget-feed` in `build/nuget-feed`:
+
+```sh
+DOTKT_VERIFY_PREBUILT_FEED=1 DOTKT_PACKAGED_SDK_SHARD=interop make verify-packaged-sdk-shard
+```
+
+Use separate checkouts for concurrent runs: each invocation replaces its
+scratch workspace, including the writable feed for test libraries.
+
 ## Coverage
 
 The runner is the scenario inventory. Cases cover package and assembly identity,
@@ -67,15 +79,16 @@ a hosted backend invocation, not a skipped target or a standalone replay.
 ## Isolation and diagnostics
 
 Scenarios use a fresh `build/verify-packaged-sdk` workspace and isolated NuGet
-cache. DotKt packages come only from the local feed; the Windows manifest case
-also maps `Microsoft.NETCore.App.Host.*` to nuget.org, and the linked NativeAOT
+cache. The five shipping packages come only from `build/nuget-feed`; test
+libraries are packed into the workspace's `fixture-feed`. The Windows manifest
+case also maps `Microsoft.NETCore.App.Host.*` to nuget.org, and the linked NativeAOT
 case maps its Microsoft runtime, linker, and compiler packs there. Templates
 use a separate template hive per case. Logs and outputs remain in the scratch
 workspace until the next run replaces it.
 
 Building the toolchain and restoring the cached metadata checker in
 `build/verify-packaged-sdk-tool` are outside that isolation boundary and may
-use the normal Gradle and NuGet caches. The runner first calls
+use the normal Gradle and NuGet caches. The SDK group calls
 [`test_stdlib_build.py`](test_stdlib_build.py) to exercise stage failure,
 fingerprints, and package reuse with controlled compiler processes. Run it
 alone with `python3 tests/packaged-sdk/test_stdlib_build.py`. Local runs also
