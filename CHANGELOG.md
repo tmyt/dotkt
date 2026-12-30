@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Hot Reload now confirms applied Kotlin changes and identifies where UI
+  state may reset. Set `DOTKT_WATCH_VERBOSE=1` for generation, notification
+  and compiler trace details.
 - Hot Reload prepares references in the background after a Debug launch
   and reuses the compiler JVM across saves by default, including with
   SDK-declared plugins. Set `DotKtHotReloadIsolateCompilerPlugins` to `true`

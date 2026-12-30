@@ -393,7 +393,8 @@ requires restart; the host does not apply just the supported half of an edit.
 
 The agent binds the two launched module instances once and validates all
 deltas before applying any, library first. Each module advances only on a
-change. A confirmed batch reports both generations and notifies once. This
+change. A confirmed batch notifies once. Set `DOTKT_WATCH_VERBOSE=1`
+to see both module generations in the watch log. This
 is not atomic: running code can observe the interval between updates. If
 the runtime fails partway through, the agent records the confirmed prefix,
 marks the failed operation unknown and stops updating. Restart the app;
