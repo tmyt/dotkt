@@ -23,6 +23,7 @@
 import json, re, sys, glob, os
 from pathlib import Path
 from cir_operand_links import has_selected_operand
+from property_accessor_keys import BIR_FORBIDDEN_PROPERTY_DESCRIPTOR_KEYS, BIR_ONLY_ACCESSOR_FACT_KEYS
 
 with (Path(__file__).resolve().parents[1] / "docs/bir-cir.schema.json").open() as source:
     _definitions = json.load(source)["$defs"]
@@ -1301,10 +1302,7 @@ class V:
                                       "companionSetterDeclarationId"):
                     if companion_key in o:
                         self.err(f, path, f"{companion_key} is a BIR companion fact and must be consumed before CIR")
-                for property_key in ("propertyName", "propertyAccessor", "propertyAssociation", "kotlinAccessors",
-                                     "kotlinPropertyAccessorCarrier", "physicalSlotBridge",
-                                     "inheritedImplementation", "inheritedDefaultAccessors",
-                                     "inheritedDefaultMethods", "inheritedClassMethods"):
+                for property_key in BIR_ONLY_ACCESSOR_FACT_KEYS:
                     if property_key in o:
                         self.err(f, path, f"{property_key} is a BIR property-accessor fact and must be consumed before CIR")
                 for declaration_key in ("declarationId", "declarationSourceName", "explicitClrName",
@@ -1332,7 +1330,7 @@ class V:
             if f.endswith(".cir.json") and o.get("k") in loop_kinds and "loopId" not in o:
                 self.err(f, path, "CIR loop and loop transfer must state their physical loopId")
             if f.endswith(".bir.json"):
-                for property_descriptor in ("indexParameters", "getSlot", "setSlot"):
+                for property_descriptor in BIR_FORBIDDEN_PROPERTY_DESCRIPTOR_KEYS:
                     if property_descriptor in o:
                         self.err(
                             f, path,
