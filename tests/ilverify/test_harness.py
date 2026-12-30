@@ -32,7 +32,8 @@ class HarnessTests(unittest.TestCase):
         # Only discovery and the verifier executable are stubbed. The production shell parser,
         # exit handling, baseline classifier, and dead-entry audit all execute unmodified.
         self.command("find", 'printf "%s\\n" "$PROBE_WORK/ILVerify.dll"')
-        self.command("dotnet", 'printf "%s\\n" "$PROBE_OUTPUT"; exit "$PROBE_STATUS"')
+        self.command("dotnet", 'printf "%s\\n" "$@" > "$PROBE_WORK/verifier-args"\n'
+                     'printf "%s\\n" "$PROBE_OUTPUT"; exit "$PROBE_STATUS"')
 
     def command(self, name, body):
         path = self.bin / name
@@ -115,6 +116,18 @@ class HarnessTests(unittest.TestCase):
         self.run_probe(self.complete([self.finding()]), 2, 1, "--strict")
         self.run_probe(self.complete(), 0, 2, "--strict", "--audit-baseline")
         self.run_probe(self.complete(), 0, 2, "--strict", "--allow-unmanaged-pointer=Pointer::run()")
+
+    def test_verbose_reports_method_coverage_without_changing_strict_verification(self):
+        method = "Verifying [DotKt.Stdlib]Example.method"
+        output = method + "\n" + self.complete()
+        quiet = self.run_probe(output, 0, 0, "--strict")
+        self.assertNotIn(method, quiet)
+        normal_args = (self.work / "verifier-args").read_text().splitlines()
+        verbose = self.run_probe(output, 0, 0, "--strict", "--verbose")
+        self.assertIn(method, verbose)
+        verbose_args = (self.work / "verifier-args").read_text().splitlines()
+        self.assertEqual(verbose_args, [*normal_args, "--verbose"])
+        self.run_probe(method + "\n" + self.complete([self.finding()]), 2, 1, "--strict", "--verbose")
 
     def test_baseline_audit(self):
         self.dll = self.work / "InteropConsumer.Tests.dll"

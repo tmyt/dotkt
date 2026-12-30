@@ -23,7 +23,8 @@
 # tests/run-nunit-tests.sh, which verifies every emitted suite assembly, passes it.
 #
 # --strict requires zero findings and does not consult any of the allowances.
-# Usage: tests/run-ilverify.sh [--strict | --audit-baseline] <assembly.dll> [<more.dll> ...]
+# --verbose exposes the verifier transcript, including the visited methods, without changing verification scope.
+# Usage: tests/run-ilverify.sh [--strict | --audit-baseline] [--verbose] <assembly.dll> [<more.dll> ...]
 source "$(dirname "$0")/../scripts/lib.sh"
 
 # Known runtime-safe compiler defects (substring -> reason). Keys are narrow fixture/method or
@@ -61,11 +62,13 @@ RTDIR="${DOTKT_ILVERIFY_RUNTIME_DIR:-$(dotnet_runtime_directory "${DOTKT_ILVERIF
 
 audit=0
 strict=0
+verifier_options=()
 declare -a DLLS=()
 for arg in "$@"; do
 	case "$arg" in
 		--audit-baseline) audit=1 ;;
 		--strict) strict=1 ;;
+		--verbose) verifier_options=(--verbose) ;;
 		--allow-unmanaged-pointer=*)
 			key="${arg#*=}"
 			[[ -n "$key" ]] || { echo "run-ilverify: empty unmanaged-pointer method key" >&2; exit 2; }
@@ -135,7 +138,7 @@ for dll in "${DLLS[@]}"; do
 	# Use an absolute input so the completion footer identifies precisely this assembly.
 	dll="$(cd "$bindir" && pwd)/$(basename "$dll")"
 	verifier_status=0
-	out="$(dotnet "$ILV" "$dll" -r "$RTDIR/*.dll" -r "$bindir/*.dll" 2>&1)" || verifier_status=$?
+	out="$(dotnet "$ILV" "$dll" -r "$RTDIR/*.dll" -r "$bindir/*.dll" "${verifier_options[@]}" 2>&1)" || verifier_status=$?
 	mapfile -t findings < <(grep -E '^(\[(IL|MD)\]: Error|Error \[)' <<<"$out" || true)
 	# ILVerify returns 2 for a completed run with findings, 0 for a clean run. Exceptions and
 	# invocation failures must not become baseline allowances, even after some findings were printed.
@@ -154,6 +157,7 @@ for dll in "${DLLS[@]}"; do
 		verification_incomplete=1
 		continue
 	fi
+	if (( ${#verifier_options[@]} )); then printf '%s\n' "$out"; fi
 	declare -a newfails=() xfailed=() unverifiable=() unmanaged_pointer=() span_return=()
 	for f in "${findings[@]}"; do
 		if (( ! strict )) && classify_finding "$f"; then

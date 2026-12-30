@@ -129,20 +129,6 @@ elif ! dotnet build "$METADATA_INSPECTOR_PROJECT" -c "$CONFIGURATION" --no-incre
 	exit 1
 fi
 
-# Consumer verification does not inspect the bodies of referenced stdlib methods.
-if [[ "$shard" != roundtrip ]]; then
-	python3 "$ROOT/tests/assert-charsequence-stdlib-il.py" \
-		"$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll" \
-		"$ROOT/build/nunit-charsequence-stdlib-il.log"
-	python3 "$ROOT/tests/assert-coroutine-lexical-self.py" \
-		"$ROOT/build/clr-stdlib-rt/dll/DotKt.Stdlib.dll" \
-		"$ROOT/build/clr-stdlib-rt/cir" "$ROOT/build/clr-stdlib/cir" \
-		"$ROOT/build/nunit-coroutine-lexical-self-il.log"
-	python3 "$ROOT/tests/assert-uuid-entropy.py" \
-		"$STDLIB_RT_DLL" "$ROOT/build/clr-stdlib-rt/cir" \
-		"$ROOT/build/nunit-uuid-entropy-il.log"
-fi
-
 # Build the tiny local package used by PackageReferenceTests. It deliberately reaches the Kotlin consumer as a
 # NuGet package (not a ProjectReference), replacing the former Avalonia-specific surrogate with the exact contract
 # under test: a virtual member from a PackageReference can be overridden by Kotlin.
@@ -1223,7 +1209,7 @@ elif (( ${#EMITTED[@]} )); then
 	echo "=========================================================="
 	echo "ilverify (once per emitted suite assembly)"
 	# Dependencies need their own whole-assembly checks; -r only supplies resolution.
-	bash "$ROOT/tests/run-ilverify.sh" --strict "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" || rc=1
+	bash "$ROOT/tests/verify-stdlib-il.sh" || rc=1
 	# --audit-baseline: this is the COMPLETE emitted set, so a baseline key that masked nothing is a dead entry.
 	bash "$ROOT/tests/run-ilverify.sh" --audit-baseline "${EMITTED[@]}" || rc=1
 fi
