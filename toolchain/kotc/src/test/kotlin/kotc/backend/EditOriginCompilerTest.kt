@@ -29,6 +29,70 @@ import kotlin.test.assertTrue
 
 class EditOriginCompilerTest {
 	@Test
+	fun extensionReceiverNamesStayStableAcrossUnrelatedFrames() {
+		val root = Files.createTempDirectory("kotc-edit-receiver-names-").toFile()
+		try {
+			val file = File(root, "Fixture.kt")
+			val source = """
+				private fun combine(a: Int, b: Int): Int = a
+				private fun lifted(): Int.(Int, Int) -> Int = { __recv0, liftedArgument ->
+				    val __recv1 = combine(this, __recv0)
+				    // nested lambda
+				    combine(__recv1, liftedArgument)
+				}
+				private fun captured(__recv0: Int): Int.(Int) -> Int = { capturedArgument ->
+				    combine(this, combine(__recv0, capturedArgument))
+				}
+				private fun Int.named(__self: Int): Int {
+				    val __self0 = combine(this, __self)
+				    // nested named
+				    return __self0
+				}
+				private fun Int.conventional(): Int {
+				    // body local
+				    return this
+				}
+			""".trimIndent()
+			fun frames(tag: String, text: String): List<List<String>> {
+				file.writeText(text)
+				val output = File(root, tag)
+				compile(listOf(file), output, null)
+				val declarations = objects(parseJson(output.listFiles()!!.single().readText()))
+					.filter { "body" in it.properties && "params" in it.properties }.toList()
+				fun JsonObject.names(field: String) = array(field).map { it.string("name") }
+				val lifted = declarations.single { "liftedArgument" in it.names("params") }
+				val captured = declarations.single { "capturedArgument" in it.names("params") }
+				val named = declarations.single { it.maybeString("name") == "named" }
+				val conventional = declarations.single { it.maybeString("name") == "conventional" }
+				val receiver = conventional.array("params").single().properties.getValue("binding")
+				val body = objects(conventional.properties.getValue("body"))
+				val read = body.single { it.maybeString("k") == "local" }
+				assertEquals(receiver, read.properties.getValue("binding"))
+				if (tag == "after") {
+					val local = body.single { it.maybeString("k") == "var" && it.maybeString("name") == "__self" }
+					assertNotEquals(receiver, local.properties.getValue("binding"))
+				}
+				assertEquals(listOf("__recv0"), captured.names("fields"))
+				return listOf(lifted, captured, named, conventional).map { it.names("params") }
+			}
+			val before = frames("before", source)
+			val after = frames("after", "private fun earlier(): Int.() -> Int = { this }\n" + source
+				.replace("// nested lambda", "val nested: Int.(Int) -> Int = { __recv2 -> combine(this, __recv2) }")
+				.replace("// nested named", "val nested: (Int) -> Int = { __self1 -> __self1 }")
+				.replace("// body local", "val __self = 0"))
+			assertEquals(before, after)
+			assertEquals(listOf(
+				listOf("__recv2", "__recv0", "liftedArgument"),
+				listOf("__recv1", "capturedArgument"),
+				listOf("__self1", "__self"),
+				listOf("__self"),
+			), before)
+		} finally {
+			root.deleteRecursively()
+		}
+	}
+
+	@Test
 	fun compilationRecordsExactBIRDeclarationsWithoutChangingThePayload() {
 		val root = Files.createTempDirectory("kotc-edit-origins-").toFile()
 		try {

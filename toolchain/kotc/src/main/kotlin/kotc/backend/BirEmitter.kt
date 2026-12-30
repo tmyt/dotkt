@@ -687,33 +687,26 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal var inlCounter = 0
 	internal var scopeCounter = 0
 
-	/** Give a generated receiver a clear metadata name. Binding identity does not depend on this name. */
-	internal fun freshFrameName(prefix: String, scope: IrElement?): String {
-		val taken = frameNames(scope)
-		while (true) {
-			val candidate = "$prefix${inlCounter++}"
-			if (candidate !in taken) return candidate
+	/** Pick a fresh display name within this frame, independent of projection order. Keep invented names
+	 *  distinct from user locals and captures for debugging. An existing conventional extension parameter
+	 *  needs no fresh name unless another formal displaces it. IR declarations always select bindings. */
+	internal fun receiverFrameName(fn: IrSimpleFunction, stem: String): String {
+		val taken = HashSet<String>()
+		for (parameter in fn.parameters) {
+			if (parameter.kind != IrParameterKind.ExtensionReceiver) taken.add(parameter.name.asString())
 		}
-	}
-
-	/** Reserve user-facing names, including the names of captured values. */
-	private fun frameNames(scope: IrElement?): Set<String> {
-		if (scope == null) return emptySet()
-		val out = HashSet<String>()
-		scope.acceptVoid(object : org.jetbrains.kotlin.ir.visitors.IrVisitorVoid() {
-			override fun visitElement(element: org.jetbrains.kotlin.ir.IrElement) {
+		// An outer value can be needed here even if only a nested or reached declaration reads it.
+		capturedVars(fn).mapTo(taken) { it.name.asString() }
+		fn.body?.acceptVoid(object : IrVisitorVoid() {
+			override fun visitElement(element: IrElement) {
 				when (element) {
-					is org.jetbrains.kotlin.ir.declarations.IrVariable -> out.add(element.name.asString())
-					is org.jetbrains.kotlin.ir.declarations.IrValueParameter -> out.add(element.name.asString())
-					// A CAPTURE: read/written here, declared elsewhere, emitted into this frame.
-					is org.jetbrains.kotlin.ir.expressions.IrGetValue -> out.add(element.symbol.owner.name.asString())
-					is org.jetbrains.kotlin.ir.expressions.IrSetValue -> out.add(element.symbol.owner.name.asString())
-					else -> {}
+					is IrFunctionExpression, is IrFunction, is IrClass -> return
+					is IrVariable -> taken.add(element.name.asString())
 				}
 				element.acceptChildrenVoid(this)
 			}
 		})
-		return out
+		return generateSequence(0) { it + 1 }.map { "$stem$it" }.first { it !in taken }
 	}
 	internal var fileClass = ""   // current file's static class name (for top-level property access)
 	// Lexical Kotlin type currently having a body rendered. Expression nodes do not carry an IR parent, so synthetic
@@ -817,15 +810,6 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 		val declaration = (expression as? IrGetValue)?.symbol?.owner ?: return false
 		return isExactOuterDeclaration(declaration)
 	}
-	private val extensionReceiverSlotNames = java.util.IdentityHashMap<org.jetbrains.kotlin.ir.declarations.IrFunction, String>()
-	/** The physical leading slot for a declaration extension receiver. Keep the conventional spelling when it is free,
-	 *  but allocate a collision-free name when a valid value parameter is itself named `__self`. Receiver meaning rides
-	 *  `mods.extensionReceiver`; the physical spelling is never semantic. */
-	internal fun extensionReceiverSlotName(fn: org.jetbrains.kotlin.ir.declarations.IrFunction): String =
-		extensionReceiverSlotNames.getOrPut(fn) {
-			if (fn.parameters.filter { isValueParameter(it) }.none { it.name.asString() == "__self" }) "__self"
-			else freshFrameName("__self", fn)
-		}
 	private var localFrame = BirLocalFrame()
 
 	internal inline fun <T> withLocalBindingFrame(emit: () -> T): T {
@@ -840,10 +824,16 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal fun bindLocalParameter(parameter: IrValueParameter, slotName: String = parameter.name.asString()): BirLocalSlot =
 		localFrame.formal(parameter) { BirLocalSlot(slotName) }
 
-	internal inline fun <T> withCallableBindings(fn: IrFunction, emit: (BirLocalSlot?) -> T): T =
+	internal inline fun <T> withCallableBindings(fn: IrSimpleFunction, emit: (BirLocalSlot?) -> T): T =
 		withLocalBindingFrame {
-			fn.parameters.filter { isValueParameter(it) }.forEach { bindLocalParameter(it) }
-			emit(extensionReceiverParam(fn)?.let { bindLocalParameter(it, extensionReceiverSlotName(fn)) })
+			val parameters = fn.parameters.filter { isValueParameter(it) }
+			parameters.forEach { bindLocalParameter(it) }
+			emit(extensionReceiverParam(fn)?.let { receiver ->
+				// Only another formal can displace the conventional display name. A body-local of the same
+				// spelling is already distinguished by its BIR binding and must not rename this parameter.
+				val name = if (parameters.none { it.name.asString() == "__self" }) "__self" else receiverFrameName(fn, "__self")
+				bindLocalParameter(receiver, name)
+			})
 		}
 
 	internal fun bindSuspendParameters(parameters: List<IrValueParameter>) {
