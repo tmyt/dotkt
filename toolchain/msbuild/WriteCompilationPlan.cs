@@ -183,8 +183,8 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
                 WatchSources = Paths(WatchSources),
-                InitialAssembly = Optional(InitialAssembly),
-                InitialModuleId = Optional(InitialAssembly) is { } image ? ReadModuleId(image) : null,
+                InitialAssembly = hasSdkArguments ? Optional(InitialAssembly) : null,
+                InitialModuleId = hasSdkArguments && Optional(InitialAssembly) is { } image ? ReadModuleId(image) : null,
                 Adapter = adapter,
                 WatchProject = watch,
                 HasSdkCompilerArguments = hasSdkArguments,

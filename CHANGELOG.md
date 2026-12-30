@@ -8,6 +8,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 - Hot Reload can start from an up-to-date single-project Debug build. Both
   `dotnet watch` and debugger hosts read the initial generation from the
   application DLL and its Portable PDB without compiling the app a second time.
+  A registered adapter's compiler plugin options now apply to the ordinary
+  unoptimized .NET 10 Debug app build. Only a Hot Reload launch loads its
+  runtime hook.
 
 - Hot Reload can introduce a generated delegate adapter on first use, including
   when adding the first button to an empty Compose window.

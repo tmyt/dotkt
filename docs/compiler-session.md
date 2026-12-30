@@ -317,9 +317,10 @@ For an unoptimized .NET 10 Debug application with portable symbols, the
 ordinary inner build produces the implementation DLL and its matching
 Portable PDB. MSBuild checks the same frontend and backend inputs and
 completion stamps for launch as for build. Declare plugin-read files in
-`@(CustomAdditionalCompileInputs)`; include them before
-`DotKtComputeCompileOptions` so deletions also change the options manifest.
-There is no second watch output cache.
+`@(CustomAdditionalCompileInputs)` in the project or a target running
+before `KotlinCompile`. The SDK records both the declared inputs and the
+ones present when compiling, so removing and restoring a file also
+invalidates the build. There is no second watch output cache.
 
 The launch plan identifies a current implementation in `InitialAssembly`.
 The CLI and debugger capture the saved files with `includeSourceChecksums:
@@ -413,8 +414,11 @@ hook. Framework-specific decisions belong in the provider, not in the SDK:
   compilation), `RegionFunction` and `ItemFunction` with one plugin and
   SDK-managed compiler arguments.
 - Customize only `@(DotKtHotReloadPluginOption)`, the Debug profile copy of
-  plugin options. Only a provider declaring its resolved `CompilerPlugin` can
-  customize these options. List any auxiliary files in `@(DotKtCompilationPlanInput)`.
+  plugin options. These options apply to ordinary unoptimized .NET 10 Debug
+  app builds even if symbols are disabled; the startup hook runs only on a
+  development launch. Only a provider declaring its resolved `CompilerPlugin`
+  can customize these options. List additional compiler inputs in
+  `@(CustomAdditionalCompileInputs)` and launch files in `@(DotKtCompilationPlanInput)`.
   The plan pins the selected hook, plugins, response and ordered source.
   Set `UnsupportedReason` to decline a launch with a diagnostic.
 

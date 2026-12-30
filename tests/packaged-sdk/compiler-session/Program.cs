@@ -9,8 +9,8 @@ if (args is ["--project-watch", var graphHost, var graphHook, var graphPlan, var
 if (args is ["--adapter", var adapterPlan, var destination])
 {
     await using var compiler = new CompilerSession(adapterPlan);
-    var result = await compiler.CompileAsync(compiler.Capture(1));
-    using var image = result.Artifacts ?? throw new InvalidOperationException(string.Join('\n', result.Diagnostics));
+    using var image = compiler.OpenInitialGeneration(compiler.Capture(1, includeSourceChecksums: true))
+        ?? throw new InvalidOperationException("The adapter's ordinary Debug generation was not available.");
     File.Copy(image.AssemblyPath, destination);
     return;
 }

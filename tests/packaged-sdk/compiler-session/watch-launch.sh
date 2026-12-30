@@ -13,8 +13,13 @@ cat > Console.ktproj <<'EOF'
   </PropertyGroup>
   <ItemGroup>
     <None Update="launch.txt" CopyToOutputDirectory="PreserveNewest" />
-    <KotlinCompile Update="Excluded.kt" Watch="false" />
+    <KotlinCompile Remove="Excluded.kt" />
   </ItemGroup>
+  <!-- A generator can supply its source after project evaluation. It must
+       still invalidate ordinary builds, even when it isn't a save trigger. -->
+  <Target Name="SupplyLateInput" BeforeTargets="KotlinCompile">
+    <ItemGroup><KotlinCompile Include="Excluded.kt" Watch="false" /></ItemGroup>
+  </Target>
   <Target Name="AfterKotlinCompileProbe" />
 </Project>
 EOF

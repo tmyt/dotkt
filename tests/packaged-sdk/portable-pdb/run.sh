@@ -71,14 +71,18 @@ reemit() {
 repeat_emission() {
     local stage="$1" stable="$2" policy="--deterministic"
     [[ "$stable" == true ]] || policy="--non-deterministic"
-    local reference="$obj/refint/Probe.dll" output="$ws/$stage-cli"
-    cp "$obj/Probe.dll" "$ws/$stage-before.dll"
+    local baseline="$obj" reference="$obj/refint/Probe.dll" output="$ws/$stage-cli"
     # Re-emit the exported graph with the retained CLI, in separate output
     # paths so verification cannot touch the SDK's incremental outputs.
+    if [[ "${3:-sdk}" == cli ]]; then
+        baseline="$ws/$stage-cli-first"
+        logged "$stage-first" reemit "$baseline"
+        reference="$baseline/ref/Probe.dll"
+    fi
     sleep 2
     logged "$stage-repeat" reemit "$output"
     for relative in Probe.dll ref/Probe.dll; do
-        local image="$output/$relative" before="$obj/Probe.dll"
+        local image="$output/$relative" before="$baseline/Probe.dll"
         [[ "$relative" != ref/Probe.dll ]] || before="$reference"
         if [[ "$stable" == true ]]; then cmp "$before" "$image"
         elif cmp -s "$before" "$image"; then
@@ -87,8 +91,8 @@ repeat_emission() {
     done
     inspect "$output/ref/Probe.dll" "$policy"
     if [[ -f "$obj/Probe.pdb" ]]; then
-        if [[ "$stable" == true ]]; then cmp "$obj/Probe.pdb" "$output/Probe.pdb"
-        elif cmp -s "$obj/Probe.pdb" "$output/Probe.pdb"; then
+        if [[ "$stable" == true ]]; then cmp "$baseline/Probe.pdb" "$output/Probe.pdb"
+        elif cmp -s "$baseline/Probe.pdb" "$output/Probe.pdb"; then
             echo "Non-deterministic emission reused an identical PDB" >&2; return 1
         fi
         inspect "$output/Probe.dll" "$output/Probe.pdb" "$app/Sample.kt" "$app/Inline.kt" "$app/SourceCases.kt" "$policy"
@@ -104,7 +108,20 @@ verify_symbols
 frontend="$(frontend_state)"; before="$(emit_state)"
 build no-op
 [[ "$before" == "$(emit_state)" ]]
-repeat_emission deterministic-portable true
+
+# The SDK Debug PE/PDB include authored edit records and source checksums
+# which bare CIR does not carry. Repeat each emitter with identical inputs.
+cp "$obj/Probe.dll" "$ws/deterministic-portable-before.dll"
+cp "$obj/Probe.pdb" "$ws/deterministic-portable-before.pdb"
+cp "$obj/refint/Probe.dll" "$ws/deterministic-portable-before-ref.dll"
+rm "$obj/dotkt-backend.stamp"
+build deterministic-portable-sdk-repeat
+[[ "$frontend" == "$(frontend_state)" && "$before" != "$(emit_state)" ]]
+cmp "$ws/deterministic-portable-before.dll" "$obj/Probe.dll"
+cmp "$ws/deterministic-portable-before.pdb" "$obj/Probe.pdb"
+cmp "$ws/deterministic-portable-before-ref.dll" "$obj/refint/Probe.dll"
+verify_symbols
+repeat_emission deterministic-portable true cli
 
 # Identical concatenated IL, row counts and source points can still map MethodDefs to different bodies.
 # Reuse the SDK export and change only that physical input; no second frontend build is needed.
@@ -124,6 +141,7 @@ build optimized -p:Optimize=true
 verify_symbols
 [[ "$frontend" == "$(frontend_state)" ]]
 inspect "$obj/Probe.dll" --different-mvid "$ws/deterministic-portable-before.dll"
+repeat_emission deterministic-optimized true
 mv "$obj/Probe.pdb" "$ws/removed.pdb"
 build recovered -p:Optimize=true
 verify_symbols
