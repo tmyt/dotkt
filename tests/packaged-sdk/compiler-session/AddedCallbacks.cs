@@ -41,6 +41,10 @@ public static class AddedCallbacks
 
         private fun rowValue(value: Int): Int = value
 
+        fun exerciseAction(state: IntArray) {
+        {{(increment == null ? "" : "    val record: (String) -> Unit = { state[0] += it.length }\n" +
+            "    System.Array.ConvertAll<String, Unit>(arrayOf(\"next\"), record)\n")}}}
+
         private fun <T> keepValue(value: T): T = value
         fun callKeep(seed: Int) {
             keepValue(seed)
@@ -117,6 +121,7 @@ public static class AddedCallbacks
             MethodInfo Entry(string name) => (MethodInfo)app.ManifestModule.ResolveMethod(MetadataTokens.GetToken(
                 md.MethodDefinitions.Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name)))!;
             var build = Entry("buildHotReloadButtons");
+            var exercise = Entry("exerciseAction");
             int install = Entry("installHotReloadButtons").MetadataToken;
             var makeInstaller = Entry("makeHotReloadInstaller");
             var buildFromInstaller = Entry("buildFromHotReloadInstaller");
@@ -145,6 +150,11 @@ public static class AddedCallbacks
                     (reader.TypeDefinitions.Count > 0) == added, $"Unexpected definition allocation at generation {update.Generation}.");
                 MetadataUpdater.ApplyUpdate(app, update.Metadata.AsSpan(), update.IL.AsSpan(), []);
                 edits.Complete(update, applied: true);
+                // The first one-argument Unit callback brings its own adapter
+                // family; undo retires it, and re-addition must use fresh slots.
+                int[] state = [0];
+                exercise.Invoke(null, [state]);
+                Require(state[0] == (increment.HasValue ? 4 : 0), "Incorrect live callback adaptation.");
             }
 
             Invoke(first, "first", 8);
