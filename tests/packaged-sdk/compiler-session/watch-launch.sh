@@ -28,6 +28,20 @@ cat > Directory.Build.targets <<'EOF'
       <RunArguments>"custom run command"</RunArguments>
     </PropertyGroup>
   </Target>
+  <!-- Launch planning fingerprints these inputs but never loads them as a hook or plugin. -->
+  <ItemGroup Condition="'$(DotKtTestAdapter)' == 'mismatch' or '$(DotKtTestAdapter)' == 'boundary'">
+    <DotKtCompilerPlugin Include="$(MSBuildProjectFullPath)" />
+  </ItemGroup>
+  <Target Name="RegisterTestAdapter" BeforeTargets="DotKtCollectHotReloadAdapters" Condition="'$(DotKtTestAdapter)' != ''">
+    <ItemGroup>
+      <DotKtHotReloadAdapter Include="$(TargetPath)">
+        <CompilerPlugin Condition="'$(DotKtTestAdapter)' == 'mismatch'">$(MSBuildProjectDirectory)/Directory.Build.targets</CompilerPlugin>
+        <CompilerPlugin Condition="'$(DotKtTestAdapter)' == 'boundary'">$(MSBuildProjectFullPath)</CompilerPlugin>
+        <ScopeAnnotation Condition="'$(DotKtTestAdapter)' == 'boundary'">test.Scope</ScopeAnnotation>
+      </DotKtHotReloadAdapter>
+      <DotKtHotReloadAdapter Include="$(TargetDir)DotKt.Stdlib.dll" Condition="'$(DotKtTestAdapter)' == 'conflict'" />
+    </ItemGroup>
+  </Target>
 </Project>
 EOF
 touch launch.txt
@@ -157,3 +171,39 @@ fi
 grep -Fq 'custom RunCommand' ../launch-rejected.log
 test ! -e obj/rejected/plan.json
 echo 'watch launch eligibility: custom command and post-compilation hook: PASS'
+
+adapter_launch() {
+    dotnet msbuild Console.ktproj -getTargetResult:DotKtGetHotReloadLaunch "-p:DotKtTestAdapter=$1" \
+        "-p:DotKtCompilationPlanPath=$2" -nologo -v q
+}
+plan="$PWD/obj/adapter-hook/plan.json"
+hook="$(realpath bin/Debug/net10.0/Console.dll)"
+adapter_launch hook "$plan" > ../launch-adapter-hook.json
+jq -e --arg hook "$hook" '
+    .InputFiles[$hook] != null and .CompilerPlugins == [] and
+    (.Adapter | .StartupHook == $hook and .CompilerPlugin == null and .DebuggerNotifications == false
+        and .Boundary == null and .OrderedEdits == null)
+' "$plan" >/dev/null
+jq -e --arg plan "$plan" '
+    .TargetResults.DotKtGetHotReloadLaunch.Items | select(length == 1) | .[0] |
+    .Identity == $plan and .SupportsDebuggerEdits == "false" and (has("DebuggerHost") | not)
+' ../launch-adapter-hook.json >/dev/null
+
+conflict='Expected one Hot Reload adapter, found 2'
+DotKtTestAdapter=conflict run_with_watch_environment ../launch-adapter-conflict.log
+require_line ../launch-adapter-conflict.log "$ordinary_output"
+grep -Fq "DotKt Hot Reload disabled: $conflict" ../launch-adapter-conflict.log
+
+reject_adapter() {
+    local mode="$1" expected="$2" plan="$PWD/obj/adapter-$1/plan.json" log="../launch-adapter-$1-ide.log"
+    if adapter_launch "$mode" "$plan" > "$log" 2>&1; then
+        echo "IDE launch accepted an invalid adapter: $mode" >&2
+        exit 1
+    fi
+    grep -Fq "$expected" "$log"
+    test ! -e "$plan"
+}
+reject_adapter conflict "$conflict"
+reject_adapter mismatch 'requires exactly one matching compiler plugin'
+reject_adapter boundary 'An edit boundary requires CompilerPlugin and all of'
+echo 'watch adapter registration: hook-only plan, conflicts, plugin matching and boundary validation: PASS'

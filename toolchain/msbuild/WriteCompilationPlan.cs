@@ -23,10 +23,7 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
 {
     /// <summary>Files whose saves trigger a new build. Every build still consumes all Sources.</summary>
     public required IReadOnlyList<string> WatchSources { get; init; }
-    public string? DevelopmentStartupHook { get; init; }
-    /// <summary>The selected SDK-built hook and its sole compiler plugin support debugger-delivered updates.</summary>
-    public bool DevelopmentStartupHookSupportsDebuggerNotifications { get; init; }
-    public bool GroupedEdits { get; init; }
+    public HotReloadAdapterPlan? Adapter { get; init; }
     public WatchProject? WatchProject { get; init; }
     /// <summary>The SDK recognizes the main response arguments and custom compiler scalar options.</summary>
     public bool HasSdkCompilerArguments { get; init; }
@@ -39,7 +36,8 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
         TargetFramework != "net10.0" || Configuration != "Debug" || Backend.JitDebugging != true ||
         Module.PortablePdbPath == null ? "Debugger edits require an unoptimized .NET 10 Debug plan with Portable PDBs." :
         WatchProject != null ? "Debugger edits require a single module." :
-        (CompilerPlugins.Count != 0 || DevelopmentStartupHook != null) && !DevelopmentStartupHookSupportsDebuggerNotifications
+        (CompilerPlugins.Count != 0 || Adapter != null) &&
+            !(Adapter is { DebuggerNotifications: true, CompilerPlugin: { } plugin } && CompilerPlugins is [var only] && plugin == only)
             ? "Debugger edits require an SDK-supported notification adapter for compiler plugins and startup hooks." :
         !HasSdkCompilerArguments ? "Debugger edits require SDK-managed compiler arguments." : null;
 
@@ -85,17 +83,12 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? CompilerFingerprint { get; set; }
     public string? FriendResponseFile { get; set; }
     public string? PluginResponseFile { get; set; }
-    public string? DevelopmentStartupHook { get; set; }
-    public ITaskItem[] DebuggerNotificationAdapters { get; set; } = [];
-    public bool GroupedEdits { get; set; }
+    public ITaskItem? SelectedAdapter { get; set; }
     public bool WatchProducer { get; set; }
     public ITaskItem[] WatchDependency { get; set; } = [];
     public string Projector { get; set; } = "";
     public ITaskItem[] ProjectionInputs { get; set; } = [];
     public ITaskItem[] FrontendClasspath { get; set; } = [];
-    public string? EditBoundary { get; set; }
-    public string? OrderedEditSource { get; set; }
-    public string? OrderedEditContract { get; set; }
     public string CompilerOptions { get; set; } = "";
     public bool HasSdkResponseArguments { get; set; }
     public string KlibZipCacheLimit { get; set; } = "";
@@ -116,18 +109,21 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             var directory = Path.GetDirectoryName(ProjectPath)!;
             var backend = MakePlan();
             var sources = Paths(Sources);
-            var plugins = Paths(CompilerPlugins);
+            var plugins = WriteCompilerPluginArguments.PluginPaths(CompilerPlugins);
             var common = Paths(CommonSources);
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var sourceSet = sources.ToHashSet(comparer);
             var args = new List<string>();
             var inputs = new List<string>(Paths(PlanInputs));
-            var startupHook = string.IsNullOrEmpty(DevelopmentStartupHook)
-                ? null : Path.GetFullPath(DevelopmentStartupHook, directory);
+            var adapter = SelectedAdapter is null ? null : SelectHotReloadAdapter.Read(SelectedAdapter);
             inputs.AddRange(backend.CompileReferences);
             inputs.AddRange(backend.RuntimeReferences);
             inputs.AddRange(plugins);
-            if (startupHook is not null) inputs.Add(startupHook);
+            if (adapter != null)
+            {
+                inputs.Add(adapter.StartupHook);
+                AddInput(adapter.OrderedEdits?.Source);
+            }
             inputs.AddRange([ProjectPath, CompilerPath, BackendPath, Bir2CirPath, IlEmitPath, GetType().Assembly.Location]);
             AddInput(CompilerFingerprint);
             AddInput(backend.AssemblyOptionsPath);
@@ -156,19 +152,6 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             AddResponse("@", CompilerResponseFile);
             AddResponse("-Xdotkt-plugin-arguments=", PluginResponseFile);
             AddResponse("-Xdotkt-friend-paths=", FriendResponseFile);
-            if (GroupedEdits && startupHook != null && !string.IsNullOrEmpty(EditBoundary))
-                args.Add("-Xdotkt-edit-boundary=" + EditBoundary);
-            if (!string.IsNullOrEmpty(OrderedEditSource) || !string.IsNullOrEmpty(OrderedEditContract))
-            {
-                if (!GroupedEdits || startupHook is null || string.IsNullOrEmpty(OrderedEditSource) ||
-                    string.IsNullOrEmpty(OrderedEditContract))
-                    throw new InvalidOperationException("An ordered edit contract requires a selected grouped development adapter.");
-                var orderedEditSource = Path.GetFullPath(OrderedEditSource, directory);
-                if (!sourceSet.Contains(orderedEditSource))
-                    throw new InvalidOperationException("The ordered edit contract source is not in the Kotlin source set.");
-                args.Add("-Xdotkt-ordered-edit-contract=" + OrderedEditContract);
-                AddResponse("-Xdotkt-ordered-edit-source=", orderedEditSource);
-            }
             var customArguments = CompilerOptionWords.ForPlan(CompilerOptions);
             args.AddRange(customArguments);
 
@@ -177,9 +160,15 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             inputs.AddRange(javaInputs);
             var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
             var hasSdkArguments = HasSdkResponseArguments
-                && plugins.SequenceEqual(Paths(DeclaredCompilerPlugins), StringComparer.Ordinal)
+                && plugins.SequenceEqual(WriteCompilerPluginArguments.PluginPaths(DeclaredCompilerPlugins), StringComparer.Ordinal)
                 && int.TryParse(KlibZipCacheLimit, NumberStyles.None, CultureInfo.InvariantCulture, out _)
                 && CompilerOptionWords.HasOnlyClosedInputs(customArguments);
+            // BeforeTargets on DotKtWriteCompilationPlan may change the source set
+            // after automatic launch eligibility ran. Authorize only the final inputs.
+            if (adapter?.OrderedEdits is { } ordered &&
+                (!hasSdkArguments || plugins is not [var plugin] || plugin != adapter.CompilerPlugin ||
+                 !sourceSet.Contains(ordered.Source)))
+                throw new InvalidDataException("Ordered edits require the registered source and sole plugin in the final SDK plan.");
             if ((WatchProducer || watch != null) && !hasSdkArguments)
                 throw new InvalidDataException("Project watch requires SDK-owned compiler arguments in both projects.");
             var plan = new CompilationPlan(ProjectPath, directory, TargetFramework, Configuration, CompilerPath,
@@ -187,12 +176,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
                 WatchSources = Paths(WatchSources),
-                DevelopmentStartupHook = startupHook,
-                DevelopmentStartupHookSupportsDebuggerNotifications = startupHook is not null &&
-                    !startupHook.Contains(Path.PathSeparator) && plugins.Length == 1 &&
-                    DebuggerNotificationAdapters is [var adapter] &&
-                    startupHook == adapter.GetMetadata("FullPath") && plugins[0] == adapter.GetMetadata("CompilerPlugin"),
-                GroupedEdits = GroupedEdits,
+                Adapter = adapter,
                 WatchProject = watch,
                 HasSdkCompilerArguments = hasSdkArguments,
                 SupportsIdenticalOutputReuse = hasSdkArguments && plugins.Length == 0 && string.IsNullOrEmpty(PluginResponseFile)

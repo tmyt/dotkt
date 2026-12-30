@@ -77,19 +77,30 @@ elif args[0] in ("build", "pack"):
             # A changed deterministic PDB ID also changes the DLL's debug directory, which is part of
             # the backend DLL fingerprint even though its C# implementation sources are unchanged.
             dll.write_text(dll.name + " " + os.environ["DOTKT_TEST_SOURCE_REVISION"])
-    if args[0] == "build" and Path(args[1]).parent.parent.name == "watch":
+    assemblies = {"service": "DotKt.Service", "watch": "DotKt.Watch",
+                  "agent": "DotKt.UpdateAgent", "debugger": "DotKt.Debugger"}
+    if args[0] == "build" and Path(args[1]).suffix == ".csproj" and Path(args[1]).stem in assemblies:
         project = Path(args[1])
         output = Path(args[args.index("-o") + 1])
         output.mkdir(parents=True, exist_ok=True)
-        assembly = {"watch": "DotKt.Watch", "agent": "DotKt.UpdateAgent", "debugger": "DotKt.Debugger"}[project.stem]
-        (output / (assembly + ".dll")).write_text("fixture " + assembly + "\n")
+        assembly = assemblies[project.stem]
+        for suffix in (".dll", ".pdb", ".deps.json"):
+            (output / (assembly + suffix)).write_text("fixture " + assembly + suffix + "\n")
+        if project.stem in ("watch", "debugger"):
+            (output / (assembly + ".runtimeconfig.json")).write_text("{}\n")
+            (output / "DotKt.Edits.dll").write_text("fixture DotKt.Edits.dll\n")
+            (output / "DotKt.Service.dll").write_text("fixture DotKt.Service.dll\n")
+            (output / "DotKt.Service.pdb").write_text("fixture DotKt.Service.pdb\n")
         if project.stem != "agent":
             # Emulate copy-local of the exact tool outputs, including any simulated SourceLink changes.
-            build = project.parents[3] / "build"
+            build = next(parent for parent in project.parents if parent.name == "toolchain").parent / "build"
             for relative in ("msbuild-bin/DotKt.Build.dll", "backend-bin/DotKt.Backend.dll",
                              "bir2cir-bin/DotKt.Ir.dll", "bir2cir-bin/bir2cir.dll", "ilemit-bin/ilemit.dll"):
                 dependency = build / relative
                 (output / dependency.name).write_bytes(dependency.read_bytes())
+        conflicting_tool, _, conflicting_file = os.environ.get("DOTKT_TEST_BAD_HOSTING_OUTPUT", "").partition("/")
+        if conflicting_tool == project.stem:
+            (output / conflicting_file).write_text("conflicting copy\n")
     sys.exit(0)
 elif args[1] == "--stdlib-ordered-dictionary":
     assert args[2:] == ["--compile-refs", str(expected_ref)]
@@ -161,8 +172,6 @@ class StdlibBuildTests(unittest.TestCase):
         # Pack guards and staging use the repository's current versions/templates, not test duplicates.
         shutil.copytree(ROOT / "packaging", self.root / "packaging",
                         ignore=shutil.ignore_patterns("bin", "obj", "tools", "lib"))
-        shutil.copytree(ROOT / "toolchain/watch/compose", self.root / "toolchain/watch/compose",
-                        ignore=shutil.ignore_patterns("bin", "obj"))
         for name in ("global.json", "README.md", "docs/user/getting-started.md"):
             self.copy(name)
         for name in ("common/src", "clr/common", "src", "unsigned/src"):
@@ -187,6 +196,7 @@ class StdlibBuildTests(unittest.TestCase):
         self.env.pop("DOTKT_BUILD_KLIB", None)
         self.env.pop("DOTKT_BUILD_CONFIGURATION", None)
         self.env.pop("DOTKT_TEST_ORDERED_DICTIONARY", None)
+        self.env.pop("DOTKT_TEST_BAD_HOSTING_OUTPUT", None)
         self.env.pop("FAIL_STAGE", None)
 
     def copy(self, name):
@@ -385,6 +395,18 @@ class StdlibBuildTests(unittest.TestCase):
         self.assertTrue((build / (BUILDS["rt"][2] + ".toolstamp")).is_file())
         self.assertFalse((build / "stdlib-families/net8.0" / (BUILDS["rt"][2] + ".toolstamp")).exists())
 
+    def test_pack_rejects_inconsistent_hosting_dependencies(self):
+        for path, message in (("service/DotKt.Backend.dll",
+                               "missing or inconsistent DotKt.Backend.dll in compiler service output"),
+                              ("watch/DotKt.Service.dll", "missing or inconsistent DotKt.Service.dll in cli output"),
+                              ("debugger/DotKt.Edits.dll", "inconsistent shared hosting output in debugger: DotKt.Edits.dll")):
+            with self.subTest(path=path):
+                self.env["DOTKT_TEST_BAD_HOSTING_OUTPUT"] = path
+                result = self.run_bash("bash scripts/pack-nuget.sh")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertNotIn("pack", self.calls())
+
     def test_successful_pack_stamps_and_reuses_artifacts(self):
         command = "bash scripts/pack-nuget.sh"
         result = self.run_bash(command)
@@ -394,6 +416,13 @@ class StdlibBuildTests(unittest.TestCase):
                                       for stage in ("refs:dll2klib", *FAMILY_PACK_STAGES)])
         self.assertEqual(self.calls().count("pack"), 5)
         self.assertEqual(len(list((self.root / "build").rglob("*.toolstamp"))), 8)
+        tools = self.root / "packaging/DotKt.Toolchain/tools"
+        for assembly in ("DotKt.Service", "DotKt.Watch", "DotKt.Debugger", "DotKt.Edits",
+                         "DotKt.Build", "DotKt.Backend", "DotKt.Ir", "bir2cir", "ilemit"):
+            self.assertTrue((tools / "hosting" / f"{assembly}.dll").is_file())
+        self.assertTrue((tools / "watch/agent/DotKt.UpdateAgent.dll").is_file())
+        self.assertEqual(list(tools.rglob("DotKt.Service.dll")), [tools / "hosting/DotKt.Service.dll"])
+        self.assertEqual([p.name for p in (tools / "watch").iterdir()], ["agent"])
         for family in ("net10.0", "net8.0"):
             toolchain = self.root / f"packaging/DotKt.Toolchain/tools/stdlib/{family}"
             for name in ("kotlin-stdlib-clr-frontend.klib", "DotKt.Private.Stdlib.dll", "DotKt.Private.Stdlib.dll.links"):

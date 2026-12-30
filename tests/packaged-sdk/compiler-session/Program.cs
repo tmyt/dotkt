@@ -6,6 +6,15 @@ if (args is ["--project-watch", var graphHost, var graphHook, var graphPlan, var
     return;
 }
 
+if (args is ["--adapter", var adapterPlan, var destination])
+{
+    await using var compiler = new CompilerSession(adapterPlan);
+    var result = await compiler.CompileAsync(compiler.Capture(1));
+    using var image = result.Artifacts ?? throw new InvalidOperationException(string.Join('\n', result.Diagnostics));
+    File.Copy(image.AssemblyPath, destination);
+    return;
+}
+
 if (args is ["--opaque-response", var opaqueResponse])
 {
     await ReuseOutputs.CheckOpaqueResponse(opaqueResponse);

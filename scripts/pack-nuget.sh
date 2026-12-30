@@ -4,7 +4,7 @@
 #   DotKt.Sdk.Mpp   — thin composition SDK: base DotKt.Sdk + DotKtMultiplatform=true (expect/actual)
 #   DotKt.Toolchain — the compiler: kotc + bir2cir + ilemit + dll2klib + the CLR frontend
 #                     stdlib KLIB and linked reference assembly for each tools/stdlib/<family>/
-#                     the SDK's MSBuild tasks and typed backend bridge, and the Watch and debugger tools
+#                     the SDK's MSBuild tasks, compiler service, Watch, and debugger tools
 #   DotKt.Stdlib    — the RUNTIME stdlib assemblies (lib/<family>/DotKt.Stdlib.dll, copy-local)
 #   DotKt.Templates — `dotnet new` templates
 # (There is no separate runtime package.) Version is single-sourced in
@@ -111,33 +111,42 @@ for tool in ilemit dll2klib; do
         die "missing or inconsistent DotKt.Ir.dll in bir2cir-bin and $tool-bin"
 done
 
-info "build DotKt.Watch, DotKt.UpdateAgent, and DotKt.Debugger"
+info "build DotKt.Service, DotKt.Watch, DotKt.UpdateAgent, and DotKt.Debugger"
 # A build does not remove arbitrary old files in its output directory.
-WATCH="$(mktemp -d "$ROOT/build/watch-bin.XXXXXX")"
-trap 'rm -rf -- "$WATCH"' EXIT
-dotnet build "$ROOT/toolchain/watch/cli/watch.csproj" -c Release -o "$WATCH/cli" -v q --nologo -p:UseAppHost=false
-dotnet build "$ROOT/toolchain/watch/agent/agent.csproj" -c Release -o "$WATCH/agent" -v q --nologo
-dotnet build "$ROOT/toolchain/watch/debugger/debugger.csproj" -c Release -o "$WATCH/debugger" -v q --nologo
+HOSTING="$(mktemp -d "$ROOT/build/hosting-bin.XXXXXX")"
+trap 'rm -rf -- "$HOSTING"' EXIT
+dotnet build "$ROOT/toolchain/service/service.csproj" -c Release -o "$HOSTING/hosting" -v q --nologo
+dotnet build "$ROOT/toolchain/watch/cli/watch.csproj" -c Release -o "$HOSTING/cli" -v q --nologo -p:UseAppHost=false
+dotnet build "$ROOT/toolchain/watch/debugger/debugger.csproj" -c Release -o "$HOSTING/debugger" -v q --nologo
+dotnet build "$ROOT/toolchain/watch/agent/agent.csproj" -c Release -o "$HOSTING/agent" -v q --nologo
 
-# The two DLL entry points use standard .NET copy-local resolution. Keep only their managed output
-# closures here, and check that the compiler assemblies are the exact copies shipped alongside them.
-for tool in cli debugger; do
-	for dependency in msbuild-bin/DotKt.Build.dll backend-bin/DotKt.Backend.dll bir2cir-bin/DotKt.Ir.dll \
-	                  bir2cir-bin/bir2cir.dll ilemit-bin/ilemit.dll; do
-		cmp -s "$ROOT/build/$dependency" "$WATCH/$tool/${dependency##*/}" ||
-			die "missing or inconsistent ${dependency##*/} in watch $tool output"
-	done
+# The standalone compiler service uses standard .NET copy-local resolution. Its compiler
+# assemblies must be the exact copies selected by an SDK compilation plan.
+hosting_compiler_dependencies=(msbuild-bin/DotKt.Build.dll backend-bin/DotKt.Backend.dll
+                               bir2cir-bin/DotKt.Ir.dll bir2cir-bin/bir2cir.dll ilemit-bin/ilemit.dll)
+for dependency in "${hosting_compiler_dependencies[@]}"; do
+	cmp -s "$ROOT/build/$dependency" "$HOSTING/hosting/${dependency##*/}" ||
+		die "missing or inconsistent ${dependency##*/} in compiler service output"
 done
 
-# The launchers share a directory in the package so their common dependencies need only one copy.
-# If their output closures ever disagree on a relative path, don't let one overwrite the other.
-while IFS= read -r -d '' file; do
-	relative="${file#"$WATCH/debugger/"}"
-	if [[ -e "$WATCH/cli/$relative" ]]; then
-		cmp -s "$file" "$WATCH/cli/$relative" ||
-			die "inconsistent shared watch and debugger output: $relative"
-	fi
-done < <(find "$WATCH/debugger" -type f -print0)
+# Add both launchers to the standalone service's directory. Keep a single copy of each
+# managed artifact and reject disagreements before replacing any file.
+for tool in cli debugger; do
+	cmp -s "$HOSTING/hosting/DotKt.Service.dll" "$HOSTING/$tool/DotKt.Service.dll" ||
+		die "missing or inconsistent DotKt.Service.dll in $tool output"
+	for dependency in "${hosting_compiler_dependencies[@]}"; do
+		[[ -f "$HOSTING/$tool/${dependency##*/}" ]] ||
+			die "missing ${dependency##*/} in $tool output"
+	done
+	while IFS= read -r -d '' file; do
+		relative="${file#"$HOSTING/$tool/"}"
+		if [[ -e "$HOSTING/hosting/$relative" ]]; then
+			cmp -s "$file" "$HOSTING/hosting/$relative" ||
+				die "inconsistent shared hosting output in $tool: $relative"
+		fi
+	done < <(find "$HOSTING/$tool" -type f -print0)
+	cp -r "$HOSTING/$tool/." "$HOSTING/hosting/"
+done
 
 # Fingerprint each exact family against its own compile-time floor. The KLIB and reference link map are tied
 # to the reference/runtime pair that this build produces; do not stage a family until all four are present.
@@ -161,13 +170,9 @@ cp -r "$ROOT/build/bir2cir-bin"   "$TC/bir2cir"
 cp -r "$ROOT/build/dll2klib-bin"  "$TC/dll2klib"
 cp -r "$ROOT/build/msbuild-bin"   "$TC/msbuild"
 cp -r "$ROOT/build/backend-bin"   "$TC/backend"
-mkdir -p "$TC/watch/compose"
-cp -r "$WATCH/cli" "$WATCH/agent" "$TC/watch/"
-cp -r "$WATCH/debugger/." "$TC/watch/cli/"
-# Compile only the selected Compose adapter against the consuming application's references.
-# Ship its sources and targets, not a precompiled adapter pinned to a particular Compose runtime.
-cp "$ROOT/toolchain/watch/compose/"{StartupHook.cs,ComposeUpdates.cs,DotKt.Watch.Compose.targets,KeyedEditRegion.kt.in,KeyedEditRegion.targets} \
-	"$TC/watch/compose/"
+cp -r "$HOSTING/hosting" "$TC/hosting"
+mkdir -p "$TC/watch"
+cp -r "$HOSTING/agent" "$TC/watch/agent"
 info "assemble matched Toolchain and Stdlib assets"
 SL="$ROOT/packaging/DotKt.Stdlib/lib"; rm -rf "$SL"
 for family in "${stdlib_families[@]}"; do

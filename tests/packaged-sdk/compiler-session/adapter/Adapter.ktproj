@@ -1,0 +1,22 @@
+<Project Sdk="DotKt.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Both registrations select one JAR, just as in an ordinary build. -->
+    <DotKtCompilerPlugin Include="probe.jar;probe.jar" />
+    <DotKtCompilerPluginOption Include="dotkt.fixture:answer" Value="ordinary" />
+  </ItemGroup>
+  <Target Name="SupplyBoundary" BeforeTargets="DotKtCollectHotReloadAdapters">
+    <ItemGroup>
+      <!-- This probe runs the compiler service, not the hook. -->
+      <DotKtHotReloadAdapter Include="$(MSBuildProjectDirectory)/../host/Probe.dll"
+          CompilerPlugin="$(MSBuildProjectDirectory)/probe.jar" DebuggerNotifications="true"
+          ScopeAnnotation="fixture.Scope" GroupReceiver="fixture.current"
+          GroupOwner="fixture.Group" BeginGroup="begin" EndGroup="end" />
+      <DotKtHotReloadPluginOption Remove="dotkt.fixture:answer" />
+      <DotKtHotReloadPluginOption Include="dotkt.fixture:answer" Value="private" />
+    </ItemGroup>
+  </Target>
+</Project>

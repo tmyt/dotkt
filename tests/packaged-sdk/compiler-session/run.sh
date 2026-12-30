@@ -47,10 +47,15 @@ grep -Fxq '"CompilerSessionSdkModule"' "$obj/dotkt-kotc.rsp.options"
 actual="$(dotnet app/bin/Debug/net10.0/App.dll)"
 if [[ "$actual" != 'friend/generated/first' ]]; then echo "Unexpected CLI output: $actual" >&2; exit 1; fi
 
-# The packaged gate only has the local NuGet feed, not the checkout's build/*-bin.
+# A standalone host discovers the service at evaluation time, without a watch/debugger launch.
+service="$(dotnet msbuild app/App.ktproj -getProperty:DotKtCompilerServicePath -nologo)"
+test -f "$service"
 tools="$(dotnet msbuild app/App.ktproj -getProperty:DotKtToolchainDir -nologo)"
 dotnet build "$fixture/Probe.csproj" -c Release --artifacts-path "$work/host-build" -o "$work/host" \
-    "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtToolchainTools=$tools" -v q --nologo
+    "-p:RestoreConfigFile=$work/nuget.config" "-p:DotKtCompilerServicePath=$service" -v q --nologo
+cmp "$service" "$work/host/DotKt.Service.dll"
+test ! -e "$work/host/DotKt.Watch.dll"
+test ! -e "$work/host/DotKt.Debugger.dll"
 env -u JAVA_OPTS -u KOTC_OPTS -u JAVA_TOOL_OPTIONS -u JDK_JAVA_OPTIONS -u _JAVA_OPTIONS \
     dotnet msbuild app/App.ktproj -t:DotKtWriteCompilationPlan "-p:DotKtCompilationPlanPath=$work/reuse/plan.json" -v q -nologo
 dotnet host/Probe.dll --reuse-outputs "$work/reuse/plan.json" "$work/plan/plan.json" "$work/app"
@@ -85,8 +90,22 @@ if [[ -n "$plugin_probe" ]]; then
     jq -e '(.CompilerPlugins == []) and ( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not )' \
         "$work/reuse/late-opaque-response.json" >/dev/null
     dotnet host/Probe.dll --opaque-response "$work/reuse/late-opaque-response.json"
+
+    cp -R "$fixture/adapter" .
+    cp "$fixture/../compiler-plugin/App.kt" adapter/
+    cp "$plugin_probe" adapter/probe.jar
+    plan="$work/grouped/plan.json"
+    dotnet restore adapter/Adapter.ktproj -nologo -v q
+    dotnet msbuild adapter/Adapter.ktproj -getTargetResult:DotKtGetHotReloadLaunch \
+        "-p:DotKtCompilationPlanPath=$plan" -nologo -v q > grouped.json
+    jq -e '.TargetResults.DotKtGetHotReloadLaunch.Items[0].SupportsDebuggerEdits == "true"' grouped.json >/dev/null
+    jq -e '.CompilerPlugins == [.Adapter.CompilerPlugin] and .InputFiles[.Adapter.StartupHook] and
+        .InputFiles[.Adapter.CompilerPlugin] and .Adapter.Boundary.ExcludeAnnotations == []' "$plan" >/dev/null
+    grep -Fq 'dotkt.fixture:answer=ordinary' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
+    dotnet host/Probe.dll --adapter "$plan" "$work/grouped/run/Adapter.dll"
+    test "$(dotnet grouped/run/Adapter.dll)" = $'private\nend'
 fi
-watch="$tools/watch/cli/DotKt.Watch.dll"
+watch="$tools/hosting/DotKt.Watch.dll"
 agent="$tools/watch/agent/DotKt.UpdateAgent.dll"
 dotnet host/Probe.dll --watch-app "$work/app/App.ktproj" "$work/watch"
 bash "$fixture/watch-launch.sh" "$work/watch launch"

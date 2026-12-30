@@ -12,17 +12,17 @@ public sealed class WriteCompilerPluginArguments : Microsoft.Build.Utilities.Tas
     public ITaskItem[] Options { get; set; } = [];
     [Output] public string Fingerprint { get; set; } = "";
 
+    internal static string[] PluginPaths(ITaskItem[] plugins) =>
+        plugins.Select(p => p.GetMetadata("FullPath")).Distinct(StringComparer.Ordinal).ToArray();
+
     public override bool Execute()
     {
         try
         {
             var args = new List<string>();
             var hashes = new List<string>();
-            var seen = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var jar in Plugins)
+            foreach (var path in PluginPaths(Plugins))
             {
-                var path = jar.GetMetadata("FullPath");
-                if (!seen.Add(path)) continue;
                 args.Add("-Xplugin=" + path);
                 using var input = File.OpenRead(path);
                 hashes.Add(Convert.ToHexString(SHA256.HashData(input)));

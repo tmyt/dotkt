@@ -1,12 +1,36 @@
 <Project>
   <Import Project="$(DotKtWatchAdapterTargets)" Condition="'$(DotKtWatchAdapterTargets)' != ''" />
-  <Import Project="$(DotKtToolchainDir)watch/compose/DotKt.Watch.Compose.targets"
-          Condition="'$(DotKtWatchAdapterTargets)' == '' and Exists('$(DotKtToolchainDir)watch/compose/DotKt.Watch.Compose.targets')" />
   <Import Project="$(MSBuildThisFileDirectory)DotKt.HotReload.targets" />
   <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              Condition="'$(MSBuildRuntimeType)' == 'Core'" />
   <UsingTask TaskName="DotKt.Build.ValidateWatchInvocation" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
+  <UsingTask TaskName="DotKt.Build.SelectHotReloadAdapter" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             Condition="'$(MSBuildRuntimeType)' == 'Core'" />
+  <UsingTask TaskName="DotKt.Build.SelectHotReloadAdapter" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
+             TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
+
+  <!-- Providers run BeforeTargets="DotKtCollectHotReloadAdapters" against the resolved
+       plugins and a private copy of the options. Never change the ordinary response. -->
+  <Target Name="_DotKtSeedHotReloadOptions" DependsOnTargets="_DotKtPrepareCompilationPlanInputs">
+    <ItemGroup>
+      <DotKtHotReloadPluginOption Include="@(DotKtCompilerPluginOption)" />
+    </ItemGroup>
+  </Target>
+  <Target Name="DotKtCollectHotReloadAdapters" DependsOnTargets="_DotKtSeedHotReloadOptions">
+    <DotKt.Build.SelectHotReloadAdapter Adapters="@(DotKtHotReloadAdapter)"
+        CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" Sources="@(KotlinCompile)"
+        HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)"
+        ProjectWatch="$(DotKtWatchProjectReferences)" AllowNoAdapter="$([System.String]::IsNullOrEmpty('$(DotKtWatchAdapterTargets)'))">
+      <Output TaskParameter="Selected" ItemName="_DotKtSelectedAdapter" />
+      <Output TaskParameter="UnsupportedReason" PropertyName="_DotKtWatchUnsupported" />
+    </DotKt.Build.SelectHotReloadAdapter>
+    <ItemGroup>
+      <!-- Task outputs acquire this file as DefiningProject; pin the original provider. -->
+      <DotKtCompilationPlanInput Include="@(DotKtHotReloadAdapter->'%(DefiningProjectFullPath)')" />
+    </ItemGroup>
+  </Target>
+
   <!-- Compute once for both entry points. Leave an unsupported application
        on its ordinary SDK run path; an explicit IDE request needs the reason. -->
   <Target Name="_DotKtWatchProfile">
@@ -116,7 +140,7 @@
 
   <!-- Inspect resolved destinations before writing a watch plan or redirecting outputs. -->
   <Target Name="_DotKtWatchValidateCopies"
-          DependsOnTargets="_DotKtWatchValidate;_DotKtPrepareCompilationPlanInputs;GetCopyToOutputDirectoryItems">
+          DependsOnTargets="_DotKtWatchValidate;_DotKtPrepareCompilationPlanInputs;GetCopyToOutputDirectoryItems;DotKtCollectHotReloadAdapters">
     <PropertyGroup>
       <_DotKtWatchDepsFile>$(_DotKtWatchDirectory)$(TargetName).deps.json</_DotKtWatchDepsFile>
       <_DotKtWatchRuntimeConfig>$(_DotKtWatchDirectory)$(TargetName).runtimeconfig.json</_DotKtWatchRuntimeConfig>

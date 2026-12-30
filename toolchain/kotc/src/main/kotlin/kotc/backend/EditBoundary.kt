@@ -17,10 +17,13 @@ import org.jetbrains.kotlin.ir.builders.irGet
 import org.jetbrains.kotlin.ir.builders.irTemporary
 import org.jetbrains.kotlin.ir.builders.irCall
 import org.jetbrains.kotlin.ir.builders.irInt
+import org.jetbrains.kotlin.ir.declarations.IrParameterKind
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrFunction
 import org.jetbrains.kotlin.ir.declarations.IrFile
 import org.jetbrains.kotlin.ir.expressions.*
+import org.jetbrains.kotlin.ir.types.classOrNull
+import org.jetbrains.kotlin.ir.types.isNullable
 import org.jetbrains.kotlin.ir.types.isUnit
 import org.jetbrains.kotlin.ir.util.hasAnnotation
 import org.jetbrains.kotlin.ir.visitors.IrElementTransformerVoid
@@ -32,24 +35,55 @@ import org.jetbrains.kotlin.name.ClassId
 import org.jetbrains.kotlin.name.FqName
 import org.jetbrains.kotlin.name.Name
 
-internal val editBoundaryKey = CompilerConfigurationKey<String>("Development adapter scoped group calls")
+// The provider declares Kotlin APIs. Parse once per invocation; bind the symbols
+// in the source file's own visibility context before inserting calls.
+internal class EditBoundaryContract(profile: String) {
+	private val fields = profile.split(':').also { require(it.size >= 5) }
+	val scope = ClassId.topLevel(FqName(fields[0]))
+	val receiver = FqName(fields[1])
+	val owner = ClassId.topLevel(FqName(fields[2]))
+	val begin = CallableId(owner, Name.identifier(fields[3]))
+	val end = CallableId(owner, Name.identifier(fields[4]))
+	val exclusions = fields.drop(5).map { ClassId.topLevel(FqName(it)) }
+}
+
+internal val editBoundaryKey = CompilerConfigurationKey<EditBoundaryContract>("Development adapter scoped group calls")
 
 // The adapter specifies Kotlin APIs. Inject before the plugin, inside the
 // original body, so the plugin owns restart, skip and hidden parameter flow.
-internal class EditBoundary(private val context: IrPluginContext, profile: String, file: IrFile) {
+internal class EditBoundary(private val context: IrPluginContext, profile: EditBoundaryContract, file: IrFile) {
 	private val finder = context.finderForSource(file)
-	private val parts = profile.split(':').also { require(it.size == 7) }
-	private fun marker(index: Int) = requireNotNull(finder.findClass(ClassId.topLevel(FqName(parts[index]))))
-	private val scopeId = ClassId.topLevel(FqName(parts[0]))
-	private val scope = requireNotNull(finder.findClass(scopeId))
-	private val excluded = listOf(marker(1), marker(2))
-	private val accessor = FqName(parts[3]).let {
-		requireNotNull(finder.findProperties(CallableId(it.parent(), it.shortName())).single().owner.getter).symbol
+	private val scopeId = profile.scope
+	private val scope = requireNotNull(finder.findClass(scopeId)) { "Unknown edit ScopeAnnotation: $scopeId" }
+	private val excluded = profile.exclusions.map {
+		requireNotNull(finder.findClass(it)) { "Unknown edit exclusion annotation: $it" }
 	}
-	private val owner = ClassId.topLevel(FqName(parts[4]))
-	private fun member(index: Int) = finder.findFunctions(CallableId(owner, Name.identifier(parts[index]))).single()
-	private val open = member(5)
-	private val close = member(6)
+	private val accessor = profile.receiver.let {
+		requireNotNull(finder.findProperties(CallableId(it.parent(), it.shortName())).singleOrNull()?.owner?.getter) {
+			"Expected one readable edit GroupReceiver: $it"
+		}.symbol
+	}
+	private val open = requireNotNull(finder.findFunctions(profile.begin).singleOrNull()) { "Expected one BeginGroup: ${profile.begin}" }
+	private val close = requireNotNull(finder.findFunctions(profile.end).singleOrNull()) { "Expected one EndGroup: ${profile.end}" }
+
+	init {
+		val receiver = accessor.owner
+		val owner = requireNotNull(finder.findClass(profile.owner)) { "Unknown GroupOwner: ${profile.owner}" }
+		require(receiver.parameters.isEmpty() && receiver.typeParameters.isEmpty() &&
+			receiver.returnType.classOrNull == owner && !receiver.returnType.isNullable()) {
+			"Edit group receiver must be a top-level property of type ${profile.owner}"
+		}
+		// These are direct calls to provider-selected symbols, not overload resolution.
+		fun validMember(method: IrSimpleFunction, arity: Int) =
+			!method.isSuspend && method.typeParameters.isEmpty() && method.returnType.isUnit() &&
+				method.parameters.size == arity + 1 &&
+				method.parameters.first().kind == IrParameterKind.DispatchReceiver &&
+				method.parameters.first().type.classOrNull == owner
+		require(validMember(open.owner, 1) && open.owner.parameters[1].kind == IrParameterKind.Regular &&
+			open.owner.parameters[1].type == context.irBuiltIns.intType && validMember(close.owner, 0)) {
+			"Edit group methods must take (Int) and () respectively and return Unit"
+		}
+	}
 
 	// A literal is fixed in a normal build, but not across saves. Pass
 	// editable inputs as values so the plugin compares them at runtime
@@ -100,11 +134,14 @@ internal class EditBoundary(private val context: IrPluginContext, profile: Strin
 		if (tail != null) body.statements[body.statements.lastIndex] = tail.value
 		val builder = DeclarationIrBuilder(context, fn.symbol)
 		val epoch = builder.irInt(Int.MIN_VALUE)
-		body.statements.add(0, builder.irCall(open).apply {
-			dispatchReceiver = builder.irCall(accessor)
+		// A custom getter need not return the same object on a second read.
+		val receiver = builder.scope.createTemporaryVariable(builder.irCall(accessor), "editGroup")
+		body.statements.add(0, receiver)
+		body.statements.add(1, builder.irCall(open).apply {
+			dispatchReceiver = builder.irGet(receiver)
 			arguments[arguments.lastIndex] = epoch
 		})
-		body.statements.add(builder.irCall(close).apply { dispatchReceiver = builder.irCall(accessor) })
+		body.statements.add(builder.irCall(close).apply { dispatchReceiver = builder.irGet(receiver) })
 		return epoch
 	}
 }
