@@ -95,15 +95,23 @@ if [[ -n "$plugin_probe" ]]; then
     cp "$fixture/../compiler-plugin/App.kt" adapter/
     cp "$plugin_probe" adapter/probe.jar
     plan="$work/grouped/plan.json"
-    dotnet restore adapter/Adapter.ktproj -nologo -v q
+    touch adapter/plugin.config
+    dotnet build adapter/Adapter.ktproj -nologo -v q
     dotnet msbuild adapter/Adapter.ktproj -getTargetResult:DotKtGetHotReloadLaunch \
         "-p:DotKtCompilationPlanPath=$plan" -nologo -v q > grouped.json
     jq -e '.TargetResults.DotKtGetHotReloadLaunch.Items[0].SupportsDebuggerEdits == "true"' grouped.json >/dev/null
-    jq -e '.CompilerPlugins == [.Adapter.CompilerPlugin] and .InputFiles[.Adapter.StartupHook] and
+    jq -e '.InitialAssembly and .CompilerPlugins == [.Adapter.CompilerPlugin] and .InputFiles[.Adapter.StartupHook] and
         .InputFiles[.Adapter.CompilerPlugin] and .Adapter.Boundary.ExcludeAnnotations == []' "$plan" >/dev/null
-    grep -Fq 'dotkt.fixture:answer=ordinary' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
+    grep -Fq 'dotkt.fixture:answer=private' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
     dotnet host/Probe.dll --adapter "$plan" "$work/grouped/run/Adapter.dll"
     test "$(dotnet grouped/run/Adapter.dll)" = $'private\nend'
+    touch adapter/plugin.config
+    dotnet msbuild adapter/Adapter.ktproj -t:DotKtWatchPrepare \
+        "-p:DotKtCompilationPlanPath=$work/stale/plan.json" -nologo -v q
+    jq -e '.InitialAssembly == null' "$work/stale/plan.json" >/dev/null
+    dotnet msbuild adapter/Adapter.ktproj -t:DotKtWatchPrepare -p:DebugType=none \
+        "-p:DotKtCompilationPlanPath=$work/no-symbols/plan.json" -nologo -v q
+    grep -Fq 'dotkt.fixture:answer=private' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
 fi
 watch="$tools/hosting/DotKt.Watch.dll"
 agent="$tools/watch/agent/DotKt.UpdateAgent.dll"

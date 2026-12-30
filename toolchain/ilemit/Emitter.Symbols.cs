@@ -51,10 +51,18 @@ sealed partial class Emitter
         points.Add(point);
     }
 
-    void WritePortablePdb(byte[] pe, ImmutableArray<int> rows, MethodDefinitionHandle entryPoint, BlobContentId id)
+    void WritePortablePdb(byte[] pe, ImmutableArray<int> rows, MethodDefinitionHandle entryPoint, BlobContentId id,
+        IReadOnlyDictionary<string, byte[]> checksums, IReadOnlyList<(int Parent, Guid Kind, byte[] Value)> records)
     {
         var symbols = new MetadataBuilder();
         var documents = new Dictionary<string, DocumentHandle>(StringComparer.Ordinal);
+        if (checksums != null)
+        {
+            var sha256 = symbols.GetOrAddGuid(new Guid("8829d00f-11b8-4213-878b-770e8597ac16"));
+            foreach (var (path, hash) in checksums.OrderBy(p => p.Key, StringComparer.Ordinal))
+                documents.Add(path, symbols.AddDocument(symbols.GetOrAddDocumentName(path), sha256,
+                    symbols.GetOrAddBlob(hash), default));
+        }
         DocumentHandle Document(string path)
         {
             if (!documents.TryGetValue(path, out var handle))
@@ -89,6 +97,10 @@ sealed partial class Emitter
             symbols.AddMethodDebugInformation(default, default);
         }
         WriteSourceLocals(symbols, assembly, image);
+        if (records != null)
+            foreach (var (parent, kind, value) in records)
+                symbols.AddCustomDebugInformation(MetadataTokens.EntityHandle(parent),
+                    symbols.GetOrAddGuid(kind), symbols.GetOrAddBlob(value));
         var builder = new PortablePdbBuilder(symbols, rows, entryPoint, _ => id);
         var pdb = new BlobBuilder();
         builder.Serialize(pdb);

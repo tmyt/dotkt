@@ -83,6 +83,7 @@ internal sealed record KotcEditOrigins(int Version, KotcEditOrigins.Input[] BirF
     KotcEditOrigins.Edge[] Origins, bool HasUnprovedOrderedUses = false)
 {
     internal sealed record Input(string Name, string Sha256);
+    public Input[] SourceChecksums { get; init; } = [];
     internal sealed record Capture(string Kind, bool Callable, string? Initializer);
     internal sealed record Edge(string Document, string Path, string Role, string BirKind, string? BirId,
         string[]? Captures, string? BirFile, long? BirOffset, string[]? Environment, string? CreatorPath, Capture[]? Storage);

@@ -37,6 +37,7 @@ public sealed class SelectHotReloadAdapter : Microsoft.Build.Utilities.Task
     public bool AllowNoAdapter { get; set; }
     [Output] public string? UnsupportedReason { get; private set; }
     [Output] public ITaskItem? Selected { get; private set; }
+    [Output] public string[] EditArguments { get; private set; } = [];
 
     public override bool Execute()
     {
@@ -49,7 +50,10 @@ public sealed class SelectHotReloadAdapter : Microsoft.Build.Utilities.Task
         else if (Check(Adapters[0]) is { } reason)
             UnsupportedReason = reason;
         else
+        {
             Selected = Adapters[0];
+            EditArguments = Read(Selected).CompilerArguments().ToArray();
+        }
         return true;
     }
 

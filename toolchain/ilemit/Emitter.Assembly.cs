@@ -17,13 +17,13 @@ sealed partial class Emitter
     public void EmitAssembly(IReadOnlyList<(string OutputName, CirFileDeclaration Model)> inputs, bool library,
         Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions = null,
         Action<object, object, int> implementationConstant = null,
-        Action<IReadOnlyList<IlEmitDefinitionUse>> implementationUses = null)
+        Action<IReadOnlyList<IlEmitDefinitionUse>> implementationUses = null, IlEmitOptions debug = null)
     {
         _implementationConstant = implementationConstant;
         _implementationUses = implementationUses;
         _inputs = inputs;
         var documents = inputs.Select(file => file.Model).ToList();
-        var mergedFrom = implementationDefinitions == null ? null
+        var mergedFrom = implementationDefinitions == null && debug?.ImplementationDebugInformation == null ? null
             : new Dictionary<CirFileDeclaration, List<CirFileDeclaration>>(ReferenceEqualityComparer.Instance);
         var files = IlEmit.MergeByFileClass(documents, mergedFrom);
         // A library can contain unrelated main functions. Only a PE startup
@@ -449,7 +449,7 @@ sealed partial class Emitter
                 }
         T("save: writing PE");
         Save(ab, entry, localAssemblyAttrs, files.SelectMany(file => file.LinkedResources.OrEmpty()).ToArray(),
-            implementationDefinitions, mergedFrom);
+            implementationDefinitions, mergedFrom, debug);
         T("save: done");
     }
 
@@ -891,7 +891,7 @@ sealed partial class Emitter
 
     void Save(PersistedAssemblyBuilder ab, MethodBuilder entry, IReadOnlyList<EncodedAttribute> localAssemblyAttrs,
         CirLinkedResource[] linked, Action<Guid, IReadOnlyList<(object Declaration, int MetadataToken)>> implementationDefinitions,
-        Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom)
+        Dictionary<CirFileDeclaration, List<CirFileDeclaration>> mergedFrom, IlEmitOptions debug)
     {
         // How much of what these documents carry this build put through the parity check. A measurement, not
         // the gate — the enforcement is at the call sites, which compare before every legacy resolution.
@@ -911,8 +911,12 @@ sealed partial class Emitter
         var characteristics = Characteristics.ExecutableImage;
         if (entryPoint.IsNil) characteristics |= Characteristics.Dll;
         var peHeader = new PEHeaderBuilder(imageCharacteristics: characteristics);
+        var custom = debug?.ImplementationDebugInformation;
+        if (custom != null) ReportDefinitionUses();
+        var records = custom?.Invoke(ImplementationRows(mergedFrom).ToArray());
+        var checksums = debug?.ImplementationSourceChecksums;
         var symbolsId = _portablePdbPath == null ? default
-            : _deterministic ? DeterministicSymbolsSeed()
+            : _deterministic ? DeterministicSymbolsSeed(checksums, records)
             : BlobContentId.GetTimeBasedProvider()(Array.Empty<Blob>());
         var debugDirectory = _portablePdbPath == null ? null : new DebugDirectoryBuilder();
         debugDirectory?.AddCodeViewEntry(Path.GetFileName(_portablePdbPath), symbolsId, PortablePdbFormatVersion);
@@ -937,7 +941,7 @@ sealed partial class Emitter
         {
             var imageBytes = blob.ToArray();
             applyOrderedSignatures?.Invoke(imageBytes);
-            var mvidOffset = _deterministic || implementationDefinitions != null ? ModuleVersionIdOffset(imageBytes) : 0;
+            var mvidOffset = _deterministic || implementationDefinitions != null || custom != null ? ModuleVersionIdOffset(imageBytes) : 0;
             if (_deterministic)
             {
                 imageId.Guid.TryWriteBytes(imageBytes.AsSpan(mvidOffset, 16));
@@ -948,8 +952,8 @@ sealed partial class Emitter
                 }
             }
             if (_portablePdbPath != null)
-                WritePortablePdb(imageBytes, metadata.GetRowCounts(), entryPoint, symbolsId);
-            if (implementationDefinitions != null)
+                WritePortablePdb(imageBytes, metadata.GetRowCounts(), entryPoint, symbolsId, checksums, records);
+            if (implementationDefinitions != null || custom != null)
                 implementationMvid = new Guid(imageBytes.AsSpan(mvidOffset, 16));
             writeImage = fs => fs.Write(imageBytes);
         }
@@ -961,7 +965,8 @@ sealed partial class Emitter
         AtomicFile.Write(dllPath, writeImage);
         if (_stdlibAssembly)
             AtomicFile.Write(dllPath + ".definitions", stream => DefinitionRows.Write(stream, dllPath, EmittedRows()));
-        ReportDefinitionUses();
+        if (custom == null) ReportDefinitionUses();
+        debug?.ImplementationModuleId?.Invoke(implementationMvid);
         if (implementationDefinitions != null)
             implementationDefinitions(implementationMvid, ImplementationRows(mergedFrom).ToArray());
         _diagnostic?.Invoke(new(IlEmitDiagnosticKind.Progress,

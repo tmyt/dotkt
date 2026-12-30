@@ -45,7 +45,8 @@ async Task Symbols()
 {
     await using var compiler = new CompilerSession(plan);
     int revision = 0;
-    using var first = await Compile();
+    using var first = compiler.OpenInitialGeneration(compiler.Capture(revision, includeSourceChecksums: true), stop)
+        ?? throw new Exception("Expected the SDK's Debug generation, without a second compile.");
     using (var inlineImage = new PEReader(File.OpenRead(first.AssemblyPath)))
     using (var pdb = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(first.PdbPath!)))
     {
@@ -59,6 +60,8 @@ async Task Symbols()
     }
     using var edits = new EditSession(first.AssemblyPath, first.Image, first.PdbPath!);
     string physicalText = "\ufeff" + At(1).Replace("\n", "\r\n", StringComparison.Ordinal);
+    string witnessWithBom = "\ufeff" + witnessOriginal;
+    File.WriteAllText(witnessSource, witnessWithBom);
     using var second = await Compile(physicalText);
     try
     {
@@ -90,10 +93,16 @@ async Task Symbols()
     using (var delta = MetadataReaderProvider.FromPortablePdbImage(applied.PortablePdb))
     {
         var pdb = delta.GetMetadataReader();
-        var document = pdb.Documents.Select(pdb.GetDocument).Single(d => pdb.GetString(d.Name) == source);
-        Require(pdb.GetGuid(document.HashAlgorithm) == Guid.Parse("8829d00f-11b8-4213-878b-770e8597ac16") &&
-            pdb.GetBlobBytes(document.Hash).SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(physicalText))),
-            "PDB checksum did not describe the captured CRLF and BOM bytes.");
+        VerifyChecksum(source, physicalText);
+        VerifyChecksum(witnessSource, witnessWithBom);
+
+        void VerifyChecksum(string path, string contents)
+        {
+            var document = pdb.Documents.Select(pdb.GetDocument).Single(d => pdb.GetString(d.Name) == path);
+            Require(pdb.GetGuid(document.HashAlgorithm) == Guid.Parse("8829d00f-11b8-4213-878b-770e8597ac16") &&
+                pdb.GetBlobBytes(document.Hash).SequenceEqual(SHA256.HashData(Encoding.UTF8.GetBytes(contents))),
+                $"PDB checksum did not describe the captured bytes of {path}.");
+        }
     }
     edits.Complete(applied.Code, true);
 
@@ -112,6 +121,12 @@ async Task Symbols()
     using var third = await Compile(At(2));
     var appliedAgain = Prepare(third, 2, applied.Code.EncId);
     Require(applied.Code.Methods.SequenceEqual(appliedAgain.Code.Methods), "successor changed the live method identity");
+    using (var delta = MetadataReaderProvider.FromPortablePdbImage(appliedAgain.PortablePdb))
+    {
+        var pdb = delta.GetMetadataReader();
+        Require(!pdb.Documents.Select(pdb.GetDocument).Any(d => pdb.GetString(d.Name) == witnessSource),
+            "A checksum already acknowledged by the debugger was emitted again.");
+    }
     edits.Complete(appliedAgain.Code, true);
 
     const string originalStatement = "    val shiftedOutput = input + 1";
@@ -160,6 +175,7 @@ async Task Symbols()
         "retained callback breakpoint did not move to the corresponding statement");
     structural.Complete(generationTwo.Code, true);
     File.WriteAllText(source, original);
+    File.WriteAllText(witnessSource, witnessOriginal);
     Console.WriteLine("Debugger edit applicability and Portable PDB generations: PASS");
 
     void Refused(CompilationArtifacts artifacts, params string[] reasons)

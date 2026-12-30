@@ -27,7 +27,8 @@ internal sealed record Dll2KlibProjectionInput(
 
 internal static class Program
 {
-    private const int ProjectionStateVersion = 10;
+    // The input array now attests to response-file order, not just universe membership.
+    private const int ProjectionStateVersion = 11;
 
     public static async Task<int> Main(string[] args)
     {
@@ -92,18 +93,58 @@ internal static class Program
             .Select(Path.GetFullPath)
             .Distinct(StringComparer.Ordinal)
             .ToArray();
-        var discovery = DiscoverBatchCatalogs(resolvedInputs);
-        var inputs = discovery.Inputs;
-        var work = inputs.Select(input => (
-            Input: input,
-            Output: Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(input) + ".klib")))
-            .ToArray();
+        var projectionCatalogPath = Path.Combine(outputDirectory, ".dll2klib-projection-catalog.json");
+        var incompleteMarkerPath = Path.Combine(outputDirectory, ".dll2klib-incomplete");
+        (string Input, string Output)[] work;
+        Dictionary<string, DateTime> inputTimes;
+        HashSet<string> projectedPaths;
+        BatchCatalogDiscovery discovery;
+        using (var metadata = ReferenceMetadataSet.Open(resolvedInputs))
+        {
+            // The authoritative stdlib surface is already supplied as a frontend KLIB. Its CLR twins
+            // are still part of the resolver universe and must participate in the exact cache comparison.
+            var inputs = metadata.Assemblies
+                .Where(input => !new MetadataAttributes(input.Reader).IsStandardLibrary)
+                .Select(input => input.Path)
+                .ToArray();
+            work = inputs.Select(input => (
+                Input: input,
+                Output: Path.Combine(outputDirectory, Path.GetFileNameWithoutExtension(input) + ".klib")))
+                .ToArray();
+            var collisions = work.GroupBy(x => x.Output, StringComparer.OrdinalIgnoreCase)
+                .Where(x => x.Select(y => y.Input).Distinct(StringComparer.Ordinal).Skip(1).Any())
+                .ToArray();
+            if (collisions.Length != 0)
+                throw new InvalidOperationException(
+                    "different reference assemblies map to the same KLIB output: " +
+                    string.Join(", ", collisions.Select(x => Path.GetFileName(x.Key))));
+
+            inputTimes = metadata.Assemblies.ToDictionary(input => input.Path, input => input.LastWriteTimeUtc,
+                StringComparer.Ordinal);
+            var cached = File.Exists(incompleteMarkerPath) ? null : LoadProjectionState(projectionCatalogPath);
+            if (cached is not null && cached.Inputs.Length == metadata.Assemblies.Count &&
+                metadata.Assemblies.Zip(cached.Inputs).All(pair =>
+                    StringComparer.Ordinal.Equals(pair.First.Path, pair.Second.Path) &&
+                    StringComparer.Ordinal.Equals(MvidOf(pair.First), pair.Second.Mvid)))
+            {
+                var cachedByPath = cached.Inputs.ToDictionary(input => input.Path, StringComparer.Ordinal);
+                if (!FindStaleOutputs(cachedByPath, cachedByPath, ImmutableHashSet<string>.Empty).Any() &&
+                    !File.Exists(incompleteMarkerPath))
+                {
+                    Console.WriteLine($"dll2klib: {work.Length} KLIB(s) up to date");
+                    return 0;
+                }
+            }
+
+            projectedPaths = inputs.ToHashSet(StringComparer.Ordinal);
+            discovery = DiscoverBatchCatalogs(metadata.Assemblies, projectedPaths);
+        }
+
         // Kotlin classifiers cannot overload on generic arity. Compute the
         // stable source-name rule once from the complete MSBuild-resolved
         // reference set, then give every otherwise-independent worker the
         // same tiny naming catalog (Task + Task`1 -> Task / Task1; a singleton
         // List`1 remains List).
-        var projectedPaths = inputs.ToHashSet(StringComparer.Ordinal);
         var inputMetadata = discovery.InputMetadata;
         var arityClashes = inputMetadata
             .Where(input => projectedPaths.Contains(input.Path))
@@ -118,16 +159,7 @@ internal static class Program
         var innerCatalog = discovery.Inners;
         var sourceViews = discovery.SourceViews;
         using var publicTypeCatalog = discovery.PublicTypes;
-        var collisions = work.GroupBy(x => x.Output, StringComparer.OrdinalIgnoreCase)
-            .Where(x => x.Select(y => y.Input).Distinct(StringComparer.Ordinal).Skip(1).Any())
-            .ToArray();
-        if (collisions.Length != 0)
-            throw new InvalidOperationException(
-                "different reference assemblies map to the same KLIB output: " +
-                string.Join(", ", collisions.Select(x => Path.GetFileName(x.Key))));
-
         Directory.CreateDirectory(outputDirectory);
-        var projectionCatalogPath = Path.Combine(outputDirectory, ".dll2klib-projection-catalog.json");
         // Every cross-assembly catalog fact originates in one resolved DLL. Persist only each DLL's identity and
         // direct TypeRef, trusted source-view, and configured-await provider edges, then compare the old and new graphs so a changed/removed root invalidates its
         // reverse dependents. Arity naming is the one whole-universe rule: when its collision set changes, the DLLs
@@ -147,14 +179,12 @@ internal static class Program
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(path => path, StringComparer.Ordinal)
                     .ToArray()))
-            .OrderBy(input => input.Path, StringComparer.Ordinal)
             .ToArray();
         var projectionState = new Dll2KlibProjectionState(
             ProjectionStateVersion,
             arityClashes,
             projectionInputs);
         var projectionCatalog = JsonSerializer.Serialize(projectionState);
-        var incompleteMarkerPath = Path.Combine(outputDirectory, ".dll2klib-incomplete");
         var previousState = File.Exists(incompleteMarkerPath)
             ? null
             : LoadProjectionState(projectionCatalogPath);
@@ -166,31 +196,7 @@ internal static class Program
             projectionState,
             previousByPath,
             currentByPath);
-        var currentClosures = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
-        var previousClosures = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
-        var inputTimes = inputMetadata.ToDictionary(
-            input => input.Path,
-            input => input.LastWriteTimeUtc,
-            StringComparer.Ordinal);
-        // Changes to the shared type model or its codecs can affect the projection
-        // even when the dll2klib assembly itself was not rewritten.
-        var toolTime = new[] { typeof(Program).Assembly.Location, typeof(TypeNode).Assembly.Location }
-            .Max(File.GetLastWriteTimeUtc);
-        var stale = work.Where(x =>
-        {
-            if (previousState is null) return true;
-            if (!File.Exists(x.Output)) return true;
-            var outputTime = File.GetLastWriteTimeUtc(x.Output);
-            var currentDependencies = ClosureOf(x.Input, currentByPath, currentClosures);
-            var previousDependencies = ClosureOf(x.Input, previousByPath, previousClosures);
-            return outputTime < inputTimes[x.Input] ||
-                outputTime < toolTime ||
-                changedRoots.Contains(x.Input) ||
-                currentDependencies.Any(changedRoots.Contains) ||
-                previousDependencies.Any(changedRoots.Contains) ||
-                currentDependencies.Any(path =>
-                    inputTimes.TryGetValue(path, out var dependencyTime) && outputTime < dependencyTime);
-        }).ToArray();
+        var stale = previousState is null ? work : FindStaleOutputs(currentByPath, previousByPath, changedRoots).ToArray();
         if (stale.Length == 0)
         {
             if (!File.Exists(projectionCatalogPath) ||
@@ -260,6 +266,35 @@ internal static class Program
         finally
         {
             if (Directory.Exists(stageDirectory)) Directory.Delete(stageDirectory, recursive: true);
+        }
+
+        IEnumerable<(string Input, string Output)> FindStaleOutputs(
+            IReadOnlyDictionary<string, Dll2KlibProjectionInput> current,
+            IReadOnlyDictionary<string, Dll2KlibProjectionInput> previous,
+            IReadOnlySet<string> changed)
+        {
+            var currentClosures = new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+            var previousClosures = ReferenceEquals(current, previous)
+                ? currentClosures
+                : new Dictionary<string, IReadOnlySet<string>>(StringComparer.Ordinal);
+            // Changes to the shared type model or its codecs can affect the projection
+            // even when the dll2klib assembly itself was not rewritten.
+            var toolTime = new[] { typeof(Program).Assembly.Location, typeof(TypeNode).Assembly.Location }
+                .Max(File.GetLastWriteTimeUtc);
+            return work.Where(item =>
+            {
+                if (!File.Exists(item.Output)) return true;
+                var outputTime = File.GetLastWriteTimeUtc(item.Output);
+                var currentDependencies = ClosureOf(item.Input, current, currentClosures);
+                var previousDependencies = ClosureOf(item.Input, previous, previousClosures);
+                return outputTime < inputTimes[item.Input] ||
+                    outputTime < toolTime ||
+                    changed.Contains(item.Input) ||
+                    currentDependencies.Any(changed.Contains) ||
+                    previousDependencies.Any(changed.Contains) ||
+                    currentDependencies.Any(path =>
+                        inputTimes.TryGetValue(path, out var dependencyTime) && outputTime < dependencyTime);
+            });
         }
     }
 
@@ -373,11 +408,9 @@ internal static class Program
         string Path,
         string Mvid,
         (string Key, int Arity)[] PublicArities,
-        string[] ReferencedArityKeys,
-        DateTime LastWriteTimeUtc);
+        string[] ReferencedArityKeys);
 
     private sealed record BatchCatalogDiscovery(
-        string[] Inputs,
         InputMetadata[] InputMetadata,
         DelegateReferenceCatalog Delegates,
         CompanionReferenceCatalog Companions,
@@ -385,26 +418,17 @@ internal static class Program
         PublicTypeCatalog PublicTypes,
         SourceInterfaceViews SourceViews);
 
-    private static BatchCatalogDiscovery DiscoverBatchCatalogs(string[] resolvedInputs)
+    private static BatchCatalogDiscovery DiscoverBatchCatalogs(
+        IReadOnlyList<ReferenceMetadataSnapshot> assemblies,
+        IReadOnlySet<string> projectedPaths)
     {
-        using var metadata = ReferenceMetadataSet.Open(resolvedInputs);
-        // Response-file mode is the MSBuild/reference-set contract. The authoritative stdlib declaration surface is
-        // already supplied as the frontend KLIB, so marked CLR stdlib twins produce no projected KLIB. They remain in
-        // the metadata universe: referenced delegate TypeRefs are decoded from their actual TypeDefs exactly like
-        // delegates in any other resolved assembly.
-        var inputs = metadata.Assemblies
-            .Where(input => !new MetadataAttributes(input.Reader).IsStandardLibrary)
-            .Select(input => input.Path)
-            .ToArray();
-        var projectedPaths = inputs.ToHashSet(StringComparer.Ordinal);
-        var inputMetadata = DiscoverInputMetadata(metadata.Assemblies, projectedPaths);
-        var delegates = DelegateReferenceCatalog.Discover(metadata.Assemblies);
-        var companions = CompanionReferenceCatalog.Discover(metadata.Assemblies);
-        var inners = InnerReferenceCatalog.Discover(metadata.Assemblies);
-        var publicTypes = PublicTypeCatalog.Discover(metadata.Assemblies);
-        var sourceViews = SourceInterfaceViews.Discover(metadata.Assemblies, publicTypes);
+        var inputMetadata = DiscoverInputMetadata(assemblies, projectedPaths);
+        var delegates = DelegateReferenceCatalog.Discover(assemblies);
+        var companions = CompanionReferenceCatalog.Discover(assemblies);
+        var inners = InnerReferenceCatalog.Discover(assemblies);
+        var publicTypes = PublicTypeCatalog.Discover(assemblies);
+        var sourceViews = SourceInterfaceViews.Discover(assemblies, publicTypes);
         return new BatchCatalogDiscovery(
-            inputs,
             inputMetadata,
             delegates,
             companions,
@@ -412,6 +436,9 @@ internal static class Program
             publicTypes,
             sourceViews);
     }
+
+    private static string MvidOf(ReferenceMetadataSnapshot input) =>
+        input.Reader.GetGuid(input.Reader.GetModuleDefinition().Mvid).ToString("N");
 
     private static InputMetadata[] DiscoverInputMetadata(
         IEnumerable<ReferenceMetadataSnapshot> inputs,
@@ -458,16 +485,15 @@ internal static class Program
             }
             result.Add(new InputMetadata(
                 path,
-                md.GetGuid(md.GetModuleDefinition().Mvid).ToString("N"),
+                MvidOf(input),
                 members.Distinct().OrderBy(member => member.Key, StringComparer.Ordinal)
                     .ThenBy(member => member.Arity).ToArray(),
                 input.TypeReferences.Select(reference => reference.ArityKey)
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(key => key, StringComparer.Ordinal)
-                    .ToArray(),
-                input.LastWriteTimeUtc));
+                    .ToArray()));
         }
-        return result.OrderBy(input => input.Path, StringComparer.Ordinal).ToArray();
+        return result.ToArray();
     }
 
     private static Dll2KlibProjectionState? LoadProjectionState(string path)

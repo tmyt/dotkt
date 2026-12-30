@@ -12,7 +12,8 @@
     <Reference Include="bir2cir" HintPath="../../build/bir2cir-bin/bir2cir.dll" Private="false" />
     <Reference Include="ilemit" HintPath="../../build/ilemit-bin/ilemit.dll" Private="false" />
     <Reference Include="DotKt.Ir" HintPath="../../build/bir2cir-bin/DotKt.Ir.dll" Private="false" />
-    <Compile Include="../ref-common/AtomicFile.cs" Link="AtomicFile.cs" />
     <InternalsVisibleTo Include="EditOriginsProbe" />
+    <InternalsVisibleTo Include="DotKt.Edits" />
+    <InternalsVisibleTo Include="DotKt.Service" />
   </ItemGroup>
 </Project>

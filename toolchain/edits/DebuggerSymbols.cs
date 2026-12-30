@@ -25,7 +25,8 @@ internal sealed record DebugSymbolSnapshot(
         var id = new BlobContentId(pdb.DebugMetadataHeader!.Id);
         if (id.Guid != codeView.Guid || id.Stamp != directory[0].Stamp || codeView.Age != 1 ||
             pdb.MethodDebugInformation.Count != module.Reader.MethodDefinitions.Count ||
-            pdb.GetEditAndContinueMapEntries().Any() || pdb.CustomDebugInformation.Count != 0)
+            pdb.GetEditAndContinueMapEntries().Any() || pdb.CustomDebugInformation.Any(handle =>
+                !EditImageFile.IsKnown(pdb.GetGuid(pdb.GetCustomDebugInformation(handle).Kind))))
             throw new UnsupportedEdit("Unexpected Portable PDB identity or debug information.");
 
         string PathOf(DocumentHandle handle) => pdb.GetString(pdb.GetDocument(handle).Name);
@@ -79,7 +80,7 @@ internal static class DebuggerSymbols
         IReadOnlyDictionary<string, string> sourceChecksums)
     {
         var before = previous.Symbols!;
-        var after = candidate.Symbols = DebugSymbolSnapshot.Read(candidate, path);
+        var after = DebugSymbolSnapshot.Read(candidate, path);
         var oldSources = previous.Origins.Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
         var newSources = candidate.Origins.Documents.ToDictionary(d => d.Path, StringComparer.Ordinal);
         var documents = newSources.Values.Where(d => d.Sha256 != oldSources[d.Path].Sha256)
@@ -87,11 +88,29 @@ internal static class DebuggerSymbols
         var affected = documents.ToBuilder();
         if (attributes != 0 && changed.Count == 0)
             throw new UnsupportedEdit("Debugger edits cannot confirm metadata-only attribute changes.");
-        if (before.Documents.Count != after.Documents.Count || after.Documents.Any(pair =>
-            !before.Documents.TryGetValue(pair.Key, out var old) ||
-            old.Language != pair.Value.Language ||
-            !documents.Contains(pair.Key) && old != pair.Value))
+        if (before.Documents.Count != after.Documents.Count)
             throw new UnsupportedEdit("The Portable PDB source set changed.");
+        var emittedDocuments = documents.ToBuilder();
+        var documentInfos = after.Documents.ToBuilder();
+        foreach (var (name, document) in after.Documents)
+        {
+            if (!before.Documents.TryGetValue(name, out var old) || old.Language != document.Language)
+                throw new UnsupportedEdit("The Portable PDB source set changed.");
+            if (newSources.ContainsKey(name) && sourceChecksums.TryGetValue(Path.GetFullPath(name), out var captured))
+            {
+                if (document.Algorithm == Sha256 && document.Checksum.Length != 0 &&
+                    !string.Equals(document.Checksum, captured, StringComparison.OrdinalIgnoreCase))
+                    throw new UnsupportedEdit("Portable PDB checksum does not match the compiled source.");
+                var current = document with { Algorithm = Sha256, Checksum = captured.ToUpperInvariant() };
+                documentInfos[name] = current;
+                // BOM or line-ending changes alter the physical checksum,
+                // but do not move the source locations in the edit map.
+                if (old != current) emittedDocuments.Add(name);
+            }
+            else if (!documents.Contains(name) && old != document)
+                throw new UnsupportedEdit("The Portable PDB source set changed.");
+        }
+        after = candidate.Symbols = after with { Documents = documentInfos.ToImmutable() };
 
         var pairs = ImmutableArray.CreateBuilder<DebuggerMethodPair>();
         var lineRanges = new List<LineRange>();
@@ -183,25 +202,13 @@ internal static class DebuggerSymbols
         {
             if (documentHandles.TryGetValue(name, out var result)) return result;
             var document = after.Documents[name];
-            // A captured file hash is distinct from the normalized PSI
-            // digest used to establish source correspondence.
-            var algorithm = document.Algorithm;
-            var checksum = document.Checksum;
-            if (sourceChecksums.TryGetValue(name, out var captured))
-            {
-                if (algorithm == Sha256 && checksum.Length != 0 &&
-                    !string.Equals(checksum, captured, StringComparison.OrdinalIgnoreCase))
-                    throw new UnsupportedEdit("Portable PDB checksum does not match the compiled source.");
-                algorithm = Sha256;
-                checksum = captured;
-            }
-            result = symbols.AddDocument(symbols.GetOrAddDocumentName(name), symbols.GetOrAddGuid(algorithm),
-                symbols.GetOrAddBlob(Convert.FromHexString(checksum)), symbols.GetOrAddGuid(document.Language));
+            result = symbols.AddDocument(symbols.GetOrAddDocumentName(name), symbols.GetOrAddGuid(document.Algorithm),
+                symbols.GetOrAddBlob(Convert.FromHexString(document.Checksum)), symbols.GetOrAddGuid(document.Language));
             documentHandles.Add(name, result);
             return result;
         }
 
-        foreach (var name in documents.Order(StringComparer.Ordinal))
+        foreach (var name in emittedDocuments.Order(StringComparer.Ordinal))
             if (after.Documents.ContainsKey(name)) _ = Document(name);
         foreach (var handle in changed.OrderBy(handle => MetadataTokens.GetRowNumber(candidate.References.Translate(handle))))
         {

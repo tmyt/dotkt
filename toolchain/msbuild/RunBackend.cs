@@ -44,6 +44,7 @@ public abstract class BackendInvocationTask : Microsoft.Build.Utilities.Task
 public sealed class RunBackend : BackendInvocationTask, ICancelableTask
 {
     public ITaskItem[] BirInputs { get; set; } = [];
+    public string? EditOriginsPath { get; set; }
 
     readonly CancellationTokenSource cancellation = new();
     public void Cancel() => cancellation.Cancel();
@@ -54,7 +55,8 @@ public sealed class RunBackend : BackendInvocationTask, ICancelableTask
         {
             var token = cancellation.Token;
             token.ThrowIfCancellationRequested();
-            var request = new BackendRequest(MakePlan(), MakeModule(BirInputs));
+            var request = new BackendRequest(MakePlan(), MakeModule(BirInputs))
+                { EditOriginsPath = Optional(EditOriginsPath) };
             var context = BackendLoadContext.Create(Bir2CirPath, IlEmitPath);
             try
             {
@@ -98,7 +100,10 @@ public sealed class RunBackend : BackendInvocationTask, ICancelableTask
 }
 
 // Only driver values, diagnostics and cancellation cross the load boundary; no IR or reflection objects.
-public sealed record BackendRequest(BackendPlan Plan, BackendModuleRequest Module);
+public sealed record BackendRequest(BackendPlan Plan, BackendModuleRequest Module)
+{
+    public string? EditOriginsPath { get; init; }
+}
 
 /// <summary>The fixed references, assembly identity and build policy of an application backend session.</summary>
 public sealed record BackendPlan(IReadOnlyList<string> CompileReferences, IReadOnlyList<string> RuntimeReferences,

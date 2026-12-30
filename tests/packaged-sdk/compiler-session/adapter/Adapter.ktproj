@@ -7,6 +7,7 @@
     <!-- Both registrations select one JAR, just as in an ordinary build. -->
     <DotKtCompilerPlugin Include="probe.jar;probe.jar" />
     <DotKtCompilerPluginOption Include="dotkt.fixture:answer" Value="ordinary" />
+    <CustomAdditionalCompileInputs Include="plugin.config" />
   </ItemGroup>
   <Target Name="SupplyBoundary" BeforeTargets="DotKtCollectHotReloadAdapters">
     <ItemGroup>

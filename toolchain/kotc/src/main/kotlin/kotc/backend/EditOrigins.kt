@@ -90,6 +90,7 @@ internal fun editOriginPathsOverlap(destination: File, path: File): Boolean =
 /** Development-only source snapshot and direct IR-to-BIR declaration edges. No part enters the BIR or KLIB ABI. */
 internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: OrderedEditContract? = null) : IrGenerationExtension {
 	private val boundary = frontend.configuration.get(editBoundaryKey)
+	private val sourceChecksums = linkedMapOf<String, String>()
 	private val managedBodies = mutableSetOf<Pair<String, String>>()
 	private val boundaryLines = mutableMapOf<Pair<String, String>, Int>()
 	private val graphLibrary = frontend.configuration.getBoolean(editGraphLibraryKey)
@@ -294,6 +295,12 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 		val initializerUses = mutableMapOf<Pair<String, String>, SelectedCall>()
 		val syntax = files.map { (it.sourceFile as KtPsiSourceFile).psiFile as KtFile }.distinct().map { file ->
 			val path = File(file.virtualFilePath).absoluteFile.normalize().invariantSeparatorsPath
+			// Portable PDB documents identify the actual source bytes, not PSI's
+			// line-normalized text. Never associate a racing save with this tree.
+			val bytes = File(path).readBytes()
+			val text = bytes.decodeToString().removePrefix("\uFEFF").replace("\r\n", "\n").replace('\r', '\n')
+			if (text == file.text) sourceChecksums[path] =
+				java.security.MessageDigest.getInstance("SHA-256").digest(bytes).toHexString()
 			editOriginSyntax(file, path, { numericKinds[it]?.singleOrNull() },
 				{ token, literal -> literalAt(path, token, literal) }, reads::contains, argumentReads::containsKey,
 				graphLibrary = graphLibrary,
@@ -648,6 +655,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 			var provedOrderedUses = 0
 			append("{\"version\":2,\"birFiles\":")
 			array(bir) { file -> append('{'); key("name", file.name); append(','); key("sha256", file.sha256); append('}') }
+			append(",\"sourceChecksums\":")
+			array(sourceChecksums.toList()) { (path, digest) ->
+				append('{'); key("name", path); append(','); key("sha256", digest); append('}')
+			}
 			append(",\"documents\":")
 			array(documents) { doc ->
 				append('{'); key("path", doc.path); append(','); key("sha256", doc.sha256)

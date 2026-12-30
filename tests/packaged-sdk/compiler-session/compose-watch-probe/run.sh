@@ -22,11 +22,12 @@ dotnet msbuild "$here/ComposeWatchProbe.ktproj" -t:DotKtWatchPrepare -p:Configur
     "-p:DotKtComposeRuntimeVersion=$1" "${version[@]}" "-p:DotKtCompilationPlanPath=$plan" \
     -nologo -v:q
 hook="$(jq -er '.Adapter.StartupHook' "$plan")"
-jq -e --arg hook "$hook" --arg response "$plan.plugins.rsp" \
+response=$(jq -er '.FrontendArguments[] | select(startswith("-Xdotkt-plugin-arguments=")) | ltrimstr("-Xdotkt-plugin-arguments=")' "$plan")
+jq -e --arg hook "$hook" --arg response "$response" \
     '.Adapter.Boundary and .Adapter.DebuggerNotifications and .InputFiles[$hook] and .InputFiles[$response]
      and any(.InputFiles | keys[]; endswith("/buildTransitive/DotKtX.AndroidX.Compose.Runtime.targets"))
      and (.FrontendArguments | index("-Xdotkt-plugin-arguments=" + $response))' "$plan" >/dev/null
-grep -Fxq '"plugin:androidx.compose.compiler.plugins.kotlin:featureFlag=-OptimizeNonSkippingGroups"' "$plan.plugins.rsp"
-grep -Fxq '"plugin:androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled=false"' "$plan.plugins.rsp"
+grep -Fxq '"plugin:androidx.compose.compiler.plugins.kotlin:featureFlag=-OptimizeNonSkippingGroups"' "$response"
+grep -Fxq '"plugin:androidx.compose.compiler.plugins.kotlin:traceMarkersEnabled=false"' "$response"
 DOTNET_STARTUP_HOOKS="$hook" dotnet "$out/ComposeWatchProbe.dll" early
 DOTNET_STARTUP_HOOKS="$hook" dotnet "$out/ComposeWatchProbe.dll" late

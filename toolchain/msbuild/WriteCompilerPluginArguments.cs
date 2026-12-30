@@ -10,6 +10,9 @@ public sealed class WriteCompilerPluginArguments : Microsoft.Build.Utilities.Tas
     [Required] public string OutputFile { get; set; } = "";
     public ITaskItem[] Plugins { get; set; } = [];
     public ITaskItem[] Options { get; set; } = [];
+    public string[] EditArguments { get; set; } = [];
+    public string? EditArgumentsFile { get; set; }
+    public string? EditOriginsPath { get; set; }
     [Output] public string Fingerprint { get; set; } = "";
 
     internal static string[] PluginPaths(ITaskItem[] plugins) =>
@@ -34,10 +37,10 @@ public sealed class WriteCompilerPluginArguments : Microsoft.Build.Utilities.Tas
             }
             // Option values are text, not MSBuild paths: an item transform would
             // normalize literal backslashes before Kotlin's argfile parser sees them.
-            var content = string.Join("\n", args.Select(arg => "\"" + arg.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")) + "\n";
-            if (!File.Exists(OutputFile) || File.ReadAllText(OutputFile) != content)
-                File.WriteAllText(OutputFile, content, new UTF8Encoding(false));
-            Fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { args, hashes })));
+            if (args.Count != 0) Write(OutputFile, args);
+            if (!string.IsNullOrEmpty(EditArgumentsFile))
+                Write(EditArgumentsFile, [.. EditArguments, "-Xdotkt-edit-origins=" + EditOriginsPath]);
+            Fingerprint = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new { args, hashes, EditArguments, EditOriginsPath })));
             return true;
         }
         catch (Exception ex)
@@ -45,5 +48,12 @@ public sealed class WriteCompilerPluginArguments : Microsoft.Build.Utilities.Tas
             Log.LogErrorFromException(ex, showStackTrace: false);
             return false;
         }
+    }
+
+    static void Write(string path, IEnumerable<string> arguments)
+    {
+        var content = string.Join("\n", arguments.Select(arg => "\"" + arg.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"")) + "\n";
+        if (!File.Exists(path) || File.ReadAllText(path) != content)
+            File.WriteAllText(path, content, new UTF8Encoding(false));
     }
 }

@@ -12,7 +12,11 @@ public static class HostedBackend
     {
         cancellation.ThrowIfCancellationRequested();
         using var session = OpenSession(request.Plan);
-        session.Run(request.Module, report, cancellation);
+        if (string.IsNullOrEmpty(request.EditOriginsPath))
+            session.Run(request.Module, report, cancellation);
+        else
+            session.RunWithOrigins(request.Module, request.Module.BirInputs.Count == 0 ? null : request.EditOriginsPath,
+                report, cancellation);
     }
 
     /// <summary>Open the application backend for one fixed compilation plan.</summary>
@@ -96,6 +100,8 @@ public static class HostedBackend
                 // Use that suffix even for JSON inspection: export must not change emitted bytes.
                 var files = cir.OrderBy(file => Path.ChangeExtension(file.OutputName, ".msgpack"),
                     StringComparer.OrdinalIgnoreCase).ToArray();
+                var embed = links != null && !string.IsNullOrEmpty(request.PortablePdbPath);
+                EditImage? embedded = null;
                 IlEmit.Emit(files, new IlEmitOptions
                 {
                     OutputDirectory = request.OutputDirectory,
@@ -111,7 +117,14 @@ public static class HostedBackend
                     ReferenceAssemblyPath = request.ReferenceAssemblyPath,
                     PortablePdbPath = request.PortablePdbPath,
                     JitDebugging = plan.JitDebugging,
-                    ImplementationDefinitions = links == null ? null : links.Emitted,
+                    ImplementationDefinitions = links == null || embed ? null : links.Emitted,
+                    ImplementationDebugInformation = !embed ? null : rows =>
+                    {
+                        links!.Emitted(Guid.Empty, rows);
+                        return EditImageFile.Write(links.Image!);
+                    },
+                    ImplementationModuleId = !embed ? null : mvid => embedded = links!.Image! with { ModuleVersionId = mvid },
+                    ImplementationSourceChecksums = links?.SourceChecksums,
                     ImplementationConstant = links == null ? null : links.Constant,
                     ImplementationUses = links == null ? null : links.Uses,
                     Diagnostic = d =>
@@ -125,7 +138,7 @@ public static class HostedBackend
                 });
                 cancellation.ThrowIfCancellationRequested();
                 if (request.CirFormat != null) Export(files, request, cancellation);
-                return links?.Image;
+                return embed ? embedded ?? throw new InvalidOperationException("Missing implementation edit origins.") : links?.Image;
 
                 BirBuffer ReadInput(string path)
                 {
