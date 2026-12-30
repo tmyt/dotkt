@@ -21,6 +21,12 @@ const int IsInfixFunctionFlag = 1 << 9;
 // names. Star-projection existential association is metadata-authoritative and does not depend on this spelling.
 const string HoistedMarker = "$companion$";
 
+if (args is ["--carrier-abi-deltas", var carrierImage])
+{
+    CarrierAbiDeltaInspector.Verify(carrierImage);
+    return;
+}
+
 // Check an imported BIR operand against a known, unique method in the actual fixture PE.
 if (args is ["--fixture-method", var fixtureImage, var typeName, var methodName])
 {
