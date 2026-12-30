@@ -92,6 +92,9 @@ public sealed class RunBackend : BackendInvocationTask, ICancelableTask
                 Log.LogWarning(null, diagnostic.Code, null, diagnostic.File, diagnostic.Line, diagnostic.Column, 0, 0,
                     "{0}", diagnostic.Message);
                 break;
+            case BackendDiagnosticKind.Trace:
+                Log.LogMessage(MessageImportance.Low, "{0}", diagnostic.Message);
+                break;
             default:
                 Log.LogMessage(MessageImportance.Normal, "{0}", diagnostic.Message);
                 break;
@@ -116,6 +119,6 @@ public sealed record BackendModuleRequest(IReadOnlyList<string> BirInputs, strin
     string? ReferenceAssemblyPath, string? PortablePdbPath, string? CirExportDirectory, string? CirFormat,
     string? CirOutputsManifest);
 
-public enum BackendDiagnosticKind { Information, Warning, Error }
+public enum BackendDiagnosticKind { Information, Warning, Error, Trace }
 public readonly record struct BackendDiagnostic(BackendDiagnosticKind Kind, string Message, string? Code = null,
     string? File = null, int Line = 0, int Column = 0);

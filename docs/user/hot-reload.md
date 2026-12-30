@@ -40,8 +40,9 @@ Once ready, save a change to an existing Kotlin source file.
 An applied generation changes future calls without re-running
 `main`. Try changing an event handler from `count++` to `count += 2`.
 The compiler checks the whole module, so a large save can take time.
-The .NET watcher may report “No managed code changes to apply” for a
-Kotlin file. Check **`watch: applied generation=…`** for DotKt's result.
+Look for **`DotKt: Kotlin changes applied.`** The outer .NET watcher may
+report “No managed code changes to apply” for the same save. That message
+refers to its own update mechanism, not to the Kotlin edit.
 
 To compile a file without triggering updates when it is saved, set
 `<KotlinCompile Update="Generated.kt" Watch="false" />` in an `ItemGroup`.
@@ -52,9 +53,16 @@ The next save of a watched source compiles the current contents of both files.
 - **Restart required:** the edit could not be applied safely. Undo it or
   change it to a supported edit and save again. Changes are always compared
   with the last applied version, not the previous save.
+- **Update notification failed:** the code changed, but an update handler
+  failed. The UI may still show the previous content.
 - **Updates stopped:** exit and start a fresh session. Also restart after
   adding files, changing dependencies or changing project settings.
   Starting a new process loses its in-memory state.
+
+For troubleshooting, set `DOTKT_WATCH_VERBOSE=1` in the environment before
+starting `dotnet watch`. DotKt then includes reference selection, generation
+numbers, state recreation reasons and notification status. For an ordinary
+build, use `dotnet build -v:detailed` to see reference selection.
 
 ## Compose
 
@@ -76,8 +84,9 @@ If two similar controls cannot be matched safely, the edited section can
 start fresh instead of transferring one control's state to another.
 Removing a button disposes the state owned by its subtree. Adding it back starts fresh.
 For an edit that could shift an existing `remember` slot, watch can print
-`watch: state recreation requested:` after the code update. On the next
-recomposition the affected composable starts fresh, including its effects.
+`DotKt: UI state may reset at Program.kt:7.` after the code update. This
+does not restart the app. On the next recomposition the affected composable
+starts fresh, including its effects.
 State outside it stays in place. Put independently edited sections in
 separate composables to keep their lifetimes independent.
 

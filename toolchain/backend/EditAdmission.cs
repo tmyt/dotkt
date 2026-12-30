@@ -6,7 +6,7 @@ internal static class EditAdmission
 {
     internal static bool AdmitReplacement(EditImage before, EditImage after,
         IReadOnlyDictionary<string, SourceMap> maps, EditOccurrence creator,
-        IDictionary<int, string> resets, out string? reason)
+        IDictionary<int, StateRecreation> resets, out string? reason)
     {
         reason = null;
         if (before.StructuralEdits == after.StructuralEdits && after.StructuralEdits == StructuralEditPolicy.NoPlugins)
@@ -88,15 +88,14 @@ internal static class EditAdmission
     }
 
     static void Reset(EditDocument document, EditOccurrence body, int method,
-        IDictionary<int, string> resets, string cause)
+        IDictionary<int, StateRecreation> resets, string cause)
     {
-        string location = document.Bodies.SingleOrDefault(b => b.OwnerPath == body.Path)?.BoundaryLine is { } line
-            ? $":{line}" : $" scope {body.Path}";
-        resets[method] = $"{Path.GetFileName(document.Path)}{location}: {cause}";
+        var line = document.Bodies.SingleOrDefault(b => b.OwnerPath == body.Path)?.BoundaryLine;
+        resets[method] = new(document.Path, line, body.Path, cause);
     }
 
     internal static bool Allows(EditImage before, EditImage after, SourceMap map,
-        IReadOnlySet<string> creators, IDictionary<int, string> resets,
+        IReadOnlySet<string> creators, IDictionary<int, StateRecreation> resets,
         ISet<int> retired, IReadOnlySet<int> priorTails, out string? reason)
     {
         reason = null;

@@ -15,7 +15,7 @@ public sealed record PendingUpdate(Guid ModuleId, int Generation, Guid EncId,
 {
     /// <summary>Callback recreations selected and validated for this exact proposal.</summary>
     public ImmutableArray<RecreatedCallback> RecreatedCallbacks { get; init; } = [];
-    public ImmutableArray<string> RecreatedState { get; init; } = [];
+    public ImmutableArray<StateRecreation> RecreatedState { get; init; } = [];
 }
 
 /// <summary>One launched implementation module. Serialized by the owner. Never apply an

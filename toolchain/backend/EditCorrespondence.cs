@@ -9,6 +9,9 @@ public sealed record RetainedSourceStatement(string Document, int PreviousMethod
 /// <summary>A new callback incarnation and the selected live source creator that must be rerun.</summary>
 public sealed record RecreatedCallback(string Document, string Path, string? PreviousPath, EditOccurrence LiveCreator);
 
+/// <summary>A source boundary whose state may be recreated, not a runtime delivery receipt.</summary>
+public sealed record StateRecreation(string Document, int? Line, string Scope, string Reason);
+
 /// <summary>Source correspondence only, not permission to apply a patch.
 /// Check selected definitions, operands and the complete physical diff before emission.</summary>
 public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModule,
@@ -16,7 +19,7 @@ public sealed record EditCorrespondence(Guid PreviousModule, Guid CandidateModul
     ImmutableHashSet<int> ReplacementMethods)
 {
     public ImmutableHashSet<int> RetiredStateTails { get; init; } = [];
-    public ImmutableDictionary<int, string> RecreateState { get; init; } = ImmutableDictionary<int, string>.Empty;
+    public ImmutableDictionary<int, StateRecreation> RecreateState { get; init; } = ImmutableDictionary<int, StateRecreation>.Empty;
     public ImmutableArray<LiteralChange> LiteralChanges { get; init; } = [];
     public ImmutableArray<RetainedSourceStatement> RetainedStatements { get; init; } = [];
     public ImmutableHashSet<int> AddedDefinitions { get; init; } = [];
@@ -180,7 +183,7 @@ public sealed partial record EditImage
         if (!ClosureEdits.TryPlan(this, candidate, maps, changed, protectedCallbacks, additions, removed,
             out var closures, out restartReason))
             return null;
-        var resets = ImmutableDictionary.CreateBuilder<int, string>();
+        var resets = ImmutableDictionary.CreateBuilder<int, StateRecreation>();
         var retiredGroups = new HashSet<int>();
         var creators = EditAdmission.MemoizedOwners(candidate, closures.Callbacks);
         foreach (var map in maps.Values)

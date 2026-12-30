@@ -149,8 +149,12 @@ public static class HostedBackend
                         // Progress reports include a private staging path and
                         // are not diagnostics of the compiled source.
                         if (track == null || d.Kind != IlEmitDiagnosticKind.Progress)
-                            report(new(d.Kind == IlEmitDiagnosticKind.Warning
-                                ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message));
+                            report(new(d.Kind switch
+                            {
+                                IlEmitDiagnosticKind.Warning => BackendDiagnosticKind.Warning,
+                                IlEmitDiagnosticKind.Trace => BackendDiagnosticKind.Trace,
+                                _ => BackendDiagnosticKind.Information,
+                            }, d.Message));
                     },
                 });
                 cancellation.ThrowIfCancellationRequested();
@@ -236,8 +240,12 @@ public static class HostedBackend
         }
 
         static BackendDiagnostic ConvertDiagnostic(BirLoweringDiagnostic d) =>
-            new(d.Kind == BirLoweringDiagnosticKind.Warning
-                ? BackendDiagnosticKind.Warning : BackendDiagnosticKind.Information, d.Message, d.Code);
+            new(d.Kind switch
+            {
+                BirLoweringDiagnosticKind.Warning => BackendDiagnosticKind.Warning,
+                BirLoweringDiagnosticKind.Trace => BackendDiagnosticKind.Trace,
+                _ => BackendDiagnosticKind.Information,
+            }, d.Message, d.Code);
 
         /// <summary>Stop accepting requests, wait for any active request, then release the reference snapshot.</summary>
         public void Dispose()

@@ -19,6 +19,7 @@ using var terminate = OperatingSystem.IsWindows() ? null :
 var plan = Path.GetFullPath(args[0]);
 var hook = Path.GetFullPath(args[1]);
 var launch = Path.Combine(Path.GetDirectoryName(plan)!, "run");
+var output = new WatchOutput(Console.Error, Environment.GetEnvironmentVariable("DOTKT_WATCH_VERBOSE") == "1");
 try
 {
     return await Run(shutdown.Token);
@@ -55,7 +56,7 @@ async Task<int> Run(CancellationToken stop)
     var template = new PlanInputs(plan);
     await using var compiler = template.Plan.WatchProject == null
         ? new CompilerSession(template, reuseCompilerPlugins: !isolatePlugins, log: Console.Error.WriteLine) : null;
-    await using var graph = compiler == null ? new ProjectCompiler(template, reuseCompilerPlugins: !isolatePlugins) : null;
+    await using var graph = compiler == null ? new ProjectCompiler(template, !isolatePlugins, output) : null;
     using var watcher = new SourceWatcher(template.Plan.WatchSources.Concat(graph?.LibraryTriggers ?? []));
     var developmentHook = template.Plan.Adapter?.StartupHook;
     if (developmentHook is null && template.Plan.CompilerPlugins.Count != 0)
@@ -68,7 +69,7 @@ async Task<int> Run(CancellationToken stop)
         ? await NextBuild(compiler!, watcher, null, stop, initial: true) : await Next(null, stop);
     var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
     using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..], graph?.Library,
-        sdk ? Environment.CurrentDirectory : launch, sdk ? Environment.ProcessPath : null);
+        sdk ? Environment.CurrentDirectory : launch, sdk ? Environment.ProcessPath : null, output, developmentHook != null);
     var exit = app.WaitForExitAsync();
     var updates = Watch(first.Revision, lifetime.Token);
     await Task.WhenAny(exit, updates);
@@ -111,7 +112,7 @@ async Task<int> Run(CancellationToken stop)
     }
 }
 
-static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watcher, SourceRevision? previous, CancellationToken stop,
+async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watcher, SourceRevision? previous, CancellationToken stop,
     bool initial = false)
 {
     // Watch contents, not timestamps or editor rename events. Only SDK-selected files
@@ -150,8 +151,7 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watch
         initial = false;
         var result = await compiler.CompileAsync(snapshot, stop);
         if (result.Status == CompilationStatus.Superseded) { previous = null; continue; }
-        foreach (var d in result.Diagnostics)
-            Console.Error.WriteLine($"{d.File}({d.Line},{d.Column}): {d.Severity} {d.Code}: {d.Message}");
+        output.Diagnostics(result);
         if (result.Status is CompilationStatus.CompilationError or CompilationStatus.CompilerFailure)
         {
             Console.Error.WriteLine("watch: compilation failed; waiting for a new save");

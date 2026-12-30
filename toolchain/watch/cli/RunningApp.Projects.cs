@@ -71,12 +71,8 @@ internal sealed partial class RunningApp
             throw new InvalidOperationException(receipt.Diagnostic ?? "No positive acknowledgement for the full graph.");
         Complete(true);
         (running, libraryGeneration, appGeneration) = (next, lib, app);
-        Console.Error.WriteLine($"watch: applied generation={next.Number} library={lib.Number} application={app.Number}");
-        var notification = await channel.Exchange(new(Command.Notify, next), stop);
-        if (notification.Status != Status.Applied || notification.Current != next ||
-            notification.Notification == Notification.None || !Confirmed(notification, lib, app))
-            throw new InvalidOperationException("Project updates applied, but notification status is unknown.");
-        Console.Error.WriteLine($"watch: notification={notification.Notification} {notification.Diagnostic}");
+        output.Applied(next.Number, [], $" library={lib.Number} application={app.Number}");
+        await Notify(stop);
 
         Generation Add(EditResult result, Generation prior)
         {
