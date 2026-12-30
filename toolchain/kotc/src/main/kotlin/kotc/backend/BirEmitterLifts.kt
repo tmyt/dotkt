@@ -2353,7 +2353,7 @@ internal fun BirEmitter.bindLambdaParameters(params: List<IrValueParameter>): Li
 
 /** Bind the extension receiver before the ordinary formals; its generated name is display only. */
 internal fun BirEmitter.bindLambdaReceiver(fn: IrSimpleFunction) {
-	extensionReceiverParam(fn)?.let { bindLocalParameter(it, freshFrameName("__recv", fn)) }
+	extensionReceiverParam(fn)?.let { bindLocalParameter(it, receiverFrameName(fn, "__recv")) }
 }
 
 /** Project a local function as a lexical BIR declaration; captures remain explicit leading parameters. */

@@ -177,16 +177,10 @@ class CtxRecvHolder(val k: Int) {
     }
 }
 
-// The minted receiver name must not ALIAS one of the lambda's own parameters. `__recvN` is a perfectly legal Kotlin
-// identifier, and the lifted method puts the receiver and the lambda's parameters in ONE flat namespace that ilemit
-// indexes BY NAME — two parameters called `__recv0` meant the later declaration silently won and both reads loaded
-// the regular argument (203 -> 303). `freshFrameName` allocates against the lambda's own frame so that cannot happen.
-// NOTE on what this pins: the mint counter is invocation-global, so which index a given lambda draws depends on how
-// many lambdas precede it across the whole suite — these assertions therefore guard the VALUES durably, but only
-// exercise the collision when the counter happens to land here. The red/green evidence for the collision itself is a
-// single-file compile (counter at 0), recorded in the commit that added this.
+// `__recv0` is both a legal user parameter and the first candidate for the receiver's display name.
+// Choose a free name in this frame while keeping the receiver and user parameter bound to their own declarations.
 class AliasRecvHolder(val k: Int) {
-    val f: Int.(Int) -> Int = { __recv1 -> this * 100 + __recv1 + k }
+    val f: Int.(Int) -> Int = { __recv0 -> this * 100 + __recv0 + k }
 }
 
 // The CAPTURED form of the same collision: `__recv0` is read inside the lambda but DECLARED outside it, so a frame
@@ -195,12 +189,8 @@ class AliasRecvHolder(val k: Int) {
 inline fun aliasRunWith(f: Int.() -> Int): Int = 2.f()
 fun aliasCapturedOuter(__recv0: Int): Int = aliasRunWith { this * 100 + __recv0 }
 
-// TWO COUNTERS over one prefix. The lifted receiver parameter is minted from `inlCounter` before the body is
-// emitted; the call-evaluation plan's binding ids are minted from `scopeCounter` WHILE it is emitted. Both used to
-// draw the `__recv` prefix, so they could produce one name in one frame — and ilemit registers a local before
-// emitting its initializer and resolves locals ahead of arguments, so the initializer read its own zero-initialized
-// local instead of the receiver. `Box(7).f()` yielded 99. The temps now live in the `dotkt$` namespace, which no
-// `__`-prefixed mint (and no user identifier) can equal.
+// The lifted receiver and call-evaluation temporaries once shared the `__recv` prefix. A name collision made
+// the temporary's initializer read the temporary itself instead of the receiver, so `Box(7).f()` returned 99.
 class AliasBox(val n: Int) { fun pick(x: Int = n): Int = x }
 fun aliasNormalize(x: AliasBox?): AliasBox = x ?: AliasBox(99)
 inline fun <R> AliasBox.aliasUse(block: AliasBox.() -> R): R = block()
