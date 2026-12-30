@@ -94,12 +94,13 @@ internal sealed class PlanInputs
     // our own immutable copies, never lock the outputs of a project being edited.
     // Preserve directory membership (including the target framework family),
     // reference order, and the SDK's explicit stdlib sidecar.
-    internal BackendPlan PinReferences(DirectoryInfo root)
+    internal BackendPlan PinReferences(DirectoryInfo root, CancellationToken cancellation)
     {
         var directories = new Dictionary<string, string>(StringComparer.Ordinal);
         var copies = new Dictionary<string, string>(StringComparer.Ordinal);
         string Pin(string path)
         {
+            cancellation.ThrowIfCancellationRequested();
             if (copies.TryGetValue(path, out var saved)) return saved;
             var parent = Path.GetDirectoryName(path)!;
             if (!directories.TryGetValue(parent, out var directory))

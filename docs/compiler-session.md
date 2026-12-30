@@ -52,8 +52,9 @@ for the target framework. These runtimes need not be the same as the host.
   Discard superseded results, including any result overtaken after return.
   A source error is recoverable. Cancellation throws and can retire the JVM;
   the next request starts a fresh worker. A compiler failure is not retried
-  transparently. With plugins, each request starts its own JVM unless the host
-  has established plugin isolation and explicitly opts into reuse.
+  transparently. When the plan has SDK-managed compiler arguments, a healthy
+  JVM is reused by default, including plans with declared compiler plugins.
+  Pass `reuseCompilerPlugins: false` to isolate requests that use plugins.
 - Re-evaluate on project/configuration, glob membership, added or deleted
   source files, generator inputs, references, plugin, environment or tool
   changes. Add inputs known only to a custom target via
@@ -84,8 +85,8 @@ compilation inputs and coordinates graph/source-set changes with plan
 re-evaluation. Declare every external preparation dependency as a plan input;
 if a dependency is opaque, keep replay off. The SDK admits only deterministic
 plans with a tracked JVM/compiler, no compiler plugins, no custom JVM options
-and no custom compiler options other than known scalar switches. Allowing a
-plugin to share the worker does not allow it to share compilation results.
+and no custom compiler options other than known scalar switches. Reusing a
+worker with plugins does not allow reusing compilation results.
 Raw frontend argument overrides outside the SDK-generated set also force a
 fresh worker and disallow structural edits, even if the host would otherwise
 reuse a declared plugin worker. The watch command leaves this in-session result reuse off.
@@ -328,8 +329,16 @@ true` and call `CompilerSession.OpenInitialGeneration`. The session takes a
 private copy, checks the PE CodeView identity against the PDB and compares
 source bytes with the PDB Document checksums. A buildless plan, a changed
 revision or a separately instrumented project graph still needs an initial
-compilation. A mismatched DLL/PDB pair is an error. The first live edit
-starts the compiler worker on demand.
+compilation. A mismatched DLL/PDB pair is an error.
+
+After the update agent connects or the debugger confirms the loaded module,
+the host calls `CompilerSession.StartPreparingReferences`. This schedules
+the session's normal pinning and lowering reference snapshot once, without
+starting a JVM, loading plugins or compiling unchanged sources. A save starts
+the frontend immediately and joins that work only when lowering needs it.
+Preparation does not accept an edit: the same plan, revision and publication
+checks still apply. A failed preparation leaves initialization to the request
+path; session shutdown cancels and drains outstanding work.
 
 As in [Roslyn's initial baseline](https://github.com/dotnet/roslyn/blob/main/src/Features/Core/Portable/EditAndContinue/DebuggingSession.cs),
 the module identity comes from the PE and the original definition rows
@@ -355,10 +364,16 @@ leaves the running program and its last confirmed code intact. There is no
 automatic restart, process attach, debugger frame remapping, or guarantee of UI
 refresh. The host reports applied code separately from notification delivery.
 
-With compiler plugins, watch uses a fresh JVM for each save by default.
-Pass `--reuse-compiler-plugins` **before** the plan only if all selected plugins
-support repeated independent compilations in the same JVM. This opts into
-worker reuse, not incremental compilation. It does not affect normal builds.
+With SDK-managed compiler arguments, watch reuses a healthy JVM across saves,
+including with declared compiler plugins. Set
+`<DotKtHotReloadIsolateCompilerPlugins>true</DotKtHotReloadIsolateCompilerPlugins>`
+in the project if a plugin needs its own JVM per compilation. The SDK records
+that decision in the plan for watch, debugger and service hosts. For a direct
+watch invocation, `--no-reuse-compiler-plugins` **before** the plan can also
+request isolation. The existing `--reuse-compiler-plugins` selects the default
+behavior; it cannot override project isolation.
+Opaque compiler arguments always require a fresh JVM. This setting controls
+worker lifetime, not incremental compilation or ordinary builds.
 
 ### Optional two-project watch
 

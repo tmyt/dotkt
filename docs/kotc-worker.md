@@ -3,8 +3,11 @@
 Launch the same kotc distribution with the sole argument `--worker`, with a
 working directory fixed for the session. The owning host provides the same
 resolved toolchain, JVM settings, reference inputs, and compatible plugin inputs
-for its lifetime; it replaces the child when that context changes. The host
-should use one-shot kotc for plugins that cannot be safely run in a shared JVM.
+for its lifetime; it replaces the child when that context changes. An SDK
+compiler session reuses a healthy worker by default for SDK-managed compiler
+arguments, including declared plugins. It uses a fresh worker per request
+when arguments are opaque or when the caller asks to isolate declared plugins.
+Ordinary builds continue to use one-shot kotc.
 There is no listener, discovery, or protocol negotiation.
 
 Send one compile request at a time and await its response. stdin and stdout are

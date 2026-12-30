@@ -4195,7 +4195,8 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         => new(BuildSnapshot(refs, metadataBuild, runtimeStdlibBuild, diagnostic, traceSuspends, targetRuntime), ownsSnapshot: true);
 
     internal static Snapshot BuildSnapshot(IReadOnlyList<string> refs, bool metadataBuild = false, bool runtimeStdlibBuild = false,
-        Action<BirLoweringDiagnostic> diagnostic = null, bool traceSuspends = false, BirTargetRuntime targetRuntime = null)
+        Action<BirLoweringDiagnostic> diagnostic = null, bool traceSuspends = false, BirTargetRuntime targetRuntime = null,
+        CancellationToken cancellation = default)
     {
         MetadataDeclaredMembers.EnsureAvailable();
         // bir2cir is a ref-READER: a consumed cross-module DotKt library references the RUNTIME stdlib
@@ -4237,6 +4238,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         {
             foreach (var entry in catalog.Entries)
             {
+                cancellation.ThrowIfCancellationRequested();
                 var reference = entry.Path;
                 var identity = entry.Identity;
                 assemblies.Add(new ReferenceAssembly(

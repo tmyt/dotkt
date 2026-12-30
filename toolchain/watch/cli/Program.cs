@@ -5,11 +5,11 @@ using System.Runtime.InteropServices;
 var temporary = args is ["--sdk-temporary", ..];
 var sdk = temporary || args is ["--sdk", ..];
 if (sdk) args = args[1..];
-var reusePlugins = args is ["--reuse-compiler-plugins", ..];
-if (reusePlugins) args = args[1..];
+var isolatePlugins = args is ["--no-reuse-compiler-plugins", ..];
+if (isolatePlugins || args is ["--reuse-compiler-plugins", ..]) args = args[1..];
 if (args.Length < 2 || args[0].StartsWith("--", StringComparison.Ordinal))
 {
-    Console.Error.WriteLine("Usage: DotKt.Watch [--sdk] [--reuse-compiler-plugins] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
+    Console.Error.WriteLine("Usage: DotKt.Watch [--sdk] [--no-reuse-compiler-plugins] <DotKtWatchPrepare plan> <update agent> [application arguments...]");
     return 2;
 }
 using var shutdown = new CancellationTokenSource();
@@ -53,8 +53,9 @@ async Task<int> Run(CancellationToken stop)
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
     var template = new PlanInputs(plan);
-    await using var compiler = template.Plan.WatchProject == null ? new CompilerSession(template, reusePlugins, Console.Error.WriteLine) : null;
-    await using var graph = compiler == null ? new ProjectCompiler(template) : null;
+    await using var compiler = template.Plan.WatchProject == null
+        ? new CompilerSession(template, reuseCompilerPlugins: !isolatePlugins, log: Console.Error.WriteLine) : null;
+    await using var graph = compiler == null ? new ProjectCompiler(template, reuseCompilerPlugins: !isolatePlugins) : null;
     using var watcher = new SourceWatcher(template.Plan.WatchSources.Concat(graph?.LibraryTriggers ?? []));
     var developmentHook = template.Plan.Adapter?.StartupHook;
     if (developmentHook is null && template.Plan.CompilerPlugins.Count != 0)
@@ -97,6 +98,7 @@ async Task<int> Run(CancellationToken stop)
     async Task Watch(SourceRevision? previous, CancellationToken token)
     {
         await app.Connect(token);
+        compiler?.StartPreparingReferences(token);
         while (true)
         {
             using var built = await Next(previous, token);

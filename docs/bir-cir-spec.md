@@ -194,7 +194,8 @@ into a staging directory and publish only after success.
 The one-shot MSBuild backend and `HostedBackend.OpenSession(BackendPlan)`
 share lowering, CIR ordering, emission and optional CIR export. A session copies
 the ordered reference paths from one resolved plan and prepares the lowering
-snapshot on its first nonempty request. The owner must keep all plan inputs
+snapshot on its first nonempty request, or earlier if the compiler service
+requests background preparation after launch. The owner must keep all plan inputs
 unchanged, including the reference images, sidecars and resource files. Open a
 new session when the plan changes, even if a changed reference has the same path.
 
