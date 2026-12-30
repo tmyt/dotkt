@@ -17,11 +17,11 @@ public sealed record CompilerSessionOptions
 /// <summary>Serial application compilation for one SDK plan.
 /// Create a new session after SDK re-evaluation. The host must keep the toolchain
 /// and reference inputs fixed and retire this process if the tools change.</summary>
-public sealed class CompilerSession : IAsyncDisposable
+public sealed partial class CompilerSession : IAsyncDisposable
 {
     readonly PlanInputs inputs;
     readonly CompilationPlan plan;
-    readonly HostedBackend.Session backend;
+    HostedBackend.Session? backend;
     readonly DirectoryInfo references;
     readonly bool shareWorker;
     readonly bool reuseOutputs, traceInvalidation;
@@ -56,7 +56,7 @@ public sealed class CompilerSession : IAsyncDisposable
         references = Directory.CreateTempSubdirectory("dotkt-references-");
         try
         {
-            backend = HostedBackend.OpenSession(inputs.PinReferences(references));
+            if (plan.InitialAssembly == null) OpenBackend();
         }
         catch
         {
@@ -68,6 +68,10 @@ public sealed class CompilerSession : IAsyncDisposable
         traceInvalidation = options.TraceInvalidation;
         this.log = log ?? (_ => { });
     }
+
+    // A restored watch launch may never compile. Pin on the first actual
+    // request, under the session gate and the same SDK content checks.
+    HostedBackend.Session OpenBackend() => backend ??= HostedBackend.OpenSession(inputs.PinReferences(references));
 
     /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
     public string? DevelopmentStartupHook => plan.Adapter?.StartupHook;
@@ -178,19 +182,14 @@ public sealed class CompilerSession : IAsyncDisposable
             cancellation.ThrowIfCancellationRequested();
             var module = ModuleAt(owned,
                 Directory.GetFiles(bir, "*.bir." + plan.BirFormat).Order(StringComparer.Ordinal).ToArray());
-            var image = backend.RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
+            var image = OpenBackend().RunWithOrigins(module, plan.Sources.Count == 0 ? null : origins, Report, cancellation,
                 inlineUses == null ? null : inlineUses.Add);
             if (image == null)
             {
                 if (CheckPublication() is { } rejected) return rejected;
                 return Result(CompilationStatus.CompilationError);
             }
-            image = image with
-            {
-                StructuralEdits = !plan.HasSdkCompilerArguments ? StructuralEditPolicy.Unsupported :
-                    plan.Adapter?.Boundary != null ? StructuralEditPolicy.Grouped :
-                    plan.CompilerPlugins.Count == 0 ? StructuralEditPolicy.NoPlugins : StructuralEditPolicy.Unsupported
-            };
+            image = WithPolicy(image);
             if (!revision.Matches(image.Documents))
                 return CheckPublication() ?? Supersede();
             RetainedCompilation? candidate = null;
@@ -374,7 +373,7 @@ public sealed class CompilerSession : IAsyncDisposable
                 try { DropRetained(); }
                 finally
                 {
-                    try { backend.Dispose(); }
+                    try { backend?.Dispose(); }
                     finally { if (Directory.Exists(references.FullName)) references.Delete(recursive: true); }
                 }
             }

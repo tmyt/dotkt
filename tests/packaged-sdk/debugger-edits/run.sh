@@ -13,6 +13,7 @@ printf '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"},"msbuild-sdk
     "$version" > global.json
 opts=(-m:1 -nr:false -p:UseSharedCompilation=false -p:NuGetAudit=false -nologo -v:q)
 dotnet restore app/Example.ktproj "${opts[@]}"
+dotnet build app/Example.ktproj --no-restore -c Debug "${opts[@]}"
 tools="${DOTKT_DEBUGGER_TOOLS:-$(dotnet msbuild app/Example.ktproj -getProperty:DotKtToolchainDir -nologo)}"
 plan="$work/prepared/plan.json"
 dotnet msbuild app/Example.ktproj -getTargetResult:DotKtGetHotReloadLaunch -p:Configuration=Debug "-p:DotKtToolchainDir=${tools%/}/" \

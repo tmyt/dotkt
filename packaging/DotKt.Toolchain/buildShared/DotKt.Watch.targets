@@ -10,9 +10,9 @@
   <UsingTask TaskName="DotKt.Build.SelectHotReloadAdapter" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET"
              TaskFactory="TaskHostFactory" Condition="'$(MSBuildRuntimeType)' == 'Full'" />
 
-  <!-- Providers run BeforeTargets="DotKtCollectHotReloadAdapters" against the resolved
-       plugins and a private copy of the options. Never change the ordinary response. -->
-  <Target Name="_DotKtSeedHotReloadOptions" DependsOnTargets="_DotKtPrepareCompilationPlanInputs">
+  <!-- Resolve the same compiler profile in the ordinary Debug build and in
+       the host. Only launch preparation stages the development hook. -->
+  <Target Name="_DotKtSeedHotReloadOptions" DependsOnTargets="DotKtComputeCompileOptions">
     <ItemGroup>
       <DotKtHotReloadPluginOption Include="@(DotKtCompilerPluginOption)" />
     </ItemGroup>
@@ -22,6 +22,7 @@
         CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" Sources="@(KotlinCompile)"
         HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)"
         ProjectWatch="$(DotKtWatchProjectReferences)" AllowNoAdapter="$([System.String]::IsNullOrEmpty('$(DotKtWatchAdapterTargets)'))">
+      <Output TaskParameter="EditArguments" ItemName="_DotKtEditArgument" />
       <Output TaskParameter="Selected" ItemName="_DotKtSelectedAdapter" />
       <Output TaskParameter="UnsupportedReason" PropertyName="_DotKtWatchUnsupported" />
     </DotKt.Build.SelectHotReloadAdapter>

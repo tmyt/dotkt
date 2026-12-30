@@ -25,7 +25,8 @@ internal sealed record DebugSymbolSnapshot(
         var id = new BlobContentId(pdb.DebugMetadataHeader!.Id);
         if (id.Guid != codeView.Guid || id.Stamp != directory[0].Stamp || codeView.Age != 1 ||
             pdb.MethodDebugInformation.Count != module.Reader.MethodDefinitions.Count ||
-            pdb.GetEditAndContinueMapEntries().Any() || pdb.CustomDebugInformation.Count != 0)
+            pdb.GetEditAndContinueMapEntries().Any() || pdb.CustomDebugInformation.Any(handle =>
+                !EditImageFile.IsKnown(pdb.GetGuid(pdb.GetCustomDebugInformation(handle).Kind))))
             throw new UnsupportedEdit("Unexpected Portable PDB identity or debug information.");
 
         string PathOf(DocumentHandle handle) => pdb.GetString(pdb.GetDocument(handle).Name);

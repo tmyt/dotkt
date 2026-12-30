@@ -40,6 +40,13 @@ public sealed record IlEmitOptions
 
     /// <summary>Reports actual IL member operands linked to definitions in this implementation.</summary>
     public Action<IReadOnlyList<IlEmitDefinitionUse>>? ImplementationUses { get; init; }
+
+    // The host owns the debug records. Supply the exact physical rows before
+    // computing the shared deterministic PE/PDB identity, never for the ref view.
+    internal Func<IReadOnlyList<(object Declaration, int MetadataToken)>,
+        IReadOnlyList<(int Parent, Guid Kind, byte[] Value)>>? ImplementationDebugInformation { get; init; }
+    internal IReadOnlyDictionary<string, byte[]>? ImplementationSourceChecksums { get; init; }
+    internal Action<Guid>? ImplementationModuleId { get; init; }
 }
 
 /// <summary>A same-module definition used by an emitted IL instruction. A zero body token
@@ -117,7 +124,7 @@ public static partial class IlEmit
             assemblyMetadata: assemblyOptions?.AssemblyMetadata, diagnostic: options.Diagnostic, trace: options.Trace,
             friendAssemblies: friendAssemblies)
             .EmitAssembly(files, library, options.ImplementationDefinitions, options.ImplementationConstant,
-                options.ImplementationUses);
+                options.ImplementationUses, options);
 
         // The reference view follows producer-authored TypeDef ownership and emits throwing bodies.
         if (referenceAssemblyPath != null)

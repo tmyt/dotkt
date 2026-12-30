@@ -88,7 +88,7 @@ and no custom compiler options other than known scalar switches. Allowing a
 plugin to share the worker does not allow it to share compilation results.
 Raw frontend argument overrides outside the SDK-generated set also force a
 fresh worker and disallow structural edits, even if the host would otherwise
-reuse a declared plugin worker. The watch command leaves result reuse off.
+reuse a declared plugin worker. The watch command leaves this in-session result reuse off.
 
 The session may retain **one** verified success in a private directory. It
 rechecks exact source bytes, resolved source links and fixed plan files before
@@ -303,14 +303,41 @@ and stages the runtime configuration, dependencies and copy-to-output files in
 the normal generated sources and reference caches under `obj`. It does not
 compile or overwrite the normal application DLL, PDB or launch files.
 Invoke the target on the application project, not a solution, and omit global
-output-path overrides. The watch host builds the initial implementation from
-that plan and starts one child. SDK launches preserve the caller's working
+output-path overrides. SDK launches preserve the caller's working
 directory; the standalone plan runner defaults to `run/`. Additional
 arguments are forwarded to the child. Only the child gets the development
 environment and startup hook. After it exits (or after Ctrl-C stops the watch
 host), the private directory can be removed.
 On Unix, use a short temporary directory such as `TMPDIR=/tmp` if the
 runtime reports that its local update socket path is too long.
+
+### Generation zero
+
+For an unoptimized .NET 10 Debug application with portable symbols, the
+ordinary inner build produces the implementation DLL and its matching
+Portable PDB. MSBuild checks the same frontend and backend inputs and
+completion stamps for launch as for build. Declare plugin-read files in
+`@(CustomAdditionalCompileInputs)`; include them before
+`DotKtComputeCompileOptions` so deletions also change the options manifest.
+There is no second watch output cache.
+
+The launch plan identifies a current implementation in `InitialAssembly`.
+The CLI and debugger capture the saved files with `includeSourceChecksums:
+true` and call `CompilerSession.OpenInitialGeneration`. The session takes a
+private copy, checks the PE CodeView identity against the PDB and compares
+source bytes with the PDB Document checksums. A buildless plan, a changed
+revision or a separately instrumented project graph still needs an initial
+compilation. A mismatched DLL/PDB pair is an error. The first live edit
+starts the compiler worker on demand.
+
+As in [Roslyn's initial baseline](https://github.com/dotnet/roslyn/blob/main/src/Features/Core/Portable/EditAndContinue/DebuggingSession.cs),
+the module identity comes from the PE and the original definition rows
+anchor [edit maps in Portable PDB](https://github.com/dotnet/roslyn/blob/main/src/Compilers/Core/Portable/PEWriter/MetadataWriter.PortablePdb.cs).
+Unlike Roslyn, the host has no old Kotlin Compilation or resident source
+model. DotKt-specific CustomDebugInformation therefore also records the
+authored Kotlin edit model and its cross-definition links. The compiler
+emits these records before assigning the deterministic PE/PDB identity.
+The session owns edit policy and generation history; neither is debug data.
 
 The SDK selects save triggers in `WatchSources` separately from the full
 module in `Sources`. A `KotlinCompile` item with `Watch="false"` is still
@@ -385,7 +412,7 @@ hook. Framework-specific decisions belong in the provider, not in the SDK:
 - Ordered edits also require `OrderedEditSource` (an absolute path in the
   compilation), `RegionFunction` and `ItemFunction` with one plugin and
   SDK-managed compiler arguments.
-- Customize only `@(DotKtHotReloadPluginOption)`, the launch-local copy of
+- Customize only `@(DotKtHotReloadPluginOption)`, the Debug profile copy of
   plugin options. Only a provider declaring its resolved `CompilerPlugin` can
   customize these options. List any auxiliary files in `@(DotKtCompilationPlanInput)`.
   The plan pins the selected hook, plugins, response and ordered source.
@@ -398,7 +425,7 @@ helper. Its hook is built against that Runtime, not compiled in the consuming
 project. No independent runtime version is selected. Only a host implementing
 the attachment contract below can request recomposition.
 
-The adapter prepares a private plugin response for the baseline and every save.
+The adapter selects the same plugin options for the Debug build and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in
 separate groups. A new group can still displace a later sibling. When a
 handler changes its captures, even an unchanged caller may be remembering

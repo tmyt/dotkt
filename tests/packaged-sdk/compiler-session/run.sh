@@ -101,7 +101,7 @@ if [[ -n "$plugin_probe" ]]; then
     jq -e '.TargetResults.DotKtGetHotReloadLaunch.Items[0].SupportsDebuggerEdits == "true"' grouped.json >/dev/null
     jq -e '.CompilerPlugins == [.Adapter.CompilerPlugin] and .InputFiles[.Adapter.StartupHook] and
         .InputFiles[.Adapter.CompilerPlugin] and .Adapter.Boundary.ExcludeAnnotations == []' "$plan" >/dev/null
-    grep -Fq 'dotkt.fixture:answer=ordinary' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
+    grep -Fq 'dotkt.fixture:answer=private' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
     dotnet host/Probe.dll --adapter "$plan" "$work/grouped/run/Adapter.dll"
     test "$(dotnet grouped/run/Adapter.dll)" = $'private\nend'
 fi

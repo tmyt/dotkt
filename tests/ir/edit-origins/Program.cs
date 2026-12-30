@@ -11,12 +11,13 @@ using var lowering = Bir2Cir.CreateSession(new BirLoweringOptions {
     AssemblyName = module, CompileReferences = references, TargetRuntime = BirTargetRuntime.FromFrameworkMoniker(args[3]),
 });
 
-var baseline = Compile("before", reverse: false);
+var original = Compile("before", reverse: false);
+using var pe = new PEReader(File.OpenRead(Path.Combine(root, "before", module + ".dll")));
+var reader = pe.GetMetadataReader();
+var baseline = Cached(original, reader);
 var next = Compile("after", reverse: true);
 var changes = baseline.Match(next, out var reason) ?? throw new Exception(reason);
 Require(changes.ChangedCandidateMethods.Count == 4, "Expected an overload, a closure, a spliced argument and a moved body.");
-using var pe = new PEReader(File.OpenRead(Path.Combine(root, "before", module + ".dll")));
-var reader = pe.GetMetadataReader();
 Require(changes.PreviousModule == reader.GetGuid(reader.GetModuleDefinition().Mvid), "Not the implementation MVID.");
 
 int Selected(string text)
@@ -112,11 +113,33 @@ void CheckMaterializedCarrier(EditImage before, EditImage after, EditCorresponde
     }
 }
 
-static void CheckStateBoundaries(EditImage before, EditImage after)
+static EditImage Cached(EditImage image, MetadataReader implementation)
+{
+    var records = EditImageFile.Write(image);
+    var symbols = new MetadataBuilder();
+    foreach (var (parent, kind, value) in records)
+        symbols.AddCustomDebugInformation(MetadataTokens.EntityHandle(parent), symbols.GetOrAddGuid(kind),
+            symbols.GetOrAddBlob(value));
+    var rows = new int[MetadataTokens.TableCount];
+    foreach (var table in new[] { TableIndex.Module, TableIndex.TypeDef, TableIndex.MethodDef, TableIndex.Field })
+        rows[(int)table] = implementation.GetTableRowCount(table);
+    var buffer = new BlobBuilder();
+    new PortablePdbBuilder(symbols, [.. rows], default, idProvider: null).Serialize(buffer);
+    using var pdb = MetadataReaderProvider.FromPortablePdbImage(buffer.ToImmutableArray());
+    var restored = EditImageFile.Read(pdb.GetMetadataReader(), implementation.GetGuid(implementation.GetModuleDefinition().Mvid));
+    var replay = EditImageFile.Write(restored);
+    Require(records.Count == replay.Count && records.Zip(replay).All(pair =>
+        pair.First.Parent == pair.Second.Parent && pair.First.Kind == pair.Second.Kind &&
+        pair.First.Value.AsSpan().SequenceEqual(pair.Second.Value)), "Edit records did not round-trip in canonical order.");
+    Require(restored.StructuralEdits == StructuralEditPolicy.Unsupported, "Host edit policy leaked into the PDB.");
+    return restored;
+}
+
+void CheckStateBoundaries(EditImage before, EditImage after)
 {
     before = before with { StructuralEdits = StructuralEditPolicy.Grouped };
     after = after with { StructuralEdits = StructuralEditPolicy.Grouped };
-    var oldBoundary = WithBoundary(before, out int oldMethod);
+    var oldBoundary = Cached(WithBoundary(before, out int oldMethod), reader) with { StructuralEdits = before.StructuralEdits };
     var newBoundary = WithBoundary(after, out int newMethod);
     Require(oldMethod != newMethod, "The retained boundary body must move to another physical row.");
     var preserved = oldBoundary.Match(newBoundary, out var reason) ?? throw new Exception(reason);
@@ -210,6 +233,7 @@ EditImage Compile(string key, bool reverse)
         ReferenceAssemblyPath = Path.Combine(directory, "ref", module + ".dll"),
         ImplementationDefinitions = links.Emitted,
         ImplementationConstant = links.Constant,
+        ImplementationUses = links.Uses,
     });
     return links.Image ?? throw new Exception("Missing implementation report.");
 }

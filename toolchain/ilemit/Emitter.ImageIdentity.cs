@@ -8,7 +8,8 @@ sealed partial class Emitter
 {
     readonly bool _deterministic;
 
-    BlobContentId DeterministicSymbolsSeed()
+    BlobContentId DeterministicSymbolsSeed(IReadOnlyDictionary<string, byte[]> checksums,
+        IReadOnlyList<(int Parent, Guid Kind, byte[] Value)> records)
     {
         // The PE's initial CodeView ID seeds its content hash with the source points. That PE hash then
         // includes the actual MethodDef-to-body map, local signatures and entry point too, and becomes
@@ -29,6 +30,20 @@ sealed partial class Emitter
             }
         }
         WriteSourceLocalIdentity(identity);
+        if (checksums != null)
+            foreach (var (path, hash) in checksums.OrderBy(p => p.Key, StringComparer.Ordinal))
+            {
+                identity.WriteSerializedString(path);
+                identity.WriteBytes(hash);
+            }
+        if (records != null)
+            foreach (var (parent, kind, value) in records)
+            {
+                identity.WriteInt32(parent);
+                identity.WriteGuid(kind);
+                identity.WriteInt32(value.Length);
+                identity.WriteBytes(value);
+            }
         return ContentId(identity.GetBlobs());
     }
 

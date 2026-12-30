@@ -28,7 +28,8 @@ async Task<int> Run(CancellationToken stop)
         throw new InvalidOperationException(reason);
     long revisionNumber = 0;
     var liveRevision = compiler.Capture(revisionNumber, includeSourceChecksums: true);
-    using var first = await Build(compiler, liveRevision, stop) ?? throw new InvalidOperationException("Cannot build the initial module.");
+    using var first = compiler.OpenInitialGeneration(liveRevision, stop)
+        ?? await Build(compiler, liveRevision, stop) ?? throw new InvalidOperationException("Cannot build the initial module.");
     string image = Path.Combine(launch, Path.GetFileName(first.AssemblyPath));
     if (!File.Exists(Path.ChangeExtension(image, ".deps.json")) || !File.Exists(Path.ChangeExtension(image, ".runtimeconfig.json")))
         throw new InvalidOperationException("The private launch is missing the SDK runtime manifests.");

@@ -51,9 +51,16 @@ fun main(args: Array<String>) {
     check(System.IO.File.Exists(System.IO.Path.Combine(System.AppContext.BaseDirectory, "launch.txt")))
     println("arguments:" + args.joinToString("|"))
     println("output:" + System.IO.Path.TrimEndingDirectorySeparator(System.AppContext.BaseDirectory))
-    println("started:" + System.Environment.ProcessId)
-    while (message() == "wait" && suffix() == "") System.Threading.Thread.Sleep(40)
-    println(message() + suffix() + ":" + System.Environment.ProcessId)
+    val pid = System.Environment.ProcessId
+    println("started:" + pid)
+    var previous = "wait"
+    while (true) {
+        val current = message() + suffix()
+        if (current != previous) println(current + ":" + pid)
+        if (current != "wait" && current != "warm-first-included") return
+        previous = current
+        System.Threading.Thread.Sleep(40)
+    }
 }
 fun message() =
 EOF
@@ -95,13 +102,27 @@ require_line() {
 }
 trap stop_watch EXIT
 
-start_watch ../launch.log -- "another two words" --literal
+reuse='watch: loaded Debug generation from DLL and Portable PDB'
+launch_args=(-- "another two words" --literal)
+
+start_watch ../launch-cold.log "${launch_args[@]}"
 expect 'Fix the error to continue'
 save wait
-expect '^started:[0-9]+'
+expect '^started:[0-9]+$'
+cold_pid=$(sed -n 's/^started://p' "$log" | head -1)
+expect "^watch: ready pid=$cold_pid$"
+cold_output=$(sed -n 's/^output://p' "$log" | head -1)
+require_line "$log" "$reuse"
+stop_watch
+
+start_watch ../launch.log "${launch_args[@]}"
+expect '^started:[0-9]+$'
 require_line "$log" 'arguments:one|two words|another two words|--literal'
 pid=$(sed -n 's/^started://p' "$log" | head -1)
 expect "^watch: ready pid=$pid$"
+require_line "$log" "$reuse"
+test "$pid" != "$cold_pid"
+test "$(sed -n 's/^output://p' "$log" | head -1)" != "$cold_output"
 plan=$(find obj/Debug/net10.0/dotkt-watch -name plan.json -print -quit)
 jq -e 'any(.Sources[]; endswith("/Excluded.kt")) and (.WatchSources | length == 1 and (.[0] | endswith("/Main.kt")))' "$plan" >/dev/null
 echo 'fun suffix() = "-included"' > Excluded.kt
@@ -117,6 +138,9 @@ if grep -Eq '^(watch: (applied|updates stopped)|wait-included:)' "$log"; then
     tail -35 "$log" >&2
     exit 1
 fi
+save warm-first
+expect "^warm-first-included:$pid$"
+expect '^watch: applied generation=1$'
 save live
 expect "^live-included:$pid$"
 expect 'Waiting for a file to change before restarting'
@@ -127,7 +151,18 @@ expect '^relaunched:[0-9]+'
 test "$(grep -c '^started:' "$log")" = 2
 test "$(sed -n 's/^relaunched://p' "$log")" != "$pid"
 stop_watch
-echo 'dotnet watch: initial error, same-process edit, exit and relaunch: PASS'
+echo 'dotnet watch: initial error, warm relaunch, two same-process edits, exit and relaunch: PASS'
+
+# A change to a non-trigger is still an ordinary compiler input: the
+# outer build must update the DLL and PDB before a host can adopt them.
+echo 'fun suffix() = "-stopped"' > Excluded.kt
+start_watch ../launch-invalidated.log "${launch_args[@]}"
+expect '^relaunched(-stopped)?:[0-9]+$'
+require_line "$log" "$reuse"
+require_line "$log" "relaunched-stopped:$(sed -n 's/^started://p' "$log" | head -1)"
+stop_watch
+echo 'fun suffix() = ""' > Excluded.kt
+echo 'dotnet watch: excluded input invalidates the next launch baseline: PASS'
 dotnet watch --list > ../watch-list.log
 require_line ../watch-list.log "$PWD/Main.kt"
 if grep -Fq 'Excluded.kt' ../watch-list.log; then echo 'Excluded source in outer watch set.' >&2; exit 1; fi

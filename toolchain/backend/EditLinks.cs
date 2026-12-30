@@ -11,6 +11,8 @@ namespace DotKt.Build;
 internal sealed class EditLinks
 {
     readonly KotcEditOrigins source;
+    internal IReadOnlyDictionary<string, byte[]> SourceChecksums => source.SourceChecksums
+        .ToDictionary(file => file.Name, file => Convert.FromHexString(file.Sha256), StringComparer.Ordinal);
     readonly Dictionary<(string Kind, string Id), KotcEditOrigins.Edge?> declarations = [];
     readonly Dictionary<string, KotcEditOrigins.Edge?> captures = new(StringComparer.Ordinal);
     readonly Dictionary<(string File, long Offset), KotcEditOrigins.Edge?> carriers = [];

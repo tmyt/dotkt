@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Build.Framework;
@@ -30,6 +32,10 @@ public sealed record CompilationPlan(string ProjectPath, string WorkingDirectory
     /// <summary>SDK-owned admission for deterministic, closed whole-output replay.
     /// The host must separately attest to project and custom-input completeness.</summary>
     public bool SupportsIdenticalOutputReuse { get; init; }
+    /// <summary>MSBuild-selected implementation for generation zero. The matching symbols
+    /// are Module.PortablePdbPath. Neither file is an input to later edits.</summary>
+    public string? InitialAssembly { get; init; }
+    public Guid? InitialModuleId { get; init; }
 
     // The SDK launch result and an already-open service session must agree.
     internal string? DebuggerEditUnsupportedReason =>
@@ -83,6 +89,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
     public string? CompilerFingerprint { get; set; }
     public string? FriendResponseFile { get; set; }
     public string? PluginResponseFile { get; set; }
+    public string? InitialAssembly { get; set; }
     public ITaskItem? SelectedAdapter { get; set; }
     public bool WatchProducer { get; set; }
     public ITaskItem[] WatchDependency { get; set; } = [];
@@ -176,6 +183,8 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
                 backend, MakeModule([]), paths, CompilationPlan.Snapshot(paths))
             {
                 WatchSources = Paths(WatchSources),
+                InitialAssembly = Optional(InitialAssembly),
+                InitialModuleId = Optional(InitialAssembly) is { } image ? ReadModuleId(image) : null,
                 Adapter = adapter,
                 WatchProject = watch,
                 HasSdkCompilerArguments = hasSdkArguments,
@@ -215,6 +224,13 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             Log.LogErrorFromException(ex, showStackTrace: false);
             return false;
         }
+    }
+
+    static Guid ReadModuleId(string image)
+    {
+        using var pe = new PEReader(File.OpenRead(image));
+        var reader = pe.GetMetadataReader();
+        return reader.GetGuid(reader.GetModuleDefinition().Mvid);
     }
 
     private Dictionary<string, string> GetCompilerEnvironment()

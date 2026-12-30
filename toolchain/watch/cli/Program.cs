@@ -63,7 +63,8 @@ async Task<int> Run(CancellationToken stop)
         (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) ||
          string.Equals(developmentHook, hook, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))
         throw new InvalidOperationException("Provide distinct startup hook files with no path-list separator.");
-    using var first = await Next(null, stop);
+    using var first = graph == null
+        ? await NextBuild(compiler!, watcher, null, stop, initial: true) : await Next(null, stop);
     var hooks = developmentHook == null ? hook : developmentHook + Path.PathSeparator + hook;
     using var app = new RunningApp(first.Artifacts, launch, hooks, args[2..], graph?.Library,
         sdk ? Environment.CurrentDirectory : launch, sdk ? Environment.ProcessPath : null);
@@ -108,7 +109,8 @@ async Task<int> Run(CancellationToken stop)
     }
 }
 
-static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watcher, SourceRevision? previous, CancellationToken stop)
+static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watcher, SourceRevision? previous, CancellationToken stop,
+    bool initial = false)
 {
     // Watch contents, not timestamps or editor rename events. Only SDK-selected files
     // participate. One serialized build at a time; a newer save supersedes its output.
@@ -123,7 +125,7 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watch
         SourceRevision snapshot;
         try
         {
-            snapshot = compiler.Capture(revision++);
+            snapshot = compiler.Capture(revision++, includeSourceChecksums: initial);
             unavailableSince = null;
             await Task.Delay(80, stop);
             if (!snapshot.IsCurrent()) continue;
@@ -138,6 +140,12 @@ static async Task<Build> NextBuild(CompilerSession compiler, SourceWatcher watch
             continue;
         }
         previous = snapshot;
+        if (initial && compiler.OpenInitialGeneration(snapshot, stop) is { } built)
+        {
+            Console.Error.WriteLine("watch: loaded Debug generation from DLL and Portable PDB");
+            return new(snapshot, built);
+        }
+        initial = false;
         var result = await compiler.CompileAsync(snapshot, stop);
         if (result.Status == CompilationStatus.Superseded) { previous = null; continue; }
         foreach (var d in result.Diagnostics)

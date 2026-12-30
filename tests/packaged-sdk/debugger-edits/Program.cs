@@ -45,7 +45,8 @@ async Task Symbols()
 {
     await using var compiler = new CompilerSession(plan);
     int revision = 0;
-    using var first = await Compile();
+    using var first = compiler.OpenInitialGeneration(compiler.Capture(revision, includeSourceChecksums: true), stop)
+        ?? throw new Exception("Expected the SDK's Debug generation, without a second compile.");
     using (var inlineImage = new PEReader(File.OpenRead(first.AssemblyPath)))
     using (var pdb = MetadataReaderProvider.FromPortablePdbStream(File.OpenRead(first.PdbPath!)))
     {

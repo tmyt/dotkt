@@ -30,7 +30,9 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 	val editOriginsArg = "-Xdotkt-edit-origins="
 	val orderedSourceArg = "-Xdotkt-ordered-edit-source="
 	val orderedContractArg = "-Xdotkt-ordered-edit-contract="
-	val (pluginFiles, remainingArgs) = args.partition { it.startsWith(sdkPluginArgs) }
+	val sdkEditArgs = "-Xdotkt-edit-arguments="
+	val expanded = args.flatMap { if (it.startsWith(sdkEditArgs)) readSdkArgumentFile(it.removePrefix(sdkEditArgs)) else listOf(it) }
+	val (pluginFiles, remainingArgs) = expanded.partition { it.startsWith(sdkPluginArgs) }
 	val (friendFiles, nonFriendArgs) = remainingArgs.partition { it.startsWith(sdkFriendPaths) }
 	val (editOriginsArgs, otherArgs) = nonFriendArgs.partition { it.startsWith(editOriginsArg) }
 	val (orderedSources, remaining) = otherArgs.partition { it.startsWith(orderedSourceArg) }

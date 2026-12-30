@@ -12,6 +12,7 @@
     <AssemblyName>ilemit</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="DotKt.Backend" />
     <ProjectReference Include="../ir/DotKt.Ir.csproj" GlobalPropertiesToRemove="OutputPath" />
     <Compile Include="../ref-common/ManagedReferenceCatalog.cs" Link="ManagedReferenceCatalog.cs" />
     <Compile Include="../ref-common/ExactReferenceTypeName.cs" Link="ExactReferenceTypeName.cs" />
