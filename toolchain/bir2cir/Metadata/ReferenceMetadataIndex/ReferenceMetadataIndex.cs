@@ -4204,7 +4204,7 @@ sealed partial class ReferenceMetadataIndex : IDisposable
         // twin — alias so that reference resolves to DotKt.Private.Stdlib (same type shapes).
         var catalog = ManagedReferenceCatalog.Create(refs, "bir2cir", refStdlibAliasesRuntime: true, diagnostic: (kind, message) =>
             diagnostic?.Invoke(new(kind == ManagedReferenceCatalog.DiagnosticKind.Warning
-                ? BirLoweringDiagnosticKind.Warning : BirLoweringDiagnosticKind.Information, message)));
+                ? BirLoweringDiagnosticKind.Warning : BirLoweringDiagnosticKind.Trace, message)));
         var assemblies = new List<ReferenceAssembly>();
         if (catalog.Entries.Count == 0)
             return new Snapshot(assemblies, catalog, metadataBuild: metadataBuild,

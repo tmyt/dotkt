@@ -24,6 +24,7 @@ static partial class WatchApp
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(4));
         var temp = Directory.CreateTempSubdirectory("dotkt-watch-");
         var start = Dotnet(watch, plan, agent);
+        start.Environment["DOTKT_WATCH_VERBOSE"] = "1"; // Check each module's committed generation.
         start.RedirectStandardInput = true;
         foreach (var key in new[] { "TMPDIR", "TMP", "TEMP" }) start.Environment[key] = temp.FullName;
         using var process = Process.Start(start)!;

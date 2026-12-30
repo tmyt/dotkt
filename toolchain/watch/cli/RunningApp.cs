@@ -8,11 +8,15 @@ internal sealed partial class RunningApp : IDisposable
     readonly Process process;
     readonly UpdateChannel channel;
     readonly EditSession edits;
+    readonly WatchOutput output;
+    readonly bool adapter;
     Generation running;
 
     internal RunningApp(CompilationArtifacts initial, string directory, string hook, string[] args,
-        CompilationArtifacts? library, string workingDirectory, string? dotnet)
+        CompilationArtifacts? library, string workingDirectory, string? dotnet, WatchOutput output, bool adapter)
     {
+        this.output = output;
+        this.adapter = adapter;
         var image = Path.Combine(directory, Path.GetFileName(initial.AssemblyPath));
         var application = Path.Combine(directory, Path.GetFileNameWithoutExtension(initial.AssemblyPath));
         if (!File.Exists(application + ".deps.json") || !File.Exists(application + ".runtimeconfig.json"))
@@ -104,14 +108,25 @@ internal sealed partial class RunningApp : IDisposable
 
         edits.Complete(change, true);
         running = next;
-        Console.Error.WriteLine($"watch: applied generation={change.Generation}");
-        foreach (string scope in change.RecreatedState) Console.Error.WriteLine($"watch: state recreation requested: {scope}");
-        var notification = await channel.Exchange(new(Command.Notify, next), stop);
-        if (notification.Current != next || notification.Status != Status.Applied ||
-            notification.Notification == Notification.None)
-            throw new InvalidOperationException("Code was applied, but notification status is unknown.");
-        Console.Error.WriteLine($"watch: notification={notification.Notification} {notification.Diagnostic}");
+        output.Applied(change.Generation, change.RecreatedState);
+        await Notify(stop);
         return true;
+    }
+
+    // Both launch modes have committed their acknowledged update before this
+    // exchange. A missing notification receipt must not imply a failed Apply.
+    async Task Notify(CancellationToken stop)
+    {
+        Receipt receipt;
+        try { receipt = await channel.Exchange(new(Command.Notify, running), stop); }
+        catch (Exception e) when (!stop.IsCancellationRequested)
+        {
+            throw new InvalidOperationException($"Code was applied, but notification status is unknown. {e.Message}", e);
+        }
+        if (receipt.Current != running || receipt.Status != Status.Applied ||
+            dependency != null && !Confirmed(receipt, libraryGeneration, appGeneration))
+            throw new InvalidOperationException("Code was applied, but notification status is unknown.");
+        output.Notified(receipt, adapter);
     }
 
     public void Dispose()

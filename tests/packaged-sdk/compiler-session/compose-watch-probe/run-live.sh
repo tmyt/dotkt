@@ -138,7 +138,7 @@ if [[ "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 ]]; then watch_timeout=480; fi
 coproc WATCH {
     cd "$working_directory"
     exec timeout --kill-after=5s "${watch_timeout}s" env -u DOTNET_STARTUP_HOOKS -u DOTNET_MODIFIABLE_ASSEMBLIES TMPDIR=/tmp \
-        dotnet exec "$host" --sdk "$plan" "$agent" 2>&1
+        DOTKT_WATCH_VERBOSE=1 dotnet exec "$host" --sdk "$plan" "$agent" 2>&1
 }
 pid=$WATCH_PID
 exec {reader}<&"${WATCH[0]}" {writer}>&"${WATCH[1]}"

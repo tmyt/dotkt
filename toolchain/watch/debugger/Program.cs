@@ -120,7 +120,7 @@ async Task<int> Run(CancellationToken stop)
 static async Task<CompilationArtifacts?> Build(CompilerSession compiler, SourceRevision revision, CancellationToken stop)
 {
     var result = await compiler.CompileAsync(revision, stop);
-    foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity != "INFORMATION"))
+    foreach (var diagnostic in result.Diagnostics.Where(d => d.Severity is not ("INFORMATION" or "TRACE")))
         Console.Error.WriteLine($"{diagnostic.File}({diagnostic.Line},{diagnostic.Column}): {diagnostic.Severity} {diagnostic.Code}: {diagnostic.Message}");
     if (result.Artifacts == null) Console.WriteLine($"edit refused: {result.Status}");
     return result.Artifacts;

@@ -9,6 +9,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="watch-probe/**/*.cs;compose-watch-probe/**/*.cs" />
+    <Compile Include="../../../toolchain/watch/Protocol.cs" Link="Protocol.cs" />
+    <Compile Include="../../../toolchain/watch/cli/WatchOutput.cs" Link="WatchOutput.cs" />
     <Reference Include="DotKt.Service" HintPath="$(DotKtCompilerServicePath)" />
     <Reference Include="DotKt.Backend" HintPath="$(_HostingDir)/DotKt.Backend.dll" />
     <Reference Include="DotKt.Edits" HintPath="$(_HostingDir)/DotKt.Edits.dll" />

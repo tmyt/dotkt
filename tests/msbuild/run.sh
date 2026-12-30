@@ -509,10 +509,11 @@ fun exactMarker(): String = ExactRidProbe.TargetOnlyMarker()
 fun familyMarker(): String = FamilyRidProbe.FamilyOnlyMarker()
 KOTLIN
 
-# -v n retains hosted RID-selection diagnostics; the standalone replays below
-# reuse these resolved references and the explicit CIR export.
+# Capture both verbosity levels from one build. Routine hosted RID decisions belong
+# only in the detailed log; the standalone replays reuse the resolved references and CIR.
 rid_rc=0
-dotnet build "$rid/app/app.ktproj" -r "$rid_target" -v n --nologo >"$rid/build.log" 2>&1 || rid_rc=$?
+dotnet build "$rid/app/app.ktproj" -r "$rid_target" -v d --nologo \
+	-flp:"logfile=$rid/build-normal.log;verbosity=normal" >"$rid/build.log" 2>&1 || rid_rc=$?
 rid_asm="$rid/app/bin/Debug/net10.0/$rid_target/app.dll"
 rid_intermediate="$rid/app/obj/Debug/net10.0/$rid_target"
 rid_msg=""
@@ -527,6 +528,8 @@ elif ! grep -qF "ilemit runtime: 'DotKt.Tests.Rid.Exact' has 2 RID builds; selec
 	rid_msg="ilemit did not report selecting the runtimes/$rid_target/lib asset of DotKt.Tests.Rid.Exact out of 2 candidates"
 elif ! grep -qF "ilemit runtime: 'DotKt.Tests.Rid.Family' has 2 RID builds; selected runtimes/$rid_family/lib asset for target $rid_target" "$rid/build.log"; then
 	rid_msg="ilemit did not fall back through the RID graph to the runtimes/$rid_family/lib asset of DotKt.Tests.Rid.Family for target $rid_target"
+elif [[ ! -s "$rid/build-normal.log" ]] || grep -qF "ilemit runtime: 'DotKt.Tests.Rid." "$rid/build-normal.log"; then
+	rid_msg="the normal-verbosity build log is missing or exposes routine RID-selection traces"
 elif [[ ! -f "$rid_asm" ]]; then
 	rid_msg="no emitted assembly at ${rid_asm#$ROOT/}"
 elif ! LC_ALL=C grep -qa 'TargetOnlyMarker' "$rid_asm" || ! LC_ALL=C grep -qa 'FamilyOnlyMarker' "$rid_asm"; then
@@ -593,7 +596,7 @@ if [[ -z "$rid_msg" ]]; then
 	echo "PASS  ktproj-crosstarget-rid-assets (host $rid_host -> target $rid_target; exact + $rid_family family fallback)"
 else
 	echo "FAIL  ktproj-crosstarget-rid-assets (host $rid_host -> target $rid_target): $rid_msg"
-	# -v n makes the raw build log enormous; show only the tool diagnostics and errors. Full logs stay in
+	# Detailed output makes the raw build log enormous; show only the tool diagnostics and errors. Full logs stay in
 	# build/tests-msbuild/rid-crosstarget/{build,builtin-chain,negative}.log.
 	for rid_log in build builtin-chain negative; do
 		[[ -f "$rid/$rid_log.log" ]] || continue

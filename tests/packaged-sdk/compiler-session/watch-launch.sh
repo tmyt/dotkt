@@ -87,7 +87,7 @@ expect() {
 start_watch() {
     log=$1
     shift
-    DOTNET_CLI_UI_LANGUAGE=en-US DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER=1 \
+    DOTNET_CLI_UI_LANGUAGE=en-US DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER=1 DOTKT_WATCH_VERBOSE=0 \
         timeout -k 8s 240s dotnet watch --non-interactive "$@" > "$log" 2>&1 &
     watcher=$!
 }
@@ -132,20 +132,20 @@ plan=$(find obj/Debug/net10.0/dotkt-watch -name plan.json -print -quit)
 jq -e 'any(.Sources[]; endswith("/Excluded.kt")) and (.WatchSources | length == 1 and (.[0] | endswith("/Main.kt")))' "$plan" >/dev/null
 echo 'fun suffix() = "-included"' > Excluded.kt
 sleep 2
-if grep -q '^watch: applied' "$log"; then echo 'Excluded save started an update.' >&2; exit 1; fi
+if grep -q '^DotKt: Kotlin changes applied' "$log"; then echo 'Excluded save started an update.' >&2; exit 1; fi
 # A replace-on-save can briefly hide the watched file without changing its contents.
 mv Main.kt Main.kt.save
 sleep 0.25
 mv Main.kt.save Main.kt
 sleep 2
-if grep -Eq '^(watch: (applied|updates stopped)|wait-included:)' "$log"; then
+if grep -Eq '^(DotKt: Kotlin changes applied|watch: updates stopped|wait-included:)' "$log"; then
     echo 'Transient watched-file disappearance triggered an update or stopped the session.' >&2
     tail -35 "$log" >&2
     exit 1
 fi
 save warm-first
 expect "^warm-first-included:$pid$"
-expect '^watch: applied generation=1$'
+expect '^DotKt: Kotlin changes applied\.$'
 save live
 expect "^live-included:$pid$"
 expect 'Waiting for a file to change before restarting'

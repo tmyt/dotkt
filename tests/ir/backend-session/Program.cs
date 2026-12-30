@@ -23,8 +23,10 @@ File.WriteAllText(options, JsonSerializer.Serialize(new
     managedResources = new[] { new { name = "session.resource", path = resource, isPublic = true } },
 }));
 var satellite = WriteSatellite(root);
+var unreadable = Path.Combine(root, "UnreadableCopyLocal.dll");
+File.WriteAllBytes(unreadable, [0]);
 var compileReferences = File.ReadAllLines(Path.Combine(root, "references.txt")).Append(satellite).Append(reference).ToArray();
-var runtimeReferences = new[] { stdlib, reference };
+var runtimeReferences = new[] { stdlib, satellite, unreadable, reference };
 var plan = new BackendPlan(compileReferences, runtimeReferences, AssemblyName, Release: true,
     ReflectionRestricted: true, framework, TargetPlatform: null, SupportedOsPlatform: null, TargetRid: null,
     RidGraphPath: null, options, JitDebugging: true);
@@ -51,6 +53,11 @@ var freshA = Module("fresh-A", a);
 var fresh = new List<BackendDiagnostic>();
 HostedBackend.Run(new(plan, freshA), fresh.Add, default);
 RequireSuccess(fresh);
+Require(fresh.Single(d => d.Message.StartsWith("ilemit runtime: skipping satellite reference ", StringComparison.Ordinal))
+    .Kind == BackendDiagnosticKind.Trace, "A routine emitter reference skip must remain a trace.");
+Require(fresh.Single(d => d.Message.StartsWith("ilemit runtime: skipping unreadable copy-local reference ",
+    StringComparison.Ordinal)).Kind == BackendDiagnosticKind.Information,
+    "An unreadable copy-local reference notice must remain visible without escalating to a build warning.");
 
 var warmA = WithExport(Module("warm-A", a), "json");
 var first = new List<BackendDiagnostic>();
@@ -187,7 +194,8 @@ static void RequireSuccess(List<BackendDiagnostic> diagnostics, int enumWarnings
     Require(diagnostics.All(d => d.Kind != BackendDiagnosticKind.Error),
         string.Join(Environment.NewLine, diagnostics.Select(d => d.Message)));
     var notices = diagnostics.Where(SnapshotDiagnostic).ToArray();
-    Require(notices.Length == 2 && notices.Distinct().Count() == 2, "Both fixed reference notices must be replayed once.");
+    Require(notices.Length == 2 && notices.Distinct().Count() == 2 && notices.All(d => d.Kind == BackendDiagnosticKind.Trace),
+        "Both fixed reference traces must be replayed once.");
     var warnings = diagnostics.Where(EnumWarning).ToArray();
     Require(warnings.Length == enumWarnings && warnings.All(d => d.Kind == BackendDiagnosticKind.Warning),
         $"Expected {enumWarnings} DOTKTENUM001 warning(s) in this request, got {warnings.Length}.");

@@ -12,12 +12,14 @@ internal sealed class ProjectCompiler : IAsyncDisposable
     readonly CompilerSession library;
     readonly DirectoryInfo projections;
     readonly bool reuseCompilerPlugins;
+    readonly WatchOutput output;
     CompilerSession? app;
     CompilationArtifacts? upstream;
     SourceRevision? selected;
 
-    internal ProjectCompiler(PlanInputs template, bool reuseCompilerPlugins)
+    internal ProjectCompiler(PlanInputs template, bool reuseCompilerPlugins, WatchOutput output)
     {
+        this.output = output;
         this.template = template;
         this.reuseCompilerPlugins = reuseCompilerPlugins;
         edge = template.Plan.WatchProject!;
@@ -101,10 +103,9 @@ internal sealed class ProjectCompiler : IAsyncDisposable
         }
     }
 
-    static bool Succeeded(CompilationResult result)
+    bool Succeeded(CompilationResult result)
     {
-        foreach (var diagnostic in result.Diagnostics)
-            Console.Error.WriteLine($"{diagnostic.File}({diagnostic.Line},{diagnostic.Column}): {diagnostic.Severity} {diagnostic.Code}: {diagnostic.Message}");
+        output.Diagnostics(result);
         if (result.Status == CompilationStatus.Success) return true;
         if (result.Status == CompilationStatus.PlanChanged) throw new InvalidOperationException("PlanChanged");
         Console.Error.WriteLine("watch: compilation failed; waiting for a new save");

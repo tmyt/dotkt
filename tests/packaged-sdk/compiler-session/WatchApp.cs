@@ -2,12 +2,38 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading.Channels;
+using DotKt.Watch;
 
 static partial class WatchApp
 {
+    static void CheckOutput(bool detailed)
+    {
+        using var log = new StringWriter();
+        var output = new WatchOutput(log, detailed);
+        output.Applied(1, [new("Panel.kt", 6, "scope", "reset reason")]);
+        Require(log.ToString().Contains("UI state may reset at Panel.kt:6") &&
+            log.ToString().Contains("reset reason") == detailed, "State recreation notice lost its location or verbosity.");
+        foreach (var notification in new[] { Notification.NoHandlers, Notification.CacheCleared })
+        {
+            log.GetStringBuilder().Clear();
+            output.Notified(new(default, Status.Applied, notification), adapter: false);
+            Require((log.ToString().Length != 0) == detailed, "Unexpected handler warning without an adapter.");
+            output.Notified(new(default, Status.Applied, notification), adapter: true);
+            Require(log.ToString().Contains("UI may not refresh"), "An adapter missed a handler warning.");
+        }
+        output.Notified(new(default, Status.Applied, Notification.Failed, "handler error"), adapter: true);
+        Require(log.ToString().Contains("Update notification failed. handler error"), "Lost notification failure.");
+        try { output.Notified(new(default, Status.Applied), adapter: true); }
+        catch (InvalidOperationException e) when (e.Message.Contains("notification status is unknown")) { return; }
+        throw new Exception("An unknown notification result must stop updates.");
+    }
+
     public static async Task Check(string project, string work)
     {
+        CheckOutput(detailed: false);
+        CheckOutput(detailed: true);
         Directory.CreateDirectory(work);
         var app = Path.GetDirectoryName(project)!;
         var source = Path.Combine(app, "App.kt");
@@ -38,6 +64,7 @@ static partial class WatchApp
                 }
             }
             fun watchMarker(): String = "{{label}}"
+            @Deprecated("Use the new amount")
             fun watchAmount(): Int = {{amount}}
             """, StringComparison.Ordinal);
         try
@@ -73,6 +100,7 @@ static partial class WatchApp
             Require(launchPlan == plan && File.Exists(launchPlan), "SDK returned the wrong IDE launch plan.");
             Require(File.Exists(host) && File.Exists(agent), "SDK did not return the packaged host and agent.");
             var start = Dotnet("exec", host, "--sdk", launchPlan, agent, "watch argument with spaces");
+            start.Environment.Remove("DOTKT_WATCH_VERBOSE");
             start.WorkingDirectory = item.GetProperty("WorkingDirectory").GetString()!;
             start.RedirectStandardInput = true;
             foreach (var key in new[] { "TMPDIR", "TMP", "TEMP" }) start.Environment[key] = temp.FullName;
@@ -110,13 +138,20 @@ static partial class WatchApp
                 await Read("initial", 1);
                 var privatePath = Path.Combine(run, "App.dll");
                 var launchedImage = FileState(privatePath);
+                int since = trace.Count;
                 Save(source, Code("superseded", 2));
                 Save(source, Code("live", 1000));
-                await Notice("applied generation=1");
+                await Notice("DotKt: Kotlin changes applied.");
+                Require(trace.Skip(since).Any(line => Regex.IsMatch(line, @"App\.kt\([1-9]\d*,[1-9]\d*\): WARNING")
+                    && line.Contains("Use the new amount")),
+                    "A source warning lost its location or message.");
                 await Read("live", 1000);
 
+                since = trace.Count;
                 Save(source, Code("broken", 50) + "\nfun notDone(");
                 await Notice("compilation failed");
+                Require(trace.Skip(since).Any(line => Regex.IsMatch(line, @"App\.kt\([1-9]\d*,[1-9]\d*\): ERROR")),
+                    "A broken save lost its source error or location.");
                 await Read("live", 1000);
                 Save(source, Code("mixed", 1001) + "\nfun added() = 33\n");
                 await Notice("restart required");
@@ -125,7 +160,7 @@ static partial class WatchApp
                 await Notice("watch: unchanged");
                 await Read("live", 1000);
                 Save(source, Code("回復", 2));
-                await Notice("applied generation=2");
+                await Notice("DotKt: Kotlin changes applied.");
                 await Read("回復", 2);
 
                 // A declared fixed input changed. The next save cannot update this session;
@@ -133,6 +168,8 @@ static partial class WatchApp
                 Save(generator, originalGenerator.Replace("/generated", "/different", StringComparison.Ordinal));
                 Save(source, Code("stale-plan", 3));
                 await Notice("updates stopped: PlanChanged");
+                Require(!trace.Any(line => line.Contains("watch: applied generation=") || line.Contains("watch: notification=")
+                    || line.Contains("TRACE: ")), "Normal watch output included internal update or compiler traces.");
                 await Read("回復", 2);
                 Require(FileState(privatePath) == launchedImage, "A live edit overwrote the launched image.");
                 if (OperatingSystem.IsLinux())
