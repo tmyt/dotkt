@@ -45,7 +45,7 @@
 #   bundled-jre — Java selection, host RID and isolation from publish and pack outputs.
 #
 # Isolation (defeats the cache-masking landmine): every project the cases drive restores through a per-run
-# nuget.config with <clear/> + the local feed ONLY and an isolated <globalPackagesFolder> under the scratch
+# nuget.config with <clear/> + local feeds and an isolated <globalPackagesFolder> under the scratch
 # dir, so a stale published 0.9.5 in the user's ~/.nuget cache can never mask the freshly-packed one and the
 # packages the cases resolve never land in that cache; `dotnet new` installs into a scratch template hive
 # instead of the machine-global store. Getting the toolchain BUILT is deliberately outside that boundary:
@@ -55,18 +55,34 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 SCRIPT_NAME=packaged-sdk-tests
 source "$ROOT/scripts/lib.sh"
 
+SHARDS=(sdk compiler interop deployment)
 usage() { cat <<EOF
-usage: $SCRIPT_NAME
-Packs the 5 nupkgs to build/nuget-feed and drives packaged SDK/template scenarios from that feed only.
-Green (exit 0) = every scenario passes.
+usage: $SCRIPT_NAME [--list-shards | --shard <name>]
+Runs packaged SDK/template scenarios with the 5 shipping nupkgs in build/nuget-feed.
+Without arguments, runs every shard, packing locally by default.
+--shard requires DOTKT_VERIFY_PREBUILT_FEED=1 and a same-head feed.
+Shard names: ${SHARDS[*]}
 EOF
 }
-while (( $# )); do
+selected_shards=("${SHARDS[@]}")
+if (( $# )); then
 	case "$1" in
 		-h|--help) usage; exit 0 ;;
+		--list-shards)
+			(( $# == 1 )) || usage_error "--list-shards takes no arguments"
+			printf '%s\n' "${SHARDS[@]}"; exit 0 ;;
+		--shard)
+			(( $# == 2 )) || usage_error "--shard requires exactly one name"
+			selected_shards=()
+			for shard in "${SHARDS[@]}"; do
+				[[ "$shard" != "$2" ]] || selected_shards=("$shard")
+			done
+			(( ${#selected_shards[@]} == 1 )) || usage_error "unknown shard '$2'"
+			[[ "${DOTKT_VERIFY_PREBUILT_FEED:-0}" == 1 ]] || usage_error "--shard requires DOTKT_VERIFY_PREBUILT_FEED=1"
+			;;
 		*) usage_error "unknown argument '$1'" ;;
 	esac
-done
+fi
 
 # The package version the pack stamps (single-sourced in DotKt.Versions.props). The Sdk="DotKt.Sdk/$VER"
 # reference, the second library's PackageReference, and the MPP global.json all pin THIS version, so a
@@ -81,8 +97,6 @@ KOTLIN_VER="$(grep -oP '<DotKtKotlinVersion>\K[^<]+' "$ROOT/packaging/DotKt.Vers
 [[ -n "$KOTLIN_VER" ]] || die "could not read DotKtKotlinVersion from packaging/DotKt.Versions.props"
 FEED="$ROOT/build/nuget-feed"
 
-python3 "$ROOT/tests/packaged-sdk/test_stdlib_build.py"
-
 # 1. CI already packed and checked these inputs. Local runs keep the standalone pack and idempotency check.
 if [[ "${DOTKT_VERIFY_PREBUILT_FEED:-0}" == 1 ]]; then
 	make -C "$ROOT" verify-prebuilt-feed
@@ -92,11 +106,12 @@ else
 	bash "$ROOT/tests/packaged-sdk/verify-pack-idempotency.sh"
 fi
 
-# 2. Scratch workspace: an isolated globalPackagesFolder + a local-only feed, so restore can ONLY see the
-#    freshly-packed nupkgs (no cache masking, no touching the user's ~/.nuget). Each template case gets its
-#    own hive under here too, so `dotnet new` can ONLY see the freshly-packed templates.
+# 2. Scratch workspace: an isolated globalPackagesFolder and a separate writable feed for fixture packages.
+#    Restore sees the shipping nupkgs and local fixtures only, with no cache masking. The shipping feed is
+#    never modified by the scenarios. Each template case also gets its own hive under here.
 WS="$ROOT/build/verify-packaged-sdk"
-rm -rf "$WS"; mkdir -p "$WS/pkgs"
+FIXTURE_FEED="$WS/fixture-feed"
+rm -rf "$WS"; mkdir -p "$WS/pkgs" "$FIXTURE_FEED"
 RESULTS="$WS/results"; mkdir -p "$RESULTS"
 NUGET_CONFIG="$WS/nuget.config"
 cat > "$NUGET_CONFIG" <<EOF
@@ -108,6 +123,7 @@ cat > "$NUGET_CONFIG" <<EOF
   <packageSources>
     <clear />
     <add key="local" value="$FEED" />
+    <add key="fixtures" value="$FIXTURE_FEED" />
   </packageSources>
 </configuration>
 EOF
@@ -139,8 +155,14 @@ hive_isolated() { # <case-name> <hive> — true iff the install landed the packa
 
 # One atomic result record per case + a fail-name list for the verdict.
 declare -a FAILS=()
+case_started=$SECONDS
+case_timing() { # End of a scenario (including subcases with their own verdicts).
+	printf 'TIME  pkgsdk:%s (%ss)\n' "$1" "$(( SECONDS - case_started ))"
+	case_started=$SECONDS
+}
 pass() { # <name>
 	echo "PASS  pkgsdk:$1"; echo "PASS  pkgsdk:$1" > "$RESULTS/$1.tmp"; mv -f "$RESULTS/$1.tmp" "$RESULTS/$1"
+	case_timing "$1"
 }
 fail() { # <name> <reason> [detail]
 	local detail="${3:-}"
@@ -148,6 +170,7 @@ fail() { # <name> <reason> [detail]
 	[[ -n "$detail" ]] && printf '%s\n' "$detail"
 	{ echo "FAIL  pkgsdk:$1 ($2)"; [[ -n "$detail" ]] && printf '%s\n' "$detail"; } > "$RESULTS/$1.tmp"; mv -f "$RESULTS/$1.tmp" "$RESULTS/$1"
 	FAILS+=("$1")
+	case_timing "$1"
 }
 # Strip the compiler's own chatter from a run's stdout so the assert compares only program output.
 run_out() { grep -vE 'kotlin/clr:|duplicate source root' || true; }
@@ -346,32 +369,38 @@ EOF
 #     a tool that does not match this script.
 # have_refcheck re-checks the marker rather than the file's existence, which is what makes that last point hold.
 REFCHECK_STAGE="$REFCHECK.stage"
-rm -rf "$REFCHECK_STAGE"; mkdir -p "$REFCHECK_STAGE/src"
-gen_refcheck_src "$REFCHECK_STAGE/src"
-# Inspect with the same complete metadata reader as the package being tested.
-unzip -jq "$FEED/DotKt.Toolchain.$VER.nupkg" 'tools/dll2klib/*.dll' -d "$REFCHECK_STAGE/reader" || die "cannot extract packaged reader"
-REFCHECK_HASH="$(
-	cat "$REFCHECK_STAGE/src/refcheck.csproj" "$REFCHECK_STAGE/src/Program.cs" "$REFCHECK_STAGE"/reader/*.dll | sha256sum | cut -d' ' -f1
-)"
+REFCHECK_HASH=""
 have_refcheck() { [[ -f "$REFCHECK/bin/refcheck.dll" && "$(cat "$REFCHECK/.srchash" 2>/dev/null)" == "$REFCHECK_HASH" ]]; }
 
-if have_refcheck; then
-	info "reflection checker cached"
-	rm -rf "$REFCHECK_STAGE"
-else
-	info "building reflection checker"
-	if dotnet build "$REFCHECK_STAGE/src" -c Release -o "$REFCHECK_STAGE/bin" -v q --nologo >"$REFCHECK_STAGE/build.log" 2>&1; then
-		rm -rf "$REFCHECK"; mkdir -p "$REFCHECK"
-		mv "$REFCHECK_STAGE/src" "$REFCHECK/src"; mv "$REFCHECK_STAGE/bin" "$REFCHECK/bin"
-		printf '%s' "$REFCHECK_HASH" > "$REFCHECK/.srchash"
+prepare_refcheck() {
+	# One preparation per run, even when both dependent shards run together.
+	[[ -z "$REFCHECK_HASH" ]] || return 0
+	rm -rf "$REFCHECK_STAGE"; mkdir -p "$REFCHECK_STAGE/src"
+	gen_refcheck_src "$REFCHECK_STAGE/src"
+	# Inspect with the same complete metadata reader as the package being tested.
+	unzip -jq "$FEED/DotKt.Toolchain.$VER.nupkg" 'tools/dll2klib/*.dll' -d "$REFCHECK_STAGE/reader" || die "cannot extract packaged reader"
+	REFCHECK_HASH="$(
+		cat "$REFCHECK_STAGE/src/refcheck.csproj" "$REFCHECK_STAGE/src/Program.cs" "$REFCHECK_STAGE"/reader/*.dll | sha256sum | cut -d' ' -f1
+	)"
+	if have_refcheck; then
+		info "reflection checker cached"
 		rm -rf "$REFCHECK_STAGE"
 	else
-		# Leave nothing usable: a stale binary that does not match these sources must not silently answer.
-		# The staging dir stays for its build log — nothing reads the tool from there.
-		rm -f "$REFCHECK/.srchash"
-		warn "refcheck build failed — the metadata verdict cannot be taken (see ${REFCHECK_STAGE#"$ROOT/"}/build.log)"
+		info "building reflection checker"
+		if dotnet build "$REFCHECK_STAGE/src" -c Release -o "$REFCHECK_STAGE/bin" -v q --nologo >"$REFCHECK_STAGE/build.log" 2>&1; then
+			rm -rf "$REFCHECK"; mkdir -p "$REFCHECK"
+			mv "$REFCHECK_STAGE/src" "$REFCHECK/src"; mv "$REFCHECK_STAGE/bin" "$REFCHECK/bin"
+			printf '%s' "$REFCHECK_HASH" > "$REFCHECK/.srchash"
+			rm -rf "$REFCHECK_STAGE"
+		else
+			# Leave nothing usable: a stale binary that does not match these sources must not silently answer.
+			# The staging dir stays for its build log — nothing reads the tool from there.
+			rm -f "$REFCHECK/.srchash"
+			warn "refcheck build failed — the metadata verdict cannot be taken (see ${REFCHECK_STAGE#"$ROOT/"}/build.log)"
+		fi
 	fi
-fi
+	case_timing reflection-checker
+}
 
 # ---------------------------------------------------------------------------------------------------------
 # Case: toolchain-assembly-identity — inspect the CLR executables as shipped in the nupkg, not the build-tree
@@ -1015,7 +1044,7 @@ EOF
 	[[ -f "$libdll" ]] || { fail library "second-library dll not emitted"; return; }
 	[[ -f "${libdll%/*}/DotKt.Stdlib.dll" ]] || { fail library "default library build stopped copying its runtime dependency"; return; }
 
-	# (b) pack the emitted dll as a NuGet package into the feed. Build-time only; it lives under $WS, so NuGet's
+	# (b) pack the emitted dll as a NuGet package into the fixture feed. Build-time only; it lives under $WS, so NuGet's
 	#     upward config walk picks up the isolated nuget.config just like the scenarios do.
 	local pw="$WS/packwrap"; mkdir -p "$pw"
 	cat > "$pw/PackWrap.csproj" <<EOF
@@ -1033,7 +1062,7 @@ EOF
   </ItemGroup>
 </Project>
 EOF
-	if ! (cd "$pw" && dotnet pack -o "$FEED" -v q --nologo >"$pw/pack.log" 2>&1); then
+	if ! (cd "$pw" && dotnet pack -o "$FIXTURE_FEED" -v q --nologo >"$pw/pack.log" 2>&1); then
 		fail library "packing the second library failed" "$(tail -20 "$pw/pack.log")"; return
 	fi
 	# The consumer restores it fresh into the isolated packages folder (nothing cached there yet).
@@ -1361,7 +1390,7 @@ EOF
 	local libdll; libdll="$(find "$lib/bin" -name 'DotKt.AsyncGate.dll' | head -1)"
 	[[ -f "$libdll" ]] || { fail coroutine-cross-module "producer dll not emitted"; return; }
 
-	# (b) Put the emitted producer in the same isolated feed as a normal runtime package.
+	# (b) Pack the emitted producer into the scratch fixture feed.
 	local pw="$WS/async-packwrap"; mkdir -p "$pw"
 	cat > "$pw/PackWrap.csproj" <<EOF
 <Project Sdk="Microsoft.NET.Sdk">
@@ -1378,7 +1407,7 @@ EOF
   </ItemGroup>
 </Project>
 EOF
-	if ! (cd "$pw" && dotnet pack -o "$FEED" -v q --nologo >"$pw/pack.log" 2>&1); then
+	if ! (cd "$pw" && dotnet pack -o "$FIXTURE_FEED" -v q --nologo >"$pw/pack.log" 2>&1); then
 		fail coroutine-cross-module "packing producer failed" "$(tail -30 "$pw/pack.log")"; return
 	fi
 	rm -rf "$WS/pkgs/dotkt.asyncgate"
@@ -1622,143 +1651,92 @@ EOF
 	fi
 	info "self-test OK: a print-then-crash packaged exe is REJECTED (run exit $rc)"
 }
-selftest
 
-case_incremental_emission() {
-	local d="$WS/incremental-emission"
-	if bash "$ROOT/tests/msbuild/incremental-emission.sh" "$d" "DotKt.Sdk/$VER" "$NUGET_CONFIG" \
-			>"$WS/incremental-emission.log" 2>&1; then
-		pass incremental-emission
+logged_case() { # <name> <failure reason> <log tail lines> <command> [args...]
+	local name="$1" reason="$2" lines="$3"; shift 3
+	local log="$WS/$name.log"
+	if "$@" >"$log" 2>&1; then
+		pass "$name"
 	else
-		fail incremental-emission "packaged SDK wiring or Kotlin DLL ownership regression" "$(tail -40 "$WS/incremental-emission.log")"
+		fail "$name" "$reason" "$(tail -n "$lines" "$log")"
 	fi
 }
 
-case_carrier_compression() {
-	if bash "$ROOT/tests/msbuild/carrier-compression.sh" "$WS/carrier-compression" "DotKt.Sdk/$VER" "$NUGET_CONFIG" \
-			>"$WS/carrier-compression.log" 2>&1; then
-		pass carrier-compression
-	else
-		fail carrier-compression "Release carrier transport regression" "$(tail -40 "$WS/carrier-compression.log")"
+# These groups are the scenario inventory for both the complete local gate and the CI shards.
+shard_sdk() {
+	python3 "$ROOT/tests/packaged-sdk/test_stdlib_build.py"
+	case_timing stdlib-build-harness
+	prepare_refcheck
+	selftest
+	case_timing selftest
+	case_toolchain_assembly_identity
+	case_stdlib_assembly_identity
+	case_exe
+	logged_case net11 "could not build against .NET 11 references and run on .NET 11" 30 \
+		bash "$ROOT/tests/packaged-sdk/net11/run.sh" "$NUGET_CONFIG" "$VER" "$WS/net11"
+	logged_case stdlib-families "stdlib family or target reference isolation failed" 50 \
+		bash "$ROOT/tests/packaged-sdk/stdlib-families/run.sh" "$NUGET_CONFIG" "$VER" "$WS/stdlib-families"
+	logged_case incremental-emission "packaged SDK wiring or Kotlin DLL ownership regression" 40 \
+		bash "$ROOT/tests/msbuild/incremental-emission.sh" "$WS/incremental-emission" "DotKt.Sdk/$VER" "$NUGET_CONFIG"
+	case_multitarget_klib_references
+	# MPP's project-level global.json supplies package pins, not a .NET CLI version. Select the
+	# .NET 10 SDK from the invoking directory without modifying (or supplying pins for) the project.
+	mkdir -p "$WS/sdk10-cli"
+	printf '%s\n' '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > "$WS/sdk10-cli/global.json"
+	case_mpp
+	case_template
+	case_mpp_template
+	logged_case bundled-jre "optional compiler Java selection or package isolation failed" 40 \
+		python3 -I "$ROOT/tests/packaged-sdk/bundled-jre.py" "$FEED" "$VER" "$WS/bundled-jre"
+}
+
+shard_compiler() {
+	logged_case compiler-plugin "JVM plugin package, execution or invalidation failed" 30 \
+		bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/compiler-plugin"
+	logged_case compiler-session "SDK plan or compiler session regression" 50 \
+		bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER" "$WS/compiler-session" \
+			"$WS/compiler-plugin/fixture/probe.jar"
+}
+
+shard_interop() {
+	prepare_refcheck
+	logged_case reference-assembly "SDK reference assembly regression" 40 \
+		bash "$ROOT/tests/packaged-sdk/reference-assembly/run.sh" "$FEED" "$VER" "$WS/reference-assembly"
+	logged_case friend-access "generic friend access across SDK project references" 50 \
+		bash "$ROOT/tests/packaged-sdk/friend-access/run.sh" "$NUGET_CONFIG" "$VER" "$WS/friend-access"
+	case_library
+	case_central_package_management
+	case_csharp_consumer
+	case_coroutine_cross_module
+	logged_case debugger-edits "debugger edit admission or Portable PDB delta regression" 50 \
+		bash "$ROOT/tests/packaged-sdk/debugger-edits/run.sh" "$NUGET_CONFIG" "$VER" "$WS/debugger-edits"
+	logged_case portable-pdb "Kotlin Portable PDB regression" 40 \
+		bash "$ROOT/tests/packaged-sdk/portable-pdb/run.sh" "$FEED" "$VER" "$WS/portable-pdb"
+	logged_case carrier-compression "Release carrier transport regression" 40 \
+		bash "$ROOT/tests/msbuild/carrier-compression.sh" "$WS/carrier-compression" "DotKt.Sdk/$VER" "$NUGET_CONFIG"
+}
+
+shard_deployment() {
+	logged_case application-manifest "native Windows manifest regression" 40 \
+		bash "$ROOT/tests/packaged-sdk/application-manifest/run.sh" "$FEED" "$VER" "$WS/application-manifest"
+	logged_case managed-versions "managed SDK version regression" 40 \
+		bash "$ROOT/tests/packaged-sdk/managed-versions/run.sh" "$FEED" "$VER" "$WS/managed-versions" \
+			"$WS/application-manifest/inspector/ManifestInspector.dll"
+	logged_case embedded-resource "managed resource regression" 40 \
+		bash "$ROOT/tests/packaged-sdk/embedded-resource/run.sh" "$FEED" "$VER" "$WS/embedded-resource"
+	logged_case jit-debugging "SDK Optimize/JIT metadata regression" 40 \
+		bash "$ROOT/tests/packaged-sdk/jit-debugging/run.sh" "$FEED" "$VER" "$WS/jit-debugging"
+	if [[ "$(uname -sm)" == 'Linux x86_64' ]]; then
+		logged_case linked-aot "stdlib reflection dependencies across ILLink and NativeAOT" 40 \
+			bash "$ROOT/tests/packaged-sdk/linked-aot/run.sh" "$FEED" "$VER" "$WS/linked-aot"
 	fi
 }
 
-case_application_manifest() {
-	if bash "$ROOT/tests/packaged-sdk/application-manifest/run.sh" "$FEED" "$VER" "$WS/application-manifest" \
-			>"$WS/application-manifest.log" 2>&1; then
-		pass application-manifest
-	else
-		fail application-manifest "native Windows manifest regression" "$(tail -40 "$WS/application-manifest.log")"
-	fi
-}
-
-case_managed_versions() {
-	if bash "$ROOT/tests/packaged-sdk/managed-versions/run.sh" "$FEED" "$VER" "$WS/managed-versions" \
-			"$WS/application-manifest/inspector/ManifestInspector.dll" \
-			>"$WS/managed-versions.log" 2>&1; then
-		pass managed-versions
-	else
-		fail managed-versions "managed SDK version regression" "$(tail -40 "$WS/managed-versions.log")"
-	fi
-}
-
-case_jit_debugging() {
-	if bash "$ROOT/tests/packaged-sdk/jit-debugging/run.sh" "$FEED" "$VER" "$WS/jit-debugging" \
-			>"$WS/jit-debugging.log" 2>&1; then
-		pass jit-debugging
-	else
-		fail jit-debugging "SDK Optimize/JIT metadata regression" "$(tail -40 "$WS/jit-debugging.log")"
-	fi
-}
-
-case_reference_assembly() {
-	if bash "$ROOT/tests/packaged-sdk/reference-assembly/run.sh" "$FEED" "$VER" "$WS/reference-assembly" \
-			>"$WS/reference-assembly.log" 2>&1; then
-		pass reference-assembly
-	else
-		fail reference-assembly "SDK reference assembly regression" "$(tail -40 "$WS/reference-assembly.log")"
-	fi
-}
-
-case_portable_pdb() {
-	if bash "$ROOT/tests/packaged-sdk/portable-pdb/run.sh" "$FEED" "$VER" "$WS/portable-pdb" \
-			>"$WS/portable-pdb.log" 2>&1; then
-		pass portable-pdb
-	else
-		fail portable-pdb "Kotlin Portable PDB regression" "$(tail -40 "$WS/portable-pdb.log")"
-	fi
-}
-
-case_toolchain_assembly_identity
-case_stdlib_assembly_identity
-case_exe
-if bash "$ROOT/tests/packaged-sdk/net11/run.sh" "$NUGET_CONFIG" "$VER" "$WS/net11" >"$WS/net11.log" 2>&1; then
-	pass net11
-else
-	fail net11 "could not build against .NET 11 references and run on .NET 11" "$(tail -30 "$WS/net11.log")"
-fi
-if bash "$ROOT/tests/packaged-sdk/stdlib-families/run.sh" "$NUGET_CONFIG" "$VER" "$WS/stdlib-families" >"$WS/stdlib-families.log" 2>&1; then
-	pass stdlib-families
-else
-	fail stdlib-families "stdlib family or target reference isolation failed" "$(tail -50 "$WS/stdlib-families.log")"
-fi
-case_incremental_emission
-case_carrier_compression
-case_application_manifest
-if bash "$ROOT/tests/packaged-sdk/embedded-resource/run.sh" "$FEED" "$VER" "$WS/embedded-resource" >"$WS/embedded-resource.log" 2>&1; then
-	pass embedded-resource
-else
-	fail embedded-resource "managed resource regression" "$(tail -40 "$WS/embedded-resource.log")"
-fi
-case_managed_versions
-case_jit_debugging
-case_reference_assembly
-if bash "$ROOT/tests/packaged-sdk/friend-access/run.sh" "$NUGET_CONFIG" "$VER" "$WS/friend-access" >"$WS/friend-access.log" 2>&1; then
-	pass friend-access
-else
-	fail friend-access "generic friend access across SDK project references" "$(tail -50 "$WS/friend-access.log")"
-fi
-if bash "$ROOT/tests/packaged-sdk/compiler-plugin/run.sh" "$FEED" "$VER" "$WS/compiler-plugin" >"$WS/compiler-plugin.log" 2>&1; then
-	pass compiler-plugin
-else
-	fail compiler-plugin "JVM plugin package, execution or invalidation failed" "$(tail -30 "$WS/compiler-plugin.log")"
-fi
-if bash "$ROOT/tests/packaged-sdk/compiler-session/run.sh" "$NUGET_CONFIG" "$VER" "$WS/compiler-session" \
-    "$WS/compiler-plugin/fixture/probe.jar" >"$WS/compiler-session.log" 2>&1; then
-	pass compiler-session
-else
-	fail compiler-session "SDK plan or compiler session regression" "$(tail -50 "$WS/compiler-session.log")"
-fi
-if bash "$ROOT/tests/packaged-sdk/debugger-edits/run.sh" "$NUGET_CONFIG" "$VER" "$WS/debugger-edits" >"$WS/debugger-edits.log" 2>&1; then
-	pass debugger-edits
-else
-	fail debugger-edits "debugger edit admission or Portable PDB delta regression" "$(tail -50 "$WS/debugger-edits.log")"
-fi
-case_portable_pdb
-case_multitarget_klib_references
-case_library
-case_central_package_management
-case_csharp_consumer
-if [[ "$(uname -sm)" == 'Linux x86_64' ]]; then
-	if bash "$ROOT/tests/packaged-sdk/linked-aot/run.sh" "$FEED" "$VER" "$WS/linked-aot" >"$WS/linked-aot.log" 2>&1; then
-		pass linked-aot
-	else
-		fail linked-aot "stdlib reflection dependencies across ILLink and NativeAOT" "$(tail -40 "$WS/linked-aot.log")"
-	fi
-fi
-case_coroutine_cross_module
-# MPP's project-level global.json supplies package pins, not a .NET CLI version. Select the
-# .NET 10 SDK from the invoking directory without modifying (or supplying pins for) the project.
-mkdir -p "$WS/sdk10-cli"
-printf '%s\n' '{"sdk":{"version":"10.0.100","rollForward":"latestFeature"}}' > "$WS/sdk10-cli/global.json"
-case_mpp
-case_template
-case_mpp_template
-if python3 -I "$ROOT/tests/packaged-sdk/bundled-jre.py" "$FEED" "$VER" "$WS/bundled-jre" >"$WS/bundled-jre.log" 2>&1; then
-	pass bundled-jre
-else
-	fail bundled-jre "optional compiler Java selection or package isolation failed" "$(tail -40 "$WS/bundled-jre.log")"
-fi
+for shard in "${selected_shards[@]}"; do
+	info "running $shard shard"
+	case_started=$SECONDS
+	"shard_$shard"
+done
 
 echo "------------------------------------"
 if (( ${#FAILS[@]} == 0 )); then

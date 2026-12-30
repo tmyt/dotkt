@@ -9,15 +9,14 @@
 #   make verify-packaged-sdk : the gate that exercises the shipped packages from an isolated feed
 #                            (exe / library / cross-module async coroutine / mpp / template scenarios). Two releases
 #                            shipped broken on packaging-only defects this gate catches — so it is a DISTINCT,
-#                            release-blocking job here, not folded into the big job (GitHub #160).
+#                            release-blocking matrix here, separate from the functional gates (GitHub #160).
 #
 # Jobs:
 #   prerequisites (ubuntu)  — build and pack once; upload the same-SHA tools and local NuGet feed.
 #   verify-core/* (ubuntu)  — independent checks and the joined test-corpus gate.
 #   verify        (ubuntu)  — aggregate shard result; preserves the existing required-check name.
-#   packaged-sdk  (ubuntu)  — the packaged-nupkg release gate, on its own so a packaging break is
-#                             attributed and blocks independently of the functional gates. It consumes
-#                             the shared feed with an isolated package cache.
+#   packaged-sdk/* (ubuntu) — independently retryable groups from the standalone packaged SDK gate.
+#                             Each runner downloads its own copy of the same feed.
 #
 # Green semantics: ILVerify requires its strict, reasoned expected-failure baseline
 # to match exactly; new failures and stale entries are red. Every packaged-SDK scenario must pass.
@@ -43,8 +42,17 @@ jobs:
   prerequisites:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      package_shards: ${{ steps.packaged.outputs.shards }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: List packaged SDK shards
+        id: packaged
+        shell: bash
+        run: |
+          shards=$(bash tests/packaged-sdk/run.sh --list-shards | jq -Rsc 'split("\n") | map(select(length > 0))')
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
 
       - name: Set up .NET 8 and 10 targeting packs
         uses: actions/setup-dotnet@v4
@@ -305,7 +313,7 @@ jobs:
   # Keep the historical `verify` required-check name while exposing each shard's own failure.
   verify:
     needs: [verify_core, verify_nunit, verify_corpus, packaged-sdk]
-    if: ${{ !cancelled() }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -315,6 +323,7 @@ jobs:
           NUNIT_RESULT: ${{ needs.verify_nunit.result }}
           CORPUS_RESULT: ${{ needs.verify_corpus.result }}
           PACKAGED_SDK_RESULT: ${{ needs['packaged-sdk'].result }}
+          PACKAGED_SHARDS: ${{ toJSON(needs['packaged-sdk'].outputs) }}
         run: |
           echo "verify-core shards: $SHARD_RESULT"
           echo "NUnit shards: $NUNIT_RESULT"
@@ -324,12 +333,26 @@ jobs:
           test "$NUNIT_RESULT" = success
           test "$CORPUS_RESULT" = success
           test "$PACKAGED_SDK_RESULT" = success
+          # Require evidence from each shard, including on a partial rerun.
+          jq -e '.sdk == "success" and .compiler == "success" and
+                 .interop == "success" and .deployment == "success"' <<< "$PACKAGED_SHARDS"
 
   # ---- the packaged-nupkg release gate (Linux), distinct + release-blocking (GitHub #160) ---------
   packaged-sdk:
+    name: packaged-sdk / ${{ matrix.shard }}
     needs: prerequisites
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.prerequisites.outputs.package_shards) }}
+    # Matrix outputs must use distinct keys; jobs can finish in any order.
+    outputs:
+      sdk: ${{ steps.check.outputs.sdk }}
+      compiler: ${{ steps.check.outputs.compiler }}
+      interop: ${{ steps.check.outputs.interop }}
+      deployment: ${{ steps.check.outputs.deployment }}
     steps:
       - uses: actions/checkout@v4
 
@@ -357,7 +380,11 @@ jobs:
           path: build/nuget-feed
 
       # Keep isolated local-feed restore and every packaged scenario; only package production is shared.
-      - name: make verify-packaged-sdk (packaged nupkg resolution)
+      - name: Verify packaged SDK shard
+        id: check
         env:
           DOTKT_VERIFY_PREBUILT_FEED: '1'
-        run: make verify-packaged-sdk
+          DOTKT_PACKAGED_SDK_SHARD: ${{ matrix.shard }}
+        run: |
+          make verify-packaged-sdk-shard
+          echo "$DOTKT_PACKAGED_SDK_SHARD=success" >> "$GITHUB_OUTPUT"
