@@ -256,7 +256,9 @@ Before reporting completion, confirm all of the following:
   specific to the version, including any public API breaks.
 
 After a partial upload, rerun only failed jobs in the original run. That run
-retains its successful pushes. Never overwrite an asset or ignore a conflict.
+reuses receipts for successful pushes. If a runner was lost before saving a
+receipt, reconcile the affected package manually. Never overwrite an asset
+or ignore a conflict.
 If the GitHub Release step alone fails, recover from the original artifact,
 without rebuilding or resending packages to NuGet.org.
 

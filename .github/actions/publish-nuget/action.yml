@@ -40,8 +40,14 @@ runs:
         if [[ "$ANNOTATED" == true ]]; then options+=(--require-annotated-tag); fi
         python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" "${options[@]}" --plan build/batch.txt
         # Only the original run can resume its own accepted uploads.
+        shopt -s nullglob
+        for receipt in build/receipts/*/accepted.txt; do
+          # A rerun of pack must not mix new files with an earlier partial upload.
+          sha256sum --check "$receipt"
+          awk '{ print $2 }' "$receipt" >> build/completed.txt
+        done
         while IFS= read -r p; do
-          if [[ -d build/receipts ]] && grep -Fqx -- "$p" build/receipts/*/accepted.txt; then continue; fi
+          if [[ -f build/completed.txt ]] && grep -Fqx -- "$p" build/completed.txt; then continue; fi
           echo "$p" >> build/pending.txt
         done < build/batch.txt
         if test -s build/pending.txt; then echo 'pending=true' >> "$GITHUB_OUTPUT"; fi
@@ -64,11 +70,19 @@ runs:
         test -n "$KEY"
         while IFS= read -r p; do
           dotnet nuget push "$p" --no-symbols --source https://api.nuget.org/v3/index.json --api-key "$KEY"
-          echo "$p" >> build/accepted.txt
+          echo "$p" >> build/pushed.txt
         done < build/pending.txt
 
+    - name: Record only the accepted part of a failed batch
+      if: failure() || cancelled()
+      shell: bash
+      run: |
+        if [[ -s build/pushed.txt ]]; then
+          xargs -d '\n' sha256sum < build/pushed.txt > build/accepted.txt
+        fi
+
     - name: Keep receipts for a partial batch
-      if: failure() && steps.push.outcome == 'failure'
+      if: failure() || cancelled()
       uses: actions/upload-artifact@v4
       with:
         name: accepted-${{ github.run_attempt }}
