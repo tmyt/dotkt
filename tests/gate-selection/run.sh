@@ -54,6 +54,10 @@ for path in tests/msbuild/incremental-emission.sh tests/msbuild/carrier-compress
 	tests/msbuild/carrier-inspector tests/msbuild/carrier-inspector/Program.cs; do
 	assert_suites shared-msbuild-scenario "$path" 'msbuild packagedsdk'
 done
+assert_suites carrier-abi-probe tests/msbuild/CarrierAbiDeltaInspector.cs msbuild
+for path in tests/roundtrip/metadata-inspector/Program.cs tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj; do
+	assert_suites shared-carrier-abi-entrypoint "$path" 'compiler_tests msbuild'
+done
 for path in tests/support/nunit/cohort.sh tests/support/nunit/record-ir.targets tests/run-nunit-tests.sh; do
 	assert_suites nunit-cohort "$path" 'compiler_tests schema sanity'
 done

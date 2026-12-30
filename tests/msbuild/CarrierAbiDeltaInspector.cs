@@ -58,9 +58,14 @@ internal static class CarrierAbiDeltaInspector
         Require(attributes.PhysicalTypeFacts(dependent)?.Hierarchy?.Bounds == null &&
                 attributes.TypeFacts(dependent)?.Hierarchy?.Bounds?.GetValueOrDefault(1) is [TypeNode.Tv { Scope: "type", I: 0 }],
             "Dependent must get its dependent bound from FIR");
-        Require(md.TypeDefinitions.All(handle => attributes.FirClassifier(handle) == null ||
-                attributes.PhysicalTypeFacts(handle)?.Role != KotlinTypeRole.Authored),
-            "a FIR-linked class repeated its authored role in the physical delta");
+        _ = Type("Shared"); // The resource must select this TypeDef across the split Kotlin files.
+        foreach (var handle in md.TypeDefinitions)
+        {
+            var delta = attributes.PhysicalTypeFacts(handle);
+            Require(delta != new TypeMetadata(Role: KotlinTypeRole.Authored) &&
+                    (attributes.FirClassifier(handle) == null || delta?.Role != KotlinTypeRole.Authored),
+                "an authored class repeated its role in the physical delta");
+        }
 
         var facade = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == "compression.LibraryKt");
         var plain = Type("Plain");
@@ -80,10 +85,21 @@ internal static class CarrierAbiDeltaInspector
             .Concat(Methods(plain, "unchanged")).Concat(Methods(plain, "get_label")).Concat(Methods(plain, "set_label")))
             NoSlotDeltas(method);
 
-        var checkedIdentity = Methods(facade, "checkedIdentity").Single();
-        Require(Delta(checkedIdentity)?.Bounds == null &&
-                attributes.Member(checkedIdentity)?.Bounds?.GetValueOrDefault(0) is [TypeNode.Fqn { Name: "compression.LocalBound" }],
-            "checkedIdentity must get its method bound from FIR");
+        foreach (var (name, index) in new[] { ("onlyBound", 0), ("mixedBounds", 1), ("checkedIdentity", 0) })
+        {
+            var method = Methods(facade, name).Single();
+            Require(Delta(method)?.Bounds == null &&
+                    attributes.Member(method)?.Bounds?.GetValueOrDefault(index) is [TypeNode.Fqn { Name: "compression.LocalBound" }],
+                $"{name} must get its method bound from FIR");
+        }
+        var arrayIdentity = Methods(facade, "arrayIdentity").Single();
+        foreach (var sequence in new[] { 0, 1 })
+            Require(attributes.WithDirectSlot(null, arrayIdentity, sequence)?.Exact is
+                    TypeNode.Array { Elem: TypeNode.Tv { Scope: "method", I: 0 } },
+                "arrayIdentity must get its parameter and return array shapes from FIR");
+        Require(attributes.WithDirectSlot(null, Methods(callback, ".ctor").Single(), 1)?.Exact is
+                TypeNode.Fn { Params: [TypeNode.Fqn { Name: "kotlin.String" }], Ret: TypeNode.Fqn { Name: "kotlin.String" } },
+            "Callback must get its constructor function slot from FIR");
         foreach (var method in md.MethodDefinitions)
             if (Delta(method)?.Callable is { } callable)
                 Require(callable != new DeclarationIdentityMetadata(callable.Id), "empty callable delta");
