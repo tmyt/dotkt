@@ -15,6 +15,8 @@ var original = Compile("before", reverse: false);
 using var pe = new PEReader(File.OpenRead(Path.Combine(root, "before", module + ".dll")));
 var reader = pe.GetMetadataReader();
 var baseline = Cached(original, reader);
+Require(Cached(original with { HasUnlinkedAdapters = true }, reader).HasUnlinkedAdapters,
+    "The initial generation must keep incomplete adapter linkage.");
 var next = Compile("after", reverse: true);
 var changes = baseline.Match(next, out var reason) ?? throw new Exception(reason);
 Require(changes.ChangedCandidateMethods.Count == 4, "Expected an overload, a closure, a spliced argument and a moved body.");

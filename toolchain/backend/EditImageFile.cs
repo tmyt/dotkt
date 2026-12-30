@@ -30,7 +30,8 @@ internal static class EditImageFile
     readonly record struct UseFact(int Definition, short OpCode, int Offset);
     sealed record ModuleFacts(ImmutableArray<EditDocument> Documents,
         SiteFact<ImmutableArray<int?>>[] AmbiguousBodies, SiteFact<ImmutableArray<string>>[] Environments,
-        SiteFact<string>[] Creators, UseFact[] UnboundUses, bool HasUnprovedOrderedUses);
+        SiteFact<string>[] Creators, UseFact[] UnboundUses, bool HasUnprovedOrderedUses,
+        bool HasUnlinkedAdapters);
     sealed record DefinitionFacts(EditOccurrence? Origin, EditCaptureStorage? Capture, bool Singleton, bool Direct);
     sealed record BodyFacts(Site[] Owners, SiteFact<int>[] LiteralLoads, SiteFact<int>[] StateBoundaries, UseFact[] Uses);
 
@@ -47,7 +48,7 @@ internal static class EditImageFile
                 [.. pair.Value.Select(origin => origin is { } found ? (int?)image.Definitions[found] : null).Order()]))],
             [.. Sites(image.Environments).Select(pair => new SiteFact<ImmutableArray<string>>(At(pair.Key), pair.Value))],
             [.. Sites(image.Creators).Select(pair => new SiteFact<string>(At(pair.Key), pair.Value))],
-            OrderedUses(uses[0]), image.HasUnprovedOrderedUses));
+            OrderedUses(uses[0]), image.HasUnprovedOrderedUses, image.HasUnlinkedAdapters));
 
         foreach (int token in origins.Keys.Union(image.CaptureStorage.Keys).Union(image.SingletonFields).Order())
         {
@@ -150,6 +151,7 @@ internal static class EditImageFile
             Environments = ToMap(module.Environments),
             Creators = ToMap(module.Creators),
             HasUnprovedOrderedUses = module.HasUnprovedOrderedUses,
+            HasUnlinkedAdapters = module.HasUnlinkedAdapters,
             DefinitionUses = uses.ToImmutable(),
             CaptureStorage = storage.ToImmutable(),
             SingletonFields = singletonFields.ToImmutable(),
