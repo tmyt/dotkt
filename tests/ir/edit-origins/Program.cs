@@ -18,6 +18,8 @@ var baseline = Cached(original, reader);
 Require(Cached(original with { HasUnlinkedAdapters = true }, reader).HasUnlinkedAdapters,
     "The initial generation must keep incomplete adapter linkage.");
 var next = Compile("after", reverse: true);
+using var editedPe = new PEReader(File.OpenRead(Path.Combine(root, "after", module + ".dll")));
+var editedReader = editedPe.GetMetadataReader();
 var changes = baseline.Match(next, out var reason) ?? throw new Exception(reason);
 Require(changes.ChangedCandidateMethods.Count == 4, "Expected an overload, a closure, a spliced argument and a moved body.");
 Require(changes.PreviousModule == reader.GetGuid(reader.GetModuleDefinition().Mvid), "Not the implementation MVID.");
@@ -45,6 +47,20 @@ Require((string)live.ResolveMethod(inlined)!.Invoke(null, [])! == "inline argume
 CheckMaterializedCarrier(baseline, next, changes);
 Require(changes.CandidateToPrevious.Any(pair => pair.Value == first && pair.Key != first &&
     baseline.Definitions.Values.Contains(pair.Key)), "Fixture must move the selected method to another definition's old row.");
+// Both classes have a field with the same name and type. Reversing the emitted types moves their rows.
+var movedOwners = new HashSet<string>();
+foreach (var (origin, current) in next.Definitions)
+{
+    if (origin is not { Role: "property-field", Kind: BirDefinitionOriginKind.Declaration }) continue;
+    var prior = baseline.Definitions[origin];
+    var owner = editedReader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(current)).GetDeclaringType();
+    var oldOwner = reader.GetFieldDefinition((FieldDefinitionHandle)MetadataTokens.EntityHandle(prior)).GetDeclaringType();
+    Require(changes.CandidateToPrevious[current] == prior &&
+        changes.CandidateToPrevious[MetadataTokens.GetToken(owner)] == MetadataTokens.GetToken(oldOwner),
+        "A property field did not retain its declaring type across PDB reload.");
+    if (current != prior) movedOwners.Add(reader.GetString(reader.GetTypeDefinition(oldOwner).Name));
+}
+Require(movedOwners.IsSupersetOf(["Root", "Moving"]), "Both same-named fields must move to new rows.");
 Require(baseline.Definitions.Keys.Any(e => e.Kind == BirDefinitionOriginKind.LocalFunction), "No local function.");
 Require(baseline.Definitions.Keys.Any(e => e.Kind == BirDefinitionOriginKind.GeneratedMethod &&
     e.GeneratedRole == "ExistentialSlot"), "No selected generic projection.");
@@ -98,8 +114,7 @@ void CheckMaterializedCarrier(EditImage before, EditImage after, EditCorresponde
         MetadataTokens.EntityHandle(newType).Kind == HandleKind.TypeDefinition &&
         match.CandidateToPrevious[newType] == oldType,
         "The materialized argument should select its previous physical TypeDef.");
-    using var candidate = new PEReader(File.OpenRead(Path.Combine(root, "after", module + ".dll")));
-    var type = candidate.GetMetadataReader().GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(newType));
+    var type = editedReader.GetTypeDefinition((TypeDefinitionHandle)MetadataTokens.EntityHandle(newType));
     var methods = type.GetMethods().Select(h => MetadataTokens.GetToken(h)).ToArray();
     Require(methods.Length > 0 && !match.ChangedCandidateMethods.Overlaps(methods) &&
         !match.ReplacementMethods.Overlaps(methods), "A type correspondence must not authorize updating its methods.");

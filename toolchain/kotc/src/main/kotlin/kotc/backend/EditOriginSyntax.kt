@@ -143,9 +143,12 @@ internal fun editOriginSyntax(
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "classifier"))
 			if (psi is KtConstructor<*>)
 				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "constructor"))
-			if (psi is KtParameter) parameterAt(psi, EditSourceOccurrence(path, occurrencePath, "parameter"))
-			if (psi is KtProperty && psi.isLocal)
-				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "local"))
+			if (psi is KtParameter) {
+				parameterAt(psi, EditSourceOccurrence(path, occurrencePath, "parameter"))
+				if (psi.hasValOrVar()) occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, "property-field"))
+			}
+			if (psi is KtProperty)
+				occurrenceAt(psi, EditSourceOccurrence(path, occurrencePath, if (psi.isLocal) "local" else "property-field"))
 			if (reference != null)
 				occurrenceAt(reference, EditSourceOccurrence(path, occurrencePath, "callable-reference"))
 			part(node.elementType.toString())

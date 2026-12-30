@@ -135,6 +135,12 @@ locals if its surrounding declarations are unchanged. To reuse an existing
 callback implementation, its original captured bindings and storage must
 still correspond. Editing one body does not relax the checks on its siblings.
 
+A replacement can read or write a backing field directly when both
+generations link the source property to the same storage declaration.
+The compiler carries that link into the initial PDB. It permits use of the
+live value, not adding a field, changing its layout or replaying its
+initializer. A call through an accessor needs its own method link.
+
 The comparison starts at the last acknowledged image, never the last
 attempted build. Within each paired document, compiler-certified scopes
 supply fixed child positions. When a block grows or shrinks, the matcher

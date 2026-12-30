@@ -47,6 +47,7 @@ import org.jetbrains.kotlin.ir.declarations.IrField
 import org.jetbrains.kotlin.ir.declarations.IrDeclarationOrigin
 import org.jetbrains.kotlin.ir.declarations.IrLocalDelegatedProperty
 import org.jetbrains.kotlin.ir.declarations.IrModuleFragment
+import org.jetbrains.kotlin.ir.declarations.IrProperty
 import org.jetbrains.kotlin.ir.declarations.IrSimpleFunction
 import org.jetbrains.kotlin.ir.declarations.IrValueDeclaration
 import org.jetbrains.kotlin.ir.declarations.IrValueParameter
@@ -144,8 +145,10 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	}
 
 	private val callableOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
+	private val propertyOccurrences = IdentityHashMap<PsiElement, EditSourceOccurrence>()
 	private val original = IdentityHashMap<IrSimpleFunction, Original>()
 	private val originalConstructors = IdentityHashMap<IrConstructor, EditSourceOccurrence>()
+	private val originalPropertyStorage = IdentityHashMap<IrField, Pair<IrProperty, EditSourceOccurrence>>()
 	private val inputConstants = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val inputFunctions = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
 	private val inputClasses = java.util.Collections.newSetFromMap(IdentityHashMap<IrElement, Boolean>())
@@ -323,6 +326,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 						val key = SourceRange(path, occurrence.role, start, range.endOffset)
 						rangeOccurrences[key] = if (key in rangeOccurrences) null else occurrence
 					}
+					"property-field" -> propertyOccurrences[element] = occurrence
 					else -> callableOccurrences[element] = occurrence
 				}
 			}
@@ -370,6 +374,20 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 				ctor.isPrimary && occurrence.role == "classifier" -> occurrence.copy(role = "constructor")
 			else -> null
 		}
+	}
+
+	private fun recordOriginalPropertyStorage(property: IrProperty) {
+		if (property.isFakeOverride) return
+		val fir = (property.metadata as? FirMetadataSource.Property)?.fir ?: return
+		if (fir.isLocal) return
+		val source = fir.source as? KtPsiSourceElement ?: return
+		// FIR also links the property declared by a primary constructor's val/var
+		// directly to the written parameter PSI. No other synthetic source selects storage.
+		if (source !is KtRealPsiSourceElement && source.kind != KtFakeSourceElementKind.PropertyFromParameter) return
+		val occurrence = propertyOccurrences[source.psi] ?: return
+		val field = property.backingField ?: return
+		if (field.correspondingPropertySymbol === property.symbol)
+			originalPropertyStorage[field] = property to occurrence
 	}
 
 	private fun IrModuleFragment.visitFunctions(action: (IrSimpleFunction) -> Unit) {
@@ -421,6 +439,7 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 						}
 						is IrClass -> inputClasses.add(element.attributeOwnerId)
 						is IrConstructor -> constructorOccurrence(element)?.let { originalConstructors[element] = it }
+						is IrProperty -> recordOriginalPropertyStorage(element)
 						is IrVariable -> if (element.origin == IrDeclarationOrigin.DEFINED)
 							at(element, "local")?.let { valueOrigins.bind(element, it) }
 						is IrLocalDelegatedProperty -> {
@@ -539,6 +558,12 @@ internal class EditOrigins(frontend: MetadataFrontendPipelineArtifact, ordered: 
 	}
 
 	internal fun recordStorage(field: IrField, id: String) {
+		// Only the original, still-associated field is retained. A plugin-created
+		// replacement does not inherit an edge from copied metadata or a similar initializer.
+		originalPropertyStorage[field]?.let { (property, occurrence) ->
+			if (property.backingField === field && field.correspondingPropertySymbol === property.symbol)
+				edges += Edge(occurrence, "declaration", birId = id)
+		}
 		generatedStorage[field]?.let { edges += Edge(it, "declaration", birId = id) }
 	}
 

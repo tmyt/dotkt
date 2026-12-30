@@ -40,10 +40,13 @@ class Box<T>(val x: T) {
 
 fun printable(box: Box<*>): Any? = box.display()
 
-open class Root
+open class Root {
+    val state = 1
+}
 interface Mark
 fun <T> duplicated(x: T): String where T : Root, T : Mark = "duplicate"
 open class Moving {
+    val state = 2
     open fun <T> moved(x: T): String where T : Root, T : Mark = "moved"
 }
 class Holder<T>(val value: T) where T : Root, T : Mark {
