@@ -2831,9 +2831,11 @@ static void VerifyLayerBoundary(string birPath, string cirPath)
 
     var cir = Root(cirPath);
     var cirTypes = Types(cir);
-    var cirText = cir.ToJsonString();
-    Require(!cirText.Contains("<companion:", StringComparison.Ordinal),
-        "semantic companion identity survived into CIR");
+    static bool IsCompanionPlaceholder(JsonNode? name) => Text(name)?.Contains("<companion:", StringComparison.Ordinal) == true;
+    // Only physical names must be lowered. Opaque definition keys can still contain the source spelling.
+    Require(!cirTypes.OfType<JsonObject>().Any(type => IsCompanionPlaceholder(type["name"]) || IsCompanionPlaceholder(type["nestedIn"])) &&
+            !DescendantObjects(cir).Any(node => Text(node["t"]) == "fqn" && IsCompanionPlaceholder(node["name"])),
+        "semantic companion placeholder survived in a CIR type name");
 
     foreach (var semanticCompanion in semantic)
     {
