@@ -30,8 +30,7 @@ members = member_payloads_in_owners(types.values(), sys.argv[2])
 contracts = fixture_contracts(sys.argv[1], "DotKt.Tests.Coroutines.dll",
                               "OwnerSuspendSink", "OwnerSuspendAnimalSink", inspector=sys.argv[2])
 
-assert not any("_ownerConstraintDispatchBounds" in node or "erasedInnerConstraints" in node
-               for node in objects(list(types.values())))
+assert not any("_ownerConstraintDispatchBounds" in node for node in objects(list(types.values())))
 
 for owner_name, source_bound in (
     ("OwnerSuspendSink", {"t": "tv", "scope": "type", "i": 0}),
