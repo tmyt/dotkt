@@ -148,8 +148,8 @@ classify() { # <path>
 		tests/ir/run-sanity.sh) want sanity; reason "$p -> verify-sanity" ;;
 		tests/ir/edit-origins|tests/ir/edit-origins/*) want targetuniverse; reason "$p -> edit origins" ;;
 		tests/ir/backend-host|tests/ir/backend-host/*)
-			want targetuniverse; want packagedsdk
-			reason "$p -> shared backend host consumers: target-universe + packaged SDK" ;;
+			want targetuniverse; want dll2klib; want packagedsdk
+			reason "$p -> shared backend host consumers: target-universe + dll2klib + packaged SDK" ;;
 		tests/ir/backend-session|tests/ir/backend-session/*)
 			want targetuniverse; reason "$p -> hosted backend session test" ;;
 		tests/msbuild/incremental-emission.sh|tests/msbuild/carrier-compression.sh|tests/msbuild/carrier-inspector|tests/msbuild/carrier-inspector/*)

@@ -1,5 +1,5 @@
 import Probe.ReferenceConstraintBox
 
-fun main() {
+fun invalidReferenceConstraint() {
     ReferenceConstraintBox<Int>()
 }

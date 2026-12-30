@@ -1,6 +1,6 @@
 import Probe.ConstraintValue
 import Probe.EnumConstraintBox
 
-fun main() {
+fun invalidEnumConstraint() {
     EnumConstraintBox<ConstraintValue>()
 }

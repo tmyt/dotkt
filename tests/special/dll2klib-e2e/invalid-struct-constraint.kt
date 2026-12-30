@@ -1,6 +1,6 @@
 import Probe.GoodConstraintSink
 import Probe.StructConstraintBox
 
-fun main() {
+fun invalidStructConstraint() {
     StructConstraintBox<GoodConstraintSink>()
 }

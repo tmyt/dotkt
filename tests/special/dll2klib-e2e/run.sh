@@ -358,99 +358,42 @@ verify_scoped_indexer_overrides
 source "$ROOT/tests/special/dll2klib-e2e/scoped-return-carrier/run.sh"
 verify_scoped_return_carrier "$OUT/scoped-return-carrier" "$consumer_classpath" "$DLL2KLIB_DLL" "$metadata_inspector"
 
-"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/invalid-structural-iterator.kt" \
-	"$ROOT/tests/special/dll2klib-e2e/invalid-open-structural-iterator.kt" \
-	"$ROOT/tests/special/dll2klib-e2e/invalid-abstract-super-iterator.kt" -no-stdlib \
-	-classpath "$consumer_classpath" -d "$OUT/bir"
-
-# KLIB upper bounds own Kotlin-nominal rows. CLR class/struct/new() flags and the implicit ValueType/Enum rows have
-# no faithful Kotlin nominal encoding, so kotc accepts these source shapes and bir2cir must reject the invalid physical
-# TypeSpecs against the authoritative reference metadata instead of leaving a TypeLoadException for runtime.
-expect_constraint_failure() {
-	local name="$1" owner="$2" requirement="$3"
-	local bir="$OUT/constraint-$name-bir" cir="$OUT/constraint-$name-cir" log="$OUT/constraint-$name.log"
-	mkdir -p "$bir" "$cir"
-	"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/invalid-$name-constraint.kt" \
-		-no-stdlib \
-		-classpath "$consumer_classpath" -d "$bir"
-	if dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$compile_refs" "$bir"/*.bir.json >"$log" 2>&1; then
-		die "invalid $name generic constraint unexpectedly reached CIR"
-	fi
-	grep -q "CLR generic constraint violation" "$log" \
-		|| die "invalid $name generic constraint lacked the physical-constraint diagnostic"
-	grep -q "$owner" "$log" \
-		|| die "invalid $name generic constraint diagnostic did not name $owner"
-	grep -q "$requirement" "$log" \
-		|| die "invalid $name generic constraint diagnostic did not state $requirement"
-}
+# One real upstream compilation. CLR-only flags must survive projection
+# without becoming Kotlin bounds. Keep each output file independent below:
+# success here is mandatory; neither a Kotlin error nor another bad TypeSpec
+# can satisfy a physical diagnostic. The nominal Kotlin negative is separate.
+fixture="$ROOT/tests/special/dll2klib-e2e"
+physical_bir="$OUT/physical-bir"
+mkdir -p "$physical_bir"
+"$KOTC" -P plugin:dotkt:bir-format=json \
+	"$fixture"/invalid-*-constraint.kt "$fixture"/invalid-pointer-*.kt "$fixture"/invalid-*-iterator.kt \
+	-no-stdlib -classpath "$consumer_classpath" -d "$physical_bir"
 
 compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
-
-expect_structural_failure() {
-	local invalid="$1" diagnostic="$2" structural_invalid="$OUT/$1.log"
-	if dotnet "$BIR2CIR_DLL" "$OUT/$invalid-cir" --compile-refs "$compile_refs" \
-		"$OUT/bir/$invalid.bir.json" >"$structural_invalid" 2>&1; then
-		die "$invalid unexpectedly reached CIR"
-	fi
-	grep -Fq "$diagnostic" "$structural_invalid" \
-		|| die "$invalid lacked its representation diagnostic"
-}
-expect_structural_failure invalid-structural-iterator 'yields a value that cannot be boxed by a Kotlin Iterator'
-expect_structural_failure invalid-open-structural-iterator 'yields a value that cannot be boxed by a Kotlin Iterator'
-expect_structural_failure invalid-abstract-super-iterator 'has no concrete selected CLR factory'
-
-pointer_fixture_bir="$OUT/invalid-pointer-bir"
-mkdir -p "$pointer_fixture_bir"
-"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT"/tests/special/dll2klib-e2e/invalid-pointer-*.kt -no-stdlib \
-	-classpath "$consumer_classpath" -d "$pointer_fixture_bir"
-expect_pointer_shape_failure() {
-	local name="$1" expected="$2"
-	local cir="$OUT/invalid-pointer-$name-cir"
-	local log="$OUT/invalid-pointer-$name.log"
-	mkdir -p "$cir"
-	if dotnet "$BIR2CIR_DLL" "$cir" --compile-refs "$compile_refs" "$pointer_fixture_bir/invalid-pointer-$name.bir.json" >"$log" 2>&1; then
-		die "invalid pointer $name shape unexpectedly reached CIR"
-	fi
-	grep -q "$expected" "$log" \
-		|| die "invalid pointer $name shape lacked its representation diagnostic"
-}
-
-expect_pointer_shape_failure generic "cannot occupy a CLR generic argument"
-expect_pointer_shape_failure star "has no exact CLR pointee signature"
-expect_pointer_shape_failure function "cannot occupy a CLR generic argument"
-expect_pointer_shape_failure safe-cast "native data-pointer value requires its exact signature"
-expect_pointer_shape_failure safe-value "native data-pointer value requires its exact signature"
-expect_pointer_shape_failure runtime-class "native data-pointer value requires its exact signature"
-
-expect_constraint_failure class ReferenceConstraintBox "reference type"
-expect_constraint_failure struct StructConstraintBox "value type"
-expect_constraint_failure enum EnumConstraintBox "enum type"
-expect_constraint_failure new FreshConstraintBox "parameterless constructor"
-expect_constraint_failure new-alias FreshConstraintBox "parameterless constructor"
-expect_constraint_failure nested-class ReferenceConstraintBox "reference type"
-expect_constraint_failure member-class MemberConstraintApi.Reference "reference type"
-expect_constraint_failure member-struct MemberConstraintApi.Struct "value type"
-expect_constraint_failure member-enum MemberConstraintApi.Enum "enum type"
-expect_constraint_failure member-new MemberConstraintApi.Fresh "parameterless constructor"
-expect_constraint_failure member-open-class MemberConstraintApi.Reference "reference type"
-expect_constraint_failure member-extension-struct WidgetExtensions.ConstrainedValue "value type"
-expect_constraint_failure member-unmanaged MemberConstraintApi.Unmanaged "value type"
-expect_constraint_failure member-static-delegate MemberConstraintApi.Struct "value type"
-expect_constraint_failure member-bound-delegate MemberConstraintHost.Struct "value type"
-expect_constraint_failure member-inherited-class IMemberConstraintSlot.Reference "reference type"
-expect_constraint_failure member-constrained-class IMemberConstraintSlot.Reference "reference type"
+dotnet build "$ROOT/tests/ir/backend-host/BackendHost.csproj" -c Release -v:q --nologo \
+	-p:DotKtBir2CirPath="$BIR2CIR_DLL" -p:DotKtIlEmitPath="$ILEMIT_DLL" -o "$OUT/tools/backend-host"
+dotnet "$OUT/tools/backend-host/BackendHost.dll" --physical-rejections "$physical_bir" "$compile_refs"
 
 # The mixed struct + nominal row proves the common projection policy removes only the physical ValueType root.
 # The ordinary interface bound must remain visible to kotc and reject Int before bir2cir is involved.
-nominal_log="$OUT/constraint-member-nominal.log"
-if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/invalid-member-nominal-constraint.kt" \
-	-no-stdlib \
-	-classpath "$consumer_classpath" \
-	-d "$OUT/constraint-member-nominal-bir" >"$nominal_log" 2>&1; then
-	die "dll2klib dropped the nominal IConstraintMarker method bound"
+# The other negative sources use the same classpath and independent declarations. Require
+# every expected diagnostic at its own source location.
+frontend_log="$OUT/frontend-negatives.log"
+explicit_direct="$fixture/explicit-slot-direct-call.kt"
+if "$KOTC" "$fixture/invalid-nominal-bound.kt" "$explicit_direct" \
+	"$fixture/no-synthetic-companion.kt" "$fixture/invalid-write-only.kt" \
+	"$fixture/reabstract-interface-consumer.kt" \
+	-no-stdlib -classpath "$consumer_classpath" -d "$OUT/frontend-negatives-bir" >"$frontend_log" 2>&1; then
+	die "the negative frontend sources unexpectedly compiled"
 fi
-grep -q "IConstraintMarker" "$nominal_log" \
-	|| die "nominal method-constraint rejection did not name IConstraintMarker"
+
+expect_frontend_error() {
+	local source="$1" location="$2" diagnostic="$3"
+	grep -Eiq "(^|/)$source\.kt\($location\): error $diagnostic" "$frontend_log" \
+		|| die "missing frontend diagnostic '$diagnostic' in $source.kt at $location; see $frontend_log"
+}
+expect_frontend_error invalid-nominal-bound '3,[0-9]+' \
+	"ARGUMENT_TYPE_MISMATCH: .*actual type is 'Int'.*IConstraintMarker"
 
 # A CLR explicit implementation satisfies an interface slot but is not an ordinary class API. Method/property/
 # indexer/event collisions therefore remain reachable only through the exact interface, while a derived Kotlin class
@@ -461,60 +404,38 @@ metadata_compiler=(java -cp "$KOTC_INSTALL_DIR/lib/*" org.jetbrains.kotlin.cli.m
 	-Xmetadata-klib -classpath "$consumer_classpath")
 "${metadata_compiler[@]}" "$ROOT/tests/special/dll2klib-e2e/explicit-slot-inheritance.kt" \
 	-d "$OUT/explicit-slot-inheritance.klib"
-explicit_direct="$ROOT/tests/special/dll2klib-e2e/explicit-slot-direct-call.kt"
 metadata_direct_log="$OUT/explicit-slot-metadata-direct.log"
 if "${metadata_compiler[@]}" "$explicit_direct" -d "$OUT/explicit-slot-direct.klib" >"$metadata_direct_log" 2>&1; then
 	die "stock Kotlin metadata frontend exposed explicit interface slots"
 fi
-explicit_direct_log="$OUT/explicit-slot-direct.log"
-if "$KOTC" "$explicit_direct" \
-	-no-stdlib \
-	-classpath "$consumer_classpath" \
-	-d "$OUT/explicit-slot-direct-bir" >"$explicit_direct_log" 2>&1; then
-	die "explicit interface slots unexpectedly became ordinary class APIs"
-fi
-for log in "$metadata_direct_log" "$explicit_direct_log"; do
-	for member in Pick Number Updated; do
-		grep -qi "unresolved reference.*$member" "$log" \
-			|| die "explicit $member class API was not rejected as expected in $log"
-	done
+for check in 8:Pick 10:Number 14:Updated; do
+	IFS=: read -r line member <<<"$check"
+	expect_frontend_error explicit-slot-direct-call "$line,[0-9]+" "UNRESOLVED_REFERENCE: unresolved reference '$member'"
+	grep -Eiq "(^|/)explicit-slot-direct-call\.kt:$line:[0-9]+: error: unresolved reference '$member'" "$metadata_direct_log" \
+		|| die "stock Kotlin did not reject explicit $member at line $line"
 done
-indexer_message='candidate .*\.get(.*is inapplicable because of a receiver type mismatch'
-grep -q "explicit-slot-direct-call\.kt:12:27: error: $indexer_message" "$metadata_direct_log" \
+indexer_message='candidate .*\.get\(.*is inapplicable because of a receiver type mismatch'
+grep -Eq "(^|/)explicit-slot-direct-call\.kt:12:27: error: $indexer_message" "$metadata_direct_log" \
 	|| die "stock Kotlin exposed an explicit indexer as a class API"
-grep -q "explicit-slot-direct-call\.kt(12,27): error UNRESOLVED_REFERENCE_WRONG_RECEIVER: $indexer_message" "$explicit_direct_log" \
-	|| die "kotc did not reject the explicit indexer at the expected location"
+expect_frontend_error explicit-slot-direct-call '12,27' "UNRESOLVED_REFERENCE_WRONG_RECEIVER: $indexer_message"
 
 # CLR statics are direct KLIB declarations. A plain CLR owner must not acquire a companion classifier/value merely
 # because it has static members; otherwise source can silently depend on projection scaffolding that does not exist in
 # CLR metadata. Keep this as a negative frontend probe alongside the positive Widget.Global / Widget.Twice uses above.
-widget_log="$OUT/invalid-widget.log"
-if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/no-synthetic-companion.kt" \
-	"$ROOT/tests/special/dll2klib-e2e/invalid-write-only.kt" \
-	-no-stdlib \
-	-classpath "$consumer_classpath" -d "$OUT/invalid-widget-bir" \
-	>"$widget_log" 2>&1; then
-	die "invalid Widget accesses unexpectedly compiled"
-fi
-grep -q "unresolved reference.*Companion" "$widget_log" \
-	|| die "Widget.Companion was rejected for an unexpected reason"
+expect_frontend_error no-synthetic-companion '5,[0-9]+' "UNRESOLVED_REFERENCE: unresolved reference 'Companion'"
 for line in 5 6 7; do
-	grep -q "invalid-write-only\.kt($line,.*error .*cannot read write-only CLR property 'WriteOnly'" "$widget_log" \
-		|| die "missing write-only property diagnostic on line $line"
+	expect_frontend_error invalid-write-only "$line,[0-9]+" "UNSUPPORTED: cannot read write-only CLR property 'WriteOnly'"
 done
 
-reabstract_log="$OUT/reabstract-interface.log"
-if "$KOTC" "$ROOT/tests/special/dll2klib-e2e/reabstract-interface-consumer.kt" \
-	-no-stdlib \
-	-classpath "$consumer_classpath" \
-	-d "$OUT/reabstract-interface-bir" >"$reabstract_log" 2>&1; then
-	die "reabstracted interface slots unexpectedly appeared concrete"
-fi
-for member in MissingReabstractMethod MissingReabstractProperty MissingReabstractEvent; do
-	grep -q "class '$member'.*does not implement abstract member" "$reabstract_log" \
-		|| die "$member was rejected for an unexpected reason"
-done
+expect_frontend_error reabstract-interface-consumer '7,1' \
+	"ABSTRACT_MEMBER_NOT_IMPLEMENTED: class 'MissingReabstractMethod'.*does not implement abstract member: fun Required\(\)"
+expect_frontend_error reabstract-interface-consumer '9,1' \
+	"ABSTRACT_MEMBER_NOT_IMPLEMENTED: class 'MissingReabstractProperty'.*does not implement abstract member: val RequiredValue:"
+expect_frontend_error reabstract-interface-consumer '11,1' \
+	"ABSTRACT_MEMBER_NOT_IMPLEMENTED: class 'MissingReabstractEvent'.*does not implement abstract member: val RequiredChanged:"
 
+# These produce distinct assemblies. Each needs its own module metadata;
+# kotc publishes the module payload on only one BIR file per invocation.
 mkdir -p "$OUT/default-bir" "$OUT/default-cir" "$OUT/default-il" \
 	"$OUT/explicit-slot-bir" "$OUT/explicit-slot-cir" "$OUT/explicit-slot-il"
 "$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/default-interface-consumer.kt" \
