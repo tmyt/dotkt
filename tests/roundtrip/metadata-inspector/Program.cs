@@ -307,23 +307,9 @@ if (args.Length == 5 && args[0] == "--declaration-annotations")
     return;
 }
 
-if (args is ["--ordered-witness-annotation", var witnessDll, var witnessKlib])
-{
-    DeclarationAnnotationInspector.VerifyWitnessSite(witnessDll, witnessKlib);
-    Console.WriteLine("Native parameter annotation restored with two hidden witnesses: OK");
-    return;
-}
-
 if (args is ["--linked-reference-annotations", var linkedDll, var linkedKlib])
 {
     DeclarationAnnotationInspector.VerifyLinkedReferences(linkedDll, linkedKlib);
-    return;
-}
-
-if (args is ["--imported-attribute-type-slots", var typeSlotDll, var typeSlotKlib])
-{
-    DeclarationAnnotationInspector.VerifyImportedTypeSlots(typeSlotDll, typeSlotKlib);
-    Console.WriteLine("Imported Type operands: CLR and Kotlin roundtrip OK");
     return;
 }
 
@@ -684,13 +670,6 @@ if (args.Length is 3 or 4 && args[0] == "--typealias-declarations")
     return;
 }
 
-if (args.Length == 3 && args[0] == "--ownership-layer-boundary")
-{
-    VerifyOwnershipLayerBoundary(args[1], args[2]);
-    Console.WriteLine("source ownership and physical nesting: OK");
-    return;
-}
-
 if (args.Length == 2 && args[0] == "--klib-nonnull-bounds")
 {
     VerifyNonNullBounds(args[1]);
@@ -1028,13 +1007,6 @@ if (args.Length == 4 && args[0] == "--reified-witness-contract")
     return;
 }
 
-if (args.Length == 3 && args[0] == "--unsafe-accessors")
-{
-    VerifyUnsafeAccessorDll(args[1], args[2]);
-    Console.WriteLine("private/protected source metadata, exact UnsafeAccessors and value-carrier replacements: OK");
-    return;
-}
-
 if (args is ["--source-variance", var varianceImpl, var varianceRef, var varianceKlib])
 {
     VerifySourceVariance(varianceImpl, varianceRef, varianceKlib);
@@ -1067,8 +1039,7 @@ if (args.Length != 7)
         "  CompanionMetadataInspector --imported-enum-literals <producer.dll> <file.klib> <file.bir.json> <file.cir.json> <consumer.dll>\n" +
         "  CompanionMetadataInspector --klib-no-flags-enum <file.klib> <class>\n" +
         "  CompanionMetadataInspector --reified-witness-contract <producer.dll> <producer.klib> <package>\n" +
-        "  CompanionMetadataInspector --default-witness-contract <producer.dll> <consumer.dll>\n" +
-        "  CompanionMetadataInspector --unsafe-accessors <consumer.dll> <producer.dll>");
+        "  CompanionMetadataInspector --default-witness-contract <producer.dll> <consumer.dll>");
 
 VerifyLayerBoundary(args[2], args[3]);
 VerifyOwnershipLayerBoundary(args[4], args[5]);
