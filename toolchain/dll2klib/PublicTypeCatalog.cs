@@ -205,12 +205,6 @@ internal sealed partial class PublicTypeCatalog : IDisposable
         return surface;
     }
 
-    public bool IsPublicInterface(MetadataReader reader, EntityHandle handle)
-    {
-        var surface = Surface(reader, handle);
-        return surface.IsPublic && surface.IsInterface;
-    }
-
     public bool TryResolveDefinition(
         MetadataReader reader,
         EntityHandle handle,
