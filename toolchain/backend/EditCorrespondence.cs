@@ -106,10 +106,22 @@ public sealed partial record EditImage
         changed.UnionWith(replacements);
         var additions = ImmutableHashSet.CreateBuilder<int>();
         var removed = ImmutableHashSet.CreateBuilder<int>();
+        // The creating cache selects a whole template, not a source occurrence.
+        // Never interpret a missing/ambiguous role as a new template.
+        restartReason = "A delegate adapter has no unique physical definition.";
+        if (HasUnlinkedAdapters || candidate.HasUnlinkedAdapters) return null;
         foreach (var (image, incoming) in new[] { (this, false), (candidate, true) })
         {
+            var other = incoming ? this : candidate;
             foreach (var (origin, token) in image.Definitions)
             {
+                if (origin.Kind == BirDefinitionOriginKind.DelegateAdapter)
+                {
+                    var family = origin with { GeneratedRole = "type" };
+                    if (!image.Definitions.ContainsKey(family)) return null;
+                    if (!other.Definitions.ContainsKey(family)) (incoming ? additions : removed).Add(token);
+                    continue;
+                }
                 if (!maps.TryGetValue(origin.Document, out var map) ||
                     !(incoming ? map.Previous(origin.Path) == null : map.Retired(origin.Path))) continue;
                 if (origin.Role is "classifier" or "constructor" ||

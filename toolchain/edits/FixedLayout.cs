@@ -123,7 +123,7 @@ internal static class FixedLayout
                     var x = a.GetTypeDefinition((TypeDefinitionHandle)ledger.Previous(h)); var y = b.GetTypeDefinition(h);
                     return x.Attributes == y.Attributes && Text(x.Namespace, y.Namespace)
                         && (Text(x.Name, y.Name) || ledger.IsSelected(h) && generatedTypes.Contains(MetadataTokens.GetToken(h)))
-                        && Target(x.BaseType, y.BaseType) && Target(x.GetDeclaringType(), y.GetDeclaringType()) && x.GetInterfaceImplementations().SequenceEqual(y.GetInterfaceImplementations());
+                        && Target(x.BaseType, y.BaseType) && Target(x.GetDeclaringType(), y.GetDeclaringType());
                 }
                 case TableIndex.Field:
                 {
@@ -175,7 +175,8 @@ internal static class FixedLayout
                 case TableIndex.InterfaceImpl:
                 {
                     var h = MetadataTokens.InterfaceImplementationHandle(row);
-                    return Target(a.GetInterfaceImplementation(h).Interface, b.GetInterfaceImplementation(h).Interface);
+                    var before = (InterfaceImplementationHandle)ledger.Previous(h);
+                    return Target(a.GetInterfaceImplementation(before).Interface, b.GetInterfaceImplementation(h).Interface);
                 }
                 case TableIndex.MethodImpl:
                 {

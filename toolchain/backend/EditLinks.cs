@@ -18,6 +18,7 @@ internal sealed class EditLinks
     readonly List<(object Method, int Offset, KotcEditOrigins.Edge Source)> loads = [];
     readonly List<(object Definition, KotcEditOrigins.Edge Source)> bodies = [];
     readonly Dictionary<object, EditOccurrence?> physical = new(ReferenceEqualityComparer.Instance);
+    int adapterRoles;
     readonly HashSet<object> singletonFields = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<object, KotcEditOrigins.Edge?> directBodies = new(ReferenceEqualityComparer.Instance);
     readonly Dictionary<object, EditCaptureStorage> storage = new(ReferenceEqualityComparer.Instance);
@@ -66,6 +67,7 @@ internal sealed class EditLinks
         }
         if (fact.Kind is BirDefinitionOriginKind.DelegateAdapter or BirDefinitionOriginKind.CompilerCarrierConstructor)
         {
+            if (fact.Kind == BirDefinitionOriginKind.DelegateAdapter) adapterRoles++;
             var templateRole = fact.Kind == BirDefinitionOriginKind.DelegateAdapter ? "adapter" : "carrier-constructor";
             var template = new EditOccurrence("", fact.SourceId, templateRole, fact.Kind, fact.GeneratedRole);
             if (!physical.TryAdd(fact.Definition, template)) physical[fact.Definition] = null;
@@ -209,6 +211,7 @@ internal sealed class EditLinks
                     && definitions.ContainsKey(owner))
                 .Select(r => physical[r.Declaration]!.Value).ToImmutableHashSet(),
             HasUnprovedOrderedUses = source.HasUnprovedOrderedUses,
+            HasUnlinkedAdapters = adapterRoles != definitions.Keys.Count(k => k.Kind == BirDefinitionOriginKind.DelegateAdapter),
             DefinitionUses = definitionUses,
             CaptureStorage = rows.Where(r => !shared.Contains(r.MetadataToken) && storage.ContainsKey(r.Declaration) &&
                     physical.GetValueOrDefault(r.Declaration) is { } origin && definitions.ContainsKey(origin))

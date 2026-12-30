@@ -9,7 +9,7 @@ internal sealed class DefinitionLedger
 {
     internal static readonly TableIndex[] Tables =
         [TableIndex.TypeDef, TableIndex.Field, TableIndex.MethodDef, TableIndex.Param, TableIndex.Property,
-            TableIndex.GenericParam, TableIndex.GenericParamConstraint, TableIndex.CustomAttribute];
+            TableIndex.GenericParam, TableIndex.GenericParamConstraint, TableIndex.InterfaceImpl, TableIndex.CustomAttribute];
 
     readonly Dictionary<EntityHandle, EntityHandle> live = [];
     readonly Dictionary<EntityHandle, EntityHandle> prior = [];
@@ -62,9 +62,7 @@ internal sealed class DefinitionLedger
             var before = MetadataTokens.EntityHandle(token);
             if (used.Contains(before)) throw new UnsupportedEdit("A retained definition cannot be retired.");
             retired.Add(before);
-            if (before.Kind == HandleKind.MethodDefinition)
-                foreach (var p in previous.Reader.GetMethodDefinition((MethodDefinitionHandle)before).GetParameters())
-                    retired.Add(p);
+            IncludeChildren(previous.Reader, before, retired);
         }
         var incoming = match.AddedDefinitions.Select(MetadataTokens.EntityHandle).ToHashSet();
         var fields = new HashSet<FieldDefinitionHandle>();
@@ -91,9 +89,7 @@ internal sealed class DefinitionLedger
         foreach (var handle in incoming.ToArray())
         {
             if (prior.ContainsKey(handle)) throw new UnsupportedEdit("A retained definition cannot be added.");
-            if (handle.Kind == HandleKind.MethodDefinition)
-                foreach (var p in reader.GetMethodDefinition((MethodDefinitionHandle)handle).GetParameters())
-                    incoming.Add(p);
+            IncludeChildren(reader, handle, incoming);
         }
         foreach (var handle in incoming.OrderBy(h => MetadataTokens.GetToken(h)))
         {
@@ -113,15 +109,23 @@ internal sealed class DefinitionLedger
         foreach (var table in new[] { TableIndex.TypeDef, TableIndex.Field, TableIndex.MethodDef }) BindRemaining(table);
 
         // Generic rows follow their already paired owners, not the order in
-        // which owner definitions happened to be emitted. They are fixed
-        // declarations, even in an edit that adds nongeneric definitions.
-        int genericParameters = reader.GetTableRowCount(TableIndex.GenericParam);
-        int genericConstraints = reader.GetTableRowCount(TableIndex.GenericParamConstraint);
-        if (genericParameters != previous.Reader.GetTableRowCount(TableIndex.GenericParam)) throw Unknown(TableIndex.GenericParam);
-        if (genericConstraints != previous.Reader.GetTableRowCount(TableIndex.GenericParamConstraint)) throw Unknown(TableIndex.GenericParamConstraint);
-        int boundParameters = 0, boundConstraints = 0;
+        // which owner definitions happened to be emitted. Only fresh/retired
+        // types can bring or take their own parameters and constraints.
+        int boundParameters = 0, boundConstraints = 0, boundInterfaces = 0;
         foreach (var handle in reader.TypeDefinitions)
-            BindGenericParameters(handle, reader.GetTypeDefinition(handle).GetGenericParameters());
+        {
+            if (added.ContainsKey(handle)) continue;
+            var type = reader.GetTypeDefinition(handle);
+            BindGenericParameters(handle, type.GetGenericParameters());
+            // Adding a type can shift every subsequent InterfaceImpl row. The
+            // retained owner and its ordered interface list must stay identical.
+            var interfaces = type.GetInterfaceImplementations();
+            var earlier = previous.Reader.GetTypeDefinition((TypeDefinitionHandle)prior[handle]).GetInterfaceImplementations();
+            if (interfaces.Count != earlier.Count) throw Unknown(TableIndex.InterfaceImpl);
+            foreach (var (x, y) in interfaces.Zip(earlier)) Bind(x, y);
+            boundInterfaces += interfaces.Count;
+        }
+        CheckCoverage(TableIndex.InterfaceImpl, HandleKind.InterfaceImplementation, boundInterfaces);
 
         var previousOwners = new HashSet<TypeDefinitionHandle>();
         foreach (var owner in reader.GetTypesWithProperties())
@@ -145,8 +149,8 @@ internal sealed class DefinitionLedger
         foreach (var handle in reader.MethodDefinitions)
         {
             var method = reader.GetMethodDefinition(handle);
-            BindGenericParameters(handle, method.GetGenericParameters());
             if (added.ContainsKey(handle)) continue;
+            BindGenericParameters(handle, method.GetGenericParameters());
             var before = (MethodDefinitionHandle)prior[handle];
             if (old.methodNames.TryGetValue(before, out string? name)) methodNames.Add(handle, name);
             var parameters = method.GetParameters();
@@ -154,8 +158,8 @@ internal sealed class DefinitionLedger
             if (parameters.Count != earlier.Count) throw Unknown(TableIndex.Param);
             foreach (var (x, y) in parameters.Zip(earlier)) Bind(x, y);
         }
-        if (boundParameters != genericParameters) throw Unknown(TableIndex.GenericParam);
-        if (boundConstraints != genericConstraints) throw Unknown(TableIndex.GenericParamConstraint);
+        CheckCoverage(TableIndex.GenericParam, HandleKind.GenericParameter, boundParameters);
+        CheckCoverage(TableIndex.GenericParamConstraint, HandleKind.GenericParameterConstraint, boundConstraints);
 
         var byParent = previous.Reader.CustomAttributes
             .Where(h => !retired.Contains(previous.Reader.GetCustomAttribute(h).Parent))
@@ -172,13 +176,16 @@ internal sealed class DefinitionLedger
         }
         if (byParent.Values.Any(q => q.Count > 0)) throw Unknown(TableIndex.CustomAttribute);
 
+        void CheckCoverage(TableIndex table, HandleKind kind, int retained)
+        {
+            if (retained + incoming.Count(h => h.Kind == kind) != reader.GetTableRowCount(table) ||
+                retained + retired.Count(h => h.Kind == kind) != previous.Reader.GetTableRowCount(table))
+                throw Unknown(table);
+        }
+
         void BindGenericParameters(EntityHandle owner, GenericParameterHandleCollection parameters)
         {
-            if (!prior.TryGetValue(owner, out var before))
-            {
-                if (parameters.Count != 0) throw Unknown(TableIndex.GenericParam);
-                return;
-            }
+            var before = prior[owner];
             var oldParameters = before.Kind == HandleKind.TypeDefinition
                 ? previous.Reader.GetTypeDefinition((TypeDefinitionHandle)before).GetGenericParameters()
                 : previous.Reader.GetMethodDefinition((MethodDefinitionHandle)before).GetGenericParameters();
@@ -220,6 +227,21 @@ internal sealed class DefinitionLedger
         {
             prior.Add(from, to);
             live.Add(from, old.Translate(to));
+        }
+    }
+
+    static void IncludeChildren(MetadataReader reader, EntityHandle owner, HashSet<EntityHandle> children)
+    {
+        if (owner.Kind == HandleKind.MethodDefinition)
+            foreach (var p in reader.GetMethodDefinition((MethodDefinitionHandle)owner).GetParameters())
+                children.Add(p);
+        if (owner.Kind != HandleKind.TypeDefinition) return;
+        var type = reader.GetTypeDefinition((TypeDefinitionHandle)owner);
+        foreach (var impl in type.GetInterfaceImplementations()) children.Add(impl);
+        foreach (var p in type.GetGenericParameters())
+        {
+            children.Add(p);
+            foreach (var constraint in reader.GetGenericParameter(p).GetConstraints()) children.Add(constraint);
         }
     }
 

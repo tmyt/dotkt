@@ -17,6 +17,7 @@ internal sealed class AddedDefinitions(MetadataReader reader, int generation,
     {
         if (additions.Count == 0) return;
         var parameters = new Dictionary<ParameterHandle, MethodDefinitionHandle>();
+        var interfaces = new Dictionary<InterfaceImplementationHandle, TypeDefinitionHandle>();
         var cacheFields = caches.Values.Select(cache => cache.Field).ToHashSet();
         var cacheGetters = caches.Values.Select(cache => cache.Getter).ToHashSet();
         // This is just a name reservation, not edit correspondence. A baseline
@@ -37,14 +38,20 @@ internal sealed class AddedDefinitions(MetadataReader reader, int generation,
                 {
                     var row = reader.GetTypeDefinition((TypeDefinitionHandle)candidate);
                     if ((row.Attributes & (TypeAttributes.LayoutMask | TypeAttributes.Interface)) != TypeAttributes.AutoLayout ||
-                        !row.GetLayout().IsDefault || row.GetGenericParameters().Count != 0 ||
+                        !row.GetLayout().IsDefault ||
                         row.GetDeclarativeSecurityAttributes().Count != 0 || row.GetEvents().Count != 0 ||
-                        row.GetProperties().Count != 0 || row.GetInterfaceImplementations().Count != 0 ||
+                        row.GetProperties().Count != 0 ||
                         row.GetMethodImplementations().Count != 0)
                         throw Reject(candidate, "unsupported type declaration rows");
                     foreach (var child in row.GetFields()) RequireAdded(child);
                     foreach (var child in row.GetMethods()) RequireAdded(child);
                     foreach (var child in row.GetNestedTypes()) RequireAdded(child);
+                    foreach (var child in row.GetGenericParameters()) RequireAdded(child);
+                    foreach (var child in row.GetInterfaceImplementations())
+                    {
+                        RequireAdded(child);
+                        interfaces.Add(child, (TypeDefinitionHandle)candidate);
+                    }
                     break;
                 }
                 case HandleKind.FieldDefinition:
@@ -71,7 +78,8 @@ internal sealed class AddedDefinitions(MetadataReader reader, int generation,
                         (row.ImplAttributes & (MethodImplAttributes.CodeTypeMask | MethodImplAttributes.ManagedMask |
                             MethodImplAttributes.InternalCall)) != MethodImplAttributes.IL ||
                         (row.Attributes & MethodAttributes.PinvokeImpl) != 0 || !row.GetImport().Module.IsNil ||
-                        row.GetGenericParameters().Count != 0 || reader.GetTypeDefinition(owner).GetGenericParameters().Count != 0 ||
+                        row.GetGenericParameters().Count != 0 ||
+                        (!additions.ContainsKey(owner) && reader.GetTypeDefinition(owner).GetGenericParameters().Count != 0) ||
                         row.GetDeclarativeSecurityAttributes().Count != 0)
                         throw Reject(candidate, "expected a nongeneric managed-IL method");
                     foreach (var child in row.GetParameters())
@@ -97,6 +105,20 @@ internal sealed class AddedDefinitions(MetadataReader reader, int generation,
                     RequireAdded(cache.Field);
                     break;
                 }
+                case HandleKind.InterfaceImplementation:
+                    if (!interfaces.ContainsKey((InterfaceImplementationHandle)candidate))
+                        throw Reject(candidate, "cannot add an interface to an existing type");
+                    break;
+                case HandleKind.GenericParameter:
+                {
+                    var row = reader.GetGenericParameter((GenericParameterHandle)candidate);
+                    RequireAdded(row.Parent);
+                    foreach (var child in row.GetConstraints()) RequireAdded(child);
+                    break;
+                }
+                case HandleKind.GenericParameterConstraint:
+                    RequireAdded(reader.GetGenericParameterConstraint((GenericParameterConstraintHandle)candidate).Parameter);
+                    break;
                 default:
                     throw Reject(candidate, "unsupported added definition table");
             }
@@ -146,6 +168,25 @@ internal sealed class AddedDefinitions(MetadataReader reader, int generation,
                     var row = reader.GetParameter(param);
                     metadata.AddParameter(row.Attributes, Text(row.Name), row.SequenceNumber);
                     log.Add((translate(parameters[param]), EditAndContinueOperation.AddParameter));
+                    break;
+                }
+                case HandleKind.InterfaceImplementation:
+                {
+                    var handle = (InterfaceImplementationHandle)candidate;
+                    metadata.AddInterfaceImplementation((TypeDefinitionHandle)translate(interfaces[handle]),
+                        translate(reader.GetInterfaceImplementation(handle).Interface));
+                    break;
+                }
+                case HandleKind.GenericParameter:
+                {
+                    var row = reader.GetGenericParameter((GenericParameterHandle)candidate);
+                    metadata.AddGenericParameter(translate(row.Parent), row.Attributes, Text(row.Name), row.Index);
+                    break;
+                }
+                case HandleKind.GenericParameterConstraint:
+                {
+                    var row = reader.GetGenericParameterConstraint((GenericParameterConstraintHandle)candidate);
+                    metadata.AddGenericParameterConstraint((GenericParameterHandle)translate(row.Parameter), translate(row.Type));
                     break;
                 }
                 case HandleKind.PropertyDefinition:

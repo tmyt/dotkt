@@ -41,6 +41,15 @@ public static class AddedCallbacks
 
         private fun rowValue(value: Int): Int = value
 
+        fun exerciseAction(state: IntArray): Any? {
+            var kept: Any? = null
+        {{(increment == null ? "" : "    val record: (String) -> Unit = { state[0] += it.length }\n" +
+            "    System.Array.ConvertAll<String, Unit>(arrayOf(\"next\"), record)\n" +
+            (increment == 2 ? "    System.Array.ConvertAll<String, Unit>(arrayOf(\"m\", \"ore\"), record)\n" : "") +
+            "    val supply: (String) -> Array<String> = { arrayOf(it, state[0].toString()) }\n" +
+            "    kept = System.Linq.Enumerable.Select<String, Array<String>>(System.Linq.Enumerable.Repeat<String>(\"kept\", 1), supply)\n")}}    return kept
+        }
+
         private fun <T> keepValue(value: T): T = value
         fun callKeep(seed: Int) {
             keepValue(seed)
@@ -117,6 +126,10 @@ public static class AddedCallbacks
             MethodInfo Entry(string name) => (MethodInfo)app.ManifestModule.ResolveMethod(MetadataTokens.GetToken(
                 md.MethodDefinitions.Single(h => md.GetString(md.GetMethodDefinition(h).Name) == name)))!;
             var build = Entry("buildHotReloadButtons");
+            var exercise = Entry("exerciseAction");
+            var liveTypes = new HashSet<int>();
+            IEnumerable<string[]>? escaped = null;
+            bool adaptersInstalled = false;
             int install = Entry("installHotReloadButtons").MetadataToken;
             var makeInstaller = Entry("makeHotReloadInstaller");
             var buildFromInstaller = Entry("buildFromHotReloadInstaller");
@@ -140,11 +153,30 @@ public static class AddedCallbacks
                     throw new InvalidOperationException($"Callback edit after generation {edits.Generation}: {preparation}.");
                 using var metadata = MetadataReaderProvider.FromMetadataImage(update.Metadata);
                 var reader = metadata.GetMetadataReader();
+                var rows = reader.GetEditAndContinueMapEntries().ToArray();
+                foreach (var row in rows.Where(h => h.Kind == HandleKind.TypeDefinition))
+                    Require(liveTypes.Add(MetadataTokens.GetToken(row)), "Reused a retired type token.");
+                bool introduced = increment != null && !adaptersInstalled;
+                Require(rows.Any(h => h.Kind == HandleKind.InterfaceImplementation) == introduced,
+                    "A published array callback must introduce its interface exactly once per live family.");
+                adaptersInstalled = increment != null;
                 Require(update.Generation == edits.Generation + 1 && update.Methods.Contains(install) == replacesInstall &&
                     update.Methods.Contains(makeInstaller.MetadataToken) == recreateFactory &&
                     (reader.TypeDefinitions.Count > 0) == added, $"Unexpected definition allocation at generation {update.Generation}.");
                 MetadataUpdater.ApplyUpdate(app, update.Metadata.AsSpan(), update.IL.AsSpan(), []);
                 edits.Complete(update, applied: true);
+                // Two callers share a template on first use; dropping one must
+                // not retire it. The deferred projection outlives both callers.
+                int[] state = [0];
+                var projection = (IEnumerable<string[]>?)exercise.Invoke(null, [state]);
+                int expected = increment switch { null => 0, 2 => 8, _ => 4 };
+                Require(state[0] == expected && (projection == null) == (increment == null),
+                    "Incorrect live callback adaptation.");
+                if (projection != null)
+                    Require(projection.Single().SequenceEqual(["kept", expected.ToString()]), "Wrong published callback result.");
+                escaped ??= projection;
+                if (escaped != null)
+                    Require(escaped.Single().SequenceEqual(["kept", "8"]), "Detached adapter lost its original state.");
             }
 
             Invoke(first, "first", 8);

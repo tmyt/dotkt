@@ -6,12 +6,20 @@ using DotKt.Cir;
 // Consumers retain their own per-file caches and publish the returned declaration as before.
 sealed partial class PhysicalDelegateDeclarations
 {
-    int nextAdapter;
+    readonly Dictionary<(string Scope, string Role), int> nextAdapter = new();
     internal HostedDefinitionOrigins Origins { get; init; }
     readonly HashSet<string> nativeResultTargets = new(StringComparer.Ordinal);
     internal bool PublishesResult(string name) => nativeResultTargets.Contains(name);
 
-    internal string FreshAdapterName(string scope, string role) => $"dotkt${scope}${role}{nextAdapter++}";
+    // A new template must not rename unrelated generated types (for example,
+    // the dispatch delegates) in the next compilation of the same module.
+    internal string FreshAdapterName(string scope, string role)
+    {
+        var key = (scope, role);
+        int index = nextAdapter.GetValueOrDefault(key);
+        nextAdapter[key] = index + 1;
+        return $"dotkt${scope}${role}{index}";
+    }
 
     internal BirClassDefinition CreateAdapter(IReadOnlySet<string> localTypes, string scope, ClrMemberResolution.DelegateAdapterPlan plan,
         ReferenceMetadataIndex references, Func<IBirExpression> unitValue,

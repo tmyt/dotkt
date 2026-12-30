@@ -35,8 +35,11 @@ internal static class BodyEdits
             void RequireRuntimeSupport()
             {
                 var method = candidate.Reader.GetMethodDefinition(handle);
+                // Installing the initial body on a new type is not an update
+                // to an existing generic implementation.
+                var owner = method.GetDeclaringType();
                 if (method.GetGenericParameters().Count != 0 ||
-                    candidate.Reader.GetTypeDefinition(method.GetDeclaringType()).GetGenericParameters().Count != 0)
+                    (!candidate.Definitions.IsNew(owner) && candidate.Reader.GetTypeDefinition(owner).GetGenericParameters().Count != 0))
                     throw new UnsupportedEdit("Generic method updates require additional runtime capabilities.");
             }
             if (!added && oldRva == 0 && newRva == 0) continue;

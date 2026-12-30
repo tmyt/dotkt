@@ -55,6 +55,7 @@ public sealed partial record EditImage(Guid ModuleVersionId, ImmutableArray<Edit
         = ImmutableDictionary<(string, string), ImmutableArray<EditOccurrence?>>.Empty;
     public StructuralEditPolicy StructuralEdits { get; init; }
     public bool HasUnprovedOrderedUses { get; init; }
+    internal bool HasUnlinkedAdapters { get; init; }
 
     /// <summary>Adapter-owned replacement boundary, as an explicitly selected compiler literal.</summary>
     public ImmutableDictionary<(string Document, string Path), (int Method, int Offset)> StateBoundaries { get; init; }
