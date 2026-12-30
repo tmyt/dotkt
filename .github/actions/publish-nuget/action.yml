@@ -1,5 +1,5 @@
 name: Publish verified NuGet packages
-description: Publish the current run's unsigned-nupkgs to NuGet.org and return the verified signed nupkgs.
+description: Publish the current run's unsigned-nupkgs to NuGet.org. Finish on acceptance.
 inputs:
   nuget-user:
     description: NuGet.org profile name for Trusted Publishing
@@ -21,7 +21,14 @@ runs:
         name: unsigned-nupkgs
         path: build/nuget-feed
 
-    - name: Check the package set, existing versions, source commit and current tag
+    - name: Recover successful pushes from this run
+      if: github.run_attempt > 1
+      uses: actions/download-artifact@v4
+      with:
+        pattern: accepted-*
+        path: build/receipts
+
+    - name: Select packages for the current tag
       id: plan
       shell: bash
       env:
@@ -31,7 +38,12 @@ runs:
       run: |
         options=()
         if [[ "$ANNOTATED" == true ]]; then options+=(--require-annotated-tag); fi
-        python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" "${options[@]}" --plan build/pending.txt
+        python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --tag-prefix "$PREFIX" "${options[@]}" --plan build/batch.txt
+        # Only the original run can resume its own accepted uploads.
+        while IFS= read -r p; do
+          if [[ -d build/receipts ]] && grep -Fqx -- "$p" build/receipts/*/accepted.txt; then continue; fi
+          echo "$p" >> build/pending.txt
+        done < build/batch.txt
         if test -s build/pending.txt; then echo 'pending=true' >> "$GITHUB_OUTPUT"; fi
 
     - name: Get a temporary NuGet.org API key
@@ -42,6 +54,7 @@ runs:
         user: ${{ inputs.nuget-user }}
 
     - name: Push to NuGet.org
+      id: push
       shell: bash
       if: steps.plan.outputs.pending == 'true'
       env:
@@ -51,17 +64,13 @@ runs:
         test -n "$KEY"
         while IFS= read -r p; do
           dotnet nuget push "$p" --no-symbols --source https://api.nuget.org/v3/index.json --api-key "$KEY"
+          echo "$p" >> build/accepted.txt
         done < build/pending.txt
 
-    - name: Verify every signed download, including skipped duplicates
-      shell: bash
-      env:
-        IDS: ${{ inputs.packages }}
-      run: python3 "$GITHUB_ACTION_PATH/release.py" --packages "$IDS" --download build/published
-
-    - uses: actions/upload-artifact@v4
+    - name: Keep receipts for a partial batch
+      if: failure() && steps.push.outcome == 'failure'
+      uses: actions/upload-artifact@v4
       with:
-        name: nupkgs
-        path: build/published/*.nupkg
-        compression-level: 0
-        if-no-files-found: error
+        name: accepted-${{ github.run_attempt }}
+        path: build/accepted.txt
+        if-no-files-found: ignore

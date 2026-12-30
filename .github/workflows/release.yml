@@ -104,3 +104,9 @@ jobs:
           nuget-user: ${{ vars.NUGET_USER }}
           packages: ${{ env.PACKAGE_IDS }}
           require-annotated-tag: 'true'
+
+  release:
+    needs: publish
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-assets.yml

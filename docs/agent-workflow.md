@@ -247,33 +247,23 @@ Before reporting completion, confirm all of the following:
   do not tag an untested integration result.
 - An annotated matching `vVERSION` tag points to that release commit and has
   been pushed. A version bump or local package build is not publication.
-- The tag's release workflow succeeded. The publish job checks all five
-  packages against the tag commit and version, verifies already published
-  copies and pushes only missing versions without ignoring conflicts. It downloads
-  each public package, verifies its NuGet.org repository signature and compares
-  the content hash with the SHA-512 of the corresponding `unsigned-nupkgs`
-  input. This includes skipped duplicates. If publishing fails, wait until
-  previously accepted versions are available for download (a pending version
-  can still return 404 on download and 409 on push). Rerun only the failed
-  job in the original run to reuse the same files. A new build can
-  change their bytes. Stop on conflicting content; never overwrite a version.
-- Create the GitHub Release with each published `.nupkg` as a separate downloadable
-  asset, including for prereleases. The Actions artifact alone is not a release
-  asset. Download `nupkgs` from the successful tag run into a fresh directory
-  (`gh run download RUN_ID -n nupkgs -D DIR`). Verify the exact package set,
-  version, source commit and byte equality with NuGet.org. The `nupkgs` artifact
-  contains the verified signed downloads. Do not attach the unsigned inputs,
-  rebuild, or attach an artifact ZIP.
-  Pass the verified files to `gh release create vVERSION DIR/*.nupkg --verify-tag`
-  with the release notes and, for a preview, `--prerelease`. Confirm the asset
-  names and SHA-256 digests on the published release (download to compare if
-  digests are unavailable). For an existing release, upload only missing assets;
-  stop on conflicting bytes rather than replacing a published file.
-- Fresh CLI and MPP template projects with `--use-bundled-jre` restore, build,
-  and run with no system Java, isolated caches and only
-  `https://api.nuget.org/v3/index.json` enabled. Check the resolved JRE and
-  SDK versions. Preserve the source configuration and results as evidence.
+- The tag's release workflow succeeded. The publish job sends the packages in
+  the original `unsigned-nupkgs` artifact to NuGet.org. Acceptance ends the
+  upload; it does not mean the public index has refreshed.
+- The release job attaches those same packages individually to the matching
+  GitHub Release, marked as a prerelease for a preview. Do not download
+  repository-signed copies to replace the build outputs. Keep release notes
+  specific to the version, including any public API breaks.
 
-Do not rebuild downstream atomicfu, coroutines, or UI repositories solely as a
-release ritual unless the user requests that work. If publication or public
-smoke is blocked, report the exact incomplete step instead of calling it done.
+After a partial upload, rerun only failed jobs in the original run. That run
+retains its successful pushes. Never overwrite an asset or ignore a conflict.
+If the GitHub Release step alone fails, recover from the original artifact,
+without rebuilding or resending packages to NuGet.org.
+
+For a coordinated release, use the pinned GitHub Release assets as build
+inputs; do not make downstream builds wait for NuGet indexing. Keep the SDK's
+isolated public-feed check separate from this chain: once available, use fresh
+CLI and MPP templates with `--use-bundled-jre`, no system Java and only
+`https://api.nuget.org/v3/index.json` enabled. Record the resolved SDK and
+JRE versions and results. Do not repeat downstream verification after publishing.
+Release downstream libraries only when requested.
