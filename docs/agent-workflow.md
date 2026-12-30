@@ -130,7 +130,11 @@ A change-aware subset is not a replacement for the full CI gate.
 For the [verify workflow](../.github/workflows/verify.yml), confirm success of
 `prerequisites`, both `verify-nunit` shards, all `verify-core` lanes
 (`test-corpus`, `compile-fail`, `lowering`, `integration`, `target-universe`,
-`dll2klib-e2e`), `packaged-sdk`, and the final `verify` aggregate.
+`dll2klib-e2e`), all four `packaged-sdk` shards (`sdk`, `compiler`, `interop`,
+`deployment`), and the final `verify` aggregate. Each packaged shard restores
+the same commit's feed on a separate runner. Rerun a failed shard and its
+dependent aggregate; keep successful shards from the same run. Locally,
+`make verify-packaged-sdk` still runs the complete inventory.
 The corpus lane validates the combined NUnit outputs and audits the complete ILVerify baseline.
 Inspect individual jobs: a skipped, cancelled, incomplete, or partial run is
 not a passing full gate. Check other repository-required checks too. Record

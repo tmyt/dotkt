@@ -45,7 +45,7 @@ tool_src    = $(shell find toolchain/$(1) toolchain/bir-common toolchain/cir-com
 # ==================================================================================================
 .PHONY: all toolchain kotc $(TOOLS) backend stdlib stdlib-klib stdlib-ref stdlib-rt pack verify-prebuilt-feed verify-prebuilt-tools \
         verify verify-core verify-tests verify-nunit verify-compile-fail verify-test-corpus verify-integration \
-        verify-schema verify-sanity verify-lowering verify-msbuild verify-gate-selection verify-packaged-sdk \
+        verify-schema verify-sanity verify-lowering verify-msbuild verify-gate-selection verify-packaged-sdk verify-packaged-sdk-shard \
         verify-target-universe verify-csharp14-extension-abi verify-stdlib-upstream verify-stdlib-source-array \
         verify-integration-projects verify-dll2klib \
         dev dll2klib-e2e dll2klib-index-benchmark \
@@ -217,6 +217,9 @@ verify-gate-selection: ## change-aware gate selector policy self-test
 
 verify-packaged-sdk: ## packaged nupkg-resolution + cross-module async coroutine gate
 	bash tests/packaged-sdk/run.sh
+
+verify-packaged-sdk-shard: ## one CI shard against the prebuilt same-commit feed
+	bash tests/packaged-sdk/run.sh --shard "$$DOTKT_PACKAGED_SDK_SHARD"
 
 verify-target-universe: $(VERIFY_TOOLS) ## host-vs-target metadata scope calibration
 	bash tests/target-universe/run.sh
