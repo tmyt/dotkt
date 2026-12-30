@@ -26,6 +26,18 @@ another layer.
   arbitrary Kotlin source. Do not introduce local special cases tied to a
   particular library or function name.
 
+## Design Precedents
+
+- Start with upstream Kotlin for language semantics, common IR lowering,
+  and Kotlin Multiplatform design. Use Roslyn as the primary design reference
+  for CLR lowering, metadata and IL emission, PDBs, Edit and Continue,
+  compiler services, and MSBuild and IDE integration.
+- Before designing a new mechanism, examine how the relevant implementation
+  divides responsibilities, represents data, and manages its lifetime.
+  Follow that design by default while preserving the pipeline boundaries above.
+  If a different design is necessary, explain the specific constraint and why
+  the precedent does not meet it.
+
 ## Declaration Identity
 
 - Resolve names only in the layer responsible for initial selection or where
@@ -89,6 +101,23 @@ accidental behavior, and do not add fixtures that turn it into a compatibility
 requirement. Tests may exercise the supported forms and the compiler-provided
 stdlib's use of these mechanisms, but must not assert a particular compiler,
 linker, generated-binary, or runtime result for the undefined forms.
+
+# Regression Test Design
+
+- Treat a reproducer as evidence, not a ready-made regression test. Identify
+  the contract that failed and what would distinguish correct behavior from
+  the regression before choosing a fixture.
+- Test each rule at the narrowest layer that owns it and can expose the
+  failure. Keep representative end-to-end tests when the risk lies in the
+  handoff between layers, packaging, or runtime behavior. Do not mock or
+  supply the very fact whose production or preservation is under test.
+- Check existing coverage across layers first. Extend an existing test when
+  possible. Add another case only for a distinct failure it can detect, not
+  simply because a new issue supplied a different reproducer.
+- Account for the cumulative cost of the suite, including repeated builds,
+  compiler startups, and reference processing. Share compatible setup or
+  batch inputs where this preserves isolation and independent assertions.
+  Parallelism does not eliminate redundant work.
 
 # Pull Request Workflow
 
