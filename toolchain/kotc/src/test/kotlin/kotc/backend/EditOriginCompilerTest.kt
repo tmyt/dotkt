@@ -64,6 +64,14 @@ class EditOriginCompilerTest {
 				val captured = declarations.single { "capturedArgument" in it.names("params") }
 				val named = declarations.single { it.maybeString("name") == "named" }
 				val conventional = declarations.single { it.maybeString("name") == "conventional" }
+				val receiver = conventional.array("params").single().properties.getValue("binding")
+				val body = objects(conventional.properties.getValue("body"))
+				val read = body.single { it.maybeString("k") == "local" }
+				assertEquals(receiver, read.properties.getValue("binding"))
+				if (tag == "after") {
+					val local = body.single { it.maybeString("k") == "var" && it.maybeString("name") == "__self" }
+					assertNotEquals(receiver, local.properties.getValue("binding"))
+				}
 				assertEquals(listOf("__recv0"), captured.names("fields"))
 				return listOf(lifted, captured, named, conventional).map { it.names("params") }
 			}
@@ -71,7 +79,7 @@ class EditOriginCompilerTest {
 			val after = frames("after", "private fun earlier(): Int.() -> Int = { this }\n" + source
 				.replace("// nested lambda", "val nested: Int.(Int) -> Int = { __recv2 -> combine(this, __recv2) }")
 				.replace("// nested named", "val nested: (Int) -> Int = { __self1 -> __self1 }")
-				.replace("// body local", "val __self = this"))
+				.replace("// body local", "val __self = 0"))
 			assertEquals(before, after)
 			assertEquals(listOf(
 				listOf("__recv2", "__recv0", "liftedArgument"),

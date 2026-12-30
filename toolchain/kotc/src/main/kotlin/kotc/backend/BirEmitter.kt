@@ -687,8 +687,9 @@ internal fun hasExplicitClrNameAnnotation(fn: org.jetbrains.kotlin.ir.declaratio
 	internal var inlCounter = 0
 	internal var scopeCounter = 0
 
-	/** Pick a receiver display name from its own frame, independent of projection order. The IR declaration
-	 *  still selects the binding; the spelling neither identifies the declaration nor carries receiver semantics. */
+	/** Pick a fresh display name within this frame, independent of projection order. Keep invented names
+	 *  distinct from user locals and captures for debugging. An existing conventional extension parameter
+	 *  needs no fresh name unless another formal displaces it. IR declarations always select bindings. */
 	internal fun receiverFrameName(fn: IrSimpleFunction, stem: String): String {
 		val taken = HashSet<String>()
 		for (parameter in fn.parameters) {
