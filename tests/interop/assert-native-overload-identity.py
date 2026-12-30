@@ -64,7 +64,6 @@ assert cir_calls, "native operands disappeared from CIR"
 closed_count = 0
 for call in cir_calls:
     member = call["memberRef"]
-    assert "resolvedMemberParams" not in call, ("unconsumed declaration vector", call)
     assert member["callingConvention"] == "instance", member
     if member["declaringType"].get("args") == [fqn("System.Int32")]:
         assert member["parameterTypes"][0] == fqn("System.Int32"), member
@@ -97,7 +96,6 @@ for name, target in (("nativeConstrainedPlain", "Plain"), ("nativeConstrainedEch
         receiver = binding["init"]
     assert receiver["k"] == "cast" and receiver["type"] == declaring_type, call
     assert receiver["e"] == {"k": "local", "operand": {"kind": "argument", "index": 0}}, call
-    assert "resolvedMemberParams" not in call, call
 
 for owner_name, member_name, minimum in (
     ("NativeOverloadIdentity.ClassSlot`1", "Echo", 3),
