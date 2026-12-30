@@ -5,9 +5,22 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.45-beta1 (2026-12-30)
+
+This preview uses Kotlin 2.5.0. Pin `DotKt.Sdk` and, for multiplatform
+projects, `DotKt.Sdk.Mpp` to `0.9.45-beta1` in `global.json`. Rebuild Kotlin
+libraries and their consumers with the same SDK.
+
 - Apply supported Kotlin edits to a running .NET 10 Debug app with
   [Hot Reload](docs/user/hot-reload.md). The SDK includes the watch host,
   Compose refresh adapter and a launch target for editors and debuggers.
+- Use `dotnet watch` to insert, move or remove controls in an existing Compose
+  layout with a host that registers its recomposer. If state cannot be safely
+  reused, the affected section can start fresh without restarting the app.
+- Apply supported multi-method and callback edits in the
+  [NetCoreDbg development CLI](docs/user/debugging.md#opt-in-editing-under-netcoredbg-development-cli).
+  The debugger keeps breakpoints on matching statements and rejects ambiguous
+  changes before applying them.
 - Preserve the stdlib's reflection dependencies when ILLink output is passed
   to NativeAOT, so collection operations such as `filter` and `map` keep
   working (#2969).
