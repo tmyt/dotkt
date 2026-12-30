@@ -7,10 +7,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## 0.9.45-rc2 (2026-12-31)
 
-This release candidate uses Kotlin 2.5.0. Pin `DotKt.Sdk` to `0.9.45-rc2`
-in your project or under `msbuild-sdks` in `global.json`. For multiplatform
-projects, pin `DotKt.Sdk.Mpp` to the same version. Rebuild Kotlin libraries
-and their consumers together.
+This release candidate uses Kotlin 2.5.0. Use `Sdk="DotKt.Sdk/0.9.45-rc2"`
+in your project or pin `DotKt.Sdk` under `msbuild-sdks` in `global.json`.
+For multiplatform projects, pin **both** `DotKt.Sdk` and `DotKt.Sdk.Mpp`
+to `0.9.45-rc2` under `msbuild-sdks` in `global.json`. Rebuild Kotlin
+libraries and their consumers together.
 
 - Hot Reload now confirms applied Kotlin changes and identifies where UI
   state may reset. Set `DOTKT_WATCH_VERBOSE=1` for generation, notification
