@@ -5,6 +5,14 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.45-rc1 (2026-12-30)
+
+This release candidate uses Kotlin 2.5.0. To try it, set
+`Sdk="DotKt.Sdk/0.9.45-rc1"` in your project file or pin `DotKt.Sdk` to
+`0.9.45-rc1` under `msbuild-sdks` in `global.json`. For multiplatform projects,
+pin both `DotKt.Sdk` and `DotKt.Sdk.Mpp` to `0.9.45-rc1` in `global.json`.
+Rebuild Kotlin libraries and their consumers with the same SDK.
+
 - Hot Reload can start from an up-to-date single-project Debug build. Both
   `dotnet watch` and debugger hosts read the initial generation from the
   application DLL and its Portable PDB without compiling the app a second time.
