@@ -242,7 +242,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      # Some suite-specific assertions invoke ILVerify before the joined audit.
+      # A roundtrip assertion verifies its focused friend assembly before the joined audit.
       - name: Install ilverify
         run: dotnet tool install -g dotnet-ilverify --version 10.0.15
       - uses: actions/download-artifact@v4
@@ -302,8 +302,8 @@ jobs:
           pattern: ci-corpus-*
           path: build/ci-corpus
       - run: python3 tests/ir/ci_corpus.py join build/ci-corpus/ci-corpus-core build/ci-corpus/ci-corpus-roundtrip
-      - name: Verify both stdlib assemblies without allowances
-        run: bash tests/run-ilverify.sh --strict build/clr-stdlib/dll/DotKt.Private.Stdlib.dll build/clr-stdlib-rt/dll/DotKt.Stdlib.dll
+      - name: Verify both stdlib assemblies without allowances and confirm runtime method coverage
+        run: bash tests/verify-stdlib-il.sh
       - name: Audit ILVerify once across the complete test output
         run: |
           mapfile -t assemblies < build/nunit-ilverify.list
