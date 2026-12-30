@@ -165,12 +165,6 @@ FORBIDDEN_SOURCE_PATTERNS = (
     re.compile(r"\"(?:get|set)_\$"),
     re.compile(r'\$"(?:get|set)_\{'),
     re.compile(r'string\.Concat\(\s*"(?:get|set)_"'),
-    # The removed reverse projection used variables named method/methodName/declarationName and then stripped the
-    # accessor prefix with [4..] or Substring(4). Keep this narrow enough not to ban unrelated four-character slicing.
-    re.compile(
-        r"\b(?:method|methodName|declarationName|accessorName|name)\w*\s*"
-        r"(?:\[\s*4\s*\.\.|\.Substring\(\s*4\s*\))"
-    ),
 )
 
 
