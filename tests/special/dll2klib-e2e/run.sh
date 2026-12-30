@@ -367,7 +367,6 @@ physical_bir="$OUT/physical-bir"
 mkdir -p "$physical_bir"
 "$KOTC" -P plugin:dotkt:bir-format=json \
 	"$fixture"/invalid-*-constraint.kt "$fixture"/invalid-pointer-*.kt "$fixture"/invalid-*-iterator.kt \
-	"$fixture/default-interface-consumer.kt" "$fixture/explicit-slot-probe.kt" \
 	-no-stdlib -classpath "$consumer_classpath" -d "$physical_bir"
 
 compile_refs="$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_REF_DLL" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF" "$STRUCTURAL_REF")"
@@ -435,9 +434,15 @@ expect_frontend_error reabstract-interface-consumer '9,1' \
 expect_frontend_error reabstract-interface-consumer '11,1' \
 	"ABSTRACT_MEMBER_NOT_IMPLEMENTED: class 'MissingReabstractEvent'.*does not implement abstract member: val RequiredChanged:"
 
-mkdir -p "$OUT/default-cir" "$OUT/default-il" "$OUT/explicit-slot-cir" "$OUT/explicit-slot-il"
+# These produce distinct assemblies. Each needs its own module metadata;
+# kotc publishes the module payload on only one BIR file per invocation.
+mkdir -p "$OUT/default-bir" "$OUT/default-cir" "$OUT/default-il" \
+	"$OUT/explicit-slot-bir" "$OUT/explicit-slot-cir" "$OUT/explicit-slot-il"
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/default-interface-consumer.kt" \
+	-no-stdlib \
+	-classpath "$consumer_classpath" -d "$OUT/default-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/default-cir" --cir-format=json --compile-refs "$compile_refs" \
-	"$physical_bir/default-interface-consumer.bir.json"
+	"$OUT/default-bir/default-interface-consumer.bir.json"
 dotnet "$ILEMIT_DLL" "$OUT/default-il" DefaultInterfaceConsumer \
 	--compile-refs "$(refset_join "$FRAMEWORK_COMPILE_REFS" "$STDLIB_RT_DLL" "$PROBE_REF" "$CONTRACTS_REF")" \
 	--runtime-refs "$(refset_join "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL")" \
@@ -448,8 +453,11 @@ cp "$STDLIB_RT_DLL" "$PROBE_IMPL" "$CONTRACTS_IMPL" "$OUT/default-il/"
 default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 [[ "$default_actual" == "236" ]] \
 	|| die "hidden/default/reabstracted interface program returned '$default_actual', expected '236'"
+"$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/explicit-slot-probe.kt" \
+	-no-stdlib \
+	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --cir-format=json --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
-	"$physical_bir/explicit-slot-probe.bir.json"
+	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
 # Rename only the CLR Event rows. The overlapping label selects the wrong add slot
 # under name lookup; the CLR-only label must not project a third Kotlin property.
 explicit_slot_cir="$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"
