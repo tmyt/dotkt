@@ -73,9 +73,10 @@ For a Release build with JIT optimizations suppressed, use
 This requires Linux x64, .NET 10 CoreCLR, and the official
 [NetCoreDbg 3.2.0-1092 release](https://github.com/Samsung/netcoredbg/releases/tag/3.2.0-1092).
 Use an unoptimized, framework-dependent Debug application with Portable PDBs
-and SDK-managed compiler arguments. Use either no plugins or just the Compose
-plugin registered by its package with the SDK-built adapter. Custom startup
-hooks, other plugins and multi-project watch are not supported. The CLI owns a
+and SDK-managed compiler arguments. Use either no plugins or
+a single plugin with its registered debugger-notification adapter, such as
+the one supplied by Compose Runtime. Unregistered startup hooks, additional
+plugins and multi-project watch are not supported. The CLI owns a
 fresh process; attaching to an existing process is not supported. It enables
 debugger Hot Reload and `DOTNET_MODIFIABLE_ASSEMBLIES=debug` at launch. It does
 not run the ordinary watch update agent; that agent still refuses updates with

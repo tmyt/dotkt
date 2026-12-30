@@ -1,7 +1,5 @@
 <Project>
   <UsingTask TaskName="DotKt.Build.ReportWatchDisabled" AssemblyFile="$(DotKtBuildTasks)" Runtime="NET" />
-  <Import Project="$(DotKtToolchainDir)watch/compose/KeyedEditRegion.targets"
-          Condition="'$(DotKtComposeKeyedRegions)' == 'true'" />
 
   <!-- dotnet watch supplies launch settings via dotnet run -e, not the
        environment of MSBuild. Request only the SDK's launch-time items.
@@ -30,11 +28,9 @@
   <Target Name="_DotKtInitializeHotReload" DependsOnTargets="_DotKtHotReloadEligibility">
     <Error Condition="'$(_DotKtWatchUnsupported)' != ''" Text="$(_DotKtWatchUnsupported)" />
     <PropertyGroup>
-      <_DotKtSdkHotReload>true</_DotKtSdkHotReload>
-      <_DotKtHotReloadTools>$(DotKtToolchainDir)watch/</_DotKtHotReloadTools>
-      <_DotKtHotReloadHost>$(_DotKtHotReloadTools)cli/DotKt.Watch.dll</_DotKtHotReloadHost>
-      <_DotKtHotReloadAgent>$(_DotKtHotReloadTools)agent/DotKt.UpdateAgent.dll</_DotKtHotReloadAgent>
-      <_DotKtHotReloadDebugger>$(_DotKtHotReloadTools)cli/DotKt.Debugger.dll</_DotKtHotReloadDebugger>
+      <_DotKtHotReloadHost>$(DotKtToolchainDir)hosting/DotKt.Watch.dll</_DotKtHotReloadHost>
+      <_DotKtHotReloadAgent>$(DotKtToolchainDir)watch/agent/DotKt.UpdateAgent.dll</_DotKtHotReloadAgent>
+      <_DotKtHotReloadDebugger>$(DotKtToolchainDir)hosting/DotKt.Debugger.dll</_DotKtHotReloadDebugger>
       <!-- Without an apphost RunArguments includes "exec <ordinary dll>". -->
       <_DotKtHotReloadArguments>$(StartArguments)</_DotKtHotReloadArguments>
       <_DotKtHotReloadArguments Condition="'$(UseAppHost)' == 'true'">$(RunArguments)</_DotKtHotReloadArguments>

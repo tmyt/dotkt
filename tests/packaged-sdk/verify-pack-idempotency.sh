@@ -81,14 +81,17 @@ shipped_klib_entries="$(grep '/kotlin-stdlib-clr-frontend\.klib' <<< "$toolchain
 expected_klib_entries="$(printf 'tools/stdlib/%s/kotlin-stdlib-clr-frontend.klib\n' "${families[@]}" | LC_ALL=C sort)"
 [[ "$shipped_klib_entries" == "$expected_klib_entries" ]] ||
 	die "DotKt.Toolchain must ship exactly one packed frontend KLIB per family (found: $shipped_klib_entries)"
-for asset in cli/{DotKt.Watch,DotKt.Debugger}.{dll,deps.json,runtimeconfig.json} \
-             agent/DotKt.UpdateAgent.dll \
-             compose/{StartupHook.cs,ComposeUpdates.cs,DotKt.Watch.Compose.targets,KeyedEditRegion.kt.in,KeyedEditRegion.targets}; do
-	grep -Fxq "tools/watch/$asset" <<< "$toolchain_entries" ||
-		die "DotKt.Toolchain is missing tools/watch/$asset"
+for asset in hosting/{DotKt.Watch,DotKt.Debugger}.{dll,deps.json,runtimeconfig.json} \
+             hosting/DotKt.Service.{dll,pdb} \
+             hosting/{DotKt.Build,DotKt.Backend,DotKt.Ir,DotKt.Edits,bir2cir,ilemit}.dll \
+             watch/agent/DotKt.UpdateAgent.dll; do
+	grep -Fxq "tools/$asset" <<< "$toolchain_entries" ||
+		die "DotKt.Toolchain is missing tools/$asset"
 done
-if grep -Fxq 'tools/watch/compose/KeyedEditRegion.kt' <<< "$toolchain_entries"; then
-	die 'DotKt.Toolchain must not ship a .kt source that a project-local package cache can expose to KotlinCompile'
+[[ "$(grep -E '(^|/)DotKt\.Service\.dll$' <<< "$toolchain_entries")" == 'tools/hosting/DotKt.Service.dll' ]] ||
+	die 'DotKt.Toolchain must ship exactly one compiler service assembly'
+if grep -Eq '^tools/watch/(cli|debugger|compose)/' <<< "$toolchain_entries"; then
+	die 'DotKt.Toolchain must ship the watch launcher and debugger only in tools/hosting, and must not ship Compose'
 fi
 
 log="$work/prepare-pack.log"

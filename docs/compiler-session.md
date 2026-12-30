@@ -28,9 +28,11 @@ that override SDK-owned sources, references, plugins, or output paths. Use the
 corresponding SDK items and properties when available. The ordinary build still
 supports the legacy shell command-line extension point.
 
-Build `toolchain/service` against the same tools as the SDK. By default the
-project uses the repository's built tools. For an installed package, pass
-`-p:DotKtToolchainTools=...` with the evaluated `DotKtToolchainDir`.
+For an IDE or a custom host, evaluate `DotKtCompilerServicePath` in the
+restored project (`dotnet msbuild App.ktproj -getProperty:DotKtCompilerServicePath`).
+Reference that assembly and its adjacent dependencies from the matching toolchain.
+The SDK packages a single service in `tools/hosting`; the watch and debugger
+launchers are clients, not prerequisites for using the service.
 The service reads the plan without loading MSBuild task instances. It uses
 the SDK-selected JVM to run Kotlin and the SDK-selected references to build
 for the target framework. These runtimes need not be the same as the host.
@@ -267,8 +269,8 @@ or `DebuggerEditUnsupportedReason`. This describes the project's capabilities;
 the IDE must still supply a working debugger on a [supported host](user/debugging.md).
 Only one updater can advance a module's generation.
 
-The SDK binds debugger notification support to the actual adapter it built
-and the single plugin registered by the Compose package. The debugger host
+The SDK binds debugger notification support to the selected adapter
+and its single declared compiler plugin. The debugger host
 sets `DOTNET_STARTUP_HOOKS` to that adapter alone, without the watch agent.
 NetCoreDbg delivers the standard `MetadataUpdateHandler` notification; the
 host must not replay it. The adapter queues work for the existing UI
@@ -354,13 +356,42 @@ the runtime fails partway through, the agent records the confirmed prefix,
 marks the failed operation unknown and stops updating. Restart the app;
 there is no rollback or automatic retry.
 
+### Library-provided Hot Reload adapters
+
+A library can register a development startup hook in `buildTransitive` with a
+target that runs `BeforeTargets="DotKtCollectHotReloadAdapters"`. Both the SDK
+run path and `DotKtGetHotReloadLaunch` collect registrations after resolving
+references and plugins. An explicit `DotKtWatchAdapterTargets` imports a
+provider instead; automatic providers should opt out when that property is set.
+No registration is needed for ordinary Kotlin. Conflicting or incomplete
+registrations disable automatic Hot Reload and fail an explicit launch request.
+
+The provider adds one `DotKtHotReloadAdapter` item pointing to its prebuilt
+hook. Framework-specific decisions belong in the provider, not in the SDK:
+
+- `CompilerPlugin` is the absolute path of an actual resolved plugin.
+  `DebuggerNotifications=true` requires that exact plugin to be the only
+  one for debugger edits. A hook alone grants neither debugger support
+  nor permission to instrument bodies.
+- For grouped edits, supply `ScopeAnnotation`, optional semicolon-separated
+  `ExcludeAnnotations`, the top-level property `GroupReceiver`, its
+  `GroupOwner` type and unambiguous member names `BeginGroup` and `EndGroup`.
+  The frontend binds those declarations and inserts paired `(Int) -> Unit`
+  and `() -> Unit` calls only in eligible bodies. The plugin still owns
+  its transformation, and the library owns the meaning of these boundaries.
+- Ordered edits also require `OrderedEditSource` (an absolute path in the
+  compilation), `RegionFunction` and `ItemFunction` with one plugin.
+- Customize only `@(DotKtHotReloadPluginOption)`, the launch-local copy of
+  plugin options. List any auxiliary files in `@(DotKtCompilationPlanInput)`.
+  The plan pins the selected hook, plugins, response and ordered source.
+  Set `UnsupportedReason` to decline a launch with a diagnostic.
+
 ### Optional development Compose refresh
 
-For a launch with the Compose package's compiler plugin, the SDK builds
-a private startup hook against the same compile references as the app.
-No independent runtime version is selected. Only a host implementing the
-attachment contract below can request recomposition. A host that supplies
-its own prebuilt adapter can select it via `DotKtWatchAdapterTargets`.
+The Compose Runtime package supplies its own hook, registration, and keyed
+helper. Its hook is built against that Runtime, not compiled in the consuming
+project. No independent runtime version is selected. Only a host implementing
+the attachment contract below can request recomposition.
 
 The adapter prepares a private plugin response for the baseline and every save.
 It disables `OptimizeNonSkippingGroups` to keep generated lambda caches in

@@ -5,11 +5,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems>
+    <_HostingDir>$([System.IO.Path]::GetDirectoryName('$(DotKtCompilerServicePath)'))</_HostingDir>
   </PropertyGroup>
   <ItemGroup>
     <Compile Remove="watch-probe/**/*.cs;compose-watch-probe/**/*.cs" />
-    <Reference Include="DotKt.Backend" HintPath="$(DotKtToolchainTools)/backend/DotKt.Backend.dll" />
-    <ProjectReference Include="../../../toolchain/service/service.csproj" />
-    <ProjectReference Include="../../../toolchain/edits/edits.csproj" />
+    <Reference Include="DotKt.Service" HintPath="$(DotKtCompilerServicePath)" />
+    <Reference Include="DotKt.Backend" HintPath="$(_HostingDir)/DotKt.Backend.dll" />
+    <Reference Include="DotKt.Edits" HintPath="$(_HostingDir)/DotKt.Edits.dll" />
   </ItemGroup>
 </Project>

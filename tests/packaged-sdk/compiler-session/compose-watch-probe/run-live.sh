@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# < 3 || $# > 4 )); then
-    echo "Usage: bash run-live.sh <offline NuGet.Config> <seed package cache> <new output directory> [Compose runtime version]" >&2
+if (( $# != 4 )); then
+    echo "Usage: bash run-live.sh <offline NuGet.Config> <seed package cache> <new output directory> <Compose runtime version>" >&2
     exit 2
 fi
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -10,7 +10,7 @@ root="$(cd "$here/../../../.." && pwd)"
 config="$(realpath -e "$1")"
 seed="$(realpath -e "$2")"
 out="$(realpath -m "$3")"
-runtime="${4:-0.1.9-rc2}"
+runtime="$4"
 version="$(jq -er '."msbuild-sdks"."DotKt.Sdk.Mpp"' "$root/global.json")"
 if [[ "${DOTKT_COMPOSE_LAYOUT_PROBE:-}" == 1 ]] && {
     [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 || "${DOTKT_COMPOSE_KEYED_PROBE:-}" == 1 || -n "${DOTKT_COMPOSE_NETCOREDBG:-}" ]];
@@ -87,14 +87,16 @@ test -f "$host"
 test -f "$agent"
 test -f "$(jq -er '.DebuggerHost' <<< "$launch")"
 test -d "$working_directory"
-adapter="$(jq -er --arg directory "$out/plan/" '.DevelopmentStartupHook as $hook |
-    select(.GroupedEdits and .InputFiles[$hook]) | $hook | select(startswith($directory))' "$plan")"
+adapter="$NUGET_PACKAGES/dotktx.androidx.compose.runtime/${runtime,,}/tools/hotreload/DotKtX.Compose.HotReload.dll"
+jq -e --arg hook "$adapter" '.Adapter.StartupHook == $hook and .Adapter.Boundary and .Adapter.DebuggerNotifications
+    and .InputFiles[$hook] and .CompilerPlugins == [.Adapter.CompilerPlugin]' "$plan" >/dev/null
 test -f "$adapter"
+test ! -e "$out/plan/run/DotKtX.Compose.HotReload.dll"
 test ! -e "$out/plan/run/ComposeWatchProbe.dll"
 
 if [[ "${DOTKT_COMPOSE_CACHE_PROBE:-}" == 1 ]]; then
     dotnet build "$here/../Probe.csproj" -c Release --artifacts-path "$out/cache-build" -o "$out/cache-host" \
-        "-p:DotKtToolchainTools=$tools" -m:1 -nr:false -v:q
+        "-p:DotKtCompilerServicePath=$tools/hosting/DotKt.Service.dll" -m:1 -nr:false -v:q
     runtime_list="$(jq -er '.Backend.RuntimeReferences[]' "$plan")"
     mapfile -t runtime_references <<< "$runtime_list"
     DOTNET_MODIFIABLE_ASSEMBLIES=debug dotnet "$out/cache-host/Probe.dll" --callback-cache "$plan" "$panel" "${runtime_references[@]}"

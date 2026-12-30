@@ -40,7 +40,7 @@ internal fun parseCompilationArguments(args: List<String>, metadataCompilation: 
 	require(boundaries.size <= 1 && (boundaries.isEmpty() || editOriginsArgs.isNotEmpty())) {
 		"An edit boundary requires development edit origins"
 	}
-	val boundary = boundaries.singleOrNull()?.removePrefix(boundaryArg)
+	val boundary = boundaries.singleOrNull()?.let { kotc.backend.EditBoundaryContract(it.removePrefix(boundaryArg)) }
 	require(editOriginsArgs.size <= 1) { "Specify -Xdotkt-edit-origins at most once" }
 	val editOrigins = editOriginsArgs.singleOrNull()?.removePrefix(editOriginsArg)?.let {
 		require(it.isNotBlank()) { "Specify a destination for -Xdotkt-edit-origins" }

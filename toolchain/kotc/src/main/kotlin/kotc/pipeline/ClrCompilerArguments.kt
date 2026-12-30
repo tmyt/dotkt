@@ -1,5 +1,6 @@
 package kotc.pipeline
 
+import kotc.backend.EditBoundaryContract
 import kotc.backend.OrderedEditContract
 import org.jetbrains.kotlin.cli.common.arguments.CommonCompilerArguments
 import org.jetbrains.kotlin.cli.common.arguments.CommonCompilerArgumentsConfigurator
@@ -21,13 +22,13 @@ internal class ClrCompilerArguments private constructor(
 	val editOrigins: File?,
 	val editGraphLibrary: Boolean,
 	val orderedEdit: OrderedEditContract?,
-	val editBoundary: String?,
+	val editBoundary: EditBoundaryContract?,
 	source: CommonCompilerArguments,
 ) : CommonCompilerArguments() {
 	constructor(metadata: K2MetadataCompilerArguments, metadataCompilation: Boolean,
 		declarationModule: String? = null, stdlibRowsPath: String? = null, editOrigins: File? = null,
 		editGraphLibrary: Boolean = false,
-		orderedEdit: OrderedEditContract? = null, editBoundary: String? = null) :
+		orderedEdit: OrderedEditContract? = null, editBoundary: EditBoundaryContract? = null) :
 		this(metadata, metadataCompilation, declarationModule, stdlibRowsPath, editOrigins, editGraphLibrary, orderedEdit, editBoundary, metadata)
 
 	init {

@@ -2,6 +2,7 @@
   <!-- Configuration-independent public package facts shared by TFM-specific and cross-targeting builds. -->
   <PropertyGroup>
     <DotKtToolchainDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)../tools/'))</DotKtToolchainDir>
+    <DotKtCompilerServicePath>$([MSBuild]::NormalizePath('$(DotKtToolchainDir)', 'hosting', 'DotKt.Service.dll'))</DotKtCompilerServicePath>
     <!-- Public toolchain identity for editor/build integrations. Keep this value aligned with
          DotKt.Versions.props; scripts/pack-nuget.sh rejects a drift before packaging. -->
     <DotKtKotlinVersion Condition="'$(DotKtKotlinVersion)' == ''">2.5.0</DotKtKotlinVersion>

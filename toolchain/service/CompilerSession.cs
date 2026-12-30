@@ -70,7 +70,7 @@ public sealed class CompilerSession : IAsyncDisposable
     }
 
     /// <summary>Optional development startup hook selected by the fixed SDK plan.</summary>
-    public string? DevelopmentStartupHook => plan.DevelopmentStartupHook;
+    public string? DevelopmentStartupHook => plan.Adapter?.StartupHook;
 
     public string? DebuggerEditUnsupportedReason => plan.DebuggerEditUnsupportedReason;
     public bool SupportsDebuggerEdits => DebuggerEditUnsupportedReason == null;
@@ -157,7 +157,8 @@ public sealed class CompilerSession : IAsyncDisposable
                 cancellation.ThrowIfCancellationRequested();
                 worker ??= new KotcWorker(StartInfo(), log);
                 var reply = await worker.CompileAsync(plan.Backend.AssemblyName,
-                    [.. plan.Sources, .. plan.FrontendArguments, "-d", bir, "-Xdotkt-edit-origins=" + origins],
+                    [.. plan.Sources, .. plan.FrontendArguments, .. plan.Adapter?.CompilerArguments() ?? [],
+                     "-d", bir, "-Xdotkt-edit-origins=" + origins],
                     cancellation).ConfigureAwait(false);
                 // Retire per-request plugin workers before the final cancellation,
                 // input checks and transfer of artifact ownership.
@@ -187,7 +188,7 @@ public sealed class CompilerSession : IAsyncDisposable
             image = image with
             {
                 StructuralEdits = !plan.HasSdkCompilerArguments ? StructuralEditPolicy.Unsupported :
-                    plan.GroupedEdits ? StructuralEditPolicy.Grouped :
+                    plan.Adapter?.Boundary != null ? StructuralEditPolicy.Grouped :
                     plan.CompilerPlugins.Count == 0 ? StructuralEditPolicy.NoPlugins : StructuralEditPolicy.Unsupported
             };
             if (!revision.Matches(image.Documents))

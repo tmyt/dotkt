@@ -1,9 +1,9 @@
 # Sourced by run-live.sh after SDK preparation, before starting watch.
-template="$tools/watch/compose/KeyedEditRegion.kt.in"
+template="${adapter%/*}/KeyedEditRegion.kt.in"
 source="$(jq -er --arg obj "$fixture/obj/" --arg template "$template" '
-    select(.GroupedEdits and (.InputFiles | has($template))) |
+    select(.Adapter.OrderedEdits and (.InputFiles | has($template))) |
     . as $plan | .Sources[] | select(startswith($obj) and endswith("/dotkt-compose/KeyedEditRegion.kt")) |
-    . as $source | select($plan.InputFiles | has($source))' "$plan")"
+    . as $source | select($plan.Adapter.OrderedEdits.Source == $source and $plan.InputFiles[$source])' "$plan")"
 cmp "$template" "$source"
 cp "$panel" inputs/base.kt
 sed '/item("b"/i\        item("x", Third)' inputs/base.kt > inputs/insert.kt

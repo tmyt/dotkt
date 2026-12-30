@@ -511,6 +511,13 @@
       <_DotKtPlanGraphInput Include="$(MSBuildAllProjects);$(_DotKtSharedTargetsPath);$(LanguageTargets);$(DirectoryBuildPropsPath);$(DirectoryBuildTargetsPath);$(DirectoryPackagesPropsPath);$(_DotKtPlanGlobalJson);$(ProjectAssetsFile);$(MSBuildProjectExtensionsPath)$(MSBuildProjectFile).nuget.g.props;$(MSBuildProjectExtensionsPath)$(MSBuildProjectFile).nuget.g.targets;@(ProjectReference);@(_MSBuildProjectReferenceExistent)" />
     </ItemGroup>
     <MakeDir Directories="$([System.IO.Path]::GetDirectoryName('$(DotKtCompilationPlanPath)'))" />
+    <PropertyGroup>
+      <_DotKtPlanPluginResponse>$(_DotKtPluginArgumentsFile)</_DotKtPlanPluginResponse>
+      <_DotKtPlanPluginResponse Condition="'@(_DotKtSelectedAdapter->'%(CompilerPlugin)')' != ''">$(DotKtCompilationPlanPath).plugins.rsp</_DotKtPlanPluginResponse>
+    </PropertyGroup>
+    <WriteCompilerPluginArguments Condition="'@(_DotKtSelectedAdapter->'%(CompilerPlugin)')' != ''"
+                                  OutputFile="$(_DotKtPlanPluginResponse)"
+                                  Plugins="@(_DotKtResolvedCompilerPlugin)" Options="@(DotKtHotReloadPluginOption)" />
     <!-- The host supplies all positional source paths and its own -d per request. -->
     <WriteLinesToFile File="$(_DotKtPlanResponseFile)" Overwrite="true"
                       Condition="'@(_DotKtWatchLibraryOutput)' == ''"
@@ -531,15 +538,13 @@
         WatchSources="@(KotlinCompile->WithoutMetadataValue('Watch','false'))" CommonSources="@(DotKtCommon)"
         CompilerOptions="$(DotKtKotcOptions)"
         HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)" KlibZipCacheLimit="$(_DotKtResponseKlibZipCacheLimit)"
-        CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPluginArgumentsFile)"
+        CompilerResponseFile="$(_DotKtPlanResponseFile)" FriendResponseFile="$(_DotKtPlanFriendRsp)" PluginResponseFile="$(_DotKtPlanPluginResponse)"
         CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" DeclaredCompilerPlugins="@(DotKtCompilerPlugin)"
         EnvironmentOverrides="@(_DotKtKotcEnvironment)"
-        DevelopmentStartupHook="$(_DotKtWatchStartupHook)" GroupedEdits="$(_DotKtWatchGroupedEdits)" EditBoundary="$(_DotKtEditBoundary)"
-        DebuggerNotificationAdapters="@(_DotKtDebuggerNotificationAdapter)"
+        SelectedAdapter="@(_DotKtSelectedAdapter)"
         WatchProducer="$(_DotKtWatchProducer)" WatchDependency="@(_DotKtWatchLibraryOutput)"
         Projector="$(_DotKtSelectedGenerator)" ProjectionInputs="@(_DotKtKlibReference);@(_DotKtDelegateCatalogReference)"
         FrontendClasspath="@(DotKtResolvedFrontendClasspath)"
-        OrderedEditSource="$(_DotKtOrderedEditSource)" OrderedEditContract="$(_DotKtOrderedEditContract)"
         PlanInputs="@(DotKtCompilationPlanInput);@(CustomAdditionalCompileInputs);@(_DotKtPlanToolInputs);@(_DotKtBackendToolDependency);@(DotKtResolvedFrontendClasspath);@(_DotKtStdlibReference->'%(FullPath).links');@(_DotKtNativeResourceInput);@(_DotKtManagedResourceInput);@(_DotKtPlanResolvedResourceInput)"
         GraphInputs="@(_DotKtPlanGraphInput);@(EmbeddedResource);@(UpToDateCheckInput)"
         BackendPath="$(_DotKtBackendPath)" Bir2CirPath="$(_DotKtBir2CirPath)" IlEmitPath="$(_DotKtIlEmitPath)"

@@ -56,7 +56,7 @@ async Task<int> Run(CancellationToken stop)
     await using var compiler = template.Plan.WatchProject == null ? new CompilerSession(template, reusePlugins, Console.Error.WriteLine) : null;
     await using var graph = compiler == null ? new ProjectCompiler(template) : null;
     using var watcher = new SourceWatcher(template.Plan.WatchSources.Concat(graph?.LibraryTriggers ?? []));
-    var developmentHook = template.Plan.DevelopmentStartupHook;
+    var developmentHook = template.Plan.Adapter?.StartupHook;
     if (developmentHook is not null &&
         (!File.Exists(developmentHook) || developmentHook.Contains(Path.PathSeparator) ||
          string.Equals(developmentHook, hook, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)))

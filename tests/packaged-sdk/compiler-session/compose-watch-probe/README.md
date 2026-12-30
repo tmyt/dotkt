@@ -31,18 +31,19 @@ recomposer has a distinct queue, drained on the offscreen owner thread.
 
 `run-live.sh` is a separate, opt-in Linux test of actual Kotlin saves through
 the SDK's `DotKtGetHotReloadLaunch` target. It launches the packaged watch CLI
-and update agent from that result and uses the automatically built Compose
-adapter. It requires local Unix socket IPC, an offline NuGet configuration
+and update agent from that result and loads the prebuilt adapter from the
+selected Compose Runtime package. It requires local Unix socket IPC, an offline NuGet configuration
 for dependencies, and the SDK and toolchain freshly packed from the same
 checkout and installed in a local seed cache. From this directory:
 
 ```sh
-bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output [Compose-runtime-version]
+bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output <Compose-runtime-version>
 ```
 
 The last path must not exist or be inside the seed cache. The test copies
 only the DotKt packages for the checkout's SDK pin, not the entire global
-NuGet cache. It uses Compose Runtime 0.1.9-rc2 by default and keeps its sources,
+NuGet cache. Use a Compose Runtime package with a `buildTransitive` adapter
+registration. The test keeps its sources,
 build outputs, and `watch.log` in that path. No window is opened and the
 lower-level `run.sh` probe is unchanged.
 
