@@ -11,7 +11,8 @@ rc=0
 bash "$ROOT/tests/run-ilverify.sh" --strict "$ref/dll/DotKt.Private.Stdlib.dll" || rc=1
 if ! bash "$ROOT/tests/run-ilverify.sh" --strict --verbose "$runtime/dll/DotKt.Stdlib.dll" > "$log" 2>&1; then
 	echo "STDLIB RUNTIME ILVERIFY FAIL — see $log"
-	tail -40 "$log"
+	# Keep every diagnostic, including a failure header before the verbose trace.
+	grep -vE '^(Verifying |Using (input|reference) file )' "$log" || true
 	exit 1
 fi
 echo "VERIFY  DotKt.Stdlib.dll (whole-assembly transcript: $log)"
