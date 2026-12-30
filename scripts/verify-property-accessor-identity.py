@@ -10,23 +10,14 @@ import glob
 from pathlib import Path
 from typing import Any, Iterable
 
+from property_accessor_keys import BIR_FORBIDDEN_PROPERTY_DESCRIPTOR_KEYS, BIR_ONLY_ACCESSOR_FACT_KEYS
+
 
 ROOT = Path(__file__).resolve().parent.parent
 ROLES = {"get", "set"}
-SEMANTIC_KEYS = {
-    "propertyName",
-    "propertyAccessor",
-    "propertyAssociation",
-    "kotlinAccessors",
-    "kotlinPropertyAccessorCarrier",
-    "physicalSlotBridge",
-    "inheritedImplementation",
-    "inheritedDefaultAccessors",
-    "inheritedDefaultMethods",
-    "inheritedClassMethods",
-    "indexParameters",
-}
-PHYSICAL_PROPERTY_DESCRIPTOR_KEYS = {"indexParameters", "getSlot", "setSlot"}
+# Unlike selected method slots, indexParameters is not retained in serialized CIR either.
+CIR_FORBIDDEN_PROPERTY_KEYS = frozenset((*BIR_ONLY_ACCESSOR_FACT_KEYS, "indexParameters"))
+PHYSICAL_PROPERTY_DESCRIPTOR_KEYS = frozenset(BIR_FORBIDDEN_PROPERTY_DESCRIPTOR_KEYS)
 
 
 def walk(value: Any, path: str = "$") -> Iterable[tuple[str, dict[str, Any]]]:
@@ -118,7 +109,7 @@ def validate_bir(file: Path, root: Any) -> list[str]:
 def validate_cir(file: Path, root: Any) -> list[str]:
     errors: list[str] = []
     for path, node in walk(root):
-        leaked = sorted(SEMANTIC_KEYS.intersection(node))
+        leaked = sorted(CIR_FORBIDDEN_PROPERTY_KEYS.intersection(node))
         if leaked:
             errors.append(f"{file}:{path}: BIR-only property identity leaked into CIR: {', '.join(leaked)}")
         # `index-get`/`index-set` identify Kotlin operator-function syntax, not Property accessors. They remain a
