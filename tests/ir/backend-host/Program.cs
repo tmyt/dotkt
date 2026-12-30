@@ -7,6 +7,12 @@ using System.Text;
 using DotKt.Bir;
 using DotKt.Cir;
 
+if (args is ["--physical-rejections", var directory, var references])
+{
+    PhysicalRejections.Verify(directory, references);
+    return;
+}
+
 var (birDirectory, compileList, runtimeList, output, emitter, framework) =
     (args[0], args[1], args[2], Path.GetFullPath(args[3]), args[4], args[5]);
 var checkAccessHelperRepeat = args is [_, _, _, _, _, _, "--check-access-helper-repeat"];

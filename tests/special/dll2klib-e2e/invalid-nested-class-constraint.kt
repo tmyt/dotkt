@@ -9,6 +9,6 @@ class InvalidNestedOuter<T>(val value: T) {
     }
 }
 
-fun main() {
+fun invalidNestedConstraint() {
     InvalidNestedOuter(1).InvalidNestedInner(NestedConstraintBase()).invalid()
 }

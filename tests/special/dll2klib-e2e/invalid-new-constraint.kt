@@ -2,6 +2,6 @@ import Probe.FreshConstraintBox
 
 class LocalNeedsArgument(val value: Int)
 
-fun main() {
+fun invalidNewConstraint() {
     FreshConstraintBox<LocalNeedsArgument>()
 }
