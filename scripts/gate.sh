@@ -154,6 +154,8 @@ classify() { # <path>
 			want targetuniverse; reason "$p -> hosted backend session test" ;;
 		tests/msbuild/incremental-emission.sh|tests/msbuild/carrier-compression.sh|tests/msbuild/carrier-inspector|tests/msbuild/carrier-inspector/*)
 			want msbuild; want packagedsdk; reason "$p -> stateful MSBuild matrix and packaged smoke" ;;
+		tests/roundtrip/metadata-inspector/Program.cs|tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj)
+			want compiler_tests; want msbuild; reason "$p -> categorized compiler tests and the MSBuild carrier ABI probe" ;;
 		tests/msbuild/*) want msbuild; reason "$p -> stateful MSBuild tests" ;;
 		tests/packaged-sdk/*) want packagedsdk; reason "$p -> packaged SDK tests" ;;
 		tests/gate-selection/*) want gate_selection; reason "$p -> gate selector policy tests" ;;

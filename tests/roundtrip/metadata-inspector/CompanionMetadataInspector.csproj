@@ -7,6 +7,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../msbuild/CarrierAbiDeltaInspector.cs" Link="CarrierAbiDeltaInspector.cs" />
     <Compile Include="../../../toolchain/bir2cir/Metadata/StdlibLinkMap.cs" Link="StdlibLinkMap.cs" />
     <ProjectReference Include="../../../toolchain/dll2klib/dll2klib.csproj" />
     <ProjectReference Include="../../../toolchain/ir/DotKt.Ir.csproj" GlobalPropertiesToRemove="OutputPath" />

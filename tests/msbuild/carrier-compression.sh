@@ -202,25 +202,6 @@ def read(configuration):
     return records
 debug,release=read('Debug'),read('Release')
 assert all(r['codec']==formats[r['name']]+'/1' for r in debug), 'Debug performed carrier compression'
-bindings=[r for r in debug if r['name']=='KotlinDotKtAbiAttribute']
-types=[r for r in bindings if r['target'] >> 24 == 0x02]
-container = next(r for r in types if (r['type'] or '').split('`')[0]=='Container')
-assert b'variances' not in container['raw'] and b'bounds' not in container['raw']
-assert b'nullableFrame' in container['raw'], 'missing CLR storage frame'
-assert not any(b'LocalBound' in r['raw'] for r in types if (r['type'] or '').split('`')[0]=='Cell'), 'owner bound repeated from FIR'
-assert not any(b'bounds' in r['raw'] for r in types if (r['type'] or '').split('`')[0]=='Dependent'), 'unexpanded owner repeated its dependent bound'
-assert not any(b'kotlin.String' in r['raw'] for r in bindings if r['slotOwner']=='.ctor'), 'constructor repeated its FIR function type'
-assert not any(r['raw'] == bytes.fromhex('810001') for r in types), 'FIR-linked class repeated its role'
-assert not any(r['raw']==bytes.fromhex('811480') for r in bindings), 'empty callable binding'
-# Outer.Inner has an extra physical outer receiver. Plain and Callback have positional FIR slots.
-assert not any(r['method']=='.ctor' and r['type'] in ('Plain','Callback') for r in bindings), 'redundant constructor ABI'
-assert not any(r['method'] in ('unchanged','get_number','get_label','set_label','get_saved','set_saved') for r in bindings), 'redundant binding on plain declaration'
-assert not any(r['slotOwner'] in ('relay', 'captured', 'boundedIdentity', 'checkedIdentity', 'labelLength', 'unchanged', 'get_label', 'set_label') for r in bindings), 'duplicate exact slot'
-assert all(b'LocalBound' not in r['raw'] for r in bindings if r['method'] in ('onlyBound', 'checkedIdentity')), 'bound copied from FIR'
-for name in ('onlyBound', 'mixedBounds', 'schedule', 'relay', 'captured', 'get_transform', 'set_transform', 'renamed', 'PhysicalName', 'versionOf'):
-    assert not any(name in (r['method'], r['slotOwner']) for r in bindings), name+' repeated its FIR signature or bounds'
-assert all(b'array' not in r['raw'] for r in bindings if r['slotOwner']=='arrayIdentity'), 'array type graph copied from FIR'
-assert any(r['method']=='lookup' for r in bindings), 'missing physical witness binding'
 # CarrierTransportTests checks large ABI records. These are real, small lowering deltas.
 assert any(r['name']=='KotlinDotKtAbiAttribute' and len(r['raw'])<128 and r['codec']=='dotkt-abi/1' for r in release), 'small ABI record should stay raw'
 for index in (-1, 0):
@@ -238,6 +219,12 @@ for configuration in ('Debug','Release'):
     assert ('release=true' if configuration=='Release' else 'release=false') in manifest, 'target configuration was not forwarded'
 print('PASS actual DLL codecs, raw DEFLATE, small fallback, identical logical BIR and target configuration')
 PY
+# Check semantic deltas once, on the ordinary image. The transport matrix
+# above establishes the same logical records in the other three images.
+build abi-inspector-build "$ROOT/tests/roundtrip/metadata-inspector/CompanionMetadataInspector.csproj" \
+	--artifacts-path "$work/abi-inspector-build" -o "$work/abi-inspector" -p:NuGetAudit=false
+dotnet "$work/abi-inspector/CompanionMetadataInspector.dll" --carrier-abi-deltas \
+	"$work/producer/bin/Debug/net10.0/producer.dll"
 # Each configuration owns its explicit exports. Switching back to Release
 # must retain Release carrier encoding even after an intervening Debug build.
 switch=0

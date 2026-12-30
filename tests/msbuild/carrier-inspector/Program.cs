@@ -7,8 +7,6 @@ using var input = File.OpenRead(args[0]);
 using var pe = new PEReader(input);
 var metadata = pe.GetMetadataReader();
 var carriers = new List<object>();
-if (metadata.TypeDefinitions.Any(h => metadata.StringComparer.Equals(metadata.GetTypeDefinition(h).Name, "KotlinMetadataAttribute")))
-    throw new Exception("Obsolete metadata attribute defined");
 var module = metadata.ManifestResources.Select(metadata.GetManifestResource)
     .Single(r => metadata.StringComparer.Equals(r.Name, "DotKt.KotlinMetadata"));
 if (!module.Implementation.IsNil || module.Attributes != System.Reflection.ManifestResourceAttributes.Private)
@@ -49,10 +47,6 @@ foreach (var handle in metadata.CustomAttributes)
     var slotOwner = methods.TryGetValue(attribute.Parent, out var declaring)
         ? metadata.GetString(metadata.GetMethodDefinition(declaring).Name) : null;
     var target = MetadataTokens.GetToken(attribute.Parent);
-    var parent = attribute.Parent.Kind == HandleKind.MethodDefinition
-        ? metadata.GetMethodDefinition((MethodDefinitionHandle)attribute.Parent).GetDeclaringType() : attribute.Parent;
-    var type = parent.Kind == HandleKind.TypeDefinition
-        ? metadata.GetString(metadata.GetTypeDefinition((TypeDefinitionHandle)parent).Name) : null;
-    carriers.Add(new { name, type, method, slotOwner, target, index, codec, content });
+    carriers.Add(new { name, method, slotOwner, target, index, codec, content });
 }
 Console.WriteLine(JsonSerializer.Serialize(new { carriers, encoding, module = resource.ReadBytes(size - 1) }));
