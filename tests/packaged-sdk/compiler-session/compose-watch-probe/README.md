@@ -25,7 +25,7 @@ recomposer has a distinct queue, drained on the offscreen owner thread.
   replace its state or nodes. Already skipped child scopes can remain stale.
 - Starting without the optional hook must not observe or refresh Compose.
   The host neither references nor ships the adapter. The probe exercises
-  this path before building the separate hook.
+  this path before loading the packaged hook.
 
 ## Live offscreen acceptance
 
@@ -87,7 +87,7 @@ old state into new slots.
 
 ## Opt-in ordinary layout acceptance
 
-Run `DOTKT_COMPOSE_LAYOUT_PROBE=1 bash run-live.sh <config> <seed> <output> 0.1.9`
+Run `DOTKT_COMPOSE_LAYOUT_PROBE=1 bash run-live.sh <config> <seed> <output> <Compose-runtime-version>`
 with the same paths as the live probe. Edit a normal Grid content lambda,
 without a keyed-region registration. The host reads the applied row sizes,
 spacing and cell positions after each frame. It checks state and node
@@ -99,11 +99,11 @@ counter, its node and its value 42 must survive in the same process.
 
 Run the same fixture with `DOTKT_COMPOSE_KEYED_PROBE=1` to exercise explicit
 static sibling layout edits. The script sets `DotKtComposeKeyedRegions=true`
-so the SDK imports the packaged Kotlin helper and selects its declaration
-contract for the Compose watch profile.
+so the Runtime package includes its Kotlin helper and supplies the ordered
+edit contract to the SDK.
 
 ```sh
-DOTKT_COMPOSE_KEYED_PROBE=1 bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output
+DOTKT_COMPOSE_KEYED_PROBE=1 bash run-live.sh /path/to/offline/NuGet.Config /path/to/seed-cache /path/to/new-output <Compose-runtime-version>
 ```
 
 The probe inserts, reorders and removes registrations between retained

@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- For Compose Hot Reload, update the SDK and Compose Runtime together.
+  The Runtime package now supplies the adapter and opt-in keyed helpers.
+  IDE hosts can discover the compiler service via `DotKtCompilerServicePath`.
+
 ## 0.9.45-beta1 (2026-12-30)
 
 This preview uses Kotlin 2.5.0. To try it, set `Sdk="DotKt.Sdk/0.9.45-beta1"`

@@ -59,7 +59,7 @@ The next save of a watched source compiles the current contents of both files.
 ## Compose
 
 Use a [host that registers its recomposer](../compiler-session.md#optional-development-compose-refresh)
-and the Compose package's compiler plugin. The Compose Runtime package
+and matching SDK and Compose Runtime packages. The Runtime package
 registers the refresh hook automatically for Hot Reload. Look for `watch: Compose recomposer registered.`
 to confirm that the host connected. A notification confirms that handlers ran,
 not that a window rendered. Without a registered host, an update to code

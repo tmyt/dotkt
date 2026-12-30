@@ -109,7 +109,7 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             var directory = Path.GetDirectoryName(ProjectPath)!;
             var backend = MakePlan();
             var sources = Paths(Sources);
-            var plugins = Paths(CompilerPlugins);
+            var plugins = WriteCompilerPluginArguments.PluginPaths(CompilerPlugins);
             var common = Paths(CommonSources);
             var comparer = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var sourceSet = sources.ToHashSet(comparer);
@@ -160,9 +160,15 @@ public sealed class WriteCompilationPlan : BackendInvocationTask
             inputs.AddRange(javaInputs);
             var paths = inputs.Distinct(StringComparer.Ordinal).ToArray();
             var hasSdkArguments = HasSdkResponseArguments
-                && plugins.SequenceEqual(Paths(DeclaredCompilerPlugins), StringComparer.Ordinal)
+                && plugins.SequenceEqual(WriteCompilerPluginArguments.PluginPaths(DeclaredCompilerPlugins), StringComparer.Ordinal)
                 && int.TryParse(KlibZipCacheLimit, NumberStyles.None, CultureInfo.InvariantCulture, out _)
                 && CompilerOptionWords.HasOnlyClosedInputs(customArguments);
+            // BeforeTargets on DotKtWriteCompilationPlan may change the source set
+            // after automatic launch eligibility ran. Authorize only the final inputs.
+            if (adapter?.OrderedEdits is { } ordered &&
+                (!hasSdkArguments || plugins is not [var plugin] || plugin != adapter.CompilerPlugin ||
+                 !sourceSet.Contains(ordered.Source)))
+                throw new InvalidDataException("Ordered edits require the registered source and sole plugin in the final SDK plan.");
             if ((WatchProducer || watch != null) && !hasSdkArguments)
                 throw new InvalidDataException("Project watch requires SDK-owned compiler arguments in both projects.");
             var plan = new CompilationPlan(ProjectPath, directory, TargetFramework, Configuration, CompilerPath,

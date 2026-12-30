@@ -90,6 +90,20 @@ if [[ -n "$plugin_probe" ]]; then
     jq -e '(.CompilerPlugins == []) and ( .HasSdkCompilerArguments | not ) and ( .SupportsIdenticalOutputReuse | not )' \
         "$work/reuse/late-opaque-response.json" >/dev/null
     dotnet host/Probe.dll --opaque-response "$work/reuse/late-opaque-response.json"
+
+    cp -R "$fixture/adapter" .
+    cp "$fixture/../compiler-plugin/App.kt" adapter/
+    cp "$plugin_probe" adapter/probe.jar
+    plan="$work/grouped/plan.json"
+    dotnet restore adapter/Adapter.ktproj -nologo -v q
+    dotnet msbuild adapter/Adapter.ktproj -getTargetResult:DotKtGetHotReloadLaunch \
+        "-p:DotKtCompilationPlanPath=$plan" -nologo -v q > grouped.json
+    jq -e '.TargetResults.DotKtGetHotReloadLaunch.Items[0].SupportsDebuggerEdits == "true"' grouped.json >/dev/null
+    jq -e '.CompilerPlugins == [.Adapter.CompilerPlugin] and .InputFiles[.Adapter.StartupHook] and
+        .InputFiles[.Adapter.CompilerPlugin] and .Adapter.Boundary.ExcludeAnnotations == []' "$plan" >/dev/null
+    grep -Fq 'dotkt.fixture:answer=ordinary' adapter/obj/Debug/net10.0/dotkt-plugins.rsp
+    dotnet host/Probe.dll --adapter "$plan" "$work/grouped/run/Adapter.dll"
+    test "$(dotnet grouped/run/Adapter.dll)" = $'private\nend'
 fi
 watch="$tools/hosting/DotKt.Watch.dll"
 agent="$tools/watch/agent/DotKt.UpdateAgent.dll"

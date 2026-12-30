@@ -365,6 +365,9 @@ references and plugins. An explicit `DotKtWatchAdapterTargets` imports a
 provider instead; automatic providers should opt out when that property is set.
 No registration is needed for ordinary Kotlin. Conflicting or incomplete
 registrations disable automatic Hot Reload and fail an explicit launch request.
+Kotlin symbols are resolved at first compilation, where the frontend reports
+a missing or ambiguous declaration. A plugin without an adapter can still
+use supported method-body updates, but cannot request a UI refresh.
 
 The provider adds one `DotKtHotReloadAdapter` item pointing to its prebuilt
 hook. Framework-specific decisions belong in the provider, not in the SDK:
@@ -380,9 +383,11 @@ hook. Framework-specific decisions belong in the provider, not in the SDK:
   and `() -> Unit` calls only in eligible bodies. The plugin still owns
   its transformation, and the library owns the meaning of these boundaries.
 - Ordered edits also require `OrderedEditSource` (an absolute path in the
-  compilation), `RegionFunction` and `ItemFunction` with one plugin.
+  compilation), `RegionFunction` and `ItemFunction` with one plugin and
+  SDK-managed compiler arguments.
 - Customize only `@(DotKtHotReloadPluginOption)`, the launch-local copy of
-  plugin options. List any auxiliary files in `@(DotKtCompilationPlanInput)`.
+  plugin options. Only a provider declaring its resolved `CompilerPlugin` can
+  customize these options. List any auxiliary files in `@(DotKtCompilationPlanInput)`.
   The plan pins the selected hook, plugins, response and ordered source.
   Set `UnsupportedReason` to decline a launch with a diagnostic.
 

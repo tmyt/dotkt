@@ -32,6 +32,7 @@ public sealed class SelectHotReloadAdapter : Microsoft.Build.Utilities.Task
     public ITaskItem[] Adapters { get; set; } = [];
     public ITaskItem[] CompilerPlugins { get; set; } = [];
     public ITaskItem[] Sources { get; set; } = [];
+    public bool HasSdkResponseArguments { get; set; }
     public bool ProjectWatch { get; set; }
     public bool AllowNoAdapter { get; set; }
     [Output] public string? UnsupportedReason { get; private set; }
@@ -59,8 +60,9 @@ public sealed class SelectHotReloadAdapter : Microsoft.Build.Utilities.Task
         var hook = item.GetMetadata("FullPath");
         if (!File.Exists(hook) || hook.Contains(Path.PathSeparator))
             return $"Hot Reload adapter requires a single available startup hook: {hook}";
+        var plugins = WriteCompilerPluginArguments.PluginPaths(CompilerPlugins);
         var plugin = item.GetMetadata("CompilerPlugin");
-        if (plugin.Length != 0 && CompilerPlugins.Count(p => p.GetMetadata("FullPath") == plugin) != 1)
+        if (plugin.Length != 0 && !plugins.Contains(plugin, StringComparer.Ordinal))
             return $"Hot Reload adapter {hook} requires exactly one matching compiler plugin: {plugin}";
         if (item.GetMetadata("DebuggerNotifications") is { Length: > 0 } notifications && !bool.TryParse(notifications, out _))
             return $"Invalid DebuggerNotifications on Hot Reload adapter {hook}.";
@@ -74,8 +76,8 @@ public sealed class SelectHotReloadAdapter : Microsoft.Build.Utilities.Task
         if (group.Append("ExcludeAnnotations").Any(key => item.GetMetadata(key).Contains(':')))
             return $"Invalid edit boundary declaration on Hot Reload adapter {hook}.";
         if (!ordered.Any(Present)) return null;
-        if (!ordered.All(Present) || CompilerPlugins.Length != 1)
-            return "Ordered edits require a source, region and item functions, and only the adapter's compiler plugin.";
+        if (!HasSdkResponseArguments || !ordered.All(Present) || plugins.Length != 1)
+            return "Ordered edits require SDK-managed response arguments, a source, region and item functions, and only the adapter's compiler plugin.";
         if (ordered.Skip(1).Any(key => item.GetMetadata(key).Contains(':')))
             return $"Invalid ordered edit declaration on Hot Reload adapter {hook}.";
         var source = item.GetMetadata("OrderedEditSource");

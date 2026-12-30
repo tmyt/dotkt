@@ -54,32 +54,34 @@ internal val editBoundaryKey = CompilerConfigurationKey<EditBoundaryContract>("D
 internal class EditBoundary(private val context: IrPluginContext, profile: EditBoundaryContract, file: IrFile) {
 	private val finder = context.finderForSource(file)
 	private val scopeId = profile.scope
-	private val scope = requireNotNull(finder.findClass(scopeId))
-	private val excluded = profile.exclusions.map { requireNotNull(finder.findClass(it)) }
-	private val accessor = profile.receiver.let {
-		requireNotNull(finder.findProperties(CallableId(it.parent(), it.shortName())).single().owner.getter).symbol
+	private val scope = requireNotNull(finder.findClass(scopeId)) { "Unknown edit ScopeAnnotation: $scopeId" }
+	private val excluded = profile.exclusions.map {
+		requireNotNull(finder.findClass(it)) { "Unknown edit exclusion annotation: $it" }
 	}
-	private val open = finder.findFunctions(profile.begin).single()
-	private val close = finder.findFunctions(profile.end).single()
+	private val accessor = profile.receiver.let {
+		requireNotNull(finder.findProperties(CallableId(it.parent(), it.shortName())).singleOrNull()?.owner?.getter) {
+			"Expected one readable edit GroupReceiver: $it"
+		}.symbol
+	}
+	private val open = requireNotNull(finder.findFunctions(profile.begin).singleOrNull()) { "Expected one BeginGroup: ${profile.begin}" }
+	private val close = requireNotNull(finder.findFunctions(profile.end).singleOrNull()) { "Expected one EndGroup: ${profile.end}" }
 
 	init {
 		val receiver = accessor.owner
-		val owner = requireNotNull(finder.findClass(profile.owner))
+		val owner = requireNotNull(finder.findClass(profile.owner)) { "Unknown GroupOwner: ${profile.owner}" }
 		require(receiver.parameters.isEmpty() && receiver.typeParameters.isEmpty() &&
 			receiver.returnType.classOrNull == owner && !receiver.returnType.isNullable()) {
 			"Edit group receiver must be a top-level property of type ${profile.owner}"
 		}
 		// These are direct calls to provider-selected symbols, not overload resolution.
-		for (method in listOf(open.owner, close.owner)) {
-			val parameters = method.parameters
-			require(!method.isSuspend && method.typeParameters.isEmpty() && method.returnType.isUnit() &&
-				parameters.firstOrNull()?.kind == IrParameterKind.DispatchReceiver &&
-				parameters.first().type.classOrNull == owner &&
-				if (method === open.owner) parameters.size == 2 &&
-					parameters[1].kind == IrParameterKind.Regular && parameters[1].type == context.irBuiltIns.intType
-				else parameters.size == 1) {
-				"Edit group methods must take (Int) and () respectively and return Unit"
-			}
+		fun validMember(method: IrSimpleFunction, arity: Int) =
+			!method.isSuspend && method.typeParameters.isEmpty() && method.returnType.isUnit() &&
+				method.parameters.size == arity + 1 &&
+				method.parameters.first().kind == IrParameterKind.DispatchReceiver &&
+				method.parameters.first().type.classOrNull == owner
+		require(validMember(open.owner, 1) && open.owner.parameters[1].kind == IrParameterKind.Regular &&
+			open.owner.parameters[1].type == context.irBuiltIns.intType && validMember(close.owner, 0)) {
+			"Edit group methods must take (Int) and () respectively and return Unit"
 		}
 	}
 
@@ -132,11 +134,14 @@ internal class EditBoundary(private val context: IrPluginContext, profile: EditB
 		if (tail != null) body.statements[body.statements.lastIndex] = tail.value
 		val builder = DeclarationIrBuilder(context, fn.symbol)
 		val epoch = builder.irInt(Int.MIN_VALUE)
-		body.statements.add(0, builder.irCall(open).apply {
-			dispatchReceiver = builder.irCall(accessor)
+		// A custom getter need not return the same object on a second read.
+		val receiver = builder.scope.createTemporaryVariable(builder.irCall(accessor), "editGroup")
+		body.statements.add(0, receiver)
+		body.statements.add(1, builder.irCall(open).apply {
+			dispatchReceiver = builder.irGet(receiver)
 			arguments[arguments.lastIndex] = epoch
 		})
-		body.statements.add(builder.irCall(close).apply { dispatchReceiver = builder.irCall(accessor) })
+		body.statements.add(builder.irCall(close).apply { dispatchReceiver = builder.irGet(receiver) })
 		return epoch
 	}
 }

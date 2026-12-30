@@ -20,6 +20,7 @@
   <Target Name="DotKtCollectHotReloadAdapters" DependsOnTargets="_DotKtSeedHotReloadOptions">
     <DotKt.Build.SelectHotReloadAdapter Adapters="@(DotKtHotReloadAdapter)"
         CompilerPlugins="@(_DotKtResolvedCompilerPlugin)" Sources="@(KotlinCompile)"
+        HasSdkResponseArguments="$(_DotKtHasSdkResponseArguments)"
         ProjectWatch="$(DotKtWatchProjectReferences)" AllowNoAdapter="$([System.String]::IsNullOrEmpty('$(DotKtWatchAdapterTargets)'))">
       <Output TaskParameter="Selected" ItemName="_DotKtSelectedAdapter" />
       <Output TaskParameter="UnsupportedReason" PropertyName="_DotKtWatchUnsupported" />
