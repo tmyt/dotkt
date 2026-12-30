@@ -5,6 +5,9 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Hot Reload can introduce a generated delegate adapter on first use, including
+  when adding the first button to an empty Compose window.
+
 - For Compose Hot Reload, update the SDK and Compose Runtime together.
   The Runtime package now supplies the adapter and opt-in keyed helpers.
   IDE hosts can discover the compiler service via `DotKtCompilerServicePath`.

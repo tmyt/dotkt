@@ -78,6 +78,9 @@ Require(baseline.Match(missing, out _) == null, "A mixed edit with a missing lin
 CheckOrderedRegions(document);
 CheckGroupedCreator(next, document);
 CheckStateBoundaries(baseline, next);
+Require(baseline.Match(next with { HasUnlinkedAdapters = true }, out _) == null &&
+    (baseline with { HasUnlinkedAdapters = true }).Match(next, out _) == null,
+    "Incomplete generated adapter links on either side must prevent matching.");
 Require(baseline.Match(next with { HasUnprovedOrderedUses = true }, out _) == null,
     "A candidate with an unproved region must not fall through to otherwise valid edits.");
 Require((baseline with { HasUnprovedOrderedUses = true }).Match(next, out _) == null,
