@@ -28,6 +28,12 @@ package refprobe
 fun main() = Unit
 
 fun <T> echo(value: T): T = value
+@System.Diagnostics.ConditionalAttribute("DOTKT_TRACE_TEST")
+fun <T> trace(value: T) { error("The C# compiler should have omitted this call.") }
+fun <T> withDefault(value: T, count: Int = 3): T {
+    check(count == 3)
+    return value
+}
 open class Bound(val number: Int) {
     fun <A, B> second(first: A, second: B): B = second
 }
@@ -123,6 +129,7 @@ fun main() {
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
+    check(refprobe.previous(42) == 42)
     check((object : refprobe.Source<String> {}).collect())
     check((object : refprobe.Sink<String> {}).put(System.Collections.Generic.List<String>()))
     check(Box.Named.named() + Box.marker() == 42)
@@ -153,12 +160,15 @@ if (!typeof(Source<object>).IsAssignableFrom(typeof(Source<string>)) ||
     !typeof(Sink<string>).IsAssignableFrom(typeof(Sink<object>)))
     throw new Exception("A default evaluator invalidated interface variance.");
 var value = new Bound(42);
-if (ApiKt.echo(42) != 42 || ApiKt.echo<int?>(null) != null || ApiKt.echo<int?>(42) != 42 ||
+ApiKt.trace(42);
+if (DefaultsKt.previous(42) != 42 || ApiKt.withDefault(42) != 42 ||
+    ApiKt.echo(42) != 42 || ApiKt.echo<int?>(null) != null || ApiKt.echo<int?>(42) != 42 ||
     !ReferenceEquals(ApiKt.echo(value), value) || value.second("first", 42) != 42)
     throw new Exception("The CLR generic entry did not preserve its source argument.");
 if (!ReferenceEquals(new Box<Bound, Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
 
+if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
 using var pe = new PEReader(stream);
 var md = pe.GetMetadataReader();
@@ -275,6 +285,7 @@ ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 # declaration but reverse first reads, drop inputs and fold to a CLR constant.
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
+fun <T> previous(first: T, @IntroducedAt("1") second: T = first): T = second
 private fun combine(y: Int, x: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
     check(c == 327 && d == 327 && e == 329)
@@ -285,6 +296,7 @@ build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 cp "$impl" "$ws/replacement.dll"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
+fun <T> previous(first: T): T = first
 private fun combine(x: Int, y: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
     check(c == 327 && d == 3 && e == 328)
@@ -334,5 +346,7 @@ dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_r
 # Keep the consumer compiled against the reference image byte-for-byte.
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
 dotnet "$exe"
+cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"
+dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
 [[ ! -e "$ref" && ! -e "$refint" ]]

@@ -69,11 +69,12 @@ sealed partial class ClrGenericScalarFacades
         && !method._physicalDeclarationSignature.OrDefault() && !method.FakeOverride.OrDefault()
         && method.Mods.OrDefault()?.Suspend.OrDefault() != true
         && method.Mods.OrDefault()?.External.OrDefault() != true
-        && !method.PropertyName.HasValue && !method.SpecialName.OrDefault() && !method.VersionOverload.OrDefault();
+        // @IntroducedAt wrappers are binary declarations with their own
+        // selected targets. Project them just like the original signature.
+        && !method.PropertyName.HasValue && !method.SpecialName.OrDefault();
 
     internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs,
-        bool referenceBuild, Func<TypeNode, TypeNode> lowerBound,
+        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions)
     {
         if (sources.Count == 0) return allocatedNames;
@@ -91,7 +92,7 @@ sealed partial class ClrGenericScalarFacades
             var marker = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
-            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, lowerBound);
+            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild);
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
             candidates.Add(new(selected, draft, marker));
@@ -159,8 +160,18 @@ sealed partial class ClrGenericScalarFacades
         publications.Clear();
     }
 
+    // Preserve the public CLR contract (including Conditional and caller
+    // information). Kotlin default expressions belong only to the linked
+    // Kotlin declaration; the separate Param constant is a CLR contract.
+    static OptionalField<BirAttribute[]> SurfaceAttributes(OptionalField<BirAttribute[]> attrs)
+    {
+        if (!attrs.HasValue) return default;
+        return attrs.Value.Where(a => !DefaultBirCarrier.IsDefault(a))
+            .Select(a => (BirAttribute)a.DeepClone()).ToArray();
+    }
+
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
-        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode, TypeNode> lowerBound)
+        ReferenceMetadataIndex refs, bool referenceBuild)
     {
         var frame = target.NullableRepresentationFrame.OrDefault();
         var originalParameters = target.Params.OrEmpty();
@@ -187,24 +198,25 @@ sealed partial class ClrGenericScalarFacades
             if (constraints.Any(c => c == Variable(i))) return null;
             foreach (var bound in target.MethodTypeParameterBoundsPre.OrDefault()?.Bounds.GetValueOrDefault(i) ?? [])
             {
-                if (!ExactBound(bound)) return null;
-                if (bound is TypeNode.Fqn { Args: [var compared] } comparable
+                if (bound is TypeNode.Fqn { Args.Length: 1 } comparable
                     && refs.SameNominalTypeDefinition(refs.CompilerRuntimeDeclaration("kotlin.Comparable"), comparable))
                 {
                     // The Kotlin bound has several runtime implementations,
                     // including enums. C# opts into its exact generic CLR face;
-                    // neither the Kotlin MethodDef nor its bounds change.
-                    constraints.Add(refs.PlatformTypeNode("System.IComparable`1", [lowerBound(compared)]));
+                    // only a direct binder projects without a construction frame.
+                    if (comparable.Args[0] is not TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } compared
+                        || compared.I < 0 || compared.I >= source.Arity) return null;
+                    constraints.Add(refs.PlatformTypeNode("System.IComparable`1", [Variable(compared.I)]));
                 }
-                else if (!constraints.Select(BoundKey).Contains(BoundKey(lowerBound(bound)))) return null;
+                else if (!constraints.Any(physical => MatchesSourceBound(bound, physical, refs))) return null;
             }
             rows[i] = new BirTypeParameter { Name = ordinary.Name, Constraints = constraints.DistinctBy(BoundKey).ToArray(),
-                SpecialConstraints = ordinary.SpecialConstraints };
+                SpecialConstraints = ordinary.SpecialConstraints, Attrs = SurfaceAttributes(ordinary.Attrs) };
             // The file/class's normal NullableContext(1) is a notnull
             // constraint on an unannotated binder in C#. A Kotlin binder with
             // no bounds permits nullable type arguments; match Roslyn's NRT row.
             if (constraints.Count == 0 && ordinary.SpecialConstraints.OrEmpty().Length == 0)
-                rows[i].Attrs = new[] { RoundtripMetadata.NullableAttribute(new[] { 2 }) };
+                rows[i].Attrs = rows[i].Attrs.OrEmpty().Append(RoundtripMetadata.NullableAttribute(new[] { 2 })).ToArray();
         }
         for (var i = 0; i < targetRows.Length; i++)
         {
@@ -224,7 +236,9 @@ sealed partial class ClrGenericScalarFacades
 
         var parameters = originalParameters.Select((p, i) => new BirParameter {
             Name = p.Name, Type = source.Parameters[i] is { } index ? Variable(index) : BirGraphValue.CopyType(targetSignature[i]),
-            NullableFlags = p.NullableFlags,
+            NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
+            Default = p.Default.HasValue
+                ? OptionalField<IBirExpression>.Of((IBirExpression)((BirGraphValue)p.Default.Value).DeepClone()) : default,
         }).ToArray();
         var result = source.Return is { } resultIndex ? Variable(resultIndex) : BirGraphValue.CopyType(targetReturn);
         var facade = new BirFunctionDeclaration {
@@ -232,6 +246,7 @@ sealed partial class ClrGenericScalarFacades
             // CompilerGenerated excludes this CLR entry from dll2klib's source
             // API. It does not change the public MethodDef's CLI visibility.
             Generated = true, Params = parameters, Ret = result, TypeParams = rows,
+            Attrs = SurfaceAttributes(target.Attrs), RetAttrs = SurfaceAttributes(target.RetAttrs),
             RetNullableFlags = target.RetNullableFlags,
         };
         if (referenceBuild)
@@ -262,9 +277,19 @@ sealed partial class ClrGenericScalarFacades
         return new(facade, call);
     }
 
-    static bool ExactBound(TypeNode type) => type switch {
-        TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } => true,
-        TypeNode.Fqn named => named.Args == null || named.Args.All(ExactBound),
-        _ => false,
-    };
+    // The preserved source bound is not an input to physical lowering. In
+    // particular, a source application can omit arguments required by the
+    // selected CLR owner's representation frame. Require an exact witness in
+    // a rebased physical constraint; don't reconstruct an absent one.
+    static bool MatchesSourceBound(TypeNode source, TypeNode physical, ReferenceMetadataIndex refs)
+    {
+        if (source is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } sourceVariable)
+            return physical is TypeNode.Tv { Scope: "method" } variable && variable.I == sourceVariable.I;
+        if (source is not TypeNode.Fqn sourceType || physical is not TypeNode.Fqn physicalType
+            || !refs.SameNominalTypeDefinition(sourceType, physicalType)) return false;
+        var sourceArguments = sourceType.Args ?? [];
+        var physicalArguments = physicalType.Args ?? [];
+        return sourceArguments.Length == physicalArguments.Length && sourceArguments.Zip(physicalArguments,
+            (left, right) => MatchesSourceBound(left, right, refs)).All(matches => matches);
+    }
 }
