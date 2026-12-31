@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Hot Reload can switch between an expression body and a block containing
+  a single explicit return when the declaration and returned code still
+  correspond, including retained callbacks.
+
 - **Breaking:** C# can call supported nonvirtual methods on generic Kotlin
   classes with the class's actual type parameters. For example,
   `Box<string>.echo` takes and returns `string`, not `object`. Rebuild
