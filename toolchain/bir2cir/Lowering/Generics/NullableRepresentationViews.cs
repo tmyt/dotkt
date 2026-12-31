@@ -143,8 +143,13 @@ static class NullableRepresentationViews
         };
         internal OptionalField<BirTypeParameter[]> Parameters { get => TypeParameters(Implementation ?? node); set => SetTypeParameters(Implementation ?? node, value); }
         internal IBirStatement[] Body => Function?.Body.OrDefault();
-        internal bool CanExtendBodyFrame => !Inherited && !Function.Virtual.OrDefault()
-            && !Function.Override.OrDefault() && !Function.Abstract.OrDefault() && Overrides.Length == 0;
+        // Body-only representation demands may extend private implementation
+        // methods, but must not change a separately compiled caller's frame.
+        internal bool CanExtendBodyFrame => !HasDispatchContract
+            && (Function.PayloadLift.OrDefault()
+                || (Function.RoundtripCallableVisibility.OrDefault() ?? Function.Vis.OrDefault()) == "private");
+        internal bool HasDispatchContract => Inherited || Function.Virtual.OrDefault()
+            || Function.Override.OrDefault() || Function.Abstract.OrDefault() || Overrides.Length != 0;
         internal bool OwnsValueSlots(GenericRepresentationPolicy policy) => policy?.OwnsMethodValueSlots(
             Function?.Attrs.OrEmpty().Any(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn { Name: "kotlin.clr.ClrIntrinsic" }) == true,
             Overrides.Select(edge => edge.Owner.OrDefault())) == true;

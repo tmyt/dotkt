@@ -24,6 +24,7 @@ static partial class NullableBodyDispatch
         // The body moves through a chain of private helpers. Suspension belongs
         // to that body and must cross every generated forwarding edge.
         var suspend = source.Mods.OrDefault()?.Suspend.OrDefault() == true;
+        var isStatic = owner.Node is BirFileDeclaration || source.Static.OrDefault();
         var ownerType = new TypeNode.Fqn(owner.Name, ownerFrame.PhysicalArity == 0 ? null
             : Enumerable.Range(0, ownerFrame.PhysicalArity).Select(index => (TypeNode)new TypeNode.Tv("type", index)).ToArray());
         var methods = owner.Methods.Value.ToList();
@@ -44,7 +45,7 @@ static partial class NullableBodyDispatch
             string name;
             do { name = "$nullableBody$" + suffix++; } while (!names.Add(name));
             var helper = new BirFunctionDeclaration {
-                Name = name, Vis = "private", Static = source.Static.HasValue ? source.Static : OptionalField<bool>.Of(false),
+                Name = name, Vis = "private", Static = isStatic,
                 Virtual = false, Override = false, Abstract = false,
                 Params = source.Params.HasValue ? source.Params.Value.Select(parameter => (BirParameter)parameter.DeepClone()).ToArray() : source.Params,
                 Ret = source.Ret, TypeParams = source.TypeParams.HasValue
@@ -71,7 +72,7 @@ static partial class NullableBodyDispatch
             var (current, currentFrame) = chain[step];
             var (target, targetFrame) = chain[step + 1];
             var (index, role) = missing[step];
-            BirCallInstance Call(TypeNode chosen)
+            IBirExpression Call(TypeNode chosen)
             {
                 var sources = Enumerable.Range(0, entryFrame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
                 var arguments = targetFrame.Close(sources,
@@ -85,10 +86,17 @@ static partial class NullableBodyDispatch
                     type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NonNull));
                 TypeNode Argument(TypeNode.Tv variable, NullableRepresentationFrame.Role requested) => variable.I == index && requested == role
                     ? chosen : currentFrame.Variable(variable, requested);
+                var signature = target.Params.Value.Select(parameter => parameter.Type.Value).ToArray();
+                var values = current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray();
+                if (isStatic)
+                    return new BirCallStatic {
+                        Target = BirStaticTarget.Kotlin(target.DeclarationId, owner: BirGraphValue.CopyType(ownerType)),
+                        LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target), Method = target.Name,
+                        Sig = signature, Args = values, TypeArgs = arguments, DynRet = current.Ret,
+                        SuspendCall = suspend ? OptionalField<bool>.Of(true) : default,
+                    };
                 var call = new SelectedKotlinInstance(ownerType, target.DeclarationId.Value, target.Name.Value)
-                    .Call(new BirThis(), target.Params.Value.Select(parameter => parameter.Type.Value).ToArray(),
-                        current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray(),
-                        virtualDispatch: false) with { TypeArgs = arguments, DynRet = current.Ret };
+                    .Call(new BirThis(), signature, values, virtualDispatch: false) with { TypeArgs = arguments, DynRet = current.Ret };
                 if (suspend) call.SuspendCall = true;
                 return call;
             }
@@ -103,10 +111,10 @@ static partial class NullableBodyDispatch
                     var slot = targetFrame.Variable(variable, role).I;
                     finishStorage(() => {
                         if (target.TypeParams.Value[slot].Constraints.OrEmpty().Length != 0)
-                            call.TypeArgs.Value[slot] = currentFrame.Variable(variable, NullableRepresentationFrame.Role.Ordinary);
+                            ((BirGraphValue)call).ApplicationTypeArguments.Value[slot] = currentFrame.Variable(variable, NullableRepresentationFrame.Role.Ordinary);
                     });
                 }
-                current.Body = new IBirStatement[] { new BirReturn { Value = call } };
+                current.Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(call) } };
             }
             else
             {

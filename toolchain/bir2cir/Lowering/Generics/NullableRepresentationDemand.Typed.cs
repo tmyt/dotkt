@@ -13,7 +13,7 @@ static partial class NullableRepresentationDemand
         internal BirInheritedImplementation Implementation => View.Implementation;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
-            .Concat(View.CanExtendBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
+            .Concat(IsLocal || View.CanExtendBodyFrame ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
             storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
@@ -145,7 +145,7 @@ static partial class NullableRepresentationDemand
                     // A final inherited instance method can fill an interface slot introduced by a subclass.
                     // Publish the owner-dependent argument in the same shape on both declarations.
                     if ((method.View.Function?.Static.OrDefault() != true && method.TypeParameters[index].Constraints.OrEmpty().Any(c => c is TypeNode.Tv { Scope: "type" }))
-                        || (!method.View.CanExtendBodyFrame && policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
+                        || (method.View.HasDispatchContract && policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
                             method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null))))
                         method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Storage);
             if (method.View.Id is string id && declaredMethods?.GetValueOrDefault(id) is { } declared)
