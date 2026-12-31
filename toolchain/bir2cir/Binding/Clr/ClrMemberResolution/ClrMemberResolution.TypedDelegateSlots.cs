@@ -50,12 +50,8 @@ static partial class ClrMemberResolution
                 var ownerArguments = ((TypeNode.Fqn)invoke.DeclaringType.Value).Args ?? [];
                 TypeNode Close(TypeNode type) => CloseDelegateArgumentSlot(type, ownerArguments, []);
                 var shape = new TypeNode.Fn(false, Close(invoke.ReturnType.Value), invoke.ParameterTypes.Value.Select(Close).ToArray());
-                var runtime = refs.CompilerRuntimeInstanceSlot(BirTypeLowering.WideFunction, "Invoke", 1).Reference
-                    ?? throw new InvalidOperationException("Wide SAM conversion requires the linked Kotlin vector Invoke slot");
-                var vectorInvoke = BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
-                    refs, bindingLocalTypes, runtime, runtime.DeclaringType, []));
                 return (BirGraphValue)adapters.AdaptWideFunctionView(document, conversion.E.Value, carrier,
-                    slot, constructor, shape, vectorInvoke, nativeExport: !metadataBuild);
+                    slot, constructor, shape, nativeExport: !metadataBuild);
             }
             if (conversion.FuncType.OrDefault() is not TypeNode.Fn function
                 || PhysicalFunctionShape(refs, slot, includeNominal: true) is not TypeNode.Fn signature)

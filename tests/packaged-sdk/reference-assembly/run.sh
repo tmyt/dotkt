@@ -47,6 +47,27 @@ fun visit(items: Array<String>, callback: (String?) -> Unit): Array<String> {
 fun makeAction(prefix: String): (String?) -> Unit = { value ->
     if (value != null) throw System.InvalidOperationException(prefix + value)
 }
+typealias Wide23 = (
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int,
+) -> Int
+typealias Wide40 = (
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+) -> Int
+fun applyWide(callback: Wide23): Int =
+    callback(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+fun applyWide(callback: Wide40): Int =
+    callback(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
+        21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40)
+fun makeWide(seed: Int): Wide23 {
+    val wideBias = seed + 7
+    return { first, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, last -> 100 * first + last + wideBias }
+}
 fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
 fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
 suspend fun useSuspend(block: suspend () -> Int): Int = block()
@@ -379,6 +400,7 @@ if (current != 7 || mutable.accesses != 4)
 
 CheckVirtualEcho();
 CheckCallbacks();
+CheckWideCallbacks(args.Length == 0 ? 7 : 0);
 await CheckSuspendCallbacks();
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
@@ -436,6 +458,23 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
 #nullable enable
+static void CheckWideCallbacks(int replacementBias)
+{
+    if (ApiKt.applyWide((first, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _, _, _, last) => 100 * first + last) != 123 ||
+        ApiKt.applyWide((first, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, _,
+            _, _, _, _, _, _, _, _, _, last) => 100 * first + last) != 140)
+        throw new Exception("C# could not select and invoke the ordinary wide overload by lambda arity.");
+
+    var returned = ApiKt.makeWide(5);
+    var expected = 128 + replacementBias;
+    if (returned(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) != expected ||
+        ApiKt.applyWide(returned) != expected)
+        throw new Exception("The returned wide delegate could not be invoked or passed back to Kotlin.");
+}
+
 static async Task CheckSuspendCallbacks()
 {
     int calls = 0;
@@ -716,6 +755,8 @@ sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
+# Let the same C# client distinguish the two wide callback bodies after the swap.
+sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 

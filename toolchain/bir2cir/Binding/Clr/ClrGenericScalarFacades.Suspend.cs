@@ -9,7 +9,7 @@ sealed partial class ClrGenericScalarFacades
 {
     sealed record CallbackAdapter(TypeNode.Fqn Owner, TypeNode.Fqn Slot, TypeNode.Fn Delegate,
         BirFunctionDeclaration Entry, string Constructor, BirMemberReference DelegateConstructor,
-        PhysicalDelegateDeclarations.WideBinding Wide = null, BirClassDefinition Adapter = null)
+        PhysicalDelegateDeclarations.WideBinding Wide = null, BirClassDefinition Definition = null)
     {
         internal bool Export => DelegateConstructor != null;
 
@@ -140,8 +140,7 @@ sealed partial class ClrGenericScalarFacades
 
     static IBirExpression ConvertCallback(IBirExpression value, CallbackAdapter callback)
     {
-        var storage = callback.Wide == null ? Erased : callback.Export
-            ? callback.Adapter.Ctors.Value[0].Params.Value[0].Type.Value : callback.Entry.Ret.Value;
+        var storage = callback.Wide == null ? Erased : callback.Entry.Ret.Value;
         var temp = new BirVariable { Type = callback.Export ? storage : callback.Slot,
             Init = OptionalField<IBirExpression>.Of(value) };
         BirLocal Read() => new() { Binding = temp.Binding };
@@ -153,11 +152,9 @@ sealed partial class ClrGenericScalarFacades
                     Args = new IBirExpression[] { Read() }, ArgTypes = new TypeNode[] { storage } },
                 OwnerType = callback.Owner, CalleeOwner = callback.Owner, Method = entry.Name,
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(entry),
-                FuncType = (TypeNode)callback.Wide?.Slot ?? callback.Delegate, Sig = callback.Delegate.Params,
+                FuncType = callback.Delegate, Sig = callback.Delegate.Params,
                 CalleeRet = callback.Delegate.Ret, Virtual = false,
                 DelegateCtorRef = callback.DelegateConstructor,
-                InvokeRef = callback.Wide == null ? default : OptionalField<BirMemberReference>.Of(
-                    (BirMemberReference)callback.Wide.Invoke.DeepClone()),
                 SourceClrBoundary = true,
             }
             : new BirCallStatic { Target = BirStaticTarget.Lowered(callback.Owner), Method = entry.Name,

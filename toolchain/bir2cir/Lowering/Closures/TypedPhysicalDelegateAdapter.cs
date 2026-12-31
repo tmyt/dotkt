@@ -49,7 +49,10 @@ sealed class TypedPhysicalDelegateAdapter
     // physical type context. Re-lowering here would lose local value types.
     internal IBirExpression AdaptCallback(BirFileDeclaration document, IBirExpression operand, CallbackConversionPlan conversion)
     {
-        var (selected, from, to, export) = conversion;
+        var (selected, from, to, export, wideConstructor) = conversion;
+        if (wideConstructor != null)
+            return AdaptWideFunctionView(document, operand, references.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction),
+                to, wideConstructor, from, nativeExport: true);
         var plan = ClrMemberResolution.PhysicalFunctionViewPlan(references, localTypes, selected, to, from,
             out var compatible, nativeSource: !export, nativeExport: export);
         if (plan == null) return new BirCast { Type = to, E = OptionalField<IBirExpression>.Of(operand) };
@@ -59,8 +62,12 @@ sealed class TypedPhysicalDelegateAdapter
 
     internal IBirExpression AdaptWideFunctionView(BirFileDeclaration document, IBirExpression operand,
         TypeNode.Fqn carrier, TypeNode.Fqn slot, BirMemberReference constructor, TypeNode.Fn target,
-        BirMemberReference invoke, bool nativeExport)
+        bool nativeExport)
     {
+        var runtime = references.CompilerRuntimeInstanceSlot(BirTypeLowering.WideFunction, "Invoke", 1).Reference
+            ?? throw new InvalidOperationException("Wide conversion requires the linked Kotlin vector Invoke slot");
+        var invoke = BirMemberReference.FromPhysical(ClrMemberReferences.MethodOnPhysicalOwner(
+            references, localTypes, runtime, runtime.DeclaringType, []));
         // A closed signature needs no extra generic frame. For an open one,
         // capture whole slots, just as in the ordinary delegate adapter.
         bool open = false;

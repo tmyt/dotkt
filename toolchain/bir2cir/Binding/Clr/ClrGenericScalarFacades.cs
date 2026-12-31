@@ -10,7 +10,7 @@ sealed partial class ClrGenericScalarFacades
         bool Inherited = false);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder,
-        CallbackAdapter[] WideAdapters = null);
+        SurfaceSlot[] WideAdapters = null);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker);
     sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade);
     sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
@@ -320,7 +320,7 @@ sealed partial class ClrGenericScalarFacades
             foreach (var callback in candidate.Facade.WideAdapters ?? [])
             {
                 declarations.PublishWide(selected.Owner.File, callback.Wide);
-                publishAdapter(selected.Owner.File, callback.Adapter);
+                if (callback.Adapter?.Definition is { } adapter) publishAdapter(selected.Owner.File, adapter);
             }
             publications.Add(new(selected, kotlinName, facade));
         }
@@ -478,7 +478,8 @@ sealed partial class ClrGenericScalarFacades
             source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType())));
     }
 
-    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, CallbackAdapter Adapter = null);
+    sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, CallbackAdapter Adapter = null,
+        PhysicalDelegateDeclarations.WideBinding Wide = null);
 
     sealed record CallbackShape(TypeNode.Fn Storage, TypeNode.Fn Delegate);
 
@@ -533,10 +534,12 @@ sealed partial class ClrGenericScalarFacades
                 if (CallbackSlots(function, context) is not { Delegate: var typed }
                     || declarations.WideDelegate(typed, context.References, context.LocalNames) is not { } wide)
                     return null;
+                if (position == signature.Parameters.Count)
+                    return new(wide.Slot, new(function, typed, wide.Slot, true, wide.Constructor), Wide: wide);
                 var file = selected.Owner.File;
-                var adapter = WideCallback(file, allocateTypeName(file.FileClass.OrDefault() + "$wideCallback"),
-                    function, wide, context.References, position == signature.Parameters.Count);
-                return new(wide.Slot, Adapter: adapter);
+                var adapter = ImportWideCallback(file, allocateTypeName(file.FileClass.OrDefault() + "$wideCallback"),
+                    function, wide, context.References);
+                return new(wide.Slot, Adapter: adapter, Wide: wide);
             }
             return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
                 ?? (project(source, physical) is { } nominal ? new SurfaceSlot(nominal) : null);
@@ -564,8 +567,7 @@ sealed partial class ClrGenericScalarFacades
             result != null, [], projected, result);
         if (result is { Conversion: not null } or { Adapter: not null })
             draft.Method.RetNullableFlags = Flags(signature.Return, result);
-        return draft with { WideAdapters = projected.Append(result).Select(slot => slot?.Adapter)
-            .Where(adapter => adapter?.Wide != null).ToArray() };
+        return draft with { WideAdapters = projected.Append(result).Where(slot => slot?.Wide != null).ToArray() };
     }
 
     static BirParameter SurfaceParameter(BirParameter p, TypeNode type) => new() {

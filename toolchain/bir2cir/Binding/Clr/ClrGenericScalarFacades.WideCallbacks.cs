@@ -4,15 +4,15 @@ using DotKt.Cir;
 
 sealed partial class ClrGenericScalarFacades
 {
-    static CallbackAdapter WideCallback(BirFileDeclaration file, string name, TypeNode.Fn logical,
-        PhysicalDelegateDeclarations.WideBinding binding, ReferenceMetadataIndex refs, bool export)
+    static CallbackAdapter ImportWideCallback(BirFileDeclaration file, string name, TypeNode.Fn logical,
+        PhysicalDelegateDeclarations.WideBinding binding, ReferenceMetadataIndex refs)
     {
         var arity = logical.DelegateParams.Length;
         if (logical.Suspend || arity != binding.Delegate.DelegateParams.Length)
             throw new InvalidOperationException($"Wide callback in {file.FileClass.OrDefault()} disagrees with its CLR Invoke shape");
         var carrier = refs.CompilerRuntimePhysicalDeclaration(BirTypeLowering.WideFunction);
         var owner = new TypeNode.Fqn(name) { LocalDefinition = true };
-        var storage = export ? carrier : binding.Slot;
+        var storage = binding.Slot;
         var field = new BirFieldDeclaration { Name = "operation", Type = storage, Vis = "private" };
         BirLocal Read(BirParameter p) => new() { Binding = p.Binding, Sty = p.Type };
         BirFieldGet Load() => LocalFieldDefinitions.Select(new BirFieldGet {
@@ -46,21 +46,6 @@ sealed partial class ClrGenericScalarFacades
         };
         var typed = binding.Delegate;
         var returnsVoid = SignatureValueTypes.IsVoid(typed.Ret);
-        if (export)
-        {
-            var args = typed.DelegateParams.Select((type, i) => new BirParameter { Name = "p" + i, Type = type }).ToArray();
-            var invoke = refs.CompilerRuntimeInstanceSlot(BirTypeLowering.WideFunction, "Invoke", 1).Reference;
-            var member = ClrMemberReferences.MemberRefOf(refs, null, invoke, MemberRefNode.Kinds.Method,
-                invoke.DeclaringType, []);
-            var call = ClrMemberResolution.SelectedPhysicalInstanceCall(member, Load(), [new BirNewArray {
-                Elem = Erased, Elems = args.Select(p => (IBirExpression)Read(p)).ToArray(),
-            }], Erased);
-            IBirStatement body = returnsVoid ? Effect(call) : Return(Cast(typed.Ret, call));
-            var entry = Method("Invoke", false, args, typed.Ret, body);
-            RuntimeMethodDefinitions.IdentityOf(entry);
-            adapter.Methods = new[] { entry };
-            return new(owner, binding.Slot, typed, entry, constructor, binding.Constructor, binding, adapter);
-        }
 
         // The wrapper's physical delegate receives one object, although
         // Kotlin's selected helper signature describes an object[] argument.

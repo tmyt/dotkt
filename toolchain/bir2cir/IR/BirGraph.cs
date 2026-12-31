@@ -10,7 +10,8 @@ namespace DotKt.Bir.Lowering;
 
 internal enum ExistentialCallableRole { None, Slot, Forwarder }
 
-internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export);
+internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export,
+    BirMemberReference? WideConstructor = null);
 
 // These are owning values, not a view over JSON. Phase-specific facts are explicit
 // properties generated from source and physical profiles. Presence is retained

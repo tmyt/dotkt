@@ -1,5 +1,21 @@
 # Function-value representation
 
+### Typed callbacks for .NET callers
+
+An ordinary, concrete CLR entry with a boxable wide callback accepts or returns a
+typed delegate. A C# caller can pass a lambda, select different arities by its
+parameter list, or invoke the returned delegate without building an argument array.
+The producer owns the public delegate definition for each used arity and result
+kind. Its assembly-qualified identity, generic parameter order, variance and
+`Invoke` signature are part of that entry's CLR contract. Two libraries need not
+publish interchangeable delegate types; use a lambda or method group between them.
+
+This is a projection at a CLR boundary, not a second Kotlin function family.
+Only winning projections publish definitions. Kotlin consumers follow the
+linked Kotlin entry, including across DLLs. The conversion code and classes
+holding the callback are private implementation details. This projection does
+not make a byref-like slot boxable or change a declared CLR delegate's identity.
+
 Ordinary Kotlin function values use identity-preserving
 carriers; native CLR delegates are projected as nominal SAM types.
 
