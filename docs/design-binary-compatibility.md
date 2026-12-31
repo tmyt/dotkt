@@ -317,6 +317,18 @@ keep the Kotlin path distinct even after substituting `T = object`. A
 factory alone does not implement constructor references or delegation.
 Keep exact field, address, layout and override obligations explicit.
 
+An erased Kotlin constructor must not create a usable C# overload taking
+arbitrary objects. In particular, `new Box<string>(someObject)` must be a
+compile-time error when the only source parameter is `T`. Do not rely on
+`EditorBrowsable`, parameter names or overload preference at `T = object`.
+A required custom modifier can exclude a compiler entry without a new
+value parameter. Such a modifier is part of the binary signature: preserve
+it on the selected MethodDef and **every** MemberRef, including the
+generic owner's sibling constructor call, across DLLs and in the reference
+assembly. Resolving an unmodified signature then casting is not equivalent.
+Test that the CLR client selects the typed constructor and runs the same
+initializer once, including when both closed parameters reflect as object.
+
 The CLR PropertyDef selects a typed getter; the Kotlin declaration and its
 existential view can select a different getter on the **same** object. Test
 the distinction with an erased-bound array retained as `Array<E>` inside
