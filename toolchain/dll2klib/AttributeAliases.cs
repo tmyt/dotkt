@@ -16,7 +16,7 @@ internal sealed record AttributeAliasTarget(PackageClassifier Full, string Short
 }
 
 internal sealed record AttributeViewAlias(string Name, int NameRow, int ShortRow);
-internal sealed record AttributeViewCandidate(int ClassRow, int ParentRow, string Canonical, AttributeViewAlias[] Aliases);
+internal sealed record AttributeViewCandidate(int ClassRow, int ParentRow, string Canonical, AttributeViewAlias[]? Aliases);
 internal sealed record ProjectedAttributeView(string Part, PackageClassifier Address, string Assembly,
     AttributeViewCandidate Candidate);
 internal sealed record AttributeViewPublication(string Part, int ClassRow, int ParentRow, string Name, int[] Aliases);
@@ -129,7 +129,8 @@ internal static class AttributeAliases
             Claim(target.Short);
         foreach (var view in views)
         {
-            var names = view.Candidate.Aliases.SelectMany(alias => Prefixes(alias.Name)).ToHashSet(StringComparer.Ordinal);
+            if (view.Candidate.Aliases is not { } offered) continue;
+            var names = offered.SelectMany(alias => Prefixes(alias.Name)).ToHashSet(StringComparer.Ordinal);
             if (view.Address.Owner.Length == 0)
                 names.Add(admitted[view].Name[..^Suffix.Length]);
             foreach (var name in names)
@@ -155,9 +156,9 @@ internal static class AttributeAliases
             {
                 var full = admitted[view];
                 var nestedAliases = new List<int>();
-                if (full.Owner.Length == 0)
+                if (full.Owner.Length == 0 && view.Candidate.Aliases != null)
                     Offer(full.Name[..^Suffix.Length], -1);
-                var convenience = view.Candidate.Aliases.FirstOrDefault(alias =>
+                var convenience = view.Candidate.Aliases?.FirstOrDefault(alias =>
                     Available(full with { Name = alias.Name }));
                 if (convenience != null)
                 {

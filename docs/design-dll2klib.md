@@ -206,14 +206,20 @@ A mixed family gets no bare annotation primary. Every supported
 constructor on an overloaded attribute has an exact annotation-only
 spelling, including constructors also addressable through a combined
 view. The canonical spelling encodes the owning CLR declaration and its
-full scoped signature without row numbers, module IDs or assembly
-versions. ASCII letters and digits are literal; other code units use
+full scoped signature (including assembly simple names to distinguish
+homonyms), not row tokens, module IDs or assembly versions. Moving an
+API to a different assembly can change its canonical spelling.
+ASCII letters and digits are literal; other code units use
 `_XXXX_` escaping. In case of a real namesake the projector inserts
 underscores before the terminal `Attribute`, without changing the
 real declaration. The same rule applies in a nested attribute's
 enclosing classifier. Label-based spellings such as
 `ExampleNameAttribute` and fallback type-based spellings such as
-`DefaultValueInt32Attribute` are optional aliases. Missing, identical
+`DefaultValueInt32Attribute` are optional aliases. If a type spelling
+is itself an ambiguous label, the next spelling is `ByType_` followed by
+the type suffix (e.g. `StructLayoutByType_LayoutKind`); only unambiguous
+names are offered. Generic views require the exact classifier with
+its type arguments, not a zero-argument alias. Missing, identical
 or conflicting labels cannot choose an overload. Newly ambiguous
 shorthands disappear instead of redirecting to a different constructor.
 Ordinary package attribute abbreviations apply to the generated
@@ -222,14 +228,20 @@ imports and named calls; canonical spellings do not depend on them.
 
 Writable CLR members remain separate, named-only operands on every
 view. Kotlin class literals still feed CLR `System.Type` operands in
-annotation applications. K2 resolves the projected declarations using
+annotation applications. Selecting another view does not make a
+non-repeatable CLR attribute repeatable at the same Kotlin use-site;
+`AttributeUsage.AllowMultiple` permits repeated applications across views.
+K2 resolves the projected declarations using
 the standard KLIB reader. DotKt checks the supplied fixed slots
 against the constructor plan in the selected KLIB declaration before
 filling any actual constructor defaults, then passes that exact
 constructor identity through BIR. Standard tooling without this
 checker can accept a hole such as specifying only the last of two
 optional view parameters. The views do not define CLR types or new
-CLR metadata carriers.
+CLR metadata carriers. Exported Kotlin type aliases retain the scoped
+view classifier rather than rebinding to the underlying TypeDef.
+Applications of different views of the same non-repeatable CLR attribute
+at one use site count as repetitions.
 
 ### Types and nullability
 

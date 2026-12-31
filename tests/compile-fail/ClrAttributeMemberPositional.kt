@@ -7,3 +7,13 @@ import AttributeArguments.FlagAttribute
 @AttributeArguments.Choice(enabled = true) class MissingFixedPrefix
 @AttributeArguments.MixedAttribute(7) class MissingBarePrimary
 fun cannotInstantiateView() = AttributeArguments.MixedCode(7)
+
+@AttributeArguments.MixedCode(7)
+@AttributeArguments.MixedText("x")
+class RepeatedAcrossViews
+
+class RepeatedAcrossGetterSites {
+    @get:AttributeArguments.ChoiceText("x")
+    val value: Int
+        @AttributeArguments.Choice("y") get() = 1
+}

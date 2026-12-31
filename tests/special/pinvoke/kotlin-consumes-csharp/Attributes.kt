@@ -1,5 +1,7 @@
 import ClrPInvoke.AttributeHost.ChoiceCode
+import ClrPInvoke.AttributeHost.ChoiceLabel
 import ClrPInvoke.ChainProbe
+import ClrPInvoke.ChainProbeText
 import ClrPInvoke.OverloadProbeInt32
 import ClrPInvoke.OverloadProbeStringAttribute
 import ClrPInvoke.ProjectionProbeAttribute
@@ -26,4 +28,12 @@ class ChainOne
 class ChainTwo
 
 @ChoiceCode(3)
+@ChoiceCode(4)
+@ChoiceLabel("separate view")
 class NestedChoice
+
+class SeparateAttributeSites {
+    @field:ChainProbeText("")
+    @get:ChainProbe("", false)
+    val value: Int = 1
+}

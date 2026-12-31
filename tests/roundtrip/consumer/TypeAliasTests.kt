@@ -7,6 +7,9 @@ import roundtrip.aliases.only.OnlyText
 import roundtrip.actualalias.Cancellation as ActualCancellation
 import roundtrip.actualalias.CommonCancellation
 
+@IntegerDefault(23)
+private class HasDefault
+
 private fun isAlias(error: Throwable): Boolean = error is Cancellation
 private fun isCanonical(error: Throwable): Boolean = error is kotlin.coroutines.cancellation.CancellationException
 private fun isActualAlias(error: Throwable): Boolean = error is ActualCancellation
@@ -49,6 +52,9 @@ class TypeAliasTests {
 
     @TestAttribute
     fun aliasOnlyPackageRetainsNullableAndChainedAliases() {
+        val defaults = (HasDefault::class as System.Type).GetCustomAttributes(
+            System.ComponentModel.DefaultValueAttribute::class as System.Type, false)
+        check((defaults.single() as System.ComponentModel.DefaultValueAttribute).Value == 23)
         val text: TextChain = "chain"
         val missing: NullableText = null
         val only: OnlyText = text

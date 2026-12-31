@@ -272,8 +272,17 @@ static void VerifyProjectedAttributes(string path)
         two.ConstructorArguments is [{ Value: "" }, { Value: false }, { Value: 42 }] &&
         two.NamedArguments is [{ MemberName: "Name", TypedValue.Value: "explicit" }],
         "chain did not distinguish omitted fixed arguments from explicit default-valued arguments");
-    Require(Attribute("NestedChoice", "ClrPInvoke.AttributeHost+ChoiceAttribute").ConstructorArguments is [{ Value: 3 }],
-        "the sibling annotation view did not select the nested CLR attribute");
+    var nested = assembly.GetType("NestedChoice", throwOnError: true)!.GetCustomAttributesData()
+        .Where(attribute => attribute.AttributeType.FullName == "ClrPInvoke.AttributeHost+ChoiceAttribute").ToArray();
+    Require(nested.Select(attribute => attribute.ConstructorArguments.Single().Value).SequenceEqual(new object[] { 3, 4, "separate view" }),
+        "the repeatable nested attribute lost an application or selected an incorrect constructor");
+
+    var sites = assembly.GetType("SeparateAttributeSites", throwOnError: true)!;
+    var getter = sites.GetProperty("value")!.GetMethod!;
+    var field = sites.GetFields(BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.NonPublic).Single();
+    Require(field.GetCustomAttributesData().Count(attribute => attribute.AttributeType.FullName == "ClrPInvoke.ChainProbeAttribute") == 1 &&
+        getter.GetCustomAttributesData().Count(attribute => attribute.AttributeType.FullName == "ClrPInvoke.ChainProbeAttribute") == 1,
+        "separate Kotlin use-sites did not preserve their own non-repeatable CLR attribute");
 
     CustomAttributeData Attribute(string owner, string typeName) =>
         CustomAttributeData.GetCustomAttributes(assembly.GetType(owner, throwOnError: true)!)

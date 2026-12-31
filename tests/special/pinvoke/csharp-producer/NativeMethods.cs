@@ -58,6 +58,7 @@ public sealed class ChainProbeAttribute : Attribute
 
 public static class AttributeHost
 {
+    [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
     public sealed class ChoiceAttribute : Attribute
     {
         public ChoiceAttribute(int code) { }

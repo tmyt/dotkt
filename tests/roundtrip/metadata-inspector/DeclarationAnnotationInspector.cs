@@ -243,6 +243,22 @@ internal static class DeclarationAnnotationInspector
         }
         Check(names.Order(StringComparer.Ordinal).SequenceEqual(expected.Split(',')),
             "incorrect attribute aliases: " + string.Join(',', names));
+
+        var parts = ReadPackageParts(klib, "Views");
+        var aliases = parts.SelectMany(part => part.Package.TypeAlias.Select(alias =>
+            (Name: part.Strings.String[alias.Name], Target: Classifier(part, alias.ExpandedType.ClassName))))
+            .ToDictionary(item => item.Name, item => item.Target);
+        Check(!aliases.ContainsKey("ChoiceInt32") && !aliases.ContainsKey("ChoiceValue"),
+            "a constructor view took an occupied or ambiguous alias");
+        foreach (var (name, type) in new[] { ("ChoiceByType_Int32", "kotlin.Int"), ("ChoiceString", "kotlin.String") })
+        {
+            var target = aliases[name];
+            var part = parts.Single(p => p.Class.Any(c => Classifier(p, c.FqName) == target));
+            var view = part.Class.Single(c => Classifier(part, c.FqName) == target);
+            Check(Classifier(part, view.Constructor.Single().ValueParameter.Single().Type.ClassName) == type,
+                name + " selected a different constructor");
+            Console.WriteLine(name + " -> " + target);
+        }
     }
 
     private static PackageFragment[] ReadPackageParts(string klib, string package)

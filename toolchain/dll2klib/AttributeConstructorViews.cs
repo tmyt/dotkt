@@ -19,7 +19,7 @@ internal sealed partial class AssemblyScanner
     private sealed record AnnotationConstructor(ProjectedConstructor Original, Constructor View,
         string Key, int Arity, int[] Required);
 
-    private sealed record AttributeViewDraft(Constructor Constructor, string Canonical, string? LabelName, string? TypeName);
+    private sealed record AttributeViewDraft(Constructor Constructor, string Canonical, string?[] Aliases);
     private readonly ConcurrentDictionary<Class, AttributeViewDraft[]> _attributeViewDrafts =
         new(ReferenceEqualityComparer.Instance);
 
@@ -55,6 +55,14 @@ internal sealed partial class AssemblyScanner
                     parameter.Type = ClassLiteralAnnotationType(names, slots[i].Array);
                     if (slots[i].Array && parameter.VarargElementType is not null)
                         parameter.VarargElementType = parameter.Type.Argument.Single().Type.Clone();
+                }
+                // Optional without a Constant row can describe an ordinary
+                // interop call, but supplies no fixed CustomAttribute value.
+                if ((parameter.Flags & HasDefault) != 0 && parameter.VarargElementType is null)
+                {
+                    var row = ParameterSlot(_md, method, i + 1);
+                    if (row.IsNil || _md.GetParameter(row).GetDefaultValue().IsNil)
+                        parameter.Flags &= ~HasDefault;
                 }
                 if ((parameter.Flags & HasDefault) == 0 && parameter.VarargElementType is null)
                     required.Add(i);
@@ -110,6 +118,11 @@ internal sealed partial class AssemblyScanner
         if (constructors.Count(ctor => (_md.GetMethodDefinition(ctor.Handle).Attributes &
                 (MethodAttributes.MemberAccessMask | MethodAttributes.Static)) == MethodAttributes.Public) > 1)
         {
+            if (AllowsRepeatedAttributeApplications(owner))
+                target.ClassAnnotation.Add(new Annotation
+                {
+                    Id = names.Class("kotlin.annotation.Repeatable", MetadataAttributes.StdlibClassifierAssembly),
+                });
             var full = names.StringValue(names.QualifiedNames.QualifiedName[target.FqName].ShortName);
             var stem = full.EndsWith(AttributeSuffix, StringComparison.Ordinal) ? full[..^AttributeSuffix.Length] : full;
             _attributeViewDrafts.TryAdd(target, source.Select(ctor =>
@@ -186,8 +199,10 @@ internal sealed partial class AssemblyScanner
                 : slot.Element == NativeAnnotationValues.ClassToken ? "Type" : slot.Element.ToString();
             return type + (slot.Array ? "Array" : "");
         });
-        var typedName = stem + (ctor.Arity == 0 ? "Parameterless" : string.Concat(types)) + AttributeSuffix;
-        return new(ctor.View, canonical, label, AttributeAliases.IsIdentifier(typedName) ? typedName : null);
+        // A type name can itself be the ambiguous parameter label. Keep the
+        // common spelling reserved; don't redirect it to the type's constructor.
+        var qualifier = (ctor.Arity == 0 ? "Parameterless" : string.Concat(types)) + AttributeSuffix;
+        return new(ctor.View, canonical, [label, stem + qualifier, stem + "ByType_" + qualifier]);
     }
 
     private static string Pascal(string label) => char.ToUpperInvariant(label[0]) + label[1..];
@@ -216,11 +231,18 @@ internal sealed partial class AssemblyScanner
                     ClassAnnotation = { target.ClassAnnotation.Select(annotation => annotation.Clone()) },
                     Constructor = { draft.Constructor },
                 };
+                // This classifier denotes a selected constructor view, not the
+                // native TypeDef. Only its constructor binds to the CLR owner.
+                var projection = view.ClassAnnotation.Single(a => a.Id == names.Class("kotlin.clr.ClrExternal"));
+                AddBooleanAnnotationArgument(projection, names, "annotationOnly", true);
                 fragment.Class.Add(view);
                 fragment.ClassName.Add(fqName);
                 if (nested)
                     declarations[parent].NestedClassName.Add(names.QualifiedNames.QualifiedName[fqName].ShortName);
-                var labels = new[] { draft.LabelName, draft.TypeName }.OfType<string>().Distinct(StringComparer.Ordinal)
+                // Alias writers publish closed, zero-parameter classifiers.
+                // A generic view is still addressable by its full exact name.
+                var labels = view.TypeParameter.Count != 0 ? null
+                    : draft.Aliases.OfType<string>().Distinct(StringComparer.Ordinal)
                     .Where(AttributeAliases.IsIdentifier).Select(label =>
                         new AttributeViewAlias(label, names.String(label),
                             names.String(label[..^AttributeSuffix.Length]))).ToArray();

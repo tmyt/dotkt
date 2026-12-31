@@ -4,22 +4,29 @@ package kotc.pipeline
 
 import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.reportOn
+import org.jetbrains.kotlin.descriptors.annotations.AnnotationUseSiteTarget
 import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.analysis.checkers.MppCheckerKind
+import org.jetbrains.kotlin.fir.analysis.checkers.checkRepeatedAnnotation
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.DeclarationCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.declaration.FirDeclarationChecker
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.ExpressionCheckers
 import org.jetbrains.kotlin.fir.analysis.checkers.expression.FirExpressionChecker
+import org.jetbrains.kotlin.fir.analysis.checkers.getDefaultUseSiteTarget
 import org.jetbrains.kotlin.fir.analysis.checkers.isLhsOfAssignment
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirErrors
 import org.jetbrains.kotlin.fir.analysis.extensions.FirAdditionalCheckersExtension
 import org.jetbrains.kotlin.fir.declarations.FirClass
+import org.jetbrains.kotlin.fir.declarations.FirDeclaration
+import org.jetbrains.kotlin.fir.declarations.FirProperty
 import org.jetbrains.kotlin.fir.declarations.findArgumentByName
 import org.jetbrains.kotlin.fir.declarations.fullyExpandedClass
 import org.jetbrains.kotlin.fir.declarations.getAnnotationByClassId
 import org.jetbrains.kotlin.fir.declarations.getBooleanArgument
+import org.jetbrains.kotlin.fir.declarations.getStringArgument
 import org.jetbrains.kotlin.fir.declarations.hasAnnotation
+import org.jetbrains.kotlin.fir.declarations.toAnnotationClassLikeSymbol
 import org.jetbrains.kotlin.fir.expressions.FirAnnotationCall
 import org.jetbrains.kotlin.fir.expressions.FirLiteralExpression
 import org.jetbrains.kotlin.fir.expressions.FirNamedArgumentExpression
@@ -49,6 +56,7 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
     }
 
     override val declarationCheckers = object : DeclarationCheckers() {
+        override val basicDeclarationCheckers = setOf(RepeatedAttributeViewChecker)
         override val classCheckers = setOf(ClosedBaseChecker)
     }
 
@@ -132,6 +140,46 @@ internal class ClrInteropCheckers(session: FirSession) : FirAdditionalCheckersEx
             }.toSet()
             if (plan.select(positions) == null)
                 reporter.reportOn(expression.source, FirErrors.UNSUPPORTED, unsupportedClrAnnotationArguments)
+        }
+    }
+
+    private object RepeatedAttributeViewChecker : FirDeclarationChecker<FirDeclaration>(MppCheckerKind.Common) {
+        private data class AttributeSite(val assembly: String, val type: String, val site: AnnotationUseSiteTarget?)
+        private val physicalOwner = Name.identifier("physicalOwner")
+        private val declaringAssembly = Name.identifier("declaringAssembly")
+
+        context(context: CheckerContext, reporter: DiagnosticReporter)
+        override fun check(declaration: FirDeclaration) {
+            if (declaration.annotations.isEmpty() || declaration !is FirProperty && declaration.annotations.size < 2) return
+            // The optional site is fixed only for a different FIR container.
+            val annotations = buildList {
+                for (annotation in declaration.annotations) add(annotation to null)
+                if (declaration is FirProperty) {
+                    // K2 can store the same use-site's annotations on the
+                    // property and on the corresponding local declaration.
+                    fun addSite(member: FirDeclaration?, site: AnnotationUseSiteTarget) {
+                        for (annotation in member?.annotations.orEmpty()) add(annotation to site)
+                    }
+                    addSite(declaration.backingField, AnnotationUseSiteTarget.FIELD)
+                    addSite(declaration.getter, AnnotationUseSiteTarget.PROPERTY_GETTER)
+                    addSite(declaration.setter, AnnotationUseSiteTarget.PROPERTY_SETTER)
+                    addSite(declaration.setter?.valueParameters?.singleOrNull(), AnnotationUseSiteTarget.SETTER_PARAMETER)
+                }
+            }
+            if (annotations.size < 2) return
+            val seen = mutableMapOf<AttributeSite, MutableSet<ClassId>>()
+            for ((annotation, fixedSite) in annotations) {
+                if (annotation !is FirAnnotationCall || annotation.calleeReference !is FirResolvedNamedReference) continue
+                val klass = annotation.toAnnotationClassLikeSymbol(context.session) ?: continue
+                val binding = klass.fir.getAnnotationByClassId(external, context.session) ?: continue
+                val assembly = binding.getStringArgument(declaringAssembly) ?: continue
+                val owner = binding.getStringArgument(physicalOwner) ?: continue
+                val site = fixedSite ?: annotation.useSiteTarget ?: declaration.getDefaultUseSiteTarget(annotation)
+                val views = seen.getOrPut(AttributeSite(assembly, owner, site)) { hashSetOf() }
+                // Repeated uses of one Kotlin view are diagnosed by K2.
+                if (views.add(klass.classId) && views.size > 1)
+                    checkRepeatedAnnotation(annotation, annotation.source)
+            }
         }
     }
 
