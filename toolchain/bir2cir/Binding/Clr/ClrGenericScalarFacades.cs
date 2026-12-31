@@ -450,8 +450,10 @@ sealed partial class ClrGenericScalarFacades
                 BoxPhysical = true } : (IBirExpression)local;
         }).Concat(evidence).ToArray();
         var arity = owner.Type == null ? 0 : TypeParameterFrame.Count(owner.Type);
-        var selectedOwner = new TypeNode.Fqn(owner.Name, arity == 0 ? null :
-            Enumerable.Range(0, arity).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray()) { LocalDefinition = true };
+        var selectedOwner = arity == 0
+            ? new TypeNode.Fqn(owner.Name) { LocalDefinition = true }
+            : new TypeNode.Fqn(owner.Name, Enumerable.Range(0, arity)
+                .Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
         var selection = RuntimeMethodDefinitions.IdentityOf(target);
         IBirExpression call = facade.Static.Value
             ? new BirCallStatic { Target = BirStaticTarget.Lowered(selectedOwner), LocalMethodDefinition = selection,

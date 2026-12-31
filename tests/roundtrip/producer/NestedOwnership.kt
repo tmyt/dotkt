@@ -79,7 +79,8 @@ class SparseGenericSuspendOwner<A : SparseCapturedBound, B>(private val value: B
 
 fun <A, B> sparseGenericSuspend(value: B): suspend () -> B = { value }
 
-private fun <A, B> selectSecond(first: A, second: B): B = second
+// Keep the callee's full published frame distinct from the compacted local frame.
+internal fun <A, B> selectSecond(first: A, second: B): B = second
 
 fun <A, B> sparseGenericLocalFunction(value: B): B {
     fun read(): B = selectSecond(Unit, value)

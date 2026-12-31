@@ -47,10 +47,15 @@ internal static class CarrierAbiDeltaInspector
         }
 
         var container = Type("Container");
-        Require(attributes.PhysicalTypeFacts(container)?.Hierarchy is
-                { Bounds: null, Variances: null, NullableFrame: { SourceArity: 1, PhysicalArity: 2 } } &&
+        Require(md.GetTypeDefinition(container).GetGenericParameters().Count == 1 &&
+                attributes.PhysicalTypeFacts(container)?.Hierarchy == null &&
                 attributes.TypeFacts(container)?.Hierarchy?.Variances?.GetValueOrDefault(0) == "out",
-            "Container must keep its CLR frame without repeating the source hierarchy");
+            "Container must recover its variance from FIR without a physical companion");
+        var framed = Type("FramedContainer");
+        Require(attributes.PhysicalTypeFacts(framed)?.Hierarchy is
+                { Bounds: null, Variances: null, NullableFrame: { SourceArity: 1, PhysicalArity: 2 } } &&
+                attributes.TypeFacts(framed)?.Hierarchy?.Variances?.GetValueOrDefault(0) == "out",
+            "FramedContainer must keep its CLR frame without repeating the source hierarchy");
         var cell = Type("Cell");
         var dependent = Type("Dependent");
         Require(attributes.PhysicalTypeFacts(cell)?.Hierarchy?.Bounds == null &&
