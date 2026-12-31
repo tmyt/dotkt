@@ -67,9 +67,7 @@ sealed partial class ProjectedCallableEntries
         classes = files.SelectMany(f => f.Types.OrEmpty()).OfType<BirClassDefinition>()
             .Where(t => t.Name.HasValue).ToLookup(t => t.Name.Value, StringComparer.Ordinal)
             .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
-        kinds = files.SelectMany(f => f.Types.OrEmpty()).Where(t => t.Name.HasValue)
-            .ToLookup(t => t.Name.Value, StringComparer.Ordinal)
-            .ToDictionary(g => g.Key, g => g.First().Kind.OrDefault(), StringComparer.Ordinal);
+        kinds = LocalKinds(files);
         var bodies = new List<Body>();
         foreach (var type in files.SelectMany(f => f.Types.OrEmpty()))
             foreach (var method in type.Methods.OrEmpty())
@@ -390,9 +388,17 @@ sealed partial class ProjectedCallableEntries
         (_, bound) => (bound, BoundKind(bound)), locations, splitInterfaceConjunction)
         ?.WithDeclaredProofs(values, references.PhysicalConstraintType);
 
-    string BoundKind(TypeNode.Fqn bound)
+    internal static Dictionary<string, string> LocalKinds(IEnumerable<BirFileDeclaration> files) =>
+        files.SelectMany(f => f.Types.OrEmpty()).Where(t => t.Name.HasValue)
+            .ToLookup(t => t.Name.Value, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First().Kind.OrDefault(), StringComparer.Ordinal);
+
+    string BoundKind(TypeNode.Fqn bound) => BoundKind(bound, kinds, references);
+
+    internal static string BoundKind(TypeNode.Fqn bound, IReadOnlyDictionary<string, string> kinds,
+        ReferenceMetadataIndex references)
     {
-        if (IsRootConstraint(bound)) return null;
+        if (FBoundStarProjectionErasure.IsReferenceRoot(bound, references, physicalTypes: true)) return null;
         if (bound.DeclarationAssembly != null)
         {
             var selected = references.PhysicalTypeForProof(bound);

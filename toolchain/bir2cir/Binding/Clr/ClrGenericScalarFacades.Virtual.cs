@@ -10,8 +10,16 @@ sealed partial class ClrGenericScalarFacades
     // An override may close an owner bound (R : T) to Any. It still belongs
     // to the original slot's material/proof dispatch contract. Do not install
     // an independent scalar dispatch slot just because the bound disappeared.
-    static Func<string, bool> MaterialSlots(SelectedMethod[] methods, ReferenceMetadataIndex refs)
+    static Func<string, bool> MaterialSlots(SelectedMethod[] methods, IEnumerable<BirFileDeclaration> roots,
+        ReferenceMetadataIndex refs)
     {
+        // A split class/interface constraint already has a dispatch family.
+        // Use the same frame decision here as when emitting ConstraintEntry;
+        // an importing module sees that decision through the selected link.
+        var kinds = ProjectedCallableEntries.LocalKinds(roots);
+        bool HasProofFrame(BirFunctionDeclaration method) =>
+            ProjectedClassStorageFrame.Plan(method.TypeParams.Value, (_, bound) =>
+                (bound, ProjectedCallableEntries.BoundKind(bound, kinds, refs))) != null;
         var local = methods.Select(m => m.Method)
             .Where(m => m.TypeParams.OrEmpty().Length > 0 && m.DeclarationId.HasValue)
             .ToDictionary(m => m.DeclarationId.Value, StringComparer.Ordinal);
@@ -20,7 +28,7 @@ sealed partial class ClrGenericScalarFacades
         {
             if (decisions.TryGetValue(id, out var value)) return value;
             return decisions[id] = local.TryGetValue(id, out var method)
-                ? method.OwnerDependentSourceSlots is { Count: > 0 }
+                ? method.OwnerDependentSourceSlots is { Count: > 0 } || HasProofFrame(method)
                     || method.SignatureOverrideDeclarations.OrEmpty().Any(UsesMaterialSlot)
                 : refs.ProjectedEntry(id) != null;
         }
@@ -201,10 +209,15 @@ sealed partial class ClrGenericScalarFacades
         IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs, PhysicalDelegateDeclarations declarations,
         bool referenceBuild)
     {
-        var parameters = method.Params.Value.Select(p => new BirParameter { Name = p.Name, Type = p.Type }).ToArray();
+        // The MethodImpl must reproduce the interface signature, including
+        // its modifiers. The implementation may have different discriminators
+        // for overloads that only meet in this class.
+        var parameters = erased.Params.Value.Select((type, i) => new BirParameter {
+            Name = method.Params.Value[i].Name, Type = BirGraphValue.CopyType(type),
+        }).ToArray();
         var bridge = new BirFunctionDeclaration {
             Name = name, Generated = true, Vis = "private", Static = false, Virtual = true, ClrFinal = true,
-            Abstract = false, Ret = method.Ret, Params = parameters, ClrInterfaceImpls = new[] { erased },
+            Abstract = false, Ret = erased.Ret, Params = parameters, ClrInterfaceImpls = new[] { erased },
             TypeParams = method.TypeParams.Value.Select(p => (BirTypeParameter)p.DeepClone()).ToArray(),
         };
         if (referenceBuild)
