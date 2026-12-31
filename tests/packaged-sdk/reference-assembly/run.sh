@@ -98,6 +98,7 @@ open class MemberIndex : MemberRead {
 }
 
 class MixedIndex : System.Collections.ObjectModel.Collection<Int>() {
+    val Item: Int get() = 19
     operator fun get(key: String): Int = this[0] + key.length
 }
 
@@ -361,8 +362,8 @@ if (memberIndexes.Length != 2 || !memberIndexes.Single(p => p.GetIndexParameters
 var mixedIndex = new MixedIndex();
 mixedIndex.Add(0);
 mixedIndex[0] = 41;
-if (mixedIndex["x"] != 42 || mixedIndex[0] != 41)
-    throw new Exception("The new overload did not preserve the existing CLR default indexer");
+if (mixedIndex["x"] != 42 || mixedIndex[0] != 41 || mixedIndex.Item != 19)
+    throw new Exception("The new overload did not preserve the existing CLR default indexer or normal Item property");
 
 // CLR type arguments are the only evidence a C# caller supplies.
 var description = DefaultsKt.describe<string, int?>();
@@ -744,6 +745,10 @@ fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 3
     check(c == 327 && d == 327 && e == 329)
 }
 EOF
+# The old C# bracket calls must remain linked when the replacement adds
+# ordinary private members named Item and get_Item with an indexer's signature.
+sed -i '/^open class MemberIndex : MemberRead {$/a\    private val Item = 1\n    private fun get_Item(key: String): Int = key.length * Item' "$lib/Api.kt"
+sed -i 's/override fun get(key: String): Int = key.length$/override fun get(key: String): Int = get_Item(key)/' "$lib/Api.kt"
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
@@ -752,6 +757,7 @@ cp "$impl" "$ws/replacement.dll"
 sed -i 's/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
+sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 

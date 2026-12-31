@@ -88,11 +88,11 @@ sealed class MemberIndexerProjection
                         occupied.Add((property.Name, Key(property.Indexes.Select(t =>
                             SupertypeGraph.SubstOwnerTvs(t, parent.Args ?? [])))));
             }
-            defaultMember ??= FreshDefaultName(owner);
+            defaultMember ??= "Item";
 
             var declarations = new List<BirFunctionDeclaration>();
             var propertiesToAdd = new List<BirPropertyDeclaration>();
-            var methodNames = owner.Methods.OrEmpty().Select(m => (m.Name.Value, ParameterKey(m))).ToHashSet();
+            var methodNames = owner.Methods.OrEmpty().Select(m => (m.Name.Value, MethodKey(m))).ToHashSet();
             var self = new TypeNode.Fqn(name, TypeParameterFrame.Count(owner) == 0 ? null :
                 Enumerable.Range(0, TypeParameterFrame.Count(owner)).Select(i => (TypeNode)new TypeNode.Tv("type", i)).ToArray());
 
@@ -125,10 +125,14 @@ sealed class MemberIndexerProjection
             BirFunctionDeclaration Forward(Accessor accessor)
             {
                 var target = accessor.Method;
-                var stem = (accessor.Source.Set ? "set_" : "get_") + defaultMember;
+                // MethodSemantics does not require get_Item/set_Item. Reserve
+                // those ordinary CLR names for user methods and unindexed Item
+                // properties. Only an exact collision with the synthetic slot
+                // can displace its ABI name; never rename an existing method.
+                var stem = accessor.Source.Set ? "set_$dotkt$indexer" : "get_$dotkt$indexer";
                 var methodName = stem;
-                var key = ParameterKey(target);
-                for (var suffix = 1; !methodNames.Add((methodName, key)); suffix++) methodName = stem + "$indexer$" + suffix;
+                var key = MethodKey(target);
+                for (var suffix = 1; !methodNames.Add((methodName, key)); suffix++) methodName = stem + "$" + suffix;
                 var parameters = target.Params.Value.Select(p => new BirParameter {
                     Name = p.Name, Type = p.Type,
                     NullableFlags = p.NullableFlags, FunctionSignatureType = p.FunctionSignatureType,
@@ -208,8 +212,9 @@ sealed class MemberIndexerProjection
 
         string Key(IEnumerable<TypeNode> indexes) => string.Join(";", indexes.Select(type => Slot(SignatureValueTypes.Of(type))));
         string Slot(TypeNode type) => DeclarationIdentityBinding.PhysicalPropertyTypeSignature(type, refs);
-        string ParameterKey(BirFunctionDeclaration method) => method.TypeParams.OrEmpty().Length + "|" +
-            Key(method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType));
+        string MethodKey(BirFunctionDeclaration method) => DeclarationIdentityBinding.PhysicalSignature(
+            method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType),
+            method.Ret.Value, refs);
 
         string DeclaredDefault(IBirTypeDeclaration owner) => owner.Attrs.OrEmpty()
             .Where(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == DefaultMember
@@ -221,16 +226,6 @@ sealed class MemberIndexerProjection
             owner.Properties.OrEmpty().Where(p => p.IndexParameters.OrEmpty().Length > 0)
                 .Select(p => (p.Name.Value, p.IndexParameters.Value));
 
-        static string FreshDefaultName(IBirTypeDeclaration owner)
-        {
-            var used = owner.Properties.OrEmpty().Select(p => p.Name.Value)
-                .Concat(owner.Fields.OrEmpty().Select(f => f.Name.Value))
-                .Concat(owner.Methods.OrEmpty().Select(m => m.Name.Value))
-                .Concat(owner.ClrEvents.OrEmpty().Select(e => e.Name.Value)).ToHashSet(StringComparer.Ordinal);
-            var name = "Item";
-            for (var suffix = 1; used.Contains(name); suffix++) name = "Item$indexer$" + suffix;
-            return name;
-        }
     }
 
     static BirAttribute DefaultMemberAttribute(string name, ReferenceMetadataIndex refs)

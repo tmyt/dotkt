@@ -163,6 +163,11 @@ match. An override still dispatches through the inherited indexer. The original
 methods and their CLR names are unchanged. Generic methods and operators that
 need extra context arguments or suspend are not indexers.
 
+Default indexed properties and ordinary `Item` properties can coexist. The
+indexer's generated accessors have their own CLR names. Avoid choosing those
+synthetic names with `@ClrName`: an exact signature collision preserves the
+explicitly named method and can change the generated accessor's binary name.
+
 ## Expose an extension indexer to C# 15
 
 Declare the operators at the top level in your Kotlin library:
