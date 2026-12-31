@@ -222,6 +222,11 @@ public class BidirectionalTests
         Assert.That(BidirectionalStaticBeta.answer(), Is.EqualTo(84));
         Assert.That(BidirectionalStaticAlpha.echo<string>("typed"), Is.EqualTo("typed"));
         Assert.That(BidirectionalStaticAlpha.echo("inferred"), Is.EqualTo("inferred"));
+        Assert.That(BidirectionalStaticAlpha.hasExactClass("tag"), Is.True);
+        Assert.That(BidirectionalStaticAlpha.hasExactClass(42), Is.True);
+        Assert.That(BidirectionalStaticAlpha.hasExactClass<object>("tag"), Is.False);
+        var ints = new List<int> { 42 };
+        Assert.That(BidirectionalStaticAlpha.sameList<int>(ints, ints), Is.True);
         Assert.That(BidirectionalStaticAlpha.label, Is.EqualTo("alpha"));
         Assert.That(BidirectionalStaticAlpha.get_label(), Is.EqualTo("function"));
         Assert.That(LibraryKt.bidirectionalStaticCalls(), Is.EqualTo("42:42:84:ok:7:9:11"));

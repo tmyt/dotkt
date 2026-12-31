@@ -125,7 +125,8 @@ internal static class DeclarationAnnotationInspector
         var md = MetadataAttributes.ReadImage(pe);
         var method = md.MethodDefinitions.Single(handle => md.GetString(md.GetMethodDefinition(handle).Name) == name);
         var identity = new MetadataAttributes(md).DeclarationIdentity(method)!;
-        Check(identity.Reified is [0, 1] && identity.NullableWitness is [0, 1] && identity.ReflectedWitness is [1], "unexpected hidden witness frame");
+        Check(identity.Reified is [0, 1] && identity.NullableWitness is [0, 1] && identity.ReflectedWitness is [0, 1],
+            "unexpected hidden witness frame");
         var slots = md.GetMethodDefinition(method).GetParameters().Select(md.GetParameter)
             .Where(parameter => parameter.SequenceNumber > 0).ToArray();
         var source = slots.Single(parameter => parameter.SequenceNumber == 1);

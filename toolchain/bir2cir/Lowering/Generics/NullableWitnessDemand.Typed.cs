@@ -15,29 +15,49 @@ sealed partial class NullableWitnessDemand
         var roots = references == null ? sources.ToArray()
             : sources.Select(source => DefaultArgSplice.CreateDemandView(source, references, declarations, instances, defaults)).ToArray();
         var methods = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+        var reified = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        var published = new HashSet<string>(StringComparer.Ordinal);
+        var owners = roots.SelectMany(file => file.Types.OrEmpty()).Where(type => type.Name.HasValue)
+            .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(TypedOwners))
-            foreach (var method in TypedMethods(owner))
-                if (method.DeclarationId.HasValue && !methods.TryAdd(method.DeclarationId.Value, method)
-                    && !ReferenceEquals(methods[method.DeclarationId.Value], method))
-                    throw new InvalidOperationException($"bir2cir: duplicate declaration identity '{method.DeclarationId.Value}' in nullable-witness analysis");
-        var reified = methods.ToDictionary(pair => pair.Key, pair => pair.Value.TypeParams.OrEmpty()
-            .Select((parameter, index) => (parameter, index)).Where(item => item.parameter.Reified.OrDefault())
-            .Select(item => item.index).ToArray(), StringComparer.Ordinal);
+        foreach (var method in TypedMethods(owner))
+        {
+            if (method.DeclarationId.OrDefault() is not { } id) continue;
+            if (!methods.TryAdd(id, method) && !ReferenceEquals(methods[id], method))
+                throw new InvalidOperationException($"bir2cir: duplicate declaration identity '{id}' in nullable-witness analysis");
+            reified[id] = method.TypeParams.OrEmpty().Select((p, i) => (p, i))
+                .Where(entry => entry.p.Reified.OrDefault()).Select(entry => entry.i).ToArray();
+            // An exported binder can start using typeOf<T>() in any replacement
+            // body. Callable visibility has already promoted @PublishedApi.
+            if (reified[id].Length != 0 && !method.Generated.OrDefault()
+                && method.Vis.OrDefault() is "public" or "protected" && Exposed(owner as IBirTypeDeclaration))
+                published.Add(id);
+        }
+
+        bool Exposed(IBirTypeDeclaration type)
+        {
+            while (type != null)
+            {
+                if (type.Generated.OrDefault() || PublishedApiTypeVisibilityLowering.ResolveVisibility(type)
+                    is "private" or "internal") return false;
+                var parent = type.SemanticOwner.OrDefault() ?? type.NestedIn.OrDefault()
+                    ?? (type as BirClassDefinition)?.KotlinCompanion.OrDefault()?.Owner.OrDefault();
+                if (parent == null || parent == type.Name.OrDefault()) break;
+                type = owners.GetValueOrDefault(parent);
+            }
+            return true;
+        }
+
         var ordinary = Solve(false);
-        bool usesReflection = false;
-        foreach (var root in roots)
-            root.Visit(node => {
-                if (usesReflection) return;
-                var target = node is BirCallInline inline ? inline.DeclarationId.OrDefault() : node.DeclarationIdentityFact.OrDefault();
-                usesReflection = node is BirReflectedType || target != null && references?.ReflectedWitnessIndices(target) is { Length: > 0 };
-            });
-        if (!usesReflection) return ordinary;
+        // An imported inline body can introduce the first reflected call
+        // after this pass. Its callee still needs the complete tuple.
         var reflected = Solve(true);
         return new NullableWitnessDemand(Join(ordinary.LocalDeclarations, reflected.LocalDeclarations), references, reified) { Reflected = reflected };
 
         NullableWitnessDemand Solve(bool reflection)
         {
-            var demands = methods.Keys.ToDictionary(identity => identity, _ => new HashSet<int>(), StringComparer.Ordinal);
+            var demands = methods.Keys.ToDictionary(identity => identity,
+                id => published.Contains(id) ? new HashSet<int>(reified[id]) : new HashSet<int>(), StringComparer.Ordinal);
             bool changed;
             do
             {
@@ -175,6 +195,16 @@ sealed partial class NullableWitnessDemand
             if (node == null || node is IBirExecutablePayload) return;
             switch (node)
             {
+                case BirLocalFunction local when reflectedOnly:
+                    // Each local method has a dense, independent frame. Its
+                    // ordinary binders denote source declarations; only a
+                    // captured reified argument can demand caller evidence.
+                    var method = local.Decl.Value;
+                    foreach (var variable in AnalyzeTyped(method, frames))
+                        if (variable.Scope != "method") required.Add(variable);
+                        else if (method.TypeParams.Value[variable.Index].Reified.OrDefault())
+                            Require(method._syntheticTypeArgs.Value[variable.Index]);
+                    return;
                 case BirNewClosure { SynthClass.HasValue: true } closure:
                     foreach (var capture in closure.Captures.OrEmpty()) Walk((BirGraphValue)capture);
                     Frame(closure.SynthClass.Value, closure.TypeArgs.OrEmpty(), null,
@@ -219,6 +249,10 @@ sealed partial class NullableWitnessDemand
                 BirCallInline value => (value.DeclarationId.OrDefault(), value.TypeArgs.OrEmpty()),
                 _ => ((string)null, Array.Empty<TypeNode>()),
             };
+            // Once captured, only reflected variable leaves in the shape need
+            // a witness. Their source operands can include declared parameters.
+            if (reflectedOnly && node is BirCallStatic { ReflectedArguments.HasValue: true }
+                or BirCallInstance { ReflectedArguments.HasValue: true } or BirConstrainedCall { ReflectedArguments.HasValue: true }) return;
             if (call.Item1 != null) Map(Indices(call.Item1), call.Item2, $"call '{call.Item1}'");
         }
         Walk(root);

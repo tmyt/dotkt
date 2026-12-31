@@ -60,6 +60,25 @@ restriction on passing a non-reified type parameter into a reified function. `in
 otherwise a no-op unless you pass a lambda literal (then it's really inlined, including non-local
 `return`, even cross-module).
 
+When a reified function has a [scalar C# entry](#calling-generic-methods-from-c),
+pass just its type arguments and values. For example, call
+`ApiKt.matches<int?>(null)` for `inline fun <reified T> matches(value: Any?): Boolean`.
+`int?` admits null; `string` and `string?` both mean a non-null Kotlin String
+because CLR type arguments do not retain nullable reference annotations.
+A foreign generic type keeps its CLR arguments, not Kotlin use-site variance.
+For a constructed DotKt type the CLR token does not identify which arguments
+are Kotlin arguments, so the reflected type omits them. For Kotlin-specific
+type projections, call from Kotlin.
+
+- `T : Any` projects as C# `notnull`. This is a nullable-analysis constraint,
+  not a runtime guard or a restriction to reference types.
+- For `E : Enum<E>`, the C# entry accepts CLR enums (`where E : struct, Enum`).
+  Use the Kotlin entry for class-based rich enums.
+- A bound such as `T : Number` has no equivalent CLR base class. Where Kotlin
+  provides an exact runtime type test, the reified entry checks the type
+  argument before executing the body. For example, `numeric<int>(42)` works;
+  `numeric<string>("text")` compiles in C# but throws `ArgumentException`.
+
 ## Collections use BCL storage and Kotlin type metadata
 
 Factories use BCL collections. Ordinary value slots for covariant aliases such as `List<Int>` and

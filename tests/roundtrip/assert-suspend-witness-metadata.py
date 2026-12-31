@@ -13,18 +13,28 @@ dll = Path(sys.argv[1]).parent.parent / "RoundtripProducer.dll"
 arities = json.loads(subprocess.check_output(
     ["dotnet", os.environ["METADATA_INSPECTOR_DLL"], "--fixture-signatures", dll]))
 
+# Source parameter arities and reified binder indices. The binder reserves
+# both kinds of witness evidence even when unused, as in witnessFreeCheck.
 expected = {
-    "importedTypeCheck": 2,
-    "importedExtensionCheck": 2,
-    "matches": 2,
-    "delayedTypeCheck": 3,
-    "witnessFreeCheck": 1,
-    "orderedWitnessCheck": 2,
+    "importedTypeCheck": (2, [1]),
+    "importedExtensionCheck": (2, [1]),
+    "matches": (2, [1]),
+    "delayedTypeCheck": (3, [1]),
+    "witnessFreeCheck": (1, [1]),
+    "orderedWitnessCheck": (2, [0, 1]),
 }
 seen = set()
-witness_indices = {
-    "witnessFreeCheck": [],
-    "orderedWitnessCheck": [0, 1],
+
+# Both kinds of evidence share one tuple per binder, scoped to the TypeDef's
+# defining assembly.
+witness_type = {
+    "t": "fqn", "name": "System.ValueTuple`4", "assembly": "System.Runtime", "args": [
+        {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type", "assembly": "System.Runtime"},
+        {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [
+            {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"},
+        ]},
+        {"t": "fqn", "name": "System.Object"},
+    ],
 }
 
 
@@ -49,26 +59,15 @@ for method, owner, projected in declarations(document):
         assert name not in seen, (name, "Duplicate public declaration")
         seen.add(name)
         assert "reified" not in identity, (name, "FIR already records reification")
-        witnesses = witness_indices.get(name, [1])
-        assert identity.get("nullableWitness", []) == witnesses, (name, identity)
-        assert identity.get("reflectedWitness", []) == ([1] if name == "orderedWitnessCheck" else []), (name, identity)
-        assert arities[fixture_method(sys.argv[1], owner if "name" in owner else {"name": owner["fileClass"]}, method)] == expected[name], (name, identity)
-        assert len(method["params"]) == expected[name] + len(witnesses), (name, method["params"])
-        # CIR names platform vocabulary by its exact TypeDef in its defining assembly.
-        for witness in method["params"][expected[name]:]:
+        source_arity, indices = expected[name]
+        assert identity.get("nullableWitness") == indices, (name, identity)
+        assert identity.get("reflectedWitness") == indices, (name, identity)
+        assert arities[fixture_method(sys.argv[1], owner if "name" in owner else {"name": owner["fileClass"]}, method)] == source_arity, (name, identity)
+        assert len(method["params"]) == source_arity + len(indices), (name, method["params"])
+        for witness in method["params"][source_arity:]:
+            assert witness["type"] == witness_type, (name, witness)
             assert not any(a["attr"]["name"] == "DotKt.Runtime.CompilerServices.KotlinDotKtAbiAttribute"
                            for a in witness.get("attrs", [])), (name, "redundant physical witness metadata")
-        if witnesses:
-            assert method["params"][-1]["type"] == {
-                "t": "fqn", "name": "System.ValueTuple`4", "assembly": "System.Runtime", "args": [
-                    {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type", "assembly": "System.Runtime"},
-                    {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [
-                        {"t": "fqn", "name": "System.Object"},
-                        {"t": "fqn", "name": "System.Object"},
-                    ]},
-                    {"t": "fqn", "name": "System.Object"},
-                ],
-            }
         # The bridge's Task<T> is the core assembly's definition, carried scoped to it.
         assert method["ret"] == {
             "t": "fqn", "name": "System.Threading.Tasks.Task`1", "assembly": "System.Runtime",
@@ -91,8 +90,8 @@ def objects(node):
             yield from objects(child)
 
 
-# The ordered mixed-witness case is a declaration roundtrip: its call-side
-# coverage is independent of the published parameter and annotation layout.
+# The two-binder case checks declaration and annotation layout; the other
+# cases also exercise cross-DLL cold calls.
 cold_names = {name + "$dotkt_suspend": name for name in expected if name != "orderedWitnessCheck"}
 called = set()
 for call in objects(consumer):
@@ -102,22 +101,13 @@ for call in objects(consumer):
     if name is None:
         continue
     called.add(name)
-    witness_count = len(witness_indices.get(name, [1]))
-    parameter_count = expected[name] + witness_count + 1
+    source_arity, indices = expected[name]
+    parameter_count = source_arity + len(indices) + 1
     assert len(call["args"]) == parameter_count, (name, call)
     target = call["memberRef"]
     assert target["name"] == call["method"]
     assert len(target["parameterTypes"]) == parameter_count, (name, target)
-    if witness_count:
-        assert target["parameterTypes"][-2] == {
-            "t": "fqn", "name": "System.ValueTuple`4", "assembly": "System.Runtime", "args": [
-                {"t": "fqn", "name": "System.Int32"}, {"t": "fqn", "name": "System.Type", "assembly": "System.Runtime"},
-                {"t": "fqn", "name": "System.Func`2", "assembly": "System.Runtime", "args": [
-                    {"t": "fqn", "name": "System.Object"}, {"t": "fqn", "name": "System.Object"},
-                ]},
-                {"t": "fqn", "name": "System.Object"},
-            ],
-        }
+    assert target["parameterTypes"][source_arity:-1] == [witness_type] * len(indices), (name, target)
     assert target["parameterTypes"][-1] == {"t": "fqn", "name": "kotlin.coroutines.Continuation$star", "assembly": "DotKt.Stdlib"}
 assert called == set(cold_names.values()), (called, "Cross-DLL cold calls must actually be exercised")
-print("Suspend Task bridges retain source reified indices and hidden witness metadata")
+print("Suspend Task bridges retain both kinds of hidden witness evidence in source binder order")

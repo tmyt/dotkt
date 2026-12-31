@@ -729,23 +729,48 @@ The reader's discipline, in order:
 From the **consumer surface**, an imported inline body and a reified type parameter are separate facts:
 
 - **CLR generics carry the runtime type**, so a Kotlin `inline fun <reified T>` remains an ordinary CLR generic
-  method `M<T>()`. CLR does not carry Kotlin's nullable-instantiation bit, so `bir2cir` computes a module-wide
-  structural demand set from nullable-sensitive operations and exact call/lift correspondences, then appends hidden
-  `ValueTuple<Int32, System.Type, Func<object, object>, object>` witnesses only for demanded positions. The
-  fields are nullability/nominal flags, the runtime classifier, an optional classifier predicate, and the
-  reflected Kotlin type. The last slot carries a Kotlin type descriptor when its structure is needed
-  (for example by `typeOf<T>()`). Without that demand it can still carry an erased collection's class
-  token for `T::class`; otherwise a newly constructed witness leaves the slot null. Forwarding preserves
-  the caller's shape rather than reconstructing it from the CLR storage type.
-  This preserves Kotlin identity when CLR storage is erased or native values cannot inherit a Kotlin class. FIR records semantic `reified` indices;
-  `[KotlinDotKtAbi]` records physical nullable-witness indices; `dll2klib` restores the former and hides the latter, while
-  consumer `bir2cir` uses the trusted physical indices to pass or forward each witness. Consequently the ordinary
+  method. CLR generics do not carry Kotlin's nullable-instantiation bit or full type argument structure.
+  For a published callable, `bir2cir` seeds both witness sets with every semantic reified index, in
+  declaration order, even if the body ignores it. This fixes both the physical parameter vector and
+  the evidence available to a replacement body. Private implementations and lifts receive only
+  structurally demanded evidence, propagated through exact call and lift correspondences.
+  Each selected position adds a single hidden `ValueTuple<Int32, System.Type, Func<object, object>, object>`:
+  nullability/nominal flags, runtime classifier, optional classifier predicate, and reflected Kotlin type.
+  Outside the full-shape set, the fourth slot can carry an erased collection's class token or be null.
+  Forwarding preserves the caller's shape rather than reconstructing it from CLR storage.
+  An ordinary type parameter nested in a forwarded argument denotes its declaration. For recursive
+  bounds, `reflectedParameter` must retain a live view of its bounds array: the caller fills the
+  back-references after allocating the parameter, before exposing the completed type. Suspend function
+  shapes keep their Kotlin arguments and return type but have no nominal CLR classifier.
+  FIR records semantic `reified` indices. `[KotlinDotKtAbi]` records physical witness indices and the
+  subset requiring a reflected type; `dll2klib` hides the extra arguments and restores the semantic
+  indices, while consumer `bir2cir` passes the declared evidence. Consequently the ordinary
   Kotlin `TYPE_PARAMETER_AS_REIFIED` rule remains in force across DLL→KLIB boundaries. A body
   lifted into a closure, SAM shim, suspend state machine, or generated object captures the witness using the lift's
   explicit type-argument correspondence. Physical call arguments are materialized only after Kotlin factory and
   intrinsic recognition, so those semantic passes continue to see exactly the source-visible arity.
-- Reification alone does not require importing a function body. A generic
-  method call can pass the required witnesses directly.
+- Reification alone does not require importing a function body. A Kotlin
+  call can pass the required witnesses directly.
+
+For a public static or final method with a scalar CLR projection, the ordinary
+.NET method is a separate entry if the Kotlin entry needs extra operands.
+For example, C# calls `DefaultsKt.describe<string, int?>()`. The wrapper
+forwards to the selected Kotlin definition and supplies evidence for **all**
+of its reified parameters, including those ignored by the current body.
+The wrapper is not a second Kotlin overload. An unchanged constructed or
+delegate parameter can also pass through the wrapper when no representation
+slots need rebasing. This does not itself make an erased delegate typed.
+An extension group's signature tracks the selected executable entry,
+including its actual constraints; the group has no body from which to
+derive witness demand.
+
+Only runtime type arguments are available at that boundary. Nullable reference
+annotations do not survive as distinct CLR types: `string` and `string?` both
+mean a non-null String, whereas `int?` means a nullable Int. An exact foreign
+constructed type stays closed for runtime checks; its reflected arguments
+are invariant. Do not infer Kotlin collection mutability, projections or
+compiler-owned type arguments from a CLR construction. Kotlin calls continue
+to use the original evidence even when a CLR entry also exists.
 
 ### Inline calls across modules
 

@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Published Kotlin reified methods retain complete type information when a
+  replacement library starts using a previously unused type parameter.
+  For supported scalar methods, C# callers pass only CLR type arguments and
+  ordinary values. Kotlin and C# use distinct entry points.
+
 - C# can infer the type argument of supported scalar generic methods, e.g.
   `echo(42)` or `echo<string>("text")`. **Breaking:** rebuild callers that
   supplied extra CLR arguments. Check overload resolution when recompiling:

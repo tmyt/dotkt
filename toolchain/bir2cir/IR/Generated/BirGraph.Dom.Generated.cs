@@ -2155,12 +2155,14 @@ internal static class BirGraphDom
                 case "k": if (field.Value?.GetValue<string>() != "localFun") throw new FormatException(); break;
                 case "id": break;
                 case "decl": break;
+                case "binders": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirLocalFunction at {source.GetPath()}");
             }
         return new BirLocalFunction
         {
             Id = Field<string>(fields, "id", value => value!.GetValue<string>()),
             Decl = Field<BirFunctionDeclaration>(fields, "decl", value => ReadBirFunctionDeclaration(value!, bindings)),
+            Binders = Field<BirLexicalBinder[]>(fields, "binders", value => ((JsonArray)value!).Select(item0 => ReadBirLexicalBinder(item0!, bindings)).ToArray()),
         };
     }
 
@@ -2968,6 +2970,7 @@ internal static class BirGraphDom
                 case "clrClassAbi": break;
                 case "definitionKey": break;
                 case "stdlibType": break;
+                case "declaredTypeParameterCount": break;
                 case "kotlinSupertypesPre": break;
                 case "_ownerConstraintDispatchBounds": break;
                 case "_syntheticFrameBound": break;
@@ -3020,6 +3023,7 @@ internal static class BirGraphDom
             ClrClassAbi = Field<bool>(fields, "clrClassAbi", value => value!.GetValue<bool>()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
             StdlibType = Field<string>(fields, "stdlibType", value => value!.GetValue<string>()),
+            DeclaredTypeParameterCount = Field<int>(fields, "declaredTypeParameterCount", value => value!.GetValue<int>()),
             KotlinSupertypesPre = Field<SourceTypeFacts>(fields, "kotlinSupertypesPre", value => SourceTypeFacts.ReadFrozenText(value!.GetValue<string>())),
             _ownerConstraintDispatchBounds = Field<OwnerConstraintDispatchBounds>(fields, "_ownerConstraintDispatchBounds", value => OwnerConstraintDispatchBounds.ReadFrozenText(value!.GetValue<string>())),
             _syntheticFrameBound = Field<bool>(fields, "_syntheticFrameBound", value => value!.GetValue<bool>()),
@@ -5339,6 +5343,26 @@ internal static class BirGraphDom
             C = Field<int>(fields, "c", value => value!.GetValue<int>()),
             El = Field<int>(fields, "el", value => value!.GetValue<int>()),
             Ec = Field<int>(fields, "ec", value => value!.GetValue<int>()),
+        };
+    }
+
+    internal static BirLexicalBinder ReadBirLexicalBinder(JsonNode source) => ReadBirLexicalBinder(source, new BirLocalBindings.Reader());
+    static BirLexicalBinder ReadBirLexicalBinder(JsonNode source, BirLocalBindings.Reader bindings)
+    {
+        var fields = source.AsObject();
+        foreach (var field in fields)
+            switch (field.Key)
+            {
+                case "owner": break;
+                case "identity": break;
+                case "index": break;
+                default: throw new FormatException($"Unprojected {field.Key} on BirLexicalBinder at {source.GetPath()}");
+            }
+        return new BirLexicalBinder
+        {
+            Owner = Field<TypeNode>(fields, "owner", value => TypeNode.Read(value) ?? throw new FormatException()),
+            Identity = Field<string>(fields, "identity", value => value!.GetValue<string>()),
+            Index = Field<int>(fields, "index", value => value!.GetValue<int>()),
         };
     }
 

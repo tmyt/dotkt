@@ -719,7 +719,7 @@ sealed class Pipeline
             SelectedStdlibDeclaration);
         var localDefaults = new DefaultArgSplice.LocalDefaults(captured);
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters, localDefaults);
-        foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers);
+        foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers, declarationParameters);
         RoundtripMetadata.FreezeSuspendResults(captured);
         var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
@@ -1467,7 +1467,8 @@ sealed class Pipeline
             descriptor => suspendTransitions.RetireDiscardedSubtree(descriptor), collisionDisplacements, declarationPhysicalNames);
         nativeProofs.ApplyRefLikeOverrideRows();
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, refs, referenceBuild,
-            companionExtensionBindings.StaticMethods);
+            () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
+                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods);
         DeclarationIdentityBinding.ApplyLocal(captured, declarationPhysicalNames, declarationSemanticCarrierIds,
             signatures, scalarSlots.Parameters, (file, owner, method, id) => {
                 suspendTransitions.ReportPhysicalIdentityConsumption(file, owner, method, id);

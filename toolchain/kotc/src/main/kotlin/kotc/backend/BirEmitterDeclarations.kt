@@ -2523,6 +2523,7 @@ internal fun BirEmitter.sourceClassDefinition(klass: IrClass, captures: List<Pai
 		isAbstract = isAbstract, vis = vis, semanticOwner = semanticOwner, staticSemanticOwner = staticSemanticOwner,
 		outerTypeParamCount = outerTypeParamCount.takeIf { it != 0 },
 		outerTypeParamOffset = ownTps.size.takeIf { outerTypeParamCount != 0 && captureEnclosingGenerics },
+		declaredTypeParameterCount = ownTps.size.takeIf { captureEnclosingGenerics && it != 0 },
 		mods = mods, typeParams = typeParameters.takeIf { it.isNotEmpty() }, generated = true.takeIf { generated },
 		kotlinCompanion = kotlinCompanion, properties = propsList,
 		inheritedDefaultAccessors = inheritedDefaultAccessors.takeIf { it.isNotEmpty() },

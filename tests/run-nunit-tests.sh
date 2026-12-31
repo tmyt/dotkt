@@ -791,7 +791,7 @@ for proj in "${PROJECTS[@]}"; do
 			"$ROOT/tests/roundtrip/producer/obj/$CONFIGURATION/net10.0/cir/SuspendWitnessMetadata.cir.json" \
 			"$dir/obj/$CONFIGURATION/net10.0/cir/SuspendWitnessMetadataTests.cir.json" \
 			>"$ROOT/build/nunit-$name.suspend-witness-metadata.log" 2>&1; then
-			echo "  suspend bridges retain hidden witness declaration metadata"
+			echo "  suspend bridges retain both kinds of hidden witness evidence in source binder order"
 		else
 			echo "  SUSPEND WITNESS METADATA FAIL — see build/nunit-$name.suspend-witness-metadata.log"
 			tail -25 "$ROOT/build/nunit-$name.suspend-witness-metadata.log"; rc=1
@@ -831,7 +831,7 @@ for proj in "${PROJECTS[@]}"; do
 		if dotnet "$METADATA_INSPECTOR_DLL" --default-witness-contract "$producer_dll" \
 			"$consumer_dll" \
 			>"$ROOT/build/nunit-$name.default-witness-contract.log" 2>&1; then
-			echo "  omitted defaults demand caller witnesses; explicit arguments do not"
+			echo "  published reified binders reserve witnesses; private forwarding still follows demand"
 		else
 			echo "  DEFAULT WITNESS CONTRACT FAIL — see build/nunit-$name.default-witness-contract.log"
 			tail -25 "$ROOT/build/nunit-$name.default-witness-contract.log"; rc=1

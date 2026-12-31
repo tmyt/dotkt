@@ -23,11 +23,23 @@ cat > "$lib/Producer.ktproj" <<EOF
 EOF
 cat > "$lib/Api.kt" <<'EOF'
 package refprobe
+import kotlin.reflect.typeOf
 
 // A Kotlin main in a library is an ordinary method, not a PE startup method.
 fun main() = Unit
 
 fun <T> echo(value: T): T = value
+inline fun <reified T> matches(value: Any?): Boolean = value is T
+inline fun <reified T : Number> numeric(value: T): T = value
+inline fun <reified E : Enum<E>> parse(name: String): E = enumValueOf<E>(name)
+class ReifiedHost {
+    inline fun <reified T> matchesUnsignedNullableList(): Boolean {
+        val actual = typeOf<T>()
+        val expected = typeOf<System.Collections.Generic.List<UInt?>>()
+        return actual == expected && actual.hashCode() == expected.hashCode()
+    }
+}
+
 @System.Diagnostics.ConditionalAttribute("DOTKT_TRACE_TEST")
 fun <T> trace(value: T) { error("The C# compiler should have omitted this call.") }
 fun <T> withDefault(value: T, count: Int = 3): T {
@@ -62,6 +74,10 @@ interface Slot<T> { var <R> Cell<R>.item: T }
 interface IntSlot : Slot<Int> { abstract override var <R> Cell<R>.item: Int }
 interface Tagged : IntSlot
 inline fun supplied(get: () -> Int): Int = get() + 1
+inline fun via(block: () -> Unit): String {
+    block()
+    return describe<List<String?>?, Int?>()
+}
 @kotlin.clr.ClrField val readOnlyField: Int = 42
 EOF
 cat > "$lib/WhitespaceOwner.kt" <<'EOF'
@@ -104,6 +120,7 @@ import refprobe.Cell
 import refprobe.Tagged
 import refprobe.replaceCell
 import refprobe.supplied
+import refprobe.via
 
 fun result(): Int {
     val value = Bound(41)
@@ -145,15 +162,36 @@ fun main() {
     fun next(): Cell<Int> { calls++; return Cell(17) }
     val written = replaceCell(replacement = next(), cell = kotlin.clr.byref(slot))
     check(calls == 1 && slot === written && slot.n == 17)
+    println("witness:" + via {})
 }
 EOF
 cat > "$ws/csharp/Program.cs" <<'EOF'
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using refprobe;
+
+// CLR type arguments are the only evidence a C# caller supplies.
+var description = DefaultsKt.describe<string, int?>();
+if (description != (args.Length == 0 ? "clr" : "unused"))
+    throw new Exception("Unexpected reified result.");
+var ints = new List<int> { 42 };
+if (!ApiKt.matches<int?>(null) || !ApiKt.matches<int?>((object)42) ||
+    ApiKt.matches<int>(null) || ApiKt.matches<string>(null) ||
+    !ApiKt.matches<List<int>>(ints) || ApiKt.matches<List<string>>(ints))
+    throw new Exception("CLR reified runtime tests lost nullability or closed type identity.");
+if (ApiKt.parse<DayOfWeek>("Monday") != DayOfWeek.Monday || ApiKt.numeric(42) != 42)
+    throw new Exception("A valid bounded argument did not reach the Kotlin body.");
+try {
+    ApiKt.numeric("not a number");
+    throw new Exception("An erased Kotlin bound was ignored.");
+} catch (ArgumentException) { }
+var host = new ReifiedHost();
+if (!host.matchesUnsignedNullableList<List<uint?>>() || host.matchesUnsignedNullableList<List<uint>>())
+    throw new Exception("CLR and Kotlin reflected closed types disagree.");
 
 // Evaluator results must not cancel the variance of the declared inputs.
 if (!typeof(Source<object>).IsAssignableFrom(typeof(Source<string>)) ||
@@ -283,8 +321,18 @@ impl="$lib/bin/Debug/net10.0/Producer.dll"
 ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
 # Reuse the opt-out build as a replacement implementation. Keep the original
 # declaration but reverse first reads, drop inputs and fold to a CLR constant.
+# The replacement also inspects reified evidence ignored by the original body.
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
+import kotlin.reflect.typeOf
+
+inline fun <reified T, reified U> describe(): String =
+    when {
+        typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>() -> "complete"
+        typeOf<T>() == typeOf<String>() && typeOf<U>() == typeOf<Int?>() -> "clr"
+        else -> "bad"
+    }
+
 fun <T> previous(first: T, @IntroducedAt("1") second: T = first): T = second
 private fun combine(y: Int, x: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
@@ -296,6 +344,9 @@ build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 cp "$impl" "$ws/replacement.dll"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
+
+inline fun <reified T, reified U> describe(): String = "unused"
+
 fun <T> previous(first: T): T = first
 private fun combine(x: Int, y: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
@@ -323,7 +374,8 @@ grep -Fxq "$klib|$ref" "$consumer_obj/frontend-references-editor.txt"
 [[ "$(sha256sum "$klib")" == "$before_projection" ]]
 exe="$ws/kotlin/bin/Debug/net10.0/Consumer.dll"
 exe_ref="$consumer_obj/ref/Consumer.dll"
-dotnet "$exe"
+dotnet "$exe" | tee "$ws/kotlin-original.log"
+grep -Fxq 'witness:unused' "$ws/kotlin-original.log"
 
 # The compiler command must reference the ref image, while both consumers copy the implementation.
 build csharp "$ws/csharp/Consumer.csproj" -p:UseSharedCompilation=false
@@ -345,7 +397,8 @@ cmp "$ref" "$refint"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_ref"
 # Keep the consumer compiled against the reference image byte-for-byte.
 cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
-dotnet "$exe"
+dotnet "$exe" | tee "$ws/kotlin-replacement.log"
+grep -Fxq 'witness:complete' "$ws/kotlin-replacement.log"
 cp "$ws/replacement.dll" "$ws/csharp/bin/Debug/net10.0/Producer.dll"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1

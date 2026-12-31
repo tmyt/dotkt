@@ -2438,7 +2438,8 @@ internal fun BirEmitter.localFunctionDecl(fn: IrSimpleFunction): BirLocalFunctio
 		typeParams = typeParams, syntheticTypeArgs = synthTvs, mods = functionModifiers(fn), suspendRet = ret.takeIf { fn.isSuspend },
 		params = capParams + ownParams, ret = ret, body = body)
 	editOrigins?.record(fn, "local-function", localId)
-	BirLocalFunction(localId, decl)
+	// A captured T and the local's own U can both have source position zero.
+	BirLocalFunction(localId, decl, freeTps.takeIf { it.isNotEmpty() }?.map { lexicalBinder(it) })
 }
 
 // A class lifted on first use belongs to its declaration, even when first encountered

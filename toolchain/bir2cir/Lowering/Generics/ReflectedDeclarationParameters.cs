@@ -6,7 +6,8 @@ using DotKt.Cir;
 sealed class ReflectedDeclarationParameters
 {
     internal sealed record Declaration(string Owner, string Identity, BirTypeParameter[] Parameters,
-        string Enclosing = null, int OuterStart = 0, int OuterCount = 0);
+        string Enclosing = null, int OuterStart = 0, int OuterCount = 0,
+        BirLexicalBinder[] Binders = null, int? DeclaredCount = null);
     readonly Dictionary<string, Declaration> methods = new(StringComparer.Ordinal), types = new(StringComparer.Ordinal);
     readonly ReferenceMetadataIndex references;
     internal Declaration Method(string id) => id == null ? null : methods.GetValueOrDefault(id);
@@ -20,13 +21,14 @@ sealed class ReflectedDeclarationParameters
             foreach (var method in file.Methods.OrEmpty()) Add(file.FileClass.OrDefault(), method);
             foreach (var owner in file.Types.OrEmpty())
             {
-                if (owner.Generated.OrDefault()) continue; // a captured frame, not a fresh source declaration
                 var name = owner.Name.Value;
-                if (owner.TypeParams.OrEmpty().Length != 0)
+                var nested = owner as BirClassDefinition;
+                var own = nested?.DeclaredTypeParameterCount.OrDefault() ?? 0;
+                if (owner.TypeParams.OrEmpty().Length != 0 && (!owner.Generated.OrDefault() || own != 0))
                 {
-                    var nested = owner as BirClassDefinition;
                     types.Add(name, new(name, name, Copy(owner.TypeParams.Value), owner.SemanticOwner.OrDefault(),
-                        nested?.OuterTypeParamOffset.OrDefault() ?? 0, nested?.OuterTypeParamCount.OrDefault() ?? 0));
+                        nested?.OuterTypeParamOffset.OrDefault() ?? 0, nested?.OuterTypeParamCount.OrDefault() ?? 0,
+                        DeclaredCount: owner.Generated.OrDefault() ? own : null));
                 }
                 foreach (var method in owner.Methods.OrEmpty()) Add(name, method);
             }
@@ -49,14 +51,16 @@ sealed class ReflectedDeclarationParameters
         {
             var (decl, frame) = variable.Scope == "method" ? (Method, MethodFrame) : (Type, TypeFrame);
             var i = frame?.PhysicalSlot(variable.I).SourceIndex ?? variable.I;
-            return decl != null && i >= 0 && i < decl.Parameters.Length && !decl.Parameters[i].Reified.OrDefault();
+            return decl != null && i >= 0 && i < (decl.DeclaredCount ?? decl.Parameters.Length) && !decl.Parameters[i].Reified.OrDefault();
         }
 
         internal IBirExpression Value(TypeNode.Tv physical, bool nullable, SourceHelperBinder helpers)
         {
             var frame = physical.Scope == "method" ? MethodFrame : TypeFrame;
             var slot = frame?.PhysicalSlot(physical.I);
-            var active = new HashSet<(string Declaration, int Index)>();
+            var active = new Dictionary<(string Declaration, int Index), BirVariable>();
+            var kType = helpers.StdlibClassifier("kotlin.reflect.KType");
+            static BirLocal Read(BirVariable value) => new() { Binding = value.Binding, Sty = value.Type };
             return Build(new TypeNode.Tv(physical.Scope, slot?.SourceIndex ?? physical.I),
                 nullable || slot?.Representation is NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NullableStorage or NullableRepresentationFrame.Role.NullableElement, Type);
 
@@ -72,15 +76,40 @@ sealed class ReflectedDeclarationParameters
                 var p = decl.Parameters[index];
                 // Inside a declared bound even a reified R denotes the declaration R,
                 // not the argument supplied at this invocation.
-                if (!active.Add((decl.Identity, index)))
-                    throw new InvalidOperationException($"bir2cir: typeOf: recursive bounds of non-reified type parameter '{p.Name.Value}' are not supported");
+                var binder = decl.Binders?[index];
+                var identity = binder?.Identity.Value ?? decl.Identity;
+                var position = binder?.Index.Value ?? index;
+                var key = (identity, position);
+                if (active.TryGetValue(key, out var backEdge))
+                {
+                    backEdge ??= active[key] = new BirVariable { Type = kType };
+                    return marked ? ReflectedKotlinType.MarkNullable(Read(backEdge), true, helpers) : Read(backEdge);
+                }
+                active.Add(key, null);
                 TypeNode[] constraints = p.Constraints.OrEmpty();
                 if (constraints.Length == 0) constraints = [new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))];
                 var bounds = constraints.Select(bound => ReflectedKotlinType.Value(bound, helpers,
                     (v, n) => Build(v, n, tv.Scope == "type" ? decl : typeFrame),
                     type => TypedCharSequenceIdentity.RewriteType(type, Declarations.references))).ToArray();
-                active.Remove((decl.Identity, index));
-                return ReflectedKotlinType.Parameter(new TypeNode.Fqn(decl.Owner), decl.Identity, index, p, marked, bounds, helpers);
+                active.Remove(key, out var parameter);
+                var owner = binder?.Owner.Value as TypeNode.Fqn ?? new TypeNode.Fqn(decl.Owner);
+                if (parameter == null)
+                    return ReflectedKotlinType.Parameter(owner, identity, position, p, marked,
+                        new BirNewArray { Elem = kType, Elems = bounds }, helpers);
+
+                // A recursive bound is a graph. Allocate the parameter first, then
+                // fill its backing bounds array with references to that same node.
+                var storage = new BirVariable { Type = new TypeNode.Array(kType),
+                    Init = new BirNewArraySized { Elem = kType, Size = KotlinTypeWitness.ConstantValue(bounds.Length) } };
+                parameter.Init = OptionalField<IBirExpression>.Of(
+                    ReflectedKotlinType.Parameter(owner, identity, position, p, false, Read(storage), helpers));
+                var statements = new List<IBirStatement> { storage, parameter };
+                for (int i = 0; i < bounds.Length; i++)
+                    statements.Add(new BirExpressionStatement { Expr = new BirArraySet { Array = Read(storage),
+                        Index = KotlinTypeWitness.ConstantValue(i), Elem = kType, Value = OptionalField<IBirExpression>.Of(bounds[i]) } });
+                return new BirValueBlock { Type = kType, Stmts = statements.ToArray(),
+                    Result = OptionalField<IBirExpression>.Of(marked
+                        ? ReflectedKotlinType.MarkNullable(Read(parameter), true, helpers) : Read(parameter)) };
             }
         }
     }

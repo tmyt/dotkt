@@ -2,11 +2,11 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// The CLR caller supplies exact CLI type arguments. Do not recover Kotlin type
-// arguments from them: this entry does not serve Kotlin projections or reification.
+// The CLR caller supplies exact CLI type arguments. This entry constructs CLR
+// evidence, never the original spelling or projections of a Kotlin caller.
 sealed partial class ClrGenericScalarFacades
 {
-    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, bool CompanionExtension);
+    sealed record SourceSlots(int Arity, int?[] Parameters, int? Return, int[] Reified, bool CompanionExtension);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker);
@@ -42,13 +42,15 @@ sealed partial class ClrGenericScalarFacades
         {
             if (!Eligible(method) || method.DeclarationId.OrDefault() is not string id
                 || method.TypeParams.OrEmpty() is not { Length: > 0 } parameters
-                || parameters.Any(p => p.Reified.OrDefault()) || !signatures.TryGetValue(id, out var signature)) continue;
+                || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
-            // Other occurrences (nested generic applications, nullable TVs,
-            // arrays, managed references) need their own surface/adaptation rules.
-            if (!slots.All(Scalar) || !slots.Any(slot => slot is TypeNode.Tv)) continue;
+            // Scalar projection can change the visible slots. Reified methods
+            // also need a CLR entry when their existing CLR signature can be
+            // forwarded unchanged apart from the appended runtime evidence.
+            var reified = Enumerable.Range(0, parameters.Length).Where(i => parameters[i].Reified.OrDefault()).ToArray();
+            if (reified.Length == 0 && (!slots.All(Scalar) || !slots.Any(slot => slot is TypeNode.Tv))) continue;
             static int? Index(TypeNode type) => (type as TypeNode.Tv)?.I;
-            sources.Add(id, new(parameters.Length, signature.Parameters.Select(Index).ToArray(), Index(signature.Return),
+            sources.Add(id, new(parameters.Length, signature.Parameters.Select(Index).ToArray(), Index(signature.Return), reified,
                 method.CompanionReceiver.HasValue));
         }
     }
@@ -74,16 +76,24 @@ sealed partial class ClrGenericScalarFacades
         && !method.PropertyName.HasValue && !method.SpecialName.OrDefault();
 
     internal IReadOnlyDictionary<string, string> Plan(IEnumerable<BirFileDeclaration> roots,
-        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild,
+        IReadOnlyDictionary<string, string> allocatedNames, ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType,
         IReadOnlyList<CompanionExtensionBinding.StaticMethodPair> staticExtensions)
     {
-        if (sources.Count == 0) return allocatedNames;
+        if (sources.Count == 0 && staticExtensions.Count == 0) return allocatedNames;
         var methods = (from owner in Owners(roots)
             where owner.Name != null
             from method in owner.Methods
             select new SelectedMethod(owner, method, method.DeclarationId.OrDefault() is { } id
                 ? allocatedNames[id] : method.Name.OrDefault())).ToArray();
         var companionSignatures = CompanionSignatures(methods, staticExtensions);
+        // Signature-only declarations have no executable witness demand.
+        // Pair each with its actual implementation, even if no separate CLR
+        // projection is possible. An accepted facade replaces this signature.
+        foreach (var selected in methods)
+            if (selected.Method.NullableWitnessIndices.OrEmpty().Length != 0
+                && selected.Method.DeclarationId.OrDefault() is { } id
+                && companionSignatures.TryGetValue(id, out var marker))
+                ApplyCompanionSignature(marker.Method, selected.Method);
         var candidates = new List<Candidate>();
         foreach (var selected in methods)
         {
@@ -92,7 +102,7 @@ sealed partial class ClrGenericScalarFacades
             var marker = companionSignatures.GetValueOrDefault(id);
             if (source.CompanionExtension && marker == null) continue;
             var surfaceName = marker?.Name ?? selected.Name;
-            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild);
+            var draft = Create(selected.Owner, selected.Method, source, refs, referenceBuild, runtimeKType);
             if (draft == null) continue;
             draft.Method.Name = surfaceName;
             candidates.Add(new(selected, draft, marker));
@@ -171,16 +181,16 @@ sealed partial class ClrGenericScalarFacades
     }
 
     static FacadeDraft Create(Owner owner, BirFunctionDeclaration target, SourceSlots source,
-        ReferenceMetadataIndex refs, bool referenceBuild)
+        ReferenceMetadataIndex refs, bool referenceBuild, Func<TypeNode> runtimeKType)
     {
-        var frame = target.NullableRepresentationFrame.OrDefault();
+        var frame = target.NullableRepresentationFrame.OrDefault() ??
+            (source.Reified.Length == 0 ? null : new NullableRepresentationFrame(source.Arity, []));
         var originalParameters = target.Params.OrEmpty();
         var targetRows = target.TypeParams.OrEmpty();
-        if (!Eligible(target) || target.SemanticReifiedIndices.OrEmpty().Length != 0
-            || target.NullableWitnessIndices.OrEmpty().Length != 0
+        if (!Eligible(target) || !target.NullableWitnessIndices.OrEmpty().SequenceEqual(source.Reified)
             || frame == null || frame.SourceArity != source.Arity || frame.PhysicalArity != targetRows.Length
             || frame.Companions.Any(slot => slot.Representation != NullableRepresentationFrame.Role.Storage)
-            || originalParameters.Length != source.Parameters.Length || !target.Ret.HasValue) return null;
+            || originalParameters.Length != source.Parameters.Length + source.Reified.Length || !target.Ret.HasValue) return null;
 
         static TypeNode Variable(int index) => new TypeNode.Tv("method", index);
         var arguments = Enumerable.Range(0, frame.PhysicalArity).Select(i => Variable(frame.PhysicalSlot(i).SourceIndex)).ToArray();
@@ -190,15 +200,33 @@ sealed partial class ClrGenericScalarFacades
         // companion must not ask for a stronger proof than that row provides.
         string BoundKey(TypeNode type) => DeclarationIdentityBinding.PhysicalTypeSignature(type, refs);
         var rows = new BirTypeParameter[source.Arity];
+        var checks = new List<IBirStatement>();
         for (var i = 0; i < rows.Length; i++)
         {
             var ordinary = targetRows[frame.SourcePosition(i)];
             if (ordinary.SpecialConstraints.OrEmpty().Contains("allowsRefStruct")) return null;
             var constraints = ordinary.Constraints.OrEmpty().Select(InFacade).ToList();
             if (constraints.Any(c => c == Variable(i))) return null;
+            var special = ordinary.SpecialConstraints;
+            var nonNullable = false;
             foreach (var bound in target.MethodTypeParameterBoundsPre.OrDefault()?.Bounds.GetValueOrDefault(i) ?? [])
             {
-                if (bound is TypeNode.Fqn { Args.Length: 1 } comparable
+                if (bound is TypeNode.Fqn { Name: "kotlin.Any", Args: null } any && BirTypeLowering.UsesCompilerVocabulary(any))
+                {
+                    // Kotlin Any admits value types. Its CLR contract is
+                    // notnull, not a reference type constraint.
+                    nonNullable = true;
+                }
+                else if (bound is TypeNode.Fqn { Name: "kotlin.Enum", Args: [TypeNode.Tv { Scope: "method" } self] } enumeration
+                    && self.I == i && BirTypeLowering.UsesCompilerVocabulary(enumeration))
+                {
+                    // Only real CLR enums satisfy this .NET entry. Kotlin's
+                    // class-based enums retain their separate Kotlin entry.
+                    if (ordinary.SpecialConstraints.OrEmpty().Contains("class")) return null;
+                    constraints.Add(refs.PlatformTypeNode("System.Enum"));
+                    special = ordinary.SpecialConstraints.OrEmpty().Union(["struct", "new"]).ToArray();
+                }
+                else if (bound is TypeNode.Fqn { Args.Length: 1 } comparable
                     && refs.SameNominalTypeDefinition(refs.CompilerRuntimeDeclaration("kotlin.Comparable"), comparable))
                 {
                     // The Kotlin bound has several runtime implementations,
@@ -208,14 +236,24 @@ sealed partial class ClrGenericScalarFacades
                         || compared.I < 0 || compared.I >= source.Arity) return null;
                     constraints.Add(refs.PlatformTypeNode("System.IComparable`1", [Variable(compared.I)]));
                 }
-                else if (!constraints.Any(physical => MatchesSourceBound(bound, physical, refs))) return null;
+                else if (!constraints.Any(physical => MatchesSourceBound(bound, physical, refs)))
+                {
+                    // A closed, erased Kotlin classifier can have a declared
+                    // type predicate but no equivalent CLI constraint. Test
+                    // the actual argument before entering the Kotlin body.
+                    if (!source.Reified.Contains(i) || bound is not TypeNode.Fqn { Args: null or [] } erased
+                        || refs.SelectedValueRepresentation(erased) is not { ComponentClassifier.Length: > 0 } binding)
+                        return null;
+                    nonNullable = true;
+                    if (!referenceBuild) checks.Add(CheckBound(Variable(i), binding.ComponentClassifier, erased.Name, refs));
+                }
             }
             rows[i] = new BirTypeParameter { Name = ordinary.Name, Constraints = constraints.DistinctBy(BoundKey).ToArray(),
-                SpecialConstraints = ordinary.SpecialConstraints, Attrs = SurfaceAttributes(ordinary.Attrs) };
+                SpecialConstraints = special, Attrs = SurfaceAttributes(ordinary.Attrs) };
             // The file/class's normal NullableContext(1) is a notnull
             // constraint on an unannotated binder in C#. A Kotlin binder with
             // no bounds permits nullable type arguments; match Roslyn's NRT row.
-            if (constraints.Count == 0 && ordinary.SpecialConstraints.OrEmpty().Length == 0)
+            if (!nonNullable && constraints.Count == 0 && special.OrEmpty().Length == 0)
                 rows[i].Attrs = rows[i].Attrs.OrEmpty().Append(RoundtripMetadata.NullableAttribute(new[] { 2 })).ToArray();
         }
         for (var i = 0; i < targetRows.Length; i++)
@@ -230,11 +268,13 @@ sealed partial class ClrGenericScalarFacades
         var targetSignature = originalParameters.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         if (!Adaptable(source.Return, targetReturn)
             || !source.Parameters.Zip(targetSignature, Adaptable).All(value => value)) return null;
-        static bool Adaptable(int? slot, TypeNode physical) => slot.HasValue
+        bool Adaptable(int? slot, TypeNode physical) => slot.HasValue
             ? physical is TypeNode.Fqn { Name: "object" or "System.Object" }
-            : physical is TypeNode.Fqn { Args: null or { Length: 0 } };
+            : physical is TypeNode.Fqn { Args: null or { Length: 0 } }
+                || source.Reified.Length != 0 && !frame.RequiresMetadata
+                    && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
-        var parameters = originalParameters.Select((p, i) => new BirParameter {
+        var parameters = originalParameters.Take(source.Parameters.Length).Select((p, i) => new BirParameter {
             Name = p.Name, Type = source.Parameters[i] is { } index ? Variable(index) : BirGraphValue.CopyType(targetSignature[i]),
             NullableFlags = p.NullableFlags, Attrs = SurfaceAttributes(p.Attrs),
             Default = p.Default.HasValue
@@ -259,7 +299,7 @@ sealed partial class ClrGenericScalarFacades
             var local = new BirLocal { Binding = p.Binding };
             return source.Parameters[i].HasValue ? new BirCast { Type = targetSignature[i], E = local,
                 BoxPhysical = true } : (IBirExpression)local;
-        }).ToArray();
+        }).Concat(source.Reified.Select(i => KotlinRuntimeTypeWitness.ClrArgument(Variable(i), refs, runtimeKType()))).ToArray();
         var selectedOwner = new TypeNode.Fqn(owner.Name) { LocalDefinition = true };
         var selection = RuntimeMethodDefinitions.IdentityOf(target);
         IBirExpression call = facade.Static.Value
@@ -273,8 +313,25 @@ sealed partial class ClrGenericScalarFacades
             : [new BirReturn { Value = OptionalField<IBirExpression>.Of(source.Return.HasValue
                 ? new BirCast { Type = result, E = OptionalField<IBirExpression>.Of(call), BoxPhysical = true }
                 : call) }];
-        facade.Body = body;
+        facade.Body = checks.Count == 0 ? body : checks.Concat(body).ToArray();
         return new(facade, call);
+    }
+
+    static BirIf CheckBound(TypeNode argument, string predicate, string name, ReferenceMetadataIndex refs)
+    {
+        var split = predicate.LastIndexOf('.');
+        var boolean = ClrMemberResolution.CoreOwner(refs, "System.Boolean");
+        var text = ClrMemberResolution.CoreOwner(refs, "System.String");
+        var test = LocalRuntimeStaticCalls.Call(predicate[..split], predicate[(split + 1)..], boolean,
+            [ClrMemberResolution.CoreOwner(refs, "System.Type")], null, new BirClassReference { Type = argument });
+        var message = new BirConstant { Type = text,
+            Value = new BirLiteral.TextLiteral($"The generic type argument must satisfy {name}.") };
+        return new BirIf { Branches = new[] { new BirBranch {
+            Cond = new BirBinaryOperation { Op = "==", Lhs = test, Rhs = new BirConstant {
+                Type = boolean, Value = new BirLiteral.BooleanLiteral(false) } },
+            Body = new IBirStatement[] { new BirThrow { Value = ClrMemberResolution.CoreConstruction(refs,
+                "System.ArgumentException", [text], [message]) } }
+        } } };
     }
 
     // The preserved source bound is not an input to physical lowering. In
