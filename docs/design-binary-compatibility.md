@@ -29,7 +29,7 @@ Consider a shipped Kotlin or CLR program C, a Kotlin library B and its dependenc
 A. The arrows below mean "uses". In each case keep a supported target, the
 same applicable build options and a coherent dependency graph. A replacement
 preserves the library's identity and published contract. It need not preserve
-its file, MVID, row order, private implementation or build machine.
+its file, MVID, incidental row order, private implementation or build machine.
 
 | Operation | What stays frozen | What must work |
 |---|---|---|
@@ -72,21 +72,90 @@ part of an opted-in friend contract. Undefined programs remain out of scope.
 
 ## What is public, and what is not
 
-The boundary is **what crosses independent compilations**, not the word
-`public`, a directory, or the file extension. Start with exported Kotlin
-declarations, visible CLR contracts (including protected slots and explicit
-implementations), stdlib runtime entry points used by emitted code, and
-`@PublishedApi`. Follow signature, constraint, layout, dispatch, reflection
-protocol and *published executable* dependencies to a fixed point. Include
-everything the other compilation must encode, provide, interpret or override.
-Do not traverse every call in a normal private method body.
+Start with a separately shipped consumer, **not a list of Kotlin features or
+a dump of today's producer**. For each supported target ask what that consumer
+can name, instantiate, implement, override, pass by address, embed or interpret.
+The following contract is normative for the audit. The lowering choices,
+issue decisions and example probes below are proposals for meeting it, not
+additional reasons to preserve a particular representation.
 
-| Boundary | Stable | Free to evolve together |
+1. Start from the CLR surface including effective nested visibility, protected
+   access, inherited members and implemented slots. Include public compiler
+   entries even if hidden from completion. Add supported non-public access,
+   documented reflection/interop and distribution entry points. An example
+   client can witness a dependency but cannot bound this set.
+2. Close over the dependencies of these operations in **both** directions:
+   what a client consumes and what an old derived type or implementer supplies.
+   Follow types, bounds, storage, dispatch and interpreted metadata. A private
+   field contributing to native layout matters; a private method implementing
+   an interface need not keep its own name for the slot to work.
+3. Add the Kotlin publication and runtime roots below. Follow their dependency
+   edges back into the same CLR graph until no new obligations appear. Include
+   references that can escape through exported code even if today's producer
+   never executes them. Do not close over the private call graph or arbitrary
+   reflection on implementation details.
+
+Before V1, remove accidental exposure, move it behind a supported boundary or
+explicitly adopt the obligation. After publication an old physical reference
+must still bind, even when a newer compiler no longer emits it. An attribute
+such as `CompilerGenerated`, an unusual name or absence of observed uses is
+not an exemption. A replacement may keep the old entry and change everything
+behind it **only** when that preserves its identity, dispatch and semantics.
+
+### CLR and .NET contracts
+
+[ECMA-335](https://ecma-international.org/wp-content/uploads/ECMA-335_6th_edition_june_2012.pdf)
+defines the CTS, metadata and instructions, **not** a library evolution policy.
+Use Parts I.8–9, II.6–23 and the consuming operations in III together with
+[.NET runtime additions](https://github.com/dotnet/runtime/blob/main/docs/design/specs/Ecma-335-Augments.md)
+for the supported targets. Apply the [.NET change rules](https://learn.microsoft.com/en-us/dotnet/core/compatibility/library-change-rules)
+and distinguish [binary, source and behavioral effects](https://learn.microsoft.com/en-us/dotnet/standard/library-guidance/breaking-changes).
+Each freedom below is subject to the other rows. An API addition is not proof
+of compatibility.
+
+| External operation | Preserve | May change |
 |---|---|---|
-| CLR | Assembly/type identity, reachable physical rows and their calling, storage, dispatch and layout contracts | Row numbers, IL bytes, purely private methods, anonymous implementation classes not referenced externally |
-| Kotlin import | Linked FIR semantics, interpretation of ABI deltas and the executable publication contract | Projected KLIB cache, compilation IDs, private backend representation, temporary link fixups |
-| Runtime protocols | Value/boxing and equality rules, dispatch interfaces, runtime registration records, helper semantics and retention | Body algorithms, local temporaries, cache strategy |
-| SDK | Published library dependency policy; selected runtime's surface | Exact toolset, private stdlib/KLIB/link pair, transient BIR/CIR, workers, task protocols, PDB/EnC session data |
+| C1 Resolve an assembly and type (II.6–8) | Binding under the supported load policy, assembly identity, exported and forwarded types, nested scope, metadata name, kind, generic arity, accessibility. Resolve both compile and runtime graphs. | MVID, token values, image paths, packaging internals; implementation location behind a working type forwarder. |
+| C2 Construct, inherit, assign or constrain (I.8.7–8.10, II.9–12) | Legal constructed types and methods, enclosing vs method binders and positions, variance, effective constraints and substitutions, base/interface assignability, construction and derivation rights, including byref-like restrictions. | Constraint spelling/order when equivalent; private specializations. A relaxation still needs an override and implementer check. |
+| C3 Call, take a function pointer or reference storage (II.14–16, II.23) | Existing scoped method/constructor and field references, static/instance and calling conventions, exact recursive signature including return, custom modifiers, generic instantiations, array shape, pointers and byrefs. Preserve writable vs readonly access, addressability and aliasing. | IL, locals, inlining strategy, private adapters. A property cannot stand in for an old field; adding an optional parameter cannot replace a method. |
+| C4 Dispatch or implement (II.10.3, II.12.2 and target runtime rules) | Selected slot and receiver, direct/base vs virtual calls, interface map including explicit, default and static contracts, override/finality and accessibility rights. No new abstract obligations or ambiguous targets for old implementations. | Private bridge names, sharing, row IDs and method bodies if each old operation reaches the intended implementation. Do not sort away order that affects dispatch. |
+| C5 Exchange data or cross a native boundary (I.8.2–8.3, II.10.7, II.16, II.23.4) | Observable value and interop layout including private contributions, size/packing/offsets where promised, enum underlying type and values, managed-reference and byref safety, native calling and marshaling contract, shared storage and initialization guarantees. | Auto-layout implementation details with no such exposure, internal native stubs, initialization code within the same contract. |
+| C6 Import a .NET API or use documented reflection (II.17–18, II.21–23) | Property/indexer/event associations and accessor contracts, delegate shape, attribute type/constructor and named targets, consumed metadata semantics. Track parameter names, optional values, nullability, ref modes and compiler annotations as API facts, not all as CLR linkage. | Attribute encoding/order where not interpreted, unconsumed annotations. An old literal or omitted argument already copied into a caller is not rewritten by a replacement. |
+| C7 Locate a published resource or activate an entry (II.6, II.22, II.25) | Supported resource identities, lookup and content protocol, entry/activation conventions and required retention on supported publish paths. | Resource offsets, RVA, private resources, discovery implementation and linker annotations if equivalent. |
+
+**Coverage check, not a byte comparison.** Account for each family of CLI
+tables (numbers below are subsections of II.22, not token tags). C1 covers
+assembly/module, file, exported and nested identity (2–7, 14, 19, 30–32,
+37–39); C2–4 cover types, binders, interfaces, members and uses (15, 20–21,
+23, 25–29, 33, 36–39); C5 covers placement, initialization and interop
+(8, 15–18, 22); C6 covers constants, attributes, security, events, parameters
+and properties (9–13, 28, 33–35); C7 includes manifest resources (24).
+Classify the *use*, including II.23 signatures, flags and embedded references,
+not the whole table. A local signature is private; a function pointer in a
+public signature is not. Reserved/unused tables, debug information and heap
+offsets have no independent obligation. Include instructions, literal values
+and runtime-interpreted attributes even where there is no ordinary MemberRef.
+
+### Additional Kotlin contracts
+
+Add a fact only by naming an independent reader or participant and the lost
+operation if it changes. Reuse C1–7 for physical references. This is an
+audit vocabulary, **not** another metadata format.
+
+| Independent consumer | Preserve beyond the CLR contract | May change |
+|---|---|---|
+| K1 New compiler importing an old library | Meaning of published FIR declarations, even without a CLR row; scoped classifiers, binders, visibility, annotations, semantic types, defaults, obligations, selected links and irreducible ABI roles. Preserve both allowed and disallowed uses under the same language rules. | Frontend representation, projection cache, local IDs and table indices. A new writer may change encoding if old inputs remain readable. |
+| K2 New compiler materializing old executable metadata | Interpretation of exported operations, evaluation and control flow, capture and substitution rules, access rights and transitive selected references. Retain all targets that already materialized client code can require. | Internal BIR/CIR and codecs, splice strategy and consumer-local lifts. New expressions may have different bodies; old copied code need not change. |
+| R1 Old and new code exchanging a value | Meaning of shared values, representations at the boundary, identity and equality/hash agreement, null/sentinel distinctions, aliasing, mutability and lifetime. | Producer-only storage, allocation, caches, class names and conversions that preserve the contract. |
+| R2 Old and new code calling or implementing a protocol | Argument roles including hidden evidence, receiver and binder positions, operation selection, order, completion/failure, callbacks, registration/removal and old helper operands. Both generations must accept each other's supported outputs on the shared protocol. | Private calling conventions, implementation helpers, state machine and spill layout. A new operation may require a new runtime; old clients need no new inputs. |
+| R3 Runtime discovering or interpreting published data | Meaning of reflection keys, markers, registrations and retained targets used by generated code. Preserve the target of an indirect operation even when the producer is no longer using it. | Lookup implementation, local cache keys and records never interpreted outside the component. |
+
+Do not confuse **reading old data** with **writing identical new data**.
+Versioned readers can translate K1/K2; they cannot repair a call or a literal
+already in a shipped client. Changes to R1–3 require interoperation on the old
+path or a distinct protocol with a bridge. A rule that governs only the matched
+SDK tuple (private stdlib and links, workers, BIR/CIR, PDB/EnC sessions)
+is not a cross-generation promise.
 
 A compiler service API, plugin API, IDE contract and MSBuild public properties
 need their own change policy. They do not become user DLL ABI by being packaged
@@ -152,8 +221,8 @@ Build the source-reference → selected-assembly relation once per target snapsh
 using the actual resolved references and explicit forwarding edges. Respect CLR
 assembly identity (including culture/public key and version resolution), nested
 scope, type forwards and separate target families. Reject distinct unresolved
-owners; do not take the first DLL with a matching simple name. An ECMA address
-is the full specified binary key (kind, scoped declaring type, metadata name,
+owners; do not take the first DLL with a matching simple name. For a selected
+DotKt definition use its full binary key (kind, scoped declaring type, metadata name,
 calling convention, arity, exact return, parameters, modifiers, binder positions
 and recursively scoped types). Index exact definitions, then perform **one
 unique lookup**. This is resolution of an explicit linker operand, not inferring
@@ -161,6 +230,11 @@ the target from a Kotlin name, argument types or similar signatures. No walking
 bases to find a substitute. Cache the result as MVID + row in that snapshot
 only. Missing keys identify the referring image, declaration, dependency and
 role. Never fall back to the old token at the same number.
+
+That is a rule for publishing and importing **DotKt selections**, not a new
+CLR resolver. To check existing client IL, respect the runtime's actual
+resolution rules, including references through derived types. A new member
+can intercept such a reference even if the old base declaration still exists.
 
 For generated names, stdlib and irreducible semantic-only keys specify a versioned
 canonical grammar, independent of the current [BIR-derived ID](../toolchain/kotc/src/main/kotlin/kotc/backend/BirEmitter.kt).
@@ -177,8 +251,8 @@ Keep bounds, source parameter names, variance and other compatibility facts
 in the contract comparison even where not discriminators. No serialized
 per-declaration hash where a local token or explicit CLI reference suffices.
 
-Apply this rule to **all** persisted operands: bodies and lifts, default and
-constructor payloads, inherited lineage, native member/field/event keys, type
+Apply this rule to **all cross-image** operands: bodies and lifts, defaults,
+constructor operations, inherited lineage, native member/field/event keys, type
 scopes, modifiers and callable reference protocols. Audit generated string
 fields as well as `DefinitionOperands.WriteSelected`. A saved type must not
 lose the scope when projected through Kotlin ClassId. An input issue is not
@@ -189,7 +263,8 @@ fixed by making the final emitter search harder.
 1. Keep the existing trusted origin check separate from version selection.
    The value `DotKt.Compiler=metadata-v1` is also consumed by
    [runtime reflection](../libraries/stdlib/clr/DotKt/Runtime/CompilerServices/EnumRuntime.kt);
-   treat it as the immutable provenance literal. Add a single assembly-level
+   preserve recognition for inputs and runtime participants that rely on
+   it; the current string is not by itself a V1 requirement. Add a single assembly-level
    ABI descriptor (use standard AssemblyMetadata, not a per-symbol carrier).
    Proposed `DotKt.Abi=1` selects a complete, specified profile. V1 fixes the
    common runtime protocol, metadata envelope and row/operand schemas, Kotlin
@@ -214,7 +289,11 @@ fixed by making the final emitter search harder.
    framing and link roles. Preserve runtime attributes as typed CLR contracts.
    Do not copy FIR types or reconstruct links by reverse lowering. Decode the
    producer's KLIB dialect before emitting a current frontend KLIB; relabeling
-   producer bytes with the current Kotlin version is not conversion.
+   producer bytes with the current Kotlin version is not conversion. Preserve
+   semantic-only declarations and dependencies such as access restrictions
+   from non-public annotations. A supported plugin extension indexing producer
+   tables needs those tables or a translation of its indices, not a blind
+   byte copy into freshly numbered tables.
 4. Separate `KotlinBody` from the generated internal graph codec. Seed V1
    from the reachable publication subset; generate an explicit closed wire
    schema and adapters, not a second full compiler or an archived old SDK.
@@ -222,8 +301,11 @@ fixed by making the final emitter search harder.
    generic binders, control targets, non-local returns, reified operations,
    default arguments, transitive lifts and call targets. Exclude caches,
    process handles, PDB positions, transient allocator IDs and backend scratch
-   state. Recognize that constructor adapters and defaults also use this
-   carrier. Encode once from the selected publication snapshot **before**
+   state. Include exported default payloads. The
+   [alias constructor adapter](../toolchain/bir2cir/Lowering/Generics/AliasConstructorDelegationExpansion.cs)
+   uses the same carrier only in the private stdlib metadata build: preserve
+   the selected operation and any escaped dependencies, not its private
+   encoding. Encode once from the selected publication snapshot **before**
    destructive per-file lowering. Decode to a fresh graph entering
    [materialization](bir2cir-phase-contracts.md) exactly once. Do not infer
    a body from IL or replace a required splice by a call. A change to internal
@@ -556,13 +638,14 @@ prior entries, including their default slots, for compatible evolution.
 
 ### Generics, representations and dispatch
 
-- Freeze a **public frame** computed from binder kinds and bounds, enclosing
+- Derive a **public frame** from binder kinds and bounds, enclosing
   prefix, exposed parameter/result/storage types, public base/interface
   applications, selected inherited contracts and their transitive requirements.
   Solve cycles to a fixed point on declaration edges, not calls made by bodies.
   Use the same rule for static, nonvirtual, virtual, constructor and owner frames.
-  Freeze the physical order and meaning of nullable, storage, element and
-  non-null companions as well as count. Unaffected generic declarations stay
+  Preserve order, meaning and count for operands required by published
+  callers and implementers, not every companion the compiler creates.
+  Unaffected generic declarations stay
   thin. An imported entry's actual published frame wins.
 - [Body demand](../toolchain/bir2cir/Lowering/Generics/NullableRepresentationDemand.Typed.cs)
   currently expands even a TypeDef via private code. Reuse fixed-slot
@@ -607,12 +690,12 @@ prior entries, including their default slots, for compatible evolution.
 - Evidence that a callee cannot derive must cross the boundary **before it
   first needs it**. For public semantic reified parameters reserve the complete
   evidence capability per reified binder in source order at the Kotlin entry,
-  not just the subset read by today's body. Preserve the information in the
-  [current witness tuple](design-kotlin-metadata-attributes.md#inline-bodies-semantic-reified-and-the-nullable-witness-abi)
-  (flags, classifier, optional predicate, reflected type), including the
-  ability to recover the full supported type from the fourth slot even when
-  the original body never used `typeOf`. Reserving an empty slot alone would
-  not achieve this. Pass it through generated entries and lifts.
+  not just the subset read by today's body. Require classification, type tests
+  and recovery of the full supported reflected type even when the original
+  body never used `typeOf`. The [current tuple](design-kotlin-metadata-attributes.md#inline-bodies-semantic-reified-and-the-nullable-witness-abi)
+  is one encoding, not the requirement. Once published, an old callable's
+  actual operand contract must still work. Preserve the evidence through
+  generated entries and lifts without imposing that layout on private calls.
   For an ABI-exposed owner whose declared projection/bounds require independent
   storage or constraint witnesses, reserve the declaration-derived companion
   set at construction; do not require an erased operand to recreate it later.
@@ -639,7 +722,7 @@ prior entries, including their default slots, for compatible evolution.
   private access needed inside the producer on a private path; where
   separately compiled Kotlin code needs a bridge (including published
   inline bodies), give it a stable identity on the selected declaration.
-  Compare carrier rows as well as the ordinary TypeDef when perturbing a
+  Compare carrier obligations as well as the ordinary type when perturbing a
   private sibling. Do not expose new carrier obligations to C# implementers.
   Preserve virtual/final/newslot, base calls, DIM targets and interface maps.
   A forwarding stub is valid only if it preserves the old dispatch point,
@@ -692,20 +775,25 @@ consumers remains callable even after the current inline body stops using it.
 Use an explicitly retained producer shim or fail the library compatibility
 check. Do not freeze every private lift to achieve this.
 
-Review these *families*, not an allowlist of individual Kotlin class names:
+Use the contract classes above to find **dependencies with unchanged API
+signatures**. Examples, not an allowlist:
 
-| Family | Preserve and test across generations |
-|---|---|
-| Managed surface | CLI kind, visibility, bases, variance, constraints, constructors, field type/storage, value layout, literals, ref/out/read-only modes, calling conventions, modreq/modopt and marker types, marshaling, accessors, events, property and interface associations |
-| Kotlin values | Nullable boxing and null sentinel meanings, Unit/Nothing, value-class box/unbox and array representations, enum kind/ordinal/box holder, array aliasing and export checks, string/CharSequence and collection views |
-| Calls | Function kind and arity, callable equality and hash agreement within a process, receiver identity, delegate/SAM adapters and unsubscribe, default evaluators, extension and operator entries |
-| Coroutines | Cold entry, continuation position after evidence, immediate result vs suspension sentinel, result/failure protocol, base resume/creation slots, public Task bridge; not private spill layout |
-| Runtime support | Witness tuple and flag meanings, compiler-invoked stdlib helpers, classifier and companion registrations, enum reflection, generated attribute constructors and retention. Preserve trimming roots when published code depends on them. |
-
-No requirement that two builds have identical MVIDs or that hash values be
-constant across processes. Do require agreement between two generations
-operating on the same instance. The runtime's use of a generated name or
-positional record is itself a dependency until replaced by an explicit link.
+- C3/R3: a [generated accessor](../toolchain/bir2cir/Binding/Interop/UnsafeAccessorLowering/UnsafeAccessorLowering.Source.Builders.cs)
+  can encode the target through [UnsafeAccessor](https://learn.microsoft.com/en-us/dotnet/api/system.runtime.compilerservices.unsafeaccessorattribute)
+  without a MemberRef to it. If an old client can carry this operation, preserve
+  that exact target (including addressing mode) or choose a stable producer
+  relay **before** publication. The client-local stub name is not the target.
+- R1/R3: a [declared type parameter](../toolchain/bir2cir/Lowering/Generics/ReflectedKotlinType.cs)
+  can embed a declaration key. [Equality](../libraries/stdlib/clr/kotlin/reflect/KTypeClr.kt)
+  must agree for the same exported binder in the same loaded graph, including
+  old splices, and distinguish different declarations. A new token map cannot
+  rewrite an old string literal. No cross-process hash guarantee or permanent
+  identity for arbitrary local binders follows.
+- R2: [array classifier shapes](../toolchain/bir2cir/Lowering/Values/ValueRepresentationSourcePolicy.cs)
+  are operands interpreted by the [runtime](../libraries/stdlib/clr/DotKt/Runtime/CompilerServices/NumberRuntime.kt).
+  If shipped, old position and tag meanings must work even though the parameter
+  remains a string. This does not prescribe a string encoding for V1 or freeze
+  how the compiler computes the shape.
 
 ## 4. Version the right things
 
@@ -746,7 +834,7 @@ only the middle package B, never helping C out with a manual reference to A.
 | New helper or opt-in entry | Keep all old slots and protocols. Raise the producer package's runtime floor where needed; add a frozen client for the new entry. |
 | New meaning for an existing flag, witness or calling convention | Never reinterpret old callers. Retain the old protocol; add an explicitly distinct entry or a lossless adapter. A reader version alone cannot fix executing old IL. |
 | New KLIB or executable encoding | Add an explicit profile only if necessary. Keep a reader for every shipped stable profile. Test preserved bytes before updating the frontend. |
-| Changed closed generic type, public struct layout or virtual slot | No metadata-only repair. Preserve the original binary type and slot or offer a new surface beside it. Reject an incompatible replacement. |
+| Changed closed generic type, externally relied-on layout or virtual slot | No metadata-only repair. Preserve the original binary type, layout and slot or offer a new surface beside it. Reject an incompatible replacement. |
 | Removing an old target | Independent target-support decision. Check the minimum surviving asset against compatible consumers from the retired family. |
 
 Coordinate the transition with DotKtX. Remove exact published stdlib pins and
@@ -869,6 +957,46 @@ debug-session correspondence or private PDB data into a stable library key.
 
 ## 6. The release oracle
 
+### Derive checks from the contract
+
+Use the same rules for stdlib and compiler-produced libraries. Build the
+inventory independently from **both ends**: exported definitions and
+publication records, then operations a consumer emits or a runtime reader
+interprets. Reconcile these with the publication plan; comparing the plan
+to itself would miss an unplanned dependency. Include the old inventory:
+the last user of an entry may have been emitted years ago.
+
+For each boundary record the producer, independent consumer, operation and
+target scope, contract class above, invariant, allowed variation and check.
+Retain the reason path (e.g. exported body → client accessor → field), not
+just a row count. Account for every exposed definition, persisted operand
+kind and runtime interpretation, including those without an exported CLR
+definition. A previously unclassified edge requires a disposition before
+freeze: preserve, isolate, or show why it cannot cross the boundary.
+This is release evidence, not metadata injected into user assemblies or a
+new defensive validation path for compiler-internal inputs.
+
+| Comparison | Rule and evidence |
+|---|---|
+| One distribution, reference → implementation | Every advertised operation must have its promised runtime or compile-only realization. Compare common declarations in both directions for equivalent import and dispatch roles. Allow private/runtime-only additions and different local links. |
+| Package → selected assets (C1, C7, section 4) | Check compile, runtime and publication-only dependencies at each supported target and substitution edge. The compatible winner must satisfy the old operations; a new private SDK tuple need not match the old one. |
+| Old caller → replacement (C1–7) | Resolve each old operation in the candidate graph. Require at least the old binding, access, construction and storage rights. Recurse through the full signature, constraints and layout. Compare associations, not raw tokens. |
+| Replacement → old implementer (C2–4) | Requirements on old external types must not grow. Check old overrides and implementations against the new base, then exercise dispatch from **both** old and new callers. Preserving all old rows while adding an abstract obligation fails. |
+| New reader → frozen inputs (K1–2) | Normalize each image in its own scope, compare selected declarations and role links, check both allowed and denied access, and materialize through a replaced dependency. An old body is input, not output to reproduce byte for byte. |
+| Old ↔ new participants on a shared protocol (R1–3) | Pass values, callbacks and evidence across generations **in one process** on the candidate runtime, including return paths. Assert target, aliasing, order, outcomes and retained dependencies. Do not require a new library to run on an old runtime. |
+| Same public inputs, different implementation | Perturb private demand, local naming/order and body strategies. Require the same external operations and no additional obligations. A checker that rejects a purely private rewrite is also wrong. |
+
+For each comparison, separate linkage/implementation failures, import or
+source API changes, and documented behavior changes. A parameter rename
+can break a named call on recompilation without breaking existing IL;
+swapping two same-typed evidence roles can break IL behavior without any
+signature difference. Report the affected consumer and operation. Do not
+infer compatibility solely from a successful bind or fail solely on a byte
+diff. If equivalence cannot be decided statically, require targeted evidence
+or leave that contract unresolved.
+
+### Evidence for those checks
+
 **Source gate before substitution.** Compile ordinary C# against the reference
 image without reflection, dynamic, compiler-specific arguments or generated
 helpers. Exercise construction, returned-object identity, inferred and explicit
@@ -878,6 +1006,10 @@ and call *into* the C# implementations. Check there is only one Kotlin overload
 per source declaration. Tests inspecting a carrier or helper are protocol tests;
 they cannot stand in for these clients. A fixture spelling the expected hidden
 parameter list in normal C# is evidence of a gap, not a public API baseline.
+Apply this recursively to the types in each operation, including writable
+storage and nested results. For example, a [carrier test](../tests/roundtrip/bidirectional/consumer/OrdinaryParameterSlotAbiTests.cs)
+can establish property/parameter consistency without proving an ordinary C#
+consumer can read a closed property as its declared type.
 Keep the same C# and Kotlin clients, derived type and implementer for the
 replacement run. Validate return types, identity and dispatch, not just loads.
 
@@ -908,8 +1040,11 @@ The SDK does not consume this artifact. CI must work without yesterday's JVM,
 compiler installation or overwritten developer cache. A missing baseline
 fails the release check, not the library import path.
 
-**Static check.** Run the standard managed API baseline and compatible-asset
-checks for the shipped runtime and representative packed libraries. Extend with
+**Static check.** Use [.NET package validation](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/package-validation/overview)
+for the managed API baseline and compatible assets of the shipped runtime and
+representative packed libraries. Use directional comparison across versions;
+do not apply [strict API equality](https://learn.microsoft.com/en-us/dotnet/fundamentals/apicompat/overview)
+to prevent compatible additions. Extend with
 a small DotKt contract comparison over decoded artifacts: reachable roles →
 scoped physical keys, binder and evidence order, dispatch edges, Kotlin contract
 deltas, runtime codes and required export links. Compare resolved contracts, not
@@ -929,12 +1064,16 @@ reference/runtime graph. Verify loaded versions or hashes, not just stdout.
 |---|---|
 | Frozen Kotlin and C# clients + frozen B + candidate stdlib | Missing helpers, boxing, reflection, suspension and runtime protocol drift |
 | Same clients + rebuilt B + candidate stdlib | Changed CLR entry or hidden slot semantics; execute direct, virtual, interface, base and delegate calls, including old overrides |
+| New driver + frozen implementer + rebuilt B + candidate stdlib | New abstract obligations, changed interface dispatch, failure to exchange values with the old implementation |
 | Candidate compiler + frozen B through its ref and implementation images separately | Lost FIR links, annotation/argument facts, projected type, generic frame, or inline/default reader |
 | Old inline B → A1, new C → B + A2 only | Foreign physical IDs leaking into persistent data; change A's body, reorder rows and introduce same-spelled decoys. Verify *which* target ran. Repeat for a field, inherited slot and a non-local return. |
 | Actual old NuGet package → newer SDK app and ordinary CLR app | Transitive exact pins, wrong compile/runtime winners, leaked Toolchain/plugin; inspect resolved assets and nuspec |
 | Lower family producer → own and higher runtime family | Link/constraint differences hidden by building everything for one target |
 
-Use two equal-typed sentinel arguments to a non-commutative default. Reverse
+Use paired controls per **failure mode**, not per feature: a permissible
+implementation change must pass and a violated obligation must fail for the
+expected reason. Share the same graph. For example, use two equal-typed
+sentinel arguments to a non-commutative default. Reverse
 the private helper's inputs and implementation together, drop an input and
 then replace the implementation by a constant. Check old and fresh clients,
 evaluation order and effects. Also perturb body-only generic demand, rename
@@ -956,7 +1095,8 @@ real DotKtX packages (one graph covering Coroutines, Compose and Serialization).
 Run against candidate assets before publishing replacements. No repeated
 full downstream rebuilds, feed polling or permanent tests per bug report.
 
-**Go/no-go.** The first stable release needs an agreed policy, a closed
+**Go/no-go.** The first stable release needs a reconciled inventory with no
+unclassified dependencies or unverified obligations, an agreed policy, a closed
 published vocabulary with a producer and readers for every retained field,
 passing independent replacement probes, reproducible baselines and a gated
 distribution transition. Later releases must pass all older-profile reads and
