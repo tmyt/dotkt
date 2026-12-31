@@ -16,9 +16,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   the typed method now participates in inference and may win over an
   `object` overload or an inherited member.
 
-- Changing how a published non-inline generic method uses `T?` in its body no
-  longer changes the method's CLR generic arity. **Breaking:** rebuild
-  callers of methods that previously exposed body-only type parameters.
+- Using an ordinary nullable type argument such as `Queue<T?>` only in a
+  non-inline method body no longer adds a nullable parameter to the public
+  CLR method. **Breaking:** rebuild callers of methods that previously
+  exposed that parameter.
 
 - Keep generated default-argument methods callable when a library changes
   which earlier arguments a default reads, their evaluation order, or whether

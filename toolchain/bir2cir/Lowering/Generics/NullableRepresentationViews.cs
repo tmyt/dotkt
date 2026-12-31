@@ -150,9 +150,9 @@ static class NullableRepresentationViews
         internal IBirStatement[] Body => Function?.Body.OrDefault();
         // Inline expansion publishes the executable body, not a call to
         // a producer-private implementation. Keep its operands in that frame.
-        internal bool CanExtendBodyFrame => !HasDispatchContract
-            && (Function.PayloadLift.OrDefault() || Function.Mods.OrDefault()?.Inline.OrDefault() == true
-                || (Function.RoundtripCallableVisibility.OrDefault() ?? Function.Vis.OrDefault()) == "private");
+        internal bool IsImplementationOrInline => Function.PayloadLift.OrDefault()
+            || Function.Mods.OrDefault()?.Inline.OrDefault() == true
+            || (Function.RoundtripCallableVisibility.OrDefault() ?? Function.Vis.OrDefault()) == "private";
         internal bool HasDispatchContract => Inherited || Function.Virtual.OrDefault()
             || Function.Override.OrDefault() || Function.Abstract.OrDefault() || Overrides.Length != 0;
         internal bool OwnsValueSlots(GenericRepresentationPolicy policy) => policy?.OwnsMethodValueSlots(

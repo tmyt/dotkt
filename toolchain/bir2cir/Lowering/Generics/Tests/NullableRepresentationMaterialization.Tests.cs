@@ -178,7 +178,6 @@ static partial class NullableRepresentationMaterialization
         bound.TypeParams = new[] { TestParameter("R", TestType("ValueBound", TestType("kotlin.Int")), TestType("NativeBound", TestType("kotlin.Int"))) };
         var boundFrame = new NullableRepresentationFrame(1, Array.Empty<int>(), new[] { 1, 0 }, storageIndices: new[] { 0 });
         var privateBound = (BirFunctionDeclaration)bound.DeepClone(); privateBound.Params = Array.Empty<BirParameter>();
-        privateBound.Vis = "private";
         var erasedBound = (BirFunctionDeclaration)bound.DeepClone();
         erasedBound.Params.Value[0].Type = TestType("object"); erasedBound.Params.Value[0].KotlinType = TestTv(0);
         var ownerBound = TestClass("OwnerBound", (BirTypeParameter)bound.TypeParams.Value[0].DeepClone());
