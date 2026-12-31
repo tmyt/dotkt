@@ -359,6 +359,31 @@ override. Where split proofs are needed even for pure Kotlin dispatch, prove
 this property for mixed-language grandchildren before declaring the shape
 supported. A wrapper for callers alone does not solve inheritance.
 
+For example, the customization point for `fun <T> echo(value: T): T`
+is `T echo<T>(T value)`. Distinguish three operations on that one source
+declaration. They may share an entry only when their obligations coincide:
+
+* A CLR call or override uses the typed virtual slot. A C# implementer owes
+  exactly that slot, including when the source declaration is abstract.
+* A Kotlin virtual call retains its argument and storage proofs until the
+  effective implementation is selected. If that implementation is Kotlin,
+  pass both proofs and the original value. If it is a CLR override, publish
+  the value to its typed parameter there, not on entry to Kotlin dispatch.
+  A CLR class inheriting a Kotlin body is **not** itself a publication.
+* An exact base call selects the given body, not another virtual dispatch
+  on the same receiver. The CLR base entry supplies CLR proofs; an exact
+  Kotlin super call preserves the incoming Kotlin proofs.
+
+These are explicit declaration edges, including across reference images.
+Neither the receiver's assembly nor spelling or signature comparisons
+identify the override. Test an interface, an abstract base, an open Kotlin
+body, an inheriting C# class and a C# override that calls base. Require one
+execution per selected body and unchanged identity. In particular, pass
+a physical `object[]` through an erased `T` instantiated as `Array<String>`.
+The Kotlin path must not cast it to `string[]`; an actual `string[]` CLR
+parameter must not receive it. Do not retry dispatch after a failed cast or
+an exception from user code.
+
 **Delegates.** Project a concrete non-null Unit result to void; generic or
 nullable Unit is a result. Preserve outer delegate and nested nullability.
 Adapt at the boundary, retaining the Kotlin object through Kotlin paths,
