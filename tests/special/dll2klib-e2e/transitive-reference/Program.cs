@@ -350,14 +350,22 @@ static void WritePropertySlots(string path, string refPack, bool reverseAttribut
         binder: null, Type.EmptyTypes, modifiers: null)!;
     var marker = mod.DefineType("PropertySlots.ConstructorModifier", TypeAttributes.Public).CreateType();
 
-    // The first two lose their aliases only when the independent Probe
-    // assembly joins the batch. The other types never publish a short name.
-    string[] names = ["OccupiedAttribute", "AmbiguousAttribute", "Attribute", "_Attribute",
-        "ModifiedConstructorAttributeAttribute", "OrdinaryAttribute"];
+    // Probe collides with the first two short names, but not the differently
+    // cased one. The remaining types never publish a short name.
+    string[] names = ["OccupiedAttribute", "AmbiguousAttribute", "occupiedAttribute", "Attribute", "_Attribute",
+        "ModifiedConstructorAttributeAttribute", "OrdinaryAttribute", "HiddenAttribute"];
     foreach (var name in reverseAttributeTypes ? names.Reverse() : names)
-        mod.DefineType("PropertySlots." + name, TypeAttributes.Public,
+        mod.DefineType("PropertySlots." + name, name == "HiddenAttribute" ? TypeAttributes.NotPublic : TypeAttributes.Public,
                 name == "OrdinaryAttribute" ? null : attributeBase)
             .CreateType();
+
+    var generic = mod.DefineType("PropertySlots.GenericAttribute`1", TypeAttributes.Public, attributeBase);
+    generic.DefineGenericParameters("T");
+    generic.CreateType();
+    var container = mod.DefineType("PropertySlots.AttributeContainer", TypeAttributes.Public);
+    container.DefineNestedType("NestedAttribute", TypeAttributes.NestedPublic, attributeBase).CreateType();
+    container.CreateType();
+
     var annotation = mod.DefineType("PropertySlots.ModifiedConstructorAttribute", TypeAttributes.Public, attributeBase);
     // The inaccessible overload has the same underlying blob slot, but not
     // the same signature or parameter name as the one Kotlin was allowed to select.

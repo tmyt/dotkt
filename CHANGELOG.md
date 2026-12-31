@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- Kotlin can omit the `Attribute` suffix on eligible CLR attributes,
+  without changing the constructor or type. Explicit imports and star
+  imports see the new short names when they don't conflict; the full
+  spellings remain available.
+
 - **Breaking:** supported concrete suspend callbacks now use delegates
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.

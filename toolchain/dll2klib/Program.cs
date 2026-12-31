@@ -182,7 +182,8 @@ internal static class Program
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(path => path, StringComparer.Ordinal)
                     .ToArray(),
-                previousByPath.GetValueOrDefault(input.Path)?.AttributeAliases ?? AttributeAliasSurface.Empty))
+                projectedPaths.Contains(input.Path) && previousByPath.TryGetValue(input.Path, out var previous)
+                    ? previous.AttributeAliases : AttributeAliasSurface.Empty))
             .ToArray();
         var projectionState = new Dll2KlibProjectionState(
             ProjectionStateVersion,

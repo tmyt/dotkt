@@ -11,6 +11,8 @@ class ModifiedAnnotationSite
 @ModifiedConstructor(42)
 class AliasedAnnotationSite
 
+annotation class AuthoredAttribute
+
 fun expand(value: ModifiedConstructor): ModifiedConstructorAttribute = value
 fun abbreviate(value: ModifiedConstructorAttribute): ModifiedConstructor = value
 

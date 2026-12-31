@@ -261,22 +261,28 @@ mkdir -p "$alias_out/reordered"
 alias_klib="$alias_out/klib/NativePropertySlots.klib"
 fixture_references "$PROPERTY_SLOTS" > "$alias_out/references.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/references.rsp"
-dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied
-fixture_references "$PROPERTY_SLOTS" "$PROBE_REF" "$CONTRACTS_REF" > "$alias_out/with-conflicts.rsp"
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied,occupied
+cp "$alias_klib" "$alias_out/before-conflicts.klib"
+cp "$PROBE_REF" "$alias_out/Probe.dll"
+fixture_references "$PROPERTY_SLOTS" "$alias_out/Probe.dll" "$CONTRACTS_REF" > "$alias_out/with-conflicts.rsp"
 added_conflicts="$(dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/with-conflicts.rsp")"
 grep -q 'updating CLR attribute aliases in 1/4 KLIB(s)' <<<"$added_conflicts" \
 	|| die "adding independent collisions did not refresh the alias owner"
-dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor
-removed_conflicts="$(dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/references.rsp")"
-grep -q 'updating CLR attribute aliases in 1/2 KLIB(s)' <<<"$removed_conflicts" \
-	|| die "removing independent collisions did not refresh the alias owner"
-dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor,occupied
+# The compile path stays in the batch, but a marked stdlib is no longer a
+# projected KLIB and must no longer reserve the old file's classifier names.
+cp "$STDLIB_RT_DLL" "$alias_out/Probe.dll"
+removed_conflicts="$(dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/with-conflicts.rsp")"
+grep -q 'updating CLR attribute aliases in 1/3 KLIB(s)' <<<"$removed_conflicts" \
+	|| die "excluding a reference at the same path did not refresh the alias owner"
+cmp -s "$alias_out/before-conflicts.klib" "$alias_klib" \
+	|| die "excluding the collision source did not restore the original alias metadata"
 dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" --reorder-attribute-types \
 	"$alias_out/reordered/NativePropertySlots.dll" "$DOTNET_REFPACK_DIR"
 printf '%s\n' "$CONTRACTS_REF" "$PROBE_REF" "$alias_out/reordered/NativePropertySlots.dll" \
 	"$DOTNET_REFPACK_DIR/System.Runtime.dll" > "$alias_out/reordered.rsp"
 dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/reordered.rsp"
-dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor,occupied
 
 for entry in default/manifest default/linkdata/module default/linkdata/root_package/0_.knm default/linkdata/package_Probe/0_Probe.knm; do
 	unzip -Z1 "$PROBE_KLIB" | grep -qx "$entry" || die "generated KLIB is missing $entry"

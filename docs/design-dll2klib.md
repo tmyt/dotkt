@@ -568,6 +568,12 @@ both the routing facade and the resolved definition. Comparing the current and
 last successful graphs lets removal or retargeting invalidate former
 consumers, without rebuilding unrelated projections.
 
+The state also records the finalized top-level classifier names and eligible
+attribute alias targets of each projected KLIB. An input retained only for
+resolution, such as the marked stdlib, does not reserve names in this
+inventory. When the selected alias set changes, the coordinator replaces the
+alias package parts even if the base projection remains current.
+
 KLIB manifests intentionally contain no dependency fingerprint. Incremental
 ownership remains with the project-local coordinator and MSBuild rather than
 being duplicated into frontend metadata.
