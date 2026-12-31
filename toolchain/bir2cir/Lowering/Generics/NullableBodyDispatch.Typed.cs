@@ -30,6 +30,7 @@ static partial class NullableBodyDispatch
         var suspend = source.Mods.OrDefault()?.Suspend.OrDefault() == true;
         var addReceiver = lift && !source.Static.OrDefault();
         var isStatic = lift || owner.Node is BirFileDeclaration || source.Static.OrDefault();
+        var openParameters = lift ? source.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone()).ToArray() : null;
         if (lift) LiftOwner(source, owner, mapping, addReceiver);
         // Receiverless Kotlin statics and their bodies move together to
         // the non-generic carrier. Their calls never close over the owner.
@@ -67,6 +68,16 @@ static partial class NullableBodyDispatch
                 helper.DeclarationSourceName = source.DeclarationSourceName;
             }
             prepare(helper, frame);
+            if (lift)
+            {
+                // An owner-dependent bound remains projected in the forwarding
+                // entry. Moving its owner to a method slot must not turn it
+                // into a stronger CLR constraint on the private implementation.
+                var ownerArgs = Enumerable.Range(0, ownerFrame.SourceArity)
+                    .Select(i => (TypeNode)new TypeNode.Tv("method", frame.SourcePosition(entryFrame.SourceArity + i))).ToArray();
+                OwnerConstrainedMethodLowering.RecordOverride(helper, openParameters, ownerArgs,
+                    owner.Parameters.OrEmpty(), sourceParameters: true);
+            }
             helper.LocalBodyEntry = (helper.DeclarationId.Value, frame);
             methods.Add(helper);
             chain.Add((helper, frame));
