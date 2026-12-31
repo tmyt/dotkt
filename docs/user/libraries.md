@@ -138,6 +138,31 @@ needed to inline `greet` into the app. This small example deliberately uses
 `inline` to exercise that path. Kotlin may warn that inlining a function
 this simple is unlikely to improve performance.
 
+## Expose a member indexer to C#
+
+Public instance `operator fun get` and `operator fun set` can also be used as
+ordinary C# indexers. No C# 15 extension support is needed:
+
+```kotlin
+class Box {
+    private val values = IntArray(2)
+    operator fun get(index: Int): Int = values[index]
+    operator fun set(index: Int, value: Int) { values[index] = value }
+}
+```
+
+```csharp
+var box = new Box();
+box[1] = 42;
+Console.WriteLine(box[1]); // 42
+```
+
+A getter alone exposes a read-only indexer. A get/set pair shares an indexer
+only when both are declared on the same type and their index and value types
+match. An override still dispatches through the inherited indexer. The original
+methods and their CLR names are unchanged. Generic methods and operators that
+need extra context arguments or suspend are not indexers.
+
 ## Expose an extension indexer to C# 15
 
 Declare the operators at the top level in your Kotlin library:

@@ -2338,6 +2338,7 @@ internal static class BirGraphDom
                 case "retSuspendFnType": break;
                 case "entryPointAttrs": break;
                 case "definitionKey": break;
+                case "hideBySig": break;
                 default: throw new FormatException($"Unprojected {field.Key} on BirFunctionDeclaration at {source.GetPath()}");
             }
         return new BirFunctionDeclaration
@@ -2447,6 +2448,7 @@ internal static class BirGraphDom
             RetSuspendFnType = Field<TypeNode>(fields, "retSuspendFnType", value => TypeNode.Read(value) ?? throw new FormatException()),
             EntryPointAttrs = Field<BirAttribute[]>(fields, "entryPointAttrs", value => ((JsonArray)value!).Select(item0 => ReadBirAttribute(item0!, bindings)).ToArray()),
             DefinitionKey = Field<string>(fields, "definitionKey", value => value!.GetValue<string>()),
+            HideBySig = Field<bool>(fields, "hideBySig", value => value!.GetValue<bool>()),
         };
     }
 

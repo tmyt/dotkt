@@ -81,6 +81,26 @@ class Box<T : Bound>(val value: T) {
     companion { fun marker(): Int = 23 }
 }
 private fun <E> throughHelper(value: E): E = value
+interface MemberRead {
+    operator fun get(key: String): Int
+}
+
+open class MemberIndex : MemberRead {
+    private val entries = IntArray(2)
+    @kotlin.clr.ClrName("ReadAt")
+    open operator fun get(index: Int): Int = entries[index]
+    operator fun set(index: Int, value: Int) { entries[index] = value }
+    override fun get(key: String): Int = key.length
+    operator fun set(key: String, value: String) { check(key == value) }
+    fun get(flag: Boolean): Int = if (flag) 42 else -1
+    @kotlin.clr.ClrName("get_Item")
+    fun extra(index: Int): Int = index + 70
+}
+
+class MixedIndex : System.Collections.ObjectModel.Collection<Int>() {
+    operator fun get(key: String): Int = this[0] + key.length
+}
+
 class InvariantBox<T>(initial: T) {
     var accesses = 0
         private set
@@ -211,6 +231,7 @@ import refprobe.Box
 import refprobe.Cell
 import refprobe.Echo
 import refprobe.InvariantBox
+import refprobe.MemberIndex
 import refprobe.OpenEcho
 import refprobe.Tagged
 import refprobe.replaceCell
@@ -248,6 +269,10 @@ open class KotlinEcho : OpenEcho() {
 }
 
 private class InheritedEcho : KotlinEcho()
+
+class OverriddenIndex : MemberIndex() {
+    override fun get(index: Int): Int = super.get(index) + 1
+}
 
 class KotlinDirectEcho<X> : Echo {
     var calls = 0
@@ -304,6 +329,10 @@ fun main() {
     val inherited = InheritedEcho()
     // Kotlin dispatch, including super, must not cast the original Object[] to String[].
     check(refprobe.preservesErasedArray(inherited) && inherited.overrideCalls == 1 && inherited.baseCalls == 1)
+    val indexed: MemberIndex = OverriddenIndex()
+    indexed[1] = 41
+    indexed["callable"] = "callable"
+    check(indexed[1] == 42 && indexed.get(1) == 42 && indexed["read"] == 4 && indexed.get(true) == 42)
     println("witness:" + via {})
 }
 EOF
@@ -317,6 +346,23 @@ using System.Reflection.PortableExecutable;
 using System.Threading.Tasks;
 using refprobe;
 using Phase = refprobe.CallbackOwner.Phase;
+
+var derivedIndex = new OverriddenIndex();
+derivedIndex[1] = 41;
+MemberIndex baseIndex = derivedIndex;
+MemberRead interfaceIndex = derivedIndex;
+if (baseIndex[1] != 42 || derivedIndex[1] != 42 || baseIndex.ReadAt(1) != 42 ||
+    baseIndex["read"] != 4 || interfaceIndex["read"] != 4 || baseIndex.get(true) != 42 || baseIndex.get_Item(1) != 71)
+    throw new Exception("Member bracket projection changed the selected methods or virtual dispatch");
+var memberIndexes = typeof(MemberIndex).GetDefaultMembers().OfType<System.Reflection.PropertyInfo>().ToArray();
+if (memberIndexes.Length != 2 || !memberIndexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(int)).CanWrite ||
+    memberIndexes.Single(p => p.GetIndexParameters()[0].ParameterType == typeof(string)).CanWrite)
+    throw new Exception("Incompatible setters and non-operator functions must not become indexer accessors");
+var mixedIndex = new MixedIndex();
+mixedIndex.Add(0);
+mixedIndex[0] = 41;
+if (mixedIndex["x"] != 42 || mixedIndex[0] != 41)
+    throw new Exception("The new overload did not preserve the existing CLR default indexer");
 
 // CLR type arguments are the only evidence a C# caller supplies.
 var description = DefaultsKt.describe<string, int?>();

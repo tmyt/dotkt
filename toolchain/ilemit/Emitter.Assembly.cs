@@ -681,6 +681,7 @@ sealed partial class Emitter
         // A synthesized event accessor (add_/remove_/raise_<E>, §4.2) is `specialname` (the ECMA-335 event-accessor
         // convention) so the emitted `.event` is a clean reflectable member. bir2cir stamps the flag on the rewritten accessor.
         if (m.SpecialName.OrDefault()) attrs |= MethodAttributes.SpecialName;
+        if (m.HideBySig.OrDefault()) attrs |= MethodAttributes.HideBySig;
 
         // Coroutine bridges and cold entries arrive as ordinary CIR methods.
         // The Kotlin `suspend` modifier itself does not reach CIR.

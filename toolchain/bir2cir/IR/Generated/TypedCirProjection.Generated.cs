@@ -379,6 +379,7 @@ sealed partial class TypedCirProjection
             EntryPointAttrs = ProjectOptional(value.EntryPointAttrs, item => item.Where(AdmitAttribute).Select(item0 => ProjectAttribute(item0)).ToArray(), allowNull: false),
             LocalMethodDefinitionSlot = ProjectOptional(value.LocalMethodDefinitionSlot, item => item, allowNull: false),
             DefinitionKey = ProjectOptional(value.DefinitionKey, item => item, allowNull: false),
+            HideBySig = ProjectOptional(value.HideBySig, item => item, allowNull: false),
         };
         origins?.Project(value, definition, frame.InlineSplices);
         return definition;

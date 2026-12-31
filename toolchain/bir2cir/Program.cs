@@ -662,6 +662,7 @@ sealed class Pipeline
         // Later metadata must not reconstruct them from get_/set_ or CLR names.
         var signatures = new SourceDeclarationSignatures();
         captured = signatures.Capture(captured);
+        var memberIndexers = MemberIndexerProjection.Capture(captured, signatures);
         CollectionHelperBinding.AllocateReceiverViews(captured);
         if (!referenceBuild)
             for (var index = 0; index < captured.Length; index++)
@@ -1631,7 +1632,7 @@ sealed class Pipeline
             valueRepresentations, representationMethodFrames,
             new ModulePreparation(inventory, enums,
                 carrierContinuation, physicalPreparation, capturedInvocations, sharedCells, delegateDeclarations,
-                companionExtensionBindings.EmbedExtensionMarker));
+                companionExtensionBindings.EmbedExtensionMarker, memberIndexers));
     }
 
     List<CirFile> TransformFiles(LoadedBirModule module, ReferenceMetadataIndex refs)
@@ -1786,6 +1787,7 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
+        module.Preparation.MemberIndexers.Publish(physicalDocuments, refs, _options.RefBuild);
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.
@@ -2183,7 +2185,7 @@ sealed record ModulePreparation(TypedModuleInventory Inventory, EnumPreparation 
     PhysicalAbiPreparation PhysicalAbi,
     CapturedGenericInvocation.PendingDeclarations CapturedInvocations,
     IReadOnlyList<SharedSyntheticSynthesis.CellStorage> SharedCells, PhysicalDelegateDeclarations DelegateDeclarations,
-    bool EmbedExtensionMarker);
+    bool EmbedExtensionMarker, MemberIndexerProjection MemberIndexers);
 sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
