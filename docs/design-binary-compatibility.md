@@ -649,7 +649,10 @@ prior entries, including their default slots, for compatible evolution.
 
 Reserve authored CLR names, base/interface requirements and explicit
 `@ClrName` / supported JVM-name projections before generated members. The public
-surface wins over private additions. Use stable per-declaration role naming for
+surface wins over private additions. Return types alone cannot disambiguate
+C# calls. Reserve an existing virtual customization point before admitting
+an optional nonvirtual view. Never settle ties by declaration order.
+Use stable per-declaration role naming for
 generated entries; no module ordinals, paths, mutable implementation hashes or
 BIR JSON. Give intrinsic lossy signatures a deterministic discriminator derived
 from the semantic distinction at first publication rather than waiting for a
