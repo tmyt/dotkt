@@ -1477,7 +1477,7 @@ sealed class Pipeline
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
-                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, signatures, surfaceTypes,
+                scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,
             appBuild ? (source, physical) => ClrGenericScalarFacades.Nominal(source, physical, surfaceCarriers,
                 finalCarrierTypes, surfaceTypes) : null);
         DeclarationSignatureIdentity.BindSelectedOverridesSource(captured, declarationSignatures, refs, isValueFqn,

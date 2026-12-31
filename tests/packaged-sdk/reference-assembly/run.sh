@@ -36,8 +36,8 @@ fun acceptAction(callback: (String?) -> Unit) = callback(null)
 fun makeAction(prefix: String): (String?) -> Unit = { value ->
     if (value != null) throw System.InvalidOperationException(prefix + value)
 }
-enum class Phase { READY }
 class CallbackOwner {
+    enum class Phase { READY }
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
 }
 
@@ -299,6 +299,7 @@ using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using refprobe;
+using Phase = refprobe.CallbackOwner.Phase;
 
 // CLR type arguments are the only evidence a C# caller supplies.
 var description = DefaultsKt.describe<string, int?>();
