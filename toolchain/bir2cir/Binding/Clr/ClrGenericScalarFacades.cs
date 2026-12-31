@@ -210,6 +210,7 @@ sealed partial class ClrGenericScalarFacades
             // forwarded unchanged apart from the appended runtime evidence.
             var reified = Enumerable.Range(0, parameters.Length).Where(i => parameters[i].Reified.OrDefault()).ToArray();
             var nominalInputs = reified.Length == 0 && !VirtualSlot(method) && !method.CompanionReceiver.HasValue
+                && parameters.Any(row => row.Constraints.OrEmpty().Length != 0 || row.SpecialConstraints.OrEmpty().Length != 0)
                 && signature.Parameters.Any(NominalInput) && signature.Parameters.All(slot => Scalar(slot) || NominalInput(slot))
                 && Scalar(signature.Return) ? signature.Parameters : null;
             if (reified.Length == 0 && nominalInputs == null
@@ -323,7 +324,9 @@ sealed partial class ClrGenericScalarFacades
         var occupied = methods.Where(row => destinationNames.Contains(row.Owner.Name))
             .ToLookup(row => Key(row.Owner, row.Method, row.Name, refs));
         var renamed = allocatedNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-        var coreKeys = occupied.Select(group => group.Key).ToHashSet();
+        // A generated core must not take a name already proposed for another
+        // facade, including any companion destination on a shared CLR owner.
+        var coreKeys = occupied.Select(group => group.Key).Concat(proposed.Select(group => group.Key)).ToHashSet();
         foreach (var candidate in candidates)
         {
             var facade = candidate.Facade.Method;
@@ -601,8 +604,10 @@ sealed partial class ClrGenericScalarFacades
         {
             if (taskCallbacks.TryGetValue((target.DeclarationId.Value, position), out var task))
                 return new(task.Slot, Task: task);
+            // Keep the existing nominal proof symmetric for ordinary inputs
+            // and results; a carrier result must still compose with an input.
             return ProjectCallback(source, physical, context, position == signature.Parameters.Count)
-                ?? (project(source, physical, position != signature.Parameters.Count) is { } nominal ? new SurfaceSlot(nominal) : null);
+                ?? (project(source, physical, false) is { } nominal ? new SurfaceSlot(nominal) : null);
         }
         var slots = original.Select(FunctionSignatureIdentity.SignatureType).ToArray();
         var projected = signature.Parameters.Select((s, i) => Slot(s, slots[i], i)).ToArray();

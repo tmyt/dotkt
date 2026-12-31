@@ -421,10 +421,26 @@ if (DefaultsKt.previous(42) != 42 || ApiKt.withDefault(42) != 42 ||
 if (!ReferenceEquals(new Box<Bound>(value).echo(value), value))
     throw new Exception("The implementation assembly did not execute.");
 
-if (DefaultsKt.relay<NativeMaterial>(new FixedBuilder()).GetType() != typeof(System.Collections.Generic.Queue<NativeMaterial>) ||
-    DefaultsKt.relayInterface<NativeMaterial>(new FixedInterfaceBuilder()).GetType() != typeof(System.Collections.Generic.Queue<NativeMaterial>) ||
-    DefaultsKt.countMaterial<NativeMaterial>() != 42)
+Func<Builder<Material>, object> relay = DefaultsKt.relay<NativeMaterial>;
+Func<InterfaceBuilder<InterfaceMaterial>, object> relayInterface = DefaultsKt.relayInterface<NativeMaterial>;
+Func<int> countMaterial = DefaultsKt.countMaterial<NativeMaterial>;
+if (relay(new FixedBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
+    relayInterface(new FixedInterfaceBuilder()).GetType() != typeof(Queue<NativeMaterial>) ||
+    countMaterial() != 42)
     throw new Exception("An ordinary CLR generic call lost its type argument or exact nominal input.");
+CheckOrdinaryEntry(relay, typeof(Material), typeof(Builder<Material>));
+CheckOrdinaryEntry(relayInterface, typeof(InterfaceMaterial), typeof(InterfaceBuilder<InterfaceMaterial>));
+CheckOrdinaryEntry(countMaterial, typeof(Material));
+
+static void CheckOrdinaryEntry(Delegate entry, Type bound, params Type[] parameters)
+{
+    var definition = entry.Method.GetGenericMethodDefinition();
+    var rows = definition.GetGenericArguments();
+    if (!definition.GetParameters().Select(parameter => parameter.ParameterType).SequenceEqual(parameters) ||
+        rows.Length != 1 || !rows[0].GetGenericParameterConstraints().SequenceEqual(new[] { bound }) ||
+        (rows[0].GenericParameterAttributes & System.Reflection.GenericParameterAttributes.SpecialConstraintMask) != 0)
+        throw new Exception($"Incorrect CLR declaration for {definition.Name}.");
+}
 
 var constructed = new InvariantBox<string>("constructed");
 if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }) is not null)
