@@ -5,6 +5,7 @@ using DotKt.Cir;
 sealed partial class GenericRepresentationPolicy
 {
     readonly HashSet<BirGraphValue> _sourceNativeStorage = new(ReferenceEqualityComparer.Instance);
+    readonly HashSet<string> _managedSourceOwners = new(StringComparer.Ordinal);
     Dictionary<FieldDefinitionIdentity, BirGraphValue> _pendingNativeStorage;
 
     internal static GenericRepresentationPolicy CreateSource(IReadOnlyList<BirFileDeclaration> roots,
@@ -18,6 +19,9 @@ sealed partial class GenericRepresentationPolicy
             {
                 if (declaration.Name.OrDefault() is not string name || !declaration.Kind.HasValue) continue;
                 policy._localOwners.Add(name);
+                if (declaration is BirInterfaceDefinition || declaration is BirClassDefinition { Kind.Value: "class" } ordinary
+                    && ordinary.Mods.OrDefault()?.Value.OrDefault() != true && !ordinary.Underlying.HasValue)
+                    policy._managedSourceOwners.Add(name);
                 policy._sourceVisibility[name] = (PublishedApiTypeVisibilityLowering.ResolveVisibility(declaration),
                     declaration.SemanticOwner.OrDefault() ?? declaration.NestedIn.OrDefault());
                 if (declaration is BirClassDefinition native && native.ClrClassAbi.OrDefault())
@@ -40,6 +44,12 @@ sealed partial class GenericRepresentationPolicy
         policy.RecordSourceNativeFields(roots);
         return policy;
     }
+
+    // Use the declaration already selected by source binding, or its scoped
+    // CLR definition. Do not infer reference storage from a type spelling.
+    internal bool IsManagedStorageType(TypeNode.Fqn type) => type.DeclarationAssembly != null
+        ? _references?.IsClassType(type) == true || _references?.IsInterfaceType(type) == true
+        : type.ProducerRelative != true && _managedSourceOwners.Contains(type.Name) && OwnsValueSlots(type);
 
     internal bool CanOwnExistentialCarrier(IBirTypeDeclaration declaration) =>
         FBoundStarProjectionErasure.IsSourceGeneric(declaration, _references);

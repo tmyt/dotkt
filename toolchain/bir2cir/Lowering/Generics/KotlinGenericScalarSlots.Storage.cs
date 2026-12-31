@@ -22,47 +22,160 @@ static partial class KotlinGenericScalarSlots
     static void ProjectStorage(IReadOnlyList<BirFileDeclaration> roots, BirClassDefinition[] owners,
         GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
-        var physical = new TypeNode.Fqn("object");
-        var erased = new HashSet<FieldDefinitionIdentity>();
+        var fields = new Dictionary<FieldDefinitionIdentity, (TypeNode Storage, bool Nested)>();
+        var accessors = new Dictionary<string, (TypeNode Storage, bool Getter)>(StringComparer.Ordinal);
         foreach (var owner in owners)
         {
             var parameters = TypeParameterFrame.Declarations(owner).ToArray();
             foreach (var field in owner.Fields.OrEmpty())
             {
-                if (field.Type.OrDefault() is not TypeNode.Tv variable || !CanEraseOwnerScalar(variable, parameters)
-                    || field.Vis.OrDefault() != "private" || field.Static.OrDefault()
+                if (field.Vis.OrDefault() != "private" || field.Static.OrDefault()
                     || field.Outer.OrDefault() || field.Lateinit.OrDefault() || field.Volatile.OrDefault()
                     || !field.SourceFieldId.HasValue || field.AnnotationBackingRole.OrDefault() != "field"
                     || field.LocalFieldDefinition is not { ValueStorage: null } identity
                     || policy.IsNativeField(field) || field.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))) continue;
 
-                // Match ordinary scalar parameters and results. Retain the Kotlin
-                // slot, but do not demand an exact CLR witness merely to store it.
-                if (!field.KotlinType.HasValue) field.KotlinType = field.NullableGeneric.OrDefault() ?? variable;
+                var type = field.Type.OrDefault();
+                var scalar = type is TypeNode.Tv variable && CanEraseOwnerScalar(variable, parameters);
+                var physical = scalar ? new TypeNode.Fqn("object") : NestedStorage(type, parameters, policy);
+                if (physical == null) continue;
+
+                // Keep the original source slot. The new definition transports
+                // the same value and does not require an exact closed type to hold it.
+                if (!field.KotlinType.HasValue) field.KotlinType = field.NullableGeneric.OrDefault() ?? type;
                 field.Type = physical;
-                erased.Add(identity);
+                fields.Add(identity, (physical, !scalar));
+                if (!scalar)
+                {
+                    ProjectStorageResult(field.Init.OrDefault(), physical);
+                    ProjectPrivateStorageAccessors(owner, field, identity, physical, accessors);
+                }
             }
         }
-        if (erased.Count == 0) return;
+        if (fields.Count == 0) return;
         foreach (var root in roots) Rewrite(root);
 
         void Rewrite(BirGraphValue node)
         {
             if (node is IBirExecutablePayload) return;
-            if (node.LocalFieldDefinition is { } selected && erased.Contains(selected))
+            if (node.LocalFieldDefinition is { } selected && fields.TryGetValue(selected, out var projection))
+            {
+                var (physical, nested) = projection;
                 switch (node)
                 {
                     // MemberType is the selected declaration descriptor, not the
                     // expression's Kotlin result type or the value being stored.
                     case BirFieldGet read when read.MemberType.HasValue: read.MemberType = physical; break;
-                    case BirSetField write when write.MemberType.HasValue: write.MemberType = physical; break;
-                    case BirFieldSetExpression write when write.MemberType.HasValue: write.MemberType = physical; break;
+                    case BirSetField write:
+                        if (write.MemberType.HasValue) write.MemberType = physical;
+                        if (nested) ProjectStorageResult(write.Value.OrDefault(), physical);
+                        break;
+                    case BirFieldSetExpression write:
+                        if (write.MemberType.HasValue) write.MemberType = physical;
+                        if (nested) ProjectStorageResult(write.Value.OrDefault(), physical);
+                        break;
                     case BirFieldInfo info when info.FieldType.HasValue: info.FieldType = physical; break;
                 }
+            }
+            if (node is BirCallInstance call && call.DeclarationId.OrDefault() is { } id &&
+                accessors.TryGetValue(id, out var accessor))
+            {
+                // Ret and Sty still describe the value at the use-site. A
+                // consuming operation can require the exact Kotlin argument.
+                if (accessor.Getter) call.MemberReturnType = accessor.Storage;
+                else
+                {
+                    call.MemberSignature = call.Sig = new[] { accessor.Storage };
+                    if (call.Args.OrEmpty() is [var input]) ProjectStorageResult(input, accessor.Storage);
+                }
+            }
             node.VisitOwnChildSlots((_, role, slot) => {
                 if (!NullableRepresentationViews.Frozen(role)) Rewrite(slot.Value);
             });
         }
+    }
+
+    // A join flowing directly to storage only has to transport each arm's
+    // value. Keep the arm producers and all executable operands untouched:
+    // construction, casts and element operations still own their exact types.
+    static void ProjectStorageResult(IBirExpression value, TypeNode physical)
+    {
+        switch (value)
+        {
+            case BirConditional conditional:
+                conditional.Type = physical;
+                ProjectStorageResult(conditional.Then.OrDefault(), physical);
+                ProjectStorageResult(conditional.Else.OrDefault(), physical);
+                break;
+            case BirValueBlock block:
+                if (block.Type.HasValue) block.Type = physical;
+                if (block.Sty.HasValue) block.Sty = physical;
+                ProjectStorageResult(block.Result.OrDefault(), physical);
+                break;
+        }
+    }
+
+    static TypeNode NestedStorage(TypeNode type, BirTypeParameter[] parameters, GenericRepresentationPolicy policy)
+    {
+        if (type == null) return null;
+        while (type is TypeNode.Nullable or TypeNode.Oblivious)
+            type = type is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)type).Of;
+        if (type is not (TypeNode.Array or TypeNode.Fqn { Args.Length: > 0 })) return null;
+
+        var dependsOnNullableOwner = false;
+        BirGraphNameFields.VisitTypeNodes(type, node => {
+            if (node is TypeNode.Nullable { Of: TypeNode.Tv variable } && CanEraseOwnerScalar(variable, parameters))
+                dependsOnNullableOwner = true;
+        });
+        if (!dependsOnNullableOwner) return null;
+        return type is TypeNode.Array ? policy.ArrayStorageType
+            : type is TypeNode.Fqn named && policy.IsManagedStorageType(named) ? new TypeNode.Fqn("object") : null;
+    }
+
+    static void ProjectPrivateStorageAccessors(BirClassDefinition owner, BirFieldDeclaration field,
+        FieldDefinitionIdentity identity, TypeNode physical, Dictionary<string, (TypeNode Storage, bool Getter)> accessors)
+    {
+        if (field.AnnotationBackingGetter.OrDefault() is not { } getterId) return;
+        var getter = owner.Methods.OrEmpty().SingleOrDefault(method => method.DeclarationId.OrDefault() == getterId);
+        if (getter == null || !PrivateAccessor(getter) || getter.PropertyAccessor.OrDefault() != "get" ||
+            getter.PropertyAssociation.OrDefault() is not { } association ||
+            getter.Body.OrEmpty() is not [BirReturn { Value.Value: BirFieldGet { Recv.Value: BirThis } read }] ||
+            read.LocalFieldDefinition != identity)
+            return;
+        var property = owner.Properties.OrEmpty().SingleOrDefault(slot => slot.PropertyAssociation.OrDefault() == association);
+        if (property == null || !property.KotlinAccessors.HasValue) return;
+
+        // These are the selected accessors of this input property. Only a
+        // storage relay can change its whole private signature: a custom
+        // accessor can need the actual constructed type in its computation.
+        BirFunctionDeclaration setter = null;
+        BirLocal value = null;
+        if (property.KotlinAccessors.Value.Contains("set"))
+        {
+            setter = owner.Methods.OrEmpty().SingleOrDefault(method => method.PropertyAssociation.OrDefault() == association
+                && method.PropertyAccessor.OrDefault() == "set");
+            if (setter == null || !PrivateAccessor(setter) || setter.Params.OrEmpty() is not [var parameter] || !parameter.Binding.HasValue ||
+                setter.Body.OrEmpty() is not [BirSetField { Recv.Value: BirThis, Value.Value: BirLocal local } write] || write.LocalFieldDefinition != identity ||
+                local.Binding.OrDefault() != parameter.Binding.OrDefault()) return;
+            value = local;
+        }
+
+        if (!property.KotlinType.HasValue) property.KotlinType = property.Type;
+        property.Type = physical;
+        if (!getter.RetKotlinType.HasValue) getter.RetKotlinType = getter.Ret;
+        getter.Ret = read.Sty = physical;
+        if (read.Ret.HasValue) read.Ret = physical;
+        accessors.Add(getterId, (physical, true));
+        if (setter == null) return;
+        var input = setter.Params.Value[0];
+        if (!input.KotlinType.HasValue) input.KotlinType = input.Type;
+        input.Type = value.Sty = physical;
+        accessors.Add(setter.DeclarationId.Value, (physical, false));
+
+        static bool PrivateAccessor(BirFunctionDeclaration method) => method.DeclarationId.HasValue &&
+            method.Vis.OrDefault() == "private" && (method.RoundtripCallableVisibility.OrDefault() is null or "private") &&
+            !method.Static.OrDefault() && !method.Virtual.OrDefault() && method.Mods.OrDefault()?.Inline.OrDefault() != true &&
+            !method._physicalDeclarationSignature.OrDefault() && !Intrinsic(method.Attrs.OrEmpty()) && method.Overrides.OrEmpty().Length == 0;
     }
 
     static bool HasFixedStorageLayout(BirAttribute attribute, ReferenceMetadataIndex refs) =>

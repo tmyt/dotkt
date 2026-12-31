@@ -87,7 +87,12 @@ open class StarBase {
     fun <R : Comparable<Int>> label(value: R): String = "number"
 }
 class InvariantBox<T>(initial: T) : StarBase() {
-    private fun readPrivate(): T = value
+    private var storageInitializations = 0
+    private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
+    private fun readPrivate(): T {
+        check(storageInitializations == 1 && unfilled == null)
+        return value
+    }
     fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()
     fun scale(x: Int, @IntroducedAt("2") y: String = "S"): Int = x + y.length
     fun scale(x: Int, @IntroducedAt("3") y: Int = 0): Int = x + y
@@ -761,10 +766,10 @@ cp "$impl" "$ws/replacement.dll"
 # must not change the public owner frame or add a second obligation.
 sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
-# The replacement needs its own private access path on a peer with a
-# different T. Neither add an obligation to the public interface nor
-# renumber the published star.current() call in the existing consumer.
-sed -i '/^    private fun readPrivate(): T = value$/d;
+# The replacement reads new private storage through its private access path on
+# a peer with a different T. The nullable array holds only null, but its
+# initializer must still run exactly once, without changing the owner frame.
+sed -i '/^    private var storageInitializations = 0$/,/^    }$/d;
         s/other::readPrivate.invoke()/other.value/' "$lib/Api.kt"
 # The same old client also calls both overloads on the projected receiver.
 # Reverse the two inner constructor rows in the original relative to the replacement.
