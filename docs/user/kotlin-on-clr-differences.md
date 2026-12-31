@@ -144,6 +144,22 @@ C# performs normal overload resolution, including type inference. For
 example, with both `pick(object)` and `pick<T>(T)`, `pick(42)` selects the
 generic overload. Write `pick((object)42)` to select the non-generic one.
 
+## Passing a callback from C#
+
+For `fun visit(block: (String?) -> Unit)`, call
+`ApiKt.visit(text => Console.WriteLine(text ?? "empty"))`.
+The C# parameter is `Action<string?>`; a nullable callback is
+`Action<string?>?`. A callback such as `(Int) -> Int` uses `Func<int, int>`.
+
+This entry is available for non-generic static and final methods on
+non-generic owners with representable scalar callback slots and no signature
+collision. An array passed or returned alongside the callback keeps its
+existing CLR signature. Arrays and nested functions within the callback
+are not projected. Types
+without a single CLR representation, such as Kotlin `CharSequence`,
+can still require `object`. Conversion can wrap a delegate; do not rely on
+reference equality after passing it across the boundary.
+
 ## `value class` is a real class
 
 No inline-class erasure, no mangled names: `value class Money(val amount: Int)` emits

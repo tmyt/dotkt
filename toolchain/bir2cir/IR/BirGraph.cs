@@ -10,6 +10,8 @@ namespace DotKt.Bir.Lowering;
 
 internal enum ExistentialCallableRole { None, Slot, Forwarder }
 
+internal sealed record CallbackConversionPlan(TypeNode.Fn Selected, TypeNode.Fn From, TypeNode.Fqn To, bool Export);
+
 // These are owning values, not a view over JSON. Phase-specific facts are explicit
 // properties generated from source and physical profiles. Presence is retained
 // while passes establish/remove facts; no missing declaration fact is inferred.
@@ -53,6 +55,9 @@ internal abstract record BirGraphValue
     // A selected physical box transports a CLR slot unchanged, without
     // converting a published delegate to its original Kotlin callable.
     internal bool BoxPhysical { get; set; }
+    // A facade's selected callback conversion is consumed by final value coercion.
+    // This phase-local plan describes closed slots and is not wire metadata.
+    internal CallbackConversionPlan? CallbackConversion { get; set; }
     // Final checked exports and actual object-ABI result flows attest their
     // physical representation to the crossing validator, not source metadata.
     internal TypeNode? ExportedCollectionView { get; set; }

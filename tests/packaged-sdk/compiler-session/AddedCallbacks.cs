@@ -137,6 +137,13 @@ public static class AddedCallbacks
             int install = Entry("installHotReloadButtons").MetadataToken;
             var makeInstaller = Entry("makeHotReloadInstaller");
             var buildFromInstaller = Entry("buildFromHotReloadInstaller");
+            Require(makeInstaller.ReturnType == buildFromInstaller.GetParameters().Single().ParameterType
+                && makeInstaller.ReturnType.GetGenericTypeDefinition() == typeof(Action<>),
+                "The installer must cross both .NET entries with the same delegate type.");
+            // Edits replace the Kotlin factory, not the .NET adapter. Follow
+            // the direct call recorded by the emitter in this generation.
+            var factoryBody = baseline.Image.DefinitionUses.Single(use => use.Body == makeInstaller.MetadataToken
+                && use.OpCode == System.Reflection.Emit.OpCodes.Call.Value).Definition;
             object[] Build(int[] state) => (object[])build.Invoke(null, [state])!;
             var existing = new[] { 7 };
             var first = Build(existing).Single();
@@ -167,7 +174,7 @@ public static class AddedCallbacks
                     "A published array callback must introduce its interface exactly once per live family.");
                 adaptersInstalled = increment != null;
                 Require(update.Generation == edits.Generation + 1 && update.Methods.Contains(install) == replacesInstall &&
-                    update.Methods.Contains(makeInstaller.MetadataToken) == recreateFactory &&
+                    update.Methods.Contains(factoryBody) == recreateFactory &&
                     (reader.TypeDefinitions.Count > 0) == added, $"Unexpected definition allocation at generation {update.Generation}.");
                 MetadataUpdater.ApplyUpdate(app, update.Metadata.AsSpan(), update.IL.AsSpan(), []);
                 edits.Complete(update, applied: true);
