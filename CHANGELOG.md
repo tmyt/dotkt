@@ -19,8 +19,8 @@ and their consumers with the same SDK.
   with a compatible Compose Runtime and a registered host.
 - Build `net11.0` projects on .NET 11-only hosts and publish Kotlin
   executables directly with NativeAOT.
-- Use C# extension indexers from Kotlin and export public Kotlin indexer
-  operators to C# 15.
+- Use C# extension indexers from Kotlin and expose supported public Kotlin
+  extension operators `get` and `set` as C# 15 extension indexers.
 
 ## 0.9.45-rc2 (2026-12-31)
 
