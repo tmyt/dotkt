@@ -585,16 +585,22 @@ internal static class DeclarationAnnotationInspector
         var carrierBox = md.TypeDefinitions.Single(handle =>
             NativeSignatureReader.NominalLeaf(md, handle).Name == "roundtrip.sourcemethodname.SourceMethodBox$star");
         var attributes = new MetadataAttributes(md);
+        // A typed CLR entry and an existential slot can both forward to
+        // the same erased Kotlin method. FIR identifies that body directly.
+        var sourceMethods = attributes.ReadDeclarations().Parts.SelectMany(p => new FirCallableTypes(p.Message).Links())
+            .Select(l => (l.Types.Name, Method: (MethodDefinitionHandle)MetadataTokens.EntityHandle(l.Operand)))
+            .Where(l => md.GetMethodDefinition(l.Method).GetDeclaringType() == sourceBox).ToArray();
         foreach (var (physical, source) in new[] { ("same", "same"), ("ClrDifferent", "aliased") })
         {
-            var original = md.GetTypeDefinition(sourceBox).GetMethods()
-                .Single(method => md.GetString(md.GetMethodDefinition(method).Name) == physical);
+            var original = sourceMethods.Single(l => l.Name == source).Method;
+            var entry = md.GetTypeDefinition(sourceBox).GetMethods()
+                .Single(method => md.StringComparer.Equals(md.GetMethodDefinition(method).Name, physical));
             var identity = attributes.DeclarationIdentity(original)!;
             var link = md.GetTypeDefinition(carrierBox).GetMethods()
                 .Single(method => attributes.Member(method)?.Link is { Role: MethodRole.Projection } projection
                     && projection.Row() == MetadataTokens.GetToken(original));
-            Check(attributes.Member(link)?.Origin is null &&
-                identity.DistinctName == (source == physical ? null : source),
+            Check(entry != original && attributes.Member(link)?.Origin is null &&
+                identity.DistinctName == source,
                 $"{Path.GetFileName(path)}: incorrect source name delta for {source}");
         }
         void RequireSite(EntityHandle owner, string expected, string type = "DeclarationSite")
