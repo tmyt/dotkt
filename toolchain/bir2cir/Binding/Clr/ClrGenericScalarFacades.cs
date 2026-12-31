@@ -11,7 +11,7 @@ sealed partial class ClrGenericScalarFacades
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
     sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker);
     sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade);
-    sealed record Owner(BirFileDeclaration File, BirClassDefinition Type)
+    sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
     {
         internal string Name => Type == null ? File.FileClass.OrDefault() : Type.Name.OrDefault();
         internal BirFunctionDeclaration[] Methods => Type == null ? File.Methods.OrEmpty() : Type.Methods.OrEmpty();
@@ -39,7 +39,7 @@ sealed partial class ClrGenericScalarFacades
         var names = allocatedNames.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
         foreach (var owner in Owners(roots))
         {
-            if (owner.Type is not { } type || type.Kind.OrDefault() != "class" || type.Generated.OrDefault()
+            if (owner.Type is not BirClassDefinition type || type.Kind.OrDefault() != "class" || type.Generated.OrDefault()
                 || type.Vis.OrDefault() != "public" || type.TypeParams.OrEmpty().Length == 0
                 || type.CapturedTypeParams.OrEmpty().Length != 0 || type.Underlying.HasValue
                 || type.KotlinSupertypesPre.OrDefault()?.NullableFrame?.RequiresMetadata == true) continue;
@@ -133,7 +133,7 @@ sealed partial class ClrGenericScalarFacades
         foreach (var file in roots)
         {
             yield return new(file, null);
-            foreach (var type in file.Types.OrEmpty().OfType<BirClassDefinition>())
+            foreach (var type in file.Types.OrEmpty())
                 yield return new(file, type);
         }
     }
@@ -170,10 +170,14 @@ sealed partial class ClrGenericScalarFacades
         _ => false,
     };
 
+    static bool VirtualSlot(BirFunctionDeclaration method) =>
+        !method.Static.OrDefault() && (method.SourceCallableVirtual || method.Override.OrDefault()
+            || method.Abstract.OrDefault() || method.Virtual.OrDefault() || method.Overrides.OrEmpty().Length != 0);
+
     static bool Eligible(BirFunctionDeclaration method) =>
-        (method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) == "public"
-        && !method.Generated.OrDefault() && !method.Abstract.OrDefault() && !method.Virtual.OrDefault()
-        && !method.SourceCallableVirtual && !method.Override.OrDefault() && method.Overrides.OrEmpty().Length == 0
+        (method.RoundtripCallableVisibility.OrDefault() ?? method.Vis.OrDefault()) is null or "public"
+        && !method.Generated.OrDefault()
+        && (!VirtualSlot(method) || method.TypeParams.OrEmpty().Length > 0)
         && !method.RequiresClrOverride.OrDefault() && !method.HasNativeOverrideSlot && !method.Extern.OrDefault()
         && !method._physicalDeclarationSignature.OrDefault() && !method.FakeOverride.OrDefault()
         && method.Mods.OrDefault()?.Suspend.OrDefault() != true
@@ -253,6 +257,14 @@ sealed partial class ClrGenericScalarFacades
             {
                 case BirCallStatic call: call.Method = kotlinName; break;
                 case BirCallInstance call: call.Method = kotlinName; break;
+            }
+            if (VirtualSlot(selected.Method))
+            {
+                var bodyStem = "dotkt$base$" + selected.Name;
+                var bodyName = bodyStem;
+                for (var suffix = 1; !coreKeys.Add(Key(selected.Owner, selected.Method, bodyName, refs)); suffix++)
+                    bodyName = bodyStem + "$" + suffix;
+                ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
             }
             if (candidate.Marker != null) ApplyCompanionSignature(candidate.Marker.Method, facade);
             publications.Add(new(selected, kotlinName, facade));

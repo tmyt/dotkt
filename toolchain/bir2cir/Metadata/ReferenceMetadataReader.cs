@@ -1015,7 +1015,8 @@ static class ReferenceMetadataReader
                 ? extension with { Receiver = (TypeNode.Fqn)BindProducer(extension.Receiver) } : null,
         });
         var generated = members.Where(p => p.Value.Link?.Role is MethodRole.Continuation or MethodRole.ConstraintEntry
-                or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch or MethodRole.ProjectedBase)
+                or MethodRole.ConstraintDispatch or MethodRole.ConstructedDispatch or MethodRole.ProjectedBase
+                or MethodRole.ClrVirtual or MethodRole.KotlinBase)
             .ToDictionary(p => (p.Value.Link.Row(), p.Value.Link.Role), p => p.Key);
         var kotlinTypes = definitions.Where(attributes.OwnsKotlinAbi).Select(h => MetadataTokens.GetToken(h)).ToHashSet();
         return new(slots, members, kotlinTypes, types,

@@ -1504,6 +1504,7 @@ sealed class Pipeline
         completeSourceInsert?.Invoke();
         // CLR entry points own their attribute applications, including local
         // constructor selections. Publish them before those IDs are consumed.
+        clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs);
         clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
             refs, referenceBuild);
