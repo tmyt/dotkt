@@ -438,14 +438,15 @@ class RoundtripSurfaceTests {
                 _, _, _, _, _, _, _, _, beforeLast, last ->
                 check(first == null)
                 val resumed = suspendCoroutine<Int> { pending = it }
-                second + beforeLast + last + resumed
+                check(second == 2 && beforeLast == 39 && last == 1)
+                resumed
             }!!
         }
         launch.startCoroutine(sink)
         ClassicAssert.IsFalse(sink.completed)
         pending!!.resume(9)
         ClassicAssert.IsTrue(sink.completed)
-        ClassicAssert.AreEqual(51, sink.value)
+        ClassicAssert.AreEqual(9, sink.value)
     }
 
     @TestAttribute

@@ -98,7 +98,14 @@ class SuspendFunctionValueTests {
         val rejected = runCatching {
             blockOn { suspendFunctionValueStoredInvokeThreeArguments(erased as suspend (Int, Int, Int) -> Int) }
         }
-        check(rejected.isFailure && !entered)
+        check(rejected.exceptionOrNull() is IllegalArgumentException && !entered)
+        val triple: suspend (Int, Int, Int) -> Int = { a, b, c -> entered = true; a + b + c }
+        val longer: Any = triple
+        @Suppress("UNCHECKED_CAST")
+        val short = runCatching {
+            blockOn { suspendFunctionValueStoredInvokeTwoArguments(longer as suspend (Int, Int) -> Int, 1, 2) }
+        }
+        check(short.exceptionOrNull() is IllegalArgumentException && !entered)
     }
 
     @TestAttribute

@@ -9,6 +9,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.
 
+- Invoking an erased suspend callback through the N-argument entry with
+  too many or too few arguments now throws `IllegalArgumentException`
+  before the body runs instead of ignoring excess arguments or failing
+  during array access.
+
 - C# callers can pass typed delegates to supported Kotlin methods, e.g.
   `Action<string?>` for `(String?) -> Unit`. **Breaking:** rebuild .NET
   clients that called the erased signature and check overload selection.
