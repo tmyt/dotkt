@@ -1486,6 +1486,9 @@ sealed class Pipeline
         // collision allocation, without creating another source inventory.
         listGetters.CompletePhysical();
         completeSourceInsert?.Invoke();
+        // CLR entry points own their attribute applications, including local
+        // constructor selections. Publish them before those IDs are consumed.
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
         ClrMemberResolution.ResolveInheritedExternalCalls(physicalPreparation.EmittedLocalTypes, captured, refs);
         for (var index = 0; index < captured.Length; index++)
@@ -1535,7 +1538,6 @@ sealed class Pipeline
                 physicalPreparation.EmittedLocalTypes.Add(adapter.Name.Value);
             }
         }
-        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
         refs.SetLocalEmittedTypes(inventory.EmittedTypeFqns.Concat(physicalPreparation.EmittedLocalTypes)
             .Except(physicalPreparation.ExternalCanonicalTypes, StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal));
         // Newly authored bridge bodies need the same inherited/static selection
