@@ -38,14 +38,18 @@ static partial class FBoundStarProjectionErasure
             bool ProducerOnly(BirFunctionDeclaration method) =>
                 definition is BirClassDefinition && method.Vis.OrDefault() == "private" &&
                 (method.LocalMethodDefinition?.ProjectedField is not { } field || localFields.Contains(field));
-            var collisions = originals
-                .GroupBy(SourceMethodKey).Where(group => group.Count() > 1).SelectMany(group => group).ToHashSet();
+            bool NeedsOwnSlot(BirFunctionDeclaration method) => ContainsOwnerTvInSourceSignature(method)
+                || method.Vis.OrDefault() is not (null or "public") || method.ExplicitClrName.HasValue
+                || method.FakeOverride.OrDefault() || context.Overloads.FindMethod(method)?.NeedsOwnSlot == true;
+            var dedicated = originals.Where(NeedsOwnSlot).ToHashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
+            var collisions = originals.Where(method => !dedicated.Contains(method))
+                .GroupBy(SourceMethodKey).Where(group => group.Count() > 1).SelectMany(group => group)
+                .ToHashSet<BirFunctionDeclaration>(ReferenceEqualityComparer.Instance);
             foreach (var method in originals)
             {
-                var requiresBridge = ContainsOwnerTvInSourceSignature(method)
-                    || method.Vis.OrDefault() is not (null or "public") || method.ExplicitClrName.HasValue
-                    || collisions.Contains(method);
-                var slot = InterfaceSlotSource(method, requiresBridge ? StarMethodNameSource(definition, method) : null,
+                var requiresBridge = dedicated.Contains(method) || collisions.Contains(method);
+                var bridgeName = requiresBridge ? StarMethodNameSource(owner.Name, method, context) : null;
+                var slot = InterfaceSlotSource(method, bridgeName,
                     owner.Name, context);
                 var original = context.Bindings.GetCapturedSource(method);
                 var row = new SourceSlot(original, slot, context.Surface.Signatures.GetSourceSignature(original));
@@ -64,7 +68,8 @@ static partial class FBoundStarProjectionErasure
                 {
                     row.ReferenceContract = reference; row.EmittedSlot = slot;
                     context.NativeProofs.TransferIndependentMethodProofs(method, slot);
-                    var bridge = BridgeMethodSource(owner, method, slot, context, referenceContract: reference);
+                    var bridge = BridgeMethodSource(owner, method, slot, context,
+                        bridgeName ?? StarMethodNameSource(owner.Name, method, context), referenceContract: reference);
                     context.AttachMethod(definition, bridge, method);
                     continue;
                 }
@@ -79,13 +84,13 @@ static partial class FBoundStarProjectionErasure
                 row.EmittedSlot = slot;
                 if (requiresBridge)
                 {
-                    var bridge = BridgeMethodSource(owner, method, slot, context, slotOwner: row.PrivateOwner);
+                    var bridge = BridgeMethodSource(owner, method, slot, context, bridgeName, slotOwner: row.PrivateOwner);
                     row.InterfaceForwarder = bridge;
                     context.AttachMethod(definition, bridge, method);
                 }
                 else if (definition.Kind.OrDefault() == "interface")
                 {
-                    var bridge = BridgeMethodSource(owner, method, slot, context, StarMethodNameSource(definition, method),
+                    var bridge = BridgeMethodSource(owner, method, slot, context, StarMethodNameSource(owner.Name, method, context),
                         slotMemberName: slot.ExplicitClrName.OrDefault() ?? slot.Name.OrDefault());
                     row.InterfaceForwarder = bridge;
                     context.AttachMethod(definition, bridge, method);
@@ -102,11 +107,11 @@ static partial class FBoundStarProjectionErasure
             foreach (var (declaringName, method) in InheritedConcreteBaseMethodsSource(owner, context.Demand))
             {
                 if (method.TypeParams.OrEmpty().Any(parameter => parameter.Constraints.OrEmpty().Any(ContainsOwnerTv))) continue;
-                var declaring = (IBirTypeDeclaration)context.SourceDefinitions[declaringName].Source;
-                var bridgeName = BaseStarMethodNameSource(declaringName, declaring, method);
+                var bridgeName = StarMethodNameSource(declaringName, method, context, inherited: true);
                 var slot = InterfaceSlotSource(method, bridgeName, owner.Name, context, sourceOwner: declaringName);
                 var key = SourceMethodKey(slot);
-                if (key == null || !seen.Add(key)) continue;
+                if (key == null || !seen.Add(key))
+                    throw new InvalidOperationException($"duplicate inherited existential slot for '{declaringName}.{bridgeName}'");
                 methods.Add(slot);
                 methodProofSources.Add((slot, method));
                 var bridge = BridgeMethodSource(owner, method, slot, context, bridgeName, new TypeNode.Fqn(declaringName));
@@ -116,12 +121,11 @@ static partial class FBoundStarProjectionErasure
             foreach (var inner in context.Owners.Values.Where(candidate => candidate.Needed
                 && candidate.SemanticOwner == owner.Name && candidate.Inner))
             {
-                var ordinal = 0;
                 var innerDeclaration = context.Definition(inner);
                 if (innerDeclaration is BirClassDefinition abstractInner && abstractInner.Abstract.OrDefault()) continue;
                 foreach (var constructor in innerDeclaration.Ctors.OrEmpty())
                 {
-                    var factory = InnerConstructorFactorySource(owner, inner, constructor, ordinal++, context);
+                    var factory = InnerConstructorFactorySource(owner, inner, constructor, context);
                     var key = SourceMethodKey(factory.Slot);
                     if (key == null || !seen.Add(key)) throw new InvalidOperationException(
                         $"duplicate existential inner-constructor factory for '{inner.Name}'");
@@ -201,11 +205,13 @@ static partial class FBoundStarProjectionErasure
           + string.Join(";", method.Params.OrEmpty().Select(parameter => TypeNode.ToJson(FunctionSignatureIdentity.SignatureType(parameter))))
           + "|" + KotlinOverrideSlotBridge.MethodTypeParameterShapeKey(method.TypeParams.OrDefault(), Array.Empty<TypeNode>());
 
-    static string StarMethodNameSource(IBirTypeDeclaration owner, BirFunctionDeclaration method) =>
-        "$star$" + method.Name.OrDefault() + "$" + owner.Methods.OrEmpty().TakeWhile(candidate => !ReferenceEquals(candidate, method)).Count();
-    static string BaseStarMethodNameSource(string name, IBirTypeDeclaration owner, BirFunctionDeclaration method) =>
-        "$star$base$" + new string(name.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray())
-        + "$" + method.Name.OrDefault() + "$" + owner.Methods.OrEmpty().TakeWhile(candidate => !ReferenceEquals(candidate, method)).Count();
+    static string StarMethodNameSource(string owner, BirFunctionDeclaration method, CarrierRealizationContext context,
+        bool inherited = false)
+    {
+        var shape = context.Overloads.Method(method);
+        var prefix = inherited ? "$star$base$" : "$star$";
+        return prefix + shape.LinkageStem + "$" + shape.Suffix(inherited ? "base" : "slot", owner);
+    }
 
     static IEnumerable<(string Name, BirFunctionDeclaration Method)> InheritedConcreteBaseMethodsSource(Owner owner,
         CarrierDemandPlan context)

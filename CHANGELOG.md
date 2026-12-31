@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** rebuild Kotlin consumers of generated star-projection
+  methods and inner-class factories. Their linkage no longer includes
+  the declaration's position among its siblings.
+
 - **Breaking:** C# can call supported nonvirtual methods on generic Kotlin
   classes with the class's actual type parameters. For example,
   `Box<string>.echo` takes and returns `string`, not `object`. Rebuild

@@ -2005,7 +2005,7 @@ internal object BirMessagePack {
         }
         value.versionOverload?.let { child ->
             packer.packString("versionOverload")
-            packer.packBoolean(child)
+            MessagePackText.write(packer, child)
         }
         value.collectionReceiverView?.let { child ->
             packer.packString("collectionReceiverView")
@@ -2114,7 +2114,7 @@ internal object BirMessagePack {
         }
         value.versionOverload?.let { child ->
             packer.packString("versionOverload")
-            packer.packBoolean(child)
+            MessagePackText.write(packer, child)
         }
         value.preStmts?.let { child ->
             packer.packString("preStmts")

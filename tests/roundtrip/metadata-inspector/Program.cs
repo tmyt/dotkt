@@ -1432,11 +1432,12 @@ static void VerifySourceSlotBindings(string dllPath)
         Require(attributes.DeclarationIdentity(MetadataTokens.EntityHandle(token))?.DistinctName == "read",
             $"{role} must keep read as its logical name, not fetchSuspend");
     }
-    var projectedRow = Method(projected + "$star", "$star$read$0");
+    var projectedOwner = md.TypeDefinitions.Single(handle => DefinitionName(md, handle) == projected + "$star");
+    var projectedHot = MetadataTokens.GetToken(Method(projected, "fetchSuspend"));
+    var projectedRow = md.GetTypeDefinition(projectedOwner).GetMethods().Single(handle =>
+        members.TryGetValue(MetadataTokens.GetToken(handle), out var member) &&
+        member.Link is { Role: MethodRole.Projection } edge && edge.Row() == projectedHot);
     var slot = attributes.Member(projectedRow);
-    Require(slot?.Link is { Role: MethodRole.Projection } link &&
-            link.Row() == MetadataTokens.GetToken(Method(projected, "fetchSuspend")),
-        $"inherited suspend projection does not reference the selected hot MethodDef: {slot?.Link} vs {MetadataTokens.GetToken(Method(projected, "fetchSuspend")):X8}");
     Require(slot?.Callable?.DistinctName == "read" && attributes.DeclarationIdentity(projectedRow)?.DistinctName == "read",
         "the inherited physical helper has no FIR name; the projection must retain its distinct logical name");
     const string inherited = "roundtrip.suspendunitslot.InheritedUnitBody";

@@ -5083,7 +5083,7 @@ internal static partial class BirGraphJson
         OptionalField<BirInheritedImplementation> field32 = default;
         OptionalField<TypeNode[]> field33 = default;
         OptionalField<bool> field34 = default;
-        OptionalField<bool> field35 = default;
+        OptionalField<string> field35 = default;
         OptionalField<bool> field36 = default;
         OptionalField<string> field37 = default;
         OptionalField<bool> field38 = default;
@@ -5302,7 +5302,7 @@ internal static partial class BirGraphJson
                     break;
                 case "versionOverload":
                     Seen(ref seen, (UInt128)1 << 35);
-                    field35 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field35 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "collectionReceiverView":
                     Seen(ref seen, (UInt128)1 << 36);
@@ -5713,7 +5713,7 @@ internal static partial class BirGraphJson
         OptionalField<BirAttribute[]> field11 = default;
         OptionalField<IBirStatement[]> field12 = default;
         OptionalField<bool> field13 = default;
-        OptionalField<bool> field14 = default;
+        OptionalField<string> field14 = default;
         OptionalField<IBirStatement[]> field15 = default;
         OptionalField<bool> field16 = default;
         OptionalField<string> field17 = default;
@@ -5787,7 +5787,7 @@ internal static partial class BirGraphJson
                     break;
                 case "versionOverload":
                     Seen(ref seen, 1UL << 14);
-                    field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<bool>.Null : OptionalField<bool>.Of(reader.GetBoolean());
+                    field14 = reader.TokenType == JsonTokenType.Null ? OptionalField<string>.Null : OptionalField<string>.Of(ReadString(ref reader));
                     break;
                 case "preStmts":
                     Seen(ref seen, 1UL << 15);

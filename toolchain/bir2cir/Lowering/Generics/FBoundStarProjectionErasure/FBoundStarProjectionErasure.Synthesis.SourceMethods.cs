@@ -87,7 +87,7 @@ static partial class FBoundStarProjectionErasure
     }
 
     static BirFunctionDeclaration BridgeMethodSource(Owner owner, BirFunctionDeclaration method,
-        BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName = null,
+        BirFunctionDeclaration selectedSlot, CarrierRealizationContext context, string bridgeName,
         TypeNode.Fqn callOwner = null, string slotMemberName = null, SourceReferenceContract referenceContract = null,
         TypeNode.Fqn slotOwner = null)
     {
@@ -120,7 +120,7 @@ static partial class FBoundStarProjectionErasure
             HostedGeneratedOrigin = HostedDefinitionOrigins.SelectedSource(method, method.DeclarationId.OrDefault()) is { } sourceId
                 ? (sourceId, "ExistentialForwarder") : null,
             HasNativeOverrideSlot = method.HasNativeOverrideSlot || method.RequiresClrOverride.OrDefault(),
-            Name = bridgeName ?? StarMethodNameSource(context.Definition(owner), method),
+            Name = bridgeName,
             Static = false, Override = false, Virtual = true, Abstract = false,
             Vis = "private", Params = parameters, Ret = result,
             Body = new IBirStatement[] { originalRet is TypeNode.Fqn { Name: "kotlin.Unit" }

@@ -2378,7 +2378,7 @@ data class BirFunctionDeclaration(
     val inheritedImplementation: BirInheritedImplementation? = null,
     val syntheticTypeArgs: List<TypeNode>? = null,
     val payloadLift: Boolean? = null,
-    val versionOverload: Boolean? = null,
+    val versionOverload: String? = null,
     val collectionReceiverView: Boolean? = null,
     val stdlibFactory: String? = null,
     val compilerSuppliedBody: Boolean? = null
@@ -2553,7 +2553,7 @@ data class BirFunctionDeclaration(
         }
         versionOverload?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"versionOverload\":")
-            output.append(value)
+            TypeNodeJson.writeString(value, output)
         }
         collectionReceiverView?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"collectionReceiverView\":")
@@ -2586,7 +2586,7 @@ data class BirConstructor(
     val vis: String? = null,
     val attrs: List<BirAttribute>? = null,
     val primary: Boolean? = null,
-    val versionOverload: Boolean? = null,
+    val versionOverload: String? = null,
     val preStmts: List<BirStatement>? = null
 ) : BirValue {
     override fun writeJson(output: StringBuilder) = writeJson(output, BirLocalBindingOrdinals())
@@ -2690,7 +2690,7 @@ data class BirConstructor(
         }
         versionOverload?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"versionOverload\":")
-            output.append(value)
+            TypeNodeJson.writeString(value, output)
         }
         preStmts?.let { value ->
             if (hasField) output.append(','); hasField = true; output.append("\"preStmts\":")

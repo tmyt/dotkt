@@ -113,7 +113,13 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   every `G<T...>` closure. For an exported declaration the interface is emitted eagerly as declaration ABI, preserves object identity, supports
   arbitrary arity and mixed masks such as `Pair<*, String>`, and is hidden when the DLL is re-imported. Trusted
   `KotlinClassifierIdentity` names the selected owner by a type operand and `KotlinDotKtAbi` preserves its projected view; the carrier's allocated CLR
-  name has no meaning and is chosen collision-free. A named function-local class can also need this interface:
+  name has no meaning and is chosen collision-free. For projected methods that require a separate name,
+  inherited forwarding slots and inner constructor factories, the discriminator is derived from the
+  selected declaration's role, owner and pre-erasure overload shape, not its position among siblings.
+  A version forwarding entry also names its selected original overload, because distinct originals
+  can produce the same earlier-version signature. Calls use declaration links, never the discriminator
+  to select a target.
+  A named function-local class can also need this interface:
   for example, the result of `if (flag) Local(1) else Local("text")` still refers to the original object.
   Its interface stays in the class's lexical access scope and retains its Kotlin reflection identity, but
   does not advertise the local class as a declaration that another module can name.

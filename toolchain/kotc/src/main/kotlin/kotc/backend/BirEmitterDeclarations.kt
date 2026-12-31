@@ -647,6 +647,7 @@ internal fun BirEmitter.sourceInterfaceDefinition(iface: IrClass): BirInterfaceD
 		val association = prop?.let { propertyAssociation(it) }
 		val visibility = sourceVisOf(fn)
 		BirFunctionDeclaration(name = name, declarationId = identity, explicitClrName = explicitName,
+			versionOverload = versionTargets[fn]?.let(::declarationId),
 			propertyName = prop?.name?.asString(), propertyAccessor = accessorKind.takeIf { prop != null }, propertyAssociation = association,
 			isStatic = false, isOverride = false, isVirtual = visibility != "private", isAbstract = abstract, fakeOverride = fakeOverride,
 			vis = visibility.takeUnless { it == "public" },
@@ -2726,7 +2727,7 @@ internal fun BirEmitter.sourceConstructor(klass: IrClass, ctor: IrConstructor, c
 	// binding annotations on an alias constructor must reach bir2cir before the alias TypeDef is hoisted away; omitting
 	// this slot makes a consumer unable to distinguish a Kotlin copy contract from the physical CLR constructor shape.
 	BirConstructor(params = params, declarationId = emittedConstructorDeclarationId(ctor), declarationSourceName = ".ctor",
-		versionOverload = true.takeIf { ctor.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
+		versionOverload = versionTargets[ctor]?.let(::declarationIdForPhysicalAllocation),
 		preStmts = beforeDelegation.takeIf { it.isNotEmpty() },
 		baseArgs = baseArgs, thisArgs = thisArgs?.let { BirField.Value(it) } ?: BirField.Null,
 		delegationSig = delegationSig, delegationDeclarationId = delegationIdentity, delegationOuterSlot = delegationOuterSlot,
@@ -2831,7 +2832,7 @@ internal fun BirEmitter.sourceMethod(fn: IrSimpleFunction, static: Boolean, sema
 	val companionReceiver = companionReceiverType(fn)
 	BirFunctionDeclaration(name = emitName, declarationId = identity, explicitClrName = explicitName,
 		collectionReceiverView = true.takeIf { collectionReceiverDeclaration(fn) != null },
-		versionOverload = true.takeIf { fn.origin == IrDeclarationOrigin.VERSION_OVERLOAD_WRAPPER },
+		versionOverload = versionTargets[fn]?.let(::declarationId),
 		isStatic = static, kotlinStatic = kotlinStatic, isOverride = isOvr, isVirtual = isVirtual, isAbstract = isAbstract,
 		objectOverride = isAnySlot, vis = vis, typeParams = parameters, mods = mods, suspendRet = suspendRet,
 		companionReceiver = companionReceiver, companionMemberKind = "function".takeIf { companionReceiver != null },
