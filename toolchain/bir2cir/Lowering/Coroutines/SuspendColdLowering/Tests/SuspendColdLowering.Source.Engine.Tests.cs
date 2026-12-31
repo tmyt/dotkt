@@ -201,7 +201,7 @@ static partial class SuspendColdLowering
                 var invoke = machine.Methods.Value.Single(candidate => candidate.Name.Value == "invokeSuspend");
                 var create = machine.Methods.Value.Single(candidate => candidate.Name.Value == "create");
                 var allocation = arity == 0 ? ((BirReturn)create.Body.Value[0]).Value.Value
-                    : ((BirVariable)create.Body.Value[0]).Init.Value;
+                    : create.Body.Value.OfType<BirVariable>().Single().Init.Value;
                 Check(machine.Ctors.Value.Length == 1
                     && allocation is BirNew { LocalCtorIndex: { HasValue: true, Value: 0 }, Type.Value: TypeNode.Fqn createOwner }
                     && createOwner.Name == machine.Name.Value,

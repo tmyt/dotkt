@@ -90,6 +90,15 @@ class SuspendFunctionValueTests {
         assertEquals(42, blockOn { suspendFunctionValueStoredLocalTwoArguments() })                                     // 42
         val base = 0
         assertEquals(42, blockOn { suspendFunctionValueStoredInvokeThreeArguments { a, b, c -> suspendFunctionValueStoredAdd(a, b) + c + base } }) // 42 (captures base)
+
+        var entered = false
+        val pair: suspend (Int, Int) -> Int = { a, b -> entered = true; a + b }
+        val erased: Any = pair
+        @Suppress("UNCHECKED_CAST")
+        val rejected = runCatching {
+            blockOn { suspendFunctionValueStoredInvokeThreeArguments(erased as suspend (Int, Int, Int) -> Int) }
+        }
+        check(rejected.isFailure && !entered)
     }
 
     @TestAttribute
