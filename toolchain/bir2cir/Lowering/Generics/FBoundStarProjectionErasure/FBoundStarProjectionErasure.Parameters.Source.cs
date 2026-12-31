@@ -80,7 +80,9 @@ static partial class FBoundStarProjectionErasure
         // IsBoundDeclarationType(parameter, "type") is always false. Their
         // explicit outer fact still owns the exact lexical constructed head.
         var projected = context.Rewrite(type.Value, preserveConstructedHead: outer);
-        if (ordinary)
+        // A captured receiver is not a regular value parameter. Do not
+        // immediately erase the constructed head preserved above.
+        if (ordinary && !outer)
         {
             var valueSlot = context.ProjectOrdinaryParameter(projected);
             if (valueSlot != projected && physicalParameterIndices != null)

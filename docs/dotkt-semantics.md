@@ -2593,6 +2593,11 @@ carriers, so the delegate arity limit does not apply. For example, the
 suspend function. As for other function types, the linked FIR occurrence describes the Kotlin
 signature (§6), including when the function value is returned by another module. See the
 [cross-module invocation examples](../tests/roundtrip/consumer/NullableSuspendFunctionValueTests.kt).
+An unchecked cast through `Any` does not establish the arity of an erased suspend
+value. When both arities use the shared N-argument entry (two or more Kotlin
+arguments), invoking a generated suspend lambda with a different argument count
+throws `IllegalArgumentException` (`System.ArgumentException`) before its body runs.
+The continuation does not count as a Kotlin argument.
 
 ## 8f. A SOURCE declaration wins over a reference-KLIB-projected copy of the same identity (#15)
 
@@ -2981,6 +2986,13 @@ choices: independent methods still receive them from the caller before erasure. 
 lifted implementations without a dispatch
 contract can carry body-only parameters directly. Independent inline methods retain the executable body and its
 lambda operations in their own expanded frame; an ordinary helper call cannot carry a non-local return.
+
+For a non-inline method on `Owner<T>`, using `Queue<T?>` only in the method body does not require another
+parameter on `Owner`. The private implementation captures the selected enclosing argument and its nullable
+representation together. This allows it to satisfy a callee's constraint between the two even though the enclosing
+type cannot be constrained by a method parameter. The public method and the existential view acquire no new
+slots. Field storage, constructor initialization and the signatures of the enclosing type still impose their
+own requirements.
 
 The formula holds recursively and everywhere the slot's type is written — method return, method parameter,
 constructor parameter, field, property, body local, nested type argument, array element, delegate component,

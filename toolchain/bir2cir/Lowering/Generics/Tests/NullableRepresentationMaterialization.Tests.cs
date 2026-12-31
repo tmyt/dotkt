@@ -460,7 +460,7 @@ static partial class NullableRepresentationMaterialization
         var demand = new NullableRepresentationDemand.Variables(); demand.Method.Add(0);
         using var dispatchReferences = ReferenceMetadataIndex.Build([typeof(object).Assembly.Location]);
         NullableBodyDispatch.Build(new NullableRepresentationViews.Owner(dispatchOwner), source, entry,
-            new NullableRepresentationFrame(0, Array.Empty<int>()), dispatchFrame, demand,
+            new NullableRepresentationTypes(new NullableRepresentationFrame(0, []), dispatchFrame, null), demand,
             (method, frame) => AppendParameters(method, frame), dispatchReferences);
         var conditional = (BirConditional)((BirReturn)entry.Body.Value[0]).Value.Value;
         var then = (BirCallInstance)conditional.Then.Value;

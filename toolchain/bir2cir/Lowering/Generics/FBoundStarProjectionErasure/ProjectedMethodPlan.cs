@@ -72,7 +72,8 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
 
     internal static ProjectedMethodPlan Declare(ProjectedClassStorageFrame frame, BirParameter[] operands,
         ReferenceMetadataIndex references, NullableRepresentationFrame representations, TypeNode result, Func<BirTypeParameter, bool> nominal,
-        GenericRepresentationPolicy values, IEnumerable<int> independent, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy)
+        GenericRepresentationPolicy values, IEnumerable<int> independent, IReadOnlyDictionary<string, SupertypeGraph.Def> hierarchy,
+        int? capturedOwnerStart)
     {
         var formals = frame.Declare().ToList();
         // Only the projected entry separates the nominal class witness from the
@@ -81,6 +82,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
         if (representations != null)
             foreach (var index in representations.NullableIndices)
             {
+                if (index >= capturedOwnerStart) continue;
                 var ordinary = representations.SourcePosition(index);
                 var nullable = representations.NullableVariable(new TypeNode.Tv("method", index));
                 var row = formals[ordinary];

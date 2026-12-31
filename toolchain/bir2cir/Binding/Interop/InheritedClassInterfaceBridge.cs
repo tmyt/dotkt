@@ -176,7 +176,7 @@ static partial class InheritedClassInterfaceBridge
                 if (!suspend)
                 {
                     bridge.MaterialFrameOrigin = declarationId;
-                    bridge.LocalBodyEntry = (bridge.DeclarationId.Value, null);
+                    bridge.LocalBodyEntry = new(bridge.DeclarationId.Value, null);
                     bridge.SignatureOverrideDeclarations = interfaceEdges.Select(edge => edge.DeclarationId.Value).Distinct().ToArray();
                 }
                 owner.Methods = owner.Methods.OrEmpty().Append(bridge).ToArray();
