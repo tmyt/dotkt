@@ -86,10 +86,8 @@ forward_call = forward_calls[0]
 parameter = physical["identity"]["params"][0]["type"]
 expected = {"t": "fqn", "name": "object"}
 assert parameter == expected and forward_call["sig"] == [expected], forward_call
-assert forward_call["typeArgs"] == [
-    {"t": "tv", "scope": "method", "i": 0},
-    {"t": "tv", "scope": "method", "i": 1},
-], forward_call
+assert physical["identity"]["typeParams"] == physical["forwarded"]["typeParams"] == [{"name": "T"}]
+assert forward_call["typeArgs"] == [{"t": "tv", "scope": "method", "i": 0}], forward_call
 argument = forward_call["args"][0]
 if argument["k"] == "cast":
     assert argument["type"] == expected, argument

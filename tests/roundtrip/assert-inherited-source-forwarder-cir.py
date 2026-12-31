@@ -33,11 +33,16 @@ for owner in ("genq.SlotBase", "genq.SlotConsumer"):
     slots[owner] = candidates[0]
 assert len(set(identities.values())) == 2
 derived = types["genq.SlotDerived"]
-arguments = [{"t": "tv", "scope": "type", "i": index} for index in range(3)]
+# Slot<T?> still needs the nullable companion; the carrier parameter does not
+# pull an independent storage companion into these nominal owners.
+for owner in ("genq.SlotBase", "genq.SlotConsumer", "genq.SlotDerived"):
+    assert [parameter["name"] for parameter in types[owner]["typeParams"]] == ["T", "$nullable0"]
+arguments = [{"t": "tv", "scope": "type", "i": index} for index in range(2)]
 applications = [({"t": "fqn", "name": owner + "$star"}, slot) for owner, slot in slots.items()]
 applications.append(({"t": "fqn", "name": "genq.SlotConsumer", "args": arguments}, declarations["genq.SlotConsumer"]))
 implementations = [(method, edge) for method in derived["methods"] for edge in method.get("clrInterfaceImpls", [])]
 base = {"t": "fqn", "name": "genq.SlotBase", "args": arguments}
+assert derived["base"] == base
 base_slot = declarations["genq.SlotBase"]["localMethodDefinitionSlot"]
 for application, slot in applications:
     matches = [(body, edge) for body, edge in implementations if edge["owner"] == application

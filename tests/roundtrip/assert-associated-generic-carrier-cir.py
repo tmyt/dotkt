@@ -19,10 +19,13 @@ def nodes(value):
 producer, source, consumer = [json.load(open(path, encoding="utf-8")) for path in sys.argv[1:4]]
 owner = "roundtrip.capturedgeneric.CapturedContextReader"
 selected = [node for node in nodes(source) if node.get("k") == "callInstance"
-            and node["target"]["ownerType"].get("name") == owner + "`2"]
-assert len(selected) == 1 and len(selected[0]["typeArgs"]) == 1
+            and node["target"]["ownerType"].get("name") == owner + "`1"]
+assert len(selected) == 1
+assert selected[0]["target"]["ownerType"]["args"] == [{"t": "fqn", "name": "kotlin.Int"}]
+assert selected[0]["typeArgs"] == [{"t": "fqn", "name": "kotlin.String"}]
 reference = selected[0]["target"]["declarationId"]
 declaration = next(item for item in producer["types"] if item["name"] == owner)
+assert [parameter["name"] for parameter in declaration["typeParams"]] == ["T"]
 method = next(item for item in declaration["methods"]
               if item["name"] == "read" and callable_records(item))
 assert reference == fixture_method(sys.argv[1], declaration, method)
@@ -70,8 +73,17 @@ selected_descriptor = {key: call.get(key) for key in
 assert not any(node.get("t") == "tv" and node.get("scope") == "type" for node in nodes(selected_descriptor))
 construction = operand(consumer, call, call["recv"])
 assert construction["k"] == "new" and construction["memberRef"]["declaringType"] == {
-    "t": "fqn", "name": owner + "`2", "args": [{"t": "fqn", "name": "System.Int32"}] * 2}
+    "t": "fqn", "name": owner + "`1", "args": [{"t": "fqn", "name": "System.Int32"}]}
 assert construction["type"] == {**construction["memberRef"]["declaringType"], "assembly": "RoundtripProducer"}
 assert construction["memberRef"]["assembly"] == "RoundtripProducer"
-assert construction["memberRef"]["parameterTypes"] == [{"t": "tv", "scope": "type", "i": 1}]
+# Kotlin selects the authored, modreq-protected constructor rather than the
+# generated typed CLR surface. Its marker stays in the open owner frame.
+constructor, = (item for item in declaration["ctors"] if item.get("definitionKey"))
+parameter, = (item["type"] for item in constructor["params"])
+assert parameter["t"] == "mod" and parameter["req"] is True
+assert physical_type(parameter["of"]) == {"t": "fqn", "name": "object"}
+marker = parameter["m"]
+assert marker["args"] == [{"t": "tv", "scope": "type", "i": 0}]
+scoped_marker = {**marker, "name": marker["name"] + "`1", "assembly": "RoundtripProducer"}
+assert physical_type(construction["memberRef"]["parameterTypes"]) == [physical_type({**parameter, "m": scoped_marker})]
 print("same-named generic carrier calls retain exact source association and independent method frames")
