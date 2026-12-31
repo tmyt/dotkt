@@ -559,6 +559,24 @@ prior entries, including their default slots, for compatible evolution.
   Isolate private storage behind a private representation when legal. Never
   extend a public frame from a call graph or a private field, deduce an exact
   type from a sample value, or replace an invariant address with an object.
+- An inline declaration has **two consumers**. Ordinary calls and callable
+  references use the stable MethodDef contract. A selected inline expansion
+  consumes its executable payload, with the parameter bindings, original
+  lambda operations and representation frame of that body. Allow the latter
+  frame to change together with its payload. Select it by the same declaration
+  link, not by comparing signatures. A call to a private specialization is
+  not a substitute for the inline body: it prevents non-local returns and
+  embeds an implementation detail in the client. Test a cross-DLL inline
+  lambda with a non-local return and inspect the resulting dependencies.
+  Then run the old client after changing only the producer's inline body.
+- A new private implementation cannot rediscover the non-null classifier
+  of an erased nullable argument. In particular, constructing an array of
+  `T & Any` at Kotlin `T = Int?` requires the same component as
+  `arrayOf(42)`; both arms of an object-or-ordinary choice may already
+  be `object`. Carry the selected qualified argument into the expansion
+  before erasure. For separately callable reified operations prove that
+  the declaration-time evidence actually supports the same operation.
+  A descriptor usable in a predicate is not by itself a CLR type argument.
 - Evidence that a callee cannot derive must cross the boundary **before it
   first needs it**. For public semantic reified parameters reserve the complete
   evidence capability per reified binder in source order at the Kotlin entry,
