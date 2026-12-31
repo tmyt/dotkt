@@ -148,6 +148,9 @@ static partial class FBoundStarProjectionErasure
             if (target == null) return BindProtected();
             call = LocalFieldAccessor(owner, target, name, role, receiver, arguments, returnType);
             bound = BindInheritedStarMemberSource(call, state);
+            // Only a successful projection replaces the selected field accessor
+            // with its interface slot. That slot can be assembly-private.
+            if (call.LocalMethodDefinition == target) return BindProtected();
         }
         else
         {
@@ -184,8 +187,8 @@ static partial class FBoundStarProjectionErasure
         }
         // Result conversion can wrap the accessor in an arbitrary expression.
         // Only the call itself carries the selected slot.
-        if (call.OwnerType.OrDefault() is not TypeNode.Fqn physical
-            || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References)) return BindProtected();
+        if (owner.DeclarationAssembly != null && (call.OwnerType.OrDefault() is not TypeNode.Fqn physical
+            || !IsExistentialPhysicalCarrier(physical, state.Owners, state.References))) return BindProtected();
         // The receiver and assigned value move into the selected call. A
         // statement write remains a statement; no executable operand is cloned.
         return node is BirSetField ? new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of((IBirExpression)bound) } : bound;

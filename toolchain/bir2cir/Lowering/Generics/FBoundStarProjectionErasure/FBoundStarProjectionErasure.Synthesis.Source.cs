@@ -22,6 +22,8 @@ static partial class FBoundStarProjectionErasure
         inherited = inherited.GroupBy(PhysicalKey, StringComparer.Ordinal)
             .Select(group => BirGraphValue.CopyType(group.First())).ToList();
         var methods = new List<BirFunctionDeclaration>();
+        var privateMethods = new List<BirFunctionDeclaration>();
+        TypeNode.Fqn privateOwner = null;
         var inheritedMethods = new List<InheritedBaseSlot>();
         var methodProofSources = new List<(BirFunctionDeclaration Slot, BirFunctionDeclaration Source)>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -29,6 +31,13 @@ static partial class FBoundStarProjectionErasure
         {
             var originals = definition.Methods.Value.Where(method => !method.Static.OrDefault()
                 && !NullableRepresentationViews.IsPrivateBodyEntry(method)).ToArray();
+            // A synthesized accessor is private even for a published field.
+            // Its operation belongs to the selected field, not to the accessor.
+            var localFields = definition.Fields.OrEmpty().Where(field => field.Vis.OrDefault() == "private")
+                .Select(LocalFieldDefinitions.IdentityOf).ToHashSet();
+            bool ProducerOnly(BirFunctionDeclaration method) =>
+                definition is BirClassDefinition && method.Vis.OrDefault() == "private" &&
+                (method.LocalMethodDefinition?.ProjectedField is not { } field || localFields.Contains(field));
             var collisions = originals
                 .GroupBy(SourceMethodKey).Where(group => group.Count() > 1).SelectMany(group => group).ToHashSet();
             foreach (var method in originals)
@@ -59,12 +68,18 @@ static partial class FBoundStarProjectionErasure
                     context.AttachMethod(definition, bridge, method);
                     continue;
                 }
-                methods.Add(slot);
+                if (ProducerOnly(method))
+                {
+                    privateOwner ??= new TypeNode.Fqn(context.Demand.AllocateTypeName(owner.Name + "$access"));
+                    row.PrivateOwner = privateOwner;
+                    privateMethods.Add(slot);
+                }
+                else methods.Add(slot);
                 methodProofSources.Add((slot, method));
                 row.EmittedSlot = slot;
                 if (requiresBridge)
                 {
-                    var bridge = BridgeMethodSource(owner, method, slot, context);
+                    var bridge = BridgeMethodSource(owner, method, slot, context, slotOwner: row.PrivateOwner);
                     row.InterfaceForwarder = bridge;
                     context.AttachMethod(definition, bridge, method);
                 }
@@ -127,6 +142,18 @@ static partial class FBoundStarProjectionErasure
         // A function-local view is not a downstream classifier. Keep it in the
         // original access scope, including any protected base interfaces.
         var (scope, visibility) = context.ExistentialPlacement(root, definition);
+        if (privateOwner != null)
+        {
+            var access = new BirInterfaceDefinition {
+                Name = privateOwner.Name, Kind = "interface", Vis = "internal", Generated = true,
+                Interfaces = Array.Empty<TypeNode>(), Fields = Array.Empty<BirFieldDeclaration>(),
+                Ctors = Array.Empty<BirConstructor>(), Properties = Array.Empty<BirPropertyDeclaration>(),
+                Methods = privateMethods.ToArray(),
+            };
+            if (scope != null) access.NestedIn = scope;
+            context.AttachType(root, access);
+            definition.Interfaces = definition.Interfaces.OrEmpty().Append(privateOwner).ToArray();
+        }
         var erased = new BirInterfaceDefinition {
             Name = owner.ErasedName, Kind = "interface", Generated = true,
             Base = OptionalField<TypeNode>.Null, Interfaces = inherited.ToArray(),

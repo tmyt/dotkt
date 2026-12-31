@@ -148,7 +148,10 @@ static partial class FBoundStarProjectionErasure
                 "unrenamed inherited carrier lost its physical ID or selected source association");
             SynthesizeSource(selected, context);
             var row = context.Declarations.Slots(selected).Values.Single();
-            var carrier = (BirInterfaceDefinition)root.Types.Value[1];
+            var carrier = root.Types.Value.OfType<BirInterfaceDefinition>().Single(t => t.Name.Value == row.PrivateOwner?.Name);
+            Require(carrier.Vis.Value == "internal" && root.Types.Value.Single(t => t.Name.Value == selected.ErasedName)
+                    .Methods.OrEmpty().Length == 0,
+                "an implementation-only operation leaked into the public carrier");
             var slot = carrier.Methods.Value.Single();
             var bridge = owner.Methods.Value[1];
             Require(ReferenceEquals(owner.Methods.Value[0], method) && ReferenceEquals(method.Body.Value, body)
@@ -181,7 +184,7 @@ static partial class FBoundStarProjectionErasure
             method.Overrides = default;
             var call = (BirCallInstance)((BirReturn)bridge.Body.Value.Single()).Value.Value;
             Require(bridge.Generated.Value && bridge.PhysicalSlotBridge.Value && bridge.Vis.Value == "private"
-                && bridge.ClrInterfaceImpls.Value.Single().Owner.Value == new TypeNode.Fqn("Box$star")
+                && bridge.ClrInterfaceImpls.Value.Single().Owner.Value == row.PrivateOwner
                 && call.DeclarationId.Value == "apply" && call._exactExistentialBridgeOwnerCall.Value && call.ClrOwnerResolved.Value
                 && call.LocalMethodDefinition != null && ReferenceEquals(call.LocalMethodDefinition, method.LocalMethodDefinition)
                 && call.Args.Value[0] is BirCast { _exactBridgeCast.Value: true, E.Value: BirLocal }

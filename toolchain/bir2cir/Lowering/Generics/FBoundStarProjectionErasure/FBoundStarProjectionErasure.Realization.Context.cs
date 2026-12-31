@@ -14,6 +14,7 @@ static partial class FBoundStarProjectionErasure
         internal BirFunctionDeclaration Slot { get; }
         internal TypeNode[] FrozenSignature { get; }
         internal SourceReferenceContract ReferenceContract { get; set; }
+        internal TypeNode.Fqn PrivateOwner { get; set; }
         internal BirFunctionDeclaration EmittedSlot { get; set; }
         internal BirFunctionDeclaration InterfaceForwarder { get; set; }
 
