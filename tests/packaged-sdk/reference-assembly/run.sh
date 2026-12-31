@@ -197,7 +197,8 @@ class FixedBuilder : Builder<Material> {
     override fun <T : Material> build(): Any = System.Collections.Generic.Queue<T>()
 }
 interface InterfaceMaterial
-class InterfaceWidget<V> : InterfaceMaterial
+open class InterfaceBase : InterfaceMaterial
+class InterfaceWidget<V> : InterfaceBase()
 interface InterfaceBuilder<K : InterfaceMaterial> { fun <T : K> build(): Any }
 class FixedInterfaceBuilder : InterfaceBuilder<InterfaceMaterial> {
     override fun <T : InterfaceMaterial> build(): Any = System.Collections.Generic.Queue<T>()
@@ -359,7 +360,8 @@ fun main() {
     val interfaceBuilder: refprobe.InterfaceBuilder<refprobe.InterfaceMaterial> = refprobe.FixedInterfaceBuilder()
     val interfaceDirect = interfaceBuilder.build<refprobe.InterfaceWidget<*>>() as System.Object
     val interfaceThrough = refprobe.relayInterface<refprobe.InterfaceWidget<*>>(interfaceBuilder) as System.Object
-    check(interfaceThrough.GetType() == interfaceDirect.GetType())
+    val expected = System.Collections.Generic.Queue<refprobe.InterfaceWidget<*>>() as System.Object
+    check(interfaceThrough.GetType() == interfaceDirect.GetType() && interfaceDirect.GetType() == expected.GetType())
     check(result() == 42)
     val tagged: Tagged = Direct()
     val cell = Cell<String>(7)

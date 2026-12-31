@@ -84,7 +84,7 @@ static partial class NullableRepresentationMaterialization
                 }
                 else yield return bound;
         }
-        return Visit(start).OfType<TypeNode.Fqn>();
+        return Visit(start).Select(FBoundStarProjectionErasure.StripSourceNullability).OfType<TypeNode.Fqn>();
     }
 
     static IEnumerable<BirGraphValue> PublishedSlots(BirGraphValue declaration)

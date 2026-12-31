@@ -17,11 +17,11 @@ static partial class NullableRepresentationDemand
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
-        // Only the nullable companion is a function of the ordinary CLR
-        // argument. In particular the array element is selected by the caller:
-        // a bound or erased value type is not evidence of the actual component.
-        bool Carries(RepresentationRole role) => OwnsBodyFrame
-            && (role != RepresentationRole.Nullable || IsLocal || View.IsImplementationOrInline);
+        // A separately callable entry supplies body-only value storage through
+        // the same private helper as a virtual slot. Array components are still
+        // chosen by the caller, not derived from the erased storage type.
+        bool Carries(RepresentationRole role) => OwnsBodyFrame && (IsLocal || View.IsImplementationOrInline ||
+            role is not (RepresentationRole.Nullable or RepresentationRole.Storage or RepresentationRole.NullableStorage));
         IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
             .Concat(Carries(role) ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
         internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
@@ -157,7 +157,7 @@ static partial class NullableRepresentationDemand
                 for (var index = 0; index < method.TypeParameters.Length; index++)
                     // A caller can forward a declared proof even when the
                     // method supplies no value of that type and never calls an override.
-                    if (method.TypeParameters[index].Constraints.OrEmpty().Any(c => c is TypeNode.Tv)
+                    if (method.TypeParameters[index].Constraints.OrEmpty().Any(c => c is TypeNode.Tv { Scope: "type" })
                         || policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
                             method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null)))
                         method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Storage);

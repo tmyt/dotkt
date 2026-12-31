@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** rebuild clients of Kotlin generic methods. Declared bounds
+  now determine how a method passes a projected type to another generic
+  operation. Forwarding a call instead of constructing the value directly
+  no longer changes that type or publishes the callee's storage parameters.
+
 - **Breaking:** rebuild Kotlin consumers of generated star-projection
   methods and inner-class factories. Their linkage no longer includes
   the declaration's position among its siblings.

@@ -59,7 +59,9 @@ sealed partial class ProjectedCallableEntries
                 ? new IBirTypeDeclaration[] { owner } : new IBirTypeDeclaration[] { owner, shadow } } };
             var target = RuntimeMethodDefinitions.IdentityOf(declared);
             var prepared = CapturedGenericInvocation.BindPhysicalDeclarations(CapturedGenericInvocation.PrepareLocalDeclarations(files, false), files);
-            var entries = new ProjectedCallableEntries(files, refs, false, prepared, null, null);
+            var policy = new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs);
+            policy.RegisterCurrentPhysicalOwners(files[0].Types.Value.Select(t => t.Name.Value), new Dictionary<string, string>());
+            var entries = new ProjectedCallableEntries(files, refs, false, prepared, null, policy);
             var call = new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Gate", [nullable])),
                 Method = "select",
