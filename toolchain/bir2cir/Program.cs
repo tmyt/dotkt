@@ -1136,7 +1136,7 @@ sealed class Pipeline
             (file, type) => {
                 aliasTransitions.AdmitMaterializedTypes(file, new[] { type });
                 genericRepresentations.AdmitMaterializedNativeTypes(file, new[] { type });
-            });
+            }) { Overloads = signatures.Overloads };
         void AdmitMaterializedTypes(BirFileDeclaration file, IReadOnlyList<IBirTypeDeclaration> appended)
         {
             aliasTransitions.AdmitMaterializedTypes(file, appended);

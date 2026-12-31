@@ -1,5 +1,6 @@
 """Check actual stdlib lexical self operands and runtime method coverage."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -17,19 +18,27 @@ def walk(value):
 runtime_dir, reference_dir, log = map(Path, sys.argv[1:])
 required = {
     "Result": ("kotlin.Result", ("getOrNull", "exceptionOrNull", "ToString", "GetHashCode", "Equals",
-                               "get_value", "get_isSuccess", "get_isFailure", "$star$getOrNull$0")),
-    "Continuation": ("kotlin.coroutines.Continuation", ("$star$resumeWith$0", "$star$get_context$1")),
+                               "get_value", "get_isSuccess", "get_isFailure"), ("getOrNull",)),
+    "Continuation": ("kotlin.coroutines.Continuation", (), ("resumeWith", "get_context")),
 }
 verified_methods = []
-for filename, (name, methods) in required.items():
+for filename, (name, methods, star_members) in required.items():
     runtime = json.loads((runtime_dir / f"{filename}.cir.json").read_text())
     reference = json.loads((reference_dir / f"{filename}.cir.json").read_text())
     owner, = [node for node in runtime["types"] if node.get("name") == name]
     reference_owner, = [node for node in reference["types"] if node.get("name") == name]
     assert len(owner["typeParams"]) == len(reference_owner["typeParams"]) == 1, "source generic declaration changed"
     exact = {"t": "fqn", "name": name, "args": [{"t": "tv", "scope": "type", "i": 0}]}
+    selected = []
     for method_name in methods:
         method, = [node for node in owner["methods"] if node.get("name") == method_name]
+        selected.append(method)
+    for member in star_members:
+        bridge, = [node for node in owner["methods"]
+                   if re.fullmatch(rf"\$star\${re.escape(member)}\$[0-9A-F]{{32}}", node.get("name", ""))]
+        selected.append(bridge)
+    for method in selected:
+        method_name = method["name"]
         assert method.get("body"), f"missing actual runtime body: {name}.{method_name}"
         own = [node for node in walk(method["body"]) if node.get("recv", {}).get("k") == "this"
                and "ownerType" in node]

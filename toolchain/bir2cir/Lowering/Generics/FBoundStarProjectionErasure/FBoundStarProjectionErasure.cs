@@ -385,12 +385,12 @@ static partial class FBoundStarProjectionErasure
         _ => type,
     };
 
-    static string InnerConstructorFactoryName(Owner inner, int ordinal)
+    static string InnerConstructorFactoryName(Owner inner, string suffix)
     {
         // The full UTF-8 classifier is encoded injectively. Replacing punctuation with '_' made distinct legal
         // Kotlin names such as `A-B` and A_B compete for the same MethodDef name on one existential outer.
         var token = Convert.ToHexString(Encoding.UTF8.GetBytes(inner.Name));
-        return "$star$new$" + token + "$" + ordinal;
+        return "$star$new$" + token + "$" + suffix;
     }
 
 

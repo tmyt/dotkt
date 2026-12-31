@@ -82,7 +82,8 @@ class Box<T : Bound>(val value: T) {
 }
 private fun <E> throughHelper(value: E): E = value
 class InvariantBox<T>(initial: T) {
-    fun current(): T = value
+    private fun unrelated(): Int = 17
+    @kotlin.clr.ClrName("ReadCurrent") fun current(): T = value
     fun echo(item: T, count: Int?): T = item
     fun <U> choose(first: T, other: U): T = first
     fun <U> second(first: T, other: U): U = other
@@ -372,7 +373,7 @@ if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }
     throw new Exception("An erased Kotlin setter must not bypass the typed property.");
 string text = constructed.value;
 // !0 and !!0 must not be interchanged or leak the erased Kotlin body.
-string currentText = constructed.current();
+string currentText = constructed.ReadCurrent();
 string echoed = constructed.echo("typed", null);
 if (new DispatchCollision<string>().f(42) != 1) throw new Exception("Lost virtual projection.");
 string first = constructed.choose(echoed, 42);
@@ -739,6 +740,9 @@ cp "$impl" "$ws/replacement.dll"
 # must not change the public owner frame or add a second obligation.
 sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
+# A private insertion in the replacement must not renumber the published
+# star.current() call in the already compiled Kotlin consumer.
+sed -i '/^    private fun unrelated(): Int = 17$/d' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
