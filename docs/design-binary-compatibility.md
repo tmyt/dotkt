@@ -329,6 +329,16 @@ assembly. Resolving an unmodified signature then casting is not equivalent.
 Test that the CLR client selects the typed constructor and runs the same
 initializer once, including when both closed parameters reflect as object.
 
+The surface includes signatures **using** that class. For example, with
+`fun make(s: String) = Box(s)` and `fun pass(b: Box<String>) = b`, a C#
+client must be able to assign `make("text")` directly to `Box<string>`,
+pass it back to `pass`, and observe reference equality with the result.
+The compiler's existential carrier is not a faithful .NET return type here.
+Keep the Kotlin ABI if it also supports erased cast values; the adapter
+performs the checked conversion only at the typed publication boundary.
+If a nominal construction does not exist for the requested CLR view,
+do not silently replace the object by a copy.
+
 The CLR PropertyDef selects a typed getter; the Kotlin declaration and its
 existential view can select a different getter on the **same** object. Test
 the distinction with an erased-bound array retained as `Array<E>` inside
