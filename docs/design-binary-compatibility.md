@@ -461,7 +461,26 @@ ordinary CLR delegate can carry its values. In particular, a nullable
 value type must stay nullable in the adapter's Invoke signature, and
 a specialized array requires a representation conversion, not a cast.
 Never re-lower selected CLR delegate arguments using a different set of
-local value types.
+local value types. Retain the selected executable signature for the entire
+projection. The spelling of a nested type in a metadata record is not
+its identity in the lowering graph.
+
+The call boundary determines which conversion can happen. A declaration
+`fun get(): suspend () -> Int` has a direct callback result. A declaration
+`suspend fun get(): suspend () -> Int` completes once to *produce* the
+callback. Its outer task is not an operation to invoke. Projecting both
+layers would require a `Task<Func<Task<int>>>` result and a conversion
+of the completed value, including propagation of failure and cancellation.
+Until that conversion exists, preserve the outer task and document the
+nested slot as unprojected. Do not present the direct-slot projection
+as support for the nested case.
+
+Representability is checked before constructing adapters. In particular,
+a CLR byref-like value cannot become a captured field, even if a Kotlin
+program merely passes the original function value through. Do not let
+a convenience entry invalidate a valid Kotlin program. For each generated
+await, the selected GetResult signature determines whether a value is
+returned. `Unit?` has two observable values; a void return has none.
 
 **C# reified convention.** Supply no evidence argument at the public
 entry. Its adapter must supply the full capabilities of the corresponding
