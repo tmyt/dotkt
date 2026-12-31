@@ -1929,16 +1929,28 @@ cross-module half of the rule kotc applies to same-module and external defaults.
 `fun <T> f(xs: MutableList<T> = mutableListOf())` omitted
 from a consumer as `f<String>()` builds a `MutableList<String>`, not a `MutableList<Any>` holding the right values.
 
-An exported ordinary default that needs the declaring scope evaluates there. Its carrier selects a compiler-generated
-evaluator and passes only the receivers and earlier arguments the expression reads. Local omissions, including
-those inside exported inline bodies, select that same evaluator. The original default's lambda or callable-reference
-body stays in that lexical scope; the helper is not a Kotlin source declaration.
+An exported non-inline callable publishes one evaluator per defaulted position.
+The evaluator belongs to the declaring callable, even for inherited defaults. Its
+inputs come from the declaration, **not** the order or subset of reads in the
+expression. The dispatch receiver (or the enclosing instance of an inner
+constructor) is the instance for a receiver-based entry. The remaining preceding
+slots, including extension and context parameters, follow the declared call
+vector. Pass the values already evaluated by the call plan; never evaluate an
+argument again. A generated call uses the same capture analysis as an
+explicit call once those values are bound. Interface evaluators dispatch on
+the actual receiver. A boxable input involving a variant owner parameter
+crosses the evaluator's return boundary as a whole value with a neutral
+result type, so the generated return does not invalidate CLR variance.
+The evaluator is not a Kotlin source declaration.
 
-A read of a bound argument or receiver needs no evaluator. A composition of those values, constants, and fully
-public calls also stays in the caller's evaluation plan. This preserves the selected type application as one
-default supplies an input to the next, even when the declared parameter type is star-projected. Defaults of
-non-exported declarations and inline defaults continue to expand in their existing scope. Annotation declaration
-defaults remain metadata values, including exact class tokens.
+An executable default's carrier selects that evaluator. Its lambda or
+callable-reference body stays in the declaring scope. The same rule applies
+to local omissions, including those inside exported inline bodies. A CLR
+constant can still be used directly, but its evaluator remains available for
+existing clients compiled when the default was an expression. Non-exported
+and inline defaults continue to expand in their existing scope. Annotation
+defaults remain metadata values, including exact class tokens; enum
+constructors do not publish externally callable defaults.
 
 ## 7a. A call value NOTHING reads is still evaluated — unless evaluating it is genuinely unobservable
 

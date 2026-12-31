@@ -46,6 +46,15 @@ static partial class CapturedGenericInvocation
     public static BirFileDeclaration[] PreserveSourceFacts(IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs,
         SourceDeclarationSignatures signatures = null)
     {
+        var preserve = SourceFactCollector(roots, refs, signatures);
+        return roots.Select(file => (BirFileDeclaration)preserve(file, file)).ToArray();
+    }
+
+    // A default payload is opaque on the first walk. Its calls only acquire
+    // actual projected operands when the caller's bindings are substituted.
+    internal static Func<BirFileDeclaration, BirGraphValue, BirGraphValue> SourceFactCollector(
+        IReadOnlyList<BirFileDeclaration> roots, ReferenceMetadataIndex refs, SourceDeclarationSignatures signatures)
+    {
         ResetModule();
         var locals = new Dictionary<string, IReadOnlyList<BirTypeParameter>>(StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(root => root.Types.OrEmpty()))
@@ -69,10 +78,10 @@ static partial class CapturedGenericInvocation
                 : (locals.ContainsKey(type.Name) ? type.Name : refs?.RecordedPhysicalTypeName(type.Name) ?? type.Name, null, false);
         BirFileDeclaration currentFile = null;
         Dictionary<string, BirFunctionDeclaration> lexical = null;
-        return roots.Select(root => {
-            currentFile = root; lexical = null;
-            return (BirFileDeclaration)root.Rewrite(Visit);
-        }).ToArray();
+        return (file, node) => {
+            if (!ReferenceEquals(currentFile, file)) { currentFile = file; lexical = null; }
+            return node.Rewrite(Visit);
+        };
 
         BirFunctionDeclaration Lexical(string id)
         {
