@@ -1490,7 +1490,9 @@ sealed class Pipeline
         var surfaceTypes = new BirTypeLowering.PhysicalTypeContext(refs, refBuild: referenceBuild, isValue: isValueFqn,
             localTypes: physicalPreparation.EmittedLocalTypes, nullableFrames: physicalTypeFrames,
             interfaceMarkers: valueRepresentations.InterfaceMarkers);
-        var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
+        var delegateDeclarations = new PhysicalDelegateDeclarations {
+            Origins = origins, AllocateTypeName = generatedTypeNames.AllocateTypeName,
+        };
         declarationPhysicalNames = clrScalarFacades.Plan(captured, declarationPhysicalNames, overrideDisplacements, refs, referenceBuild,
             () => BirTypeLowering.LowerPhysicalType(refs.CompilerRuntimeDeclaration("kotlin.reflect.KType"),
                 scalarProjection, typeArg: true), companionExtensionBindings.StaticMethods, surfaceTypes,

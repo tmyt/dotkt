@@ -58,6 +58,11 @@ typealias Wide40 = (
     Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
     Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
 ) -> Int
+typealias WideUnit23 = (
+    String?, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int, Int, Int, Int, Int, Int, Int, Int,
+    Int, Int, Int,
+) -> Unit
 fun applyWide(callback: Wide23): Int =
     callback(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
 fun applyWide(callback: Wide40): Int =
@@ -67,6 +72,10 @@ fun makeWide(seed: Int): Wide23 {
     val wideBias = seed + 7
     return { first, _, _, _, _, _, _, _, _, _,
         _, _, _, _, _, _, _, _, _, _, _, _, last -> 100 * first + last + wideBias }
+}
+fun passOptionalWide(callback: WideUnit23?): WideUnit23? {
+    callback?.invoke("kotlin", 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)
+    return callback
 }
 fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
 fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
@@ -473,6 +482,14 @@ static void CheckWideCallbacks(int replacementBias)
     if (returned(1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) != expected ||
         ApiKt.applyWide(returned) != expected)
         throw new Exception("The returned wide delegate could not be invoked or passed back to Kotlin.");
+
+    var calls = new List<(string?, int)>();
+    var action = ApiKt.passOptionalWide((first, _, _, _, _, _, _, _, _, _,
+        _, _, _, _, _, _, _, _, _, _, _, _, last) => calls.Add((first, last)));
+    action?.Invoke(null, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 42);
+    if (!calls.SequenceEqual(new (string?, int)[] { ("kotlin", 23), (null, 42) }) ||
+        ApiKt.passOptionalWide(null) is not null)
+        throw new Exception("The nullable wide Unit callback did not preserve arguments, invocation, or null.");
 }
 
 static async Task CheckSuspendCallbacks()

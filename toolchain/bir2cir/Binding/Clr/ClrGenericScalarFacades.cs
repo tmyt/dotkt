@@ -153,6 +153,21 @@ sealed partial class ClrGenericScalarFacades
 
     internal ClrGenericScalarFacades(IEnumerable<BirFileDeclaration> roots, SourceDeclarationSignatures signatures)
     {
+        var ownersById = roots.SelectMany(file => file.Types.OrEmpty()).Where(type => type.Name.HasValue)
+            .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
+        bool IsExposed(IBirTypeDeclaration type)
+        {
+            while (type != null)
+            {
+                if ((type.RoundtripTypeFacts?.Visibility ?? type.Vis.OrDefault()) is not (null or "public" or "protected"))
+                    return false;
+                var enclosing = type.SemanticOwner.OrDefault() ?? type.NestedIn.OrDefault();
+                if (enclosing == null) break;
+                if (!ownersById.TryGetValue(enclosing, out type)) return false;
+            }
+            return true;
+        }
+
         foreach (var owner in Owners(roots))
         foreach (var method in owner.Methods)
         {
@@ -173,6 +188,9 @@ sealed partial class ClrGenericScalarFacades
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
             {
+                // A public method inside a hidden owner is not an export.
+                // It must not cause publication of a new public delegate.
+                if (!IsExposed(owner.Type)) continue;
                 // A suspend declaration returns Task<R>. R is nested, not a
                 // direct callback slot. Converting R would require mapping
                 // the Task itself; never treat it as the operation it returns.
@@ -587,7 +605,7 @@ sealed partial class ClrGenericScalarFacades
             Name = target.Name, Vis = target.Vis, Static = owner.Type == null || target.Static.OrDefault(),
             // CompilerGenerated excludes this CLR entry from dll2klib's source
             // API. It does not change the public MethodDef's CLI visibility.
-            Generated = true, Params = parameters, Ret = result, TypeParams = rows,
+            Generated = true, SourceClrBoundary = true, Params = parameters, Ret = result, TypeParams = rows,
             Attrs = SurfaceAttributes(target.Attrs), RetAttrs = SurfaceAttributes(target.RetAttrs),
             RetNullableFlags = target.RetNullableFlags,
         };
