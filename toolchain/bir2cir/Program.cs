@@ -724,7 +724,8 @@ sealed class Pipeline
         var nullableWitnessDemand = NullableWitnessDemand.Collect(captured, refs, declarationParameters, localDefaults);
         foreach (var source in captured) ReflectedKotlinType.CaptureCalls(source, nullableWitnessDemand.Reflected, collectionInputs.Helpers, declarationParameters);
         RoundtripMetadata.FreezeSuspendResults(captured);
-        var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs);
+        var genericRepresentations = GenericRepresentationPolicy.CreateSource(captured, sourceIndex.CollisionAliases, refs,
+            bound => valuePolicy.ErasesRuntimeBound(bound) || LogicalText.IsLogical(bound));
         bool PublishedKotlinDeclaration(BirOverride edge, int arity) =>
             edge.Kind.OrDefault() is "method" or "getter" or "setter" && edge.DeclarationId.OrDefault() is { } id
             && edge.Owner.OrDefault() is TypeNode.Fqn owner && !genericRepresentations.UsesNativeOwnerSlots(owner)
