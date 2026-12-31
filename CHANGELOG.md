@@ -5,6 +5,23 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+## 0.9.45 (2026-12-31)
+
+This stable release includes the changes from beta1, RC1, and RC2 below.
+DotKt uses Kotlin 2.5.0 and targets .NET 8, 9, 10, and 11. Upgrade to
+`DotKt.Sdk/0.9.45` in your project or pin `DotKt.Sdk` to `0.9.45` under
+`msbuild-sdks` in `global.json`. For multiplatform projects, pin both
+`DotKt.Sdk` and `DotKt.Sdk.Mpp` to `0.9.45` there. Rebuild Kotlin libraries
+and their consumers with the same SDK.
+
+- Apply supported Kotlin edits to a running .NET 10 Debug app with
+  [Hot Reload](docs/user/hot-reload.md), including supported Compose edits
+  with a compatible Compose Runtime and a registered host.
+- Build `net11.0` projects on .NET 11-only hosts and publish Kotlin
+  executables directly with NativeAOT.
+- Use C# extension indexers from Kotlin and expose supported public Kotlin
+  extension operators `get` and `set` as C# 15 extension indexers.
+
 ## 0.9.45-rc2 (2026-12-31)
 
 This release candidate uses Kotlin 2.5.0. Use `Sdk="DotKt.Sdk/0.9.45-rc2"`

@@ -62,7 +62,7 @@ Sequence and Regex coverage lives in `tests/basic/fixtures/SequenceOperationTest
 
 ## SDK build outputs
 
-DotKt 0.9.44 targets .NET 8, 9, 10 and 11. See [target frameworks](targeting.md)
+DotKt 0.9.45 targets .NET 8, 9, 10 and 11. See [target frameworks](targeting.md)
 for build requirements and standard-library selection, or [library distribution](libraries.md)
 to use a .NET 8 library from a .NET 10 application.
 
