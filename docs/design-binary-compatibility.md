@@ -645,6 +645,25 @@ prior entries, including their default slots, for compatible evolution.
   A forwarding stub is valid only if it preserves the old dispatch point,
   accessibility, storage, exception and evaluation behavior.
 
+Treat visibility of the *selected operation* separately from the need for an
+erased receiver. A generated getter for a published field may be physically
+private. Conversely, a private getter called only on the exact lexical
+receiver is not an exported operation. Do not classify either by its CLR name,
+its physical visibility alone, or the presence of its own synthetic bridge.
+
+| Selected use | Required path |
+|---|---|
+| Exact nominal receiver, including a proven alias of `this` | Keep the selected field, accessor or method. No extra carrier obligation. |
+| Producer-only access through `other: Peer<*>` | Use the selected operation on the actual instance. Reuse an explicit MethodImpl on a producer-only interface only when **every** possible receiver is proven to have it. Do not extend the public carrier with that interface. |
+| Consumer-visible inline/default dependency | Preserve the producer link or publish a stable accessible relay **before** freezing the payload. A scan of remaining implementation bodies is insufficient. |
+
+Record demand by selected declaration and operation (get, set, address,
+invocation or bound reference). Never cast `other` to the caller's `Peer<T>`;
+the two type arguments can differ. Require an independent receiver proof for
+interface defaults, native implementations and alternate generated owners.
+Keep old external implementations in the replacement tests. Do not freeze
+this boundary while such a receiver can reach an unimplemented slot.
+
 ### Allocation and runtime protocols
 
 Reserve authored CLR names, base/interface requirements and explicit
