@@ -1379,7 +1379,7 @@ sealed class Pipeline
             externalCanonicalTypes,
             ExternalGenericConstraintValidation.Prepare(captured, refs, isValueFqn, enums.Basic),
             MemberCallSubstitution.CollectLocalPropertyAccessors(captured),
-            new SourceModuleIndex(captured, refs.Vocabulary.Aliases), ProjectedCallableEntries.CaptureMaterialRelays(captured));
+            new SourceModuleIndex(captured, refs.Vocabulary.Aliases));
         var existentialReceiverMembers = ExistentialReceiverBinding.Collect(captured,
             carrierRealization.Declarations.PhysicalDeclarationSources, sourceHierarchy,
             carrierRealization.Declarations.NativeAccessorSlots);
@@ -1761,7 +1761,7 @@ sealed class Pipeline
         foreach (var root in physicalDocuments)
             externalGenericConstraintValidation.ApplyResolvedMembers(root);
         FBoundStarProjectionErasure.MaterializeProjectedStorage(physicalDocuments, module.Preparation.Carriers,
-            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations, module.Preparation.PhysicalAbi.MaterialRelays);
+            emittedLocalTypes, refs, _options.RefBuild, physicalCapturedInvocations);
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);
@@ -2192,7 +2192,7 @@ sealed record PhysicalAbiPreparation(HashSet<string> EmittedLocalTypes,
     HashSet<string> ExternalCanonicalTypes,
     ExternalGenericConstraintValidation.Prepared GenericConstraints,
     IReadOnlyDictionary<string, string> PropertyAccessors,
-    SourceModuleIndex Declarations, ProjectedCallableEntries.Relay[] MaterialRelays);
+    SourceModuleIndex Declarations);
 sealed record EnumPreparation(HashSet<string> Rich, HashSet<string> Basic, bool RuntimeLookup);
 sealed record CirFile(string OutputName, DotKt.Cir.CirFileDeclaration Model);
 

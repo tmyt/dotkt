@@ -190,6 +190,18 @@ interface Sink<in T> {
 }
 interface Left
 interface Right
+open class Material
+class Widget<V> : Material()
+interface Builder<K : Material> { fun <T : K> build(): Any }
+class FixedBuilder : Builder<Material> {
+    override fun <T : Material> build(): Any = System.Collections.Generic.Queue<T>()
+}
+interface InterfaceMaterial
+class InterfaceWidget<V> : InterfaceMaterial
+interface InterfaceBuilder<K : InterfaceMaterial> { fun <T : K> build(): Any }
+class FixedInterfaceBuilder : InterfaceBuilder<InterfaceMaterial> {
+    override fun <T : InterfaceMaterial> build(): Any = System.Collections.Generic.Queue<T>()
+}
 interface Factory<K> where K : Bound, K : Left, K : Right { fun <A : K> make(): Any }
 class Cell<R>(var n: Int)
 fun replaceCell(cell: kotlin.clr.ClrRef<Cell<*>>, replacement: Cell<*>): Cell<*> {
@@ -338,6 +350,16 @@ fun main() {
     check(Box.Named.named() + Box.marker() == 42)
     val factory: refprobe.Factory<Joint> = FixedFactory()
     check(factory.make<Joint>() == "fixed")
+    // A relay with no value operand keeps its exact invariant material type
+    // when the implementation changes from forwarding to construction.
+    val builder: refprobe.Builder<refprobe.Material> = refprobe.FixedBuilder()
+    val direct = builder.build<refprobe.Widget<*>>() as System.Object
+    val through = refprobe.relay<refprobe.Widget<*>>(builder) as System.Object
+    check(through.GetType() == direct.GetType())
+    val interfaceBuilder: refprobe.InterfaceBuilder<refprobe.InterfaceMaterial> = refprobe.FixedInterfaceBuilder()
+    val interfaceDirect = interfaceBuilder.build<refprobe.InterfaceWidget<*>>() as System.Object
+    val interfaceThrough = refprobe.relayInterface<refprobe.InterfaceWidget<*>>(interfaceBuilder) as System.Object
+    check(interfaceThrough.GetType() == interfaceDirect.GetType())
     check(result() == 42)
     val tagged: Tagged = Direct()
     val cell = Cell<String>(7)
@@ -758,6 +780,8 @@ inline fun <reified T, reified U> describe(): String =
     }
 
 fun <T> previous(first: T, @IntroducedAt("1") second: T = first): T = second
+fun <T : Material> relay(factory: Builder<Material>): Any = System.Collections.Generic.Queue<T>()
+fun <T : InterfaceMaterial> relayInterface(factory: InterfaceBuilder<InterfaceMaterial>): Any = System.Collections.Generic.Queue<T>()
 private fun combine(y: Int, x: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 329) {
     check(c == 327 && d == 327 && e == 329)
@@ -791,6 +815,8 @@ package refprobe
 inline fun <reified T, reified U> describe(): String = "unused"
 
 fun <T> previous(first: T): T = first
+fun <T : Material> relay(factory: Builder<Material>): Any = factory.build<T>()
+fun <T : InterfaceMaterial> relayInterface(factory: InterfaceBuilder<InterfaceMaterial>): Any = factory.build<T>()
 private fun combine(x: Int, y: Int) = x * 100 + y
 fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = a, e: Int = combine(a, b) + 1) {
     check(c == 327 && d == 3 && e == 328)

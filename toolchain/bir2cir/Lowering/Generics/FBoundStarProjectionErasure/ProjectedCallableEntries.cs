@@ -56,7 +56,7 @@ sealed partial class ProjectedCallableEntries
     internal ProjectedCallableEntries(BirFileDeclaration[] files, ReferenceMetadataIndex references, bool referenceBuild,
         CapturedGenericInvocation.PreparedInvocation invocations,
         IReadOnlyDictionary<string, FBoundStarProjectionErasure.ProjectedStorageOwner> storageOwners,
-        GenericRepresentationPolicy values, Relay[] relays)
+        GenericRepresentationPolicy values)
     {
         this.references = references;
         this.invocations = invocations;
@@ -73,7 +73,7 @@ sealed partial class ProjectedCallableEntries
             foreach (var method in type.Methods.OrEmpty())
                 if (method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault() is string identity)
                     originalSlots.Add(identity, (type, method));
-        CollectMaterialRelays(files, relays);
+
         foreach (var file in files)
         {
             if (file.Methods.HasValue) file.Methods = Declare(file.Methods.Value, null, bodies);
@@ -412,74 +412,28 @@ sealed partial class ProjectedCallableEntries
         m.LocalBodyEntry?.Frame ?? m.ColdRepresentation?.Frame ?? m.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.OrDefault()
         ?? (m.MaterialFrameOrigin is { } id && originalSlots.TryGetValue(id, out var origin) ? RepresentationsFor(origin.Method) : null);
 
-    // Future overrides can observe the material type even if the current virtual
-    // body doesn't. Nonvirtual relays need it only on an actual forwarding edge.
-    IEnumerable<int> IndependentVirtualArguments(BirFunctionDeclaration method)
+    // A storage-capable binder can need its own material argument independently
+    // of how the body or an override uses it. Use the declaring bounds, including
+    // dependent edges, for both virtual and nonvirtual entries.
+    IEnumerable<int> IndependentMaterialArguments(BirFunctionDeclaration method)
     {
-        if (relayedPositions.TryGetValue(method, out var positions))
-            foreach (var i in positions.Order()) yield return i;
-        if (method.MaterialFrameOrigin is { } id && originalSlots.TryGetValue(id, out var origin)) method = origin.Method;
-        if (!method.SourceCallableVirtual || RepresentationsFor(method) is not { } frame) yield break;
+        if (method.Extern.OrDefault() || RepresentationsFor(method) is not { } frame) yield break;
+        var declaration = method.MaterialFrameOrigin is { } id && originalSlots.TryGetValue(id, out var origin)
+            ? origin.Method : method;
+        var declaredFrame = RepresentationsFor(declaration);
+        var parameters = declaration.TypeParams.OrEmpty();
         foreach (var source in frame.StorageIndices.Order())
         {
-            var position = frame.SourcePosition(source);
-            if (method.OwnerDependentSourceSlots?.ContainsKey(source) == true ||
-                values.NeedsOpenMethodStorage(method.TypeParams.Value[position].Constraints.OrEmpty().OfType<TypeNode.Fqn>()))
-                yield return position;
+            if (declaredFrame == null || source >= declaredFrame.SourceArity) continue;
+            var constraints = parameters[declaredFrame.SourcePosition(source)].Constraints.OrEmpty();
+            // U : T carries U independently of T. Do not interpret the synthetic
+            // edge to a nullable companion as a declared method dependency.
+            if (declaration.OwnerDependentSourceSlots?.ContainsKey(source) == true ||
+                constraints.OfType<TypeNode.Tv>().Any(v => v.Scope == "type" ||
+                    v.Scope == "method" && v.I < declaredFrame.PhysicalArity && declaredFrame.SourceIndex(v.I) != null) ||
+                values.NeedsOpenMethodStorage(constraints.OfType<TypeNode.Fqn>()))
+                yield return frame.SourcePosition(source);
         }
-    }
-
-    internal readonly record struct Relay(string Caller, int Position, string Target, int Argument);
-    readonly Dictionary<BirFunctionDeclaration, HashSet<int>> relayedPositions = new(ReferenceEqualityComparer.Instance);
-
-    // Take the selected edges before reference-body retirement. Signatures and
-    // material forwarding must be identical with or without executable bodies.
-    internal static Relay[] CaptureMaterialRelays(BirFileDeclaration[] files)
-    {
-        var uses = new HashSet<Relay>();
-        foreach (var f in files)
-        foreach (var m in f.Methods.OrEmpty().Concat(f.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-        {
-            var id = m.LocalBodyEntry?.Id ?? m.DeclarationId.OrDefault();
-            if (id == null || m.TypeParams.OrEmpty().Length == 0) continue;
-            foreach (var statement in m.Body.OrEmpty()) ((BirGraphValue)statement).Visit(n => {
-                if ((n.SelectedGenericCallable ?? n.DeclarationIdentityFact.OrDefault()) is not {} target ||
-                    n.ApplicationTypeArguments.OrDefault() is not {} actual) return;
-                for (int i = 0; i < actual.Length; i++)
-                    if (actual[i] is TypeNode.Tv { Scope: "method" } v) uses.Add(new(id, v.I, target, i));
-            });
-        }
-        return uses.ToArray();
-    }
-
-    void CollectMaterialRelays(BirFileDeclaration[] files, Relay[] relays)
-    {
-        var uses = relays.ToLookup(r => (r.Target, r.Argument));
-        var local = new Dictionary<string,BirFunctionDeclaration>(StringComparer.Ordinal);
-        var pending = new Queue<(string,int)>();
-        var known = new HashSet<(string,int)>();
-        void Need(string id, int i) { if (known.Add((id,i))) pending.Enqueue((id,i)); }
-        foreach (var f in files)
-        foreach (var m in f.Methods.OrEmpty().Concat(f.Types.OrEmpty().SelectMany(t => t.Methods.OrEmpty())))
-        {
-            var id = m.LocalBodyEntry?.Id ?? m.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
-            if (id == null) continue;
-            local[id] = m;
-            foreach (var i in IndependentVirtualArguments(m)) Need(id,i);
-        }
-        foreach (var id in relays.Select(r => r.Target).Distinct().Where(id => !local.ContainsKey(id)))
-            if (references.ProjectedMethod(references.ProjectedEntry(id)) is {} target)
-                foreach (var i in target.NativeIndices) Need(id,i);
-        while (pending.TryDequeue(out var key))
-            foreach (var r in uses[key])
-            {
-                if (!local.TryGetValue(r.Caller, out var m) || HasFixedAbi(m,r.Caller,references) ||
-                    RepresentationsFor(m) is not {} frame || r.Position >= frame.PhysicalArity ||
-                    frame.SourceIndex(r.Position) is not int source || frame.SourcePosition(source) != r.Position ||
-                    !frame.StorageIndices.Contains(source)) continue;
-                if (!relayedPositions.TryGetValue(m, out var positions)) relayedPositions[m] = positions = [];
-                if (positions.Add(r.Position)) Need(r.Caller,r.Position);
-            }
     }
 
     ProjectedClassStorageFrame MethodFrame(BirFunctionDeclaration m)
@@ -525,7 +479,7 @@ sealed partial class ProjectedCallableEntries
             return false;
         }
         var frame = Frame(parameters,
-            !m.Extern.OrDefault() && (IndependentVirtualArguments(m).Any() || representations?.NullableIndices.Any(NeedsIndependentOrdinary) == true ||
+            !m.Extern.OrDefault() && (IndependentMaterialArguments(m).Any() || representations?.NullableIndices.Any(NeedsIndependentOrdinary) == true ||
                 m.Params.OrEmpty().Any(p => ProjectedMethodPlan.HasMethodLocation(p, references)) || NativeClassArgument()));
         return frame;
     }
@@ -536,11 +490,7 @@ sealed partial class ProjectedCallableEntries
 
     bool Nominal(BirTypeParameter p) => p.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(IsNominalClassBound);
 
-    // The CLR's actual Enum and ValueType bounds do not establish that a
-    // generic argument has reference representation. A namesake class can.
-    bool ProvesReference(TypeNode.Fqn bound) => IsNominalClassBound(bound)
-        && !(bound.Name is "System.Enum" or "System.ValueType"
-            && (bound.DeclarationAssembly == null || references.ResolvesToCoreType(bound.Name, bound.DeclarationAssembly)));
+    bool ProvesReference(TypeNode.Fqn bound) => IsNominalClassBound(bound) && !values.AdmitsValueArgument(bound);
 
     ProjectedMethodPlan DeclarationPlan(IBirTypeDeclaration owner, BirFunctionDeclaration method, ProjectedClassStorageFrame frame)
     {
@@ -608,7 +558,7 @@ sealed partial class ProjectedCallableEntries
         return declarationPlans[method] = frame == null ? null : ProjectedMethodPlan.Declare(frame, method.Params.OrEmpty(), references,
             RepresentationsFor(method),
             method.Ret.OrDefault(), Nominal, values,
-            IndependentVirtualArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value,
+            IndependentMaterialArguments(method).Concat(interfaces.SelectMany(p => p.NativeIndices)), classHierarchy.Value,
             method.LocalBodyEntry?.CapturedOwnerStart);
     }
 
@@ -1411,7 +1361,8 @@ sealed partial class ProjectedCallableEntries
             {
                 var rows = v.Scope == "method" ? methodScope.NativePlan?.Parameters ?? methodScope.Parameters : ownerScope.Parameters;
                 var row = proof?.Variable == m ? proof.Formal : rows?.ElementAtOrDefault(v.I);
-                if (row != null && (row.SpecialConstraints.OrEmpty().Contains("class") || Nominal(row))) return m;
+                if (row != null && (row.SpecialConstraints.OrEmpty().Contains("class") ||
+                    row.Constraints.OrEmpty().OfType<TypeNode.Fqn>().Any(ProvesReference))) return m;
                 if (m != actual[i]) throw new InvalidOperationException("Split open material has no forwarded reference evidence");
             }
             return new TypeNode.Fqn("System.Object");

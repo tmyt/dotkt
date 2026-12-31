@@ -190,7 +190,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
             // does not turn a reference-only source parameter into a value type.
             var referenceOnly = materialBounds.ContainsKey(index) && (ordinary.SpecialConstraints.OrEmpty().Contains("class")
                 || nominal(ordinary) && ordinary.Constraints.OrEmpty().OfType<TypeNode.Fqn>().All(bound =>
-                    references.PhysicalConstraintType(bound) is not TypeNode.Fqn { Name: "System.ValueType" or "System.Enum" }));
+                    references.PhysicalConstraintType(bound) is not TypeNode.Fqn physical || !values.AdmitsValueArgument(physical)));
             var special = uses.SelectMany(r => r.Row.SpecialConstraints.OrEmpty()).Concat(referenceOnly ? ["class"] : Array.Empty<string>())
                 .Where(s => s != "allowsRefStruct").Distinct().ToArray();
             if (bounds.Length != 0) row.Constraints = bounds;
@@ -207,6 +207,7 @@ sealed record ProjectedMethodPlan(BirTypeParameter[] Parameters, ProjectedClassS
         // A weak virtual slot can be implemented by either a value or a
         // reference-constrained receiver. Only the latter needs a separate
         // class proof when the material row itself does not already supply it.
+        // A nonvirtual entry can forward this same contract to a virtual one.
         var referenceIndices = independentIndices.Where(i =>
             !formals[firstNative + Array.IndexOf(indices, i)].SpecialConstraints.OrEmpty().Contains("class")).ToArray();
         foreach (var i in referenceIndices)

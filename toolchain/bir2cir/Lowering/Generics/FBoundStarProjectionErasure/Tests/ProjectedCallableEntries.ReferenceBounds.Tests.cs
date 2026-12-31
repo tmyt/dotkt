@@ -5,7 +5,8 @@ sealed partial class ProjectedCallableEntries
 {
     internal static void ScopedReferenceBoundsSelfTest(ReferenceMetadataIndex refs, string assembly)
     {
-        var entries = new ProjectedCallableEntries([], refs, false, null, null, new(refs.Vocabulary.Aliases, refs), []);
+        var policy = new GenericRepresentationPolicy(refs.Vocabulary.Aliases, refs);
+        var entries = new ProjectedCallableEntries([], refs, false, null, null, policy);
         var ordinary = new TypeNode.Tv("type", 0);
         var frame = new NullableRepresentationFrame(1, [0]);
         var nullable = frame.NullableVariable(ordinary);
@@ -29,6 +30,13 @@ sealed partial class ProjectedCallableEntries
         if (Project(iface) != null || Project(ReferenceMetadataIndex.ClrDefinitionType(typeof(object)), iface) != null
             || Project(classNamesake, iface)?.Interfaces.Single().Bound != iface)
             throw new InvalidOperationException("Projected callable frames did not distinguish the selected class from the CLR root");
+        var closedNative = ReferenceMetadataIndex.ClrDefinitionType(typeof(IEquatable<>)) with {
+            Args = [ReferenceMetadataIndex.ClrDefinitionType(typeof(int))],
+        };
+        if (!policy.NeedsOpenMethodStorage([iface]) || policy.NeedsOpenMethodStorage([closedNative]) ||
+            policy.NeedsOpenMethodStorage([ReferenceMetadataIndex.ClrDefinitionType(typeof(object))]) ||
+            policy.NeedsOpenMethodStorage([]))
+            throw new InvalidOperationException("An interface material contract must distinguish storage proofs from exact CLR bounds");
         ScopedNullableRecovery(refs, classNamesake);
         ScopedMaterialRecovery(refs, classNamesake);
     }
@@ -51,7 +59,7 @@ sealed partial class ProjectedCallableEntries
                 ? new IBirTypeDeclaration[] { owner } : new IBirTypeDeclaration[] { owner, shadow } } };
             var target = RuntimeMethodDefinitions.IdentityOf(declared);
             var prepared = CapturedGenericInvocation.BindPhysicalDeclarations(CapturedGenericInvocation.PrepareLocalDeclarations(files, false), files);
-            var entries = new ProjectedCallableEntries(files, refs, false, prepared, null, null, []);
+            var entries = new ProjectedCallableEntries(files, refs, false, prepared, null, null);
             var call = new BirCallStatic {
                 Target = BirStaticTarget.Lowered(new TypeNode.Fqn("Gate", [nullable])),
                 Method = "select",

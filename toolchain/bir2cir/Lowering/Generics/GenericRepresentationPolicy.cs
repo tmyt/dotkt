@@ -200,20 +200,38 @@ sealed partial class GenericRepresentationPolicy
             .Distinct().Take(2).Count() == 2;
     }
 
-    // A Kotlin virtual method cannot know which native generic its future
-    // override will construct. A single class or interface bound may already
-    // entail the joint storage proofs without spelling those interfaces here.
+    // Only the platform Enum and ValueType class constraints admit value
+    // arguments. A namesake in another assembly is an ordinary class bound.
+    internal bool AdmitsValueArgument(TypeNode.Fqn classBound) =>
+        classBound.Name is "System.Enum" or "System.ValueType" &&
+        (classBound.DeclarationAssembly != null || !_localOwners.Contains(classBound.Name)) &&
+        _references?.ResolvesToCoreType(classBound.Name, classBound.DeclarationAssembly) == true;
+
+    // An entry cannot know which native application its next implementation
+    // will construct. A projected value can be unrelated to its nominal class
+    // witness. Even a single storage-safe interface can require a material
+    // argument when a dependent virtual slot is reached through that bound.
     internal bool NeedsOpenMethodStorage(IEnumerable<TypeNode.Fqn> constraints)
     {
-        var proofs = new HashSet<TypeNode>();
+        bool InterfaceProof(TypeNode.Fqn bound)
+        {
+            var facts = StorageOwner(bound);
+            var isInterface = bound.DeclarationAssembly != null || facts.Alias != null
+                ? _references?.PhysicalOwnerDefinition(bound)?.IsInterface == true
+                : _sourceHierarchy.TryGetValue(bound.Name, out var source) ? source.Kind == "interface"
+                    : _references?.IsInterfaceType(bound) == true;
+            return isInterface && !NeedsNativeWitness(bound) && CanReferenceStorageProof(bound);
+        }
         foreach (var constraint in constraints)
         {
             if (StorageConstraint(constraint) is not TypeNode.Fqn bound) continue;
+            if (FBoundStarProjectionErasure.IsReferenceRoot(bound, _references) || AdmitsValueArgument(bound))
+                continue;
             var nominal = IsNominalStorageBound(bound);
-            var root = nominal ? new SupertypeGraph.Def { Base = bound } : new SupertypeGraph.Def { Interfaces = [bound] };
+            if (nominal || InterfaceProof(bound)) return true;
+            var root = new SupertypeGraph.Def { Base = bound };
             foreach (var (parent, isInterface) in SupertypeGraph.Reachable(root, _sourceHierarchy, _references, sourceFrames: true))
-                if (isInterface && StorageConstraint(parent) is {} proof && !NeedsNativeWitness(proof) &&
-                    CanReferenceStorageProof(proof) && proofs.Add(proof) && proofs.Count == 2) return true;
+                if (isInterface && StorageConstraint(parent) is TypeNode.Fqn proof && InterfaceProof(proof)) return true;
         }
         return false;
     }
