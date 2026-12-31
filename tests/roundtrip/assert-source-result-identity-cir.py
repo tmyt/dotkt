@@ -38,13 +38,18 @@ cell = next(item for item in producer["types"]
             if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "representation")))
 
 
+def tv(index):
+    return {"t": "tv", "scope": "type", "i": index}
+
+
 def projected_getter(source, projection, entries, name):
     prop, = (p for p in source["properties"] if p["name"] == name)
     definition, = (m for m in source["methods"] if m.get("localMethodDefinitionSlot") == prop["getSlot"])
     if "definitionKey" not in definition:
         # The typed CLR getter must forward to the same declaration as the projected slot.
         call, = (node for node in nodes(definition["body"]) if node.get("k") == "callInstance")
-        assert call["ownerType"]["name"] == source["name"] and call["ownerType"]["localDefinition"]
+        arity = len(source.get("capturedTypeParams", [])) + len(source["typeParams"])
+        assert call["ownerType"] == {"t": "fqn", "name": source["name"], "args": [tv(i) for i in range(arity)]}
         definition, = (m for m in source["methods"]
                        if m.get("localMethodDefinitionSlot") == call["localMethodDefinitionSlot"])
     getter, = (m for m in projection["methods"] if entries.get(id(m), {}).get("projection") == definition["definitionKey"])
@@ -63,10 +68,6 @@ for name in ("readOwn", "readValue", "ownCell", "valueCell"):
 for name in ("own", "value"):
     slot = projected_getter(base, carrier, members, name)
     selected[name] = slot["name"]
-
-
-def tv(index):
-    return {"t": "tv", "scope": "type", "i": index}
 
 
 for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),

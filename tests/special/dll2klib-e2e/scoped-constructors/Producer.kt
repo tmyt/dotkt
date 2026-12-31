@@ -9,7 +9,9 @@ open class Base : MemoryStream()
 interface Tag
 class Marked<T> : Base(), Tag, ImportedTag<Int>
 
-class ComparisonOperand<A, B>(val first: A?, val second: B)
+// A nullable field exported to the CLR needs its own physical slot. Keep
+// the two source arguments distinct from the three in the operator signature.
+class ComparisonOperand<A, B>(@kotlin.clr.ClrField val first: A?, val second: B)
 
 interface FrameItem { val id: Int }
 
