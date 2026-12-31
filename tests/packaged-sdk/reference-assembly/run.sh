@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One packaged producer, consumed through real SDK ProjectReferences from Kotlin and C#.
 set -euo pipefail
+fixture="$(cd "$(dirname "$0")" && pwd)"
 feed="$(realpath "$1")"; version="$2"
 mkdir "$3"
 ws="$(realpath "$3")"; lib="$ws/Kotlin library"
@@ -725,6 +726,10 @@ if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
+dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
+    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
+    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
+    "-p:ProducerReplacementAssembly=$ws/replacement.dll" 2>&1 | tee "$ws/api-compat.log"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 consumer_obj="$ws/kotlin/obj/Debug/net10.0"
