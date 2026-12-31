@@ -10,26 +10,61 @@ internal interface KotlinFunctionSource : KotlinFunctionMarker {
     fun dotktCreateFunctionView(arity: Int): FunctionDelegate?
 }
 
+/** Compiler-emitted factory for wide views; does not add a slot to narrow sources. */
+@PublishedApi
+internal interface KotlinWideFunctionSource : KotlinFunctionMarker {
+    fun dotktCreateWideFunctionView(arity: Int): IFunctionN?
+}
+
+private const val FIRST_WIDE_ARITY = 23
+
+private class WideFunction(
+    override val Arity: Int,
+    private val entry: (Array<Any?>) -> Any?,
+) : IFunctionN {
+    override fun Invoke(arguments: Array<Any?>): Any? {
+        if (arguments.size != Arity)
+            throw IllegalArgumentException("Expected $Arity arguments, got ${arguments.size}")
+        return entry(arguments)
+    }
+}
+
+/** Wrap the compiler-selected vector entry once; validate before entering user code. */
+@PublishedApi
+internal fun kotlinWideFunction(arity: Int, entry: (Array<Any?>) -> Any?): IFunctionN = WideFunction(arity, entry)
+
 @kotlin.clr.ClrTypeAlias("System.Runtime.CompilerServices.ConditionalWeakTable")
 private class FunctionViewTable<K : Any, V : Any> {
     constructor()
     @kotlin.clr.ClrIntrinsic("GetOrCreateValue") fun cell(key: K): V = error("CLR binding")
     @kotlin.clr.ClrIntrinsic("TryGetValue") fun find(key: K, value: ClrRef<V?>): Boolean = error("CLR binding")
+    @kotlin.clr.ClrIntrinsic("Add") fun add(key: K, value: V): Unit = error("CLR binding")
 }
 
 // An object has one view per implemented arity, nearly always a single one. Converting a function
 // value to Any searches this chain, so it must not allocate.
-private class PublishedFunctionView(val arity: Int, val delegate: FunctionDelegate, val next: PublishedFunctionView?)
+private class PublishedFunctionView(val arity: Int, val value: Any, val next: PublishedFunctionView?)
 private class FunctionViews public constructor() {
     var first: PublishedFunctionView? = null
 }
-private val functionViews = FunctionViewTable<KotlinFunctionSource, FunctionViews>()
+private val functionViews = FunctionViewTable<Any, FunctionViews>()
+
+// A delegate supplies its receiver; IFunctionN intentionally has no such slot.
+// Index wide views by identity so crossing to Any does not allocate or invoke
+// the factory. Both relations have weak keys, allowing an unreachable pair to die.
+private val wideViewSources = FunctionViewTable<IFunctionN, Any>()
+private fun wideViewSource(view: IFunctionN): Any? {
+    var source: Any? = null
+    return if (wideViewSources.find(view, byref(source))) source else null
+}
 
 // Unlike an ordinary nominal invoke adapter, a callable reference already has
 // an invocation value. Only the producer can associate that value with the
 // Kotlin declaration's reflective view.
 private class CallableReflectionCell public constructor() { var record: CallableReferenceRecord? = null }
 private val callableReflections = FunctionViewTable<Any, CallableReflectionCell>()
+@kotlin.concurrent.Volatile
+private var hasWideCallableRecords = false
 private fun callableRecord(value: Any): CallableReferenceRecord? {
     var cell: CallableReflectionCell? = null
     if (!callableReflections.find(value, byref(cell))) return null
@@ -38,13 +73,14 @@ private fun callableRecord(value: Any): CallableReferenceRecord? {
     try { return entry.record } finally { exitFunctionViews(entry) }
 }
 
-// Typed storage can retain just the invocation delegate. Adapted references
+// Typed storage can retain just the invocation carrier. Adapted references
 // also have a selected declaration, but deliberately have no KFunction view.
-// Test only concrete carrier classes: an interface check can run user code.
+// Look up wide records by identity, not an interface probe that could run
+// foreign code on an unrelated object. Narrow-only programs keep the fast path.
 internal fun callableEqualityKey(value: Any?): Any? = when (value) {
     is CallableReflection<*> -> value.identity
     is FunctionDelegate, is BaseContinuationImpl -> callableRecord(value)?.identity
-    else -> null
+    else -> if (value != null && hasWideCallableRecords) callableRecord(value)?.identity else null
 }
 
 // Lexical captures belong to the invocation, not the selected application.
@@ -78,15 +114,20 @@ private class CallableReferenceRecord(
     val view: CallableReflection<*>?,
     val suspending: Boolean,
     val identity: CallableReferenceIdentity?,
+    val wideArity: Int?,
 ) {
     val value: Any get() = if (suspending && view != null) view else invocation
-    // Sharing also needs a compatible physical carrier. Nonreflective suspend
-    // adapters all return Object, regardless of their state machine class.
+    // Wide references share through the interface rather than the compiler-
+    // generated TypeDef at an individual construction site. The selected
+    // arity remains part of that compatibility check.
     val valueType: StarProjectionType? get() =
         if (suspending && view == null) null else value.starProjectionRuntimeType()
 
+    val cacheType: StarProjectionType? get() =
+        if (wideArity == null) valueType else IFunctionN::class as StarProjectionType
+
     fun matches(candidate: CallableReferenceRecord): Boolean =
-        valueType == candidate.valueType && identity == candidate.identity
+        wideArity == candidate.wideArity && cacheType == candidate.cacheType && identity == candidate.identity
 }
 
 @kotlin.clr.ClrTypeAlias("System.WeakReference")
@@ -111,10 +152,12 @@ private class CallableReflection<out R>(
     val arity: Int,
     val suspending: Boolean,
     val identity: CallableReferenceIdentity?,
-) : kotlin.reflect.KFunction<R>, KotlinFunctionSource {
+) : kotlin.reflect.KFunction<R>, KotlinFunctionSource, KotlinWideFunctionSource {
     override val annotations: List<Annotation> get() = emptyList()
     override fun dotktCreateFunctionView(arity: Int): FunctionDelegate? =
         if (arity == this.arity) invocation as? FunctionDelegate else null
+    override fun dotktCreateWideFunctionView(arity: Int): IFunctionN? =
+        if (!suspending && arity == this.arity) invocation as? IFunctionN else null
 }
 
 // Suspend function storage is already Object. The reflection object can be
@@ -126,7 +169,10 @@ private fun publishCallableReference(record: CallableReferenceRecord): Any {
     val cell = callableReflections.cell(record.invocation)
     enterFunctionViews(cell)
     try {
-        if (cell.record == null) cell.record = record
+        if (cell.record == null) {
+            cell.record = record
+            if (record.wideArity != null) hasWideCallableRecords = true
+        }
         return cell.record!!.value
     } finally { exitFunctionViews(cell) }
 }
@@ -139,9 +185,10 @@ internal fun <R> kotlinCallableReference(
     val identity = selected?.let { CallableReferenceIdentity(it, signature, positions, bindings) }
     val candidate = CallableReferenceRecord(
         invocation, name?.let { CallableReflection<R>(it, invocation, arity, suspending, identity) }, suspending, identity,
+        if (!suspending && arity >= FIRST_WIDE_ARITY && invocation is IFunctionN) arity else null,
     )
     if (!shareInvocation || identity == null) return publishCallableReference(candidate)
-    val key = bindings.firstOrNull() ?: candidate.valueType ?: unboundSuspendAdapters
+    val key = bindings.firstOrNull() ?: candidate.cacheType ?: unboundSuspendAdapters
     val cache = callableReferences.cell(key)
     enterFunctionViews(cache)
     try {
@@ -168,21 +215,37 @@ private fun enterFunctionViews(cell: Any): Unit = error("CLR binding")
 private fun exitFunctionViews(cell: Any): Unit = error("CLR binding")
 
 @PublishedApi
-internal fun kotlinFunctionView(value: Any?, arity: Int): Any? {
-    if (value !is KotlinFunctionSource) return value
-    val cell = functionViews.cell(value)
+internal fun kotlinFunctionView(value: Any?, arity: Int): Any? = selectedFunctionView(value, arity) ?: value
+
+private fun selectedFunctionView(value: Any?, arity: Int): Any? {
+    val source = if (value is IFunctionN) {
+        if (value.Arity == arity) return value
+        wideViewSource(value) ?: value
+    } else value
+    val wide = arity >= FIRST_WIDE_ARITY
+    if (source == null || if (wide) source !is KotlinWideFunctionSource else source !is KotlinFunctionSource) return null
+    val cell = functionViews.cell(source)
     enterFunctionViews(cell)
     try {
         var cached = cell.first
         while (cached != null) {
-            if (cached.arity == arity) return cached.delegate
+            if (cached.arity == arity) return cached.value
             cached = cached.next
         }
-        val view = value.dotktCreateFunctionView(arity) ?: return value
+        val view = if (wide) {
+            val selected = (source as KotlinWideFunctionSource).dotktCreateWideFunctionView(arity) ?: return null
+            if (selected.Arity != arity) return null
+            if (selected !== source && callableRecord(selected) == null) wideViewSources.add(selected, source)
+            selected
+        } else (source as KotlinFunctionSource).dotktCreateFunctionView(arity) ?: return null
         cell.first = PublishedFunctionView(arity, view, cell.first)
         return view
     } finally { exitFunctionViews(cell) }
 }
+
+@PublishedApi
+internal fun kotlinWideFunctionMatches(value: Any?, arity: Int): Boolean =
+    arity >= FIRST_WIDE_ARITY && selectedFunctionView(value, arity) is IFunctionN
 
 // Keep the nominal Kotlin value unless the selected physical slot requires
 // its callable delegate or its native backing vector.
@@ -221,6 +284,8 @@ internal abstract class FunctionDelegate {
 // reference restores its reflection object, never the object it happens to bind.
 @PublishedApi
 internal fun kotlinFunctionObject(value: Any?): Any? {
+    if (value is IFunctionN)
+        return callableRecord(value)?.view ?: wideViewSource(value) ?: value
     if (value is FunctionDelegate || value is KotlinFunctionMarker) {
         // The weak relation is by delegate instance, never by Delegate.Equals.
         callableRecord(value)?.view?.let { return it }
@@ -239,7 +304,7 @@ internal fun kotlinFunctionObject(value: Any?): Any? {
     try {
         var view = cell.first
         while (view != null) {
-            if (view.delegate === value) return target
+            if (view.value === value) return target
             view = view.next
         }
         return value
