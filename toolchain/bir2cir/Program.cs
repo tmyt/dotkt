@@ -1522,7 +1522,7 @@ sealed class Pipeline
         var delegateDeclarations = new PhysicalDelegateDeclarations { Origins = origins };
         clrScalarFacades.PublishVirtualBodies(captured, referenceBuild, physicalPreparation.EmittedLocalTypes, refs,
             delegateDeclarations);
-        clrScalarFacades.Publish(suspendTransitions.PublishMethods);
+        clrScalarFacades.Publish(suspendTransitions.PublishMethods, memberIndexers.SelectPublicMethod);
         KotlinGenericScalarSlots.PublishConstructorForwarders(captured, declarationCollisionSources, clrConstructorForwarders,
             refs, referenceBuild);
         ClrMemberResolution.ResolveLocalConstructors(physicalPreparation.EmittedLocalTypes, refs, captured, referenceBuild);
@@ -1762,6 +1762,7 @@ sealed class Pipeline
         if (physicalCapturedInvocations.HasDeferredFixedCalls)
             foreach (var root in physicalDocuments)
                 physicalCapturedInvocations.Apply(root, refs, emittedLocalTypes, finishFixedCalls: true);
+        module.Preparation.MemberIndexers.Publish(physicalDocuments, refs, _options.RefBuild);
         // Only declarations marked at the original metadata phase own a header
         // obligation. Later synthesized types do not acquire source metadata;
         // pending source facts are opaque to the intervening physical binders.
@@ -1787,7 +1788,6 @@ sealed class Pipeline
         // graph, using the same owning records as the following consumers.
         ClrMemberResolution.ResolveInterfaceSlots(emittedLocalTypes, physicalDocuments, refs, _options.RefBuild);
         RuntimeMethodDefinitions.FastPathKnownForwarders(physicalDocuments, refs);
-        module.Preparation.MemberIndexers.Publish(physicalDocuments, refs, _options.RefBuild);
         foreach (var (root, file) in physicalRoots)
         {
             // All member and interface-slot resolution is complete module-wide.

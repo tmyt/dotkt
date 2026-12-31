@@ -140,8 +140,9 @@ this simple is unlikely to improve performance.
 
 ## Expose a member indexer to C#
 
-Public instance `operator fun get` and `operator fun set` can also be used as
-ordinary C# indexers. No C# 15 extension support is needed:
+Eligible public instance `operator fun get` and `operator fun set` on Kotlin
+classes and interfaces can also be used as ordinary C# indexers. No C# 15
+extension support is needed:
 
 ```kotlin
 class Box {

@@ -5,6 +5,10 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- C# can use ordinary bracket syntax for supported public Kotlin member
+  `get` and `set` operators. Their original methods and override slots remain
+  callable.
+
 - **Breaking:** C# can call supported nonvirtual methods on generic Kotlin
   classes with the class's actual type parameters. For example,
   `Box<string>.echo` takes and returns `string`, not `object`. Rebuild

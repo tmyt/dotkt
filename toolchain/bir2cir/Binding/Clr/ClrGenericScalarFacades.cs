@@ -14,7 +14,7 @@ sealed partial class ClrGenericScalarFacades
     {
         internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
     }
-    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade);
+    sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade, bool PublicMethod = false);
     sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
     {
         internal string Name => Type == null ? File.FileClass.OrDefault() : Type.Name.OrDefault();
@@ -355,7 +355,7 @@ sealed partial class ClrGenericScalarFacades
                 ProjectVirtual(selected, candidate.Facade, kotlinName, bodyName, refs, referenceBuild);
             }
             if (candidate.Marker != null) ApplyCompanionSignature(candidate.Marker.Method, facade);
-            publications.Add(new(selected, kotlinName, facade));
+            publications.Add(new(selected, kotlinName, facade, PublicMethod: true));
         }
         return renamed;
     }
@@ -371,7 +371,8 @@ sealed partial class ClrGenericScalarFacades
             DeclarationIdentityBinding.PhysicalSignature(method.TypeParams.OrEmpty().Length,
                 method.Params.OrEmpty().Select(parameter => SignatureValueTypes.Of(parameter.Type.OrDefault())), null, refs));
 
-    internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit)
+    internal void Publish(Action<BirFileDeclaration, IBirTypeDeclaration, IReadOnlyList<BirFunctionDeclaration>> admit,
+        Action<IBirTypeDeclaration, BirFunctionDeclaration, BirFunctionDeclaration> publicMethod = null)
     {
         foreach (var batch in publications.GroupBy(item => item.Kotlin.Owner))
         {
@@ -383,6 +384,8 @@ sealed partial class ClrGenericScalarFacades
             var added = batch.Select(item => item.Facade).ToArray();
             owner.Append(added);
             admit(owner.File, owner.Type, added);
+            foreach (var publication in batch)
+                if (publication.PublicMethod) publicMethod?.Invoke(owner.Type, publication.Kotlin.Method, publication.Facade);
         }
         publications.Clear();
     }
@@ -390,7 +393,7 @@ sealed partial class ClrGenericScalarFacades
     // Preserve the public CLR contract (including Conditional and caller
     // information). Kotlin default expressions belong only to the linked
     // Kotlin declaration; the separate Param constant is a CLR contract.
-    static OptionalField<BirAttribute[]> SurfaceAttributes(OptionalField<BirAttribute[]> attrs)
+    internal static OptionalField<BirAttribute[]> SurfaceAttributes(OptionalField<BirAttribute[]> attrs)
     {
         if (!attrs.HasValue) return default;
         return attrs.Value.Where(a => !DefaultBirCarrier.IsDefault(a))

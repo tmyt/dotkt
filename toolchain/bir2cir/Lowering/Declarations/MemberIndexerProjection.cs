@@ -7,10 +7,20 @@ using DotKt.Cir;
 sealed class MemberIndexerProjection
 {
     const string DefaultMember = "System.Reflection.DefaultMemberAttribute";
+    // Angle brackets cannot be spelled in even a backticked Kotlin identifier.
+    const string SyntheticDefault = "<Item>";
 
     sealed record Operator(bool Set, TypeNode[] Indexes, bool[] Varargs, TypeNode Value);
     sealed record Accessor(Operator Source, BirFunctionDeclaration Method, TypeNode[] Indexes, TypeNode Value);
     readonly Dictionary<string, Operator> operators = new(StringComparer.Ordinal);
+    readonly Dictionary<MethodDefinitionIdentity, MethodDefinitionIdentity> publicMethods = new();
+
+    internal void SelectPublicMethod(IBirTypeDeclaration owner, BirFunctionDeclaration source, BirFunctionDeclaration facade)
+    {
+        if (owner != null && facade.Vis.OrDefault() is null or "public" && source.DeclarationId.OrDefault() is { } id
+            && operators.ContainsKey(id))
+            publicMethods.Add(RuntimeMethodDefinitions.IdentityOf(source), RuntimeMethodDefinitions.IdentityOf(facade));
+    }
 
     internal static MemberIndexerProjection Capture(IReadOnlyList<BirFileDeclaration> roots, SourceDeclarationSignatures signatures)
     {
@@ -47,7 +57,9 @@ sealed class MemberIndexerProjection
             // Native value/enum projections do not necessarily retain an
             // instance dispatch MethodDef of the original Kotlin type.
             if (owner.Kind.OrDefault() is not ("class" or "interface")) continue;
-            var accessors = owner.Methods.OrEmpty().Select(Select).OfType<Accessor>().ToArray();
+            var methods = owner.Methods.OrEmpty();
+            var definitions = methods.Where(m => m.LocalMethodDefinition != null).ToDictionary(m => m.LocalMethodDefinition);
+            var accessors = methods.Select(m => Select(m, definitions)).OfType<Accessor>().ToArray();
             if (accessors.Length != 0) candidates.Add(name, accessors);
         }
         if (candidates.Count == 0) return;
@@ -63,9 +75,13 @@ sealed class MemberIndexerProjection
             var owner = owners[name];
             var inherited = SupertypeGraph.Reachable(hierarchy[name], hierarchy, refs,
                 linkedDefinitions: true, includeInterfaces: owner is BirInterfaceDefinition).ToArray();
-            var declaredDefault = DeclaredDefault(owner);
-            var defaultMember = declaredDefault;
+            var declaredDefault = DefaultAttribute(owner);
+            var defaultMember = DefaultName(declaredDefault);
+            // Retain even a deliberately empty authored attribute, without
+            // publishing a second attribute or a malformed PropertyDef name.
+            if (declaredDefault != null && string.IsNullOrEmpty(defaultMember)) return;
             var occupied = DeclaredIndexes(owner).Select(p => (p.Name, Key(p.Indexes))).ToHashSet();
+            var inheritedIndexes = new Dictionary<string, List<TypeNode.Fqn>>(StringComparer.Ordinal);
             foreach (var (parent, _) in inherited)
             {
                 string parentDefault;
@@ -73,22 +89,25 @@ sealed class MemberIndexerProjection
                 if (parent.DeclarationAssembly == null && owners.TryGetValue(parent.Name, out var local))
                 {
                     if (candidates.ContainsKey(parent.Name)) Complete(parent.Name);
-                    parentDefault = DeclaredDefault(local);
-                    properties = DeclaredIndexes(local);
+                    parentDefault = DefaultName(DefaultAttribute(local));
+                    properties = DeclaredIndexes(local, publicOnly: true);
                 }
                 else if (refs.DefinitionOf(parent) is { } definition)
                     (parentDefault, properties) = NativeIndexes(definition);
                 else continue;
-                defaultMember ??= parentDefault;
+                if (!string.IsNullOrEmpty(parentDefault)) defaultMember ??= parentDefault;
                 // Do not shadow an inherited C# slot with an independent
                 // projection. In particular, overriding only its getter
                 // must not hide its inherited setter from a derived receiver.
                 foreach (var property in properties)
                     if (property.Name == parentDefault)
-                        occupied.Add((property.Name, Key(property.Indexes.Select(t =>
-                            SupertypeGraph.SubstOwnerTvs(t, parent.Args ?? [])))));
+                    {
+                        var key = Key(property.Indexes.Select(t => SupertypeGraph.SubstOwnerTvs(t, parent.Args ?? [])));
+                        if (!inheritedIndexes.TryGetValue(key, out var declaring)) inheritedIndexes.Add(key, declaring = []);
+                        declaring.Add(parent);
+                    }
             }
-            defaultMember ??= "Item";
+            defaultMember ??= SyntheticDefault;
 
             var declarations = new List<BirFunctionDeclaration>();
             var propertiesToAdd = new List<BirPropertyDeclaration>();
@@ -101,6 +120,11 @@ sealed class MemberIndexerProjection
             foreach (var group in candidates[name].GroupBy(accessor => Key(accessor.Indexes)))
             {
                 if (occupied.Contains((defaultMember, group.Key))) continue;
+                // An explicit Kotlin declaration on the join can resolve
+                // competing unrelated interface slots. Do not mistake two
+                // paths to the same inherited declaration for competition.
+                if (inheritedIndexes.TryGetValue(group.Key, out var supers) &&
+                    (owner is not BirInterfaceDefinition || !CompetingInterfaces(supers))) continue;
                 var gets = group.Where(a => !a.Source.Set).Take(2).ToArray();
                 if (gets.Length > 1) continue;
                 var get = gets.SingleOrDefault();
@@ -113,6 +137,7 @@ sealed class MemberIndexerProjection
                 propertiesToAdd.Add(new() {
                     Name = defaultMember, Type = selected.Value, IndexParameters = selected.Indexes,
                     NullableFlags = get == null ? set.Method.Params.Value[^1].NullableFlags : get.Method.RetNullableFlags,
+                    RoundtripMetadataPending = true,
                     SelectedPropertyAccessors = new(read == null ? null : RuntimeMethodDefinitions.IdentityOf(read),
                         write == null ? null : RuntimeMethodDefinitions.IdentityOf(write)),
                 });
@@ -129,21 +154,24 @@ sealed class MemberIndexerProjection
                 // those ordinary CLR names for user methods and unindexed Item
                 // properties. Only an exact collision with the synthetic slot
                 // can displace its ABI name; never rename an existing method.
-                var stem = accessor.Source.Set ? "set_$dotkt$indexer" : "get_$dotkt$indexer";
+                var stem = (accessor.Source.Set ? "set_" : "get_") + SyntheticDefault;
                 var methodName = stem;
-                var key = MethodKey(target);
+                var targetSignature = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+                var result = RequiredModifiers(target.Ret.Value);
+                var key = DeclarationIdentityBinding.PhysicalSignature(0, targetSignature.Select(RequiredModifiers), result, refs);
                 for (var suffix = 1; !methodNames.Add((methodName, key)); suffix++) methodName = stem + "$" + suffix;
-                var parameters = target.Params.Value.Select(p => new BirParameter {
-                    Name = p.Name, Type = p.Type,
-                    NullableFlags = p.NullableFlags, FunctionSignatureType = p.FunctionSignatureType,
+                var parameters = target.Params.Value.Select((p, i) => new BirParameter {
+                    Name = p.Name, Type = RequiredModifiers(targetSignature[i]),
+                    NullableFlags = p.NullableFlags, RoundtripMetadataPending = true,
+                    Attrs = ClrGenericScalarFacades.SurfaceAttributes(p.Attrs),
                     Default = p.Default.OrDefault() is BirConstant constant ? (BirConstant)constant.DeepClone() : default(OptionalField<IBirExpression>),
-                    Mods = p.Mods.OrDefault()?.Vararg.OrDefault() == true ? new BirModifiers { Vararg = true } : default(OptionalField<BirModifiers>),
+                    Mods = i < accessor.Source.Varargs.Length && accessor.Source.Varargs[i]
+                        ? new BirModifiers { Vararg = true } : default(OptionalField<BirModifiers>),
                 }).ToArray();
                 var call = new BirCallInstance {
                     Target = BirInstanceTarget.Lowered(self), Method = target.Name, Recv = new BirThis(),
                     LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(target),
-                    Sig = target.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray(),
-                    Ret = target.Ret, CalleeRet = target.Ret,
+                    Sig = targetSignature, Ret = result, CalleeRet = target.Ret,
                     Args = parameters.Select(p => (IBirExpression)new BirLocal { Binding = p.Binding }).ToArray(),
                     Virtual = target.Virtual.OrDefault() || target.Override.OrDefault() || target.Abstract.OrDefault()
                         || target.RequiresClrOverride.OrDefault(),
@@ -153,7 +181,10 @@ sealed class MemberIndexerProjection
                     // Like C# indexers, a new overload hides by signature, not
                     // by name: differently typed base indexers remain visible.
                     HideBySig = true,
-                    Params = parameters, Ret = target.Ret, RetNullableFlags = target.RetNullableFlags,
+                    Params = parameters, Ret = result, RetNullableFlags = target.RetNullableFlags,
+                    RoundtripMetadataPending = true,
+                    Attrs = ClrGenericScalarFacades.SurfaceAttributes(target.Attrs),
+                    RetAttrs = ClrGenericScalarFacades.SurfaceAttributes(target.RetAttrs),
                     Body = referenceBuild ? RefBodySquash.LinkedThrowStubBody(refs)
                         : accessor.Source.Set ? [new BirExpressionStatement { Expr = call }, new BirReturn()]
                         : [new BirReturn { Value = call }],
@@ -163,19 +194,28 @@ sealed class MemberIndexerProjection
             }
         }
 
-        Accessor Select(BirFunctionDeclaration method)
+        bool CompetingInterfaces(IEnumerable<TypeNode.Fqn> ancestors)
+        {
+            var owners = ancestors.DistinctBy(SupertypeGraph.TypeKey).ToArray();
+            return owners.Count(candidate => !owners.Any(other => other != candidate &&
+                SupertypeGraph.Reaches(other, candidate, hierarchy, refs, linkedDefinitions: true))) > 1;
+        }
+
+        Accessor Select(BirFunctionDeclaration method, Dictionary<MethodDefinitionIdentity, BirFunctionDeclaration> definitions)
         {
             var identity = method.RoundtripDeclarationIdentity.OrDefault()?.DeclarationId.OrDefault();
-            if (identity == null || !operators.TryGetValue(identity, out var source)
-                || method.Static.OrDefault() || method.Vis.OrDefault() is not (null or "public")
+            if (identity == null || !operators.TryGetValue(identity, out var source)) return null;
+            if (method.LocalMethodDefinition is { } original && publicMethods.TryGetValue(original, out var surface))
+                method = definitions[surface];
+            if (method.Static.OrDefault() || method.Vis.OrDefault() is not (null or "public")
                 || method.TypeParams.OrEmpty().Length != 0
                 || method.Params.OrEmpty().Length != source.Indexes.Length + (source.Set ? 1 : 0)
                 || SignatureValueTypes.IsVoid(method.Ret.Value) != source.Set) return null;
-            var parameters = method.Params.Value.Select(FunctionSignatureIdentity.SignatureType).ToArray();
+            var parameters = method.Params.Value.Select(p => RequiredModifiers(FunctionSignatureIdentity.SignatureType(p))).ToArray();
             // C# indexers do not support managed-reference index parameters.
             var indexes = parameters.Take(source.Indexes.Length).ToArray();
             if (indexes.Any(p => SignatureValueTypes.Of(p) is TypeNode.ByRef)) return null;
-            return new(source, method, indexes, source.Set ? parameters[^1] : method.Ret.Value);
+            return new(source, method, indexes, source.Set ? parameters[^1] : RequiredModifiers(method.Ret.Value));
         }
 
         bool Compatible(Accessor get, Accessor set) => get.Source.Varargs.SequenceEqual(set.Source.Varargs)
@@ -216,16 +256,26 @@ sealed class MemberIndexerProjection
             method.TypeParams.OrEmpty().Length, method.Params.OrEmpty().Select(FunctionSignatureIdentity.SignatureType),
             method.Ret.Value, refs);
 
-        string DeclaredDefault(IBirTypeDeclaration owner) => owner.Attrs.OrEmpty()
-            .Where(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == DefaultMember
-                && refs.DefinitionOf(type) == refs.CoreType(DefaultMember))
-            .Select(attribute => attribute.Args.OrEmpty().SingleOrDefault() is BirAttributeLiteral {
-                Value.Value: BirLiteral.TextLiteral literal } ? literal.Value : null).FirstOrDefault();
+        BirAttribute DefaultAttribute(IBirTypeDeclaration owner) => owner.Attrs.OrEmpty()
+            .FirstOrDefault(attribute => attribute.Attr.OrDefault() is TypeNode.Fqn type && type.Name == DefaultMember
+                && refs.DefinitionOf(type) == refs.CoreType(DefaultMember));
 
-        static IEnumerable<(string Name, TypeNode[] Indexes)> DeclaredIndexes(IBirTypeDeclaration owner) =>
-            owner.Properties.OrEmpty().Where(p => p.IndexParameters.OrEmpty().Length > 0)
-                .Select(p => (p.Name.Value, p.IndexParameters.Value));
+        static string DefaultName(BirAttribute attribute) => attribute?.Args.OrEmpty() switch {
+            [BirAttributeLiteral { Value.Value: BirLiteral.TextLiteral text }] => text.Value,
+            [BirConstant { Value.Value: BirLiteral.TextLiteral text }] => text.Value,
+            _ => null,
+        };
 
+        static IEnumerable<(string Name, TypeNode[] Indexes)> DeclaredIndexes(IBirTypeDeclaration owner, bool publicOnly = false)
+        {
+            var visible = publicOnly ? owner.Methods.OrEmpty()
+                .Where(m => m.LocalMethodDefinition != null && !m.Static.OrDefault() && m.Vis.OrDefault() is null or "public")
+                .Select(m => m.LocalMethodDefinition).ToHashSet() : null;
+            foreach (var p in owner.Properties.OrEmpty())
+                if (p.IndexParameters.OrEmpty().Length > 0 && (!publicOnly || p.SelectedPropertyAccessors is { } accessors
+                    && (visible.Contains(accessors.Get) || visible.Contains(accessors.Set))))
+                    yield return (p.Name.Value, p.IndexParameters.Value);
+        }
     }
 
     static BirAttribute DefaultMemberAttribute(string name, ReferenceMetadataIndex refs)
