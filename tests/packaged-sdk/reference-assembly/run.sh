@@ -68,8 +68,9 @@ class InvariantBox<T>(initial: T) {
         get() {
             accesses++
             val scratch = System.Collections.Generic.Queue<T?>()
+            fun read(q: System.Collections.Generic.Queue<T?>): T? = q.Dequeue()
             scratch.Enqueue(null)
-            check(scratch.Dequeue() == null)
+            check(read(scratch) == null)
             return throughHelper<T>(field)
         }
         set(next) { accesses++; field = next }
@@ -605,7 +606,7 @@ cp "$impl" "$ws/replacement.dll"
 # Compile clients against a direct getter. Changing only the replacement's
 # getter to use a nullable constructed type and call an erased helper
 # must not change the public owner frame or add a second obligation.
-sed -i '/^            val scratch = /,/^            check(scratch.Dequeue()/d;
+sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
         s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"

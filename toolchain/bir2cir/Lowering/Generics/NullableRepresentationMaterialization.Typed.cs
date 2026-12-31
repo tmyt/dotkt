@@ -59,13 +59,11 @@ static partial class NullableRepresentationMaterialization
         var empty = new NullableRepresentationFrame(0, Array.Empty<int>());
         var applicationTypes = applications.Project(types);
         var dispatchTypes = applications.Project(types, retainPhysicalOrder: true);
-        NullableRepresentationTypes Mapping(NullableRepresentationFrame owner, NullableRepresentationFrame method, string name = null,
-            IReadOnlyDictionary<int, int> capturedNullableOwners = null) =>
+        NullableRepresentationTypes Mapping(NullableRepresentationFrame owner, NullableRepresentationFrame method, string name = null) =>
             new(owner, method, applicationTypes, argumentHead, policy,
                 name == null ? owner : dispatchTypes.GetValueOrDefault(name) ?? owner,
                 name == null ? owner : applicationTypes.GetValueOrDefault(name) ?? owner,
-                name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true, witnesses: witnesses)
-                { CapturedNullableOwners = capturedNullableOwners };
+                name != null && policy?.UsesNativeOwnerSlots(new TypeNode.Fqn(name)) == true, witnesses: witnesses);
         NullableRepresentationFrame Lookup(TypeNode.Fqn owner, bool constructor = false)
         {
             if (owner.DeclarationAssembly != null)
@@ -217,10 +215,9 @@ static partial class NullableRepresentationMaterialization
                     AppendParameters(entry, methodFrame, policy: policy, enclosingParameters: view.Parameters.OrDefault(), enclosingFrame: frame);
                     if (methodFrame.RequiresMetadata) entry.NullableRepresentationFrame = methodFrame;
                     if (entry.LocalBodyEntry is { } local) entry.LocalBodyEntry = (local.Id, methodFrame);
-                    if (split) NullableBodyDispatch.Build(view, source, entry, frame, methodFrame, method.Body, (helper, helperFrame, captures) => {
+                    if (split) NullableBodyDispatch.Build(view, source, entry, frame, methodFrame, method.Body, (helper, helperFrame) => {
                         PreserveCompanionSourceBounds(helper, helperFrame, owner: false);
-                        var implementation = Mapping(frame, helperFrame, view.Name, captures);
-                        Rewrite(helper, implementation, methods, DeclarationMapping, captureStorage: CaptureIn(helper));
+                        Rewrite(helper, Mapping(frame, helperFrame, view.Name), methods, DeclarationMapping, captureStorage: CaptureIn(helper));
                         AppendParameters(helper, helperFrame, policy: policy, bodyOnlyStorage: true,
                             enclosingParameters: view.Parameters.OrDefault(), enclosingFrame: frame);
                         helper.NullableRepresentationFrame = helperFrame;
