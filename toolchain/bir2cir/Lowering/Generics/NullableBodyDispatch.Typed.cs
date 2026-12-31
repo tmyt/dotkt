@@ -5,10 +5,12 @@ using DotKt.Cir;
 static partial class NullableBodyDispatch
 {
     internal static void Build(NullableRepresentationViews.Owner owner, BirFunctionDeclaration source, BirFunctionDeclaration entry,
-        NullableRepresentationFrame ownerFrame, NullableRepresentationFrame entryFrame,
+        NullableRepresentationTypes mapping,
         NullableRepresentationDemand.Variables bodyDemand, Action<BirFunctionDeclaration, NullableRepresentationFrame> prepare,
         ReferenceMetadataIndex references, Action<Action> finishStorage = null)
     {
+        var ownerFrame = mapping.OwnerFrame;
+        var entryFrame = mapping.MethodFrame;
         var roles = Enum.GetValues<NullableRepresentationFrame.Role>().Where(role => role != NullableRepresentationFrame.Role.Ordinary);
         // Hoist the whole lexical owner frame if the body needs an extra
         // owner companion. A receiver and its invariant arguments must use
@@ -28,7 +30,7 @@ static partial class NullableBodyDispatch
         var suspend = source.Mods.OrDefault()?.Suspend.OrDefault() == true;
         var addReceiver = lift && !source.Static.OrDefault();
         var isStatic = lift || owner.Node is BirFileDeclaration || source.Static.OrDefault();
-        if (lift) LiftOwner(source, owner, entryFrame.SourceArity, addReceiver);
+        if (lift) LiftOwner(source, owner, mapping, addReceiver);
         // Receiverless Kotlin statics and their bodies move together to
         // the non-generic carrier. Their calls never close over the owner.
         var ownerType = new TypeNode.Fqn(owner.Name, source.KotlinStatic.OrDefault() || ownerFrame.PhysicalArity == 0 ? null
@@ -131,8 +133,9 @@ static partial class NullableBodyDispatch
         }
     }
 
-    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, int offset, bool addReceiver)
+    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping, bool addReceiver)
     {
+        var offset = mapping.MethodFrame.SourceArity;
         var parameters = owner.Parameters.OrEmpty();
         body.TypeParams = body.TypeParams.OrEmpty().Concat(parameters.Select(p => (BirTypeParameter)p.DeepClone())).ToArray();
         StaticBodyLift.RewriteLexicalTypes(body, type => TypedExecutableFrames.RewriteType(type, variable =>
@@ -141,7 +144,12 @@ static partial class NullableBodyDispatch
         // This is the exact lexical receiver, not an arbitrary K<T> value
         // that could be published through its existential interface.
         var receiver = new BirParameter { Name = "$receiver", Outer = true, Type = new TypeNode.Fqn(owner.Name,
-            Enumerable.Range(0, parameters.Length).Select(i => (TypeNode)new TypeNode.Tv("method", offset + i)).ToArray()) };
+            // An inner application lists its own arguments first. Match the
+            // declaration and application through their shared physical slots.
+            Enumerable.Range(0, parameters.Length).Select(i => {
+                var position = mapping.DispatchOwnerFrame.SourcePosition(i);
+                return (TypeNode)new TypeNode.Tv("method", offset + mapping.OwnerFrame.PhysicalSlot(position).SourceIndex);
+            }).ToArray()) };
         body.Params = new[] { receiver }.Concat(body.Params.OrEmpty()).ToArray();
         foreach (var statement in body.Body.OrEmpty())
             StaticBodyLift.RewriteThis((BirGraphValue)statement, receiver);

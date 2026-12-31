@@ -33,8 +33,7 @@ static partial class FBoundStarProjectionErasure
         var nullable = Parameter("nullable", Box()) with { NullableGeneric = nullableSource, KotlinType = OptionalField<TypeNode>.Null };
         var saved = new TypeNode.Fqn("AlreadySaved");
         var firstWriter = Parameter("firstWriter", Box()) with { KotlinType = saved, NullableGeneric = nullableSource };
-        // The explicit lexical-role fact is retained through Rewrite before the
-        // independent ordinary value-slot policy selects its physical ABI.
+        // A captured lexical receiver stays exact even on an ordinary method.
         var lexical = Parameter("lexical", Box()) with { Outer = true };
         var absent = new BirParameter { Name = "absent" };
         var nullType = new BirParameter { Name = "null", Type = OptionalField<TypeNode>.Null };
@@ -137,13 +136,14 @@ static partial class FBoundStarProjectionErasure
             && ReferenceEquals(ordinary.Params.Value, methodVector) && ReferenceEquals(ctor.Params.Value, ctorVector)
             && ReferenceEquals(ordinary.Body.Value, body) && ReferenceEquals(closure.Params.Value[0], lambda)
             && ordinary.DeclarationId.Value == "ordinary" && ordinary.Ret.Value == unit
-            && indices["ordinary"].SequenceEqual(new[] { 9, 3 }),
+            && lexical.Type.Value is TypeNode.Fqn { Name: "Box" } && !lexical.KotlinType.IsPresent
+            && indices["ordinary"].SequenceEqual(new[] { 9 }),
             "declaration/vector identity, return, exact physical index or append order changed");
         nullableSource.Args[0] = new TypeNode.Fqn("Mutated");
         Require(((TypeNode.Fqn)nullable.KotlinType.Value).Args[0] == text,
             "saved source fact shares a mutable type argument with its producer");
         ProjectParameterDeclarations(roots, context, indices);
-        Require(indices["ordinary"].SequenceEqual(new[] { 9, 3 }) && ReferenceEquals(firstWriter.KotlinType.Value, saved),
+        Require(indices["ordinary"].SequenceEqual(new[] { 9 }) && ReferenceEquals(firstWriter.KotlinType.Value, saved),
             "repeat application duplicated indices or replaced the first source fact");
     }
 }
