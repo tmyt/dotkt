@@ -7,6 +7,26 @@ sealed partial class ClrGenericScalarFacades
     sealed record VirtualBody(SelectedMethod Selected, BirFunctionDeclaration Surface, BirFunctionDeclaration Body);
     readonly Dictionary<MethodDefinitionIdentity, VirtualBody> virtualBodies = new();
 
+    // An override may close an owner bound (R : T) to Any. It still belongs
+    // to the original slot's material/proof dispatch contract. Do not install
+    // an independent scalar dispatch slot just because the bound disappeared.
+    static Func<string, bool> MaterialSlots(SelectedMethod[] methods, ReferenceMetadataIndex refs)
+    {
+        var local = methods.Select(m => m.Method)
+            .Where(m => m.TypeParams.OrEmpty().Length > 0 && m.DeclarationId.HasValue)
+            .ToDictionary(m => m.DeclarationId.Value, StringComparer.Ordinal);
+        var decisions = new Dictionary<string, bool>(StringComparer.Ordinal);
+        bool UsesMaterialSlot(string id)
+        {
+            if (decisions.TryGetValue(id, out var value)) return value;
+            return decisions[id] = local.TryGetValue(id, out var method)
+                ? method.OwnerDependentSourceSlots is { Count: > 0 }
+                    || method.SignatureOverrideDeclarations.OrEmpty().Any(UsesMaterialSlot)
+                : refs.ProjectedEntry(id) != null;
+        }
+        return UsesMaterialSlot;
+    }
+
     void ProjectVirtual(SelectedMethod selected, FacadeDraft draft, string kotlinName, string name,
         ReferenceMetadataIndex refs, bool referenceBuild)
     {
@@ -56,9 +76,9 @@ sealed partial class ClrGenericScalarFacades
         call.Virtual = false;
     }
 
-    sealed record InterfaceProjection(BirMethodImpl Slot, NullableRepresentationFrame Frame, BirTypeParameter[] Parameters);
+    sealed record SlotProjection(BirMethodImpl Slot, NullableRepresentationFrame Frame, BirTypeParameter[] Parameters);
 
-    InterfaceProjection ProjectEdge(BirMethodImpl edge, ReferenceMetadataIndex refs)
+    SlotProjection ProjectEdge(BirMethodImpl edge, ReferenceMetadataIndex refs)
     {
         var owner = (TypeNode.Fqn)edge.Owner.Value;
         TypeNode Close(TypeNode type) => SupertypeGraph.SubstOwnerTvs(type, owner.Args ?? []);
@@ -112,20 +132,8 @@ sealed partial class ClrGenericScalarFacades
                 if (method.ClrInterfaceImpls.OrEmpty().Length == 0 && method.ClrBaseImpls.OrEmpty().Length == 0)
                     continue;
                 virtualBodies.TryGetValue(RuntimeMethodDefinitions.IdentityOf(method), out var projected);
-                if (projected != null)
+                BirFunctionDeclaration SurfaceFor(SlotProjection view, bool interfaceSlot)
                 {
-                    var bases = method.ClrBaseImpls.OrEmpty().Select(edge => ProjectEdge(edge, refs))
-                        .Where(pair => pair != null).Select(pair => pair.Slot).ToArray();
-                    if (bases.Length != 0) projected.Surface.ClrBaseImpls = bases;
-                }
-                var retained = new List<BirMethodImpl>();
-                foreach (var edge in method.ClrInterfaceImpls.OrEmpty())
-                {
-                    if (ProjectEdge(edge, refs) is not { } view)
-                    {
-                        retained.Add(edge);
-                        continue;
-                    }
                     var slot = view.Slot;
                     var target = projected?.Surface;
                     var selected = new SelectedMethod(owner, method, method.Name.Value);
@@ -144,12 +152,31 @@ sealed partial class ClrGenericScalarFacades
                         target.Vis = "private";
                         target.Virtual = true;
                         target.Abstract = false;
-                        target.ClrFinal = true;
+                        target.ClrFinal = interfaceSlot || method.ClrFinal.OrDefault();
                         target.Attrs = default;
                         target.RetAttrs = default;
                         publications.Add(new(selected, selected.Name, target));
                     }
-                    target.ClrInterfaceImpls = target.ClrInterfaceImpls.OrEmpty().Append(slot).ToArray();
+                    return target;
+                }
+
+                foreach (var edge in method.ClrBaseImpls.OrEmpty())
+                {
+                    if (ProjectEdge(edge, refs) is not { } view) continue;
+                    var target = SurfaceFor(view, false);
+                    target.ClrBaseImpls = target.ClrBaseImpls.OrEmpty().Append(view.Slot).ToArray();
+                }
+                var retained = new List<BirMethodImpl>();
+                foreach (var edge in method.ClrInterfaceImpls.OrEmpty())
+                {
+                    if (ProjectEdge(edge, refs) is not { } view)
+                    {
+                        retained.Add(edge);
+                        continue;
+                    }
+                    var target = SurfaceFor(view, true);
+                    target.ClrInterfaceImpls = target.ClrInterfaceImpls.OrEmpty().Append(view.Slot).ToArray();
+                    var selected = new SelectedMethod(owner, method, method.Name.Value);
                     if (owner.Type is not BirClassDefinition type || type.Final.OrDefault())
                     {
                         retained.Add(edge);
@@ -170,7 +197,7 @@ sealed partial class ClrGenericScalarFacades
     // implementation receives its erased arguments only while the public
     // interface still dispatches to that same implementation.
     static BirFunctionDeclaration InterfaceDispatch(Owner owner, string name, BirFunctionDeclaration method,
-        BirFunctionDeclaration expected, BirMethodImpl erased, InterfaceProjection view,
+        BirFunctionDeclaration expected, BirMethodImpl erased, SlotProjection view,
         IReadOnlySet<string> localTypes, ReferenceMetadataIndex refs, PhysicalDelegateDeclarations declarations,
         bool referenceBuild)
     {
