@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** C# can call supported nonvirtual methods on generic Kotlin
+  classes with the class's actual type parameters. For example,
+  `Box<string>.echo` takes and returns `string`, not `object`. Rebuild
+  .NET callers of the erased signatures.
+
 - **Breaking:** supported concrete suspend callbacks now use delegates
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.

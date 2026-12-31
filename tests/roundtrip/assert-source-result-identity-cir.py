@@ -38,8 +38,8 @@ cell = next(item for item in producer["types"]
             if any(fact.get("name") == "roundtrip.innerresults.ResultCell" for fact in facts(item, "representation")))
 
 
-def tv(index):
-    return {"t": "tv", "scope": "type", "i": index}
+def tv(index, scope="type"):
+    return {"t": "tv", "scope": scope, "i": index}
 
 
 def projected_getter(source, projection, entries, name):
@@ -70,11 +70,37 @@ for name in ("own", "value"):
     selected[name] = slot["name"]
 
 
+def check_body(owner):
+    # Nullable arguments derived inside the implementation belong to its
+    # private method frame. Follow the selected definitions, not helper names.
+    method, = (m for m in owner["methods"] if m["name"] == "check")
+    receiver = [tv(i) for i in range(len(owner["typeParams"]))]
+    helpers = {m["localMethodDefinitionSlot"]: m for m in owner["methods"]
+               if m.get("static") and m.get("vis") == "private" and "localMethodDefinitionSlot" in m}
+    while True:
+        calls = [c for c in nodes(method["body"]) if c.get("k") == "callStatic"
+                 and c.get("localMethodDefinitionSlot") in helpers]
+        if not calls:
+            return method
+        target, = {c["localMethodDefinitionSlot"] for c in calls}
+        method = helpers.pop(target)
+        parameter = method["params"][0]["type"]
+        assert parameter["name"] == owner["name"]
+        receiver_args = parameter["args"]
+        assert all(arg == tv(arg["i"], "method") for arg in receiver_args)
+        for call in calls:
+            assert len(call["typeArgs"]) == len(method["typeParams"])
+            assert [call["typeArgs"][arg["i"]] for arg in receiver_args] == receiver
+        receiver = receiver_args
+
+
+child = next(t for t in producer["types"] if t["name"] == "roundtrip.innerresults.GenericResult.Child")
+prefix = len(child["capturedTypeParams"])
+assert len(child["typeParams"]) == 2  # independent storage for the two values
 for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
                          (consumer, "roundtriptests.innerresults.ImportedResultHost")):
     owner = next(item for item in root["types"] if item["name"] == owner_name)
-    assert len(owner["typeParams"]) == 6
-    method = next(item for item in owner["methods"] if item["name"] == "check")
+    method = check_body(owner)
     casts = [item for item in nodes(method["body"]) if item.get("k") == "cast"]
     for name in ("own", "readOwn", "value", "readValue"):
         call, = [item for item in nodes(method["body"]) if item.get("k") == "callInstance"
@@ -97,13 +123,15 @@ for root, owner_name in ((producer, "roundtrip.innerresults.ResultHost"),
             assert getter["memberRef"]["declaringType"] == cell_type
             assert getter["memberRef"]["assembly"] == "RoundtripProducer"
             assert getter["memberRef"]["parameterTypes"] == getter["sig"]
-    child_name = "roundtrip.innerresults.GenericResult.Child" if root is producer \
-        else "roundtrip.innerresults.GenericResult`4+Child`2"
+    child_name = child["name"] if root is producer else f"roundtrip.innerresults.GenericResult`{prefix}+Child`2"
     construction, = [item for item in nodes(method["body"]) if item.get("k") == "new"
                      and item.get("type", {}).get("name") == child_name]
-    assert construction["type"]["args"] == [tv(index) for index in range(6)]
-    assert construction["args"][0]["type"]["args"] == [tv(index) for index in range(4)]
-    assert [argument["type"] for argument in construction["args"][-2:]] == [tv(4), tv(5)]
+    # The child receives the enclosing frame followed by its two value slots.
+    scope = "method" if method["static"] else "type"
+    frame = [tv(i, scope) for i in range(prefix + 2)]
+    assert construction["type"]["args"] == frame
+    assert construction["args"][0]["type"]["args"] == frame[:prefix]
+    assert [argument["type"] for argument in construction["args"][-2:]] == frame[prefix:]
     if root is consumer:
         reference = construction["memberRef"]
         assert reference["assembly"] == "RoundtripProducer"

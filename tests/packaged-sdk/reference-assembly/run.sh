@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One packaged producer, consumed through real SDK ProjectReferences from Kotlin and C#.
 set -euo pipefail
+fixture="$(cd "$(dirname "$0")" && pwd)"
 feed="$(realpath "$1")"; version="$2"
 mkdir "$3"
 ws="$(realpath "$3")"; lib="$ws/Kotlin library"
@@ -103,11 +104,26 @@ class MixedIndex : System.Collections.ObjectModel.Collection<Int>() {
 }
 
 class InvariantBox<T>(initial: T) {
+    fun current(): T = value
+    fun echo(item: T, count: Int?): T = item
+    fun <U> choose(first: T, other: U): T = first
+    fun <U> second(first: T, other: U): U = other
     var accesses = 0
         private set
     var value: T = initial
-        get() { accesses++; return throughHelper<T>(field) }
+        get() {
+            accesses++
+            val scratch = System.Collections.Generic.Queue<T?>()
+            fun read(q: System.Collections.Generic.Queue<T?>): T? = q.Dequeue()
+            scratch.Enqueue(null)
+            check(read(scratch) == null)
+            return throughHelper<T>(field)
+        }
         set(next) { accesses++; field = next }
+}
+open class DispatchCollision<T> {
+    open fun <U> f(x: U): Int = 1
+    @kotlin.clr.ClrName("f") fun <U> other(x: U): T = error("wrong target")
 }
 // These overloads have distinct Kotlin identities but the same projected CLR parameter types.
 class Colliding<T> {
@@ -291,6 +307,8 @@ private fun <E> checkErasedBox(values: Array<Any?>) {
     val box = InvariantBox(values as Array<E>)
     val star: InvariantBox<*> = box
     check(star === box && star.value === values && star.accesses == 1)
+    check(star.current() === values && star.accesses == 2)
+    check(box.echo(values, null) === values && box.choose(values, 42) === values && box.second(values, 42) == 42)
 }
 
 private fun checkCallbacks() {
@@ -401,6 +419,13 @@ var constructed = new InvariantBox<string>("constructed");
 if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }) is not null)
     throw new Exception("An erased Kotlin setter must not bypass the typed property.");
 string text = constructed.value;
+// !0 and !!0 must not be interchanged or leak the erased Kotlin body.
+string currentText = constructed.current();
+string echoed = constructed.echo("typed", null);
+if (new DispatchCollision<string>().f(42) != 1) throw new Exception("Lost virtual projection.");
+string first = constructed.choose(echoed, 42);
+int second = constructed.second(first, 42);
+if (currentText != text || first != "typed" || second != 42) throw new Exception("Incorrect owner or method argument.");
 InvariantBox<string> made = ApiKt.makeBox("made");
 if (text != "constructed" || made.value != "made" || made.GetType() != typeof(InvariantBox<string>) ||
     !ReferenceEquals(ApiKt.passBox(made), made) || !ReferenceEquals(ApiKt.passBox(constructed), constructed))
@@ -611,6 +636,15 @@ static void CheckBoxConstructors(MetadataReader reader, string path)
 {
     var box = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Single(t =>
         reader.StringComparer.Equals(t.Namespace, "refprobe") && reader.StringComparer.Equals(t.Name, "InvariantBox`1"));
+    // Both images must declare second<U>(!0, !!0): !!0, not object inputs.
+    var second = box.GetMethods().Select(reader.GetMethodDefinition).Single(m => reader.StringComparer.Equals(m.Name, "second"));
+    var sig = reader.GetBlobReader(second.Signature);
+    if (!sig.ReadSignatureHeader().IsGeneric || sig.ReadCompressedInteger() != 1 || sig.ReadCompressedInteger() != 2 ||
+        sig.ReadSignatureTypeCode() != SignatureTypeCode.GenericMethodParameter || sig.ReadCompressedInteger() != 0 ||
+        sig.ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeParameter || sig.ReadCompressedInteger() != 0 ||
+        sig.ReadSignatureTypeCode() != SignatureTypeCode.GenericMethodParameter || sig.ReadCompressedInteger() != 0)
+        throw new Exception($"Unexpected mixed owner/method signature in {path}.");
+
     bool typed = false, erased = false;
     foreach (var ctor in box.GetMethods().Select(reader.GetMethodDefinition))
     {
@@ -753,8 +787,10 @@ build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
 # Compile clients against a direct getter. Changing only the replacement's
-# getter to call an erased helper must not change the public owner frame.
-sed -i 's/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
+# getter to use a nullable constructed type and call an erased helper
+# must not change the public owner frame or add a second obligation.
+sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
+        s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 sed -i '/^    private val Item = 1$/d; /^    private fun get_Item(key: String): Int = key.length \* Item$/d; s/override fun get(key: String): Int = get_Item(key)$/override fun get(key: String): Int = key.length/' "$lib/Api.kt"
@@ -777,6 +813,10 @@ if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
+dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
+    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
+    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
+    "-p:ProducerReplacementAssembly=$ws/replacement.dll" 2>&1 | tee "$ws/api-compat.log"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 consumer_obj="$ws/kotlin/obj/Debug/net10.0"

@@ -251,7 +251,14 @@ if any(ctor.get("params", [{}])[0].get("type") != owner_tv for ctor in reader.ge
 
 through_local = next(item for item in type_def("VariantLexicalOwner").get("methods", [])
                      if item.get("name") == "readerThroughLocal")
-through_nodes = list(objects(through_local.get("body", [])))
+# The public typed entry forwards to the selected Kotlin body. Follow its
+# exact local MethodDef, not a compiler-reserved spelling or an overload.
+forward, = [node for node in objects(through_local["body"]) if node.get("k") == "callInstance"]
+if through_local["ret"] != owner_tv["args"][0] or forward.get("ownerType") != owner_tv:
+    raise SystemExit("the typed entry lost the exact lexical receiver or its result binder")
+implementation, = [item for item in type_def("VariantLexicalOwner")["methods"]
+                   if item.get("localMethodDefinitionSlot") == forward["localMethodDefinitionSlot"]]
+through_nodes = list(objects(implementation["body"]))
 if not any(node.get("k") == "var" and node.get("type") == owner_tv for node in through_nodes):
     raise SystemExit("an immutable alias of lexical this was widened to the existential carrier")
 if not any(node.get("k") == "new" and node.get("argTypes", [None])[0] == owner_tv
