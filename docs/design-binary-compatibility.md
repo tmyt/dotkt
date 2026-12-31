@@ -588,6 +588,14 @@ prior entries, including their default slots, for compatible evolution.
   pairs, callable owner applications and override points. Use the same
   constructed declaration for slot, arguments, physical bounds and MethodImpl.
   Old derived assemblies and implementers get no new abstract obligations.
+  This includes generated existential interfaces. A public carrier must
+  not acquire an abstract getter just because a private property was added,
+  or rename a slot because an unrelated method moved before it. Carry
+  private access needed inside the producer on a private path; where
+  separately compiled Kotlin code needs a bridge (including published
+  inline bodies), give it a stable identity on the selected declaration.
+  Compare carrier rows as well as the ordinary TypeDef when perturbing a
+  private sibling. Do not expose new carrier obligations to C# implementers.
   Preserve virtual/final/newslot, base calls, DIM targets and interface maps.
   A forwarding stub is valid only if it preserves the old dispatch point,
   accessibility, storage, exception and evaluation behavior.
