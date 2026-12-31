@@ -17,6 +17,11 @@ internal sealed record AttributeAliasTarget(PackageClassifier Full, string Short
 
 internal sealed record AttributeViewAlias(string Name, int NameRow, int ShortRow);
 internal sealed record AttributeViewCandidate(int ClassRow, int ParentRow, string Canonical, AttributeViewAlias[]? Aliases);
+internal sealed partial record Fragment
+{
+    internal AttributeViewCandidate[] AttributeViews { get; init; } = [];
+}
+
 internal sealed record ProjectedAttributeView(string Part, PackageClassifier Address, string Assembly,
     AttributeViewCandidate Candidate);
 internal sealed record AttributeViewPublication(string Part, int ClassRow, int ParentRow, string Name, int[] Aliases);

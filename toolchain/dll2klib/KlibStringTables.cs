@@ -1,9 +1,6 @@
 using DotKt.Klib.Metadata;
 
-internal sealed record Fragment(string PackageName, PackageFragment Message)
-{
-    internal AttributeViewCandidate[] AttributeViews { get; init; } = [];
-}
+internal sealed partial record Fragment(string PackageName, PackageFragment Message);
 
 // The manifest selects the indexed table codec; no source string spelling is a discriminator.
 internal static class KlibStringTables
