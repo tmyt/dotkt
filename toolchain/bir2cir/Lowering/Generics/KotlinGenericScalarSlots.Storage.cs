@@ -4,29 +4,39 @@ using DotKt.Cir;
 
 static partial class KotlinGenericScalarSlots
 {
-    static bool OwnsScalarStorage(BirClassDefinition owner, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs) =>
+    static bool OwnsManagedAutoLayoutStorage(BirClassDefinition owner, GenericRepresentationPolicy policy,
+        ReferenceMetadataIndex refs) =>
         owner.Kind.OrDefault() == "class" && owner.Name.OrDefault() is { } name
         && !owner.Generated.OrDefault() && owner.Mods.OrDefault()?.Value.OrDefault() != true
         && owner.Mods.OrDefault()?.Annotation.OrDefault() != true
-        && owner.Mods.OrDefault()?.Inner.OrDefault() != true && owner.OuterTypeParamCount.OrDefault() == 0
+        && !owner.Underlying.HasValue && !owner.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))
+        && policy.IsManagedStorageType(new TypeNode.Fqn(name));
+
+    // Scalar constructor entries and scalar backing slots share this narrower
+    // policy. Opaque reference storage does not change a constructor slot.
+    static bool OwnsScalarStorage(BirClassDefinition owner, GenericRepresentationPolicy policy, ReferenceMetadataIndex refs) =>
+        owner.Mods.OrDefault()?.Inner.OrDefault() != true && owner.OuterTypeParamCount.OrDefault() == 0
         && owner.CapturedTypeParams.OrEmpty().Length == 0
         && owner.TypeParams.OrEmpty() is { Length: > 0 } binders
-        && !owner.Underlying.HasValue && !owner.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))
-        && policy.OwnsValueSlots(new TypeNode.Fqn(name))
+        && policy.OwnsValueSlots(new TypeNode.Fqn(owner.Name.Value))
         && HasOrdinaryScalarConstructors(owner, binders, refs);
 
-    static bool CanEraseOwnerScalar(TypeNode.Tv variable, BirTypeParameter[] parameters) =>
+    static bool IsOrdinaryOwnerBinder(TypeNode.Tv variable, BirTypeParameter[] parameters) =>
         variable is { Scope: "type", DefinitelyNotNull: not true } && (uint)variable.I < (uint)parameters.Length
         && !parameters[variable.I].SpecialConstraints.OrEmpty().Contains("allowsRefStruct");
 
-    static void ProjectStorage(IReadOnlyList<BirFileDeclaration> roots, BirClassDefinition[] owners,
+    static void ProjectStorage(IReadOnlyList<BirFileDeclaration> roots, (BirClassDefinition Owner, bool Scalar)[] owners,
         GenericRepresentationPolicy policy, ReferenceMetadataIndex refs)
     {
         var fields = new Dictionary<FieldDefinitionIdentity, (TypeNode Storage, bool Nested)>();
         var accessors = new Dictionary<string, (TypeNode Storage, bool Getter)>(StringComparer.Ordinal);
-        foreach (var owner in owners)
+        foreach (var (owner, scalarStorage) in owners)
         {
+            // The captured prefix is part of the storage type's lexical
+            // frame, even though none of it belongs to an inner class's
+            // own declarations or qualifies for scalar constructor erasure.
             var parameters = TypeParameterFrame.Declarations(owner).ToArray();
+            if (parameters.Length == 0) continue;
             foreach (var field in owner.Fields.OrEmpty())
             {
                 if (field.Vis.OrDefault() != "private" || field.Static.OrDefault()
@@ -36,7 +46,7 @@ static partial class KotlinGenericScalarSlots
                     || policy.IsNativeField(field) || field.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs))) continue;
 
                 var type = field.Type.OrDefault();
-                var scalar = type is TypeNode.Tv variable && CanEraseOwnerScalar(variable, parameters);
+                var scalar = scalarStorage && type is TypeNode.Tv variable && IsOrdinaryOwnerBinder(variable, parameters);
                 var physical = scalar ? new TypeNode.Fqn("object") : NestedStorage(type, parameters, policy);
                 if (physical == null) continue;
 
@@ -124,7 +134,7 @@ static partial class KotlinGenericScalarSlots
 
         var dependsOnNullableOwner = false;
         BirGraphNameFields.VisitTypeNodes(type, node => {
-            if (node is TypeNode.Nullable { Of: TypeNode.Tv variable } && CanEraseOwnerScalar(variable, parameters))
+            if (node is TypeNode.Nullable { Of: TypeNode.Tv variable } && IsOrdinaryOwnerBinder(variable, parameters))
                 dependsOnNullableOwner = true;
         });
         if (!dependsOnNullableOwner) return null;

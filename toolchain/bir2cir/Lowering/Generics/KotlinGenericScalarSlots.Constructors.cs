@@ -17,10 +17,12 @@ static partial class KotlinGenericScalarSlots
         var forwarders = new Dictionary<string, TypeNode.Tv[]>(StringComparer.Ordinal);
         var physical = new TypeNode.Fqn("object");
         var owners = declarations.OfType<BirClassDefinition>()
-            .Where(owner => OwnsScalarStorage(owner, policy, refs)).ToArray();
+            .Where(owner => OwnsManagedAutoLayoutStorage(owner, policy, refs))
+            .Select(owner => (Owner: owner, Scalar: OwnsScalarStorage(owner, policy, refs))).ToArray();
         ProjectStorage(roots, owners, policy, refs);
-        foreach (var owner in owners)
+        foreach (var (owner, scalar) in owners)
         {
+            if (!scalar) continue;
             foreach (var constructor in owner.Ctors.OrEmpty())
             {
                 var parameters = constructor.Params.OrEmpty();
@@ -184,7 +186,7 @@ static partial class KotlinGenericScalarSlots
             if (!constructor.DeclarationId.HasValue || !constructor.Body.HasValue || constructor.VersionOverload.HasValue
                 || constructor.Attrs.OrEmpty().Any(attr => HasFixedStorageLayout(attr, refs)
                     || IsExactPlatformAttribute(attr, "System.Runtime.CompilerServices.CompilerGeneratedAttribute", refs))
-                || scalar.Any(slot => !CanEraseOwnerScalar(slot, binders))
+                || scalar.Any(slot => !IsOrdinaryOwnerBinder(slot, binders))
                 || constructor.Vis.OrDefault() != "private" && parameters.Any(parameter => HasNativeConstructorParameter(parameter, refs))) return false;
         }
         return true;

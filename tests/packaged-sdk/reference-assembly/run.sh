@@ -89,8 +89,9 @@ open class StarBase {
 class InvariantBox<T>(initial: T) : StarBase() {
     private var storageInitializations = 0
     private val unfilled: Array<T?>? = if (++storageInitializations == 1) null else null
+    private inline fun inspect(item: Any? = unfilled, checkItem: (Any?) -> Boolean) = checkItem(item)
     private fun readPrivate(): T {
-        check(storageInitializations == 1 && unfilled == null)
+        check(storageInitializations == 1 && inspect { it == null })
         return value
     }
     fun readPeer(other: InvariantBox<*>): Any? = other::readPrivate.invoke()

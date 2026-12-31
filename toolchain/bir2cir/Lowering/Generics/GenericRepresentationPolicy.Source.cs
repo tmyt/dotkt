@@ -45,11 +45,17 @@ sealed partial class GenericRepresentationPolicy
         return policy;
     }
 
-    // Use the declaration already selected by source binding, or its scoped
-    // CLR definition. Do not infer reference storage from a type spelling.
-    internal bool IsManagedStorageType(TypeNode.Fqn type) => type.DeclarationAssembly != null
-        ? _references?.IsClassType(type) == true || _references?.IsInterfaceType(type) == true
-        : type.ProducerRelative != true && _managedSourceOwners.Contains(type.Name) && OwnsValueSlots(type);
+    // Reference storage is a property of the selected type, independently
+    // of whether Kotlin or CLR owns its declaration slots. A scoped alias
+    // must be classified by its physical target, not its Kotlin class shell.
+    internal bool IsManagedStorageType(TypeNode.Fqn type)
+    {
+        if (type.ProducerRelative == true) return false;
+        if (type.DeclarationAssembly != null)
+            return _references?.PhysicalOwnerDefinition(type) is { IsValueType: false } definition
+                && (definition.IsClass || definition.IsInterface);
+        return _managedSourceOwners.Contains(type.Name) && UnscopedStorageOwner(type.Name).Alias == null;
+    }
 
     internal bool CanOwnExistentialCarrier(IBirTypeDeclaration declaration) =>
         FBoundStarProjectionErasure.IsSourceGeneric(declaration, _references);
