@@ -163,12 +163,13 @@ sealed partial class ClrGenericScalarFacades
                         new(method.TypeParams.Value.Length, types[..^1].Select(Index).ToArray(), Index(types[^1]), [], false, Inherited: true));
                 continue;
             }
-            if (!Eligible(owner, method, allowSuspend: true) || method.DeclarationId.OrDefault() is not string id
+            bool suspendInput = method.Mods.OrDefault()?.Suspend.OrDefault() == true;
+            if (!Eligible(owner, method, allowSuspend: method.TypeParams.OrEmpty().Length == 0) || method.DeclarationId.OrDefault() is not string id
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             if (method.TypeParams.OrEmpty() is not { Length: > 0 } parameters)
             {
-                if (slots.Any(slot => slot is TypeNode.Fqn { Args.Length: > 0 }
+                if (slots.Any(slot => !suspendInput && slot is TypeNode.Fqn { Args.Length: > 0 }
                     || ClrMemberResolution.FunctionTypeOf(slot) != null)) concrete.Add(id);
                 continue;
             }
@@ -459,23 +460,28 @@ sealed partial class ClrGenericScalarFacades
 
     sealed record SurfaceSlot(TypeNode Type, CallbackConversionPlan Conversion = null, TaskCallback Task = null);
 
+    static TypeNode.Fn CallbackSlots(TypeNode.Fn function, BirTypeLowering.PhysicalTypeContext context)
+    {
+        if (function.DelegateParams.Length > BirTypeLowering.CanonicalDelegateMaxArity
+            || !function.DelegateParams.Append(function.Ret).All(Scalar)) return null;
+        // Include the module's value types and logical text storage. A
+        // classifier can also lower to a specialized array requiring its
+        // own representation conversion, not just scalar boxing.
+        var stored = (TypeNode.Fn)LogicalText.Storage(function);
+        var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
+        return typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array) ? null : typed;
+    }
+
     // Keep the exact (possibly modified) Kotlin signature on the call.
     // Only the value crossing the public boundary changes delegate shape.
     static SurfaceSlot ProjectCallback(TypeNode source, TypeNode physical,
         BirTypeLowering.PhysicalTypeContext context, bool export)
     {
         if (ClrMemberResolution.FunctionTypeOf(source) is not { Suspend: false } function
-            || !function.DelegateParams.Append(function.Ret).All(Scalar)) return null;
+            || CallbackSlots(function, context) is not { } typed) return null;
         var refs = context.References;
         var ordinary = ClrMemberResolution.FunctionTypeOf(SignatureValueTypes.Of(physical));
         if (ordinary == null) return null;
-        // The delegate surface is a physical storage contract, not a
-        // restatement of the classifier (e.g. CharSequence includes string).
-        var stored = (TypeNode.Fn)LogicalText.Storage(function);
-        var typed = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(stored, context, false);
-        // A specialized array can be a classifier with no type arguments.
-        // It needs an array boundary in addition to scalar boxing.
-        if (typed.DelegateParams.Append(typed.Ret).Any(slot => slot is TypeNode.Array)) return null;
         var erased = (TypeNode.Fn)BirTypeLowering.LowerFnDelegate(ordinary, context, false);
         var surface = BirTypeLowering.SelectedDelegateCarrier(typed, refs);
         var core = BirTypeLowering.SelectedDelegateCarrier(erased, refs);
@@ -547,7 +553,7 @@ sealed partial class ClrGenericScalarFacades
 
         var values = parameters.Select((p, i) => {
             var local = new BirLocal { Binding = p.Binding };
-            if (projected?[i]?.Task is { } task) return ConvertTaskCallback(local, task, refs);
+            if (projected?[i]?.Task is { } task) return ConvertTaskCallback(local, task);
             return castParameters[i] ? new BirCast { Type = SignatureValueTypes.Of(targetSignature[i]), E = local,
                 BoxPhysical = true, CallbackConversion = projected?[i]?.Conversion } : (IBirExpression)local;
         }).Concat(evidence).ToArray();
@@ -562,7 +568,7 @@ sealed partial class ClrGenericScalarFacades
         IBirStatement[] body = SignatureValueTypes.IsVoid(targetReturn)
             ? [new BirExpressionStatement { Expr = OptionalField<IBirExpression>.Of(call) }]
             : [new BirReturn { Value = OptionalField<IBirExpression>.Of(projectedReturn?.Task is { } callback
-                ? ConvertTaskCallback(call, callback, refs) : castResult
+                ? ConvertTaskCallback(call, callback) : castResult
                 ? new BirCast { Type = result, E = OptionalField<IBirExpression>.Of(call), BoxPhysical = true,
                     CallbackConversion = projectedReturn?.Conversion }
                 : call) }];

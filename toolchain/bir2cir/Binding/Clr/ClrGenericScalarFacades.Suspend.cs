@@ -8,8 +8,10 @@ using DotKt.Cir;
 sealed partial class ClrGenericScalarFacades
 {
     sealed record TaskCallback(TypeNode.Fqn Owner, TypeNode.Fqn Slot, TypeNode.Fn Delegate,
-        BirFunctionDeclaration Entry, string Constructor, bool Export)
+        BirFunctionDeclaration Entry, string Constructor, BirMemberReference DelegateConstructor)
     {
+        internal bool Export => DelegateConstructor != null;
+
         // The Task is never nullable. The Kotlin markers apply to the outer
         // delegate, its arguments and the result inside Task<T>, respectively.
         internal TypeNode Annotated(TypeNode source) => source switch {
@@ -32,25 +34,27 @@ sealed partial class ClrGenericScalarFacades
         foreach (var owner in Owners(roots).ToArray())
         foreach (var method in owner.Methods)
         {
-            if (method.DeclarationId.OrDefault() is not { } id || !concrete.Contains(id)
+            if (owner.Type != null && TypeParameterFrame.Count(owner.Type) != 0
+                || method.DeclarationId.OrDefault() is not { } id || !concrete.Contains(id)
                 || !signatures.TryGetValue(id, out var signature)) continue;
             var slots = signature.Parameters.Append(signature.Return).ToArray();
             for (int i = 0; i < slots.Length; i++)
             {
                 if (ClrMemberResolution.FunctionTypeOf(slots[i]) is not { Suspend: true } fn
-                    || !fn.DelegateParams.Append(fn.Ret).All(Scalar)) continue;
+                    || CallbackSlots(fn, context) is not { } typed) continue;
                 bool export = i == signature.Parameters.Count;
                 var refs = context.References;
-                var value = BirTypeLowering.LowerPhysicalType(BirTypeLowering.DelegateReturnSlot(fn), context, typeArg: false);
-                var task = SignatureValueTypes.IsVoid(value) ? ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task")
-                    : ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task`1", [value]);
-                var function = BirTypeLowering.PhysicalDelegate(task,
-                    fn.DelegateParams.Select(p => BirTypeLowering.LowerPhysicalType(p, context, typeArg: false)).ToArray());
+                var task = SignatureValueTypes.IsVoid(typed.Ret) ? ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task")
+                    : ClrMemberResolution.CoreOwner(refs, "System.Threading.Tasks.Task`1", [typed.Ret]);
+                var function = BirTypeLowering.PhysicalDelegate(task, typed.DelegateParams);
                 var slot = BirTypeLowering.SelectedDelegateCarrier(function, refs);
                 string name;
                 do name = owner.File.FileClass.OrDefault() + "$taskCallback$" + ordinal++; while (!names.Add(name));
                 var receiver = new TypeNode.Fqn(name) { LocalDefinition = true };
-                var adapter = new BirClassDefinition { Name = name, Kind = "class", Abstract = false,
+                // Import only hosts a static factory. Describing a static class
+                // also prevents the CLR builder from adding an implicit .ctor.
+                var adapter = new BirClassDefinition { Name = name, Kind = "class",
+                    Abstract = !export, Final = true, Generated = true,
                     Vis = "internal", Base = OptionalField<TypeNode>.Null, Interfaces = Array.Empty<TypeNode>(),
                     TypeParams = Array.Empty<BirTypeParameter>(), Fields = Array.Empty<BirFieldDeclaration>(),
                     Ctors = Array.Empty<BirConstructor>() };
@@ -60,7 +64,8 @@ sealed partial class ClrGenericScalarFacades
                 owner.File.Types = owner.File.Types.OrEmpty().Append(adapter).ToArray();
                 admit(owner.File, adapter);
                 taskCallbacks.Add((id, i), new(receiver, slot, function, entry,
-                    export ? adapter.Ctors.Value[0].DeclarationId.Value : null, export));
+                    export ? adapter.Ctors.Value[0].DeclarationId.Value : null,
+                    export ? ClrMemberResolution.PhysicalDelegateMember(context.LocalNames, refs, slot, constructor: true) : null));
             }
         }
     }
@@ -121,7 +126,7 @@ sealed partial class ClrGenericScalarFacades
             Body = new IBirStatement[] { new BirReturn { Value = OptionalField<IBirExpression>.Of(lambda) } } };
     }
 
-    static IBirExpression ConvertTaskCallback(IBirExpression value, TaskCallback callback, ReferenceMetadataIndex refs)
+    static IBirExpression ConvertTaskCallback(IBirExpression value, TaskCallback callback)
     {
         var temp = new BirVariable { Type = callback.Export ? Erased : callback.Slot,
             Init = OptionalField<IBirExpression>.Of(value) };
@@ -135,7 +140,7 @@ sealed partial class ClrGenericScalarFacades
                 OwnerType = callback.Owner, CalleeOwner = callback.Owner, Method = entry.Name,
                 LocalMethodDefinition = RuntimeMethodDefinitions.IdentityOf(entry),
                 FuncType = callback.Delegate, Sig = callback.Delegate.Params, CalleeRet = callback.Delegate.Ret, Virtual = false,
-                DelegateCtorRef = ClrMemberResolution.DelegateConstructorReference(null, refs, callback.Slot),
+                DelegateCtorRef = callback.DelegateConstructor,
                 SourceClrBoundary = true,
             }
             : new BirCallStatic { Target = BirStaticTarget.Lowered(callback.Owner), Method = entry.Name,

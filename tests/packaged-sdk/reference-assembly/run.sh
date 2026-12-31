@@ -36,6 +36,9 @@ fun acceptAction(callback: (String?) -> Unit) = callback(null)
 fun makeAction(prefix: String): (String?) -> Unit = { value ->
     if (value != null) throw System.InvalidOperationException(prefix + value)
 }
+fun passSuspend(block: suspend () -> Int): suspend () -> Int = block
+fun passOptionalUnit(block: (suspend (Int) -> Unit)?): (suspend (Int) -> Unit)? = block
+suspend fun useSuspend(block: suspend () -> Int): Int = block()
 enum class Phase { READY }
 class CallbackOwner {
     fun roundtrip(block: (Phase?) -> Unit): (Phase?) -> Unit = block
@@ -259,6 +262,8 @@ private fun checkCallbacks() {
     refprobe.acceptAction(action)
     check(calls == 1 && refprobe.passOptional(null) == null)
     check(refprobe.passNumber { it + 1 }(41) == 42)
+    val deferred: suspend () -> Int = { 42 }
+    check(refprobe.passSuspend(deferred) === deferred)
 }
 
 fun main() {
@@ -298,6 +303,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
+using System.Threading.Tasks;
 using refprobe;
 
 // CLR type arguments are the only evidence a C# caller supplies.
@@ -353,6 +359,7 @@ if (current != 7 || mutable.accesses != 4)
 
 CheckVirtualEcho();
 CheckCallbacks();
+await CheckSuspendCallbacks();
 if (args.Length == 0) return; // Same client, replacement implementation only.
 using var stream = File.OpenRead(args[0]);
 using var pe = new PEReader(stream);
@@ -409,6 +416,24 @@ if (implPlacement.Count(row => row.Attribute == "KotlinCompanionInstanceAttribut
     throw new Exception("TypeDef and companion-link metadata changed across reference stripping.");
 
 #nullable enable
+static async Task CheckSuspendCallbacks()
+{
+    int calls = 0;
+    var pending = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+    Func<Task<int>> operation = ApiKt.passSuspend(() => { calls++; return pending.Task; });
+    if (calls != 0) throw new Exception("Storing a suspend value started it.");
+    var result = operation();
+    if (result.IsCompleted) throw new Exception("The callback did not await its input.");
+    pending.SetResult(42);
+    if (await result.WaitAsync(TimeSpan.FromSeconds(10)) != 42 ||
+        await ApiKt.useSuspend(operation).WaitAsync(TimeSpan.FromSeconds(10)) != 42 || calls != 2)
+        throw new Exception("A callback invocation must start one fresh operation.");
+    Func<int, Task>? action = ApiKt.passOptionalUnit(n => { calls += n; return Task.CompletedTask; });
+    await action!(3);
+    if (calls != 5 || ApiKt.passOptionalUnit(null) != null)
+        throw new Exception("Nullable callback and Unit result must be independent.");
+}
+
 static void CheckCallbacks()
 {
     var inputs = new List<string?>();
