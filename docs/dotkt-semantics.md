@@ -2930,6 +2930,15 @@ An array argument's value-storage companion is `System.Array` for both open and 
 instantiations; its ordinary argument still names the exact native array witness. This
 keeps a separately compiled `Cargo<Array<T?>, U>` consistent with its concrete consumer.
 
+The Kotlin transport is not the C# signature. For example, on an ordinary
+`Box<T>`, a final `fun <U> second(first: T, other: U): U` is callable as
+`int n = box.second("text", 42)` on a `Box<string>`. The receiver supplies
+`T`; only `U` belongs to the method. The CLR entry forwards to the same
+Kotlin declaration, checking the result at the .NET boundary. This view
+requires a one-to-one class parameter layout and direct scalar slots.
+It does not infer owner arguments for virtual dispatch or turn a nested
+or unconstrained nullable use of `T` into a direct CLR `T` slot.
+
 Constructed value types such as `KeyValuePair<K,V>` follow the same concrete nullable-value rule as `Int`.
 Concretely:
 

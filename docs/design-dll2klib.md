@@ -157,6 +157,35 @@ requires it.
 Different input assemblies that map to the same output KLIB filename are a
 hard error.
 
+### Short CLR attribute names
+
+For a public, non-generic, top-level CLR annotation projected by
+`dll2klib`, the same KLIB can contain a Kotlin `typealias` that removes one
+terminal `Attribute` from the final projected name. For example, given a
+projected `Sample.LabelAttribute`, either `import Sample.Label` or
+`import Sample.LabelAttribute` works, and both annotation spellings use the
+same type and constructor. The alias introduces no CLR type or constructor.
+The ordinary Kotlin rules for imports, qualification, backticks around
+keywords, and shadowing apply to both spellings.
+
+Aliases stay in the declaration's package. Nested, non-public, generic, and
+Kotlin-authored annotation declarations do not get generated aliases. An
+empty short name, an all-underscore name, or a name that does not have
+Kotlin identifier characters is omitted. All projected classifiers
+(including authored type aliases) in the selected DLL batch reserve their
+names before any generated alias is added. A short name is omitted if it is
+reserved or if more than one declaration claims it. The alias is also omitted
+if its **full** target name is not unique in the batch: stock K2 cannot use
+DotKt's assembly authority to distinguish those declarations. The result
+does not depend on CLR metadata order or the order of compile references.
+The rule does not inspect a consumer's Kotlin source or independently
+supplied KLIBs.
+
+The alias is optional; a changed reference set can add or remove it. The
+full declarations and their existing name-resolution rules are unchanged.
+Cached KLIBs refresh the alias metadata when batch membership changes the
+decision, even for assemblies that need no other reprojection.
+
 ### Types and nullability
 
 Primitive, class, array, generic, by-reference, function, extension-function,
@@ -538,6 +567,12 @@ interface views and selected await providers. A forwarded TypeRef records
 both the routing facade and the resolved definition. Comparing the current and
 last successful graphs lets removal or retargeting invalidate former
 consumers, without rebuilding unrelated projections.
+
+The state also records the finalized top-level classifier names and eligible
+attribute alias targets of each projected KLIB. An input retained only for
+resolution, such as the marked stdlib, does not reserve names in this
+inventory. When the selected alias set changes, the coordinator replaces the
+alias package parts even if the base projection remains current.
 
 KLIB manifests intentionally contain no dependency fingerprint. Incremental
 ownership remains with the project-local coordinator and MSBuild rather than
