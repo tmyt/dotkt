@@ -292,12 +292,14 @@ static partial class NullableRepresentationMaterialization
         var owned = new BirCallStatic { Sig = new TypeNode[] { declaredType } };
         var foreign = (BirCallStatic)owned.DeepClone();
         static void NoCapture(BirTypeParameter _, TypeNode.Tv __) => throw new Exception("Unexpected capture in descriptor");
-        Rewrite(owned, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => mapping, NoCapture);
-        Rewrite(foreign, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => null, NoCapture);
+        var noMethods = new Dictionary<string, NullableRepresentationFrame>();
+        var callFrames = new NullableRepresentationDemand.CallFrames(noMethods, noMethods);
+        Rewrite(owned, mapping, callFrames, (_, _) => mapping, NoCapture);
+        Rewrite(foreign, mapping, callFrames, (_, _) => null, NoCapture);
         var ownedConstructor = new BirConstructor { DelegationSig = new TypeNode[] { declaredType } };
         var foreignConstructor = (BirConstructor)ownedConstructor.DeepClone();
-        Rewrite(ownedConstructor, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => mapping, NoCapture);
-        Rewrite(foreignConstructor, mapping, new Dictionary<string, NullableRepresentationFrame>(), (_, _) => null, NoCapture);
+        Rewrite(ownedConstructor, mapping, callFrames, (_, _) => mapping, NoCapture);
+        Rewrite(foreignConstructor, mapping, callFrames, (_, _) => null, NoCapture);
         TestRequire(owned.Sig.Value[0] is TypeNode.Fqn { Args.Length: 2 } && foreign.Sig.Value[0] is TypeNode.Fqn { Args.Length: 1 }
             && ownedConstructor.DelegationSig.Value[0] is TypeNode.Fqn { Args.Length: 2 }
             && foreignConstructor.DelegationSig.Value[0] is TypeNode.Fqn { Args.Length: 1 },

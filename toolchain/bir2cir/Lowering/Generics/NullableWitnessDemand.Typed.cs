@@ -52,7 +52,7 @@ sealed partial class NullableWitnessDemand
         // An imported inline body can introduce the first reflected call
         // after this pass. Its callee still needs the complete tuple.
         var reflected = Solve(true);
-        return new NullableWitnessDemand(Join(ordinary.LocalDeclarations, reflected.LocalDeclarations), references, reified) { Reflected = reflected };
+        return new NullableWitnessDemand(Join(ordinary.LocalDeclarations, reflected.LocalDeclarations), references, reified) { Reflected = reflected, Published = published };
 
         NullableWitnessDemand Solve(bool reflection)
         {

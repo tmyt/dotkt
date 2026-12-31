@@ -5,6 +5,11 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
 
 ## Unreleased
 
+- **Breaking:** rebuild callers of Kotlin reified methods. A change to an
+  inline body can now require different array storage without changing the
+  separately callable entry. C# can pass ordinary delegates for supported
+  concrete callbacks on those methods.
+
 - **Breaking:** rebuild clients of Kotlin generic methods. Declared bounds
   now determine how a method passes a projected type to another generic
   operation. Forwarding a call instead of constructing the value directly

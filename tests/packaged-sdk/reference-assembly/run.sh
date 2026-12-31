@@ -375,7 +375,16 @@ private fun checkCallbacks() {
     check(refprobe.passSuspend(deferred) === deferred)
 }
 
+// Must expand the selected payload, not a relay inside the producer.
+private fun leaveInline(): Int {
+    refprobe.collectMaybe(42) { return 42 }
+    error("non-local return lost")
+}
+
 fun main() {
+    check(leaveInline() == 42)
+    val expanded = refprobe.collectMaybe(42) {} as Array<*>
+    check(expanded[0] == 42 && expanded[1] == null)
     // All three omitted arguments must still reach their own declaration
     // slots after replacing just the implementation DLL.
     refprobe.checkDefaults(3, 27)
@@ -432,6 +441,12 @@ using refprobe;
 using Phase = refprobe.CallbackOwner.Phase;
 
 // CLR type arguments are the only evidence a C# caller supplies.
+var invocations = 0;
+var collected = DefaultsKt.collectMaybe<int>(42, () => invocations++);
+if (invocations != 1 || (args.Length == 0
+        ? collected is not string replacementValue || replacementValue != "changed"
+        : collected is not object[] { Length: 2 } array || !Equals(array[0], 42) || array[1] != null))
+    throw new Exception("Unexpected callable inline result.");
 var description = DefaultsKt.describe<string, int?>();
 if (description != (args.Length == 0 ? "clr" : "unused"))
     throw new Exception("Unexpected reified result.");
@@ -863,6 +878,7 @@ cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 import kotlin.reflect.typeOf
 
+inline fun <reified T> collectMaybe(t: T, run: () -> Unit): Any { run(); return "changed" }
 inline fun <reified T, reified U> describe(): String =
     when {
         typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>() -> "complete"
@@ -906,6 +922,7 @@ sed -i 's/^    val wideBias = seed + 7$/    val wideBias = seed/' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 
+inline fun <reified T> collectMaybe(t: T, run: () -> Unit): Any { run(); return arrayOf<T?>(t, null) }
 inline fun <reified T, reified U> describe(): String = "unused"
 
 fun <T> previous(first: T): T = first

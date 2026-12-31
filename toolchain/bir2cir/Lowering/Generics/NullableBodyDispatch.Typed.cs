@@ -92,6 +92,8 @@ static partial class NullableBodyDispatch
             methods.Add(helper);
             chain.Add((helper, frame));
         }
+        if (source.Mods.OrDefault()?.Inline.OrDefault() == true)
+            entry.InlineImplementation = chain[^1].Item1;
         chain[^1].Item1.HostedSourceOrigin = source.HostedSourceOrigin;
         HostedDefinitionOrigins.Forward(entry);
         owner.Methods = methods.ToArray();
@@ -147,8 +149,22 @@ static partial class NullableBodyDispatch
             else
             {
                 var ordinary = Supply(index, NullableRepresentationFrame.Role.Ordinary);
+                IBirExpression representation;
+                if (role is NullableRepresentationFrame.Role.NonNullElement && currentFrame.ElementIndices.Contains(index)
+                    && currentFrame.NonNullIndices.Contains(index))
+                {
+                    // For T = Int? recover Int32, not the boxed T. For a
+                    // constructed reference retain the caller's element face.
+                    var qualified = Supply(index, NullableRepresentationFrame.Role.NonNull);
+                    representation = ValueOrReference(references, current.Ret.Value, qualified,
+                        Call(qualified), Call(Supply(index, NullableRepresentationFrame.Role.Element)));
+                }
+                else if (role is NullableRepresentationFrame.Role.NullableElement && currentFrame.ElementIndices.Contains(index))
+                    representation = SelectRepresentation(references, NullableRepresentationFrame.Role.Nullable,
+                        Supply(index, NullableRepresentationFrame.Role.Element), current.Ret.Value, Call);
+                else representation = SelectRepresentation(references, role, ordinary, current.Ret.Value, Call);
                 current.Body = new IBirStatement[] { new BirReturn {
-                    Value = OptionalField<IBirExpression>.Of(SelectRepresentation(references, role, ordinary, current.Ret.Value, Call)),
+                    Value = OptionalField<IBirExpression>.Of(representation),
                 } };
             }
         }
@@ -176,15 +192,23 @@ static partial class NullableBodyDispatch
             StaticBodyLift.RewriteThis((BirGraphValue)statement, receiver);
     }
 
+    static IBirExpression ValueOrReference(ReferenceMetadataIndex references, TypeNode result, TypeNode token, IBirExpression value, IBirExpression reference) =>
+        new BirConditional {
+            Type = result, Cond = OptionalField<IBirExpression>.Of(ClrMemberResolution.Authored(references, new BirPropertyGet {
+                Type = ClrMemberResolution.CoreOwner(references, "System.Type"), Name = "IsValueType", Static = false, Ret = new TypeNode.Fqn("kotlin.Boolean"),
+                Recv = new BirClassReference { Type = token },
+            })),
+            Then = OptionalField<IBirExpression>.Of(value), Else = OptionalField<IBirExpression>.Of(reference),
+        };
+
     internal static IBirExpression SelectRepresentation(ReferenceMetadataIndex references, NullableRepresentationFrame.Role role,
         TypeNode ordinary, TypeNode result, Func<TypeNode, IBirExpression> call)
     {
+        if (role == NullableRepresentationFrame.Role.Nullable)
+            return ValueOrReference(references, result, ordinary, call(new TypeNode.Fqn("object")), call(ordinary));
         var token = new BirClassReference { Type = ordinary };
         var boolean = new TypeNode.Fqn("kotlin.Boolean");
-        IBirExpression box = role == NullableRepresentationFrame.Role.Nullable ? ClrMemberResolution.Authored(references, new BirPropertyGet {
-            Type = ClrMemberResolution.CoreOwner(references, "System.Type"), Name = "IsValueType", Static = false, Ret = boolean,
-            Recv = token,
-        }) : LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
+        IBirExpression box = LocalRuntimeStaticCalls.KotlinCall("DotKt.Runtime.CompilerServices.EnumRuntimeKt", "kotlinNeedsErasedListElement",
             new TypeNode.Fn(false, boolean, [new TypeNode.Fqn("kotlin.Any"), boolean]),
             new TypeNode.Fqn("System.Boolean"), [new TypeNode.Fqn("System.Object"), new TypeNode.Fqn("System.Boolean")],
             token, new BirConstant { Type = boolean,

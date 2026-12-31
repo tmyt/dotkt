@@ -759,7 +759,8 @@ forwards to the selected Kotlin definition and supplies evidence for **all**
 of its reified parameters, including those ignored by the current body.
 The wrapper is not a second Kotlin overload. An unchanged constructed or
 delegate parameter can also pass through the wrapper when no representation
-slots need rebasing. This does not itself make an erased delegate typed.
+slots need rebasing. Concrete callbacks on a reified entry use the same
+typed delegate adapters as ordinary callback parameters and results.
 An extension group's signature tracks the selected executable entry,
 including its actual constraints; the group has no body from which to
 derive witness demand.
@@ -785,6 +786,16 @@ transitive lifts it depends on in the method's `KotlinBody` payload (index
 instantiates fresh local and control-flow identities, and binds parameters
 to the call's evaluated arguments. A non-local return in the spliced lambda
 targets the caller. `ilemit` only emits the resulting CIR.
+
+A separately callable entry and an expansion have different lifetimes.
+The entry reserves the non-null argument and selected array component for
+each published reified parameter independently of body demand. It can
+dispatch to a private implementation with extra storage arguments. The
+inline payload stays on the selected entry and contains the implementation
+body itself, never a call into that private dispatch chain. When the body
+uses a separate generic frame, its `expansionFrame` binds operands for the
+splice only. Replacing the body may change that frame without changing any
+existing MethodSpec or redirecting an already inlined call.
 
 See [carrier envelopes](bir-cir-spec.md#carrier-envelopes) for the payload
 and [inline calls](dotkt-semantics.md#3-inline-calls-and-non-local-returns)

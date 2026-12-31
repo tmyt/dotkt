@@ -12367,6 +12367,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
     public OptionalField<BirTypeParameter[]> TypeParams { get; set; }
     public OptionalField<BirParameter[]> Params { get; set; }
     public OptionalField<TypeNode[]> ParameterStorage { get; set; }
+    public OptionalField<NullableRepresentationFrame> ExpansionFrame { get; set; }
     public OptionalField<TypeNode> DispatchType { get; set; }
     public OptionalField<TypeNode> Ret { get; set; }
     public OptionalField<IBirStatement[]> Body { get; set; }
@@ -12590,6 +12591,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
             && EqualField(TypeParams, value.TypeParams, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(Params, value.Params, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
             && EqualField(ParameterStorage, value.ParameterStorage, (left, right) => EqualItems(left, right, (left0, right0) => TypeNodeDataEquality.Equal(left0, right0)))
+            && EqualField(ExpansionFrame, value.ExpansionFrame, (left, right) => EqualFrame(left, right))
             && EqualField(DispatchType, value.DispatchType, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Ret, value.Ret, (left, right) => TypeNodeDataEquality.Equal(left, right))
             && EqualField(Body, value.Body, (left, right) => EqualItems(left, right, (left0, right0) => ((BirGraphValue)left0).StructurallyEquals((BirGraphValue)right0)))
@@ -12608,6 +12610,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         WriteOptional(writer, "typeParams", TypeParams, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "params", Params, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
         WriteOptional(writer, "parameterStorage", ParameterStorage, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { TypeNode.WriteJson(writer, item0); } writer.WriteEndArray(); });
+        WriteOptional(writer, "expansionFrame", ExpansionFrame, (writer, value) => { DotKt.Bir.NullableRepresentationFrame.Write(writer, value); });
         WriteOptional(writer, "dispatchType", DispatchType, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "ret", Ret, (writer, value) => { TypeNode.WriteJson(writer, value); });
         WriteOptional(writer, "body", Body, (writer, value) => { writer.WriteStartArray(); foreach (var item0 in value) { ((BirGraphValue)item0).WriteJson(writer, bindings); } writer.WriteEndArray(); });
@@ -12628,6 +12631,7 @@ internal sealed record BirInlinePayload : BirGraphValue, IBirExecutablePayload
         if (TypeParams.IsPresent) result["typeParams"] = TypeParams.IsNull ? null : new JsonArray(TypeParams.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (Params.IsPresent) result["params"] = Params.IsNull ? null : new JsonArray(Params.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
         if (ParameterStorage.IsPresent) result["parameterStorage"] = ParameterStorage.IsNull ? null : new JsonArray(ParameterStorage.Value.Select(item0 => (JsonNode?)(TypeNode.Write(item0))).ToArray());
+        if (ExpansionFrame.IsPresent) result["expansionFrame"] = ExpansionFrame.IsNull ? null : DotKt.Bir.NullableRepresentationFrame.ToDom(ExpansionFrame.Value);
         if (DispatchType.IsPresent) result["dispatchType"] = DispatchType.IsNull ? null : TypeNode.Write(DispatchType.Value);
         if (Ret.IsPresent) result["ret"] = Ret.IsNull ? null : TypeNode.Write(Ret.Value);
         if (Body.IsPresent) result["body"] = Body.IsNull ? null : new JsonArray(Body.Value.Select(item0 => (JsonNode?)(((BirGraphValue)item0).ToDom(bindings, projected))).ToArray());
@@ -14016,6 +14020,7 @@ internal sealed record BirFunctionDeclaration : BirGraphValue
     internal (string Id, NullableRepresentationFrame Frame)? ColdRepresentation { get; set; }
     internal IReadOnlyDictionary<string, string>? OverrideRepresentationDeclarations { get; set; }
     internal LocalBodyBinding? LocalBodyEntry { get; set; }
+    internal BirFunctionDeclaration? InlineImplementation { get; set; }
     internal (string Accessor, string Target, bool Referenced)? ProjectedAccessBinding { get; set; }
     internal int FacadeModalityFlags { get; set; }
     public OptionalField<string> Name { get; set; }

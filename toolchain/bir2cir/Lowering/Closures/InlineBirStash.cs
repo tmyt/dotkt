@@ -65,7 +65,10 @@ sealed class InlineBirIndex
         IReadOnlyDictionary<string, BirFunctionDeclaration> generated)
     {
         if (method.Mods.OrDefault()?.Inline.OrDefault() != true || !method.Name.HasValue || !method.Body.HasValue) return;
-        var parameters = method.Params.OrEmpty();
+        // The selected MethodDef remains the owner of the inline body. A
+        // private storage relay is not callable from the consuming assembly.
+        var implementation = method.InlineImplementation ?? method;
+        var parameters = implementation.Params.OrEmpty();
         var extension = parameters.Length != 0 && parameters[0].Mods.OrDefault()?.ExtensionReceiver.OrDefault() == true;
         var isStatic = method.Static.OrDefault();
         var role = InlinePayloadSelection.ReceiverRole(extension, isStatic);
@@ -73,9 +76,10 @@ sealed class InlineBirIndex
         var payload = (BirInlinePayload)new BirInlinePayload {
             V = 1, Fqn = owner + "." + name, Owner = owner, FileClass = OptionalField<string>.Of(fileClass),
             Recv = role, Static = isStatic,
-            TypeParams = method.TypeParams.OrEmpty(), Params = parameters,
-            Ret = method.Ret.HasValue ? method.Ret : OptionalField<TypeNode>.Null,
-            Body = method.Body.Value,
+            TypeParams = implementation.TypeParams.OrEmpty(), Params = parameters,
+            ExpansionFrame = method.InlineImplementation == null ? default : implementation.NullableRepresentationFrame,
+            Ret = implementation.Ret.HasValue ? implementation.Ret : OptionalField<TypeNode>.Null,
+            Body = implementation.Body.Value,
             DeclarationId = method.DeclarationId.HasValue ? method.DeclarationId : default,
         }.DeepClone();
         var lifted = new List<BirFunctionDeclaration>();

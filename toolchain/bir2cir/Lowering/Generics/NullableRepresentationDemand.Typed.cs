@@ -17,17 +17,37 @@ static partial class NullableRepresentationDemand
             && !View.Function.PayloadLift.OrDefault() && View.Function.Mods.OrDefault()?.Inline.OrDefault() != true;
         internal BirTypeParameter[] TypeParameters => View.Parameters.OrEmpty();
         internal bool OwnsBodyFrame => IsLocal || !View.HasDispatchContract;
-        // A separately callable entry supplies body-only value storage through
-        // the same private helper as a virtual slot. Array components are still
-        // chosen by the caller, not derived from the erased storage type.
-        bool Carries(RepresentationRole role) => OwnsBodyFrame && (IsLocal || View.IsImplementationOrInline ||
-            role is not (RepresentationRole.Nullable or RepresentationRole.Storage or RepresentationRole.NullableStorage));
-        IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
-            .Concat(Carries(role) ? Body.For("method", role) : Enumerable.Empty<int>()).Distinct().OrderBy(index => index);
-        internal NullableRepresentationFrame Frame => new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
-            storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
+        internal bool HasInlineBody => !IsLocal && View.Function?.Mods.OrDefault()?.Inline.OrDefault() == true;
+        // A call may expand the selected payload or invoke a MethodDef.
+        // Only an expansion can consume the additional operands of this body.
+        internal NullableRepresentationFrame Frame => Layout(false);
+        internal NullableRepresentationFrame ExpansionFrame => Layout(true);
+        NullableRepresentationFrame Layout(bool expansion)
+        {
+            bool Carries(int index, RepresentationRole role)
+            {
+                if (expansion || IsLocal) return true;
+                if (!OwnsBodyFrame) return false;
+                if (!HasInlineBody && View.IsImplementationOrInline) return true;
+                if (role is RepresentationRole.NonNullElement or RepresentationRole.NullableElement)
+                    return !Signature.For("method", RepresentationRole.NonNull).Contains(index)
+                        || !Signature.For("method", RepresentationRole.Element).Contains(index);
+                return role is not (RepresentationRole.Nullable or RepresentationRole.Storage or RepresentationRole.NullableStorage);
+            }
+            IEnumerable<int> Indices(RepresentationRole role) => Signature.For("method", role)
+                .Concat(Body.For("method", role).Where(i => Carries(i, role))).Distinct().OrderBy(index => index);
+            return new(TypeParameters.Length, Indices(RepresentationRole.Nullable),
+                storageIndices: Indices(RepresentationRole.Storage), nullableStorageIndices: Indices(RepresentationRole.NullableStorage),
                 elementIndices: Indices(RepresentationRole.Element), nullableElementIndices: Indices(RepresentationRole.NullableElement),
                 nonNullElementIndices: Indices(RepresentationRole.NonNullElement), nonNullIndices: Indices(RepresentationRole.NonNull));
+        }
+    }
+
+    internal sealed class CallFrames(IReadOnlyDictionary<string, NullableRepresentationFrame> declarations,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> expansions)
+    {
+        internal NullableRepresentationFrame Select(BirGraphValue use, string id) =>
+            use is BirCallInline && expansions.TryGetValue(id, out var payload) ? payload : declarations.GetValueOrDefault(id);
     }
 
     internal sealed record SourceOwnerDemand(OwnerView View, Variables Signature, Variables Body, List<SourceMethodDemand> Methods)
@@ -61,7 +81,8 @@ static partial class NullableRepresentationDemand
         GenericRepresentationPolicy policy = null, InnerApplicationFrames applicationFrames = null,
         IReadOnlyDictionary<string, NullableRepresentationFrame> declaredMethods = null, ReferenceMetadataIndex references = null,
         NullableWitnessDemand witnesses = null, IReadOnlyDictionary<BirGraphValue, BirFunctionDeclaration> inheritedBindings = null,
-        IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null)
+        IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null,
+        IReadOnlyDictionary<string, NullableRepresentationFrame> importedExpansions = null)
     {
         var localBindings = BindLocalFunctions(roots);
         var inheritedTargets = inheritedBindings?.Values.ToHashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
@@ -161,6 +182,14 @@ static partial class NullableRepresentationDemand
                         || policy.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
                             method.TypeParameters, index, "method", null, owner.View.Parameters.OrEmpty(), null)))
                         method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Storage);
+            // A boxed nullable argument cannot supply the classifier of T & Any
+            // as a generic argument. Its selected witness must be present even
+            // before a replacement inline body first forwards a qualified T.
+            foreach (var index in witnesses?.PublishedReified(method.View.Id) ?? [])
+            {
+                method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.NonNull);
+                method.Signature.Add(new TypeNode.Tv("method", index), RepresentationRole.Element);
+            }
             if (method.View.Id is string id && declaredMethods?.GetValueOrDefault(id) is { } declared)
             {
                 if (declared.SourceArity != method.TypeParameters.Length)
@@ -171,14 +200,22 @@ static partial class NullableRepresentationDemand
         bool changed;
         do
         {
+            var expansions = new Dictionary<string, NullableRepresentationFrame>(importedExpansions
+                ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
             var types = new SpellingOverlay<NullableRepresentationFrame>(referencedTypes);
             var methods = new Dictionary<string, NullableRepresentationFrame>(referencedMethods
                 ?? new Dictionary<string, NullableRepresentationFrame>(), StringComparer.Ordinal);
             foreach (var owner in owners)
             {
                 if (owner.IsTypeDeclaration) types[owner.View.Name] = owner.Frame;
-                foreach (var method in owner.Methods) if (method.View.Id is string id) methods[id] = method.Frame;
+                foreach (var method in owner.Methods)
+                    if (method.View.Id is string id)
+                    {
+                        methods[id] = method.Frame;
+                        if (method.HasInlineBody) expansions[id] = method.ExpansionFrame;
+                    }
             }
+            var calls = new CallFrames(methods, expansions);
             var occurrenceFrames = new Dictionary<BirGraphValue, NullableRepresentationFrame>(ReferenceEqualityComparer.Instance);
             foreach (var method in owners.SelectMany(owner => owner.Methods))
                 if (method.IsLocal || inheritedTargets?.Contains(method.Declaration) == true)
@@ -196,7 +233,7 @@ static partial class NullableRepresentationDemand
                 void Type(TypeNode value, Variables target, bool argument = false) { if (value != null) Visit(value, argument, target, Frame, policy); }
                 void Graph(BirGraphValue value, Variables target, bool initializerContext = false)
                 {
-                    if (value != null) Scan(value, target, Frame, methods, selectedFrames, policy, witnesses, initializerContext ? initializers : null);
+                    if (value != null) Scan(value, target, Frame, calls, selectedFrames, policy, witnesses, initializerContext ? initializers : null);
                 }
                 Type(owner.View.Base, owner.Signature);
                 foreach (var edge in owner.View.Interfaces) Type(edge, owner.Signature);
@@ -327,7 +364,7 @@ static partial class NullableRepresentationDemand
         + owner.Methods.Sum(method => method.Signature.Count + method.Body.Count));
 
     static void Scan(BirGraphValue node, Variables result, Func<TypeNode.Fqn, NullableRepresentationFrame> types,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> selectedFrames,
+        CallFrames methods, IReadOnlyDictionary<BirGraphValue, NullableRepresentationFrame> selectedFrames,
         GenericRepresentationPolicy policy = null, NullableWitnessDemand witnesses = null,
         IReadOnlyDictionary<BirGraphValue, NullableStorageInitializers.Plan> initializers = null)
     {
@@ -359,7 +396,7 @@ static partial class NullableRepresentationDemand
             if (node is BirLocalFunction) return;
         }
         if (node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
-            && methods.TryGetValue(id, out var frame) && frame.RequiresMetadata)
+            && methods.Select(node, id) is { RequiresMetadata: true } frame)
         {
             var arguments = node.ApplicationTypeArguments.OrDefault();
             if (arguments?.Length != frame.SourceArity) throw new InvalidOperationException("Generic call does not match its declared nullable frame");

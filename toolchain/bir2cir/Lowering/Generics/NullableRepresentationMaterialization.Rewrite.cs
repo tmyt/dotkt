@@ -7,7 +7,7 @@ static partial class NullableRepresentationMaterialization
     delegate NullableRepresentationTypes DescriptorMapping(BirGraphValue use, bool openMember = false);
 
     static void Rewrite(BirGraphValue node, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
+        NullableRepresentationDemand.CallFrames methods, DescriptorMapping declarationMapping,
         Action<BirTypeParameter, TypeNode.Tv> captureStorage,
         NullableGenericErasure.Pos position = NullableGenericErasure.Pos.Slot, Func<BirGraphValue, bool> skipChild = null)
     {
@@ -23,7 +23,7 @@ static partial class NullableRepresentationMaterialization
     }
 
     static void RewriteCore(BirGraphValue node, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
+        NullableRepresentationDemand.CallFrames methods, DescriptorMapping declarationMapping,
         NullableGenericErasure.Pos position, Func<BirGraphValue, bool> skipChild, Action<BirTypeParameter, TypeNode.Tv> captureStorage)
     {
         var selected = node is BirGraphNode || node is BirConstructor { DelegationSig.HasValue: true }
@@ -106,7 +106,7 @@ static partial class NullableRepresentationMaterialization
             }
         }
         var calledFrame = node is BirGraphNode && NullableRepresentationViews.MethodFrameId(node) is string id
-            ? methods.GetValueOrDefault(id)
+            ? methods.Select(node, id)
             : node is BirCallInstance inherited && inherited.Target.Kind.OrDefault() == "inherited"
                 ? selected?.MethodFrame : null;
         if (calledFrame?.RequiresMetadata == true)

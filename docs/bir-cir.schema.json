@@ -801,6 +801,7 @@
         "typeParams": { "type": "array", "items": { "$ref": "#/$defs/typeParam" } },
         "params": { "type": "array", "items": { "$ref": "#/$defs/birParameter" } },
         "parameterStorage": { "type": "array", "items": { "$ref": "#/$defs/type" }, "description": "Executable parameter storage types, when different from the source signature used for selection." },
+        "expansionFrame": { "type": "string", "x-dotkt-csharp-type": "NullableRepresentationFrame", "x-dotkt-csharp-codec": "DotKt.Bir.NullableRepresentationFrame", "x-dotkt-json-content": "#/$defs/nullableRepresentationFrame", "description": "Type argument layout of the inline body when distinct from the independently callable declaration." },
         "dispatchType": { "$ref": "#/$defs/type", "description": "Exact open declaring type for executable dispatch-receiver storage." },
         "ret": { "x-dotkt-representation-role": "Return", "$ref": "#/$defs/type" },
         "body": { "type": "array", "items": { "$ref": "#/$defs/birStatementNode" } },

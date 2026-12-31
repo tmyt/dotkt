@@ -13,6 +13,7 @@ static partial class NullableRepresentationMaterialization
         SupertypeGraph.NullableEdgeProjections edgeProjections = null, NullableWitnessDemand witnesses = null,
         IReadOnlyDictionary<FieldDefinitionIdentity, TypeNode> opaqueStorage = null)
     {
+        var expansions = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         var importedMethods = new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
         IReadOnlyDictionary<string, NullableRepresentationFrame> importedTypes = references?.Vocabulary.NullableFrames
             ?? new Dictionary<string, NullableRepresentationFrame>(StringComparer.Ordinal);
@@ -26,6 +27,9 @@ static partial class NullableRepresentationMaterialization
             };
             if (referencedDeclaration is string id && references?.NullableMethodFrame(id) is { } frame)
                 importedMethods[id] = frame;
+            if (node is BirCallInline && referencedDeclaration is string inline
+                && references?.InlineExpansionFrame(inline) is { } expansion)
+                expansions[inline] = expansion;
             node.VisitChildren(FindCalls);
         }
         foreach (var root in roots) FindCalls(root);
@@ -33,7 +37,7 @@ static partial class NullableRepresentationMaterialization
         var inheritedBindings = InheritedMemberOwnerBinding.SelectMergedAbstractObligations(roots);
         var initializers = NullableStorageInitializers.Collect(roots, opaqueStorage);
         var demands = NullableRepresentationDemand.Collect(roots, importedTypes, importedMethods, policy, applications,
-            declaredMethods, references, witnesses, inheritedBindings, initializers);
+            declaredMethods, references, witnesses, inheritedBindings, initializers, expansions);
         if (initializers.Count != 0)
             NullableStorageInitializers.Materialize(demands, initializers,
                 edgeProjections?.SourceOrder ?? new InnerApplicationOrder(roots, references));
@@ -59,7 +63,12 @@ static partial class NullableRepresentationMaterialization
         foreach (var owner in demands.Where(owner => owner.IsTypeDeclaration)) types[owner.View.Name] = owners[owner.Declaration];
         var methods = new Dictionary<string, NullableRepresentationFrame>(importedMethods, StringComparer.Ordinal);
         foreach (var method in demands.SelectMany(owner => owner.Methods))
-            if (method.View.Id is string id) methods[id] = method.Frame;
+            if (method.View.Id is string id)
+            {
+                methods[id] = method.Frame;
+                if (method.HasInlineBody) expansions[id] = method.ExpansionFrame;
+            }
+        var calls = new NullableRepresentationDemand.CallFrames(methods, expansions);
         foreach (var root in roots) NullableGenericErasure.PreserveSourceFacts(root, isValue);
         var empty = new NullableRepresentationFrame(0, Array.Empty<int>());
         var applicationTypes = applications.Project(types);
@@ -160,9 +169,9 @@ static partial class NullableRepresentationMaterialization
                         ?? owner.Methods.FirstOrDefault(method => association != null && method.View.Function?.PropertyAssociation.OrDefault() == association);
                     var propertyMapping = accessor == null ? mapping : Mapping(frame, methodFrames[accessor.Declaration], view.Name);
                     PreserveValueFact(property, propertyMapping);
-                    Rewrite(property, propertyMapping, methods, DeclarationMapping, captureStorage: CaptureIn(accessor?.Declaration));
+                    Rewrite(property, propertyMapping, calls, DeclarationMapping, captureStorage: CaptureIn(accessor?.Declaration));
                 }
-                Rewrite(view.Node, mapping, methods, DeclarationMapping, skipChild: child => child is
+                Rewrite(view.Node, mapping, calls, DeclarationMapping, skipChild: child => child is
                     IBirTypeDeclaration or BirRefTypeDeclaration or BirFunctionDeclaration or BirPropertyDeclaration
                     or BirInheritedDefaultMethod or BirInheritedDefaultAccessor or BirInheritedClassMethod, captureStorage: CaptureIn(null));
                 foreach (var method in owner.Methods)
@@ -189,7 +198,7 @@ static partial class NullableRepresentationMaterialization
                     if (method.View.Inherited)
                     {
                         PreserveCompanionSourceBounds(method.Implementation, methodFrame, owner: false);
-                        RewriteInheritedSignature(method.View, methodMapping, methods, DeclarationMapping, CaptureIn(method.Implementation));
+                        RewriteInheritedSignature(method.View, methodMapping, calls, DeclarationMapping, CaptureIn(method.Implementation));
                         var implementation = DeclarationMapping(method.Implementation);
                         RewriteImplementation(method.Implementation,
                             implementation == null ? null : Mapping(implementation.OwnerFrame, methodFrame), methodMapping);
@@ -216,13 +225,13 @@ static partial class NullableRepresentationMaterialization
                         source = (BirFunctionDeclaration)entry.DeepClone();
                         source.Body = body;
                     }
-                    Rewrite(entry, methodMapping, methods, DeclarationMapping, captureStorage: CaptureIn(entry));
+                    Rewrite(entry, methodMapping, calls, DeclarationMapping, captureStorage: CaptureIn(entry));
                     AppendParameters(entry, methodFrame, policy: policy, enclosingParameters: view.Parameters.OrDefault(), enclosingFrame: frame);
                     if (methodFrame.RequiresMetadata) entry.NullableRepresentationFrame = methodFrame;
                     if (entry.LocalBodyEntry is { } local) entry.LocalBodyEntry = local with { Frame = methodFrame };
                     if (split) NullableBodyDispatch.Build(view, source, entry, methodMapping, method.Body, (helper, helperFrame) => {
                         PreserveCompanionSourceBounds(helper, helperFrame, owner: false);
-                        Rewrite(helper, Mapping(frame, helperFrame, view.Name), methods, DeclarationMapping, captureStorage: CaptureIn(helper));
+                        Rewrite(helper, Mapping(frame, helperFrame, view.Name), calls, DeclarationMapping, captureStorage: CaptureIn(helper));
                         AppendParameters(helper, helperFrame, policy: policy, bodyOnlyStorage: true,
                             enclosingParameters: view.Parameters.OrDefault(), enclosingFrame: frame);
                         helper.NullableRepresentationFrame = helperFrame;
@@ -265,7 +274,7 @@ static partial class NullableRepresentationMaterialization
     };
 
     static void RewriteInheritedSignature(MethodView method, NullableRepresentationTypes mapping,
-        IReadOnlyDictionary<string, NullableRepresentationFrame> methods, DescriptorMapping declarationMapping,
+        NullableRepresentationDemand.CallFrames methods, DescriptorMapping declarationMapping,
         Action<BirTypeParameter, TypeNode.Tv> captureStorage)
     {
         var parameters = method.SignatureParameters.Select(mapping.Slot).ToArray();
