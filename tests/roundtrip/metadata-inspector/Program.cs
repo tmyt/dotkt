@@ -154,7 +154,10 @@ if (args is ["--klib-function-roles", var rolesDll, var rolesKlib, var inherited
     var importedSlots = new MetadataAttributes(md).ReadSlotTable();
     SlotMetadata? Slot(string name, int sequence)
     {
-        var method = md.MethodDefinitions.Single(h => md.StringComparer.Equals(md.GetMethodDefinition(h).Name, name));
+        // Inspect the MethodDef linked by FIR, not a .NET adapter with the public name.
+        var link = attributes.ReadDeclarations().Parts.SelectMany(p => new FirCallableTypes(p.Message).Links())
+            .Single(l => l.Types.Name == name);
+        var method = (MethodDefinitionHandle)MetadataTokens.EntityHandle(link.Operand);
         var direct = attributes.FixtureSlot(md, method, sequence);
         var row = md.GetMethodDefinition(method).GetParameters().SingleOrDefault(h => md.GetParameter(h).SequenceNumber == sequence);
         var key = row.IsNil ? MetadataTokens.GetToken(method) : MetadataTokens.GetToken(row);

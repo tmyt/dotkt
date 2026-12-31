@@ -152,8 +152,10 @@ The C# parameter is `Action<string?>`; a nullable callback is
 `Action<string?>?`. A callback such as `(Int) -> Int` uses `Func<int, int>`.
 
 This entry is available for non-generic static and final methods on
-non-generic owners with representable scalar slots and no signature
-collision. It does not project array or nested function slots. Types
+non-generic owners with representable scalar callback slots and no signature
+collision. An array passed or returned alongside the callback keeps its
+existing CLR signature. Arrays and nested functions within the callback
+are not projected. Types
 without a single CLR representation, such as Kotlin `CharSequence`,
 can still require `object`. Conversion can wrap a delegate; do not rely on
 reference equality after passing it across the boundary.
