@@ -28,7 +28,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
 | § | Deviation |
 |---|---|
 | [1](#1-kotlin-packages--net-namespaces) | Kotlin packages → .NET namespaces |
-| [2](#2-generics-are-reified--nullable-sensitive-uses-carry-a-separate-witness) | Reified generics — CLR storage plus structurally demanded Kotlin type witness |
+| [2](#2-generics-are-reified--nullable-sensitive-uses-carry-a-separate-witness) | Reified generics — CLR storage and Kotlin type witnesses |
 | [3](#3-inline-calls-and-non-local-returns) | Inline calls and non-local returns in `bir2cir` |
 | [4](#4-suspend-calls-and-the-clr-task-bridge) | Kotlin `suspend` calls and the CLR `Task` bridge |
 | [5](#5-kotlin-value-descriptions-and-clr-native-primitive-spelling) | CLR-native stringification; `String.format` = .NET composite format |
@@ -68,17 +68,19 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   *requires* `inline` (the type is baked in during inlining). You can't call a reified function non-inlined, and you
   can't pass a non-reified type parameter to a reified one.
 - **DotKt:** the CLR has **real reified generics**. `inline fun <reified T> foo()` is emitted as an ordinary generic
-  method `foo<T>()`. A reified class literal uses the caller's Kotlin classifier for erased collection declarations;
+  method with a hidden witness. A reified class literal uses the caller's Kotlin classifier for erased collection declarations;
   otherwise it resolves the CLR generic argument through its runtime classifier metadata. The argument is a physical
   storage type: nullable value arguments such as `Int?` can use `Object`.
   CLR generic arguments also do not distinguish `String` from `String?`, and invariant collection storage does not
-  encode Kotlin's nominal read-only/mutable classifier. `bir2cir` therefore derives type-witness demand from operations such as `is T`
-  and checked reified casts, and propagates it structurally through exact calls and lifted frames. Only demanded
-  method type parameters receive one hidden witness tuple separate from generic storage. It carries
-  nullability/nominal flags, the runtime classifier, an optional classifier predicate, and an object slot
-  for the reflected Kotlin shape. For example, `typeOf<T>()` can need a full Kotlin type descriptor, whereas
-  `T::class` only needs the class token to distinguish erased collection declarations. When neither shape
-  nor collection token is supplied, the fourth slot is null.
+  encode Kotlin's nominal read-only/mutable classifier. For each `reified` parameter of a public,
+  protected or `@PublishedApi` entry on an exposed owner, `bir2cir` reserves one hidden witness tuple in
+  declaration order. This is independent of which parameters the body uses. The tuple carries
+  nullability/nominal flags, the runtime classifier, an optional classifier predicate, and the reflected
+  Kotlin type. A replacement body can start using `typeOf<T>()` without changing the callable signature
+  or asking an already compiled caller for more evidence.
+  For private implementations and lifted frames, demand propagates from operations such as `is T`,
+  checked casts and selected calls. A classifier-only use may require just a collection class token
+  in the fourth slot; when neither shape nor token is needed, that slot can remain null.
   The predicate expresses a Kotlin superclass whose native CLR values cannot inherit its runtime class.
   Thus `is Int?` accepts null and boxed integers,
   but not an unrelated value merely because its storage fits `Object`. Opaque foreign generic classifiers carry
@@ -88,7 +90,7 @@ deviation is acceptable iff it passes all three conditions of the test; hand-for
   operation still owns null rejection: checked casts governed by the witness, including direct casts to Kotlin
   collection classifiers, throw `NullPointerException` for null when the target is non-null, while a non-null value
   with the wrong classifier throws `ClassCastException`. Nullable targets accept null.
-  A reified class literal can itself demand a witness; it does not require a full type descriptor. Calls construct a witness from a concrete source
+  Calls construct a witness from a concrete source
   type and forward it when the argument is another reified parameter. The facts
   are separate compiler-internal ABI: FIR records semantic `reified` indices and `[KotlinDotKtAbi]` carries physical
   witness indices across a DLL boundary; `dll2klib` restores the former and hides the latter. If the
@@ -1729,7 +1731,7 @@ The standard library supplies its frontend KLIB separately. See
 | **reference-type nullability** (`String?`) | **.NET's own NRT** `[Nullable]`/`[NullableContext]` (§9) — readable by C# too |
 | `final`/`open`/`abstract` | The linked FIR declaration gives Kotlin modality; CLR method flags describe the physical slot. |
 | source visibility differing from CLR accessibility | Visibility on the linked FIR declaration (or an unlinked ABI visibility delta) preserves Kotlin access independently of the public CLR ABI needed by `@PublishedApi internal` declarations. A property retains its accessor visibility as well; a public physical member does not grant ordinary Kotlin source access. |
-| generics, `reified` | FIR records reified parameters; `[KotlinDotKtAbi]` records physical nullable-witness indices (§2) |
+| generics, `reified` | FIR records reified parameters; `[KotlinDotKtAbi]` records physical witness and reflected-shape indices (§2) |
 | parameter names (named-argument calls) | The linked Kotlin declaration supplies source names; CLR parameters carry their own metadata names. |
 
 Deep dive: `docs/design-kotlin-metadata-attributes.md`.

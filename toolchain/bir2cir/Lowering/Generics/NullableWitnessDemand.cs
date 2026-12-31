@@ -5,10 +5,10 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
-// Computes the CLR-only demand for a nullable-instantiation witness.  Kotlin `reified` is deliberately absent from
-// this analysis: it is a source/declaration fact, whereas a witness is needed only when a nullable-sensitive operation
-// consumes a type variable.  Demand flows backwards through exact declaration identities and through the explicit
-// positional type-argument correspondence on every lifted/materialized frame.
+// Reserve full evidence for each published reified binder independently of
+// the current body. Private methods and lifted frames acquire only the evidence
+// their operations and selected callees need. Propagate it by declaration ID
+// and explicit positional type arguments, never by CLR storage type.
 // Before the fixed point, private source-graph snapshots materialize actually omitted defaults, including
 // callInline slots. Those operations belong to their omitting callers, not unconditionally to their declarations.
 sealed partial class NullableWitnessDemand

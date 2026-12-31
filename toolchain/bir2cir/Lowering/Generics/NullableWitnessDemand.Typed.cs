@@ -15,29 +15,58 @@ sealed partial class NullableWitnessDemand
         var roots = references == null ? sources.ToArray()
             : sources.Select(source => DefaultArgSplice.CreateDemandView(source, references, declarations, instances, defaults)).ToArray();
         var methods = new Dictionary<string, BirFunctionDeclaration>(StringComparer.Ordinal);
+        var reified = new Dictionary<string, int[]>(StringComparer.Ordinal);
+        var published = new HashSet<string>(StringComparer.Ordinal);
+        var owners = roots.SelectMany(file => file.Types.OrEmpty()).Where(type => type.Name.HasValue)
+            .ToDictionary(type => type.Name.Value, StringComparer.Ordinal);
         foreach (var owner in roots.SelectMany(TypedOwners))
-            foreach (var method in TypedMethods(owner))
-                if (method.DeclarationId.HasValue && !methods.TryAdd(method.DeclarationId.Value, method)
-                    && !ReferenceEquals(methods[method.DeclarationId.Value], method))
-                    throw new InvalidOperationException($"bir2cir: duplicate declaration identity '{method.DeclarationId.Value}' in nullable-witness analysis");
-        var reified = methods.ToDictionary(pair => pair.Key, pair => pair.Value.TypeParams.OrEmpty()
-            .Select((parameter, index) => (parameter, index)).Where(item => item.parameter.Reified.OrDefault())
-            .Select(item => item.index).ToArray(), StringComparer.Ordinal);
+        foreach (var method in TypedMethods(owner))
+        {
+            if (method.DeclarationId.OrDefault() is not { } id) continue;
+            if (!methods.TryAdd(id, method) && !ReferenceEquals(methods[id], method))
+                throw new InvalidOperationException($"bir2cir: duplicate declaration identity '{id}' in nullable-witness analysis");
+            reified[id] = method.TypeParams.OrEmpty().Select((p, i) => (p, i))
+                .Where(entry => entry.p.Reified.OrDefault()).Select(entry => entry.i).ToArray();
+            // An exported binder can start using typeOf<T>() in any replacement
+            // body. Callable visibility has already promoted @PublishedApi.
+            if (reified[id].Length != 0 && !method.Generated.OrDefault()
+                && method.Vis.OrDefault() is "public" or "protected" && Exposed(owner as IBirTypeDeclaration))
+                published.Add(id);
+        }
+
+        bool Exposed(IBirTypeDeclaration type)
+        {
+            while (type != null)
+            {
+                if (type.Generated.OrDefault() || PublishedApiTypeVisibilityLowering.ResolveVisibility(type)
+                    is "private" or "internal") return false;
+                var parent = type.SemanticOwner.OrDefault() ?? type.NestedIn.OrDefault()
+                    ?? (type as BirClassDefinition)?.KotlinCompanion.OrDefault()?.Owner.OrDefault();
+                if (parent == null || parent == type.Name.OrDefault()) break;
+                type = owners.GetValueOrDefault(parent);
+            }
+            return true;
+        }
+
         var ordinary = Solve(false);
-        bool usesReflection = false;
+        bool usesReflection = published.Count != 0;
         foreach (var root in roots)
+        {
+            if (usesReflection) break;
             root.Visit(node => {
                 if (usesReflection) return;
                 var target = node is BirCallInline inline ? inline.DeclarationId.OrDefault() : node.DeclarationIdentityFact.OrDefault();
                 usesReflection = node is BirReflectedType || target != null && references?.ReflectedWitnessIndices(target) is { Length: > 0 };
             });
+        }
         if (!usesReflection) return ordinary;
         var reflected = Solve(true);
         return new NullableWitnessDemand(Join(ordinary.LocalDeclarations, reflected.LocalDeclarations), references, reified) { Reflected = reflected };
 
         NullableWitnessDemand Solve(bool reflection)
         {
-            var demands = methods.Keys.ToDictionary(identity => identity, _ => new HashSet<int>(), StringComparer.Ordinal);
+            var demands = methods.Keys.ToDictionary(identity => identity,
+                id => published.Contains(id) ? new HashSet<int>(reified[id]) : new HashSet<int>(), StringComparer.Ordinal);
             bool changed;
             do
             {

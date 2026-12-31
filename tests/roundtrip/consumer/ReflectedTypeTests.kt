@@ -35,6 +35,7 @@ private inline fun <reified T> forwardedDefault() = defaultType<T>()
 private fun <T : CharSequence> boundedType() = typeOf<List<T?>>()
 private inline fun <reified R, T : R> dependentBound() = typeOf<List<T>>()
 private fun <T : CharSequence> forwardedType() = reflected<List<T?>>()
+private fun <T : Comparable<T>> recursiveBound() = reflected<List<T>>()
 private class DeclaringClass<out E> { fun element() = typeOf<List<E>>() }
 private class Enclosing<E> {
     fun element() = typeOf<List<E>>()
@@ -66,6 +67,9 @@ class ReflectedTypeTests {
         check(t == boundedType<StringBuilder>().arguments.single().type!!.classifier)
         val forwarded = forwardedType<String>().arguments.single().type!!
         check(forwarded.isMarkedNullable && forwarded.classifier is KTypeParameter && forwarded.classifier != t)
+        val recursive = parameter(recursiveBound<String>())
+        val nested = parameter(recursive.upperBounds.single())
+        check(nested == recursive && nested.upperBounds == recursive.upperBounds)
         val e = DeclaringClass<Any?>().element().arguments.single().type!!
         check(!e.isMarkedNullable)
         val classifier = e.classifier as KTypeParameter
@@ -89,6 +93,8 @@ class ReflectedTypeTests {
         val keys = mapOf(List::class to "list", Set::class to "set", Map::class to "map", Any::class to "any")
         check(keys.size == 4 && keys[reflectedLiteral<Map<String, Int>>()] == "map")
         check(reflectedLiteral<List<suspend () -> Unit>>() == List::class)
+        val suspendType = reflected<List<suspend () -> Unit>>().arguments.single().type!!
+        check(suspendType.classifier == null && suspendType.arguments.single().type == typeOf<Unit>())
         check(reflectedLiteral<Array<String>>() == arrayOf("element")::class)
         check(reflectedLiteral<IntArray>() == intArrayOf(42)::class)
         check(classifierAfter<Int> {} == "Int" && defaultCollectionKey() == Map::class)

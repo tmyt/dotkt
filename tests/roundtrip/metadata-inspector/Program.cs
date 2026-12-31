@@ -1002,7 +1002,7 @@ if (args.Length == 3 && args[0] == "--klib-no-flags-enum")
 if (args.Length == 3 && args[0] == "--default-witness-contract")
 {
     VerifyDefaultWitnessContract(args[1], args[2]);
-    Console.WriteLine("omitted defaults demand caller witnesses; explicit arguments do not: OK");
+    Console.WriteLine("published reified positions and private default evidence: OK");
     return;
 }
 
@@ -1145,19 +1145,19 @@ static void VerifyDefaultWitnessContract(string producerPath, string consumerPat
     }
     Check(producerPath, "roundtrip.defaultwitness.DefaultWitnessDemandKt", new()
     {
-        ["matchesDefault"] = new[] { "item", "block" },
-        ["ordinaryDefault"] = new[] { "item", "block" },
-        ["nullDefault"] = new[] { "block" },
+        ["matchesDefault"] = new[] { "item", "block", "dotkt$nullableWitness$0" },
+        ["ordinaryDefault"] = new[] { "item", "block", "dotkt$nullableWitness$0" },
+        ["nullDefault"] = new[] { "block", "dotkt$nullableWitness$0" },
     });
     Check(consumerPath, "roundtriptests.defaultwitness.DefaultWitnessDemandTestsKt", new()
     {
         ["ordinaryForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["transitiveForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["secondForward"] = new[] { "item", "dotkt$nullableWitness$1" },
-        ["explicitForward"] = new[] { "item" },
+        ["explicitForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["nullForward"] = new[] { "dotkt$nullableWitness$0" },
         ["inlineMixedForward"] = new[] { "dotkt$nullableWitness$0" },
-        ["inlineExplicitForward"] = Array.Empty<string>(),
+        ["inlineExplicitForward"] = new[] { "dotkt$nullableWitness$0" },
         ["inlineExtensionForward"] = new[] { "item", "dotkt$nullableWitness$0" },
         ["inlineLiftedForward"] = new[] { "dotkt$nullableWitness$0" },
         ["localInlineForward"] = new[] { "dotkt$nullableWitness$0" },
@@ -1172,21 +1172,19 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
         var md = MetadataAttributes.ReadImage(pe);
         var facade = md.TypeDefinitions.Single(handle =>
             DefinitionName(md, handle) == packageName + ".ReifiedNullabilityKt");
-        int ParameterCount(string name)
-        {
-            var method = md.GetTypeDefinition(facade).GetMethods().Single(handle =>
-                md.GetString(md.GetMethodDefinition(handle).Name) == name);
-            return md.GetMethodDefinition(method).GetParameters()
-                .Count(handle => md.GetParameter(handle).SequenceNumber > 0);
-        }
+        MethodDefinitionHandle Method(string name) => md.GetTypeDefinition(facade).GetMethods().Single(handle =>
+            md.GetString(md.GetMethodDefinition(handle).Name) == name);
+        int ParameterCount(string name) => md.GetMethodDefinition(Method(name)).GetParameters()
+            .Count(handle => md.GetParameter(handle).SequenceNumber > 0);
         Require(ParameterCount("matches") == 2,
             "matches<T>(value) must carry one semantic value plus one nullable witness");
         Require(ParameterCount("forwarded") == 2,
             "transitive nullable-witness demand did not reach forwarded<T>");
         Require(ParameterCount("classifierName") == 1,
             "classifierName<T>() must receive the Kotlin classifier independently of CLR storage");
-        Require(ParameterCount("unusedReified") == 0,
-            "a reified parameter with no classifier operation must not receive a witness");
+        var unused = new MetadataAttributes(md).DeclarationIdentity(Method("unusedReified"));
+        Require(ParameterCount("unusedReified") == 1 && unused is { NullableWitness: [0], ReflectedWitness: [0] },
+            "an unused published reified parameter must keep its witness for replacement bodies");
     }
 
     using var archive = ZipFile.OpenRead(klibPath);
@@ -1202,18 +1200,14 @@ static void VerifyReifiedWitnessContract(string dllPath, string klibPath, string
     Require(fragments.Length == 1,
         $"expected one package fragment '{packageName}', found {fragments.Length}");
     var fragment = fragments[0];
-    foreach (var name in new[] { "matches", "forwarded", "classifierName" })
+    foreach (var name in new[] { "matches", "forwarded", "classifierName", "unusedReified" })
     {
         var function = fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == name);
         Require(function.TypeParameter.Count == 1 && function.TypeParameter[0].Reified,
             $"{name}<T> lost its semantic reified marker in DLL-to-KLIB projection");
+        Require(function.ValueParameter.Count == (name is "matches" or "forwarded" ? 1 : 0),
+            $"{name}<T> leaked its physical witness into KLIB");
     }
-    Require(fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == "matches")
-            .ValueParameter.Count == 1,
-        "matches<T> leaked its physical nullable-witness parameter into KLIB");
-    Require(fragment.Package.Function.Single(candidate => String(fragment, candidate.Name) == "classifierName")
-            .ValueParameter.Count == 0,
-        "classifierName<T> gained a source-visible witness parameter");
 }
 
 static void VerifyKlibClassSupertypes(string path, string className, IReadOnlyList<string> expectedNames)

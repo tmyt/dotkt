@@ -56,7 +56,9 @@ sealed class ReflectedDeclarationParameters
         {
             var frame = physical.Scope == "method" ? MethodFrame : TypeFrame;
             var slot = frame?.PhysicalSlot(physical.I);
-            var active = new HashSet<(string Declaration, int Index)>();
+            var active = new Dictionary<(string Declaration, int Index), BirVariable>();
+            var kType = helpers.StdlibClassifier("kotlin.reflect.KType");
+            static BirLocal Read(BirVariable value) => new() { Binding = value.Binding, Sty = value.Type };
             return Build(new TypeNode.Tv(physical.Scope, slot?.SourceIndex ?? physical.I),
                 nullable || slot?.Representation is NullableRepresentationFrame.Role.Nullable or NullableRepresentationFrame.Role.NullableStorage or NullableRepresentationFrame.Role.NullableElement, Type);
 
@@ -72,15 +74,37 @@ sealed class ReflectedDeclarationParameters
                 var p = decl.Parameters[index];
                 // Inside a declared bound even a reified R denotes the declaration R,
                 // not the argument supplied at this invocation.
-                if (!active.Add((decl.Identity, index)))
-                    throw new InvalidOperationException($"bir2cir: typeOf: recursive bounds of non-reified type parameter '{p.Name.Value}' are not supported");
+                var key = (decl.Identity, index);
+                if (active.TryGetValue(key, out var backEdge))
+                {
+                    backEdge ??= active[key] = new BirVariable { Type = kType };
+                    return marked ? ReflectedKotlinType.MarkNullable(Read(backEdge), true, helpers) : Read(backEdge);
+                }
+                active.Add(key, null);
                 TypeNode[] constraints = p.Constraints.OrEmpty();
                 if (constraints.Length == 0) constraints = [new TypeNode.Nullable(new TypeNode.Fqn("kotlin.Any"))];
                 var bounds = constraints.Select(bound => ReflectedKotlinType.Value(bound, helpers,
                     (v, n) => Build(v, n, tv.Scope == "type" ? decl : typeFrame),
                     type => TypedCharSequenceIdentity.RewriteType(type, Declarations.references))).ToArray();
-                active.Remove((decl.Identity, index));
-                return ReflectedKotlinType.Parameter(new TypeNode.Fqn(decl.Owner), decl.Identity, index, p, marked, bounds, helpers);
+                active.Remove(key, out var parameter);
+                var owner = new TypeNode.Fqn(decl.Owner);
+                if (parameter == null)
+                    return ReflectedKotlinType.Parameter(owner, decl.Identity, index, p, marked,
+                        new BirNewArray { Elem = kType, Elems = bounds }, helpers);
+
+                // A recursive bound is a graph. Allocate the parameter first, then
+                // fill its backing bounds array with references to that same node.
+                var storage = new BirVariable { Type = new TypeNode.Array(kType),
+                    Init = new BirNewArraySized { Elem = kType, Size = KotlinTypeWitness.ConstantValue(bounds.Length) } };
+                parameter.Init = OptionalField<IBirExpression>.Of(
+                    ReflectedKotlinType.Parameter(owner, decl.Identity, index, p, false, Read(storage), helpers));
+                var statements = new List<IBirStatement> { storage, parameter };
+                for (int i = 0; i < bounds.Length; i++)
+                    statements.Add(new BirExpressionStatement { Expr = new BirArraySet { Array = Read(storage),
+                        Index = KotlinTypeWitness.ConstantValue(i), Elem = kType, Value = OptionalField<IBirExpression>.Of(bounds[i]) } });
+                return new BirValueBlock { Type = kType, Stmts = statements.ToArray(),
+                    Result = OptionalField<IBirExpression>.Of(marked
+                        ? ReflectedKotlinType.MarkNullable(Read(parameter), true, helpers) : Read(parameter)) };
             }
         }
     }
