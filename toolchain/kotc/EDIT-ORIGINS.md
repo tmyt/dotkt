@@ -16,7 +16,12 @@ The sidecar separates three kinds of information:
   owner occurrence, kind, and text separately. `surfaceSha256` omits editable
   expressions but retains declarations and their enclosing syntax.
   `bodies` gives at most one digest per owner occurrence. A callable's digest
-  does not include a nested callable's executable body.
+  does not include a nested callable's executable body. For editable named
+  functions and accessors it also describes the authored body boundary and,
+  for an expression body or a block containing only an unlabelled return
+  with a value, the returned expression's occurrence and chunk range. This
+  lets the matcher pair the expressions within the same declaration without
+  equating their wrappers or changing the digest of either body.
 - `origins` joins a source occurrence and role to a declaration or carrier
   within this exact BIR batch. `birId` is a `declarationId` or the exact lexical
   local-function ID. A lifted callable-reference adapter links its existing

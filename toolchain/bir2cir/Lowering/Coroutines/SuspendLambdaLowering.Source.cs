@@ -112,7 +112,11 @@ static partial class SuspendLambdaLowering
                 // registered descendants with the consumed lambda declaration.
                 lambda.CapValues = default;
                 module.Transitions.RetireDiscardedSubtree(lambda);
-                return SuspendColdLowering.AllocateMachine(application, signature.ToArray(), arguments.ToArray());
+                // This construction captures the enclosing lexical frame. If a
+                // projected body splits its witnesses, the lambda must be
+                // projected with it, just like an ordinary closure.
+                return SuspendColdLowering.AllocateMachine(application, signature.ToArray(), arguments.ToArray())
+                    with { LexicalConstruction = true };
             }
         }
     }

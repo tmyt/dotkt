@@ -2597,6 +2597,11 @@ carriers, so the delegate arity limit does not apply. For example, the
 suspend function. As for other function types, the linked FIR occurrence describes the Kotlin
 signature (§6), including when the function value is returned by another module. See the
 [cross-module invocation examples](../tests/roundtrip/consumer/NullableSuspendFunctionValueTests.kt).
+An unchecked cast through `Any` does not establish the arity of an erased suspend
+value. When both arities use the shared N-argument entry (two or more Kotlin
+arguments), invoking a generated suspend lambda with a different argument count
+throws `IllegalArgumentException` (`System.ArgumentException`) before its body runs.
+The continuation does not count as a Kotlin argument.
 
 ## 8f. A SOURCE declaration wins over a reference-KLIB-projected copy of the same identity (#15)
 

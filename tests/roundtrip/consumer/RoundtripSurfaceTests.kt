@@ -1,5 +1,9 @@
 import NUnit.Framework.TestAttribute
 import NUnit.Framework.Legacy.ClassicAssert
+import kotlin.coroutines.Continuation
+import kotlin.coroutines.resume
+import kotlin.coroutines.startCoroutine
+import kotlin.coroutines.suspendCoroutine
 import mpp.app.passGenericOwnerCompanion
 import mpp.app.passNamedCompanion
 import roundtrip.atomictwin.atomic
@@ -83,6 +87,7 @@ import roundtrip.receiverfunctions.overloadedReceiver
 import roundtrip.receiverfunctions.singleReceiver
 import roundtrip.suspendvalues.BlockHolder
 import roundtrip.suspendvalues.invokeWideSuspend23
+import roundtrip.suspendvalues.invokeWideSuspend40
 import roundtrip.suspendvalues.makeBlock
 import roundtrip.suspendvalues.storedBlock
 import roundtrip.suspendnothing.fail as suspendFail
@@ -422,6 +427,26 @@ class RoundtripSurfaceTests {
         ClassicAssert.AreEqual(24, runCrossModuleSuspend {
             invokeWideSuspend23 { p1, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, p23 -> p1 + p23 }
         })
+
+        var pending: Continuation<Int>? = null
+        val sink = CrossModuleSuspendSink()
+        val launch: suspend () -> Int = {
+            invokeWideSuspend40<Int>(null, 1) {
+                first, second, _, _, _, _, _, _, _, _,
+                _, _, _, _, _, _, _, _, _, _,
+                _, _, _, _, _, _, _, _, _, _,
+                _, _, _, _, _, _, _, _, beforeLast, last ->
+                check(first == null)
+                val resumed = suspendCoroutine<Int> { pending = it }
+                check(second == 2 && beforeLast == 39 && last == 1)
+                resumed
+            }!!
+        }
+        launch.startCoroutine(sink)
+        ClassicAssert.IsFalse(sink.completed)
+        pending!!.resume(9)
+        ClassicAssert.IsTrue(sink.completed)
+        ClassicAssert.AreEqual(9, sink.value)
     }
 
     @TestAttribute
