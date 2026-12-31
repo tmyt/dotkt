@@ -130,16 +130,23 @@ static partial class KotlinGenericScalarSlots
         if (type == null) return null;
         while (type is TypeNode.Nullable or TypeNode.Oblivious)
             type = type is TypeNode.Nullable nullable ? nullable.Of : ((TypeNode.Oblivious)type).Of;
-        if (type is not (TypeNode.Array or TypeNode.Fqn { Args.Length: > 0 })) return null;
+        if (type is not (TypeNode.Array or TypeNode.Fn or TypeNode.Fqn { Args.Length: > 0 })) return null;
 
-        var dependsOnNullableOwner = false;
+        // A selected generic type can require additional representation
+        // arguments even for a plain T (e.g. its own public nullable slot).
+        // The private carrier is independent of those transitive demands.
+        var dependsOnOwner = false;
         BirGraphNameFields.VisitTypeNodes(type, node => {
-            if (node is TypeNode.Nullable { Of: TypeNode.Tv variable } && IsOrdinaryOwnerBinder(variable, parameters))
-                dependsOnNullableOwner = true;
+            if (node is TypeNode.Tv variable && IsOrdinaryOwnerBinder(variable, parameters))
+                dependsOnOwner = true;
         });
-        if (!dependsOnNullableOwner) return null;
-        return type is TypeNode.Array ? policy.ArrayStorageType
-            : type is TypeNode.Fqn named && policy.IsManagedStorageType(named) ? new TypeNode.Fqn("object") : null;
+        if (!dependsOnOwner) return null;
+        return type switch {
+            TypeNode.Array => policy.ArrayStorageType,
+            TypeNode.Fn => new TypeNode.Fqn("object"),
+            TypeNode.Fqn named when policy.IsManagedStorageType(named) => new TypeNode.Fqn("object"),
+            _ => null,
+        };
     }
 
     static void ProjectPrivateStorageAccessors(BirClassDefinition owner, BirFieldDeclaration field,
