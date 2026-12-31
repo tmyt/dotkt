@@ -252,6 +252,32 @@ fixture_references "$PROBE_REF" "$CONTRACTS_REF" "$TRANSITIVE_REF" > "$OUT/refer
 catalog_restore="$(dotnet "$DLL2KLIB_DLL" --out "$OUT/klib" --jobs 0 @"$OUT/references.rsp")"
 grep -q '4 KLIB(s) up to date' <<<"$catalog_restore" \
 	|| die "rejected incomplete reference catalog corrupted the complete KLIB cache"
+
+# Probe collides with aliases in an independent DLL; there is no TypeRef
+# edge from the alias owner to Probe. A cache hit for its declarations must
+# not keep its old aliases as the selected reference set changes.
+alias_out="$OUT/attribute-aliases"
+mkdir -p "$alias_out/reordered"
+alias_klib="$alias_out/klib/NativePropertySlots.klib"
+fixture_references "$PROPERTY_SLOTS" > "$alias_out/references.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/references.rsp"
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied
+fixture_references "$PROPERTY_SLOTS" "$PROBE_REF" "$CONTRACTS_REF" > "$alias_out/with-conflicts.rsp"
+added_conflicts="$(dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/with-conflicts.rsp")"
+grep -q 'updating CLR attribute aliases in 1/4 KLIB(s)' <<<"$added_conflicts" \
+	|| die "adding independent collisions did not refresh the alias owner"
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor
+removed_conflicts="$(dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/references.rsp")"
+grep -q 'updating CLR attribute aliases in 1/2 KLIB(s)' <<<"$removed_conflicts" \
+	|| die "removing independent collisions did not refresh the alias owner"
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" Ambiguous,ModifiedConstructor,Occupied
+dotnet "$OUT/tools/transitive-reference/TransitiveReferenceGenerator.dll" --reorder-attribute-types \
+	"$alias_out/reordered/NativePropertySlots.dll" "$DOTNET_REFPACK_DIR"
+printf '%s\n' "$CONTRACTS_REF" "$PROBE_REF" "$alias_out/reordered/NativePropertySlots.dll" \
+	"$DOTNET_REFPACK_DIR/System.Runtime.dll" > "$alias_out/reordered.rsp"
+dotnet "$DLL2KLIB_DLL" --out "$alias_out/klib" @"$alias_out/reordered.rsp"
+dotnet "$metadata_inspector" --attribute-aliases "$alias_klib" ModifiedConstructor
+
 for entry in default/manifest default/linkdata/module default/linkdata/root_package/0_.knm default/linkdata/package_Probe/0_Probe.knm; do
 	unzip -Z1 "$PROBE_KLIB" | grep -qx "$entry" || die "generated KLIB is missing $entry"
 done
@@ -403,6 +429,7 @@ expect_frontend_error invalid-nominal-bound '3,[0-9]+' \
 metadata_compiler=(java -cp "$KOTC_INSTALL_DIR/lib/*" org.jetbrains.kotlin.cli.metadata.KotlinMetadataCompiler
 	-Xmetadata-klib -classpath "$consumer_classpath")
 "${metadata_compiler[@]}" "$ROOT/tests/special/dll2klib-e2e/explicit-slot-inheritance.kt" \
+	"$fixture/attribute-aliases.kt" \
 	-d "$OUT/explicit-slot-inheritance.klib"
 metadata_direct_log="$OUT/explicit-slot-metadata-direct.log"
 if "${metadata_compiler[@]}" "$explicit_direct" -d "$OUT/explicit-slot-direct.klib" >"$metadata_direct_log" 2>&1; then
@@ -454,10 +481,11 @@ default_actual="$(dotnet "$OUT/default-il/DefaultInterfaceConsumer.dll")"
 [[ "$default_actual" == "236" ]] \
 	|| die "hidden/default/reabstracted interface program returned '$default_actual', expected '236'"
 "$KOTC" -P plugin:dotkt:bir-format=json "$ROOT/tests/special/dll2klib-e2e/explicit-slot-probe.kt" \
+	"$fixture/attribute-aliases.kt" \
 	-no-stdlib \
 	-classpath "$consumer_classpath" -d "$OUT/explicit-slot-bir"
 dotnet "$BIR2CIR_DLL" "$OUT/explicit-slot-cir" --cir-format=json --compile-refs "$(refset_join "$compile_refs" "$PROPERTY_SLOTS")" \
-	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json"
+	"$OUT/explicit-slot-bir/explicit-slot-probe.bir.json" "$OUT/explicit-slot-bir/attribute-aliases.bir.json"
 # Rename only the CLR Event rows. The overlapping label selects the wrong add slot
 # under name lookup; the CLR-only label must not project a third Kotlin property.
 explicit_slot_cir="$OUT/explicit-slot-cir/explicit-slot-probe.cir.json"

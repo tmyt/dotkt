@@ -23,12 +23,12 @@ internal sealed record Dll2KlibProjectionInput(
     string Mvid,
     string[] ArityKeys,
     string[] ReferencedArityKeys,
-    string[] Dependencies);
+    string[] Dependencies,
+    AttributeAliasSurface AttributeAliases);
 
 internal static class Program
 {
-    // The input array now attests to response-file order, not just universe membership.
-    private const int ProjectionStateVersion = 11;
+    private const int ProjectionStateVersion = 12;
 
     public static async Task<int> Main(string[] args)
     {
@@ -99,6 +99,7 @@ internal static class Program
         Dictionary<string, DateTime> inputTimes;
         HashSet<string> projectedPaths;
         BatchCatalogDiscovery discovery;
+        Dll2KlibProjectionState? previousState;
         using (var metadata = ReferenceMetadataSet.Open(resolvedInputs))
         {
             // The authoritative stdlib surface is already supplied as a frontend KLIB. Its CLR twins
@@ -121,13 +122,13 @@ internal static class Program
 
             inputTimes = metadata.Assemblies.ToDictionary(input => input.Path, input => input.LastWriteTimeUtc,
                 StringComparer.Ordinal);
-            var cached = File.Exists(incompleteMarkerPath) ? null : LoadProjectionState(projectionCatalogPath);
-            if (cached is not null && cached.Inputs.Length == metadata.Assemblies.Count &&
-                metadata.Assemblies.Zip(cached.Inputs).All(pair =>
+            previousState = File.Exists(incompleteMarkerPath) ? null : LoadProjectionState(projectionCatalogPath);
+            if (previousState is not null && previousState.Inputs.Length == metadata.Assemblies.Count &&
+                metadata.Assemblies.Zip(previousState.Inputs).All(pair =>
                     StringComparer.Ordinal.Equals(pair.First.Path, pair.Second.Path) &&
                     StringComparer.Ordinal.Equals(MvidOf(pair.First), pair.Second.Mvid)))
             {
-                var cachedByPath = cached.Inputs.ToDictionary(input => input.Path, StringComparer.Ordinal);
+                var cachedByPath = previousState.Inputs.ToDictionary(input => input.Path, StringComparer.Ordinal);
                 if (!FindStaleOutputs(cachedByPath, cachedByPath, ImmutableHashSet<string>.Empty).Any() &&
                     !File.Exists(incompleteMarkerPath))
                 {
@@ -160,10 +161,12 @@ internal static class Program
         var sourceViews = discovery.SourceViews;
         using var publicTypeCatalog = discovery.PublicTypes;
         Directory.CreateDirectory(outputDirectory);
-        // Every cross-assembly catalog fact originates in one resolved DLL. Persist only each DLL's identity and
-        // direct TypeRef, trusted source-view, and configured-await provider edges, then compare the old and new graphs so a changed/removed root invalidates its
-        // reverse dependents. Arity naming is the one whole-universe rule: when its collision set changes, the DLLs
-        // that define the affected source name become additional roots.
+        var previousByPath = previousState?.Inputs.ToDictionary(input => input.Path, StringComparer.Ordinal)
+            ?? new Dictionary<string, Dll2KlibProjectionInput>(StringComparer.Ordinal);
+        // Compare the direct TypeRef, trusted source-view and configured-await provider edges so changed or
+        // removed roots invalidate their reverse dependents. Arity collision changes also invalidate the
+        // DLLs that define or reference the affected names. Attribute aliases do not change signature
+        // references; their separate parts are revised after the finalized classifier inventory is available.
         var projectionInputs = inputMetadata
             .Select(input => new Dll2KlibProjectionInput(
                 input.Path,
@@ -178,87 +181,107 @@ internal static class Program
                     .Concat(publicTypeCatalog.ConfiguredAwaitDependenciesOf(input.Path))
                     .Distinct(StringComparer.Ordinal)
                     .OrderBy(path => path, StringComparer.Ordinal)
-                    .ToArray()))
+                    .ToArray(),
+                previousByPath.GetValueOrDefault(input.Path)?.AttributeAliases ?? AttributeAliasSurface.Empty))
             .ToArray();
         var projectionState = new Dll2KlibProjectionState(
             ProjectionStateVersion,
             arityClashes,
             projectionInputs);
-        var projectionCatalog = JsonSerializer.Serialize(projectionState);
-        var previousState = File.Exists(incompleteMarkerPath)
-            ? null
-            : LoadProjectionState(projectionCatalogPath);
         var currentByPath = projectionInputs.ToDictionary(input => input.Path, StringComparer.Ordinal);
-        var previousByPath = previousState?.Inputs.ToDictionary(input => input.Path, StringComparer.Ordinal)
-            ?? new Dictionary<string, Dll2KlibProjectionInput>(StringComparer.Ordinal);
         var changedRoots = ChangedProjectionRoots(
             previousState,
             projectionState,
             previousByPath,
             currentByPath);
         var stale = previousState is null ? work : FindStaleOutputs(currentByPath, previousByPath, changedRoots).ToArray();
-        if (stale.Length == 0)
-        {
-            if (!File.Exists(projectionCatalogPath) ||
-                !StringComparer.Ordinal.Equals(File.ReadAllText(projectionCatalogPath), projectionCatalog))
-                WriteAllTextAtomically(projectionCatalogPath, projectionCatalog);
-            if (File.Exists(incompleteMarkerPath)) File.Delete(incompleteMarkerPath);
-            Console.WriteLine($"dll2klib: {work.Length} KLIB(s) up to date");
-            return 0;
-        }
-
         var stageDirectory = Path.Combine(
             outputDirectory,
             $".dll2klib-stage-{Environment.ProcessId}-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(stageDirectory);
         try
         {
-            var parallelism = jobs == 0 ? stale.Length : Math.Max(1, jobs);
-            using var workers = new SemaphoreSlim(parallelism, parallelism);
-            var typeCounts = inputMetadata.ToDictionary(input => input.Path, input => input.PublicArities.Length,
-                StringComparer.Ordinal);
-            Console.WriteLine($"dll2klib: converting {stale.Length}/{work.Length} reference(s), jobs={parallelism}");
-            var failures = new List<string>();
-            var failureLock = new object();
-            var inheritedArityClashes = string.Join(';', arityClashes);
-            await Parallel.ForEachAsync(
-                stale.OrderByDescending(item => typeCounts[item.Input]),
-                new ParallelOptions { MaxDegreeOfParallelism = parallelism },
-                async (item, cancellation) =>
-                {
-                    await workers.WaitAsync(cancellation);
-                    try
+            var freshSurfaces = new ConcurrentDictionary<string, AttributeAliasSurface>(StringComparer.Ordinal);
+            if (stale.Length != 0)
+            {
+                Directory.CreateDirectory(stageDirectory);
+                var parallelism = jobs == 0 ? stale.Length : Math.Max(1, jobs);
+                using var workers = new SemaphoreSlim(parallelism, parallelism);
+                var typeCounts = inputMetadata.ToDictionary(input => input.Path, input => input.PublicArities.Length,
+                    StringComparer.Ordinal);
+                Console.WriteLine($"dll2klib: converting {stale.Length}/{work.Length} reference(s), jobs={parallelism}");
+                var failures = new ConcurrentBag<string>();
+                var inheritedArityClashes = string.Join(';', arityClashes);
+                await Parallel.ForEachAsync(
+                    stale.OrderByDescending(item => typeCounts[item.Input]),
+                    new ParallelOptions { MaxDegreeOfParallelism = parallelism },
+                    async (item, cancellation) =>
                     {
-                        Convert(
-                            item.Input,
-                            Path.Combine(stageDirectory, Path.GetFileName(item.Output)),
-                            inheritedArityClashes,
-                            delegateCatalog,
-                            companionCatalog,
-                            innerCatalog,
-                            publicTypeCatalog,
-                            sourceViews,
-                            workers);
-                    }
-                    catch (Exception ex)
-                    {
-                        lock (failureLock)
+                        await workers.WaitAsync(cancellation);
+                        try
+                        {
+                            freshSurfaces[item.Input] = Convert(
+                                item.Input,
+                                Staged(item.Output),
+                                inheritedArityClashes,
+                                delegateCatalog,
+                                companionCatalog,
+                                innerCatalog,
+                                publicTypeCatalog,
+                                sourceViews,
+                                workers);
+                        }
+                        catch (Exception ex)
+                        {
                             failures.Add($"{item.Input}: {ex.Message}");
-                    }
-                    finally { workers.Release(); }
-                });
-            if (failures.Count != 0)
-                throw new InvalidOperationException(
-                    "assembly conversion failed: " + string.Join(", ", failures.Order(StringComparer.Ordinal)));
+                        }
+                        finally { workers.Release(); }
+                    });
+                if (!failures.IsEmpty)
+                    throw new InvalidOperationException(
+                        "assembly conversion failed: " + string.Join(", ", failures.Order(StringComparer.Ordinal)));
+            }
+
+            var projected = projectionInputs.Select(input => freshSurfaces.TryGetValue(input.Path, out var surface)
+                ? input with { AttributeAliases = surface } : input).ToArray();
+            var oldAliases = AttributeAliases.Select(previousState?.Inputs ?? []);
+            var newAliases = AttributeAliases.Select(projected);
+            var publish = stale.Select(item => item.Output).ToList();
+            foreach (var (input, output) in work)
+            {
+                var fresh = freshSurfaces.TryGetValue(input, out var surface);
+                var before = fresh ? [] : oldAliases.GetValueOrDefault(input) ?? [];
+                var after = newAliases.GetValueOrDefault(input) ?? [];
+                if (before.SequenceEqual(after)) continue;
+                var staged = Staged(output);
+                if (!fresh)
+                {
+                    Directory.CreateDirectory(stageDirectory);
+                    File.Copy(output, staged);
+                    publish.Add(output);
+                }
+                AttributeAliases.WriteParts(staged, before, after,
+                    (surface ?? previousByPath[input].AttributeAliases).IndexedStrings);
+            }
+            var aliasOnlyChanges = publish.Count - stale.Length;
+            if (aliasOnlyChanges != 0)
+                Console.WriteLine($"dll2klib: updating CLR attribute aliases in {aliasOnlyChanges}/{work.Length} KLIB(s)");
+
+            var projectionCatalog = JsonSerializer.Serialize(projectionState with { Inputs = projected });
+            if (publish.Count == 0)
+            {
+                if (!File.Exists(projectionCatalogPath) ||
+                    !StringComparer.Ordinal.Equals(File.ReadAllText(projectionCatalogPath), projectionCatalog))
+                    WriteAllTextAtomically(projectionCatalogPath, projectionCatalog);
+                if (File.Exists(incompleteMarkerPath)) File.Delete(incompleteMarkerPath);
+                Console.WriteLine($"dll2klib: {work.Length} KLIB(s) up to date");
+                return 0;
+            }
 
             // From this marker onward a crash may leave only part of the staged generation published. The next run
             // treats that state as a cold cache and repairs every output before trusting the graph again.
             WriteAllTextAtomically(incompleteMarkerPath, projectionCatalog);
-            foreach (var item in stale)
-                File.Move(
-                    Path.Combine(stageDirectory, Path.GetFileName(item.Output)),
-                    item.Output,
-                    overwrite: true);
+            foreach (var output in publish)
+                File.Move(Staged(output), output, overwrite: true);
             WriteAllTextAtomically(projectionCatalogPath, projectionCatalog);
             File.Delete(incompleteMarkerPath);
             return 0;
@@ -267,6 +290,8 @@ internal static class Program
         {
             if (Directory.Exists(stageDirectory)) Directory.Delete(stageDirectory, recursive: true);
         }
+
+        string Staged(string output) => Path.Combine(stageDirectory, Path.GetFileName(output));
 
         IEnumerable<(string Input, string Output)> FindStaleOutputs(
             IReadOnlyDictionary<string, Dll2KlibProjectionInput> current,
@@ -329,7 +354,7 @@ internal static class Program
         return new MetadataAttributes(pe.GetMetadataReader()).IsStandardLibrary;
     }
 
-    private static void Convert(
+    private static AttributeAliasSurface Convert(
         string input,
         string output,
         string? inheritedArityClashes,
@@ -354,8 +379,10 @@ internal static class Program
         using var scanner = new AssemblyScanner(
             input, pe, md, arityNames, inheritedArityClashes,
             delegateCatalog, companionCatalog, innerCatalog, publicTypeCatalog, sourceViews);
-        var source = scanner.KotlinModule();
+        var nativeClasses = new HashSet<Class>(ReferenceEqualityComparer.Instance);
+        var source = scanner.KotlinModule(nativeClasses);
         var fragments = source?.Parts ?? scanner.Scan(workers);
+        var attributeAliases = AttributeAliases.Discover(fragments, assemblyName, source is null ? null : nativeClasses);
         var hasEncodedStringTables = KlibStringTables.EncodeIfNeeded(fragments);
 
         Directory.CreateDirectory(Path.GetDirectoryName(output)!);
@@ -375,9 +402,7 @@ internal static class Program
                 foreach (var fragment in fragments)
                 {
                     fragment.Message.DeclaringAssembly = assemblyName;
-                    var dir = string.IsNullOrEmpty(fragment.PackageName)
-                        ? "default/linkdata/root_package"
-                        : "default/linkdata/package_" + fragment.PackageName;
+                    var dir = PackageDirectory(fragment.PackageName);
                     var shortName = fragment.PackageName.Split('.').LastOrDefault() ?? "";
                     var index = partIndices.GetValueOrDefault(fragment.PackageName);
                     partIndices[fragment.PackageName] = index + 1;
@@ -391,6 +416,7 @@ internal static class Program
             if (File.Exists(temp)) File.Delete(temp);
         }
         Console.WriteLine($"{Path.GetFileName(input)} -> {Path.GetFileName(output)}: {fragments.Sum(x => x.Message.Class.Count)} public class(es)");
+        return attributeAliases with { IndexedStrings = hasEncodedStringTables };
     }
 
     private static byte[] Manifest(string uniqueName, bool hasEncodedStringTables, bool definesCoreLibrary) =>
@@ -505,7 +531,8 @@ internal static class Program
             if (state is not { Version: ProjectionStateVersion, ArityClashes: not null, Inputs: not null } ||
                 state.Inputs.Any(input => input is not
                     { Path: not null, Mvid: not null, ArityKeys: not null,
-                      ReferencedArityKeys: not null, Dependencies: not null }) ||
+                      ReferencedArityKeys: not null, Dependencies: not null,
+                      AttributeAliases: { Classifiers: not null, Targets: not null } }) ||
                 state.Inputs.Select(input => input.Path).Distinct(StringComparer.Ordinal).Count() != state.Inputs.Length)
                 return null;
             return state;
@@ -571,7 +598,10 @@ internal static class Program
         return result;
     }
 
-    private static void Write(ZipArchive zip, string name, byte[] bytes)
+    internal static string PackageDirectory(string package) => string.IsNullOrEmpty(package)
+        ? "default/linkdata/root_package" : "default/linkdata/package_" + package;
+
+    internal static void Write(ZipArchive zip, string name, byte[] bytes)
     {
         var entry = zip.CreateEntry(name, CompressionLevel.Fastest);
         entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -7384,6 +7414,7 @@ internal static class Flags
     public static int Constructor(MethodAttributes attrs, bool primary) => Visibility(attrs) | (primary ? 0 : 1 << 4);
     public static int AsProtected(int flags) => (flags & ~0xE) | 4;
     public static int AsOpen(int flags) => (flags & ~(3 << 4)) | (1 << 4);
+    public static bool IsPublicAnnotationClass(int flags) => (flags & 0xE) == 6 && ((flags >> 6) & 7) == 4;
 
     public static bool IsStaticFunction(int flags) => (flags & (1 << 18)) != 0;
     public const int HasGetter = 1 << 9;

@@ -185,22 +185,59 @@ internal static class DeclarationAnnotationInspector
 
     internal static void VerifyModifiedConstructor(string dll, string klib)
     {
-        const string owner = "explicitslotprobe.ModifiedAnnotationSite";
         const string attribute = "PropertySlots.ModifiedConstructorAttribute";
         using var pe = new PEReader(File.OpenRead(dll));
         var md = MetadataAttributes.ReadImage(pe);
-        var type = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == owner);
-        var row = md.GetCustomAttributes(type).Select(md.GetCustomAttribute).Single(item =>
-            item.Constructor.Kind == HandleKind.MemberReference &&
-            NativeSignatureReader.NominalLeaf(md, md.GetMemberReference((MemberReferenceHandle)item.Constructor).Parent).Name == attribute);
-        var signature = NativeSignatureReader.Declaration(md, row.Constructor);
-        Check(signature.ParameterTypes is [TypeNode.Mod { Req: false, M: TypeNode.Fqn { Name: "PropertySlots.ConstructorModifier" } }] &&
-            md.GetBlobBytes(row.Value).AsSpan().SequenceEqual(new byte[] { 1, 0, 42, 0, 0, 0, 0, 0 }),
-            "CLR CustomAttribute lost the selected constructor or its fixed value");
-        var (fragment, klass) = FindClassInKlib(klib, owner);
-        var argument = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute).Argument.Single();
-        Check(fragment.Strings.String[argument.NameId] == "value" && argument.Value.IntValue == 42,
-            "KLIB did not read the argument name and value from the selected CLR constructor");
+        var full = VerifySite("explicitslotprobe.ModifiedAnnotationSite");
+        var shortForm = VerifySite("explicitslotprobe.AliasedAnnotationSite");
+        Check(NativeSignatureReader.NominalLeaf(md, full.Parent) == NativeSignatureReader.NominalLeaf(md, shortForm.Parent) &&
+            md.GetBlobBytes(full.Signature).AsSpan().SequenceEqual(md.GetBlobBytes(shortForm.Signature)),
+            "alias changed the CLR CustomAttribute constructor");
+
+        MemberReference VerifySite(string owner)
+        {
+            var type = md.TypeDefinitions.Single(handle => NativeSignatureReader.NominalLeaf(md, handle).Name == owner);
+            var row = md.GetCustomAttributes(type).Select(md.GetCustomAttribute).Single(item =>
+                item.Constructor.Kind == HandleKind.MemberReference &&
+                NativeSignatureReader.NominalLeaf(md, md.GetMemberReference((MemberReferenceHandle)item.Constructor).Parent).Name == attribute);
+            var member = md.GetMemberReference((MemberReferenceHandle)row.Constructor);
+            var signature = NativeSignatureReader.Declaration(md, row.Constructor);
+            Check(md.GetString(member.Name) == ".ctor" &&
+                signature.ParameterTypes is [TypeNode.Mod { Req: false, M: TypeNode.Fqn { Name: "PropertySlots.ConstructorModifier" } }] &&
+                md.GetBlobBytes(row.Value).AsSpan().SequenceEqual(new byte[] { 1, 0, 42, 0, 0, 0, 0, 0 }),
+                "CLR CustomAttribute lost the selected constructor or its fixed value");
+            var (fragment, klass) = FindClassInKlib(klib, owner);
+            var argument = klass.ClassAnnotation.Single(item => Classifier(fragment, item.Id) == attribute).Argument.Single();
+            Check(fragment.Strings.String[argument.NameId] == "value" && argument.Value.IntValue == 42,
+                "KLIB did not read the argument name and value from the selected CLR constructor");
+            return member;
+        }
+    }
+
+    internal static void VerifyAttributeAliases(string klib, string expected)
+    {
+        using var zip = ZipFile.OpenRead(klib);
+        var names = new List<string>();
+        foreach (var entry in zip.Entries.Where(entry =>
+                     entry.FullName.StartsWith("default/linkdata/package_PropertySlots/", StringComparison.Ordinal)))
+        {
+            using var stream = entry.Open();
+            var fragment = KlibFixture.Read(stream);
+            foreach (var alias in fragment.Package.TypeAlias)
+            {
+                var name = fragment.Strings.String[alias.Name];
+                names.Add(name);
+                foreach (var type in new[] { alias.UnderlyingType, alias.ExpandedType })
+                {
+                    var scope = fragment.ClassifierAuthority.Chunk(2).Single(pair => pair[0] == type.ClassName);
+                    Check(Classifier(fragment, type.ClassName) == "PropertySlots." + name + "Attribute" &&
+                        fragment.Strings.String[scope[1]] == "NativePropertySlots",
+                        "attribute alias has the wrong classifier identity or declaring authority");
+                }
+            }
+        }
+        Check(names.Order(StringComparer.Ordinal).SequenceEqual(expected.Split(',')),
+            "incorrect attribute aliases: " + string.Join(',', names));
     }
 
     private static (PackageFragment Fragment, Class Class) FindClassInKlib(string klib, string name)

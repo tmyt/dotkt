@@ -7,7 +7,7 @@ using Google.Protobuf.Collections;
 
 internal sealed partial class AssemblyScanner
 {
-    internal (Header Header, IReadOnlyList<Fragment> Parts)? KotlinModule()
+    internal (Header Header, IReadOnlyList<Fragment> Parts)? KotlinModule(ISet<Class> nativeClasses)
     {
         if (!_md.IsAssembly || !_attrs.IsDotKtAssembly || _attrs.IsStandardLibrary) return null;
         var (header, parts) = _attrs.ReadDeclarations();
@@ -120,6 +120,7 @@ internal sealed partial class AssemblyScanner
                 {
                     var clr = (TypeDefinitionHandle)native;
                     fragment.Class[i] = ReadClass(clr, _md.GetTypeDefinition(clr), names, signatures);
+                    nativeClasses.Add(fragment.Class[i]);
                     continue;
                 }
                 Members(klass.Function, klass.Property, false);
