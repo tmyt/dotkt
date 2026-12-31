@@ -359,7 +359,20 @@ runtime membership, and declared parameters in order for their reflected
 arguments. Do not infer collection mutability, declaration-site projections,
 function syntax or hidden DotKt parameter roles. Preserve linked classifiers
 and only the arguments with an explicit correspondence. A full Kotlin
-descriptor passed by Kotlin must never take this path.
+descriptor passed by Kotlin must never take this path. Native CLR classifiers
+must compare and hash alike across both entry points, even when the consuming
+Kotlin module imported the same CLR type under a different spelling. Derive
+their display from the selected declaration. Never use that display as an
+identifier or coalesce source classifiers that share a CLR storage type.
+
+Use the strongest truthful CLR bound. For example, `T : Any` means C#
+`notnull` (nullable analysis, not `class`), and the CLR-enum projection of
+`E : Enum<E>` admits `struct, Enum`; class-based rich enums still have their
+Kotlin path. A bound erased to a union such as `Number` is not the set of
+all CLR objects. Where the selected classifier supplies a complete test on
+the actual type argument, enforce that test at the CLR entry before invoking
+user code. A runtime rejection must be documented. A component test for an
+open definition alone does not prove type arguments of a constructed bound.
 
 A constraint is a reason to use a different projection, **not** to ask C#
 to choose an invisible type argument. For each family first prove that the
@@ -656,6 +669,14 @@ they cannot stand in for these clients. A fixture spelling the expected hidden
 parameter list in normal C# is evidence of a gap, not a public API baseline.
 Keep the same C# and Kotlin clients, derived type and implementer for the
 replacement run. Validate return types, identity and dispatch, not just loads.
+
+For a static extension, compile the receiver-qualified C# call. The description
+in the extension group and the executable method in the container have distinct
+MethodDefs; IL verification of either one cannot establish the C# pairing.
+Both must use the selected publication signature, even when the implementation
+gains compiler-only arguments. Include a replacement that starts inspecting a
+previously unused argument. The Kotlin client must retain its original type
+evidence; the unchanged C# client must supply only CLR type arguments.
 
 A passing same-SDK rebuild is not a compatibility result. Maintain **two
 independent baselines**: immutable output from the first stable writer of
