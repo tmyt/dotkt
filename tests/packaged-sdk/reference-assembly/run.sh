@@ -83,7 +83,7 @@ class Box<T : Bound>(val value: T) {
 private fun <E> throughHelper(value: E): E = value
 class InvariantBox<T>(initial: T) {
     fun current(): T = value
-    fun echo(item: T): T = item
+    fun echo(item: T, count: Int?): T = item
     fun <U> choose(first: T, other: U): T = first
     fun <U> second(first: T, other: U): U = other
     var accesses = 0
@@ -98,6 +98,10 @@ class InvariantBox<T>(initial: T) {
             return throughHelper<T>(field)
         }
         set(next) { accesses++; field = next }
+}
+open class DispatchCollision<T> {
+    open fun <U> f(x: U): Int = 1
+    @kotlin.clr.ClrName("f") fun <U> other(x: U): T = error("wrong target")
 }
 // These overloads have distinct Kotlin identities but the same projected CLR parameter types.
 class Colliding<T> {
@@ -277,7 +281,7 @@ private fun <E> checkErasedBox(values: Array<Any?>) {
     val star: InvariantBox<*> = box
     check(star === box && star.value === values && star.accesses == 1)
     check(star.current() === values && star.accesses == 2)
-    check(box.echo(values) === values && box.choose(values, 42) === values && box.second(values, 42) == 42)
+    check(box.echo(values, null) === values && box.choose(values, 42) === values && box.second(values, 42) == 42)
 }
 
 private fun checkCallbacks() {
@@ -369,7 +373,8 @@ if (typeof(InvariantBox<string>).GetMethod("set_value", new[] { typeof(object) }
 string text = constructed.value;
 // !0 and !!0 must not be interchanged or leak the erased Kotlin body.
 string currentText = constructed.current();
-string echoed = constructed.echo("typed");
+string echoed = constructed.echo("typed", null);
+if (new DispatchCollision<string>().f(42) != 1) throw new Exception("Lost virtual projection.");
 string first = constructed.choose(echoed, 42);
 int second = constructed.second(first, 42);
 if (currentText != text || first != "typed" || second != 42) throw new Exception("Incorrect owner or method argument.");
@@ -583,6 +588,15 @@ static void CheckBoxConstructors(MetadataReader reader, string path)
 {
     var box = reader.TypeDefinitions.Select(reader.GetTypeDefinition).Single(t =>
         reader.StringComparer.Equals(t.Namespace, "refprobe") && reader.StringComparer.Equals(t.Name, "InvariantBox`1"));
+    // Both images must declare second<U>(!0, !!0): !!0, not object inputs.
+    var second = box.GetMethods().Select(reader.GetMethodDefinition).Single(m => reader.StringComparer.Equals(m.Name, "second"));
+    var sig = reader.GetBlobReader(second.Signature);
+    if (!sig.ReadSignatureHeader().IsGeneric || sig.ReadCompressedInteger() != 1 || sig.ReadCompressedInteger() != 2 ||
+        sig.ReadSignatureTypeCode() != SignatureTypeCode.GenericMethodParameter || sig.ReadCompressedInteger() != 0 ||
+        sig.ReadSignatureTypeCode() != SignatureTypeCode.GenericTypeParameter || sig.ReadCompressedInteger() != 0 ||
+        sig.ReadSignatureTypeCode() != SignatureTypeCode.GenericMethodParameter || sig.ReadCompressedInteger() != 0)
+        throw new Exception($"Unexpected mixed owner/method signature in {path}.");
+
     bool typed = false, erased = false;
     foreach (var ctor in box.GetMethods().Select(reader.GetMethodDefinition))
     {

@@ -10,7 +10,10 @@ sealed partial class ClrGenericScalarFacades
         bool CompanionExtension, bool Inherited = false, SlotDeclarationOrigin OwnerProof = null);
     sealed record SelectedMethod(Owner Owner, BirFunctionDeclaration Method, string Name);
     sealed record FacadeDraft(BirFunctionDeclaration Method, IBirExpression Forwarder);
-    sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false);
+    sealed record Candidate(SelectedMethod Kotlin, FacadeDraft Facade, SelectedMethod Marker, bool OwnerScalar = false)
+    {
+        internal bool Dispatch => !OwnerScalar && VirtualSlot(Kotlin.Method);
+    }
     sealed record Publication(SelectedMethod Kotlin, string KotlinName, BirFunctionDeclaration Facade);
     sealed record Owner(BirFileDeclaration File, IBirTypeDeclaration Type)
     {
@@ -213,8 +216,10 @@ sealed partial class ClrGenericScalarFacades
 
     static TypeNode.Tv VariableSlot(TypeNode type) => type as TypeNode.Tv;
 
-    static bool Scalar(TypeNode type) => type switch {
-        TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } => true,
+    static bool Scalar(TypeNode type) =>
+        type is TypeNode.Tv { Scope: "method", DefinitelyNotNull: not true } || ConcreteScalar(type);
+
+    static bool ConcreteScalar(TypeNode type) => type switch {
         TypeNode.Fqn { Args: null or { Length: 0 } } => true,
         TypeNode.Nullable { Of: TypeNode.Fqn { Args: null or { Length: 0 } } } => true,
         TypeNode.Oblivious { Of: TypeNode.Fqn { Args: null or { Length: 0 } } } => true,
@@ -303,8 +308,11 @@ sealed partial class ClrGenericScalarFacades
 
         // Reserve the allocated C# signature (not return type or modifiers)
         // in every destination. File facade pieces can share a CLR TypeDef.
-        var proposed = candidates.SelectMany(candidate => Destinations(candidate).Select(owner => Key(owner, candidate.Facade.Method,
-            candidate.Facade.Method.Name.Value, refs))).ToLookup(key => key);
+        // An optional forwarding entry cannot displace a CLR override
+        // obligation. Never break ties by declaration or enumeration order.
+        var proposed = candidates.SelectMany(candidate => Destinations(candidate).Select(owner =>
+            (Key: Key(owner, candidate.Facade.Method, candidate.Facade.Method.Name.Value, refs), Candidate: candidate)))
+            .ToLookup(pair => pair.Key, pair => pair.Candidate);
         var destinationNames = proposed.Select(group => group.Key.Owner).ToHashSet(StringComparer.Ordinal);
         var occupied = methods.Where(row => destinationNames.Contains(row.Owner.Name))
             .ToLookup(row => Key(row.Owner, row.Method, row.Name, refs));
@@ -315,8 +323,10 @@ sealed partial class ClrGenericScalarFacades
             var facade = candidate.Facade.Method;
             if (Destinations(candidate).Any(owner => {
                 var signature = Key(owner, facade, facade.Name.Value, refs);
-                return proposed[signature].Count() != 1 || occupied[signature].Any(row =>
-                    !ReferenceEquals(row, candidate.Kotlin) && !ReferenceEquals(row, candidate.Marker));
+                var contenders = proposed[signature];
+                return contenders.Any(other => !ReferenceEquals(other, candidate) && (!candidate.Dispatch || other.Dispatch))
+                    || occupied[signature].Any(row =>
+                        !ReferenceEquals(row, candidate.Kotlin) && !ReferenceEquals(row, candidate.Marker));
             })) continue;
             var selected = candidate.Kotlin;
             var stem = "dotkt$kotlin$" + selected.Name;
@@ -333,7 +343,7 @@ sealed partial class ClrGenericScalarFacades
                 case BirCallStatic call: call.Method = kotlinName; break;
                 case BirCallInstance call: call.Method = kotlinName; break;
             }
-            if (!candidate.OwnerScalar && VirtualSlot(selected.Method))
+            if (candidate.Dispatch)
             {
                 // The selected implementation may also own an implicit
                 // projected slot on the class's existential interface.
@@ -510,7 +520,7 @@ sealed partial class ClrGenericScalarFacades
             ? SignatureValueTypes.Of(physical) is TypeNode.Fqn { Name: "object" or "System.Object" } erased
                 && (ownerProof == null || erased is { LocalDefinition: not true, ProducerRelative: not true }
                     && FBoundStarProjectionErasure.IsReferenceRoot(erased, refs, physicalTypes: true))
-            : SignatureValueTypes.Of(physical) is TypeNode.Fqn { Args: null or { Length: 0 } }
+            : ConcreteScalar(SignatureValueTypes.Of(physical))
                 || source.Reified.Length != 0 && !frame.RequiresMetadata
                     && SignatureValueTypes.Of(physical) is TypeNode.Fqn or TypeNode.Fn;
 
