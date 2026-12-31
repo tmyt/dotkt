@@ -58,6 +58,11 @@ private class Pairs<A, B>(val a: Box<A>, val b: Box<B>) {
     var seen: A? = null
     suspend fun second(): B { seen = within { within { a.get() } }; return b.sure }
     suspend fun <C> swap(c: Box<C>): Map<B?, C?> { val swapped = within { mapOf(b.get() to c.get()) }; seen = within { a.get() }; return swapped }
+    // C has independent native representations; the captured Pairs frame does not.
+    suspend fun <C> transfer(to: System.Collections.Generic.Queue<C?>, from: System.Collections.Generic.Queue<C>): C? {
+        seen = within { a.get() }
+        return within { to.Enqueue(from.Dequeue()); to.Dequeue() }
+    }
 }
 
 private suspend inline fun <T> relay(crossinline block: suspend () -> T): T = within { block() }
@@ -140,6 +145,9 @@ class SuspendLambdaResultTests {
         assertEquals("abc", pairs.seen)
         assertEquals(null, blockOn { pairs.swap(noNumber) }[7])
         assertEquals("abc", blockOn { Pairs(noNumber, number).swap(text) }[7])
+        val queue = System.Collections.Generic.Queue<String>()
+        queue.Enqueue("moved")
+        assertEquals("moved", blockOn { pairs.transfer(System.Collections.Generic.Queue<String?>(), queue) })
     }
 
     @TestAttribute

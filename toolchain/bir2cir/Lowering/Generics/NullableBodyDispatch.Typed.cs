@@ -2,29 +2,41 @@ using DotKt.Bir;
 using DotKt.Bir.Lowering;
 using DotKt.Cir;
 
+// Source slots at and after CapturedOwnerStart belong to the lexical
+// TypeDef. A lifted body binds them on a method, but callers cannot choose
+// independent witnesses for an already constructed receiver.
+internal readonly record struct LocalBodyBinding(string Id, NullableRepresentationFrame Frame, int? CapturedOwnerStart = null);
+
 static partial class NullableBodyDispatch
 {
     internal static void Build(NullableRepresentationViews.Owner owner, BirFunctionDeclaration source, BirFunctionDeclaration entry,
-        NullableRepresentationFrame ownerFrame, NullableRepresentationFrame entryFrame,
+        NullableRepresentationTypes mapping,
         NullableRepresentationDemand.Variables bodyDemand, Action<BirFunctionDeclaration, NullableRepresentationFrame> prepare,
         ReferenceMetadataIndex references, Action<Action> finishStorage = null)
     {
+        var ownerFrame = mapping.OwnerFrame;
+        var entryFrame = mapping.MethodFrame;
         var roles = Enum.GetValues<NullableRepresentationFrame.Role>().Where(role => role != NullableRepresentationFrame.Role.Ordinary);
-        IEnumerable<int> Declared(NullableRepresentationFrame.Role role) => role switch {
-            NullableRepresentationFrame.Role.Nullable => entryFrame.NullableIndices,
-            NullableRepresentationFrame.Role.Storage => entryFrame.StorageIndices, NullableRepresentationFrame.Role.NullableStorage => entryFrame.NullableStorageIndices,
-            NullableRepresentationFrame.Role.Element => entryFrame.ElementIndices, NullableRepresentationFrame.Role.NullableElement => entryFrame.NullableElementIndices,
-            NullableRepresentationFrame.Role.NonNullElement => entryFrame.NonNullElementIndices,
-            NullableRepresentationFrame.Role.NonNull => entryFrame.NonNullIndices,
-            _ => throw new InvalidOperationException("Unknown companion role"),
-        };
-        var missing = roles.SelectMany(role => bodyDemand.For("method", role).Except(Declared(role))
-            .OrderBy(index => index).Select(index => (Index: index, Role: role))).ToArray();
+        // Hoist the whole lexical owner frame if the body needs an extra
+        // owner companion. A receiver and its invariant arguments must use
+        // the same binder; a constraint between two binders is not identity.
+        var ownerSlots = bodyDemand.Type.Except(ownerFrame.NullableIndices).Order().ToArray();
+        var lift = ownerSlots.Length != 0;
+        var inputs = lift ? entryFrame.Concat(ownerFrame) : entryFrame;
+        var indices = roles.ToDictionary(role => role, role => inputs.Companions
+            .Where(slot => slot.Representation == role).Select(slot => slot.SourceIndex).ToList());
+        var missing = roles.SelectMany(role => bodyDemand.For("method", role).Except(indices[role])
+            .OrderBy(index => index).Select(index => (Index: index, Role: role)))
+            .Concat(ownerSlots.Select(i => (Index: entryFrame.SourceArity + i, Role: NullableRepresentationFrame.Role.Nullable)))
+            .ToArray();
         if (missing.Length == 0) return;
         // The body moves through a chain of private helpers. Suspension belongs
         // to that body and must cross every generated forwarding edge.
         var suspend = source.Mods.OrDefault()?.Suspend.OrDefault() == true;
-        var isStatic = owner.Node is BirFileDeclaration || source.Static.OrDefault();
+        var addReceiver = lift && !source.Static.OrDefault();
+        var isStatic = lift || owner.Node is BirFileDeclaration || source.Static.OrDefault();
+        var openParameters = lift ? source.TypeParams.OrEmpty().Select(p => (BirTypeParameter)p.DeepClone()).ToArray() : null;
+        if (lift) LiftOwner(source, owner, mapping, addReceiver);
         // Receiverless Kotlin statics and their bodies move together to
         // the non-generic carrier. Their calls never close over the owner.
         var ownerType = new TypeNode.Fqn(owner.Name, source.KotlinStatic.OrDefault() || ownerFrame.PhysicalArity == 0 ? null
@@ -32,11 +44,10 @@ static partial class NullableBodyDispatch
         var methods = owner.Methods.Value.ToList();
         var names = methods.Select(method => method.Name.OrDefault()).ToHashSet(StringComparer.Ordinal);
         var chain = new List<(BirFunctionDeclaration Method, NullableRepresentationFrame Frame)> { (entry, entryFrame) };
-        var indices = roles.ToDictionary(role => role, role => Declared(role).ToList());
         foreach (var demand in missing)
         {
             indices[demand.Role].Add(demand.Index);
-            var frame = new NullableRepresentationFrame(entryFrame.SourceArity, indices[NullableRepresentationFrame.Role.Nullable].OrderBy(index => index),
+            var frame = new NullableRepresentationFrame(inputs.SourceArity, indices[NullableRepresentationFrame.Role.Nullable].OrderBy(index => index),
                 storageIndices: indices[NullableRepresentationFrame.Role.Storage].OrderBy(index => index),
                 nullableStorageIndices: indices[NullableRepresentationFrame.Role.NullableStorage].OrderBy(index => index),
                 elementIndices: indices[NullableRepresentationFrame.Role.Element].OrderBy(index => index),
@@ -62,7 +73,17 @@ static partial class NullableBodyDispatch
                 helper.DeclarationSourceName = source.DeclarationSourceName;
             }
             prepare(helper, frame);
-            helper.LocalBodyEntry = (helper.DeclarationId.Value, frame);
+            if (lift)
+            {
+                // An owner-dependent bound remains projected in the forwarding
+                // entry. Moving its owner to a method slot must not turn it
+                // into a stronger CLR constraint on the private implementation.
+                var ownerArgs = Enumerable.Range(0, ownerFrame.SourceArity)
+                    .Select(i => (TypeNode)new TypeNode.Tv("method", frame.SourcePosition(entryFrame.SourceArity + i))).ToArray();
+                OwnerConstrainedMethodLowering.RecordOverride(helper, openParameters, ownerArgs,
+                    owner.Parameters.OrEmpty(), sourceParameters: true);
+            }
+            helper.LocalBodyEntry = new(helper.DeclarationId.Value, frame, lift ? entryFrame.SourceArity : null);
             methods.Add(helper);
             chain.Add((helper, frame));
         }
@@ -74,22 +95,22 @@ static partial class NullableBodyDispatch
             var (current, currentFrame) = chain[step];
             var (target, targetFrame) = chain[step + 1];
             var (index, role) = missing[step];
+            TypeNode Supply(int sourceIndex, NullableRepresentationFrame.Role representation) =>
+                sourceIndex < currentFrame.SourceArity
+                    ? currentFrame.Variable(new TypeNode.Tv("method", sourceIndex), representation)
+                    : ownerFrame.Variable(new TypeNode.Tv("type", sourceIndex - entryFrame.SourceArity), representation);
             IBirExpression Call(TypeNode chosen)
             {
-                var sources = Enumerable.Range(0, entryFrame.SourceArity).Select(index => (TypeNode)new TypeNode.Tv("method", index)).ToArray();
-                var arguments = targetFrame.Close(sources,
-                    type => currentFrame.Variable((TypeNode.Tv)type, NullableRepresentationFrame.Role.Ordinary),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Nullable),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Storage),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableStorage),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.Element),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NullableElement),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NonNullElement),
-                    type => Argument((TypeNode.Tv)type, NullableRepresentationFrame.Role.NonNull));
-                TypeNode Argument(TypeNode.Tv variable, NullableRepresentationFrame.Role requested) => variable.I == index && requested == role
-                    ? chosen : currentFrame.Variable(variable, requested);
+                var arguments = Enumerable.Range(0, targetFrame.PhysicalArity).Select(position => {
+                    var slot = targetFrame.PhysicalSlot(position);
+                    return slot.SourceIndex == index && slot.Representation == role
+                        ? chosen : Supply(slot.SourceIndex, slot.Representation);
+                }).ToArray();
                 var signature = target.Params.Value.Select(parameter => parameter.Type.Value).ToArray();
-                var values = current.Params.Value.Select(parameter => (IBirExpression)new BirLocal { Binding = parameter.Binding }).ToArray();
+                var values = current.Params.Value.Select(parameter => (IBirExpression)new BirLocal {
+                    Binding = parameter.Binding, Outer = parameter.Outer,
+                }).ToArray();
+                if (addReceiver && step == 0) values = [new BirThis { Outer = true }, .. values];
                 if (isStatic)
                     return new BirCallStatic {
                         Target = BirStaticTarget.Kotlin(target.DeclarationId, owner: BirGraphValue.CopyType(ownerType)),
@@ -120,12 +141,34 @@ static partial class NullableBodyDispatch
             }
             else
             {
-                var ordinary = currentFrame.Variable(new TypeNode.Tv("method", index), NullableRepresentationFrame.Role.Ordinary);
+                var ordinary = Supply(index, NullableRepresentationFrame.Role.Ordinary);
                 current.Body = new IBirStatement[] { new BirReturn {
                     Value = OptionalField<IBirExpression>.Of(SelectRepresentation(references, role, ordinary, current.Ret.Value, Call)),
                 } };
             }
         }
+    }
+
+    static void LiftOwner(BirFunctionDeclaration body, NullableRepresentationViews.Owner owner, NullableRepresentationTypes mapping, bool addReceiver)
+    {
+        var offset = mapping.MethodFrame.SourceArity;
+        var parameters = owner.Parameters.OrEmpty();
+        body.TypeParams = body.TypeParams.OrEmpty().Concat(parameters.Select(p => (BirTypeParameter)p.DeepClone())).ToArray();
+        StaticBodyLift.RewriteLexicalTypes(body, type => TypedExecutableFrames.RewriteType(type, variable =>
+            variable.Scope == "type" ? variable with { Scope = "method", I = offset + variable.I } : null));
+        if (!addReceiver) return;
+        // This is the exact lexical receiver, not an arbitrary K<T> value
+        // that could be published through its existential interface.
+        var receiver = new BirParameter { Name = "$receiver", Outer = true, Type = new TypeNode.Fqn(owner.Name,
+            // An inner application lists its own arguments first. Match the
+            // declaration and application through their shared physical slots.
+            Enumerable.Range(0, parameters.Length).Select(i => {
+                var position = mapping.DispatchOwnerFrame.SourcePosition(i);
+                return (TypeNode)new TypeNode.Tv("method", offset + mapping.OwnerFrame.PhysicalSlot(position).SourceIndex);
+            }).ToArray()) };
+        body.Params = new[] { receiver }.Concat(body.Params.OrEmpty()).ToArray();
+        foreach (var statement in body.Body.OrEmpty())
+            StaticBodyLift.RewriteThis((BirGraphValue)statement, receiver);
     }
 
     internal static IBirExpression SelectRepresentation(ReferenceMetadataIndex references, NullableRepresentationFrame.Role role,

@@ -22,13 +22,17 @@ import org.jetbrains.kotlin.psi.KtNamedFunction
 import org.jetbrains.kotlin.psi.KtParameter
 import org.jetbrains.kotlin.psi.KtProperty
 import org.jetbrains.kotlin.psi.KtPropertyAccessor
+import org.jetbrains.kotlin.psi.KtReturnExpression
 import org.jetbrains.kotlin.psi.KtValueArgument
 import org.jetbrains.kotlin.psi.KtValueArgumentList
 import java.security.MessageDigest
 
 internal data class EditSourceOccurrence(val document: String, val path: String, val role: String)
 internal data class EditSourceLiteral(val path: String, val kind: String, val value: String, val ownerPath: String)
-internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String, val independent: Boolean)
+internal data class EditSourceBody(val ownerPath: String, val sha256: String, val structure: String, val independent: Boolean,
+	val syntax: EditBodySyntax?)
+internal data class EditBodySyntax(val begin: Int, val end: Int, val value: EditReturnedValue?)
+internal data class EditReturnedValue(val path: String, val begin: Int, val end: Int, val explicit: Boolean)
 internal data class EditBlock(val path: String, val ownerPath: String, val begin: Int, val end: Int)
 internal data class EditSourceSpan(val line: Int, val column: Int, val endLine: Int, val endColumn: Int)
 internal data class EditStatement(val path: String, val ownerPath: String, val begin: Int, val end: Int,
@@ -50,9 +54,11 @@ internal data class EditSourceDocument(val path: String, val sha256: String, val
 internal data class EditOrderedRegionsSyntax(val surrounding: String, val regions: List<EditOrderedRegionSyntax>)
 internal data class EditOrderedRegionSyntax(val owner: String, val exact: String, val members: List<OrderedEditMemberSyntax>?)
 
-private class EditBodyRange(val owner: String, val start: Int) {
+private class EditBodyRange(val owner: String, val start: Int, val syntaxStart: Int? = null,
+	val returnedExpression: KtExpression? = null, val explicitReturn: Boolean = false) {
 	var end = start
 	var independent = false
+	var returnedValue: EditReturnedValue? = null
 	val nestedBodies = mutableListOf<IntRange>()
 	val range: IntRange get() = start until end
 }
@@ -116,12 +122,14 @@ internal fun editOriginSyntax(
 	val statementCalls = java.util.IdentityHashMap<KtCallExpression, String>()
 	val blocks = mutableListOf<EditBlock>()
 	val leafInteriors = mutableMapOf<IntRange, String>()
+	val returnValues = mutableListOf<IntRange>()
 	val shape = buildString {
 		// Length framing keeps token boundaries unambiguous even in quoted and raw string text.
 		fun part(text: String) { append(text.length).append(':').append(text) }
 		fun visit(node: ASTNode, occurrencePath: String, owner: EditSourceOccurrence?, blocked: Boolean,
 			editable: Boolean, enclosingBody: EditBodyRange?, insideOperand: Boolean = false, ownBody: Boolean = false) {
 			val psi = node.psi
+			val nodeStart = length
 			val role = when (psi) {
 				is KtNamedFunction, is KtFunctionLiteral -> "body"
 				is KtPropertyAccessor -> if (psi.isGetter) "getter" else "setter"
@@ -182,6 +190,13 @@ internal fun editOriginSyntax(
 				val children = generateSequence(node.firstChildNode) { it.treeNext }
 					.filterNot { it.elementType in KtTokens.WHITE_SPACE_OR_COMMENT_BIT_SET ||
 						block && it.elementType == KtTokens.SEMICOLON }
+				val declarationBody = when (psi) {
+					is KtNamedFunction -> psi
+					is KtPropertyAccessor -> psi
+					else -> null
+				}
+				val equalsNode = declarationBody?.equalsToken?.node
+				var equalsStart: Int? = null
 				children.forEachIndexed { index, child ->
 					val inBody = psi is KtDeclarationWithBody && callable != null && child.psi === psi.bodyExpression
 					val childBlocked = blocked || frozenReference || when (psi) {
@@ -199,11 +214,19 @@ internal fun editOriginSyntax(
 						else -> false
 					}
 					val start = length
+					if (child === equalsNode) equalsStart = start
 					val prior = boundaries
 					val declarations = nestedDeclarations
 					val references = callableReferences
 					val childEditable = !childBlocked && if (inBody) !(psi is KtNamedFunction && psi.isLocal) else editable
-					val nestedBody = if (inBody) EditBodyRange(occurrencePath, start) else null
+					val nestedBody = if (!inBody) null else if (childEditable && declarationBody != null) {
+						val body = child.psi as KtExpression
+						val explicit = body is KtBlockExpression
+						// Only this declaration's direct, unconditional return is a body envelope.
+						val value = if (body is KtBlockExpression) (body.statements.singleOrNull() as? KtReturnExpression)
+							?.takeIf { it.getTargetLabel() == null }?.returnedExpression else body
+						EditBodyRange(occurrencePath, start, if (explicit) start else equalsStart, value, explicit)
+					} else EditBodyRange(occurrencePath, start)
 					val childPath = "$occurrencePath/$index"
 					if (statementBlock && ownBody) {
 						// These links belong only to this body's immediate statements, not
@@ -278,6 +301,17 @@ internal fun editOriginSyntax(
 				}
 				append(']')
 			}
+			// A retained return must have the same chunk boundaries before and
+			// after another statement is inserted beside it. Only a sole return
+			// is evidence for replacing the declaration's body envelope.
+			if (editable && psi is KtExpression) {
+				val statement = psi.parent as? KtReturnExpression
+				if (statement?.returnedExpression === psi && statement.getTargetLabel() == null &&
+					(statement.parent as? KtBlockExpression)?.parent is KtDeclarationWithBody)
+					returnValues += nodeStart until length
+			}
+			if (enclosingBody != null && psi === enclosingBody.returnedExpression)
+				enclosingBody.returnedValue = EditReturnedValue(occurrencePath, nodeStart, length, enclosingBody.explicitReturn)
 			// The adapter has its own declaration and may need replacing together with
 			// the caller. Unlike a nested callable body, its expression belongs to both.
 			if (referenceBody != null) {
@@ -303,12 +337,18 @@ internal fun editOriginSyntax(
 		val lists = byOwner[body.owner]
 		val structure = if (lists == null) exact else
 			sha256(mask(body.start, body.end, body.nestedBodies + lists.map { it.range }))
-		EditSourceBody(body.owner, exact, structure, body.independent)
+		EditSourceBody(body.owner, exact, structure, body.independent,
+			body.syntaxStart?.let { EditBodySyntax(it, body.end, body.returnedValue) })
 	}
 	check(bodies.map { it.ownerPath }.distinct().size == bodies.size)
-	// Partition the syntax once at block-interior and statement boundaries. A range refers to
+	// Partition the syntax once at the recorded region boundaries. A range refers to
 	// chunks of this exact syntax tree, never character offsets in another file.
 	val cuts = java.util.TreeSet(listOf(0, shape.length))
+	returnValues.forEach { cuts.add(it.first); cuts.add(it.last + 1) }
+	bodies.mapNotNull { it.syntax }.forEach { syntax ->
+		cuts.add(syntax.begin); cuts.add(syntax.end)
+		syntax.value?.let { cuts.add(it.begin); cuts.add(it.end) }
+	}
 	blocks.forEach { cuts.add(it.begin); cuts.add(it.end) }
 	// An argument list already selected as the header of a content scope
 	// is one unit. Its simple reads are not independently editable slots.
@@ -348,7 +388,11 @@ internal fun editOriginSyntax(
 			EditOrderedRegionSyntax(body.owner, exact(body.start, body.end, emptyList()), registration.members)
 		})
 	return EditSourceDocument(path, sha256(file.text), sha256(shape), literals,
-		sha256(mask(0, shape.length, editableRanges)), bodies, chunks, blocks.map {
+		sha256(mask(0, shape.length, editableRanges)), bodies.map { body -> body.copy(syntax = body.syntax?.let { syntax ->
+			syntax.copy(begin = ordinals.getValue(syntax.begin), end = ordinals.getValue(syntax.end), value = syntax.value?.let {
+				it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
+			})
+		}) }, chunks, blocks.map {
 			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))
 		}, statements.map {
 			it.copy(begin = ordinals.getValue(it.begin), end = ordinals.getValue(it.end))

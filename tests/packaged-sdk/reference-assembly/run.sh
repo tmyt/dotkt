@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # One packaged producer, consumed through real SDK ProjectReferences from Kotlin and C#.
 set -euo pipefail
+fixture="$(cd "$(dirname "$0")" && pwd)"
 feed="$(realpath "$1")"; version="$2"
 mkdir "$3"
 ws="$(realpath "$3")"; lib="$ws/Kotlin library"
@@ -85,7 +86,14 @@ class InvariantBox<T>(initial: T) {
     var accesses = 0
         private set
     var value: T = initial
-        get() { accesses++; return throughHelper<T>(field) }
+        get() {
+            accesses++
+            val scratch = System.Collections.Generic.Queue<T?>()
+            fun read(q: System.Collections.Generic.Queue<T?>): T? = q.Dequeue()
+            scratch.Enqueue(null)
+            check(read(scratch) == null)
+            return throughHelper<T>(field)
+        }
         set(next) { accesses++; field = next }
 }
 // These overloads have distinct Kotlin identities but the same projected CLR parameter types.
@@ -702,8 +710,10 @@ build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
 cp "$impl" "$ws/replacement.dll"
 # Compile clients against a direct getter. Changing only the replacement's
-# getter to call an erased helper must not change the public owner frame.
-sed -i 's/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
+# getter to use a nullable constructed type and call an erased helper
+# must not change the public owner frame or add a second obligation.
+sed -i '/^            val scratch = /,/^            check(read(scratch)/d;
+        s/return throughHelper<T>(field)/return field/' "$lib/Api.kt"
 # Only the replacement echo body needs a nullable CLR generic argument.
 sed -i '/^fun <T> echo(value: T): T {$/,/^}$/c\fun <T> echo(value: T): T = value' "$lib/Api.kt"
 cat > "$lib/Defaults.kt" <<'EOF'
@@ -725,6 +735,10 @@ if cmp -s "$ref" "$impl"; then
     echo 'The reference and implementation images are identical.' >&2
     exit 1
 fi
+dotnet msbuild "$fixture/CheckCompatibility.proj" -nologo -t:CheckCompatibility \
+    "-p:ProducerReferencesFile=$obj/backend-compile-refs.txt" \
+    "-p:ProducerReferenceAssembly=$ref" "-p:ProducerImplementationAssembly=$impl" \
+    "-p:ProducerReplacementAssembly=$ws/replacement.dll" 2>&1 | tee "$ws/api-compat.log"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/dotkt-reference-klibs.rsp"
 grep -Fxq "$ref" "$ws/kotlin/obj/Debug/net10.0/backend-compile-refs.txt"
 consumer_obj="$ws/kotlin/obj/Debug/net10.0"

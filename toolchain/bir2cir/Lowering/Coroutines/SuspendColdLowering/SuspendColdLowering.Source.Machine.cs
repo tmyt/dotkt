@@ -89,19 +89,24 @@ static partial class SuspendColdLowering
                 yield break;
             }
             var state = Var(StateMachineLocal, _smTypeInst, NewSm(completion));
-            var body = new List<IBirStatement> { state };
+            var body = new List<IBirStatement>();
             BirParameter values;
             if (_arity >= 2)
             {
                 values = new BirParameter { Name = "args", Type = new TypeNode.Array(new TypeNode.Nullable(AnyTn)) };
-                for (var index = 0; index < _params.Length; index++)
-                    Store(index, new BirArrayGet { Elem = AnyTn, Array = Local(values), Index = IntConst(index) });
+                // All N-ary values share the same create slot. Its signature
+                // cannot reject an erased call with missing or extra arguments.
+                body.Add(new BirIf { Branches = new[] { new BirBranch {
+                    Cond = Bin("!=", new BirArrayLength { Array = Local(values) }, IntConst(_arity)),
+                    Body = new IBirStatement[] { new BirThrow { Value = ClrMemberResolution.CoreConstruction(_refs,
+                        "System.ArgumentException", [], []) } },
+                } } });
             }
-            else
-            {
-                values = new BirParameter { Name = "value", Type = AnyTn };
-                Store(0, Local(values));
-            }
+            else values = new BirParameter { Name = "value", Type = AnyTn };
+            body.Add(state);
+            for (var index = 0; index < _params.Length; index++)
+                Store(index, _arity == 1 ? Local(values)
+                    : new BirArrayGet { Elem = AnyTn, Array = Local(values), Index = IntConst(index) });
             body.Add(Ret(Local(state)));
             yield return CreateMethod([values, completion], body.ToArray());
 

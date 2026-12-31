@@ -106,9 +106,9 @@ static partial class AliasHelperHoist
         var ownerArity = ownerParameters?.Length ?? 0;
         TypeNode Rebind(TypeNode type) => RebindRule3Type(type, ownerArity);
         var method = ExecutableLocalBindings.Instantiate(source);
-        RewriteLexicalTypes(method, Rebind);
+        StaticBodyLift.RewriteLexicalTypes(method, Rebind);
         var parameters = ownerParameters?.Select(parameter => (BirTypeParameter)parameter.DeepClone()).ToArray();
-        if (parameters != null) foreach (var parameter in parameters) RewriteLexicalTypes(parameter, Rebind);
+        if (parameters != null) foreach (var parameter in parameters) StaticBodyLift.RewriteLexicalTypes(parameter, Rebind);
         var all = (parameters ?? Array.Empty<BirTypeParameter>()).Concat(method.TypeParams.OrEmpty()).ToArray();
         var self = new BirParameter { Name = "__self", Type = Rebind(receiver) };
         var result = new BirFunctionDeclaration { Name = method.Name, Static = true, Override = false,
@@ -118,7 +118,7 @@ static partial class AliasHelperHoist
             Ret = method.Ret.IsPresent ? method.Ret : OptionalField<TypeNode>.Null,
             Body = method.Body };
         if (all.Length != 0) result.TypeParams = all;
-        foreach (var statement in result.Body.OrEmpty()) RewriteThis((BirGraphValue)statement, self.Binding.Value);
+        foreach (var statement in result.Body.OrEmpty()) StaticBodyLift.RewriteThis((BirGraphValue)statement, self);
         if (source.DeclarationId.HasValue)
         {
             result.DeclarationId = DeclarationIdentity(source.DeclarationId.Value);
@@ -132,36 +132,12 @@ static partial class AliasHelperHoist
         return result;
     }
 
-    // Descriptor ownership comes from the maintained model. In particular new's
-    // argTypes are lexical, whereas memberSignature and ordinary call sig are not.
-    static void RewriteLexicalTypes(BirGraphValue node, Func<TypeNode, TypeNode> rewrite)
-    {
-        if (node is IBirExecutablePayload or BirMemberReference) return;
-        static bool Moves(BirGenericFrameRole role) => role is not (BirGenericFrameRole.ReferencedDeclaration
-            or BirGenericFrameRole.ResolvedDeclaration or BirGenericFrameRole.OverrideDeclaration
-            or BirGenericFrameRole.FrozenSourceFact or BirGenericFrameRole.StorageSourceType);
-        node.RewriteGenericFrameInPlace((role, type) => Moves(role) ? rewrite(type) : type,
-            (role, child) => { if (Moves(role)) RewriteLexicalTypes(child, rewrite); });
-    }
-
     static bool BodyReadsBackingField(BirGraphValue root)
     {
         if (root is IBirExecutablePayload) return false;
         var found = root is BirFieldGet or BirFieldSetExpression or BirStaticFieldGet or BirStaticFieldSet;
         root.VisitChildren(child => { if (!found) found = BodyReadsBackingField(child); });
         return found;
-    }
-
-    static void RewriteThis(BirGraphValue node, BirLocalBinding self)
-    {
-        if (node is IBirExecutablePayload) return;
-        void Rewrite(BirGraphSlot slot)
-        {
-            if (slot.Value is BirThis) slot.Replace(new BirLocal { Binding = self });
-            else RewriteThis(slot.Value, self);
-        }
-        if (node is BirNewSuspendLambda or BirInlineLambda) node.VisitCurrentFrameSlots(Rewrite);
-        else node.VisitChildSlots(Rewrite);
     }
 
     static void RehomeGeneratedMethods(BirFileDeclaration root, IBirTypeDeclaration[] types, ReferenceMetadataIndex refs)
@@ -176,7 +152,7 @@ static partial class AliasHelperHoist
             var identity = method.DeclarationId.OrDefault()
                 ?? throw new InvalidOperationException($"generated alias helper '{owner}.{method.Name.Value}' has no source declaration identity");
             var frame = GeneratedMethodFrame(root, method, identity);
-            RewriteLexicalTypes(method, type => RemapTypeVariables(type, frame));
+            StaticBodyLift.RewriteLexicalTypes(method, type => RemapTypeVariables(type, frame));
             method.SemanticOwner = root.FileClass;
             VisitLive(method, node => {
                 if (node is BirNewClosure closure && closure.SynthClass.OrDefault() is { } ingredients
