@@ -2284,6 +2284,22 @@ visibility. Actual `inner` classes keep their enclosing generic frame.
 row. This is declaration metadata, not an executable initializer: dll2klib restores `IS_CONST`, `HAS_CONSTANT`, and
 the compile-time value so a second Kotlin module can use the declaration in another constant expression.
 
+### Member indexers
+
+Eligible public instance `get` and `set` operators on a Kotlin class or
+interface also expose an ordinary CLR indexed property. Kotlin selects the
+operator; bir2cir selects the physical facade, if one exists, and binds the
+property accessors to nonvirtual forwarders. They invoke the selected method
+with its existing dispatch semantics. CLR overload disambiguation modifiers
+on the target stay on the call, not on the public property signature.
+
+Pairs agree on their declaring receiver, indices and value contract. An
+accessor may also stand alone. Inherited indexers retain their accessor set;
+an explicit operator redeclaration on an interface can resolve competing
+indexers from unrelated bases. A synthesized default member name is reserved
+from ordinary Kotlin spelling so an unrelated indexed CLR property does not
+become a default indexer just because an operator is present.
+
 ### Top-level extension indexers for C# 15
 
 An extension `operator fun get` or `operator fun set` retains its Kotlin

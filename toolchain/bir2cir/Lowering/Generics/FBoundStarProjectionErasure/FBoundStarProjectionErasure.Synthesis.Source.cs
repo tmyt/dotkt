@@ -13,7 +13,7 @@ static partial class FBoundStarProjectionErasure
         AddErasedAncestorSource(definition.Base.OrDefault(), inherited, context, false);
         foreach (var type in definition.Interfaces.OrEmpty()) AddErasedAncestorSource(type, inherited, context, true);
         foreach (var (type, isInterface) in context.Demand.BaseContracts[owner.Name])
-            AddErasedAncestorSource(type, inherited, context, isInterface);
+            AddErasedAncestorSource(type, inherited, context, isInterface, copiedReferenceInterface: isInterface && type.DeclarationAssembly != null);
         var locals = context.SourceDefinitions.Keys.ToHashSet(StringComparer.Ordinal);
         string PhysicalKey(TypeNode type) => TypeNode.ToJson(BirTypeLowering.CanonicalPhysicalSlotType(
             BirTypeLowering.LowerPhysicalType(type,
@@ -196,13 +196,18 @@ static partial class FBoundStarProjectionErasure
             definition.Interfaces = definition.Interfaces.OrEmpty().Append(new TypeNode.Fqn(owner.ErasedName)).ToArray();
     }
 
-    static void AddErasedAncestorSource(TypeNode type, List<TypeNode> target, CarrierRealizationContext context, bool concrete)
+    static void AddErasedAncestorSource(TypeNode type, List<TypeNode> target, CarrierRealizationContext context, bool concrete,
+        bool copiedReferenceInterface = false)
     {
         if (type is not TypeNode.Fqn named) return;
         TypeNode.Fqn inherited;
         if (concrete && !ContainsStarOrTypeVariable(named)) inherited = named;
         else if (!context.Projection.TryExistentialCarrier(named, out inherited)
             && !(named.Assembly != null && context.References.TryReferenceExistentialCarrier(named, out inherited))) return;
+        // A referenced class already supplies its inaccessible implementation
+        // interfaces. The new carrier publishes only the visible contracts, not
+        // a copy of those private InterfaceImpl obligations.
+        if (copiedReferenceInterface && !context.Values.CanReferenceStorageProof(inherited)) return;
         if (!target.Contains(inherited)) target.Add(BirGraphValue.CopyType(inherited));
     }
 
