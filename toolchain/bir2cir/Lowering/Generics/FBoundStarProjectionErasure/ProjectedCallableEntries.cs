@@ -426,12 +426,10 @@ sealed partial class ProjectedCallableEntries
         {
             if (declaredFrame == null || source >= declaredFrame.SourceArity) continue;
             var constraints = parameters[declaredFrame.SourcePosition(source)].Constraints.OrEmpty();
-            // U : T carries U independently of T. Do not interpret the synthetic
-            // edge to a nullable companion as a declared method dependency.
             if (declaration.OwnerDependentSourceSlots?.ContainsKey(source) == true ||
-                constraints.OfType<TypeNode.Tv>().Any(v => v.Scope == "type" ||
-                    v.Scope == "method" && v.I < declaredFrame.PhysicalArity && declaredFrame.SourceIndex(v.I) != null) ||
-                values.NeedsOpenMethodStorage(constraints.OfType<TypeNode.Fqn>()))
+                constraints.OfType<TypeNode.Tv>().Any(v => v.Scope == "type") ||
+                values.NeedsOpenMethodStorage(NullableRepresentationMaterialization.StorageClassifierBounds(
+                    parameters, source, "method", declaredFrame, null, null)))
                 yield return frame.SourcePosition(source);
         }
     }

@@ -67,11 +67,18 @@ static partial class FBoundStarProjectionErasure
                     // A dependent CLR formal can ask two occurrences of the same
                     // Kotlin parameter for a subtype relation. Independently borrowed
                     // witnesses have no such guarantee; use the same witness.
-                    if (argument is TypeNode.Tv && bound is TypeNode.Tv)
+                    if (argument is TypeNode.Tv lower && bound is TypeNode.Tv upper)
                     {
                         var dependent = new List<(int, int)>();
                         if (Match(argument, bound, dependent) && dependent.Count != 0)
                             required.Add([dependent.ToArray()]);
+                        else if (Original(lower) != Original(upper))
+                        {
+                            // B : A is declared on the ordinary arguments. Independently
+                            // projected carriers need not have that subtype relation.
+                            if (lower.Scope == Facet) required.Add([[(lower.I, -1)]]);
+                            if (upper.Scope == Facet) required.Add([[(upper.I, -1)]]);
+                        }
                         continue;
                     }
                     if (argument is not TypeNode.Fqn { Args.Length: > 0 } actual

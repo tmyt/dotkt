@@ -816,7 +816,7 @@ static partial class FBoundStarProjectionErasure
             if (bounds.Length == 0 && (!separateMaterial || keepUnboundedMaterial != null && linked.Any(keepUnboundedMaterial))) return null;
             TypeNode Identity(TypeNode type) => ConstraintKey(type);
             var classBound = bounds.OfType<TypeNode.Fqn>().Any(bound => BoundKind(bound) == "class");
-            if (!classBound && !separateMaterial) return null;
+            if (!classBound && (!separateMaterial || !Values.NeedsOpenMethodStorage(bounds.OfType<TypeNode.Fqn>()))) return null;
 
             // A nominal Kotlin value interface cannot witness a CLR class bound. Use a real
             // shared base of the possible constructions only if it proves every constraint.
