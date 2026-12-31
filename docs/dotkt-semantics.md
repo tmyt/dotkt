@@ -2966,11 +2966,12 @@ the projected entry. Both paths dispatch to that implementation.
 
 Each frame records its source arity, the source indices requiring nullable companions and the physical slot order.
 Nested types preserve the entire enclosing CLR parameter prefix using that explicit correspondence. Owned TypeDefs
-may include body-only demands. A published method's frame depends on its declaration, not on its implementation.
+may include body-only demands. A published non-inline method's frame depends on its declaration, not on its implementation.
 This applies to static and nonvirtual methods as well as dispatch slots. When only the body needs additional
 nullable representations, private implementation entries select the reference or value representation without
 changing the published signature. Local functions and private or lifted implementations without a dispatch
-contract can carry body-only parameters directly.
+contract can carry body-only parameters directly. Independent inline methods retain the executable body and its
+lambda operations in their own expanded frame; an ordinary helper call cannot carry a non-local return.
 
 The formula holds recursively and everywhere the slot's type is written — method return, method parameter,
 constructor parameter, field, property, body local, nested type argument, array element, delegate component,

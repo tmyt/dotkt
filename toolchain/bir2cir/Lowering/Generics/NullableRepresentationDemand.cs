@@ -4,8 +4,8 @@ using System.Linq;
 using DotKt.Bir;
 using RepresentationRole = DotKt.Bir.NullableRepresentationFrame.Role;
 
-// Analysis only: source declarations and bodies are not rewritten here. A body-only demand must not change an
-// independently declared virtual slot. Frame materialization and metadata publication consume these facts separately.
+// Analysis only: source declarations and bodies are not rewritten here. Keep
+// executable demand distinct from the signature of a separately callable method.
 static partial class NullableRepresentationDemand
 {
     static readonly RepresentationRole[] CompanionRoles = {

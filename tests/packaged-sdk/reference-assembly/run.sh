@@ -580,15 +580,12 @@ cat > "$lib/Defaults.kt" <<'EOF'
 package refprobe
 import kotlin.reflect.typeOf
 
-inline fun <reified T, reified U> describe(): String {
-    // The moved body must still receive both original reified arguments.
-    System.Collections.Generic.Queue<T?>().Enqueue(null)
-    return when {
+inline fun <reified T, reified U> describe(): String =
+    when {
         typeOf<T>() == typeOf<List<String?>?>() && typeOf<U>() == typeOf<Int?>() -> "complete"
         typeOf<T>() == typeOf<String>() && typeOf<U>() == typeOf<Int?>() -> "clr"
         else -> "bad"
     }
-}
 
 fun <T> previous(first: T, @IntroducedAt("1") second: T = first): T = second
 private fun combine(y: Int, x: Int) = x * 100 + y

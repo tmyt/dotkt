@@ -7,6 +7,11 @@ using DotKt.Cir;
 // the representation rules remain in the shared frame/type policy.
 static class NullableRepresentationViews
 {
+    // The selected implementation is reached only through its owning entry.
+    // It has neither a separate Task surface nor a slot on an existential view.
+    internal static bool IsPrivateBodyEntry(BirFunctionDeclaration method) =>
+        method.LocalBodyEntry.HasValue && method.Vis.OrDefault() == "private";
+
     // A retained inherited slot has its own dispatch owner, but uses the
     // selected Kotlin method's generic frame, not a new source declaration.
     internal static string MethodFrameId(BirGraphValue node) =>
@@ -143,10 +148,10 @@ static class NullableRepresentationViews
         };
         internal OptionalField<BirTypeParameter[]> Parameters { get => TypeParameters(Implementation ?? node); set => SetTypeParameters(Implementation ?? node, value); }
         internal IBirStatement[] Body => Function?.Body.OrDefault();
-        // Body-only representation demands may extend private implementation
-        // methods, but must not change a separately compiled caller's frame.
+        // Inline expansion publishes the executable body, not a call to
+        // a producer-private implementation. Keep its operands in that frame.
         internal bool CanExtendBodyFrame => !HasDispatchContract
-            && (Function.PayloadLift.OrDefault()
+            && (Function.PayloadLift.OrDefault() || Function.Mods.OrDefault()?.Inline.OrDefault() == true
                 || (Function.RoundtripCallableVisibility.OrDefault() ?? Function.Vis.OrDefault()) == "private");
         internal bool HasDispatchContract => Inherited || Function.Virtual.OrDefault()
             || Function.Override.OrDefault() || Function.Abstract.OrDefault() || Overrides.Length != 0;
