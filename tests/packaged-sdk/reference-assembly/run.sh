@@ -108,6 +108,9 @@ private class FixedFactory : refprobe.Factory<Joint> {
 }
 
 fun main() {
+    // All three omitted arguments must still reach their own declaration
+    // slots after replacing just the implementation DLL.
+    refprobe.checkDefaults(3, 27)
     check(Box.Named.named() + Box.marker() == 42)
     val factory: refprobe.Factory<Joint> = FixedFactory()
     check(factory.make<Joint>() == "fixed")
@@ -247,8 +250,25 @@ build() {
 obj="$lib/obj/Debug/net10.0"
 impl="$lib/bin/Debug/net10.0/Producer.dll"
 ref="$obj/ref/Producer.dll"; refint="$obj/refint/Producer.dll"
+# Reuse the opt-out build as a replacement implementation. Keep the original
+# declaration but reverse first reads, drop inputs and fold to a CLR constant.
+cat > "$lib/Defaults.kt" <<'EOF'
+package refprobe
+private fun combine(y: Int, x: Int) = x * 100 + y
+fun checkDefaults(a: Int, b: Int, c: Int = combine(b, a), d: Int = c, e: Int = 327) {
+    check(c == 327 && d == c && e == 327)
+}
+EOF
 build opt-out "$lib/Producer.ktproj" -p:ProduceReferenceAssembly=false
 [[ -f "$impl" && ! -e "$ref" && ! -e "$refint" ]]
+cp "$impl" "$ws/replacement.dll"
+cat > "$lib/Defaults.kt" <<'EOF'
+package refprobe
+private fun combine(x: Int, y: Int) = x * 100 + y
+fun checkDefaults(a: Int, b: Int, c: Int = combine(a, b), d: Int = combine(a, b), e: Int = combine(a, b)) {
+    check(c == 327 && d == c && e == 327)
+}
+EOF
 build kotlin "$ws/kotlin/Consumer.ktproj" -p:ProduceReferenceAssembly=true \
     -p:CscToolExe=dotkt-csc-must-not-run -p:UseSharedCompilation=false \
     "-p:CustomAfterMicrosoftCommonTargets=$ws/kotlin/RecordCompileReferences.targets" -p:RecordInvocation=compiler
@@ -290,5 +310,8 @@ cp "$impl" "$refint"
 build replaced-reference "$lib/Producer.ktproj"
 cmp "$ref" "$refint"
 dotnet "$ws/csharp/bin/Debug/net10.0/Consumer.dll" "$ref" "$impl" "$exe" "$exe_ref"
+# Keep the consumer compiled against the reference image byte-for-byte.
+cp "$ws/replacement.dll" "$ws/kotlin/bin/Debug/net10.0/Producer.dll"
+dotnet "$exe"
 dotnet clean "$lib/Producer.ktproj" --nologo > "$ws/clean.log" 2>&1
 [[ ! -e "$ref" && ! -e "$refint" ]]
