@@ -116,6 +116,11 @@ class CapturedGenericInvocationTests {
         check(derived.Count == 0)
     }
     @TestAttribute fun projectedNativeListKeepsItsActualElementAndStorage() {
+        // Both the evaluator and the selected method receive the same invariant list.
+        val projected: CsList<*> = CsList<Int>().also { it.Add(42) }
+        check(withProjectedDefault(projected) == 8)
+        check(withDefault(projected) == 8)
+
         check(countOblivious(CsList<System.IO.Stream>()) == 0)
         check(countOblivious(CsList<System.IO.MemoryStream>()) == 0)
         val leaf = NativeListLeaf(42L)

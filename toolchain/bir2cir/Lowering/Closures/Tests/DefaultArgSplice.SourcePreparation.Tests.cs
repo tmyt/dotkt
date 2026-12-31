@@ -96,7 +96,7 @@ static partial class DefaultArgSplice
         var refs = ReferenceMetadataIndex.Build(Array.Empty<string>());
         var policy = GenericRepresentationPolicy.CreateSource(new[] { file }, new Dictionary<string, string>(), refs);
         var materializedSources = new HashSet<BirGraphValue>(ReferenceEqualityComparer.Instance);
-        var restore = PrepareInlineDefaults(new[] { file }, refs, source => {
+        var restore = PrepareInlineDefaults(new[] { file }, refs, (_, source) => {
             if (!materializedSources.Add(source))
                 throw new InvalidOperationException("Materialized default source was admitted twice");
             return source;

@@ -161,7 +161,7 @@ static class ClrTypeVariance
         }
     }
 
-    static bool Mentions(TypeNode type, int position) => type switch
+    internal static bool Mentions(TypeNode type, int position) => type switch
     {
         TypeNode.Tv variable => variable.Scope == "type" && variable.I == position,
         TypeNode.Fqn { Args: { } arguments } => arguments.Any(argument => Mentions(argument, position)),
