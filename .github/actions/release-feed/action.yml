@@ -1,0 +1,14 @@
+name: Use tagged DotKt build inputs
+description: Make pinned SDK and library packages available without waiting for NuGet.org indexing.
+inputs:
+  projects:
+    description: Checkout roots sharing the same release dependencies, one per line
+    default: '.'
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PROJECTS: ${{ inputs.projects }}
+      run: python3 "$GITHUB_ACTION_PATH/feed.py"
