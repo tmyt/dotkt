@@ -30,7 +30,7 @@ sealed class MemberIndexerProjection
         {
             if (method.Mods.OrDefault() is not { } mods || !mods.Operator.OrDefault() || mods.Suspend.OrDefault()
                 || mods.InlineOnly.OrDefault() || method.Static.OrDefault() || method.Generated.OrDefault()
-                || method.FakeOverride.OrDefault() || method.VersionOverload.OrDefault()
+                || method.FakeOverride.OrDefault() || method.VersionOverload.HasValue
                 || method.Vis.OrDefault() is not (null or "public") || method.TypeParams.OrEmpty().Length != 0
                 || method.DeclarationSourceName.OrDefault() is not ("get" or "set")
                 || method.DeclarationId.OrDefault() is not { } id) continue;
