@@ -73,7 +73,7 @@ static partial class UnsafeAccessorLowering
         relay.UnsafeSignatureTargetDeclarationId = target.DeclarationId;
         if (methodFrame != null) relay.TypeParams = methodFrame;
         if (methodFrame is { Length: > 0 })
-            relay.LocalBodyEntry = (relay.DeclarationId.Value, target.LocalBodyEntry?.Frame ?? target.ColdRepresentation?.Frame
+            relay.LocalBodyEntry = new(relay.DeclarationId.Value, target.LocalBodyEntry?.Frame ?? target.ColdRepresentation?.Frame
                 ?? target.NullableRepresentationFrame.OrDefault() ?? target.RoundtripDeclarationIdentity.OrDefault()?.NullableRepresentationFrame.OrDefault());
         StampSourceNullableOwnership(relay, target.NullableGenericRet.OrDefault(), known: true);
         host.Append(relay, context.Transitions);

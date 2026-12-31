@@ -2980,6 +2980,13 @@ lifted implementations without a dispatch
 contract can carry body-only parameters directly. Independent inline methods retain the executable body and its
 lambda operations in their own expanded frame; an ordinary helper call cannot carry a non-local return.
 
+For a non-inline method on `Owner<T>`, using `Queue<T?>` only in the method body does not require another
+parameter on `Owner`. The private implementation captures the selected enclosing argument and its nullable
+representation together. This allows it to satisfy a callee's constraint between the two even though the enclosing
+type cannot be constrained by a method parameter. The public method and the existential view acquire no new
+slots. Field storage, constructor initialization and the signatures of the enclosing type still impose their
+own requirements.
+
 The formula holds recursively and everywhere the slot's type is written — method return, method parameter,
 constructor parameter, field, property, body local, nested type argument, array element, delegate component,
 supertype edge, generic constraint, and the signature a call is resolved by. A **use** of a slot `s` is typed
