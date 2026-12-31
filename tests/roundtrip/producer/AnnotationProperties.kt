@@ -175,7 +175,7 @@ class NativePseudoSite {
         MarshalType = MARSHALER_TYPE, MarshalCookie = "記号🙂")
     var customStorage: String = ""
 
-    @System.Runtime.CompilerServices.MethodImplAttribute
+    @System.Runtime.CompilerServices.MethodImplParameterless
     fun annotate(
         @System.Runtime.InteropServices.InAttribute
         @System.Runtime.InteropServices.MarshalAsAttribute(System.Runtime.InteropServices.UnmanagedType.LPWStr) input: String
