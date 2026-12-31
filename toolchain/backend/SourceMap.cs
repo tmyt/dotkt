@@ -6,7 +6,7 @@ namespace DotKt.Build;
 // corresponding coordinate, even if a different node now occupies that slot.
 internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
 {
-    internal enum Evidence { BlockMember, FormalArgument, WrittenOperand, ContentHeader, ReplacedBlock }
+    internal enum Evidence { BlockMember, FormalArgument, WrittenOperand, ContentHeader, ReplacedBlock, ReturnEnvelope }
     internal sealed record Link(string? Before, string? After, string Owner, Evidence Reason, bool Terminal = true);
     internal readonly List<Link> Links = [];
     internal EditDocument Before => previous;
@@ -57,7 +57,7 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
     }
 
     sealed record Region(string Path, int Begin, int End, EditBlock? Block = null,
-        EditStatement? Member = null, EditValueOperand? Argument = null)
+        EditStatement? Member = null, EditValueOperand? Argument = null, EditBodySyntax? Body = null)
     {
         public List<Region> Children { get; } = [];
     }
@@ -67,7 +67,9 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
         var root = new Region("0", 0, doc.Chunks.Length);
         var levels = new Stack<Region>();
         levels.Push(root);
-        var regions = doc.Blocks.Select(b => new Region(b.Path, b.Begin, b.End, Block: b))
+        var regions = doc.Bodies.Where(b => b.Syntax != null)
+            .Select(b => new Region(b.OwnerPath, b.Syntax!.Begin, b.Syntax.End, Body: b.Syntax))
+            .Concat(doc.Blocks.Select(b => new Region(b.Path, b.Begin, b.End, Block: b)))
             .Concat(doc.Statements.Select(s => new Region(s.Path, s.Begin, s.End, Member: s)))
             .Concat(doc.Operands.Select(o => new Region(o.Path, o.Begin, o.End, Argument: o)));
         foreach (var child in regions.OrderBy(r => r.Begin).ThenByDescending(r => r.End).ThenBy(r => r.Path.Length))
@@ -130,9 +132,21 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 return true;
             }
             if (b.Block != null) return false;
+            if (a.Body?.Value is { } from && b.Body?.Value is { } to && from.Explicit != to.Explicit)
+            {
+                // The enclosing declaration and its header have already been paired.
+                // Rebase the returned expression, not any syntax of the wrapper.
+                if (Previous(b.Path) != a.Path) return false;
+                int checkpoint = Links.Count;
+                prior.Add(to.Path, from.Path);
+                if (!Independent(a, b) &&
+                    (!PairContents(Returned(a, from), Returned(b, to)) || Links.Count != checkpoint)) return false;
+                Links.Add(new(from.Path, to.Path, b.Path, Evidence.ReturnEnvelope));
+                return true;
+            }
             if (a.Argument is { } x && b.Argument is { } y)
             {
-                if (x.Contract != y.Contract) return false;
+                if (!SameTarget(x.Contract, y.Contract)) return false;
                 if (x.LambdaPath == null && y.LambdaPath == null && (x.Read != null || y.Read != null) && !SameRead(x, y)) return false;
                 if ((x.LambdaPath == null) != (y.LambdaPath == null))
                 {
@@ -143,6 +157,27 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 }
             }
             else if (a.Argument != b.Argument) return false;
+            return PairContents(a, b);
+        }
+
+        static Region Returned(Region body, EditReturnedValue value)
+        {
+            var result = new Region(value.Path, value.Begin, value.End);
+            Add(body.Children);
+            return result;
+
+            void Add(List<Region> children)
+            {
+                foreach (var child in children)
+                    if (child.Path.StartsWith(value.Path + "/", StringComparison.Ordinal))
+                        result.Children.Add(child);
+                    else if (value.Path.StartsWith(child.Path + "/", StringComparison.Ordinal))
+                        Add(child.Children);
+            }
+        }
+
+        bool PairContents(Region a, Region b)
+        {
             if (a.Children.Count != b.Children.Count) return false;
             int left = a.Begin, right = b.Begin;
             foreach (var (first, second) in a.Children.Zip(b.Children))
@@ -174,14 +209,31 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
             return true;
         }
 
+        bool Independent(Region a, Region b) =>
+            previous.Bodies.Any(body => body.OwnerPath == (a.Block?.OwnerPath ?? a.Path) && body.Independent) &&
+            candidate.Bodies.Any(body => body.OwnerPath == (b.Block?.OwnerPath ?? b.Path) && body.Independent);
+
+        // The source key is a document-qualified occurrence, optionally
+        // followed by the selected formal ordinal. Only this document's
+        // coordinates can be relocated by this map.
+        bool SameTarget(string? old, string? next)
+        {
+            if (next == null || old == null) return old == next;
+            var prefix = $"source:{candidate.Path.Length}:{candidate.Path}:";
+            if (!next.StartsWith(prefix, StringComparison.Ordinal)) return old == next;
+            int end = next.IndexOf(':', prefix.Length);
+            if (end < 0) end = next.Length;
+            return Previous(next[prefix.Length..end]) is { } path &&
+                old == prefix + path + next[end..];
+        }
+
         bool Sequence(Region a, Region b)
         {
             var xs = a.Children;
             var ys = b.Children;
             if (xs.Any(r => r.Member == null) || ys.Any(r => r.Member == null)) return false;
             string owner = b.Block!.OwnerPath;
-            if (previous.Bodies.Any(body => body.OwnerPath == a.Block!.OwnerPath && body.Independent) &&
-                candidate.Bodies.Any(body => body.OwnerPath == owner && body.Independent)) return true;
+            if (Independent(a, b)) return true;
             if (xs.Count != ys.Count &&
                 oldImage.Environments.TryGetValue((previous.Path, a.Block!.OwnerPath), out var oldFrame) &&
                 newImage.Environments.TryGetValue((candidate.Path, owner), out var newFrame) &&
@@ -267,7 +319,8 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
                 // body need not retain the previous call (or even a call).
                 if (previous.Chunks[old.Begin].Leaf is { Direct: true } &&
                     candidate.Chunks[next.Begin].Leaf is { Direct: true }) continue;
-                if (old.Member!.Call != next.Member!.Call || old.Member.Initializer != next.Member.Initializer) return false;
+                if (!SameTarget(old.Member!.Call, next.Member!.Call) ||
+                    !SameTarget(old.Member.Initializer, next.Member.Initializer)) return false;
                 if (next.Member.Call != null && xs.Count != ys.Count &&
                     !SameInputs(old, next))
                 {
@@ -292,12 +345,12 @@ internal sealed class SourceMap(EditDocument previous, EditDocument candidate)
         {
             var x = a.Member!;
             var y = b.Member!;
-            if (x.Call != y.Call || x.Initializer != y.Initializer) return false;
+            if (!SameTarget(x.Call, y.Call) || !SameTarget(x.Initializer, y.Initializer)) return false;
             if (x.Call == null && previous.Chunks[x.Begin].Syntax != candidate.Chunks[y.Begin].Syntax) return false;
             foreach (var (child, peer) in a.Children.Zip(b.Children))
             {
                 if (child.Argument is { LambdaPath: not null } left &&
-                    peer.Argument is { LambdaPath: not null } right && left.Contract != right.Contract) return false;
+                    peer.Argument is { LambdaPath: not null } right && !SameTarget(left.Contract, right.Contract)) return false;
             }
             return true;
         }

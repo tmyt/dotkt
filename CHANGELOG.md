@@ -9,14 +9,28 @@ Kotlin compiler version as SemVer build metadata (e.g. `0.9.1+kotlin-2.2.0`).
   methods and inner-class factories. Their linkage no longer includes
   the declaration's position among its siblings.
 
+- Hot Reload can switch between an expression body and a block containing
+  a single explicit return when the declaration and returned code still
+  correspond, including retained callbacks.
+
 - **Breaking:** C# can call supported nonvirtual methods on generic Kotlin
   classes with the class's actual type parameters. For example,
   `Box<string>.echo` takes and returns `string`, not `object`. Rebuild
   .NET callers of the erased signatures.
 
+- Kotlin can omit the `Attribute` suffix on eligible CLR attributes,
+  without changing the constructor or type. Explicit imports and star
+  imports see the new short names when they don't conflict; the full
+  spellings remain available.
+
 - **Breaking:** supported concrete suspend callbacks now use delegates
   returning `Task` or `Task<T>` at the C# boundary, instead of opaque
   `object` slots. Rebuild .NET callers. Storing a callback does not start it.
+
+- Invoking an erased suspend callback through the N-argument entry with
+  too many or too few arguments now throws `IllegalArgumentException`
+  before the body runs instead of ignoring excess arguments or failing
+  during array access.
 
 - C# callers can pass typed delegates to supported Kotlin methods, e.g.
   `Action<string?>` for `(String?) -> Unit`. **Breaking:** rebuild .NET
